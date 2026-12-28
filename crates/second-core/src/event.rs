@@ -146,16 +146,18 @@ impl<'e> Event<'e> {
 
     fn of_st(mut packet: Reader<'e>) -> Option<Self> {
         let kind = packet.word()?;
-        if kind == 0x0C16 {
-            return Some(Self::HasRoom);
+        // These say nothing but that they came (**Read** in `ble_events.h` of ST).
+        match kind {
+            0x0404 => return Some(Self::Securing),
+            0x0405 => return Some(Self::LostTheKeys),
+            0x0C16 => return Some(Self::HasRoom),
+            _ => {}
         }
         // The rest are about one link, and there is only one.
         let _link = packet.word()?;
         Some(match kind {
             0x0401 => Self::Paired { is_paired: packet.byte()? == 0 },
             0x0402 => Self::CodeWanted,
-            0x0404 => Self::Securing,
-            0x0405 => Self::LostTheKeys,
             0x0409 => Self::CodesToCompare(u32::from_le_bytes(packet.take()?)),
             0x0800 => Self::PaceAnswered { is_accepted: packet.word()? == 0 },
             0x0C01 => {

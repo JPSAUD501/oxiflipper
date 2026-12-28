@@ -98,10 +98,7 @@ output: "foreign_ptr\n= undefined\n"
 output: "5 5\n= undefined\n"
 
 [33]
-output: "2\n= undefined\n"
-
-[34]
 output: "0.33333333333333331 1 3.5 0 nan nan\n= undefined\n"
 
-[35]
+[34]
 output: "2 0 1 \"\" undefined\n= undefined\n"

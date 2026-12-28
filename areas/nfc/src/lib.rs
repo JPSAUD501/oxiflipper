@@ -1117,7 +1117,7 @@ const fn has_key(kind: Kind) -> bool {
 /// The person picks a card that is saved, from this folder on, or from where this file is or was.
 fn pick_card(from: Line) -> Step {
     let files = Kinds::new(&[ENDING]).unwrap_or_default();
-    let pick = Pick { title: Title::ours(WHICH), files, takes_folder: false, folder: from };
+    let pick = Pick::new(Title::ours(WHICH), files, from);
     Step::Go(Route::Errand(Errand::Pick(pick)))
 }
 

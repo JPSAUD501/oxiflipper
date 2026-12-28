@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A card and a chip that are only memory. AES and P-256 are those of RustCrypto.
+//! A card that is only memory, for a key whose chip is that of `oxiflipper-pretend`.
 
 // Each test takes from here what it needs.
 #![allow(dead_code)]
@@ -9,12 +9,7 @@ use std::collections::BTreeMap;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
-use aes::Aes256;
-use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
-use ecdsa::hazmat::sign_prehashed;
-use oxiflipper_u2f::{Card, Chip, ChipFault, File, Slot};
-use p256::NonZeroScalar;
-use p256::ecdsa::SigningKey;
+use oxiflipper_u2f::{Card, File};
 
 /// Nothing here ever waits.
 pub fn run<T>(work: impl Future<Output = T>) -> T {
@@ -93,79 +88,5 @@ impl Card for Files {
         self.write()?;
         self.files.remove(file.path());
         self.has_power()
-    }
-}
-
-/// A chip with these keys. Its random numbers are those of the oracle: 1, 2, 3 and so on.
-#[derive(Clone, Debug)]
-pub struct Software {
-    pub factory: Option<[u8; 32]>,
-    pub own: Option<[u8; 32]>,
-    pub random: u8,
-}
-
-impl Default for Software {
-    fn default() -> Self {
-        Self { factory: Some([0x22; 32]), own: Some([0x11; 32]), random: 0 }
-    }
-}
-
-impl Software {
-    fn cipher(&self, slot: Slot) -> Result<Aes256, ChipFault> {
-        let key = match slot {
-            Slot::Factory => self.factory,
-            Slot::Own => self.own,
-        };
-        Ok(Aes256::new(&key.ok_or(ChipFault::NoKey(slot))?.into()))
-    }
-}
-
-impl Chip for Software {
-    async fn random(&mut self, into: &mut [u8]) -> Result<(), ChipFault> {
-        for byte in into {
-            self.random = self.random.wrapping_add(1);
-            *byte = self.random;
-        }
-        Ok(())
-    }
-
-    async fn encrypt(&mut self, slot: Slot, iv: &[u8; 16], data: &mut [u8]) -> Result<(), ChipFault> {
-        let cipher = self.cipher(slot)?;
-        let mut before = *iv;
-        for block in data.as_chunks_mut::<16>().0 {
-            block.iter_mut().zip(before).for_each(|(byte, before)| *byte ^= before);
-            cipher.encrypt_block(block.into());
-            before = *block;
-        }
-        Ok(())
-    }
-
-    async fn decrypt(&mut self, slot: Slot, iv: &[u8; 16], data: &mut [u8]) -> Result<(), ChipFault> {
-        let cipher = self.cipher(slot)?;
-        let mut before = *iv;
-        for block in data.as_chunks_mut::<16>().0 {
-            let closed = *block;
-            cipher.decrypt_block(block.into());
-            block.iter_mut().zip(before).for_each(|(byte, before)| *byte ^= before);
-            before = closed;
-        }
-        Ok(())
-    }
-
-    async fn public_key(&mut self, private: &[u8; 32]) -> Result<[u8; 64], ChipFault> {
-        let key = SigningKey::from_slice(private).map_err(|_| ChipFault::Failed)?;
-        let point = key.verifying_key().to_sec1_point(false);
-        Ok(point.as_bytes()[1..].try_into().expect("it is not compressed"))
-    }
-
-    async fn sign(
-        &mut self,
-        private: &[u8; 32],
-        digest: &[u8; 32],
-        number: &[u8; 32],
-    ) -> Result<Option<[u8; 64]>, ChipFault> {
-        let scalar = |number: &[u8; 32]| NonZeroScalar::try_from(&number[..]).map_err(|_| ChipFault::Failed);
-        let signed = sign_prehashed(&scalar(private)?, &scalar(number)?, digest);
-        Ok(signed.ok().map(|(signature, _)| signature.to_bytes().into()))
     }
 }

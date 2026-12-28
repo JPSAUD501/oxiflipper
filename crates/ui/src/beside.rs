@@ -2,7 +2,7 @@
 
 //! What goes on beside the screen that is on: over other screens, behind the lock, or with no screen at all.
 
-use oxiflipper_design::Mark;
+use oxiflipper_design::{Icon, Mark};
 
 use crate::words::Both;
 
@@ -13,6 +13,9 @@ use crate::words::Both;
 pub enum Beside {
     /// The 5 V on the header. The person turns them on and off, and a restart turns them off.
     FiveVolts,
+    /// A file of the card that the computer at the cable has as a disk. It goes on until the person ends it on either side,
+    /// and nothing lends it again after a restart.
+    Disk,
     /// The signal by which others find this Flipper. It is a switch as well, and goes on after a restart.
     Beacon,
     /// A radio that listens while the area that wants it shows something else, such as its own options.
@@ -26,12 +29,13 @@ pub enum Beside {
 }
 
 impl Beside {
-    pub const ALL: [Self; 6] = [Self::FiveVolts, Self::Beacon, Self::Listening, Self::Gps, Self::Lock, Self::Asked];
+    pub const ALL: [Self; 7] =
+        [Self::FiveVolts, Self::Disk, Self::Beacon, Self::Listening, Self::Gps, Self::Lock, Self::Asked];
 
     /// Whether it is a switch of the device: it is on until somebody turns it off, whatever is open, also behind the panel
     /// and the lock.
     pub const fn lasts(self) -> bool {
-        matches!(self, Self::FiveVolts | Self::Beacon)
+        matches!(self, Self::FiveVolts | Self::Disk | Self::Beacon)
     }
 
     /// Whether it is on again when the device starts.
@@ -42,6 +46,7 @@ impl Beside {
     pub(crate) const fn mark(self) -> Option<Mark> {
         match self {
             Self::FiveVolts => Some(Mark::FiveVolts),
+            Self::Disk => Some(Mark::Disk),
             Self::Beacon => Some(Mark::Beacon),
             Self::Listening => Some(Mark::Listening),
             Self::Gps => Some(Mark::Gps),
@@ -52,11 +57,22 @@ impl Beside {
         }
     }
 
+    pub(crate) const fn icon(self) -> Icon {
+        match self {
+            Self::FiveVolts => Icon::Pins,
+            Self::Beacon => Icon::Fob,
+            Self::Disk => Icon::Disk,
+            Self::Lock => Icon::Lock,
+            Self::Listening | Self::Gps | Self::Asked => Icon::Radio,
+        }
+    }
+
     /// In the quick panel, where portrait leaves room for one short word beside the switch.
     pub(crate) const fn words(self) -> Both {
         match self {
             Self::FiveVolts => Both("5 V", "5 V"),
-            Self::Beacon => Both("Find me", "Achar"),
+            Self::Disk => Both("PC disk", "Disco"),
+            Self::Beacon => Both("Find", "Achar"),
             Self::Listening | Self::Gps | Self::Lock | Self::Asked => Both("", ""),
         }
     }
@@ -64,15 +80,23 @@ impl Beside {
 
 /// Which of them go on now.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
-pub struct Goes([bool; Beside::ALL.len()]);
+pub struct Goes {
+    on: [bool; Beside::ALL.len()],
+    /// Something does it at this moment.
+    at_work: [bool; Beside::ALL.len()],
+}
 
 impl Goes {
-    pub(crate) fn of(is_on: impl Fn(Beside) -> bool) -> Self {
-        Self(Beside::ALL.map(is_on))
+    pub(crate) fn of(is_on: impl Fn(Beside) -> bool, is_at_work: impl Fn(Beside) -> bool) -> Self {
+        Self { on: Beside::ALL.map(is_on), at_work: Beside::ALL.map(is_at_work) }
     }
 
     pub const fn is_on(self, beside: Beside) -> bool {
-        self.0[beside as usize]
+        self.on[beside as usize]
+    }
+
+    pub const fn is_at_work(self, beside: Beside) -> bool {
+        self.at_work[beside as usize]
     }
 }
 

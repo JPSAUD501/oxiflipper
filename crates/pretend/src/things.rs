@@ -3,10 +3,12 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::task::{Context, Poll};
 
-use oxiflipper_bluetooth::Beacon;
+use oxiflipper_bluetooth::{Address, Beacon, Name};
 use oxiflipper_design::Signal;
-use oxiflipper_ports::{self as ports, Charge, LastingYes, Silent, Tone, Unkept};
+use oxiflipper_ports::{self as ports, Charge, LastingYes, Sign, Silent, Tone, Unkept};
+use oxiflipper_second_core::{BeaconOf, LeftOn, Me, Table};
 
 /// The settings, for as long as the program runs.
 #[derive(Clone, Default)]
@@ -17,6 +19,7 @@ struct Kept {
     texts: RefCell<BTreeMap<String, Vec<u8>>>,
     is_busy: Cell<bool>,
     is_failing: Cell<bool>,
+    restored: Cell<u32>,
 }
 
 impl Store {
@@ -34,6 +37,11 @@ impl Store {
         self.0.is_failing.set(is_failing);
     }
 
+    /// How often the card got the settings of a copy.
+    pub fn restored(&self) -> u32 {
+        self.0.restored.get()
+    }
+
     /// The text that has this name.
     pub fn get(&self, name: &str) -> Option<Vec<u8>> {
         self.0.texts.borrow().get(name).cloned()
@@ -42,6 +50,19 @@ impl Store {
     /// What another firmware left here.
     pub fn put(&self, name: &str, text: impl Into<Vec<u8>>) {
         self.0.texts.borrow_mut().insert(name.to_owned(), text.into());
+    }
+}
+
+/// Nobody sets anything here behind the back of the store, so it always has all of it.
+impl ports::Chosen for Store {
+    fn keep_now(&self) {}
+
+    fn poll_kept(&self, _: &mut Context<'_>) -> Poll<()> {
+        Poll::Ready(())
+    }
+
+    fn restored(&self) {
+        self.0.restored.update(|times| times + 1);
     }
 }
 
@@ -155,6 +176,7 @@ pub struct Person(Rc<RefCell<Vec<Said>>>);
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Said {
     Signal(Signal),
+    Own(Sign),
     Quiet,
 }
 
@@ -172,6 +194,10 @@ impl Person {
 impl ports::Person for Person {
     fn signal(&self, signal: Signal) {
         self.0.borrow_mut().push(Said::Signal(signal));
+    }
+
+    fn own(&self, sign: Sign) {
+        self.0.borrow_mut().push(Said::Own(sign));
     }
 
     fn quiet(&self) {
@@ -198,42 +224,80 @@ impl ports::Battery for Battery {
     }
 }
 
-/// Notes the beacon that goes out.
-#[derive(Clone, Default)]
+/// The beacon of Bluetooth, and what of it the device keeps by itself in its settings. An app that wants it has it first.
+#[derive(Clone)]
 pub struct Beacons(Rc<Air>);
 
-#[derive(Default)]
 struct Air {
-    given: Cell<Option<Beacon>>,
-    silent: Cell<Option<Silent>>,
+    store: Store,
+    table: RefCell<Table>,
+    left_on: RefCell<LeftOn>,
+    /// Why the radio has none for anybody.
+    broken: Cell<Option<Silent>>,
 }
 
 impl Beacons {
-    pub(crate) fn new() -> Self {
-        Self::default()
+    pub(crate) fn new(store: Store) -> Self {
+        let me = Me { address: Address([0x80, 0xE1, 0x26, 1, 2, 3]), name: Name::new("Flipper"), case: None };
+        let left_on = RefCell::new(LeftOn::read(&store));
+        Self(Rc::new(Air { store, table: RefCell::new(Table::new(me)), left_on, broken: Cell::default() }))
     }
 
-    /// What the radio cannot do from now on, or that an app has it.
-    pub fn set_silent(&self, silent: Option<Silent>) {
-        self.0.silent.set(silent);
+    /// The device starts again, and goes on with what the person left on. No app is there any more.
+    pub fn restart(&self) {
+        let left_on = LeftOn::read(&self.0.store);
+        let mut table = self.0.table.borrow_mut();
+        table.set_beacon(BeaconOf::App, None);
+        table.set_beacon(BeaconOf::Find, left_on.beacon());
+        drop(table);
+        self.0.left_on.replace(left_on);
+    }
+
+    /// Whether it comes back after a restart, which right after one says that it did.
+    pub fn is_left_on(&self) -> bool {
+        self.0.left_on.borrow().comes_back()
+    }
+
+    /// For the switch of the person, each time after whoever keeps the beacon did something.
+    pub fn keep(&self, is_left_on: bool) {
+        // As on the device, it is tried again the next time.
+        let _ = self.0.left_on.borrow_mut().keep(&self.0.store, is_left_on);
+    }
+
+    /// An app takes it, or lets go.
+    pub fn set_app(&self, beacon: Option<Beacon>) {
+        self.0.table.borrow_mut().set_beacon(BeaconOf::App, beacon);
+    }
+
+    /// The radio cannot do it from now on.
+    pub fn set_broken(&self, why: Option<Silent>) {
+        self.0.broken.set(why);
     }
 
     /// What goes out now.
     pub fn sent(&self) -> Option<Beacon> {
-        self.0.given.get().filter(|_| self.0.silent.get().is_none())
+        self.0.table.borrow().beacon().filter(|_| self.0.broken.get().is_none())
+    }
+
+    fn set(&self, beacon: Option<Beacon>) {
+        self.0.left_on.borrow_mut().set(beacon);
+        self.0.table.borrow_mut().set_beacon(BeaconOf::Find, beacon);
     }
 }
 
 impl ports::Beacons for Beacons {
     fn send(&self, beacon: &Beacon, _: &LastingYes) {
-        self.0.given.set(Some(*beacon));
+        self.set(Some(*beacon));
     }
 
     fn rest(&self) {
-        self.0.given.set(None);
+        self.set(None);
     }
 
     fn silent(&self) -> Option<Silent> {
-        self.0.silent.get()
+        match self.0.broken.get() {
+            None | Some(Silent::CannotDoIt) if self.0.table.borrow().has_app_beacon() => Some(Silent::InUse),
+            broken => broken,
+        }
     }
 }

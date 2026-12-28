@@ -88,7 +88,7 @@ impl Subject {
 }
 
 /// "Gate", of "/ext/ibutton/Gate.ibtn".
-fn stem(path: &str) -> &str {
+pub(crate) fn stem(path: &str) -> &str {
     let name = path.rsplit_once('/').map_or(path, |(_, name)| name);
     let end = name.len().saturating_sub(END.len());
     match name.get(end..) {

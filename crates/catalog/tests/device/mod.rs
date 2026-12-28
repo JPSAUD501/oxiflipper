@@ -35,6 +35,7 @@ impl Device {
     }
 
     /// Presses a key as the person sees it, and gives them the time to see what it did. `meanwhile` is done all the time.
+    #[allow(dead_code, reason = "each file of tests is a program of its own, and not all of them press keys so")]
     pub fn press_for(&mut self, key: Key, milliseconds: u32, meanwhile: &mut dyn FnMut(&mut Self)) {
         // Even the end of the key is for the way the picture was as it went down.
         let key = self.shell.settings.turn.pressed(key);
@@ -46,6 +47,7 @@ impl Device {
         self.wait_and(400, meanwhile);
     }
 
+    #[allow(dead_code, reason = "see `press_for`")]
     pub fn wait_and(&mut self, milliseconds: u32, meanwhile: &mut dyn FnMut(&mut Self)) {
         for _ in 0..milliseconds / 10 {
             self.now += 10;
@@ -61,7 +63,7 @@ impl Device {
             let Work::Home(work) = &order.work else { return Some(order) };
             let found = match work {
                 home::Work::Things => home::Found::Things(false),
-                home::Work::Waits => home::Found::Waits(home::Waits { is_read: true, ..Default::default() }),
+                home::Work::Waits => home::Found::Waits(Default::default()),
                 _ => home::Found::Count(0),
             };
             self.shell.tell(order.number, Told::Found(Found::Home(found)));

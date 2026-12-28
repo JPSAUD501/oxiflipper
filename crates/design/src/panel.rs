@@ -5,6 +5,7 @@ use crate::{
     action::Action,
     canvas::{Area, Canvas},
     drawing,
+    feel::Place,
     keys::{Key, Touch, Turn},
     letters::{Align, Weight},
     steps::toward,
@@ -59,6 +60,7 @@ const TURN_IT: Drawing<'static> = drawing!("..###.." ".#...#." "#.....#" "#.....
 impl Panel<'_> {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let is_turned = !canvas.is_portrait();
+        canvas.feels().at = Some(Place { at: self.selected, of: 0 });
         self.draw_upright(&mut canvas.upright());
         if is_turned {
             hint(canvas);

@@ -3,26 +3,32 @@
 //! The first screen, the lists that only lead on, and the questions before something that costs battery or time.
 
 use oxiflipper_design::{Action, Content, Detail, Icon, List, Name, Row, Text, Touch, View, step};
-use oxiflipper_ui::{Around, Both, Change, Shown, Sight, Stays, settings::TrackMemory, words::common};
+use oxiflipper_ui::{Around, Both, Change, Ending, Shown, Sight, Stays, settings::TrackMemory, words::common};
 
 use crate::{
-    Give, Options, Place, Screen, TITLE,
+    Give, Options, Place, Screen, TITLE, What,
     body::{self, DEVICE},
+    health::{Health, PROBLEMS},
     inside::{LOG, MEMORY, TASKS, TRACK},
     page::{MOVED, Page, Then, icon, turned},
     radios::{self, RADIOS},
     samples::{self, SAMPLES},
     usb::USB,
+    work::Found,
 };
 
 const DEBUG: Both = Both("Debug", "Depuração");
 const SLEEP: Both = Both("Sleep", "Sono");
 const DEEP: Both = Both("Deep", "Profundo");
 const LIGHT: Both = Both("Light", "Leve");
+const SIGNALS: Both = Both("Signals", "Sinais");
+const ON_PINS: Both = Both("Pins 2, 5", "Pinos 2, 5");
+const OFF: Both = Both("Off", "Desligado");
 const TURN_ON: Both = Both("Turn on", "Ligar");
 
 /// After the two rows that change something.
-const LINKS: [(Both, Place); 7] = [
+const LINKS: [(Both, Place); 8] = [
+    (PROBLEMS, Place::Problems),
     (LOG, Place::Log),
     (MEMORY, Place::Memory),
     (TASKS, Place::Tasks),
@@ -35,13 +41,19 @@ const LINKS: [(Both, Place); 7] = [
 #[derive(Stays)]
 pub(crate) struct Start {
     selected: usize,
+    health: Option<Health>,
 }
 
 impl Start {
-    const ROWS: usize = 2 + LINKS.len();
+    /// The last one, and only in debug mode.
+    const SIGNAL_PINS: usize = 2 + LINKS.len();
 
     pub fn new(row: usize) -> Self {
-        Self { selected: row.min(Self::ROWS - 1) }
+        Self { selected: row.min(Self::SIGNAL_PINS), health: None }
+    }
+
+    fn rows(is_debug: bool) -> usize {
+        Self::SIGNAL_PINS + usize::from(is_debug)
     }
 }
 
@@ -49,17 +61,23 @@ impl Page for Start {
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let change = Action::press(sight.say(common::CHANGE));
         let system = &sight.settings.system;
+        let problems = self.health.map(|health| health.words(sight.language()));
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-            show(match at {
-                0 => Row::new(sight.say(DEBUG), change).detail(Detail::Switch(system.debug)),
-                1 => {
+            show(match (at, &problems) {
+                (0, _) => Row::new(sight.say(DEBUG), change).detail(Detail::Switch(system.debug)),
+                (1, _) => {
                     let now = sight.say(if system.deep_sleep { DEEP } else { LIGHT });
                     Row::new(sight.say(SLEEP), change).detail(Detail::Choice(now.into()))
+                }
+                (2, Some(count)) => link(sight, PROBLEMS).detail(Detail::News(count.as_str().into())),
+                (Self::SIGNAL_PINS, _) => {
+                    let now = sight.say(if system.signal_pins { ON_PINS } else { OFF });
+                    Row::new(sight.say(SIGNALS), change).detail(Detail::Choice(now.into()))
                 }
                 _ => link(sight, LINKS[(at - 2).min(LINKS.len() - 1)].0),
             });
         };
-        let list = List { count: Self::ROWS, selected: self.selected, row: &row, empty: None };
+        let list = List { count: Self::rows(system.debug), selected: self.selected, row: &row, empty: None };
         to.view("", &View::new(sight.say(TITLE), Content::List(list)));
     }
 
@@ -69,10 +87,29 @@ impl Page for Start {
             (0, Some(_)) => around.change_device().system.debug = false,
             (1, Some(_)) if around.settings().system.deep_sleep => return Then::To(Place::Sleep),
             (1, Some(_)) => around.change_device().system.deep_sleep = true,
+            (Self::SIGNAL_PINS, Some(_)) => {
+                let system = &mut around.change_device().system;
+                system.signal_pins = !system.signal_pins;
+            }
             (at, _) if is_ok => return Then::To(LINKS[(at - 2).min(LINKS.len() - 1)].1),
-            _ => self.selected = step(self.selected, Self::ROWS, touch),
+            _ => self.selected = step(self.selected, Self::rows(around.settings().system.debug), touch),
         }
         MOVED
+    }
+
+    fn what(&self) -> Option<What> {
+        Some(What::Health)
+    }
+
+    fn found(&mut self, found: Found, _: &mut Around<'_, '_, Options>) -> Change {
+        let Found::Health(health) = found else { return Change::Stay };
+        self.health = Some(health);
+        Change::Progress
+    }
+
+    /// Nobody asked for that look by opening this, so one that fails is no news.
+    fn over(&mut self, _: Ending) -> Change {
+        Change::Progress
     }
 
     fn row(&self) -> Option<usize> {
@@ -231,7 +268,8 @@ impl Page for Warning {
 
 pub(crate) fn scenes(give: &mut Give<'_>) {
     give("", Place::Start, Screen::Start(Start::new(0)));
-    give("on-a-link", Place::Start, Screen::Start(Start::new(2)));
+    let health = Some(Health { crystal_runs: false, tight: None });
+    give("on-a-link", Place::Start, Screen::Start(Start { health, ..Start::new(2) }));
     give("", Place::Debug, Screen::Debug(Warning::debug()));
     give("", Place::Sleep, Screen::Sleep(Warning::sleep()));
     give("", Place::Needed, Screen::Needed(Warning::needed("Pin 10")));

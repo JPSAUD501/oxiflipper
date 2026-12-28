@@ -13,19 +13,12 @@ use oxiflipper_ports::codes::{
 use oxiflipper_ports::{Clock, Files, Radio};
 
 use super::air::{Catcher, Caught, There, Tuner};
-use super::card::each;
-use super::{SIGNALS, Trouble, log, owner, read, secret, without};
+use super::card::{each_within, preset_in};
+use super::{SIGNALS, Trouble, owner, place, read, secret, without};
 use crate::{FOLDER, Found, Held, Learning, Meaning, Moment, Of, Repeats, Wants, WhenFull, report::Senses};
 
 /// What a remote of KeeLoq has as its button while it says its seed.
 const TEACHING: u8 = 0xF;
-
-/// The same remote for a receiver whose remotes have this seed.
-pub fn with_seed(codes: &dyn Codes, code: &Code, seed: NonZeroU32, secret: &Secret) -> Result<Code, Refused> {
-    // Its counter goes on from where it is, and only its own seed says where that is.
-    let remote = codes.remote(code, secret).filter(|remote| remote.counter.is_some()).ok_or(Refused::NoSeed)?;
-    codes.with_remote(&code.with(Extra::Seed(Some(seed.get()))), &remote, secret)
-}
 
 #[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send_file`")]
 pub async fn learn(
@@ -45,14 +38,21 @@ pub async fn learn(
             None => return Err(without(files, Refused::NoMaker).await),
         },
     };
+    held.forget(Of::Beside);
     let frequency = how.setting.frequency;
     let mut catcher = Catcher::new(codes, frequency, Selection::ALL, Senses::default(), false, &mut []);
-    let mut tuner = Tuner::new(&how.setting, files, held, tell).await?;
+    let mut tuner = match &how.like_file {
+        Some(path) => {
+            let preset = preset_in(place(path.as_str())?, files).await?;
+            Tuner::with(&how.setting, preset, held, tell).await?
+        }
+        None => Tuner::new(&how.setting, files, held, tell).await?,
+    };
     loop {
         let used = tuner.go(radio, frequency).await?;
         let mut there = There::new(radio, clock, used);
         loop {
-            let code = match catcher.next(codes, &mut there).await {
+            let code = match catcher.next(codes, &mut there).await? {
                 Caught::Code(code) => code,
                 Caught::Elsewhere => break,
                 Caught::Nothing | Caught::Bits | Caught::Report(_) => continue,
@@ -73,20 +73,15 @@ pub async fn learn(
                         strength: there.loudness(),
                         when: clock.date(),
                         place: None,
-                        of: Of::Air,
+                        of: Of::Beside,
                     };
                     let mut news = [None, None];
                     let mut places = news.iter_mut();
-                    let at = held.keep(codes, &code, &moment, Repeats::OneRow, WhenFull::RemoveOld, &mut |found| {
+                    held.keep(codes, &code, &moment, Repeats::OneRow, WhenFull::RemoveOld, &mut |found| {
                         if let Some(place) = places.next() {
                             *place = Some(found);
                         }
                     });
-                    // The screen goes on once it knows, and nobody waits for the card after that.
-                    if let Some(at) = at {
-                        held.note(at, moment.strength, false);
-                        let _ = log::keep(files, held, at, None).await;
-                    }
                     for found in news.into_iter().flatten() {
                         tell.fact(found).await;
                     }
@@ -123,6 +118,7 @@ fn of_owner(codes: &dyn Codes, code: &Code, owner: &Owner, seed: NonZeroU32) -> 
     Some(code)
 }
 
+/// The remotes of this maker, in whichever folder.
 pub async fn others(
     maker: &str,
     path: &str,
@@ -131,58 +127,29 @@ pub async fn others(
     codes: &dyn Codes,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
-    of_folder("", maker, path, files, cipher, codes, tell).await?;
-    // One after the other, so that there is only one list of names in memory.
-    for number in 0.. {
-        let (mut left, mut folder) = (number, None);
-        each(SIGNALS.itself(), files, async |_, name, is_folder| {
-            match (is_folder, left) {
-                (true, 0) => {
-                    folder = Line::whole(name);
-                    return ControlFlow::Break(());
-                }
-                (true, _) => left -= 1,
-                (false, _) => {}
+    let mut bits = BinRaw::EMPTY;
+    each_within(
+        files,
+        |_| true,
+        async |files, name| {
+            let is_itself = path.strip_prefix(FOLDER).and_then(|path| path.strip_prefix('/')) == Some(name);
+            let Ok(other) = SIGNALS.path(name) else { return ControlFlow::Continue(()) };
+            if is_itself {
+                return ControlFlow::Continue(());
+            }
+            // A file that makes no sense is of another maker.
+            let Ok((saved, _)) = read(files, other, &mut bits).await else { return ControlFlow::Continue(()) };
+            let Signal::Code(code) = saved.signal else { return ControlFlow::Continue(()) };
+            // Only a file without a name has to be opened with the keys.
+            let code = match code.maker().name {
+                None if code.protocol() == Protocol::KeeLoq => secret(files, cipher, codes, code).await.0,
+                _ => code,
+            };
+            if code.maker().name.is_some_and(|name| name.as_str() == maker) {
+                tell.fact(Found::File { name: Line::of(name), is_folder: false }).await;
             }
             ControlFlow::Continue(())
-        })
-        .await?;
-        let Some(folder) = folder else { break };
-        of_folder(folder.as_str(), maker, path, files, cipher, codes, tell).await?;
-    }
-    Ok(())
-}
-
-/// The remotes of this maker that are in one folder. A file that makes no sense is of another one.
-async fn of_folder(
-    folder: &str,
-    maker: &str,
-    path: &str,
-    files: &mut Files<'_>,
-    cipher: &mut dyn Cipher,
-    codes: &dyn Codes,
-    tell: &Tell<'_, Found>,
-) -> Result<(), Trouble> {
-    let slash = if folder.is_empty() { "" } else { "/" };
-    let mut bits = BinRaw::EMPTY;
-    each(SIGNALS.path(folder)?, files, async |files, name, is_folder| {
-        let name = Line::from_format(format_args!("{folder}{slash}{name}"));
-        let other = Line::from_format(format_args!("{FOLDER}/{}", name.as_str()));
-        if is_folder || other.as_str() == path {
-            return ControlFlow::Continue(());
-        }
-        let Ok(other) = SIGNALS.path(name.as_str()) else { return ControlFlow::Continue(()) };
-        let Ok((saved, _)) = read(files, other, &mut bits).await else { return ControlFlow::Continue(()) };
-        let Signal::Code(code) = saved.signal else { return ControlFlow::Continue(()) };
-        // Only a file without a name has to be opened with the keys.
-        let code = match code.maker().name {
-            None if code.protocol() == Protocol::KeeLoq => secret(files, cipher, codes, code).await.0,
-            _ => code,
-        };
-        if code.maker().name.is_some_and(|name| name.as_str() == maker) {
-            tell.fact(Found::File { name, is_folder }).await;
-        }
-        ControlFlow::Continue(())
-    })
+        },
+    )
     .await
 }

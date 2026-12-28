@@ -10,7 +10,7 @@ description: Uses a Flipper Zero that runs Oxiflipper through the `oxi` program 
 
 ## Who may act
 
-- **The person pairs, and you do not.** When you get `NOT_PAIRED`, ask them to run `oxi pair` and to answer on the Flipper.
+- **The person pairs, and you do not.** When you get `NOT_PAIRED`, ask them to run `oxi pair` and to answer on the Flipper. `oxi console` is theirs too: do not use it to get around a pairing.
   Never answer for them, never look for the secret of a pairing, and never read or copy the files where oxi keeps it.
 - **Back is final.** `STOPPED_BY_PERSON` (exit code 5) means that they pressed Back to stop you. Do not try again, and do
   not look for another way. Say what you were doing, and wait until they say that you may go on. The Flipper itself
@@ -36,6 +36,20 @@ whole display and goes on until you end it, so use it only when they want to see
 Files are in `/ext`, the SD card: `/ext/infrared` (`.ir`), `/ext/subghz` (`.sub`), `/ext/nfc` (`.nfc`), `/ext/lfrfid`
 (`.rfid`), `/ext/ibutton` (`.ibtn`), `/ext/badusb` (`.txt`).
 
+## Apps and firmware
+
+- **An app of the person:** `oxi app new "<name>"` begins one in a new folder, and `cargo test` there tries its keys. Look at
+  the pictures that `cargo run` draws in `pictures`. `oxi app build` makes its `.oxi` file. Never show it on their Flipper when they only asked
+  for the app.
+- **On the Flipper:** `oxi app put <file or folder>`, `oxi app list`, `oxi app remove <id>`. `oxi app run <file or folder>` stays until
+  the app closes, so give it `--for <seconds>`, or run it in the background. In the answer `refusal` is empty when it closed as it should.
+  `--replace` closes another app that is open: ask first.
+- **A script of the person:** `oxi script new "<name>"` begins one in a new folder, in TypeScript. `oxiflipper` there has the
+  types of all that a script can use: read those, and do not guess. `npx -p typescript tsc -p .` finds mistakes. Nothing is built.
+- **A firmware:** `oxi update send <folder>` only when the person asked for that package on that Flipper. It then asks them on the
+  Flipper and waits for a minute, so tell them to look there before you run it. It ends when the Flipper is back, after a few minutes,
+  so give it time. Never unplug it or start it again meanwhile.
+
 A theme is a folder in `/ext/asset_packs`. `oxi theme pack <folder>` makes one from PNG pictures, with no Flipper, and
 `oxi theme check <folder>` says what the Flipper would leave out of it. With `--preview <file.png>`, `check` also draws it: look
 at that picture before you say that a theme is good. `pack` does not replace a folder that `oxi` did not make, or that was changed
@@ -57,4 +71,4 @@ since: ask the person before you add `--over`.
 | `UNSUPPORTED` | 7 | This firmware cannot do it yet. Do not try again, and say so. |
 
 With no Flipper at hand, `oxi simulate` runs one, and `--device sim:4242` uses it. Its keys are typed where it runs, and they
-are the person's too.
+are the person's too. It has no radio, so it says nothing about whether a real card or gate would answer.

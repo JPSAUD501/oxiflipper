@@ -8,12 +8,12 @@ use oxiflipper_design::{
     Value, View, leap, step, within,
 };
 use oxiflipper_protocol::oxi::{InfraredSend, ProblemCode, Request};
-use oxiflipper_ui::{Around, At, Both, Change, Choice, Language, Route, Shown, Step, words::common};
+use oxiflipper_ui::{Around, At, Both, Change, Choice, Language, Route, Shown, Step, Wrong, words::common};
 
 use crate::{
     Found, HearAs, Infrared, Options, SendFrom,
     act::beside,
-    ask::{Result, Said, whole},
+    ask::{FIELDS, Result, Said, button},
     button::Button,
     keys::{Keys, Learned, Names},
     part::Scenes,
@@ -50,12 +50,12 @@ impl Scenes for Remote {
     fn ask(area: &mut Infrared, request: &Request<'_>) -> Result<()> {
         match request {
             Request::SignalSend(asked) => {
-                let what = Wanted::Named(whole(asked.button, ProblemCode::NotFound)?);
+                let what = Wanted::Named(button(asked.button)?);
                 let how = if asked.is_held { How::Held } else { How::Times(asked.times.max(1)) };
                 area.is_asked(asked.path, Screen::Sending { what, how })
             }
             Request::InfraredSend(asked) => area.is_asked("", sending(asked)?),
-            _ => Err(ProblemCode::Unsupported),
+            _ => Err(ProblemCode::Unsupported.into()),
         }
     }
 
@@ -76,7 +76,7 @@ impl Scenes for Remote {
                         let (address, command) = (message.address(), message.command());
                         Line::from_format(format_args!("{} {address:02X} {command:02X}", message.protocol().name()))
                     }
-                    Wanted::Given(Given::Raw(carrier, _)) => kilohertz(carrier.frequency),
+                    Wanted::Given(Given::Raw(carrier, _) | Given::File(carrier, _)) => kilohertz(carrier.frequency),
                     Wanted::Named(_) => title,
                 };
                 let message = Message {
@@ -240,12 +240,13 @@ impl Scenes for Remote {
 
 /// What to send that is not saved, and for how long.
 fn sending(asked: &InfraredSend<'_>) -> Result<Screen> {
-    let InfraredSend { protocol, address, command, times, hold, timings, carrier, duty } = *asked;
-    let what = Wanted::Given(Said { protocol, address, command, timings, carrier, duty }.signal()?);
+    let InfraredSend { protocol, address, command, times, hold, timings, timings_file: file, carrier, duty } = *asked;
+    let said = Said { protocol, address, command, timings, file, carrier, duty, fields: FIELDS };
+    let what = Wanted::Given(said.signal()?);
     let how = match (times, hold) {
         (times, 0) => How::Times(times.max(1)),
         (0, hold @ 1..=LONGEST_HOLD) => How::For(hold),
-        _ => return Err(ProblemCode::Invalid),
+        _ => return Err(Wrong::value("hold")),
     };
     Ok(Screen::Sending { what, how })
 }

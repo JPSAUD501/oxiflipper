@@ -11,7 +11,7 @@ use cortex_m::{asm, interrupt, peripheral::SCB};
 use oxiflipper_rescue::{LARGEST_UPDATER, Mode, Page, Program};
 use stm32_metapac::{FLASH, SYSCFG, syscfg::vals::MemMode};
 
-use crate::{kept, pins};
+use crate::{Keys, clock, kept, light, pins};
 
 /// Where every firmware for the Flipper puts an updater before it starts it.
 const MEMORY: *mut u8 = 0x2000_0000 as _;
@@ -47,7 +47,7 @@ pub fn myself() -> &'static [u8] {
 /// Starts the firmware that is behind the journal, with the chip almost as after a reset.
 pub fn run_firmware() -> ! {
     const VECTORS: u32 = Page::START + Page::FIRMWARE as u32 * oxiflipper_rescue::PAGE as u32;
-    pins::forget();
+    forget();
     // SAFETY: `Seen::has_firmware` says that vectors are there. The firmware takes nothing from this program.
     unsafe {
         (*SCB::PTR).vtor.write(VECTORS);
@@ -61,13 +61,30 @@ pub fn run_rom() -> ! {
     const VECTORS: *const u32 = 0x1fff_0000 as _;
     // There after each start of the chip (ES0394, 2.2.9), and it would stop the bootloader from writing.
     FLASH.sr().write(|w| w.set_optverr(true));
-    pins::forget();
+    forget();
     SYSCFG.memrmp().modify(|w| w.set_mem_mode(MemMode::SystemFlash));
     // SAFETY: ST's program is there on every chip, and begins with its vectors.
     unsafe { asm::bootload(VECTORS) }
 }
 
+/// What this program used is as after a reset.
+fn forget() {
+    light::forget();
+    clock::forget();
+    pins::forget();
+}
+
+/// As soon as the keys are up. OK would start ST's bootloader and Left the recovery, and either is often the key that led
+/// here. One that is stuck has ten seconds.
 pub fn restart(mode: Mode) -> ! {
     kept::set_mode(mode);
+    for _ in 0..500 {
+        let keys = Keys::read();
+        // A contact that opens is at rest after this.
+        clock::wait(20_000);
+        if keys == Keys::default() {
+            break;
+        }
+    }
     SCB::sys_reset()
 }

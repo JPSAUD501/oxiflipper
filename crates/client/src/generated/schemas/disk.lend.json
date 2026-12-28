@@ -1,0 +1,65 @@
+{
+  "name": "disk.lend",
+  "description": "Gives a disk image to the computer at the USB cable, as a disk of its own. The computer can change everything on it, unless `read_only`. It has it until the person ejects it there, the cable comes out, or somebody stops the job, and until then nobody else can use the file: they hear FILE_IN_USE.\n\nThe cable can be one thing at a time. When something uses it, such as this program itself, the answer is BUSY and nothing changes: ask by Bluetooth, or ask the person to do it on the Flipper.",
+  "effect": "REPLACES",
+  "longestMs": 43200000,
+  "isPlanned": true,
+  "tool": "files_replace",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "A file whose name ends in \".img\"."
+      },
+      "read_only": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "state": {
+        "type": "string",
+        "enum": [
+          "NO_CABLE",
+          "WAITS",
+          "LENT",
+          "EJECTED",
+          "UNPLUGGED",
+          "TAKEN",
+          "EMPTY",
+          "STOPPED"
+        ],
+        "description": "NO_CABLE: The cable is not in. WAITS: The computer has not asked for it yet. LENT: The computer has it. EJECTED: It was ejected at the computer, and all is saved. UNPLUGGED: The cable came out. What the computer wanted to write last may be missing. TAKEN: Something else uses the cable: `user`. EMPTY: There is no disk in the file. STOPPED: It was stopped here."
+      },
+      "read_kilobytes": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "written_kilobytes": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "user": {
+        "type": "string",
+        "maxLength": 48,
+        "description": "Who has the cable, by the name that the person knows it by. Empty when it has none."
+      }
+    },
+    "required": [
+      "state",
+      "read_kilobytes",
+      "written_kilobytes",
+      "user"
+    ]
+  }
+}

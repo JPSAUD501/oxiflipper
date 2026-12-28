@@ -11,7 +11,7 @@ use std::{
 };
 
 use oxiflipper_files::parts;
-use oxiflipper_packs::{AnimationReader, Entry, Letters, Size, is_name};
+use oxiflipper_packs::{AnimationReader, Entry, Form, Letters, Size, TOGETHER, Together, UPRIGHT, is_name};
 
 use crate::{
     Error, Kind, letters,
@@ -40,6 +40,8 @@ pub struct Packed {
     pub(crate) name: String,
     /// By their paths, from the folder of the theme on.
     pub files: BTreeMap<String, File>,
+    /// The pictures that are together in one of these files, by the paths that they would have alone.
+    pub(crate) inside: BTreeMap<String, File>,
     pub(crate) problems: Problems,
 }
 
@@ -96,11 +98,20 @@ fn is_on_card(name: &str) -> bool {
 }
 
 impl Theme {
-    /// Turns all of it into the files of a theme. What is wrong with one file hides nothing of the others, and only a
-    /// folder that cannot be read is an error.
+    /// Turns all of it into the files of a theme, as Momentum's packer does, so that it works in both firmwares. What is
+    /// wrong with one file hides nothing of the others, and only a folder that cannot be read is an error.
     pub fn pack(&self) -> Result<Packed, Error> {
-        let mut packing =
-            Packing { folder: &self.folder, packed: Packed { name: self.name.clone(), ..Packed::default() } };
+        self.pack_as(Across::Each)
+    }
+
+    /// The same for our firmware alone: the pictures of an animation are all in one file, so a card does not get thousands.
+    pub fn pack_together(&self) -> Result<Packed, Error> {
+        self.pack_as(Across::Together)
+    }
+
+    fn pack_as(&self, across: Across) -> Result<Packed, Error> {
+        let packed = Packed { name: self.name.clone(), ..Packed::default() };
+        let mut packing = Packing { folder: &self.folder, across, packed };
         for name in Listed::of(&self.folder)?.folders {
             if let Some(part) = PARTS.iter().find(|part| part.eq_ignore_ascii_case(&name) && **part != name) {
                 packing.says(Kind::Wrong, &name, format!("it is not looked at. Call the folder {part}"));
@@ -148,8 +159,17 @@ impl Packed {
     }
 }
 
+/// Where the pictures for the display held across go.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Across {
+    /// To a file for each, because Momentum opens nothing else.
+    Each,
+    Together,
+}
+
 struct Packing<'a> {
     folder: &'a Path,
+    across: Across,
     packed: Packed,
 }
 
@@ -218,7 +238,9 @@ impl Packing<'_> {
                 self.says(Kind::Wrong, LIST, format!("\"{name}\" cannot be the name of an animation"));
                 continue;
             }
-            self.animation(&format!("Anims/{name}"))?;
+            let folder = format!("Anims/{name}");
+            self.animation(&folder, Form::Wide)?;
+            self.animation(&format!("{folder}/{UPRIGHT}"), Form::Upright)?;
         }
         for folder in folders {
             if !names.iter().any(|name| name.split('/').next() == Some(&folder)) {
@@ -230,14 +252,14 @@ impl Packing<'_> {
     }
 
     /// The list can name one that is not there. That is for the device to say.
-    fn animation(&mut self, folder: &str) -> Result<(), Error> {
+    fn animation(&mut self, folder: &str, form: Form) -> Result<(), Error> {
         let files = self.list(folder)?.files;
         if !files.iter().any(|name| name == "meta.txt") {
             return Ok(());
         }
         let from = format!("{folder}/meta.txt");
         let meta = with_plain_lines(&self.read(&from)?);
-        let size = size(&meta);
+        let size = size(&meta, form);
         self.add(from.clone(), &from, meta);
         for Source { name, stem, is_png } in sources(&files, "bm") {
             let Some(number) = stem.strip_prefix(FRAME) else { continue };
@@ -247,7 +269,7 @@ impl Packing<'_> {
                 Err(_) => stem.to_owned(),
             };
             let (from, to) = (format!("{folder}/{name}"), format!("{folder}/{stem}.bm"));
-            if self.packed.files.contains_key(&to) {
+            if self.packed.files.contains_key(&to) || self.packed.inside.contains_key(&to) {
                 self.says(Kind::Wrong, &from, format!("there is another picture for {stem}. Take one of them out"));
                 continue;
             }
@@ -268,7 +290,29 @@ impl Packing<'_> {
             } else {
                 self.read(&from)?
             };
-            self.add(to, &from, bytes);
+            match (form, self.across) {
+                (Form::Wide, Across::Each) => self.add(to, &from, bytes),
+                _ => _ = self.packed.inside.insert(to, File { bytes, from }),
+            }
+        }
+        self.together(folder, &files)
+    }
+
+    /// Puts the pictures of an animation that go together into one file. A theme that is packed already can have it.
+    fn together(&mut self, folder: &str, files: &[String]) -> Result<(), Error> {
+        let path = format!("{folder}/{TOGETHER}");
+        let (mut places, mut pictures) = (Vec::with_capacity(Together::PLACES), Vec::new());
+        for number in 0..=u8::MAX {
+            let picture = self.packed.inside.get(&format!("{folder}/{FRAME}{number}.bm"));
+            let place = picture.map_or(0, |_| Together::PLACES + pictures.len());
+            places.extend((place as u32).to_le_bytes());
+            pictures.extend(picture.iter().flat_map(|picture| &picture.bytes));
+        }
+        if !pictures.is_empty() {
+            self.add(path, folder, [places, pictures].concat());
+        } else if files.iter().any(|name| name == TOGETHER) {
+            let bytes = self.read(&path)?;
+            self.add(path.clone(), &path, bytes);
         }
         Ok(())
     }
@@ -456,8 +500,8 @@ fn names(list: &[u8]) -> BTreeSet<String> {
     names.map(|(_, name)| name.trim().replace('\\', "/")).filter(|name| name.len() <= Entry::LONGEST_NAME).collect()
 }
 
-fn size(meta: &[u8]) -> Option<Size> {
-    let mut reader = AnimationReader::new();
+fn size(meta: &[u8], form: Form) -> Option<Size> {
+    let mut reader = AnimationReader::of(form);
     let Ok(()) = parts(meta, |part| {
         // The device reads it again, and says what is wrong.
         let _ = reader.read(&part);

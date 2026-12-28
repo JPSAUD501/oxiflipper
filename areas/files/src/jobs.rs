@@ -3,10 +3,13 @@
 //! What takes long: the third part copies, moves between the card and a disk image, packs and gives back, and the last one
 //! unpacks. The screens are the same, so they have the same door, and only what does the work is another one.
 
-use oxiflipper_design::{Action, Content, Message, Picture, Progress, View};
-use oxiflipper_protocol::oxi::{FileCopyResult, FileMoveResult, FilePackResult, FileUnpackResult, TrashRestoreResult};
+use oxiflipper_design::{Action, Content, Message, Name, Picture, Progress, Turn, View};
+use oxiflipper_protocol::oxi::{
+    DiskMake, DiskMakeResult, FileCopyResult, FileMoveResult, FilePackResult, FileUnpackResult, TrashRestoreResult,
+};
+use oxiflipper_ui::Language;
 
-use crate::show::{DELETE, Seen, TRASH, message};
+use crate::show::{ONLY_FOR_GOOD, Seen, TRASH, message};
 #[allow(clippy::wildcard_imports, reason = "it is one part of the same thing")]
 use crate::*;
 
@@ -59,6 +62,11 @@ impl Files {
                 self.go_to_it(Under::Out)
             }
             (Task::ToTrash | Task::Delete | Task::Remove(_) | Task::Empty, _) => self.go_from_it(),
+            // Its menu, where it goes to the computer with one more key.
+            (Task::MakeDisk { .. }, _) => {
+                self.chosen = Do::ToComputer;
+                self.back_to_menu()
+            }
         }
     }
 
@@ -67,6 +75,7 @@ impl Files {
         let (task, is_back) = (job.task, touch == Touch::Press(Key::Back));
         match job.state {
             State::Done if matches!(touch, Touch::Press(_)) => self.end_job(),
+            State::InBoth if is_back || is_ok => self.end_job(),
             State::Failed(code) if is_back => self.go(self.after_no(task, code)),
             State::Stopped if is_back || is_ok => self.go(self.after_no(task, ProblemCode::StoppedByPerson)),
             State::Failed(code) if is_ok => {
@@ -87,16 +96,55 @@ impl Files {
         }
     }
 
-    pub(crate) fn stop_job(&mut self) -> Step {
+    pub(crate) fn stop_job(&mut self, around: &mut Us<'_, '_>) -> Step {
         let Screen::Job(job) = &mut self.screen else { return Change::Stay.into() };
-        if job.task.is_long() || matches!(self.why, Why::Program) {
-            job.state = State::Stopped;
+        if job.task.is_long() {
+            if !self.is_in_both(around) {
+                self.set_state(State::Stopped);
+            }
             return Change::Opened.into();
         }
         // It is done or it is not, and only the card knows.
         match self.no_other_kind(ProblemCode::StoppedByPerson) {
             After::Menu => self.go_from_it(),
             after => self.go(after),
+        }
+    }
+
+    fn set_state(&mut self, state: State) {
+        if let Screen::Job(job) = &mut self.screen {
+            job.state = state;
+        }
+    }
+
+    /// Whether the job is over between the two halves of a move that is a copy. It is on the screen then, and the thing is
+    /// the one in the new place.
+    fn is_in_both(&mut self, around: &mut Us<'_, '_>) -> bool {
+        let Screen::Job(Job { task: task @ Task::Move { is_copy: true, .. }, state, now, .. }) = &mut self.screen
+        else {
+            return false;
+        };
+        let Some(now) = now.take() else { return false };
+        *state = State::InBoth;
+        let task = *task;
+        self.go_along(task, now, around);
+        true
+    }
+
+    /// The thing is somewhere else now, and the favorites know it.
+    fn go_along(&mut self, task: Task, Now { path, is_folder, favorite }: Now, around: &mut Us<'_, '_>) {
+        if let Task::Move { .. } = task {
+            // A list that cannot let go of it says on the row that the thing is gone.
+            if image_of(path.as_str()).is_some() {
+                let _ = around.favorites().remove(&self.target());
+            } else {
+                around.has_moved(&self.path, &path, is_folder);
+            }
+        }
+        let source = if let Task::MakeDisk { .. } = task { Source::List } else { self.source };
+        self.take(path, is_folder, source);
+        if let (Task::Restore(_), Some(row)) = (task, favorite) {
+            let _ = around.favorites().add(self.target(), Some(row as usize));
         }
     }
 
@@ -110,6 +158,10 @@ impl Files {
             }
             Told::Found(Found::Now { path, is_folder, favorite }) => job.now = Some(Now { path, is_folder, favorite }),
             Told::Found(Found::Free(path)) if !matches!(self.why, Why::Program) => {
+                if let Task::MakeDisk { megabytes } = task {
+                    self.type_name(Naming::NewDisk { megabytes }, split(path.as_str()).1);
+                    return Change::Opened.into();
+                }
                 let act = match task {
                     Task::Unpack => Act::Unpack,
                     Task::Move { .. } => Act::Move,
@@ -118,6 +170,7 @@ impl Files {
                 self.type_name(Naming::New(act), split(path.as_str()).1);
                 return Change::Opened.into();
             }
+            Told::Found(Found::Free(path)) => around.is_free(split(path.as_str()).1),
             Told::Found(Found::Trashed(id)) => job.number = id,
             Told::Found(Found::Count(count)) => job.number = count,
             Told::Found(Found::Freed { bytes, left }) => (job.bytes, job.number) = (bytes, left),
@@ -128,28 +181,22 @@ impl Files {
             }
             Told::Found(_) => {}
             Told::Over(Ending::Done) => {
-                job.state = State::Done;
+                // What cannot be deleted is passed over, and nothing else says so.
+                let is_all = task != Task::Empty || job.number == 0;
+                job.state = if is_all { State::Done } else { State::Failed(ProblemCode::Failed) };
                 let now = job.now.take();
                 if let Task::ToTrash | Task::Delete = task {
+                    // A list that cannot take it says on the row that the thing is gone.
                     let _ = around.favorites().remove(&self.target());
                 }
-                if let Some(Now { path, is_folder, favorite }) = now {
-                    if let Task::Move { .. } = task {
-                        // Nothing says it to the person when no more changes can wait. Its row leads to nowhere then, and
-                        // says so.
-                        let _ = match image_of(path.as_str()) {
-                            Some(_) => around.favorites().remove(&self.target()).map(|_| ()),
-                            None => around.favorites().moved(&self.path, &path, is_folder),
-                        };
-                    }
-                    self.take(path, is_folder, self.source);
-                    if let (Task::Restore(_), Some(row)) = (task, favorite) {
-                        let _ = around.favorites().add(self.target(), Some(row as usize));
-                    }
+                if let Some(now) = now {
+                    self.go_along(task, now, around);
                 }
                 return Change::Opened.into();
             }
+            Told::Over(Ending::Failed(_)) if self.is_in_both(around) => return Change::Heard(Signal::Failed).into(),
             Told::Over(Ending::Failed(code)) => {
+                let Screen::Job(job) = &mut self.screen else { return Change::Stay.into() };
                 job.state = State::Failed(code);
                 // To delete for good makes room, and the trash has none.
                 let is_way_out = job.has_to_go_for_good();
@@ -172,7 +219,11 @@ impl Files {
 
     pub(crate) fn show_job(&self, job: &Job, to: &mut Shown<'_>, sight: Seen<'_, '_>) {
         let task = job.task;
-        let title = if task == Task::Empty { sight.say(TRASH).into() } else { self.title(sight) };
+        let title = match task {
+            Task::Empty => sight.say(TRASH).into(),
+            Task::MakeDisk { .. } => Name(split(job.to.as_str()).1).into(),
+            _ => self.title(sight),
+        };
         let press = |words: Both| Some(Action::press(sight.say(words)));
         let view = match job.state {
             State::Going { done, total } => {
@@ -182,7 +233,7 @@ impl Files {
                 } else {
                     let percent = u64::from(done.min(total)) * 100 / u64::from(total);
                     let progress = Some(Progress::Known(percent as u8));
-                    let is_new = matches!(task, Task::Copy | Task::Move { .. } | Task::Unpack | Task::Pack);
+                    let is_new = !matches!(task, Task::Delete | Task::Remove(_) | Task::Empty);
                     let picture = Picture::Icon(if is_new { Icon::SdCard } else { Icon::Trash });
                     Content::Message(Message { picture, heading, body: sight.say(KEEP_IN), progress })
                 };
@@ -192,28 +243,73 @@ impl Files {
                 let content = message(Picture::Icon(Icon::SdCard), sight.say(card::GONE), sight.say(card::PUT_BACK));
                 View { back: Some(sight.say(common::STOP)), ..View::new(title, content) }
             }
-            State::Done => View::new(title, message(Picture::Icon(Icon::Check), sight.say(task.done()), "")),
+            State::Done => {
+                let folder = names::on_card(split(self.path.as_str()).0);
+                let body = match sight.language() {
+                    _ if !task.leaves_it_there() => Line::default(),
+                    _ if folder.is_empty() => Line::of(sight.say(Both("On the SD card", "No cartão SD"))),
+                    Language::English => Line::from_format(format_args!("In {folder}")),
+                    Language::Portuguese => Line::from_format(format_args!("Em {folder}")),
+                };
+                let content = message(Picture::Icon(Icon::Check), sight.say(task.done()), body.as_str());
+                return to.view(task.on_screen(), &View::new(title, content));
+            }
             State::Stopped => {
                 let heading = sight.say(Both("Stopped", "Parado"));
                 let content = message(Picture::Icon(Icon::Stop), heading, sight.say(task.stopped()));
                 View { action: press(common::CLOSE), ..View::new(title, content) }
             }
+            State::InBoth => {
+                let heading = sight.say(Both("Only copied", "Só copiou"));
+                let body = Both("Part of the old one is still there", "Parte do antigo continua lá");
+                let content = message(Picture::Icon(Icon::Warning), heading, sight.say(body));
+                View { action: press(common::CLOSE), ..View::new(title, content) }
+            }
             State::Failed(code) => {
                 let action = match code {
-                    _ if job.has_to_go_for_good() => press(DELETE),
+                    // It opens the question.
+                    _ if job.has_to_go_for_good() => press(match sight.settings.turn {
+                        Turn::Portrait => ONLY_FOR_GOOD,
+                        Turn::Landscape | Turn::LeftHanded => Both("Delete for good", "Apagar de vez"),
+                    }),
                     ProblemCode::NotFound => press(common::CLOSE),
                     _ => press(common::TRY_AGAIN).map(Action::commits),
                 };
-                let content = message(
-                    Picture::Icon(Icon::Warning),
-                    sight.say(task.failed()),
-                    sight.say(task.why(code, self.writes_in_image())),
-                );
+                let (heading, body) = task.trouble(code, self.writes_in_image());
+                let content = message(Picture::Icon(Icon::Warning), sight.say(heading), sight.say(body));
                 View { action, ..View::new(title, content) }
             }
         };
         to.view(task.on_screen(), &view);
     }
+}
+
+/// What a program asked for, and where it is.
+fn job_of(request: &Request<'_>) -> Result<(Line, Job), Wrong> {
+    Ok(match request {
+        Request::FileCopy(request) => {
+            let job = Job::new(Task::Copy, on_card("to", request.to)?);
+            (on_card("path", request.path)?, Job { on_taken: request.on_taken, ..job })
+        }
+        Request::FileMove(request) => {
+            let (path, to) = (on_card("path", request.path)?, on_card("to", request.to)?);
+            let job = Job::new(Task::between(&path, &to, request.merge), to);
+            (path, Job { on_taken: request.on_taken, ..job })
+        }
+        Request::FileUnpack(request) => {
+            (on_card("path", request.path)?, Job::new(Task::Unpack, on_card("to", request.to)?))
+        }
+        Request::FilePack(request) => {
+            (on_card("path", request.path)?, Job::new(Task::Pack, on_card("to", request.to)?))
+        }
+        Request::TrashRestore(request) => (Line::of(CARD), Job::new(Task::Restore(request.number), Line::default())),
+        Request::DiskMake(DiskMake { megabytes: 0, .. }) => return Err(Wrong::value("megabytes")),
+        Request::DiskMake(request) => {
+            let (path, task) = (disks::path_of(request.path)?, Task::MakeDisk { megabytes: request.megabytes });
+            (path.clone(), Job::new(task, path))
+        }
+        _ => return Err(ProblemCode::Unsupported.into()),
+    })
 }
 
 impl Door<Files> for Jobs {
@@ -223,23 +319,7 @@ impl Door<Files> for Jobs {
     }
 
     fn ask(&self, area: &mut Files, request: &Request<'_>, around: &mut Us<'_, '_>) -> Result<(), ProblemCode> {
-        let (path, job) = match request {
-            Request::FileCopy(request) => {
-                let job = Job::new(Task::Copy, on_card(request.to)?);
-                (on_card(request.path)?, Job { on_taken: request.on_taken, ..job })
-            }
-            Request::FileMove(request) => {
-                let (path, to) = (on_card(request.path)?, on_card(request.to)?);
-                let job = Job::new(Task::between(&path, &to, request.merge), to);
-                (path, Job { on_taken: request.on_taken, ..job })
-            }
-            Request::FileUnpack(request) => (on_card(request.path)?, Job::new(Task::Unpack, on_card(request.to)?)),
-            Request::FilePack(request) => (on_card(request.path)?, Job::new(Task::Pack, on_card(request.to)?)),
-            Request::TrashRestore(request) => {
-                (Line::of(CARD), Job::new(Task::Restore(request.number), Line::default()))
-            }
-            _ => return Err(ProblemCode::Unsupported),
-        };
+        let (path, job) = job_of(request).map_err(|wrong| around.refuses(wrong))?;
         area.asked(path.as_str(), job, around)
     }
 
@@ -247,7 +327,7 @@ impl Door<Files> for Jobs {
         area.nature()
     }
 
-    fn show(&self, area: &Files, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    fn show(&self, area: &Files, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         if let Some(job) = area.job() {
             area.show_job(job, to, sight);
         }
@@ -262,8 +342,8 @@ impl Door<Files> for Jobs {
         area.end_job()
     }
 
-    fn stop(&self, area: &mut Files, _: &mut Us<'_, '_>) -> Step {
-        area.stop_job()
+    fn stop(&self, area: &mut Files, around: &mut Us<'_, '_>) -> Step {
+        area.stop_job(around)
     }
 
     fn work(&self, area: &Files) -> Option<Work> {
@@ -296,6 +376,7 @@ impl Door<Files> for Jobs {
             Task::Move { .. } => JobFound::FileMove(FileMoveResult { path, renamed: number }),
             Task::Unpack => JobFound::FileUnpack(FileUnpackResult { files: number }),
             Task::Pack => JobFound::FilePack(FilePackResult { files: number }),
+            Task::MakeDisk { .. } => JobFound::DiskMake(DiskMakeResult { path }),
             Task::Restore(_) => JobFound::TrashRestore(TrashRestoreResult { path }),
             _ => JobFound::Unknown,
         }

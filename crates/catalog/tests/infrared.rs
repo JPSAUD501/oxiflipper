@@ -976,6 +976,22 @@ fn a_program_sends_timings_and_holds_a_button() {
     ] {
         assert_eq!(port.ask_for(&Request::InfraredSend(wrong)), Err(code), "{wrong:?}");
     }
+
+    // All that a signal can have, which no message has room for.
+    let all: Vec<u32> = (0..1023).map(|at| 400 + at % 7 * 100).collect();
+    let text: String = all.iter().map(|length| format!("{length} ")).collect();
+    port.world.put("infrared/long.txt", &text);
+    port.world.forget();
+    let from = |timings_file| Request::InfraredSend(InfraredSend { timings_file, ..Default::default() });
+    port.ask_for(&from("/ext/infrared/long.txt")).expect("nothing goes on");
+    port.wait(3000);
+    assert_eq!(lengths(&port)[1..], all);
+    port.wait(2000);
+    port.world.forget();
+    port.world.put("infrared/long.txt", &text.repeat(2));
+    port.ask_for(&from("/ext/infrared/long.txt")).expect("nobody read it yet");
+    port.wait(3000);
+    assert!(port.world.plays().is_empty(), "{}", port.read());
 }
 
 /// The names of the libraries, and a part of one of them, is all that an agent needs to look for a TV with the person.
@@ -1281,6 +1297,24 @@ fn what_was_learned_and_not_saved_waits() {
         port.wait(500);
         assert!(port.device.screen() == "infrared" && !port.read().contains("Unsaved"), "{}", port.read());
     }
+}
+
+/// Only one can wait, so the one from before becomes a remote.
+#[test]
+fn what_waits_is_kept_when_another_remote_is_learned() {
+    let mut port = Port::learning();
+    port.press(&[Key::Back, Key::Back]);
+    port.wait(500);
+    assert_eq!(port.device.screen(), "infrared");
+    port.choose("Learn");
+    port.press(&[Key::Ok]);
+    port.wait(500);
+    assert_eq!(port.device.screen(), "infrared.learn", "{}", port.read());
+    port.hear("test_kaseikyo decoder_input3");
+    port.wait(1000);
+    let count = |port: &Port, path| port.world.file(path).map(|file| file.matches("\nname: ").count());
+    assert_eq!(count(&port, "infrared/Not saved.ir"), Some(2));
+    assert_eq!(count(&port, "infrared/.draft.ir"), Some(1));
 }
 
 /// New buttons for a remote wait too, and still know which one they are for.
@@ -2125,7 +2159,7 @@ fn an_area_gets_the_file_that_the_person_picks_in_another_one() {
     // A folder with nothing in it, back to the one before, and the file.
     port.press(&[Key::Ok]);
     port.wait(1000);
-    assert!(port.read().contains("None here"), "{}", port.read());
+    assert!(port.read().contains("No .ir file here"), "{}", port.read());
     port.press(&[Key::Back, Key::Down, Key::Ok]);
     port.wait(1000);
     assert!(port.device.screen() == "infrared.remote" && port.read().contains("\"TV\""), "{}", port.read());

@@ -12,8 +12,8 @@
 use oxiflipper_design::{Icon, Touch, step};
 use oxiflipper_protocol::oxi::{Effect, Operation, ProblemCode};
 use oxiflipper_ui::{
-    Area, Around, Arrival, Beside, Card, Change, Ending, Entry, Lead, Route, Shown, Sight, Stays, Step, To, Told,
-    Work as _,
+    Area, Around, Arrival, Beside, Card, Change, Ending, Entry, Lead, NewNames, Route, Shown, Sight, Stays, Step, To,
+    Told, Work as _,
 };
 
 mod baud;
@@ -163,7 +163,9 @@ impl Pins {
             }
             Went::Go(screen) => Step::Go(Route::to(screen)),
             Went::Card(trouble) => Step::Card(trouble),
-            Went::Save(keep, name) => self.cover(Over::Naming(Naming::new(keep, name.as_str()))),
+            Went::Save(keep, word) => {
+                self.cover(Over::Naming(Naming::new(keep, word, NewNames::of(around.settings()))))
+            }
         }
     }
 
@@ -245,7 +247,11 @@ impl Pins {
     fn hear_switch(&mut self, told: Told<Found>) -> Step {
         let Told::Found(Found::Supply(Supply::Failed(fault))) = told else { return Change::Stay.into() };
         let is_asking = matches!(&self.tool, Current::Home(home) if home.is_asking());
-        if is_asking || self.over.is_some() {
+        if is_asking || matches!(self.over, Some(Over::NoPower { .. })) {
+            // It says so already, or is about to.
+            return Change::Progress.into();
+        }
+        if self.over.is_some() {
             return Change::Stay.into();
         }
         self.cover(Over::NoPower { fault, is_switch: true })
@@ -263,6 +269,7 @@ impl Pins {
         let Some(tool) = T::tool_mut(&mut self.tool) else { return Change::Stay.into() };
         match told {
             Told::Found(Found::Taken(taken)) => {
+                around.is_held_by(taken.by.as_str());
                 self.taken = Some(taken);
                 Change::Stay.into()
             }
@@ -373,8 +380,8 @@ impl Area for Pins {
         Self::code(self.part()).is_unsaved(self)
     }
 
-    fn unheard(found: &Found) -> Option<Arrival> {
-        let Found::Supply(Supply::Failed(fault)) = found else { return None };
+    fn lasted(_: &Work, told: Told<&Found>, _: &mut Options, _: u32) -> Option<Arrival> {
+        let Told::Found(Found::Supply(Supply::Failed(fault))) = told else { return None };
         Some(LostPower::because(*fault))
     }
 

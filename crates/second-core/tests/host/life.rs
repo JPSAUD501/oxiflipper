@@ -4,12 +4,13 @@
 
 use oxiflipper_bluetooth::{Address, AddressKind, Beacon, Pace, Power, RootKeys};
 use oxiflipper_second_core::{
-    Channel, Code, Found, Host, Kind, News, Pattern, Role, Speed, Stack, Test, Unfit, Unsupported, Version, Why,
+    Channel, Code, Found, Host, Kind, LocalVersion, News, Pattern, Role, Speed, Stack, Test, Unfit, Unsupported,
+    Version, Why,
 };
 
 use crate::{
     momentum::{host, phone},
-    radio::{Radio, answer, connected, disconnected, of_st, pace_changed, paired, written},
+    radio::{Radio, answer, bare_of_st, connected, disconnected, of_st, pace_changed, paired, written},
 };
 
 const LETS_GO: &str = "FC93 010813";
@@ -74,6 +75,15 @@ fn a_wrong_code_ends_the_link_and_the_device_can_be_found_again() {
     assert_eq!(radio.asked, ["seen every 128 to 160, services 028230, name Oracle"]);
 }
 
+/// The phone forgot this device, and the radio stack did not forget the phone.
+#[test]
+fn a_phone_that_forgot_the_device_can_pair_again() {
+    let (mut radio, mut host) = met(6);
+    radio.tell(&mut host, &bare_of_st(0x0405), 0);
+    assert_eq!(radio.asked, ["FC95 0108"]);
+    assert_eq!(radio.tell(&mut host, &paired(0), 0), Some(News::Paired));
+}
+
 /// What ST's core gives as the least and the most, when it is asked for a pace.
 fn paces(radio: &mut Radio) -> Vec<String> {
     let asked = std::mem::take(&mut radio.asked);
@@ -86,7 +96,7 @@ fn it_asks_for_the_fastest_first_and_then_for_what_serves() {
     // 60 ms, which is too slow to leave.
     let (mut radio, mut host) = met(48);
     assert!(paces(&mut radio).is_empty(), "not before the phone starts to pair");
-    radio.tell(&mut host, &of_st(0x0404, &[]), 0);
+    radio.tell(&mut host, &bare_of_st(0x0404), 0);
     assert_eq!(paces(&mut radio), ["06000600"]);
     radio.tell(&mut host, &of_st(0x0800, &NO), 0);
     assert_eq!(paces(&mut radio), ["06002400"]);
@@ -96,7 +106,7 @@ fn it_asks_for_the_fastest_first_and_then_for_what_serves() {
 
     // One that never gives in is left alone.
     let (mut radio, mut host) = met(48);
-    radio.tell(&mut host, &of_st(0x0404, &[]), 0);
+    radio.tell(&mut host, &bare_of_st(0x0404), 0);
     let asked = (0..20).filter(|_| {
         radio.tell(&mut host, &of_st(0x0800, &NO), 0);
         !paces(&mut radio).is_empty()
@@ -206,6 +216,19 @@ fn a_test_of_the_radio_leaves_the_power_as_it_was() {
     assert_eq!(host.heard(&answer(count.number(), 0, &[0x10, 0x27, 0, 0]), 0), Some(News::Counted(10_000)));
     assert_eq!(radio.asked, ["power 1F, high 1", "FC15 1300", "FC16 ", "power 19, high 1", "2034 13250102"]);
     assert!(host.next(0).is_none());
+}
+
+#[test]
+fn it_reads_which_controller_answers() {
+    let (mut radio, mut host) = with_session();
+    host.ask_version();
+    let asked = host.next(0).expect("the question");
+    assert_eq!(asked.number(), 0x1001);
+    // The numbers of a real one, as Momentum prints them.
+    host.heard(&answer(asked.number(), 0, &[12, 0x35, 0x01, 12, 0x30, 0, 0x01, 0x21]), 0);
+    let version = LocalVersion { status: 0, hci: 12, hci_revision: 309, link: 12, maker: 48, link_revision: 8_449 };
+    assert_eq!(host.take_version(), Some(version));
+    assert_eq!((host.take_version(), radio.talk(&mut host, 0).len()), (None, 0));
 }
 
 /// Upstream looks at the second number alone, and would refuse 2.0.

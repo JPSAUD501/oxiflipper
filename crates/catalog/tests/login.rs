@@ -11,17 +11,15 @@ use oxiflipper_area_login::{self as login, job};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_hash::sha256;
-use oxiflipper_ports::{self as ports, Asking, Desk, Files, Slot, serve};
-use oxiflipper_pretend::Tasks;
+use oxiflipper_ports::{Asking, Desk, Files, Slot, serve};
+use oxiflipper_pretend::{KeyChip, Tasks};
 use oxiflipper_protocol::oxi::{Effect, LoginResultState, ProblemCode, Reply, Request};
-use oxiflipper_storage::Storage;
-use oxiflipper_u2f::{ChipFault, Hid, Packet};
+use oxiflipper_storage::{Fault, Storage};
+use oxiflipper_u2f::{Hid, Packet};
 use oxiflipper_ui::{Ending, Language, Lets, Order, Permit, SdCard, Told, Work as _, settings::LockAfter};
 
-use crate::chip;
 use crate::device;
 
-use chip::Software;
 use device::{Device, System};
 
 const KEY: &str = "u2f/key.u2f";
@@ -32,20 +30,13 @@ const OTHER: &str = "https://login.example";
 const YES: u16 = 0x9000;
 const ASK_AGAIN: u16 = 0x6985;
 
-impl job::KeyChip for Software {
-    async fn fill_own(&mut self, _: &impl ports::Permit) -> Result<(), ChipFault> {
-        self.own.get_or_insert([0x11; 32]);
-        Ok(())
-    }
-}
-
 /// What lives in a `static` of the firmware.
 struct Room {
     device: oxiflipper_pretend::Device,
     jobs: Runner<Order<Work>, login::Found, 2>,
     asking: Asking,
     desks: [Desk; 2],
-    chip: RefCell<Software>,
+    chip: RefCell<KeyChip>,
     is_mounted: Cell<bool>,
 }
 
@@ -57,7 +48,7 @@ impl Room {
             jobs: Runner::new(),
             asking: Asking::new(),
             desks: [Desk::new(), Desk::new()],
-            chip: RefCell::new(Software { own: None, ..Software::default() }),
+            chip: RefCell::new(KeyChip { own: None, ..KeyChip::default() }),
             is_mounted: Cell::new(false),
         }
     }
@@ -88,10 +79,10 @@ async fn work(room: &Room) {
                 };
                 running.run(clock, || job::serve(parts, insists, stop, &tell)).await;
             }
-            Work::Login(login::Work::Make { instead }) => {
+            Work::Login(login::Work::Make { start }) => {
                 let permit = permit.expect("a key of the person began it");
                 assert_eq!(permit.effect(), Effect::Changes);
-                running.run(clock, || job::make(files, &mut chip, clock, hid.room(), instead, &permit, &tell)).await;
+                running.run(clock, || job::make(files, &mut chip, clock, hid.room(), start, &permit, &tell)).await;
                 *room.chip.borrow_mut() = chip.clone();
             }
             other => panic!("nobody asked for {}", other.name()),
@@ -245,6 +236,11 @@ impl<'r> Stage<'r> {
     fn press(&mut self, key: Key) {
         let Self { device, world } = self;
         device.press_for(key, 50, &mut |device| world.go_on(device));
+    }
+
+    fn hold(&mut self, key: Key) {
+        let Self { device, world } = self;
+        device.press_for(key, oxiflipper_design::HOLD, &mut |device| world.go_on(device));
     }
 
     fn sees(&mut self) -> String {
@@ -562,7 +558,16 @@ fn a_key_that_does_not_open_is_never_lost_without_a_yes() {
     let mut stage = Stage::new(&room);
     assert!(stage.sees() == "login.broken" && !room.device.cable.is_key());
     // An agent does not decide this.
-    assert_eq!(stage.device.shell.press_key(0, Key::Ok, false), Err(ProblemCode::Refused));
+    stage.press(Key::Ok);
+    stage.wait(100);
+    stage.press(Key::Down);
+    stage.wait(100);
+    assert_eq!(stage.sees(), "login.replace");
+    assert_eq!(stage.device.shell.press_key(0, Key::Ok, true), Err(ProblemCode::Refused));
+    // One press does not either.
+    stage.press(Key::Ok);
+    assert_eq!(stage.sees(), "login.replace");
+    stage.press(Key::Back);
     // The first Back after it did something would only stop it.
     stage.wait(5000);
     stage.press(Key::Down);
@@ -572,11 +577,34 @@ fn a_key_that_does_not_open_is_never_lost_without_a_yes() {
     assert!(room.device.card.file(KEY) == before && room.chip.borrow().own.is_none());
 
     stage.press(Key::Ok);
+    stage.press(Key::Down);
+    stage.hold(Key::Ok);
     stage.finds("Ready");
+    assert_eq!(stage.sees(), "login");
     assert_eq!(room.device.card.file("u2f/key.u2f.old"), before);
     assert!(room.device.card.file(KEY) != before);
     stage.connect();
     stage.is_added_to(GITHUB);
+}
+
+#[test]
+fn a_count_that_does_not_open_costs_no_login() {
+    const COUNT: &str = "u2f/cnt.u2f";
+    let mut room = Room::new();
+    room.device.cable.plug_in();
+    let mut stage = Stage::new(&room);
+    stage.press(Key::Ok);
+    let key = room.device.card.file(KEY);
+    drop(stage);
+    room.restarts();
+    room.device.card.put(COUNT, b"Filetype: Flipper U2F Counter File\nVersion: 3\n");
+    let mut stage = Stage::new(&room);
+    assert_eq!(stage.sees(), "login.broken");
+    stage.wait(100);
+    stage.press(Key::Ok);
+    stage.finds("Ready");
+    assert!(key.is_some() && room.device.card.file(KEY) == key);
+    assert!(room.device.card.file("u2f/cnt.u2f.old").is_some());
 }
 
 #[test]
@@ -677,4 +705,50 @@ fn a_login_that_is_cut_anywhere_leaves_a_key_that_logs_in() {
             }
         }
     }
+}
+
+/// A very old firmware kept the key somewhere else. The sites that know it go on knowing it, also when the power goes as it
+/// is taken over, and a key that is in use is never exchanged for it.
+#[test]
+fn a_key_of_a_very_old_firmware_is_taken_over() {
+    let (old_key, old_counter) = (".int/.key.u2f", ".int/.cnt.u2f");
+    let mut made = Room::new();
+    let mut stage = Stage::ready(&made);
+    let handle = stage.is_added_to(GITHUB);
+    let request = sign_in(GITHUB, &handle, true);
+    let newest = count(&stage.allows(&request));
+    drop(stage);
+    let card = &made.device.card;
+    let [key, counter] = [KEY, "u2f/cnt.u2f"].map(|path| card.file(path).expect("it is there"));
+
+    for writes in 0.. {
+        let mut room = Room::new();
+        room.chip = made.chip.clone();
+        room.device.card.put(old_key, &key);
+        room.device.card.put(old_counter, &counter);
+        room.device.cable.plug_in();
+        let before = room.device.card.written();
+        room.device.card.fail_after(writes, Fault::Gone);
+        drop(Stage::new(&room));
+        let is_over = room.device.card.written() - before < writes;
+
+        room.device.card.heal();
+        room.restarts();
+        let mut stage = Stage::new(&room);
+        assert_eq!(stage.sees(), "login", "after {writes}");
+        stage.connect();
+        assert!(count(&stage.allows(&request)) > newest, "after {writes}");
+        assert!(room.device.card.file(old_key).is_none() && room.device.card.file(old_counter).is_none());
+        if is_over {
+            assert!(writes > 2, "it was cut at {writes} places only");
+            break;
+        }
+    }
+
+    // Another key is there by now.
+    made.device.card.put(old_key, b"an old one");
+    made.restarts();
+    assert_eq!(Stage::new(&made).sees(), "login");
+    assert_eq!(made.device.card.file(KEY), Some(key));
+    assert!(made.device.card.file(old_key).is_some());
 }

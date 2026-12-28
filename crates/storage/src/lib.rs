@@ -45,8 +45,10 @@ pub use shape::System;
 pub use stamp::Stamp;
 pub use storage::{Entry, Info, Place, Space, Storage};
 
+use oxiflipper_stays::Stays;
+
 /// Why something could not be done.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Stays)]
 pub enum Error {
     /// No card is mounted, or it stopped answering. [`Storage::mount`] starts again.
     Gone,
@@ -75,6 +77,8 @@ pub enum Error {
     NotEmpty,
     /// It cannot be changed, because it says that it is only for reading.
     Protected,
+    /// Nothing on the card can be changed, because the card says that it is only for reading. All of it can be read.
+    Locked,
     /// A folder cannot go into itself.
     Inside,
     /// Longer than a file can be on this card.

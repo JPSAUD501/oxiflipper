@@ -2,7 +2,7 @@
 
 use core::num::NonZeroU8;
 
-use oxiflipper_design::Line;
+use oxiflipper_design::{Icon, Line};
 use oxiflipper_ports::codes::Strength;
 use oxiflipper_ui::{Stays, settings::Settings};
 
@@ -17,6 +17,8 @@ pub enum Of {
     Recording,
     /// What the repeater sent again.
     Repeated,
+    /// What another work knew while it was about something else: the remote in a recording, and the old one of a lesson.
+    Beside,
 }
 
 /// One row, which is one remote however often it was pressed.
@@ -29,6 +31,11 @@ pub(crate) struct Row {
     /// The maker, the start of the text of a page, or the name that it was saved with.
     label: Option<NonZeroU8>,
     marks: Marks,
+}
+
+/// How strong that is, from 0 to 4: from -90 dBm, where the noise ends, to -50 dBm, beside the antenna (Assumed).
+pub(crate) fn bars(strength: Strength) -> u8 {
+    (strength.0.saturating_add(1_000) / 100).clamp(0, 4) as u8
 }
 
 /// How strong it was in the lowest three bits, then which list it is in, and what the person did with it.
@@ -57,9 +64,8 @@ impl Marks {
         self.0 & Self::OF == Self::list(of)
     }
 
-    /// From -90 dBm, where the noise ends, to -50 dBm, beside the antenna (Assumed).
     fn hear(&mut self, strength: Strength) {
-        self.0 = self.0 & !Self::STRENGTH | ((strength.0 + 1_000) / 100).clamp(0, 4) as u8;
+        self.0 = self.0 & !Self::STRENGTH | bars(strength);
     }
 }
 
@@ -88,6 +94,19 @@ impl Row {
         self.marks.has(Marks::SAVED)
     }
 
+    /// What kind of thing it is: a remote that always says the same, one whose code is another one with each press, a
+    /// signal that nobody knows, or what only tells something.
+    pub const fn icon(&self) -> Icon {
+        match self.gist {
+            Gist::Remote { protocol, .. } if protocol.is_rolling() => Icon::Turn,
+            Gist::Remote { .. } => Icon::Remote,
+            Gist::Unknown { .. } => Icon::Radio,
+            Gist::Weather { .. } => Icon::Air,
+            Gist::Tire { .. } => Icon::Car,
+            Gist::Page { .. } => Icon::Phone,
+        }
+    }
+
     pub fn can_be_sent(&self) -> bool {
         match self.gist {
             Gist::Remote { protocol, .. } => protocol.can_be_sent(),
@@ -104,7 +123,8 @@ impl Row {
 impl Rows {
     pub const MOST: usize = 100;
     const LABELS: usize = 16;
-    const LABEL: usize = 20;
+    /// Room for `Princeton 25-12-2026 14.32`. Of a longer one the list has the beginning.
+    const LABEL: usize = 26;
 
     pub fn iter(&self, of: Of) -> impl DoubleEndedIterator<Item = &Row> {
         self.rows.iter().flatten().filter(move |row| row.marks.is_in(of) && !row.marks.has(Marks::REMOVED))
@@ -190,6 +210,11 @@ impl Rows {
         while let Some(at) = self.rows.iter().flatten().find(|row| row.marks.is_in(of)).map(|row| row.at) {
             self.forget(at);
         }
+    }
+
+    /// One that the person removed, and that is still in its place.
+    pub fn removed(&self) -> Option<u8> {
+        self.rows.iter().flatten().find(|row| row.marks.has(Marks::REMOVED)).map(|row| row.at)
     }
 
     pub fn remove(&mut self, at: u8, is_removed: bool) {

@@ -93,6 +93,13 @@ mod calendar {
     }
 }
 
+/// Nobody presses a key here.
+mod restart {
+    pub fn after_a_crash() -> ! {
+        cortex_m::peripheral::SCB::sys_reset()
+    }
+}
+
 mod made {
     include!(concat!(env!("OUT_DIR"), "/packages.rs"));
 }

@@ -90,18 +90,22 @@ oxiflipper-whole.workspace = true
 ecdsa = { version = "0.17", default-features = false, features = ["algorithm"] }
 embedded-hal = "1.0.0"
 heapless = "0.9.4"
+oxiflipper-app.workspace = true
 oxiflipper-area-badusb = { path = "../areas/badusb" }
+oxiflipper-area-files = { path = "../areas/files" }
 oxiflipper-area-home = { path = "../areas/home" }
 oxiflipper-area-ibutton = { path = "../areas/ibutton" }
 oxiflipper-area-pins = { path = "../areas/pins" }
+oxiflipper-area-subghz = { path = "../areas/subghz" }
 oxiflipper-badusb = { path = "../protocols/badusb" }
 oxiflipper-barcode = { path = "../apps/barcode" }
 oxiflipper-chat.workspace = true
 oxiflipper-counter = { path = "../apps/counter" }
 oxiflipper-desfire = { path = "../protocols/desfire" }
-oxiflipper-felica = { path = "../protocols/felica" }
 oxiflipper-ears.workspace = true
+oxiflipper-felica = { path = "../protocols/felica" }
 oxiflipper-files.workspace = true
+oxiflipper-firmware-script = { path = "script" }
 oxiflipper-hash.workspace = true
 oxiflipper-infrared = { path = "../protocols/infrared" }
 oxiflipper-iso15693 = { path = "../protocols/iso15693" }
@@ -109,6 +113,7 @@ oxiflipper-kit.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-qrcode = { path = "../apps/qrcode" }
 oxiflipper-rfid = { path = "../protocols/rfid" }
+oxiflipper-script = { path = "../crates/script" }
 oxiflipper-slix = { path = "../protocols/slix" }
 oxiflipper-st25tb = { path = "../protocols/st25tb" }
 oxiflipper-tetris = { path = "../apps/tetris" }

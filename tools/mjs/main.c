@@ -2,7 +2,7 @@
 // Runs one script on mJS, as Momentum builds it, and prints what the script did. It only uses mJS's public headers.
 #include <stdarg.h>
 
-#include "furi.h"
+#include "host.h"
 #include "mjs_array_buf_public.h"
 #include "mjs_array_public.h"
 #include "mjs_core_public.h"
@@ -53,7 +53,7 @@ char* itoa(int value, char* text, int base) {
     return text;
 }
 
-char* cs_read_file(const char* path, size_t* size) {
+char* read_file(const char* path, size_t* size) {
     FILE* file = fopen(path, "rb");
     if(!file) return NULL;
     char* text = NULL;
@@ -70,7 +70,7 @@ char* cs_read_file(const char* path, size_t* size) {
     return text;
 }
 
-static void write_arguments(struct mjs* mjs, const char* prefix) {
+void write_arguments(struct mjs* mjs, const char* prefix) {
     fputs(prefix, stdout);
     for(int i = 0; i < mjs_nargs(mjs); i++) {
         char* text = NULL;
@@ -111,8 +111,22 @@ static void js_debug(struct mjs* mjs) {
     write_arguments(mjs, "[debug] ");
 }
 
-static void show(struct mjs* mjs, mjs_val_t value, int depth) {
-    if(mjs_is_number(value)) {
+static void sort_keys(struct mjs* mjs, mjs_val_t* keys, int count) {
+    for(int i = 1; i < count; i++) {
+        for(int j = i; j > 0; j--) {
+            if(strcmp(mjs_get_cstring(mjs, &keys[j - 1]), mjs_get_cstring(mjs, &keys[j])) <= 0) break;
+            mjs_val_t key = keys[j];
+            keys[j] = keys[j - 1];
+            keys[j - 1] = key;
+        }
+    }
+}
+
+void show(struct mjs* mjs, mjs_val_t value, int depth) {
+    const char* name = name_of(value);
+    if(name) {
+        fprintf(stdout, "<%s>", name);
+    } else if(mjs_is_number(value)) {
         double number = mjs_get_double(mjs, value);
         uint64_t bits;
         memcpy(&bits, &number, sizeof(bits));
@@ -164,15 +178,20 @@ static void show(struct mjs* mjs, mjs_val_t value, int depth) {
         }
         putchar('{');
         mjs_val_t iterator = MJS_UNDEFINED;
-        mjs_val_t key;
-        int first = 1;
+        mjs_val_t key, *keys = NULL;
+        int count = 0;
         while((key = mjs_next(mjs, value, &iterator)) != MJS_UNDEFINED) {
-            if(!first) fputs(", ", stdout);
-            first = 0;
-            show(mjs, key, depth);
-            fputs(": ", stdout);
-            show(mjs, mjs_get_v(mjs, value, key), depth + 1);
+            keys = realloc(keys, (count + 1) * sizeof(key));
+            keys[count++] = key;
         }
+        if(is_session) sort_keys(mjs, keys, count);
+        for(int i = 0; i < count; i++) {
+            if(i) fputs(", ", stdout);
+            show(mjs, keys[i], depth);
+            fputs(": ", stdout);
+            show(mjs, mjs_get_v(mjs, value, keys[i]), depth + 1);
+        }
+        free(keys);
         putchar('}');
     } else {
         fputs(mjs_typeof(value), stdout);
@@ -223,14 +242,12 @@ static void js_require(struct mjs* mjs) {
     mjs_return(mjs, MJS_UNDEFINED);
 }
 
-int main(int count, char** arguments) {
-    if(count < 2) return 64;
-    struct mjs* mjs = mjs_create(NULL);
+// The names that a script finds when it runs by itself.
+static const char* start_script(struct mjs* mjs, const char* path) {
     mjs_val_t global = mjs_get_global(mjs);
     mjs_val_t console = mjs_mk_object(mjs);
-    mjs_set(mjs, global, "__filename", ~0, mjs_mk_string(mjs, arguments[1], ~0, 1));
+    mjs_set(mjs, global, "__filename", ~0, mjs_mk_string(mjs, path, ~0, 1));
     mjs_set(mjs, global, "__dirname", ~0, mjs_mk_string(mjs, ".", ~0, 1));
-    mjs_set(mjs, global, "parseInt", ~0, MJS_MK_FN(js_parse_int));
     mjs_set(mjs, global, "print", ~0, MJS_MK_FN(js_print));
     mjs_set(mjs, global, "delay", ~0, MJS_MK_FN(js_delay));
     mjs_set(mjs, global, "require", ~0, MJS_MK_FN(js_require));
@@ -240,9 +257,18 @@ int main(int count, char** arguments) {
     mjs_set(mjs, console, "warn", ~0, MJS_MK_FN(js_warn));
     mjs_set(mjs, console, "error", ~0, MJS_MK_FN(js_error));
     mjs_set(mjs, console, "debug", ~0, MJS_MK_FN(js_debug));
+    return path;
+}
+
+int main(int count, char** arguments) {
+    if(count < 2) return 64;
+    struct mjs* mjs = mjs_create(NULL);
+    mjs_set(mjs, mjs_get_global(mjs), "parseInt", ~0, MJS_MK_FN(js_parse_int));
+    is_session = !strcmp(arguments[1], "session") && count > 2;
+    const char* path = is_session ? start_session(mjs, arguments[2]) : start_script(mjs, arguments[1]);
 
     mjs_val_t result = MJS_UNDEFINED;
-    mjs_err_t error = mjs_exec_file(mjs, arguments[1], &result);
+    mjs_err_t error = mjs_exec_file(mjs, path, &result);
     if(error != MJS_OK) {
         fprintf(stdout, "= %s\n", mjs_strerror(mjs, error));
         const char* trace = mjs_get_stack_trace(mjs);

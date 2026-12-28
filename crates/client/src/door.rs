@@ -68,22 +68,29 @@ pub struct Stream {
 impl Address {
     /// Opens the way, up to where messages start.
     pub fn open(&self) -> Result<Stream, Error> {
+        if let Self::Simulator(port) = self {
+            return socket(*port).map_err(|why| self.not_there(why));
+        }
+        let mut stream = self.terminal()?;
+        shell::start(&mut stream)
+            .map_err(|error| if error.is_lost() { Error::CableOut(self.clone()) } else { error })?;
+        Ok(stream)
+    }
+
+    /// Opens the way where the device has its line for commands, for a person or a script to type there.
+    pub fn terminal(&self) -> Result<Stream, Error> {
         match self {
-            Self::Usb(port) => {
-                let mut stream = serial(port).map_err(|error| match error.kind {
-                    serialport::ErrorKind::NoDevice if Path::new(port).exists() => Error::PortTaken(self.clone()),
-                    serialport::ErrorKind::Io(io::ErrorKind::PermissionDenied) if cfg!(windows) => {
-                        Error::PortTaken(self.clone())
-                    }
-                    serialport::ErrorKind::Io(io::ErrorKind::PermissionDenied) => {
-                        self.not_there("you may not open the port, and `oxi udev` prints the rule that lets you")
-                    }
-                    _ => self.not_there(error),
-                })?;
-                shell::start(&mut stream)?;
-                Ok(stream)
-            }
-            Self::Simulator(port) => socket(*port).map_err(|why| self.not_there(why)),
+            Self::Usb(port) => serial(port).map_err(|error| match error.kind {
+                serialport::ErrorKind::NoDevice if Path::new(port).exists() => Error::PortTaken(self.clone()),
+                serialport::ErrorKind::Io(io::ErrorKind::PermissionDenied) if cfg!(windows) => {
+                    Error::PortTaken(self.clone())
+                }
+                serialport::ErrorKind::Io(io::ErrorKind::PermissionDenied) => {
+                    self.not_there("you may not open the port, and `oxi udev` prints the rule that lets you")
+                }
+                _ => self.not_there(error),
+            }),
+            Self::Simulator(_) => Err(self.not_there("a simulated Flipper has no line for commands")),
             Self::Bluetooth(_) => Err(Error::NoBluetooth),
         }
     }
@@ -146,7 +153,10 @@ pub fn address(named: Option<&str>) -> Result<Address, Error> {
     if let Some(named) = named {
         return named.parse();
     }
-    let mut found = find();
+    only(find())
+}
+
+fn only(mut found: Vec<Found>) -> Result<Address, Error> {
     match found.len() {
         0 => Err(Error::NoDevice),
         1 => Ok(found.remove(0).address),
@@ -171,5 +181,13 @@ mod tests {
         // Windows says who wrote the driver, and not who made the device.
         assert_eq!(name_of(&usb("flip_Amor3a", "Microsoft")).as_deref(), Some("Flipper Amor3a"));
         assert_eq!(name_of(&usb("3957346F3335", "STMicroelectronics")), None);
+    }
+
+    #[test]
+    fn without_a_name_there_has_to_be_just_one() {
+        let one = Found { address: Address::Usb("one".into()), name: "Flipper One".into() };
+        assert!(matches!(only(Vec::new()), Err(Error::NoDevice)));
+        assert_eq!(only(vec![one.clone()]).ok(), Some(one.address.clone()));
+        assert!(matches!(only(vec![one.clone(), one]), Err(Error::Several(found)) if found.len() == 2));
     }
 }

@@ -27,7 +27,7 @@ fn lend_while(
             let path = FOLDER.path("a.img").expect("a name");
             let image = Image { path, is_read_only: true, identity: None };
             let mut disk = device.disk.clone();
-            let mut tell = |state| told.borrow_mut().push(state);
+            let mut tell = async |state| told.borrow_mut().push(state);
             let lent = lend(&mut disk, &Asked, &image, takes_over, &stop, &device.clock, &mut tell).await;
             *end.borrow_mut() = Some(lent);
         });

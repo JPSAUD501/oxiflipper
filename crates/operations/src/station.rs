@@ -13,7 +13,11 @@ use oxiflipper_ports::{Clock, Stop, Tone, WakerSlot};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{App, Ending, Permit, Shell};
 
-use crate::{Found, Settings, Talk, Work, nfc::Nfc};
+use crate::{
+    Found, Settings, Talk, Work,
+    nfc::Nfc,
+    pins::{self, Board, Loans},
+};
 
 /// How many things that a job found wait for the command.
 const FACTS: usize = 6;
@@ -89,6 +93,7 @@ pub struct Station {
     is_kept: Cell<bool>,
     /// Something came that the person did not see yet.
     has_notice: Cell<bool>,
+    pub(crate) pins: Board,
     /// Whoever waits for the turn, on both sides.
     command: WakerSlot,
     host: WakerSlot,
@@ -118,6 +123,7 @@ impl Station {
             line: Line::new(),
             is_kept: Cell::new(false),
             has_notice: Cell::new(false),
+            pins: Board::new(),
             command: WakerSlot::new(),
             host: WakerSlot::new(),
             back: WakerSlot::new(),
@@ -155,6 +161,10 @@ impl Station {
     /// The name of the job that is in the way after [`Refused::ByJob`]. It is told once.
     pub(crate) fn holder(&self) -> Text<32> {
         self.holder.take()
+    }
+
+    pub(crate) fn wake_host(&self) {
+        self.host.wake();
     }
 
     pub(crate) fn is_stopped(&self) -> bool {
@@ -328,6 +338,7 @@ impl Station {
             Work::Subghz(work) => Due::Subghz(Doing { work, duty }),
             Work::Talk(work) => Due::Talk(Doing { work, duty }),
             Work::Tone(work) => Due::Tone(Doing { work, duty }),
+            Work::Pins(work) => Due::Pins(Doing { work, duty }),
             Work::Nfc(work) => Due::Nfc(Doing { work, duty }),
         }
     }
@@ -342,6 +353,7 @@ pub enum Due<'s> {
     Subghz(Doing<'s, oxiflipper_area_subghz::Work>),
     Talk(Doing<'s, Talk>),
     Tone(Doing<'s, Tone>),
+    Pins(Doing<'s, oxiflipper_area_pins::Work>),
     Nfc(Doing<'s, Nfc>),
 }
 
@@ -405,17 +417,30 @@ pub struct Host<'r, W, F, const FACTS_OF: usize, const SIDES: usize> {
     station: &'r Station,
     runners: &'r Runners<W, F, FACTS_OF, SIDES>,
     loan: RefCell<Option<Loan<'r>>>,
+    /// Of the pins that somebody has.
+    pins: RefCell<Loans<'r>>,
+    /// The display shows that a command does something.
+    is_shown: Cell<bool>,
 }
 
 impl<'r, W, F, const FACTS_OF: usize, const SIDES: usize> Host<'r, W, F, FACTS_OF, SIDES> {
     /// `runners` has the jobs of the screens.
     pub const fn new(station: &'r Station, runners: &'r Runners<W, F, FACTS_OF, SIDES>) -> Self {
-        Self { station, runners, loan: RefCell::new(None) }
+        Self {
+            station,
+            runners,
+            loan: RefCell::new(None),
+            pins: RefCell::new([const { None }; _]),
+            is_shown: Cell::new(false),
+        }
     }
 
     /// Ready when a command wants something or gives something back, for whoever sleeps between two keys.
     pub fn poll_called(&self, cx: &mut Context<'_>) -> Poll<()> {
-        if self.station.has_notice.get() || matches!(self.station.turn.get(), Turn::Wanted(..) | Turn::Over) {
+        let is_wanted = matches!(self.station.turn.get(), Turn::Wanted(..) | Turn::Over);
+        let is_over = self.is_shown.get() && self.does().is_none();
+        let is_called = is_wanted || is_over || self.station.has_notice.get();
+        if is_called || self.station.pins.wants_the_host(&self.pins.borrow()) {
             return Poll::Ready(());
         }
         self.station.host.register(cx.waker());
@@ -452,21 +477,38 @@ impl<'r, W, F, const FACTS_OF: usize, const SIDES: usize> Host<'r, W, F, FACTS_O
                 });
                 station.command.wake();
             }
-            Turn::Given(effect) => {
-                if shell.terminal(Some(effect)).is_err() {
-                    station.stop();
-                    station.turn.set(Turn::Stopped);
-                    station.is_news.set(true);
-                    station.back.wake();
-                }
-            }
             Turn::Over => {
                 self.loan.take();
-                // It says yes to that.
-                let _ = shell.terminal(None);
                 station.turn.set(Turn::Free);
             }
-            Turn::Free | Turn::Refused(_) | Turn::Stopped => {}
+            Turn::Given(_) | Turn::Free | Turn::Refused(_) | Turn::Stopped => {}
+        }
+        pins::look(station, self.runners, &mut self.pins.borrow_mut(), shell);
+        self.show(shell);
+    }
+
+    /// The strongest thing that goes on, by the command or on the pins.
+    fn does(&self) -> Option<Effect> {
+        let given = if let Turn::Given(effect) = self.station.turn.get() { Some(effect) } else { None };
+        given.max(self.station.pins.effect())
+    }
+
+    /// Says what goes on for all of them at once, and hears whether it may go on.
+    fn show<A: App>(&self, shell: &mut Shell<A>) {
+        let station = self.station;
+        let does = self.does();
+        if does.is_none() && !self.is_shown.replace(false) {
+            return;
+        }
+        self.is_shown.set(does.is_some());
+        if let Err(why) = shell.terminal(does) {
+            station.pins.stop(why);
+            if let Turn::Given(_) = station.turn.get() {
+                station.stop();
+                station.turn.set(Turn::Stopped);
+            }
+            station.is_news.set(true);
+            station.back.wake();
         }
     }
 }

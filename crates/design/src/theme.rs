@@ -14,7 +14,7 @@ use crate::{
     drawing::Drawing,
     frame::Ink,
     icons::Icon,
-    letters::{ABOVE, Align, LINE, Weight},
+    letters::{ABOVE, Align, LINE, Weight, only_letters},
     numerals::NUMERAL_HEIGHT,
 };
 
@@ -201,7 +201,9 @@ impl<'f> Canvas<'f> {
     /// Whether the theme has all letters of a line, and they have room. What cannot be in sight has none, however large its
     /// place is, so a text that goes far beyond the display is not measured to its end.
     pub(crate) fn fits_in_theme(&self, text: impl Iterator<Item = char>, face: Face, most: i32) -> bool {
-        let most = most.min(self.columns_in_sight().len() as i32);
+        // What moves is only partly in sight, and keeps the letters that it has at rest.
+        let sight = if self.is_again() { self.width() } else { self.columns_in_sight().len() as i32 };
+        let most = most.min(sight);
         self.alphabet(face).is_some_and(|letters| letters.width(text, most).is_some())
     }
 
@@ -221,7 +223,8 @@ impl<'f> Canvas<'f> {
         let end = top + (u16::BITS - rows.leading_zeros()) as i32;
         let (columns, seen) = (self.columns_in_sight(), self.rows_in_sight());
         let is_in = |left: i32, width| left >= columns.start && left + width <= columns.end;
-        if !is_in(left, width) || !is_in(align.left(x, own), own) || first < seen.start || end > seen.end {
+        let is_whole = is_in(left, width) && is_in(align.left(x, own), own) && first >= seen.start && end <= seen.end;
+        if !is_whole && !self.is_again() {
             return false;
         }
         for columns in text.filter_map(|letter| letters.letter(letter)) {
@@ -237,9 +240,9 @@ impl<'f> Canvas<'f> {
     pub(crate) fn write_double_in_theme(&mut self, text: &str, width: i32, y: i32) -> bool {
         const TALL: usize = NUMERAL_HEIGHT as usize;
         let Some(letters) = self.alphabet(Face::Numerals) else { return false };
-        let Some(wide) = letters.width(text.chars(), width / 2) else { return false };
+        let Some(wide) = letters.width(only_letters(text), width / 2) else { return false };
         let mut left = width / 2 - wide;
-        for columns in text.chars().filter_map(|letter| letters.letter(letter)) {
+        for columns in only_letters(text).filter_map(|letter| letters.letter(letter)) {
             let mut rows = [0; 2 * TALL];
             for (column, x) in columns.iter().take(Alphabet::WIDEST).zip(0..) {
                 let dots = u16::from_le_bytes(*column);
@@ -260,10 +263,10 @@ impl<'f> Canvas<'f> {
     pub(crate) fn write_as(&mut self, text: &str, x: i32, y: i32, align: Align, weight: Weight, face: Face) {
         /// What is beside a text leaves it more air than this.
         const SPARE: i32 = 1;
-        if self.fits_in_theme(text.chars(), face, i32::MAX) {
+        if self.fits_in_theme(only_letters(text), face, i32::MAX) {
             let own = weight.width(text);
             let room = Room { x, align, top: y - ABOVE, own, most: own + SPARE };
-            if self.write_in_theme(text.chars(), face, room) {
+            if self.write_in_theme(only_letters(text), face, room) {
                 return;
             }
         }

@@ -1,0 +1,8 @@
+The list of countries is the work of others. It is free under the GNU General Public License, version 3, as the rest of
+this repository, and is here as it was found, letter by letter.
+
+It comes from the 125 kHz app of the Flipper Zero firmware, in the form that Momentum
+(https://github.com/Next-Flip/Momentum-Firmware) ships with its version 012, in
+applications/main/lfrfid/resources/lfrfid/assets. The numbers and the names are those of ISO 3166.
+
+    Copyright Flipper Devices Inc. and the contributors to the Flipper Zero firmware

@@ -299,7 +299,7 @@ async fn jobs(
                 let (stop, is_out) = (Stop::new(), Cell::new(false));
                 bench.in_use.set(0);
                 bench.others.set(0);
-                let mut tell = |state| {
+                let mut tell = async |state| {
                     is_out.set(matches!(state, State::Out(_)));
                     if let State::Out(passed) = state {
                         bench.took.set(all - arena.free());

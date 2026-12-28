@@ -297,7 +297,7 @@ impl Stage {
             select(self.host.did(), Timer::after_millis(10)).await;
             self.game.tick(self.shell, now());
             catch_up(self.shell);
-            let wish = light::Wish { color: self.shell.light(), is_display_lit: self.shell.is_lit() };
+            let wish = light::Wish::of(self.shell.says_now(), self.shell.is_lit());
             if wish != self.wish {
                 self.wish = wish;
                 light::wish(wish);

@@ -4,7 +4,7 @@
 
 use oxiflipper_chat::Around;
 use oxiflipper_design::Signal;
-use oxiflipper_ports::{Antenna, Clock, Limits, Packets, Person, Radio};
+use oxiflipper_ports::{Antenna, Clock, Limits, Packets, Person, Radio, Sign};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::Ending;
 
@@ -25,6 +25,8 @@ impl Person for Notices<'_> {
     fn signal(&self, _: Signal) {
         self.0.notice();
     }
+
+    fn own(&self, _: Sign) {}
 
     fn quiet(&self) {}
 }

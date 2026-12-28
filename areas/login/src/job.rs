@@ -2,6 +2,8 @@
 
 //! Does what the screens want done, over the ports. Whoever has the drivers runs it, and it knows none of them.
 
+mod old_key;
+
 use core::future::poll_fn;
 use core::task::{Context, Poll};
 
@@ -60,15 +62,18 @@ pub async fn make(
     chip: &mut impl KeyChip,
     clock: &dyn Clock,
     room: &mut [u8],
-    instead: bool,
+    start: Start,
     permit: &impl Permit,
     tell: &Tell<'_, Found>,
 ) {
     if chip.fill_own(permit).await.is_err() {
         return tell.fact(Found::Broken(Broken::Chip)).await;
     }
-    let start = if instead { Start::NewKey } else { Start::AsItIs };
-    if let Err(trouble) = Token::open(&mut OnCard(files), chip, start, seconds(clock.date()), room).await {
+    let mut card = OnCard(files);
+    if let Err(error) = card.bring_old_key().await {
+        return tell.fact(of(Trouble::Card(error))).await;
+    }
+    if let Err(trouble) = Token::open(&mut card, chip, start, seconds(clock.date()), room).await {
         tell.fact(of(trouble)).await;
     }
 }
@@ -114,6 +119,7 @@ async fn open(
     clock: &dyn Clock,
     room: &mut [u8],
 ) -> Result<(Token, Certificate), Found> {
+    card.bring_old_key().await.map_err(|error| of(Trouble::Card(error)))?;
     match u2f::Card::read(card, File::Key, &mut []).await {
         Err(error) => return Err(of(Trouble::Card(error))),
         Ok(None) => return Err(Found::NoKey),
@@ -328,6 +334,7 @@ fn of(trouble: Trouble<Error>) -> Found {
         // The card says that this key was closed here, and this chip never closed anything.
         Trouble::OtherDevice | Trouble::Chip(ChipFault::NoKey(_)) => Broken::OtherDevice,
         Trouble::Chip(ChipFault::Failed) => Broken::Chip,
+        Trouble::File(File::Counter, _) => Broken::Count,
         Trouble::File(..) | Trouble::OtherCard => Broken::Damaged,
         Trouble::CounterIsFull => Broken::UsedUp,
     })
@@ -336,7 +343,7 @@ fn of(trouble: Trouble<Error>) -> Found {
 /// What this saves is in one file with one name, so nothing but a card that takes no writes is in its way.
 const fn of_card(error: Error) -> ProblemCode {
     match error {
-        Error::Protected => ProblemCode::CardLocked,
+        Error::Protected | Error::Locked => ProblemCode::CardLocked,
         _ => match card_code(error) {
             code @ (ProblemCode::NoCard | ProblemCode::Full | ProblemCode::FolderFull | ProblemCode::InTheWay) => code,
             _ => ProblemCode::CardUnreadable,

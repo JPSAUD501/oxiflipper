@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Key, Reached, Touch, Turn};
+use oxiflipper_design::{Edit, Key, Reached, Touch, Turn};
 use oxiflipper_kit::{Battery, Clock, DateTime, End, Hours, Language, NamedBy, Naming, Order, Part, Typed, Units};
 
 use crate::{
@@ -163,7 +163,15 @@ crosses_as!(Turn { 0 => Landscape, 1 => LeftHanded, 2 => Portrait });
 
 crosses_as!(Key { 0 => Up, 1 => Down, 2 => Left, 3 => Right, 4 => Ok, 5 => Back });
 
-crosses_as!(Touch { 0 => Press(key), 1 => Repeat(key), 2 => Hold(key), 3 => Release(key), 4 => Letter(letter) });
+crosses_as!(Touch {
+    0 => Press(key),
+    1 => Repeat(key),
+    2 => Hold(key),
+    3 => Release(key),
+    4 => Letter(letter),
+    5 => Edit(edit),
+});
+crosses_as!(Edit { 0 => Left, 1 => Right, 2 => Start, 3 => End, 4 => Clear, 5 => Save });
 
 /// Nobody presses more keys than this between two pictures. Each page is a way through the whole text, so without a limit an
 /// app could keep the firmware at it for hours.

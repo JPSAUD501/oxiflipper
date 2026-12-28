@@ -5,6 +5,7 @@
 use core::ops::Deref;
 
 use oxiflipper_design::{Line, Text};
+use oxiflipper_ports::disk::{State, User};
 use oxiflipper_protocol::oxi::{Effect, OnTaken};
 use oxiflipper_storage::{Info, Stamp};
 use oxiflipper_trash::{Kept, Measured};
@@ -68,6 +69,16 @@ pub enum Work {
 
     MakeFolder {
         path: Line,
+    },
+    /// A disk image with nothing on it.
+    MakeImage {
+        path: Line,
+        megabytes: u32,
+    },
+    /// The computer at the cable has this disk image until it is over.
+    Lend {
+        path: Line,
+        is_read_only: bool,
     },
     /// Another name, another place, or both.
     Move {
@@ -143,7 +154,7 @@ pub struct Show {
     pub hidden: bool,
     /// Folders are always in it.
     pub files: Kinds,
-    /// All but this one, because a folder cannot go into itself.
+    /// All but this one: a folder cannot go into itself, and an area leaves out a file that is nothing to pick.
     pub without: Line,
 }
 
@@ -176,7 +187,10 @@ impl Work {
             | Self::Unpack { from, to }
             | Self::Pack { from, to } => is_in(from) || is_in(to),
             Self::FoundAgain => held.found.get(0).is_some_and(|row| split_image(row.name).is_some()),
-            Self::Trash { .. }
+            // The computer has the image as a file, and a new one is written as one.
+            Self::Lend { .. }
+            | Self::MakeImage { .. }
+            | Self::Trash { .. }
             | Self::Answer { about: About::Trash, .. }
             | Self::Restore { .. }
             | Self::Remove { .. }
@@ -198,13 +212,16 @@ impl oxiflipper_ui::Work for Work {
             | Self::Weigh { .. } => Effect::Reads,
             // What was deleted can come back, so to the trash is only another place.
             Self::MakeFolder { .. }
+            | Self::MakeImage { .. }
+            | Self::Lend { is_read_only: true, .. }
             | Self::Move { .. }
             | Self::Copy { .. }
             | Self::Unpack { .. }
             | Self::Pack { .. }
             | Self::ToTrash { .. }
             | Self::Restore { .. } => Effect::Changes,
-            Self::Delete { .. } | Self::Remove { .. } | Self::Empty => Effect::Replaces,
+            // A computer that has it can delete all that is in it.
+            Self::Lend { .. } | Self::Delete { .. } | Self::Remove { .. } | Self::Empty => Effect::Replaces,
         }
     }
 
@@ -219,6 +236,8 @@ impl oxiflipper_ui::Work for Work {
             | Self::Details { .. }
             | Self::Weigh { .. }
             | Self::MakeFolder { .. }
+            | Self::MakeImage { .. }
+            | Self::Lend { .. }
             | Self::Move { .. }
             | Self::Copy { .. }
             | Self::Unpack { .. }
@@ -241,6 +260,8 @@ impl oxiflipper_ui::Work for Work {
             Self::Details { .. } => "files.details",
             Self::Weigh { .. } => "files.weigh",
             Self::MakeFolder { .. } => "files.new_folder",
+            Self::MakeImage { .. } => "files.new_disk",
+            Self::Lend { .. } => "files.lend",
             Self::Move { .. } => "files.move",
             Self::Copy { .. } => "files.copy",
             Self::Unpack { .. } => "files.unpack",
@@ -313,6 +334,10 @@ pub enum Found {
     Trashed(u32),
     /// So many bytes more are needed on the card.
     Missing(u64),
+    /// How it is with what the computer has.
+    Lent(State),
+    /// Whoever has the cable, by the name that the person knows.
+    Cable(User),
     /// How many got a number when two folders became one, or how many files are in an archive.
     Count(u32),
     /// The card is out in the middle of a job, which goes on when it is back. Then this is no.

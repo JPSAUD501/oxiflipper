@@ -2,7 +2,7 @@
 
 //! What goes on beside a screen, what changes while it goes on, and a card that is not as the work needs it.
 
-use oxiflipper_design::{Key, Signal};
+use oxiflipper_design::{Cue, Key, Signal};
 use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, SignalSend, SignalSendResult, TagRead};
 use oxiflipper_ui::{BadCard, Beside, By, Ending, Order, SdCard, Ticket, Told};
 
@@ -216,22 +216,6 @@ fn saves(code: ProblemCode) -> Desk {
     desk
 }
 
-/// One that was there when the device started was put in by nobody.
-#[test]
-fn a_card_that_is_put_in_says_once_whether_it_can_be_used() {
-    let shell = &mut Desk::new().device.shell;
-    assert_eq!(shell.started(), None);
-    for (card, signal) in [(READY, Signal::Done), (SdCard::Bad(BadCard::FileSystem), Signal::Failed)] {
-        shell.sd_card(SdCard::Missing);
-        shell.sd_card(SdCard::Reading);
-        assert_eq!(shell.started(), None, "it is not known yet");
-        shell.sd_card(card);
-        assert_eq!((shell.started(), shell.light()), (Some(signal.pattern()), Some(signal.pattern().color)));
-        shell.sd_card(card);
-        assert_eq!(shell.started(), None);
-    }
-}
-
 /// Nothing is written on a card because it came back: the person does it again.
 #[test]
 fn what_the_card_refuses_waits_for_the_person() {
@@ -252,6 +236,53 @@ fn what_the_card_refuses_waits_for_the_person() {
         let saves_again = desk.begins().iter().any(|(_, work)| *work == Does::Save);
         assert_eq!(saves_again, then == "radio.save", "{code:?}");
     }
+}
+
+/// Sending ends with the lock, and so does what listens where no screen says that it goes on.
+#[test]
+fn what_was_left_listening_is_heard_behind_the_lock() {
+    let mut desk = Desk::radio("Sweep");
+    let jobs = desk.begins();
+    let (sweep, _) = *jobs.iter().find(|(_, work)| matches!(work, Does::Sweep { .. })).expect("it began");
+    desk.device.shell.lock();
+    desk.device.wait(1000);
+    assert!(desk.device.shell.is_locked() && desk.device.shell.wants(sweep));
+    desk.device.shell.started();
+    desk.tell(sweep, Told::Found(7));
+    assert_eq!(desk.device.shell.started(), Some(Signal::Done.pattern()));
+
+    desk.device.hold(Key::Back);
+    assert!(!desk.device.shell.is_locked() && desk.device.shell.wants(sweep));
+    assert_eq!(desk.screen(), "radio.sweep");
+}
+
+/// A program opens the same area over a trouble with the card, and has one there too.
+#[test]
+fn a_trouble_with_the_card_is_still_said_after_another_one() {
+    let two = || {
+        let mut desk = saves(ProblemCode::CardLocked);
+        assert_eq!(desk.device.shell.open("radio", None), Ok(()));
+        desk.device.wait(1500);
+        desk.row("Save");
+        let jobs = desk.begins();
+        let (save, _) = *jobs.iter().find(|(_, work)| *work == Does::Save).expect("it began");
+        desk.tell(save, Told::Over(Ending::Failed(ProblemCode::Full)));
+        assert_eq!(desk.screen(), "sdcard.full");
+        desk
+    };
+    let mut desk = two();
+    desk.device.press(Key::Back);
+    desk.device.press(Key::Back);
+    assert_eq!(desk.screen(), "sdcard.locked");
+
+    // The card that comes back meanwhile is in the way of neither.
+    let mut desk = two();
+    desk.device.shell.sd_card(SdCard::Missing);
+    desk.device.shell.sd_card(READY);
+    assert_eq!(desk.screen(), "radio");
+    desk.device.press(Key::Back);
+    assert_eq!(desk.screen(), "radio");
+    assert!(desk.begins().iter().all(|(_, work)| *work != Does::Save));
 }
 
 #[test]
@@ -275,6 +306,31 @@ fn the_card_can_be_in_the_way_of_two_areas_at_once() {
     desk.device.press(Key::Back);
     assert_eq!(desk.screen(), "radio");
     assert!(desk.begins().iter().all(|(_, work)| *work != Does::Save));
+}
+
+/// Only what a person does with the card is said: nobody put in the one that was there when the device started.
+#[test]
+fn a_card_that_nothing_waits_for_is_said_once() {
+    let mut desk = Desk::new();
+    let mut says = |card| {
+        desk.device.shell.sd_card(card);
+        desk.device.shell.started()
+    };
+    let (put_in, taken_out) = (Cue::CardIn.pattern(), Cue::CardOut.pattern());
+    assert_eq!(says(SdCard::Missing), Some(taken_out));
+    assert_eq!(says(SdCard::Missing), None);
+    assert_eq!(says(SdCard::Reading), None);
+    assert_eq!(says(READY), Some(put_in));
+    assert_eq!(says(SdCard::Reading), None, "it is read again, and stayed where it was");
+    assert_eq!(says(READY), None);
+    assert_eq!(says(SdCard::Missing), Some(taken_out));
+    assert_eq!(says(SdCard::Reading), None);
+    assert_eq!(says(SdCard::Bad(BadCard::FileSystem)), Some(Signal::Failed.pattern()));
+
+    let mut empty = Device::new();
+    empty.shell.started();
+    empty.shell.sd_card(SdCard::Missing);
+    assert_eq!(empty.shell.started(), None, "it was never there");
 }
 
 #[test]

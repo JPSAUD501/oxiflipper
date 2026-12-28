@@ -134,7 +134,10 @@ async fn reach(
         }
         What::Usb(plug) => {
             let mut cable = Until { port: ports.cable, rest: Cable::rest };
-            cable.set(*plug).map_err(code)?;
+            if let Err(refused) = cable.set(*plug) {
+                tell.fact(Found::Cable(cable.look())).await;
+                return Err(code(refused));
+            }
             loop {
                 tell.fact(Found::Cable(cable.look())).await;
                 if !time.goes_on(SOON).await {
@@ -145,9 +148,13 @@ async fn reach(
         // It has a way of its own to stop.
         What::Bursts => Err(ProblemCode::Refused),
         // These are of the other part.
-        What::Memory | What::Tasks | What::Log { .. } | What::LogPins | What::Power | What::Registers => {
-            Err(ProblemCode::Unsupported)
-        }
+        What::Memory
+        | What::Tasks
+        | What::Health
+        | What::Log { .. }
+        | What::LogPins
+        | What::Power
+        | What::Registers => Err(ProblemCode::Unsupported),
         What::Keys(_) | What::Lamp(_) | What::Shake | What::Play { .. } | What::Panel(_) | What::Pictures => {
             Err(ProblemCode::Unsupported)
         }

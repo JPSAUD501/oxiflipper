@@ -11,13 +11,13 @@ use core::mem;
 
 use oxiflipper_design::{
     Action, Alphabet, Content, Detail, Details, Dial, Dialing, Fact, Icon, Key, Keyboard, Label, List, Message, Name,
-    Picture, Progress, Row, Scroll, Signal, Text, Touch, Typing, View, leap, step,
+    Picture, Progress, Row, Scroll, Signal, Text, Touch, Turn, Typing, View, leap, step,
 };
 use oxiflipper_protocol::oxi::{JobFound, LookCheckResultLeft, LookUseResult, Operation, ProblemCode, Request};
 use oxiflipper_theme::{Summary, ThemeName};
 use oxiflipper_ui::{
-    Area, Around, At, Both, Card, CardTrouble, Change, Choice as _, Ending, Entry, Language, Nature, NoOptions, Says,
-    SdCard, Shown, Sight, Spot, Stays, Step, Title, To, Told,
+    Area, Around, At, Both, Card, CardTrouble, Change, Choice as _, Ending, Entry, Language, Nature, NoOptions,
+    Returned, Route, Says, SdCard, Shown, Sight, Spot, Stays, Step, Title, To, Told, Words, Wrong,
     options::{Number, Rgb, Value as _},
     settings,
     settings::{Menu, Rainbow},
@@ -39,7 +39,7 @@ use rows::{Item, Page, Which};
 pub use why::Why;
 use words::{
     ADD, CARD_IN_USE, CODE, COLOR, COLORS, DAMAGED, DIFFERENT, FROM_TO, GETTING_READY, GONE, GOT_IT, HUNDRED, ICONS,
-    IN_FOLDER, IS_IT_THERE, LETTERS, LIGHT, LOOKING, MENU, MORE_LEFT, NO_ROOM, NOT_ALL, NOT_KEPT, NOT_READ, NOT_USED,
+    IN_FOLDER, IN_USE, IS_IT_THERE, LETTERS, LIGHT, LOOKING, MENU, MORE_LEFT, NO_ROOM, NOT_KEPT, NOT_READ, NOT_USED,
     NOTHING, ORIGINAL, OTHER, PUT_IT, READING, STRENGTH, TAKES_PIN, THEME, THEMES_ON_IT, TURN_ON, UNUSED,
 };
 pub use work::{Found, Tools, Work, work};
@@ -54,6 +54,8 @@ pub struct Look {
     shines: Option<[Rgb; 3]>,
     /// Scenes come without settings of their own, so this is what theirs would have. The first touch makes it so.
     made_up: Option<MadeUp>,
+    /// Why the page of the selected row did not open.
+    note: Option<Words>,
 }
 
 /// What a scene has other than the settings that every device begins with.
@@ -172,10 +174,14 @@ struct Report {
     before: ThemeName,
 }
 
-/// "Add" and "Original" come before the themes.
-const ADD_ROW: usize = 0;
-const ORIGINAL_ROW: usize = 1;
-const BEFORE_THEMES: usize = 2;
+/// "Original" comes before the themes, and "Add" after them.
+const ORIGINAL_ROW: usize = 0;
+const BEFORE_THEMES: usize = 1;
+/// The main menu, in the style of the settings, for whoever wants to see one: Back comes from there to the list of them.
+const TRY_MENU: &str = "home.more";
+/// Two pages of the settings, which say how the device looks and are kept there.
+const DOLPHIN_PAGE: &str = "settings.dolphin";
+const TOP_BAR_PAGE: &str = "settings.line";
 /// Light 1, 2 and 3 have six digits: two for each part of the color.
 const DIGITS: &[usize] = &[6];
 
@@ -187,7 +193,7 @@ impl Default for Look {
 
 impl Look {
     const fn new(screen: Screen) -> Self {
-        Self { screen, kept: Kept::Nothing, is_entry: false, shines: None, made_up: None }
+        Self { screen, kept: Kept::Nothing, is_entry: false, shines: None, made_up: None, note: None }
     }
 
     const fn page(page: Page, selected: usize) -> Screen {
@@ -217,7 +223,11 @@ impl Look {
     /// How many themes there are, and how many rows the list has.
     fn counts(&self) -> (usize, usize) {
         let themes = self.names().map_or(0, Themes::count);
-        (themes, BEFORE_THEMES + themes + usize::from(self.last_row().is_some()))
+        (themes, BEFORE_THEMES + themes + usize::from(self.last_row().is_some()) + 1)
+    }
+
+    fn add_row(&self) -> usize {
+        self.counts().1 - 1
     }
 
     /// Why there can be more themes than those that it shows.
@@ -261,6 +271,7 @@ impl Look {
     /// One step back.
     fn back(&mut self, look: &settings::Look) -> Step {
         let light = |item| Self::page(Page::Light, Page::Light.row(item, look));
+        let first = |item| Self::page(Page::First, Page::First.row(item, look));
         self.screen = match &self.screen {
             Screen::Rows { page: Page::First, .. } => return Step::Leave,
             Screen::Rows { .. } | Screen::Themes(_) | Screen::Menus { .. } | Screen::Parts { is_used: false, .. }
@@ -268,11 +279,11 @@ impl Look {
             {
                 return Step::Leave;
             }
-            Screen::Rows { page: Page::Animations, .. } => Self::page(Page::First, 2),
-            Screen::Rows { page: Page::Light, .. } => Self::page(Page::First, 3),
-            Screen::Themes(_) | Screen::Parts { is_used: false, .. } => Self::page(Page::First, 0),
-            Screen::Menus { .. } => Self::page(Page::First, 1),
-            Screen::Add => Screen::Themes(Listing::Ready { selected: ADD_ROW, problem: None }),
+            Screen::Rows { page: Page::Animations, .. } => first(Item::Animations),
+            Screen::Rows { page: Page::Light, .. } => first(Item::Light),
+            Screen::Themes(_) | Screen::Parts { is_used: false, .. } => first(Item::Theme),
+            Screen::Menus { .. } => first(Item::Menu),
+            Screen::Add => Screen::Themes(Listing::Ready { selected: self.add_row(), problem: None }),
             Screen::Working { job, .. } | Screen::Failed { job, .. } => Self::themes(Wanted::Theme(job.theme.clone())),
             Screen::NotAll => Self::themes(Wanted::InUse),
             Screen::TooMany(page) => Self::page(*page, page.row(Item::Favorite, look)),
@@ -293,6 +304,8 @@ impl Look {
             Item::Menu => Self::menus(look),
             Item::Animations => Self::page(Page::Animations, 0),
             Item::Light => Self::page(Page::Light, 0),
+            Item::Dolphin => return Step::Go(Route::to(DOLPHIN_PAGE)),
+            Item::TopBar => return Step::Go(Route::to(TOP_BAR_PAGE)),
             Item::ShowAll => {
                 look.show_all = !look.show_all;
                 return Change::Moved.into();
@@ -384,16 +397,22 @@ impl Look {
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let Some(item) = items.get(at) else { return };
             let [open, change] = [common::OPEN, common::CHANGE].map(|words| Action::press(sight.say(words)));
-            let name = sight.say(item.words());
+            let is_short = at != selected && sight.settings.turn == Turn::Portrait;
+            let name = sight.say(if is_short { item.short() } else { item.words() });
             let choice = |value| Row::new(name, change).detail(Detail::Choice(Label::from(value)));
             let text: Text<24>;
+            if let Some(note) = self.note.as_ref().filter(|_| at == selected) {
+                return show(Row::new(name, open).detail(Detail::Text(note.of(sight.language()).into())));
+            }
             show(match item {
                 Item::Theme => Row::new(name, open).detail(Detail::Text(match look.theme.as_str() {
                     "" => sight.say(ORIGINAL).into(),
                     theme => Name(theme).into(),
                 })),
                 Item::Menu => Row::new(name, open).detail(Detail::Text(sight.say(look.menu.words()).into())),
-                Item::Animations | Item::Light => Row::new(name, open).detail(Detail::More),
+                Item::Animations | Item::Dolphin | Item::TopBar | Item::Light => {
+                    Row::new(name, open).detail(Detail::More)
+                }
                 Item::Speed => {
                     text = Text::from_format(format_args!("{}%", look.speed.get()));
                     choice(text.as_str())
@@ -440,11 +459,13 @@ impl Look {
         let look = self.sees(&sight.settings.look);
         // The first time it writes on the card.
         let uses = Action::press(sight.say(common::USE)).commits();
-        let (_, count) = self.counts();
+        let (count, add_row) = (self.counts().1, self.add_row());
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let theme = at.checked_sub(BEFORE_THEMES).and_then(|at| self.names()?.get(at));
             show(match (at, theme) {
-                (ADD_ROW, _) => Row::new(sight.say(ADD), Action::press(sight.say(common::OPEN))).icon(Icon::Folder),
+                (at, _) if at == add_row => {
+                    Row::new(sight.say(ADD), Action::press(sight.say(common::OPEN))).icon(Icon::Plus)
+                }
                 (ORIGINAL_ROW, _) => {
                     Row::new(sight.say(ORIGINAL), uses).detail(Detail::Chosen(look.theme.as_str().is_empty()))
                 }
@@ -488,15 +509,15 @@ impl Look {
 
     fn show_not_all(report: &Report, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let body = match (report.summary.left_out, sight.language()) {
-            (1, language) => Text::<48>::of(Both("1 file is damaged", "1 arquivo com defeito").of(language)),
-            (count, Language::English) => Text::from_format(format_args!("{count} files are damaged")),
-            (count, Language::Portuguese) => Text::from_format(format_args!("{count} arquivos com defeito")),
+            (1, language) => Text::<48>::of(Both("1 file was left out", "1 arquivo ficou de fora").of(language)),
+            (count, Language::English) => Text::from_format(format_args!("{count} files were left out")),
+            (count, Language::Portuguese) => Text::from_format(format_args!("{count} arquivos ficaram de fora")),
         };
-        let (picture, heading) = (Picture::Icon(Icon::Check), sight.say(NOT_ALL));
+        let (picture, heading) = (Picture::Icon(Icon::Check), sight.say(IN_USE));
         let message = Message { picture, heading, body: body.as_str(), progress: None };
-        let more = Some(sight.say(common::DETAILS));
+        let (action, more) = (Some(Action::press(sight.say(common::DONE))), Some(sight.say(common::DETAILS)));
         let title = Self::title(&report.theme, sight);
-        to.view("theme.used", &View { more, ..View::new(title, Content::Message(message)) });
+        to.view("theme.used", &View { action, more, ..View::new(title, Content::Message(message)) });
     }
 
     fn show_failed(job: &Job, why: ProblemCode, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
@@ -508,8 +529,9 @@ impl Look {
             ProblemCode::Busy => sight.say(CARD_IN_USE),
             _ => "",
         };
-        let again = Action::press(sight.say(common::TRY_AGAIN));
-        let (heading, action) = if job.is_use { (NOT_USED, again.commits()) } else { (NOT_READ, again) };
+        let action = Action::press(sight.say(if is_for_good(why) { GOT_IT } else { common::TRY_AGAIN }));
+        let action = if job.is_use && !is_for_good(why) { action.commits() } else { action };
+        let heading = if job.is_use { NOT_USED } else { NOT_READ };
         let message =
             Message { picture: Picture::Icon(Icon::Warning), heading: sight.say(heading), body, progress: None };
         let view = View::new(Self::title(&job.theme, sight), Content::Message(message));
@@ -549,8 +571,10 @@ impl Look {
         let now = self.sees(&sight.settings.look).menu;
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let Some(menu) = Menu::ALL.get(at) else { return };
-            let row = Row::new(sight.say(menu.words()), Action::press(sight.say(common::USE)));
-            show(row.detail(Detail::Chosen(*menu == now)));
+            let is_in_use = *menu == now;
+            let does = if is_in_use { common::OPEN } else { common::USE };
+            let row = Row::new(sight.say(menu.words()), Action::press(sight.say(does)));
+            show(row.detail(Detail::Chosen(is_in_use)));
         };
         let list = List { count: Menu::ALL.len(), selected, row: &row, empty: None };
         to.view("menus", &View::new(sight.say(MENU), Content::List(list)));
@@ -596,6 +620,11 @@ fn typed(keyboard: &Keyboard) -> Option<Rgb> {
 fn strength(dial: &Dial) -> Option<Number<1, 255>> {
     let number = dial.text().parse::<i32>().ok()?;
     (1..=255).contains(&number).then(|| Number::near(number))
+}
+
+/// Another try would end the same way.
+const fn is_for_good(why: ProblemCode) -> bool {
+    matches!(why, ProblemCode::Invalid | ProblemCode::NotFound)
 }
 
 /// The themes are on the card, and it is in their way.
@@ -660,7 +689,7 @@ impl Area for Look {
             }
             (Screen::Themes(Listing::Ready { selected, .. }), _) => self.show_themes(*selected, to, sight),
             (Screen::Add, _) => {
-                Self::show_message(("themes.add", ADD), Icon::Folder, [PUT_IT, IN_FOLDER, GOT_IT], to, sight);
+                Self::show_message(("themes.add", ADD), Icon::SdCard, [PUT_IT, IN_FOLDER, GOT_IT], to, sight);
             }
             (Screen::Working { job, done, total }, _) => Self::show_working(job, *done, *total, to, sight),
             (Screen::NotAll, Kept::Report(report)) => Self::show_not_all(report, to, sight),
@@ -705,6 +734,7 @@ impl Area for Look {
             make_up.change(look);
             look.theme = theme;
         }
+        self.note = None;
         let step = self.follow(touch, is_ok, around);
         if !matches!(step, Step::Here(Change::Stay)) {
             self.shines = self.glow(&around.settings().look);
@@ -813,6 +843,15 @@ impl Area for Look {
         }
     }
 
+    fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, NoOptions>) -> Step {
+        self.note = match with {
+            Returned::NotOpened(ProblemCode::TooManyOpen) => Some(common::TOO_MANY.into()),
+            Returned::NotOpened(_) => Some(common::FAILED.into()),
+            Returned::Left | Returned::Answer(_) => None,
+        };
+        Change::Returned.into()
+    }
+
     fn is_unsaved(&self) -> bool {
         matches!(self.screen, Screen::Code { .. } | Screen::Strength { .. })
     }
@@ -832,12 +871,12 @@ impl Area for Look {
         Some(if self.is_entry { spot } else { spot.about(oxiflipper_design::Line::of("look")) })
     }
 
-    fn ask(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<(), ProblemCode> {
+    fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, NoOptions>) -> Result<(), ProblemCode> {
         let theme = |name: &str| ThemeName::whole(name).ok_or(ProblemCode::NotFound);
         let is_there = |name: &str| oxiflipper_packs::is_name(name) && !name.contains(['/', '\\']);
         self.screen = match request {
             Request::LookThemes(request) => {
-                let after = ThemeName::whole(request.after).ok_or(ProblemCode::Invalid)?;
+                let after = ThemeName::whole(request.after).ok_or_else(|| around.refuses(Wrong::value("after")))?;
                 self.kept = Kept::Themes(Themes::new(), Some(Asked::new(after)));
                 Self::themes(Wanted::InUse)
             }
@@ -883,7 +922,8 @@ impl Area for Look {
         give("chosen", Self { made_up: Some(MadeUp::ThemeAndMenu), ..Self::new(Self::page(Page::First, 1)) });
         give("too-many-favorites", Self::new(Screen::TooMany(Page::First)));
 
-        give("", Self { made_up: Some(MadeUp::Theme), ..listed(&mut THEMES.into_iter(), 6) });
+        give("", Self { made_up: Some(MadeUp::Theme), ..listed(&mut THEMES.into_iter(), 5) });
+        give("last", listed(&mut THEMES.into_iter(), 6));
         give("none", listed(&mut [].into_iter(), ORIGINAL_ROW));
         give("reading", Self::new(Self::themes(Wanted::InUse)));
         // The one in use is not on this card.
@@ -923,6 +963,7 @@ impl Area for Look {
         give("not-kept", failed(true, ProblemCode::Failed));
         give("card-in-use", failed(true, ProblemCode::Busy));
         give("check", failed(false, ProblemCode::NotFound));
+        give("again", failed(true, ProblemCode::Refused));
         give("", parts(report(false, &LEFT, 6, 34)));
         give("too-many", parts(report(false, &[LEFT[2]; Parts::MOST + 1], 300, 1)));
         give("nothing-wrong", parts(report(false, &[], 0, 0)));
@@ -953,7 +994,7 @@ impl Area for Look {
 
 impl Look {
     fn follow(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
-        let rows = self.counts().1;
+        let (rows, add_row) = (self.counts().1, self.add_row());
         let goes = matches!(touch, Touch::Press(_) | Touch::Repeat(_));
         // The keyboard has its own.
         let is_back = touch == Touch::Press(Key::Back) && !matches!(self.screen, Screen::Code { .. });
@@ -988,7 +1029,7 @@ impl Look {
                 let (selected, problem) = (*selected, *problem);
                 let theme = selected.checked_sub(BEFORE_THEMES).and_then(|at| self.names()?.get(at)).map(Text::of);
                 self.screen = match (selected, theme) {
-                    (ADD_ROW, _) => match problem.and_then(about_themes) {
+                    (at, _) if at == add_row => match problem.and_then(about_themes) {
                         None => Screen::Add,
                         Some(trouble) => return Step::Card(trouble),
                     },
@@ -1005,10 +1046,13 @@ impl Look {
             }
             Screen::Add if is_ok => self.back(&around.settings().look),
             Screen::TooMany(_) if is_ok => self.back(&around.settings().look),
+            Screen::NotAll if is_ok => self.back(&around.settings().look),
             Screen::NotAll if touch == Touch::Press(Key::Down) => {
                 self.screen = Screen::Parts { scroll: Scroll::default(), is_used: true };
                 Change::Opened.into()
             }
+            // The list is read again, without what is not there any more.
+            Screen::Failed { why, .. } if is_ok && is_for_good(*why) => self.back(&around.settings().look),
             Screen::Failed { job, .. } if is_ok => {
                 self.screen = Self::begin(job.clone());
                 Change::Opened.into()
@@ -1021,7 +1065,12 @@ impl Look {
                 if let Some(menu) = Menu::ALL.get(*selected) {
                     around.change_device().look.menu = *menu;
                 }
-                Change::Moved.into()
+                // Its name says little to who never had one of these, so it is seen at once.
+                if around.has(TRY_MENU) {
+                    Step::Go(Route::Spot(Spot::new(TRY_MENU).about(oxiflipper_design::Line::of("look"))))
+                } else {
+                    Change::Moved.into()
+                }
             }
             Screen::Menus { selected } if goes => {
                 *selected = leap(*selected, Menu::ALL.len(), touch);
@@ -1035,6 +1084,11 @@ impl Look {
             Screen::Colors { which, selected } if is_ok => {
                 let (which, look) = (*which, &mut around.change_device().look);
                 if let Some((color, _)) = COLORS.get(*selected) {
+                    // The one in use was chosen already.
+                    if which.color(look) == Some(*color) {
+                        let look = look.clone();
+                        return self.back(&look);
+                    }
                     look.set_lights(which.with(look.lights(), *color));
                     return Change::Moved.into();
                 }

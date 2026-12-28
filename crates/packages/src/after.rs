@@ -12,7 +12,7 @@ use crate::{
     OnCard, Outcome, Place, describe,
     hand::save,
     is_file,
-    last::{LONGEST, fields, last},
+    last::{LONGEST, ended, fields},
 };
 
 /// Whether the new firmware found what the one of before kept on the device.
@@ -28,7 +28,7 @@ pub enum Settings {
 /// card is there and before the screens hear of it.
 pub async fn settle(card: &mut OnCard<'_, '_>, settings: Settings) -> Result<(), Error> {
     if is_file(card, UNTOLD).await? {
-        let end = last(card).await?;
+        let end = ended(card).await?;
         let is_whole = end.is_some_and(|last| last.result == Some(Outcome::Done) && last.problem.is_none());
         if settings == Settings::Lost && is_whole {
             // The updater leaves the settings alone, so only the firmware that reads them can say it.

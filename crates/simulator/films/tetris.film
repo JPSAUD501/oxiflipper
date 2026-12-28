@@ -1,0 +1,15 @@
+# A game of the store.
+app tetris
+wait 800
+press ok
+wait 1000
+press left x2
+wait 400
+press up
+wait 400
+hold down 900
+wait 700
+press right x3 up
+wait 300
+hold down 900
+wait 900

@@ -2,7 +2,7 @@
 
 //! What whoever does the works and whoever loads the code take from the shell, and give back to it.
 
-use oxiflipper_design::Key;
+use oxiflipper_design::{Key, Touch};
 use oxiflipper_protocol::oxi::ProblemCode;
 
 use super::{Does, Says, Shell};
@@ -136,7 +136,9 @@ impl<A: App> Shell<A> {
 
     /// A touch may have asked for code that is not there yet. `was_opening` is whether something waited before it, which
     /// it gives nothing.
-    pub(super) fn awaits(&mut self, by: By, does: Does, key: Key, was_opening: bool) {
+    pub(super) fn awaits(&mut self, by: By, does: Does, touch: Touch, was_opening: bool) {
+        // Enter on a computer is an OK.
+        let key = touch.key().unwrap_or(Key::Ok);
         let Some(loading) = self.app.loading() else { return self.awaited = None };
         let (part, waits) = (loading.part, loading.waits());
         if was_opening && self.awaited.is_some() && waits {

@@ -7,10 +7,10 @@ const CHECK: u32 = 20;
 
 // How long the rest takes, in milliseconds. Assumed: an erase of 22 ms and 82 µs for each piece are in the datasheet of
 // the chip, and nobody measured a card.
-const SAVE: u32 = 500;
-const WRITE_PAGE: u32 = 65;
-const COMPARE_PAGE: u32 = 6;
-const PUT_KILOBYTE: u32 = 4;
+pub const SAVE: u32 = 500;
+pub const WRITE_PAGE: u32 = 65;
+pub const COMPARE_PAGE: u32 = 6;
+pub const PUT_KILOBYTE: u32 = 4;
 
 /// How much this is of all of it, in percent. A division of 64 bits would take a kilobyte of the updater, so both numbers
 /// lose the bits that no percent depends on.

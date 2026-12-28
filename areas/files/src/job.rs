@@ -23,6 +23,10 @@ pub enum Task {
     Unpack,
     /// Only a program asks for it.
     Pack,
+    /// A disk image with nothing on it.
+    MakeDisk {
+        megabytes: u32,
+    },
     /// The keyboard is on until it is done.
     Rename,
     ToTrash,
@@ -69,6 +73,8 @@ pub enum State {
     Waiting,
     Done,
     Stopped,
+    /// The copy of a move is whole, and not all of what it was made from was deleted.
+    InBoth,
     Failed(ProblemCode),
 }
 
@@ -85,6 +91,7 @@ impl Task {
     pub const fn on_screen(self) -> &'static str {
         match self {
             Self::Copy | Self::Move { .. } | Self::Unpack | Self::Pack => "job",
+            Self::MakeDisk { .. } => "new-disk",
             Self::Rename => "name.saved",
             Self::ToTrash | Self::Delete | Self::Remove(_) => "deleted",
             Self::Restore(_) => "trash.back",
@@ -95,9 +102,10 @@ impl Task {
     pub const fn going(self) -> Both {
         match self {
             Self::Copy => Both("Copying", "Copiando"),
-            Self::Move { .. } => Both("Moving", "Levando"),
+            Self::Move { .. } => Both("Moving", "Movendo"),
             Self::Unpack => Both("Unpacking", "Extraindo"),
             Self::Pack => Both("Packing", "Fazendo pacote"),
+            Self::MakeDisk { .. } => Both("Making the disk", "Criando o disco"),
             Self::Rename => Both("Renaming", "Renomeando"),
             Self::ToTrash | Self::Delete | Self::Remove(_) => Both("Deleting", "Apagando"),
             Self::Restore(_) => Both("Restoring", "Devolvendo"),
@@ -111,6 +119,7 @@ impl Task {
             Self::Move { .. } => Both("Moved", "Movido"),
             Self::Unpack => Both("Unpacked", "Extraído"),
             Self::Pack => Both("Packed", "Pacote feito"),
+            Self::MakeDisk { .. } => Both("Disk made", "Disco criado"),
             Self::Rename => Both("Renamed", "Renomeado"),
             Self::ToTrash => Both("In the trash", "Na lixeira"),
             Self::Delete | Self::Remove(_) => Both("Deleted", "Apagado"),
@@ -119,16 +128,30 @@ impl Task {
         }
     }
 
-    pub const fn failed(self) -> Both {
+    const fn failed(self) -> Both {
         match self {
             Self::Copy => Both("The copy failed", "A cópia falhou"),
             Self::Move { .. } => Both("Not moved", "Não moveu"),
             Self::Unpack => Both("Not unpacked", "Não extraiu"),
             Self::Pack => Both("Not packed", "Não fez o pacote"),
+            Self::MakeDisk { .. } => Both("Disk not made", "Não criou o disco"),
             Self::Rename => Both("Not renamed", "Não renomeou"),
             Self::ToTrash | Self::Delete | Self::Remove(_) => Both("Not deleted", "Não apagou"),
             Self::Restore(_) => Both("Not restored", "Não devolveu"),
             Self::Empty => Both("Not all of it is gone", "Nem tudo foi apagado"),
+        }
+    }
+
+    /// Whether it left something in a folder, so that the person has to know which one.
+    pub const fn leaves_it_there(self) -> bool {
+        matches!(self, Self::Copy | Self::Move { .. } | Self::Unpack | Self::Pack | Self::Restore(_))
+    }
+
+    /// What did not happen, and why.
+    pub const fn trouble(self, code: ProblemCode, in_image: bool) -> (Both, Both) {
+        match code {
+            ProblemCode::Busy | ProblemCode::FileInUse => IN_USE,
+            _ => (self.failed(), self.why(code, in_image)),
         }
     }
 
@@ -137,12 +160,13 @@ impl Task {
         match self {
             Self::Delete => Both("What is left is still there", "O que sobrou continua lá"),
             Self::Empty | Self::Remove(_) => LEFT_IN_TRASH,
+            Self::Move { merges: true, .. } => Both("Part of it is in the new folder", "Parte está na pasta nova"),
             _ => Both("Nothing has changed", "Nada mudou"),
         }
     }
 
     /// `in_image` is for what was to be written in a disk image.
-    pub const fn why(self, code: ProblemCode, in_image: bool) -> Both {
+    const fn why(self, code: ProblemCode, in_image: bool) -> Both {
         match (self, code) {
             (_, ProblemCode::Full | ProblemCode::FolderFull) if in_image => {
                 Both("The disk image is full", "A imagem de disco está cheia")
@@ -159,7 +183,9 @@ impl Task {
             (_, ProblemCode::NotFound) => GONE,
             (_, ProblemCode::Exists) => Both("Name in use", "Nome em uso"),
             (_, ProblemCode::Protected) => Both("This file is protected", "Este arquivo está protegido"),
-            (_, ProblemCode::Busy) => IN_USE,
+            (Self::MakeDisk { .. }, ProblemCode::Invalid) => {
+                Both("The card takes no file this large", "O cartão não aceita um arquivo tão grande")
+            }
             (Self::Unpack, ProblemCode::Invalid | ProblemCode::Damaged) => {
                 Both("The archive is damaged. Nothing has changed", "O pacote está com defeito. Nada mudou")
             }
@@ -185,8 +211,10 @@ impl Task {
             self,
             Self::Copy
                 | Self::Move { is_copy: true, .. }
+                | Self::Move { merges: true, .. }
                 | Self::Unpack
                 | Self::Pack
+                | Self::MakeDisk { .. }
                 | Self::Delete
                 | Self::Remove(_)
                 | Self::Empty
@@ -195,7 +223,11 @@ impl Task {
 }
 
 const LEFT_IN_TRASH: Both = Both("What is left is still in the trash", "O que sobrou segue na lixeira");
-pub const IN_USE: Both = Both("In use", "Em uso");
+/// What did not happen because of it, and what to do.
+pub const IN_USE: (Both, Both) = (
+    Both("It is open somewhere else", "Está aberto em outro lugar"),
+    Both("Close it there and try again", "Feche lá e tente de novo"),
+);
 pub const GONE: Both = Both("It is not there any more", "Não está mais lá");
 
 impl Job {
@@ -219,6 +251,7 @@ impl Job {
             Task::Rename => Work::Move { from: from(), to: to(), parts: parts(), on_taken, merges: false },
             Task::Unpack => Work::Unpack { from: from(), to: to() },
             Task::Pack => Work::Pack { from: from(), to: to() },
+            Task::MakeDisk { megabytes } => Work::MakeImage { path: to(), megabytes },
             Task::ToTrash => Work::ToTrash { path: from(), parts: parts(), favorite: self.favorite },
             Task::Delete => Work::Delete { path: from(), parts: parts() },
             Task::Remove(id) => Work::Remove { id },

@@ -45,11 +45,11 @@ pub(crate) const NUMBER: Both = Both("Number", "Número");
 pub(crate) const CHANGE_NUMBER: Both = Both("Edit number", "Mudar número");
 pub(crate) const RENAME: Both = Both("Rename", "Renomear");
 pub(crate) const FAVORITE: Both = Both("Favorite", "Favorito");
-pub(crate) const MOVE_TO: Both = Both("Move to", "Levar para");
+pub(crate) const MOVE_TO: Both = Both("Move to", "Mover para");
 pub(crate) const DELETE: Both = Both("Delete", "Apagar");
 
 pub(crate) const SAVE_AS: Both = Both("Save as", "Salvar como");
-/// The names that are proposed for a new key, before that of its kind.
+/// The names that are proposed for a new key, after the one that is made for it.
 const PLACES: [Both; NAMES - 1] =
     [Both("Gate", "Portão"), Both("Building", "Prédio"), Both("Office", "Escritório"), Both("School", "Escola")];
 pub(crate) const TYPE_IT: Both = Both("Type it", "Digitar");
@@ -190,12 +190,9 @@ pub(crate) fn whole(key: &Key) -> Line {
 }
 
 /// One of the names that are proposed for a new key, with this number.
-pub(crate) fn proposed(at: usize, kind: Protocol, number: u16, language: Language) -> Line {
-    match PLACES.get(at) {
-        Some(place) if number <= 1 => Line::of(place.of(language)),
-        Some(place) => Line::from_format(format_args!("{} {number}", place.of(language))),
-        None => Line::from_format(format_args!("{} {number}", kind_name(kind))),
-    }
+pub(crate) fn proposed(at: usize, number: u16, language: Language) -> Option<Line> {
+    let place = PLACES.get(at)?.of(language);
+    Some(if number > 1 { Line::from_format(format_args!("{place} {number}")) } else { Line::of(place) })
 }
 
 /// "01 2F…7A".

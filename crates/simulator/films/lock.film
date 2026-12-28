@@ -1,0 +1,36 @@
+# It gets a passcode, is locked, and opens again.
+hold back 700
+press up ok
+press down x2 ok
+screen settings.lock
+press ok
+screen settings.lock.passcode.about
+film
+wait 800
+press ok
+screen settings.lock.passcode.length
+wait 600
+press up x2 ok
+screen settings.lock.passcode.new
+wait 600
+press up right down left
+wait 900
+press up right down left
+wait 1500
+press back x3
+screen home.favorites
+hold back 700
+press ok
+wait 600
+screen lock
+wait 900
+press up
+wait 900
+press back
+screen lock.passcode
+wait 600
+press up up down left
+wait 1200
+press up right down left
+wait 900
+screen home.favorites

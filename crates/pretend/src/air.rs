@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 use std::task::{Context, Poll};
 
-use oxiflipper_ports::{self as ports, Clock as _, Heard, Late, WakerSlot};
+use oxiflipper_ports::{self as ports, Clock as _, Heard, Late, WakerSlot, codes::Debounce};
 use oxiflipper_signal::{Carrier, Level, Pulse};
 
 use crate::Clock;
@@ -49,6 +49,8 @@ struct Hearing {
     listens: Option<Taken>,
     waiting: VecDeque<Waiting>,
     taker: WakerSlot,
+    /// The one of the radio leaves out the cuts of noise, as the driver does, so a pulse is only heard with the next one.
+    debounce: Option<Debounce>,
     /// Since the last light. What was dark before the first one is of no signal, and nobody hears of it.
     dark: Dark,
     /// Nothing more fits before somebody looks.
@@ -78,12 +80,21 @@ impl Ear {
     pub const ROOM: usize = 1024;
 
     pub(crate) fn new(lane: Lane) -> Self {
+        Self::with(lane, None)
+    }
+
+    pub(crate) fn of_radio(lane: Lane) -> Self {
+        Self::with(lane, Some(Debounce::default()))
+    }
+
+    fn with(lane: Lane, debounce: Option<Debounce>) -> Self {
         Self(Rc::new(RefCell::new(Hearing {
             lane,
             silence: None,
             listens: None,
             waiting: VecDeque::new(),
             taker: WakerSlot::new(),
+            debounce,
             dark: Dark::Always,
             is_full: false,
         })))
@@ -123,6 +134,11 @@ impl Ear {
 }
 
 impl Hearing {
+    /// What the debounce held.
+    fn forget(&mut self) {
+        self.debounce = self.debounce.map(|_| Debounce::default());
+    }
+
     fn begin(&mut self) -> bool {
         if self.silence.is_some() && self.listens.is_none() {
             self.listens = self.lane.take();
@@ -155,7 +171,20 @@ impl Hearing {
         }
     }
 
+    /// A pulse that is over, or a silence.
     fn put(&mut self, new: Waiting) {
+        let Some(debounce) = &mut self.debounce else { return self.keep(new) };
+        let whole = match new {
+            Waiting::Pulse(pulse) => debounce.feed(pulse),
+            Waiting::Silence | Waiting::Lost => debounce.silence(),
+        };
+        whole.into_iter().for_each(|pulse| self.keep(Waiting::Pulse(pulse)));
+        if !matches!(new, Waiting::Pulse(_)) {
+            self.keep(new);
+        }
+    }
+
+    fn keep(&mut self, new: Waiting) {
         if self.is_full {
             return;
         }
@@ -172,6 +201,7 @@ impl Hearing {
         self.waiting.clear();
         self.waiting.push_back(Waiting::Lost);
         self.dark = Dark::SinceLoss;
+        self.forget();
         self.taker.wake();
     }
 }
@@ -223,6 +253,7 @@ impl ports::Ear for Ear {
         (hearing.silence, hearing.listens) = (None, None);
         (hearing.dark, hearing.is_full) = (Dark::Always, false);
         hearing.waiting.clear();
+        hearing.forget();
     }
 }
 

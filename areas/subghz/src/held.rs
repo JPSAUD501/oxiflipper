@@ -2,7 +2,7 @@
 
 use core::num::NonZeroU32;
 
-use oxiflipper_design::Line;
+use oxiflipper_design::{LONGEST, Line};
 use oxiflipper_ports::codes::{
     BinRaw, Code, Codes, Debounce, Extra, Maker, Name, Pace, Preset, Protocol, Radio, Registers, Secret, Selection,
     Strength,
@@ -14,23 +14,23 @@ use oxiflipper_ui::Stays;
 use oxiflipper_ports::ears::pages::{Call, Function, Speed};
 use oxiflipper_ports::ears::weather::{Reading, Sensor, Tire, TireSensor};
 
-use crate::{Found, Gist, Heard, Modulation, Of, Page, Repeats, Report, WhenFull, Where, heard::Rows};
+use crate::{Found, Gist, Goes, Heard, Listening, Modulation, Of, Page, Repeats, Report, WhenFull, Where, heard::Rows};
 
 /// What was heard, whole, for the work that says, saves or sends it. The screen has the place of each.
 #[derive(Stays)]
 pub struct Held {
     items: [Option<Item>; Rows::MOST],
     makers: [Option<Name>; Held::MAKERS],
-    tunings: [Option<(u32, Option<Modulation>)>; Held::TUNINGS],
-    /// Of what was heard with a modulation that is none of ours. There is no room for more than one.
-    own: Option<Registers>,
+    tunings: [Option<(u32, HeardWith)>; Held::TUNINGS],
+    /// Of what was heard with a modulation that is none of ours. Each takes over a hundred bytes, so there are few.
+    own: [Option<Registers>; Held::OWN],
     /// The bits of the last signal that no protocol knew. There is no room for more than one.
     bits: BinRaw,
     /// Where the last one went, from which the next goes on.
     last: u8,
     /// Where the file of what was heard still has one that is not here any more, a bit for each place.
     gone: [u8; Rows::MOST.div_ceil(8)],
-    /// The file of what was heard has these, and not those of a listening before.
+    /// The file of what was heard has these. Else it is not known what it has, and nobody writes to it.
     pub(crate) is_on_card: bool,
     /// How fast the GPS turned out to speak.
     pub(crate) gps_speed: Option<NonZeroU32>,
@@ -108,7 +108,8 @@ impl When {
     }
 }
 
-/// An [`Extra`] whose maker is a number, or what a report is beside its key.
+/// An [`Extra`] whose maker is a number, or what a report is beside its key. Numbers are in bytes, so that there is no room
+/// lost before them.
 #[derive(Clone, Copy, PartialEq, Stays)]
 enum Slim {
     None,
@@ -175,12 +176,19 @@ pub enum Kept<'a> {
     },
 }
 
+/// With what something was heard.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+pub enum HeardWith {
+    Ours(Modulation),
+    /// One that is none of ours, by the place that [`Held::tune`] gave it.
+    Own(u8),
+}
+
 /// Where and when something is heard.
 #[derive(Clone, Copy, Debug)]
 pub struct Moment {
     pub frequency: u32,
-    /// None is the one that [`Held::tune`] was told last.
-    pub modulation: Option<Modulation>,
+    pub modulation: HeardWith,
     pub strength: Strength,
     pub when: Stamp,
     pub place: Option<Where>,
@@ -280,7 +288,7 @@ impl Default for Held {
             items: nothing(),
             makers: nothing(),
             tunings: nothing(),
-            own: None,
+            own: nothing(),
             bits: BinRaw::EMPTY,
             last: 0,
             gone: [0; Rows::MOST.div_ceil(8)],
@@ -293,14 +301,15 @@ impl Default for Held {
 impl Held {
     const MAKERS: usize = 8;
     const TUNINGS: usize = 16;
+    const OWN: usize = 2;
 
     pub fn get(&self, at: u8) -> Option<(Kept<'_>, Radio, Stamp)> {
         let item = self.items.get(usize::from(at))?.as_ref()?;
         let (frequency, modulation) = (*self.tunings.get(item.mark.tuning())?)?;
         let position = item.place().map(Where::in_file);
         let preset = match modulation {
-            Some(modulation) => modulation.preset(),
-            None => Preset::Custom(self.own?),
+            HeardWith::Ours(modulation) => modulation.preset(),
+            HeardWith::Own(at) => Preset::Custom((*self.own.get(usize::from(at))?)?),
         };
         let radio = Radio { frequency, preset, position };
         let when = item.when.stamp();
@@ -356,10 +365,6 @@ impl Held {
 
     /// Nothing is in this place any more.
     fn free(&mut self, at: usize) {
-        // Only what was heard has a file.
-        if self.items[at].is_some_and(|item| item.mark.is_of(Of::Air)) {
-            self.set_gone(at, true);
-        }
         self.items[at] = None;
         self.items.iter_mut().for_each(|item| *item = item.filter(|item| item.letters_of(at).is_none()));
     }
@@ -422,7 +427,7 @@ impl Held {
         self.items.fill(None);
         self.makers.fill(None);
         self.tunings.fill(None);
-        self.own = None;
+        self.own.fill(None);
         self.bits = BinRaw::EMPTY;
         self.gone.fill(0);
         (self.last, self.is_on_card) = (0, false);
@@ -430,28 +435,47 @@ impl Held {
 
     /// Whether what is heard with this can be held beside the others.
     pub(crate) fn has_room(&self, preset: &Preset) -> bool {
-        Modulation::of(preset).is_some() || self.own.is_none_or(|own| own == *preset.registers())
+        Modulation::of(preset).is_some() || self.place_of_own(preset.registers()).is_some()
     }
 
-    /// Forgets one that is in the way of these registers, and gives its place.
+    /// Everything that was heard with the registers in this place.
+    fn with_own(&self, own: usize) -> impl Iterator<Item = (usize, &Item)> {
+        let is_it = move |item: &Item| match self.tunings.get(item.mark.tuning()) {
+            Some(Some((_, HeardWith::Own(at)))) => usize::from(*at) == own,
+            _ => false,
+        };
+        let items = self.items.iter().enumerate().filter_map(|(at, item)| Some((at, item.as_ref()?)));
+        items.filter(move |(_, item)| !item.is_text() && is_it(item))
+    }
+
+    /// Where these registers are, or can be because nothing was heard with the ones that are there.
+    fn place_of_own(&self, registers: &Registers) -> Option<usize> {
+        let known = self.own.iter().position(|own| own.as_ref() == Some(registers));
+        known.or_else(|| (0..Self::OWN).find(|own| self.with_own(*own).next().is_none()))
+    }
+
+    /// Forgets one that is in the way of these registers, and gives its place. They take the place of the ones that nothing
+    /// was heard with for the longest time.
     pub(crate) fn make_room(&mut self, preset: &Preset) -> Option<u8> {
         if self.has_room(preset) {
             return None;
         }
-        let is_own =
-            |item: &Item| !item.is_text() && matches!(self.tunings.get(item.mark.tuning()), Some(Some((_, None))));
-        let at = self.items.iter().position(|item| item.as_ref().is_some_and(is_own))?;
+        let last = |own: &usize| self.with_own(*own).map(|(_, item)| item.when.0).max();
+        let oldest = (0..Self::OWN).min_by_key(last)?;
+        let (at, _) = self.with_own(oldest).next()?;
         self.free(at);
+        self.set_gone(at, true);
         Some(at as u8)
     }
 
-    /// The modulation of what is heard with this from now on. [`Held::make_room`] goes before it.
-    pub fn tune(&mut self, preset: &Preset) -> Option<Modulation> {
-        let known = Modulation::of(preset);
-        if known.is_none() {
-            self.own = Some(*preset.registers());
+    /// The modulation of what is heard with this from now on. None where [`Held::make_room`] has to go before it.
+    pub fn tune(&mut self, preset: &Preset) -> Option<HeardWith> {
+        if let Some(modulation) = Modulation::of(preset) {
+            return Some(HeardWith::Ours(modulation));
         }
-        known
+        let at = self.place_of_own(preset.registers())?;
+        self.own[at] = Some(*preset.registers());
+        Some(HeardWith::Own(at as u8))
     }
 
     /// Puts one back where it was in a listening before this one. None for a code are the bits that are in
@@ -498,7 +522,7 @@ impl Held {
             (gist, code.maker().name.filter(|name| *name != Name::UNKNOWN))
         } else if let Some(report) = self.report(at.into()) {
             let text = if let Report::Page(page) = &report { page.text.as_str().trim_start() } else { "" };
-            let start = &text[..text.floor_char_boundary(Name::LONGEST)];
+            let start = text[..text.floor_char_boundary(Name::LONGEST)].trim_end();
             (report.gist(), Name::new(start).filter(|_| !start.is_empty()))
         } else {
             (Gist::Unknown { tail: self.tail_of_bits() }, None)
@@ -575,13 +599,43 @@ impl Held {
         }
         let oldest = self.oldest(of)?;
         self.free(oldest);
+        self.set_gone(oldest, true);
         Some(oldest as u8)
     }
 
+    /// The one that goes when there is no more room. One that is saved is not lost, so those go first.
     fn oldest(&self, of: Of) -> Option<usize> {
-        let is_it = |at: &usize| self.items[*at].is_some_and(|item| item.mark.is_of(of) && !item.is_text());
         let (count, last) = (self.items.len(), usize::from(self.last));
-        (1..=count).map(|step| (last + step) % count).find(is_it)
+        let find = |is_it: fn(Item) -> bool| {
+            let is_it =
+                |at: &usize| self.items[*at].is_some_and(|item| item.mark.is_of(of) && !item.is_text() && is_it(item));
+            (1..=count).map(|step| (last + step) % count).find(is_it)
+        };
+        find(|item| item.mark.is_saved()).or_else(|| find(|_| true))
+    }
+
+    /// What the next signal of this listening may take away that nobody saved.
+    pub(crate) fn goes_next(&self, how: &Listening) -> Option<Goes> {
+        let all = || self.items.iter().flatten().filter(|item| item.mark.is_of(Of::Air) && !item.is_text());
+        let has_pages = all().any(|item| matches!(item.slim, Slim::Page { .. }));
+        // The text of a page takes places too.
+        let places = if has_pages { 1 + (4 * LONGEST).div_ceil(Item::LETTERS) } else { 1 };
+        let free = self.items.iter().filter(|item| item.is_none()).count();
+        let is_saved = |item: &&Item| item.mark.is_saved();
+        let is_short = free + all().filter(is_saved).count() < places;
+        if how.when_full == WhenFull::RemoveOld && is_short && !all().all(|item| item.mark.is_saved()) {
+            return Some(Goes::Oldest);
+        }
+        let has_unknown = all().any(|item| item.is_bits() && !item.mark.is_saved());
+        (how.finds_unknown && has_unknown).then_some(Goes::Unknown)
+    }
+
+    /// The person does not want this one any more.
+    pub(crate) fn remove(&mut self, at: u8) {
+        if self.items.get(usize::from(at)).copied().flatten().is_some_and(|item| !item.is_text()) {
+            self.free(at.into());
+            self.set_gone(at.into(), true);
+        }
     }
 
     /// The same as [`Held::keep`], for a report. What a sensor says takes the place of what it said before.
@@ -634,7 +688,8 @@ impl Held {
     pub fn keep_bits(&mut self, codes: &dyn Codes, moment: &Moment, when_full: WhenFull, found: &mut dyn FnMut(Found)) {
         let before = self.items.iter().position(|item| item.is_some_and(|item| item.is_bits()));
         if let Some(before) = before {
-            self.free(before);
+            self.items[before] = None;
+            self.set_gone(before, true);
             found(Found::Forgotten(before as u8));
         }
         let place = self.place(when_full, moment.of, found);
@@ -666,6 +721,13 @@ impl Held {
             self.last = at;
         }
         Some(gone as u8)
+    }
+
+    /// Another list of what is heard begins. What the card still has of this one goes with its file.
+    pub(crate) fn begin_list(&mut self) {
+        self.forget(Of::Air);
+        self.gone.fill(0);
+        self.is_on_card = false;
     }
 
     /// Another list of this kind begins.

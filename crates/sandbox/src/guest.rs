@@ -7,7 +7,7 @@ use oxiflipper_calls::{
     LONGEST_STROKES, NO_MORE, REQUEST, Reader, Request, Rest, Said, Tune, Writer, put_entry, put_news, put_reply,
     read_facts, read_pulses, read_samples, read_strokes, show,
 };
-use oxiflipper_design::{Canvas, Fact, Frame, Key, Line, Moment, Scroll, Signal, Text, Touch, Turn, View};
+use oxiflipper_design::{Canvas, Edit, Fact, Frame, Key, Line, Moment, Scroll, Signal, Text, Touch, Turn, View};
 use oxiflipper_kit::{
     Battery, Block, Clock, Device, Entry, LONGEST_LOG, Language, Leaves, Led, LogLevel, MADE, NOTES, Naming, News,
     NoKey, Note, Part, Rights, SAMPLES, SLOTS, STROKES, Sound, Stroke, Trouble, Units, bluetooth::Name, signal::Pulse,
@@ -153,7 +153,10 @@ impl Last {
     #[inline(never)]
     fn press(&self, event: Event<'_>, turn: Turn) -> Press {
         let Event::Touch { touch, is_ok } = event else { return Press::default() };
-        let Some(key) = touch.key() else { return Press::default() };
+        let Some(key) = touch.key() else {
+            // What a computer types is only for the text, and Enter saves it.
+            return Press { commits: touch == Touch::Edit(Edit::Save), ..Press::default() };
+        };
         let Ok(said) = self.said() else { return Press::default() };
         // The shell already waited for a long name to go by.
         let moment = Moment { age: 1_000_000, ..Moment::default() };

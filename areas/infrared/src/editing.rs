@@ -32,7 +32,7 @@ impl Scenes for Editing {
     }
 
     fn ask(_: &mut Infrared, _: &Request<'_>) -> Result<()> {
-        Err(ProblemCode::Unsupported)
+        Err(ProblemCode::Unsupported.into())
     }
 
     fn see(area: &Infrared, to: &mut Shown<'_>, sight: &See<'_>) {

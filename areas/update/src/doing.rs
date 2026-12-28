@@ -39,9 +39,13 @@ pub async fn work(
     tell: &Tell<'_, Found>,
 ) -> Ending {
     match work {
-        Work::Look | Work::Describe { .. } | Work::News { .. } | Work::Last | Work::Backups | Work::Save { .. } => {
-            look(work, ports, asker, stop, tell).await
-        }
+        Work::Look
+        | Work::Describe { .. }
+        | Work::News { .. }
+        | Work::Last
+        | Work::Page { .. }
+        | Work::Backups
+        | Work::Save { .. } => look(work, ports, asker, stop, tell).await,
         Work::WaitForCable => wait_for_cable(ports, stop).await,
         Work::Check { .. } | Work::Install { .. } => install(work, ports, asker, space, stop, tell).await,
         Work::Recovery(which) => recover(*which, ports, asker, tell).await,
@@ -84,13 +88,20 @@ async fn save(card: &mut OnCard<'_, '_>, to: Option<&Place>, ports: Ports<'_>) -
                 Err(error) => return Err(card_code(error)),
             }
             let now = ports.clock.date();
+            // For a computer that sorts them by name, the date is always in this order. A clock that nobody set gives
+            // none.
+            let day: Text<11> = if now.is_known() {
+                Text::from_format(format_args!("-{:04}-{:02}-{:02}", now.year, now.month, now.day))
+            } else {
+                Text::default()
+            };
+            let day = day.as_str();
             let mut number = 1;
             loop {
-                let (year, month, day) = (now.year, now.month, now.day);
                 let place = if number == 1 {
-                    Text::from_format(format_args!("backup/settings-{year:04}-{month:02}-{day:02}.tar"))
+                    Text::from_format(format_args!("backup/settings{day}.tar"))
                 } else {
-                    Text::from_format(format_args!("backup/settings-{year:04}-{month:02}-{day:02} ({number}).tar"))
+                    Text::from_format(format_args!("backup/settings{day} ({number}).tar"))
                 };
                 if !is_file(card, place.as_str()).await.map_err(card_code)? {
                     break place;
@@ -99,11 +110,12 @@ async fn save(card: &mut OnCard<'_, '_>, to: Option<&Place>, ports: Ports<'_>) -
             }
         }
     };
+    ports.own.write(card).await.map_err(card_code)?;
     let bytes = save_settings(card, place.as_str(), is_private, &mut [0; 512]).await.map_err(code_of)?;
     Ok((place, u32::try_from(bytes).unwrap_or(u32::MAX)))
 }
 
-/// What is never in a copy: the passcode, the keys, the pairings, and the rights of others.
+/// What of the files of Momentum is never in a copy: the passcode, the keys, the pairings, and the rights of others.
 fn is_private(name: &str) -> bool {
     const WORDS: [&str; 5] = ["passcode", "lock", "keys", "pairing", "rights"];
     // Whole words, because a clock has a lock in it.
@@ -114,6 +126,7 @@ const fn code_of(reason: Reason) -> ProblemCode {
     match reason {
         Reason::NoRoom(_) => ProblemCode::Full,
         Reason::NotWhole | Reason::Damaged => ProblemCode::Invalid,
+        Reason::TooOld(_) => ProblemCode::Unsupported,
         _ => ProblemCode::Failed,
     }
 }

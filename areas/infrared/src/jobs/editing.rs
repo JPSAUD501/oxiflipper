@@ -10,7 +10,7 @@ use oxiflipper_ports::{Files, Saving, Stop};
 use oxiflipper_signal::Carrier;
 use oxiflipper_ui::Ending;
 
-use super::{Failure, Kept, OTHER, Ports, Result, ending, go_out, next, open, path_of, replace, scan};
+use super::{Failure, Kept, OTHER, Ports, Result, ending, go_out, next, numbered, open, path_of, replace, scan};
 use crate::{
     Found, Held, Looks, Reason,
     light::Unlit,
@@ -45,7 +45,7 @@ pub async fn run_editing(
         },
         Work::Edit { path, edit, revision: None } => {
             let Some(at) = edit.at() else { return OTHER };
-            match stop.race(|| change(&mut files, path.as_str(), at, edit, held)).await {
+            match stop.race(|| change(&mut files, path.as_str(), at, edit, held, tell)).await {
                 Ok(Ok(saving)) => Ok(saving.finish().await.map_err(Failure::from)),
                 other => other.map(|saving| saving.map(drop)),
             }
@@ -86,12 +86,21 @@ pub(super) async fn change<'f>(
     at: usize,
     edit: &Edit,
     held: &mut Held,
+    tell: &Tell<'_, Found>,
 ) -> Result<Saving<'f>> {
     let change = match edit {
         // Only a program does these.
         Edit::Insert { .. } | Edit::Replace { .. } | Edit::Recognize { .. } => return Err(Reason::Unsaid.into()),
         Edit::Rename { name, .. } => {
             if is_taken(files, path, at, name.as_str()).await? {
+                let mut free = numbered(name, 2);
+                for number in 3.. {
+                    if !is_taken(files, path, at, free.as_str()).await? {
+                        break;
+                    }
+                    free = numbered(name, number);
+                }
+                tell.fact(Found::Free(free)).await;
                 return Err(Reason::Taken.into());
             }
             Change::Rename { at, name: name.as_str() }

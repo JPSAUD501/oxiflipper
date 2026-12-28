@@ -17,20 +17,22 @@ use oxiflipper_design::{
 };
 use oxiflipper_protocol::oxi::{FileRows, JobFound, Operation, ProblemCode, Request};
 use oxiflipper_storage::Info;
-use oxiflipper_trash::{Kept, Measured, archive_end, join, split};
+use oxiflipper_trash::{Kept, Measured, archive_end, is_in, join, split};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Both, Card, CardTrouble, Change, Choice, Door, End, Ending, Entry, Errand, ErrandKind,
-    Kinds, Lead, Nature, NoOptions, Pick, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Target, Thing, Title,
-    To, Told, Whole,
+    Answer, Area, Around, Arrival, At, Beside, Both, Card, CardTrouble, Change, Choice, Door, End, Ending, Entry,
+    Errand, ErrandKind, Kinds, Lead, Nature, Pick, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Target,
+    Thing, Title, To, Told, Whole, Wrong,
     settings::{Order, PathShown},
     words::{card, common},
 };
 
 mod browser;
+mod disks;
 mod errands;
 mod follow;
 mod job;
 mod jobs;
+mod lent;
 mod list;
 mod menu;
 mod names;
@@ -41,12 +43,15 @@ mod show;
 mod work;
 mod worker;
 
+pub use disks::Lends;
 use errands::Errands;
 use job::{Job, Now, State, Task};
 use jobs::Jobs;
+pub use lent::Options;
+use lent::{How, Lent};
 use list::{Act, Kind, List, On, Seek};
 use menu::Do;
-use names::{ending, ends_with, image_of, is_image, split_image};
+use names::{ending, ends_with, image_of, is_image, is_mod, split_image};
 use reader::Reader;
 pub use rows::From;
 use rows::Row;
@@ -66,7 +71,7 @@ const JOBS: u8 = 2;
 /// Apart from the other long jobs, because a packed archive needs 32 KB of memory beside the code.
 const UNPACKING: u8 = 3;
 
-type Us<'a, 'b> = Around<'a, 'b, NoOptions>;
+type Us<'a, 'b> = Around<'a, 'b, Options>;
 
 #[derive(Stays)]
 pub struct Files {
@@ -149,6 +154,8 @@ enum Screen {
         naming: Naming,
         keyboard: Keyboard,
         is_saving: bool,
+        /// There is no path with room for this name, and the screen says so over the keyboard.
+        is_too_long: bool,
         now: Option<Now>,
     },
     /// The new name has another ending.
@@ -168,6 +175,17 @@ enum Screen {
     Options {
         selected: usize,
     },
+    /// Of a new disk.
+    Sizes {
+        selected: usize,
+    },
+    /// What the person lent to the computer, which goes on beside this: see [`Options`].
+    Lent,
+    /// What a program lends, for as long as this is there.
+    Lend {
+        lent: Lent,
+        how: How,
+    },
     Note(Note, After),
     /// A program reads.
     Answer {
@@ -186,6 +204,9 @@ enum Naming {
     NewFolder(Option<Act>),
     /// The one that it has is taken there.
     New(Act),
+    NewDisk {
+        megabytes: u32,
+    },
     Find,
 }
 
@@ -223,15 +244,27 @@ enum Note {
     Gone,
     FolderNotRead(ProblemCode),
     DoesNotOpen {
+        /// There was no room for one more screen.
         is_full: bool,
     },
     /// The one that opens it.
     NoMod,
+    /// One that is on the card, and has more letters than there is room for.
     TooLong,
     /// The file.
     Damaged,
-    NotRead(ProblemCode),
+    NotRead(ProblemCode, Reads),
     NotSaved(ProblemCode, Naming),
+}
+
+/// What did not get read, and is tried again.
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
+enum Reads {
+    /// To ask before it is deleted.
+    ForQuestion,
+    Text,
+    /// For a program, which asks again itself.
+    ForProgram,
 }
 
 /// Where a screen leads when it is over.
@@ -284,14 +317,14 @@ fn levels(folder: &str) -> usize {
 const STORAGES: [(&str, &str); 3] = [(CARD, CARD), ("/any", CARD), ("/int", "/ext/.int")];
 
 /// Where on the card a path is that a program gave.
-fn on_card(path: &str) -> Result<Line, ProblemCode> {
+fn on_card(field: &'static str, path: &str) -> Result<Line, Wrong> {
     let path = path.trim_end_matches('/');
     let of = |(name, place)| Some((place, path.strip_prefix(name)?));
-    let (place, rest): (&str, &str) = STORAGES.into_iter().find_map(of).ok_or(ProblemCode::Invalid)?;
+    let (place, rest): (&str, &str) = STORAGES.into_iter().find_map(of).ok_or(Wrong::value(field))?;
     let whole = Line::from_format(format_args!("{place}{rest}"));
     let is_whole = whole.as_str().len() == place.len() + rest.len();
     let is_inside = rest.is_empty() || rest.starts_with('/');
-    (is_whole && is_inside).then_some(whole).ok_or(ProblemCode::Invalid)
+    (is_whole && is_inside).then_some(whole).ok_or(Wrong::value(field))
 }
 
 /// On the name, before its ending.
@@ -378,8 +411,9 @@ impl Files {
             (Kind::Pick, Why::Pick(pick)) => pick.files.clone(),
             _ => Kinds::new(&[Kinds::ANY]).unwrap_or_default(),
         };
-        let without = match kind {
-            Kind::Place(_) if self.is_folder || is_image(self.path.as_str()) => self.path.clone(),
+        let without = match (kind, &self.why) {
+            (Kind::Place(_), _) if self.is_folder || is_image(self.path.as_str()) => self.path.clone(),
+            (Kind::Pick, Why::Pick(pick)) => pick.without.clone(),
             _ => Line::default(),
         };
         Show { order: self.order, hidden: self.hidden, files, without }
@@ -408,20 +442,44 @@ impl Files {
         let folder = self.folder.clone();
         self.mark(folder.as_str(), !is_image(folder.as_str()));
         self.folder = Line::of(split(folder.as_str()).0);
-        self.depth = self.depth.saturating_sub(1);
+        if !matches!(kind, Kind::Place(_)) {
+            self.depth = self.depth.saturating_sub(1);
+        }
         self.open_list(kind, Seek::Mark);
         Change::Returned.into()
+    }
+
+    /// To choose something from the folder over this one. Back still leads out of the first one.
+    fn look_above(&mut self) -> Step {
+        let step = self.go_up(Kind::Pick);
+        if let Why::Pick(pick) = &mut self.why
+            && pick.folder.as_str().len() > self.folder.as_str().len()
+        {
+            pick.folder = self.folder.clone();
+        }
+        step
     }
 
     fn enter(&mut self, name: &str, kind: Kind) -> Step {
         match join(self.folder.as_str(), name) {
             Some(folder) => {
-                (self.folder, self.depth) = (folder, self.depth + 1);
+                self.folder = folder;
+                // The way to another folder leads back to the one where the thing is.
+                if !matches!(kind, Kind::Place(_)) {
+                    self.depth += 1;
+                }
                 self.open_list(kind, Seek::Start);
             }
             None => self.screen = Screen::Note(Note::TooLong, self.here(kind)),
         }
         Change::Opened.into()
+    }
+
+    /// Another place for the thing is looked for from the folder where it is. What is in an image goes out of it.
+    fn begin_place(&mut self, act: Act) {
+        let path = self.path.as_str();
+        self.folder = Line::of(split(image_of(path).unwrap_or(path)).0);
+        self.open_list(Kind::Place(act), Seek::Start);
     }
 
     /// The same list again.
@@ -573,7 +631,7 @@ impl Files {
         self.screen = match keyboard {
             Some(keyboard) => {
                 let keyboard = if naming == Naming::Find { keyboard } else { before_ending(keyboard) };
-                Screen::Typing { naming, keyboard, is_saving: false, now: None }
+                Screen::Typing { naming, keyboard, is_saving: false, is_too_long: false, now: None }
             }
             None => Screen::Note(Note::TooLong, self.after_typing(naming)),
         };
@@ -591,7 +649,7 @@ impl Files {
         match naming {
             Naming::NewFolder(Some(act)) | Naming::New(act) => After::Place(act),
             Naming::Rename => self.no_other_kind(ProblemCode::TooLong),
-            Naming::NewFolder(None) | Naming::Find => After::Menu,
+            Naming::NewFolder(None) | Naming::NewDisk { .. } | Naming::Find => After::Menu,
         }
     }
 
@@ -626,7 +684,7 @@ impl Files {
             On::Thing(Row { name, is_folder, id }) => {
                 Picked::Thing(ThingAt { name: Line::of(name), is_folder, id, row: list.selected - front })
             }
-            On::NotAll | On::Last => Picked::Last,
+            On::Last => Picked::Last,
         };
         Some((list.kind, picked))
     }
@@ -639,10 +697,16 @@ impl Files {
         around: &mut Us<'_, '_>,
         typed: impl FnOnce(&mut Self, Naming, Line, &mut Us<'_, '_>) -> Step,
     ) -> Step {
-        let Screen::Typing { naming, keyboard, is_saving: false, .. } = &mut self.screen else {
+        let Screen::Typing { naming, keyboard, is_saving: false, is_too_long, .. } = &mut self.screen else {
             return Change::Stay.into();
         };
         let naming = *naming;
+        if *is_too_long {
+            // Back to the name, which is still there.
+            let is_seen = is_ok || touch == Touch::Press(Key::Back);
+            *is_too_long = !is_seen;
+            return if is_seen { Change::Returned } else { Change::Stay }.into();
+        }
         match keyboard.touch(touch, is_ok, around.settings().turn, around.now) {
             Typing::Going => Change::Moved.into(),
             Typing::Left => self.stop_typing(naming),
@@ -687,15 +751,11 @@ impl Files {
                 self.keep_what_was_found();
                 Change::Heard(Signal::Failed).into()
             }
-            Told::Over(Ending::Failed(ProblemCode::NotFound)) if kind == Kind::Pick && !is_root => {
+            Told::Over(Ending::Failed(ProblemCode::NotFound))
+                if matches!(kind, Kind::Pick | Kind::Place(_)) && !is_root =>
+            {
                 // The person begins in the nearest folder that is there.
-                let step = self.go_up(kind);
-                if let Why::Pick(pick) = &mut self.why
-                    && pick.folder.as_str().len() > self.folder.as_str().len()
-                {
-                    pick.folder = self.folder.clone();
-                }
-                step
+                self.look_above()
             }
             Told::Over(Ending::Failed(code)) => {
                 let note = if code == ProblemCode::NotFound { Note::Gone } else { Note::FolderNotRead(code) };
@@ -734,12 +794,25 @@ impl Files {
                 self.begin_list(CARD, Seek::Start);
                 Change::Opened.into()
             }
+            Note::Damaged if is_ok => {
+                self.screen = Screen::Weighing;
+                Change::Opened.into()
+            }
+            Note::NotRead(code, reads) if is_ok && code != ProblemCode::NotFound && reads != Reads::ForProgram => {
+                self.screen = match reads {
+                    Reads::Text => Screen::Reader(Reader::default()),
+                    _ => Screen::Weighing,
+                };
+                Change::Opened.into()
+            }
             Note::NoMod if is_ok => Step::Go(Route::to("update.repair")),
             Note::NotSaved(_, naming) if is_ok => {
                 let name = Line::of(if naming == Naming::Rename { split(self.path.as_str()).1 } else { "" });
                 self.type_name(naming, name.as_str());
                 Change::Opened.into()
             }
+            // What only says something is closed as with Back.
+            _ if is_ok => self.touch_note(note, after, Touch::Press(Key::Back), false),
             _ => Change::Stay.into(),
         }
     }
@@ -752,6 +825,39 @@ impl Files {
 /// The same path, when all of it fits in a [`Line`].
 fn is_whole(path: &str) -> Option<&str> {
     Line::whole(path).map(|_| path)
+}
+
+impl Files {
+    /// What a program wants to know, or lent.
+    fn tells(&mut self, request: &Request<'_>, around: &mut Us<'_, '_>) -> Result<(), Wrong> {
+        let (about, from) = match request {
+            Request::FileFind(request) => {
+                let folder = on_card("folder", if request.folder.is_empty() { CARD } else { request.folder })?;
+                let word = Text::whole(request.text).filter(|word| !word.as_str().is_empty());
+                (About::Find { word: word.ok_or(Wrong::value("text"))?, folder }, request.from)
+            }
+            Request::FileTree(request) => {
+                (About::Tree { folder: on_card("folder", request.folder)?, depth: request.depth }, request.from)
+            }
+            Request::TrashList(request) => (About::Trash, request.from),
+            Request::DiskLend(request) => {
+                let path = disks::path_of(request.path)?;
+                if around.is_on(Beside::Disk) || around.is_at_work(Beside::Disk) {
+                    return Err(ProblemCode::Busy.into());
+                }
+                self.is_about(path.as_str());
+                (self.why, self.begin) = (Why::Program, Begin::Item);
+                self.screen = Screen::Lend { lent: Lent::new(path, request.read_only), how: How::Here };
+                return Ok(());
+            }
+            _ => return Err(ProblemCode::Unsupported.into()),
+        };
+        self.follow(around);
+        self.is_about(CARD);
+        (self.why, self.begin) = (Why::Program, Begin::Item);
+        self.screen = Screen::Answer { about, from, rows: Text::default(), next: 0, is_over: false };
+        Ok(())
+    }
 }
 
 impl Area for Files {
@@ -778,8 +884,10 @@ impl Area for Files {
             Operation::TrashRestore,
             Operation::TrashEmpty,
             Operation::FilePack,
+            Operation::DiskLend,
+            Operation::DiskMake,
         ],
-        guests: &[],
+        guests: &[&lent::NOTICE],
     };
     const PARTS: u8 = 4;
     const LEADS: &'static [(Lead, u8)] = &[
@@ -794,9 +902,10 @@ impl Area for Files {
         (Lead::Operation(Operation::FileMove), JOBS),
         (Lead::Operation(Operation::FilePack), JOBS),
         (Lead::Operation(Operation::TrashRestore), JOBS),
+        (Lead::Operation(Operation::DiskMake), JOBS),
         (Lead::Operation(Operation::FileUnpack), UNPACKING),
     ];
-    type Options = NoOptions;
+    type Options = Options;
     type Work = Work;
     type Found = Found;
     type Held = Held;
@@ -804,7 +913,10 @@ impl Area for Files {
     fn part(&self) -> u8 {
         match &self.screen {
             Screen::List(List { kind: Kind::Pick | Kind::Place(_), .. })
-            | Screen::Typing { naming: Naming::Rename | Naming::NewFolder(_) | Naming::New(_), .. }
+            | Screen::Typing {
+                naming: Naming::Rename | Naming::NewFolder(_) | Naming::New(_) | Naming::NewDisk { .. },
+                ..
+            }
             | Screen::Ending { .. }
             | Screen::Weighing
             | Screen::Question { .. }
@@ -815,7 +927,11 @@ impl Area for Files {
                 Task::Unpack => UNPACKING,
                 // A program can ask for more than another name.
                 Task::Move { .. } if matches!(self.why, Why::Program) => JOBS,
-                Task::Copy | Task::Move { is_copy: true, .. } | Task::Pack | Task::Restore(_) => JOBS,
+                Task::Copy
+                | Task::Move { is_copy: true, .. }
+                | Task::Pack
+                | Task::MakeDisk { .. }
+                | Task::Restore(_) => JOBS,
                 Task::Move { .. } | Task::Rename | Task::ToTrash | Task::Delete | Task::Remove(_) | Task::Empty => {
                     ERRANDS
                 }
@@ -826,6 +942,9 @@ impl Area for Files {
             | Screen::Reader(_)
             | Screen::Details(_)
             | Screen::Options { .. }
+            | Screen::Sizes { .. }
+            | Screen::Lent
+            | Screen::Lend { .. }
             | Screen::Note(..)
             | Screen::Answer { .. } => BROWSER,
         }
@@ -852,6 +971,10 @@ impl Area for Files {
             To::Screen(At { entry: "item", about, .. }) if !about.is_empty() => {
                 self.is_about(is_whole(about)?);
                 self.begin = Begin::Item;
+            }
+            To::Screen(At { entry: "lent", .. }) => {
+                self.is_about(around.options.lent.as_ref()?.path.as_str());
+                (self.begin, self.screen) = (Begin::Item, Screen::Lent);
             }
             To::Screen(At { entry: "trash", row, .. }) => {
                 self.begin_list(CARD, Seek::Start);
@@ -887,11 +1010,12 @@ impl Area for Files {
             Screen::Job(job) => match job.state {
                 State::Going { .. } => Says::Signal(Signal::Working),
                 State::Waiting => Says::Signal(Signal::Waiting),
-                State::Stopped => Says::Nothing,
+                State::Stopped | State::InBoth => Says::Nothing,
                 State::Done => Says::Signal(Signal::Done),
                 State::Failed(_) => Says::Signal(Signal::Failed),
             },
-            Screen::Note(..) => Says::Signal(Signal::Failed),
+            Screen::Note(..) | Screen::Typing { is_too_long: true, .. } => Says::Signal(Signal::Failed),
+            Screen::Lend { lent, how } => lent.says(*how),
             _ => Says::Nothing,
         };
         let end = match &self.screen {
@@ -900,10 +1024,13 @@ impl Area for Files {
             }
             _ => None,
         };
-        Nature { says, end, is_awaited: says == Says::Signal(Signal::Working), ..Nature::STILL }
+        // Nobody looks at the Flipper while the computer has the disk.
+        let is_lent = matches!(self.screen, Screen::Lend { .. });
+        let is_awaited = says == Says::Signal(Signal::Working) && !is_lent;
+        Nature { says, end, is_awaited, stays_open: is_lent, ..Nature::STILL }
     }
 
-    fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         self.show_screen(to, sight);
     }
 
@@ -921,15 +1048,22 @@ impl Area for Files {
                 self.back_from_list(kind)
             }
             Screen::Menu if is_back => self.back_from_menu(),
+            Screen::Lent => self.touch_lent(is_ok, is_back, around),
+            Screen::Lend { .. } if is_back => Step::Leave,
             Screen::Options { .. } if is_back && self.begin == Begin::Options => Step::Leave,
             Screen::Answer { .. } if is_back => Step::Leave,
             _ if is_back => self.back_to_menu(),
             // What came up with a key goes with it.
             _ if !is_ok && !matches!(touch, Touch::Press(_) | Touch::Repeat(_)) => Change::Stay.into(),
+            // What can be done here is far below in a long list.
+            Screen::List(_) if touch == Touch::Hold(Key::Ok) => self.look_at_folder(),
             Screen::List(_) if is_ok => self.choose(),
             Screen::List(_) => self.move_in_list(touch),
             Screen::Menu => self.touch_menu(touch, is_ok, around),
             Screen::Options { .. } => self.touch_options(touch, is_ok, around),
+            Screen::Sizes { .. } => self.touch_sizes(touch, is_ok),
+            // There is nothing in it.
+            Screen::Reader(Reader { length: Some(0), .. }) if is_ok => self.back_to_menu(),
             Screen::Reader(reader) => {
                 if is_ok {
                     reader.is_hex = reader.is_hex.map(|is_hex| !is_hex);
@@ -951,7 +1085,7 @@ impl Area for Files {
         Step::Leave
     }
 
-    fn stop(&mut self, _: &mut Us<'_, '_>) -> Step {
+    fn stop(&mut self, around: &mut Us<'_, '_>) -> Step {
         match &mut self.screen {
             Screen::List(list) if list.is_searching() => {
                 self.keep_what_was_found();
@@ -964,6 +1098,10 @@ impl Area for Files {
             // There is nothing to read yet.
             Screen::Reader(Reader { is_hex: None, .. }) | Screen::Details(Known { info: None, .. }) => {
                 self.back_to_menu()
+            }
+            Screen::Lend { lent, .. } => {
+                lent.stop(Ending::Stopped, around.now);
+                Change::Opened.into()
             }
             Screen::Reader(reader) => {
                 reader.halted = Some(ProblemCode::Stopped);
@@ -992,6 +1130,7 @@ impl Area for Files {
                 let id = if let Source::Trash { id, .. } = self.source { Some(id) } else { None };
                 Some(Work::Details { path: self.path.clone(), id })
             }
+            Screen::Lend { lent, how: How::Here } if lent.over().is_none() => Some(lent.work()),
             Screen::Answer { about, from, is_over: false, .. } => {
                 Some(Work::Answer { about: about.clone(), from: *from })
             }
@@ -1009,12 +1148,27 @@ impl Area for Files {
             (Screen::Details(known), _) => {
                 (known.info, known.md5, known.measured, known.kept) = (None, None, None, None);
             }
+            (Screen::Lend { lent, .. }, _) => lent.begin(),
             (Screen::Answer { rows, next, .. }, _) => (*rows, *next) = (Text::default(), 0),
             _ => {}
         }
     }
 
-    fn heard(&mut self, _: &Work, told: Told<Found>, _: &mut Us<'_, '_>) -> Step {
+    fn lasting(beside: Beside, options: &Options) -> Option<Work> {
+        options.lent.as_ref().filter(|_| beside == Beside::Disk).map(Lent::work)
+    }
+
+    fn lasted(work: &Work, told: Told<&Found>, options: &mut Options, now: u32) -> Option<Arrival> {
+        // One that is still ending is not the one that the person wants now.
+        let lent = options.lent.as_mut().filter(|lent| lent.work() == *work)?;
+        lent.hear(told, now);
+        lent.news()
+    }
+
+    fn heard(&mut self, work: &Work, told: Told<Found>, around: &mut Us<'_, '_>) -> Step {
+        if let Work::Lend { .. } = work {
+            return self.hear_lent(told, around);
+        }
         match (&mut self.screen, told) {
             (Screen::List(_), told) => self.hear_list(told),
             (Screen::Reader(reader), Told::Found(Found::Length(length))) => {
@@ -1031,7 +1185,7 @@ impl Area for Files {
                 if is_first { Change::Opened } else { Change::Stay }.into()
             }
             (Screen::Reader(_), Told::Over(Ending::Failed(code))) => {
-                let note = if code == ProblemCode::Damaged { Note::Damaged } else { Note::NotRead(code) };
+                let note = if code == ProblemCode::Damaged { Note::Damaged } else { Note::NotRead(code, Reads::Text) };
                 self.fail(code, note, After::Menu)
             }
             (Screen::Details(known), Told::Found(found)) => {
@@ -1069,7 +1223,7 @@ impl Area for Files {
                 Change::Opened.into()
             }
             (Screen::Answer { .. }, Told::Over(Ending::Failed(code))) => {
-                self.fail(code, Note::NotRead(code), After::Leave)
+                self.fail(code, Note::NotRead(code, Reads::ForProgram), After::Leave)
             }
             _ => Change::Stay.into(),
         }
@@ -1087,6 +1241,17 @@ impl Area for Files {
     fn returned(&mut self, with: Returned<'_>, around: &mut Us<'_, '_>) -> Step {
         self.follow(around);
         match (with, &self.screen) {
+            (Returned::Answer(Answer::Trashed(_) | Answer::Deleted), Screen::Menu) => {
+                let _ = around.favorites().remove(&self.target());
+                self.go_from_it()
+            }
+            // Nobody there knows it as a mod, so it is a file like others.
+            (Returned::Answer(Answer::NotDone(_)) | Returned::NotOpened(ProblemCode::NotFound), Screen::Menu)
+                if self.chosen == Do::Delete =>
+            {
+                self.screen = Screen::Weighing;
+                Change::Opened.into()
+            }
             (Returned::NotOpened(code), screen) => {
                 let of_mod = names::kind_of(self.path.as_str()).and_then(|kind| kind.of_mod);
                 let note = match (code, of_mod) {
@@ -1110,12 +1275,14 @@ impl Area for Files {
                 self.back_to_menu()
             }
             Screen::Question { .. } => self.keep(),
+            Screen::Sizes { .. } | Screen::Lent => self.back_to_menu(),
             // What led to the lists and to the menu is done.
             Screen::List(_)
             | Screen::Menu
             | Screen::Reader(_)
             | Screen::Details(_)
             | Screen::Options { .. }
+            | Screen::Lend { .. }
             | Screen::Answer { .. } => Step::Leave,
         };
         !matches!(step, Step::Leave)
@@ -1131,6 +1298,7 @@ impl Area for Files {
                 Kind::Trash if self.begin == Begin::Trash => Some(Spot::new("files.trash").on_row(list.selected)),
                 _ => None,
             },
+            Screen::Lent if self.begin == Begin::Item => Some(Spot::new("files.lent")),
             Screen::Menu if self.begin == Begin::Item => Some(Spot::new("files.item").about(self.path.clone())),
             Screen::Options { selected } if self.begin == Begin::Options => {
                 Some(Spot::new("files.options").on_row(*selected))
@@ -1144,27 +1312,15 @@ impl Area for Files {
     }
 
     fn ask(&mut self, request: &Request<'_>, around: &mut Us<'_, '_>) -> Result<(), ProblemCode> {
-        let (about, from) = match request {
-            Request::FileFind(request) => {
-                let folder = on_card(if request.folder.is_empty() { CARD } else { request.folder })?;
-                let word = Text::whole(request.text).filter(|word| !word.as_str().is_empty());
-                (About::Find { word: word.ok_or(ProblemCode::Invalid)?, folder }, request.from)
-            }
-            Request::FileTree(request) => {
-                (About::Tree { folder: on_card(request.folder)?, depth: request.depth }, request.from)
-            }
-            Request::TrashList(request) => (About::Trash, request.from),
-            _ => return Err(ProblemCode::Unsupported),
-        };
-        self.follow(around);
-        self.is_about(CARD);
-        (self.why, self.begin) = (Why::Program, Begin::Item);
-        self.screen = Screen::Answer { about, from, rows: Text::default(), next: 0, is_over: false };
-        Ok(())
+        self.tells(request, around).map_err(|wrong| around.refuses(wrong))
     }
 
     fn found(&self) -> JobFound<'_> {
-        let Screen::Answer { about, rows, next, .. } = &self.screen else { return JobFound::Unknown };
+        let (about, rows, next) = match &self.screen {
+            Screen::Answer { about, rows, next, .. } => (about, rows, next),
+            Screen::Lend { lent, .. } => return JobFound::DiskLend(lent.result()),
+            _ => return JobFound::Unknown,
+        };
         let rows = FileRows { rows: rows.as_str(), next: *next };
         match about {
             About::Find { .. } => JobFound::FileFind(rows),

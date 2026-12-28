@@ -37,7 +37,7 @@ impl Does {
 }
 
 /// What goes with the names that are proposed.
-const PLACES: [Icon; NAMES] = [Icon::Gate, Icon::House, Icon::Badge, Icon::Door, Icon::Contact];
+const PLACES: [Icon; NAMES] = [Icon::Contact, Icon::Gate, Icon::House, Icon::Badge, Icon::Door];
 
 pub(crate) const fn message<'a>(picture: Picture<'a>, heading: &'a str, body: &'a str) -> Message<'a> {
     Message { picture, heading, body, progress: None }
@@ -168,17 +168,17 @@ impl Ibutton {
                 let name = if path.is_some() { "edit" } else { "more" };
                 to.view(name, &View::new(title, Content::Menu(list)));
             }
-            Screen::Names { selected, numbers, .. } => {
+            Screen::Names { selected, names, offered } => {
                 let row = |at: usize, give: &mut dyn FnMut(Row<'_>)| {
-                    let number = numbers.and_then(|numbers| numbers.get(at).copied());
-                    let (Some(number), Some(key), Some(icon)) = (number, self.key(), PLACES.get(at)) else {
+                    let name = offered.as_ref().and_then(|offered| offered.name(at, *names));
+                    let (Some(name), Some(icon)) = (name, PLACES.get(at)) else {
                         return give(Row::of(Action::press(sight.say(w::TYPE_IT))).icon(Icon::Pencil));
                     };
-                    let name = w::proposed(at, key.protocol(), number, language);
-                    give(Row::new(name.as_str(), Action::press(sight.say(w::SAVE)).commits()).icon(*icon));
+                    let save = Action::press(sight.say(w::SAVE)).commits();
+                    give(Row::new(Name(name.as_str()), save).icon(*icon));
                 };
                 let list = List { count: NAMES + 1, selected: *selected, row: &row, empty: None };
-                let content = match numbers {
+                let content = match offered {
                     Some(_) => Content::List(list),
                     None => Content::Loading(sight.say(common::OPENING)),
                 };

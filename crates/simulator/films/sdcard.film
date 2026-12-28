@@ -1,0 +1,16 @@
+# The card goes out while something is on, comes back, and cannot be read.
+wait 600
+press ok
+wait 200
+screen subghz.gate
+wait 600
+card out
+wait 1200
+press back
+wait 1000
+press right
+wait 1000
+card in
+wait 1500
+card bad
+wait 1500

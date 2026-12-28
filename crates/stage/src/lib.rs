@@ -24,7 +24,7 @@ use std::{
 };
 
 use host::{Host, World};
-use oxiflipper_design::{DELAY, Frame, HOLD, Key, Pattern, REPEAT, Touch, Turn};
+use oxiflipper_design::{Color, DELAY, Frame, HOLD, Key, Pattern, REPEAT, Touch, Turn};
 use oxiflipper_kit::{
     App, Card, Clock, DateTime, Deed, Hours, Language, Led, LogLevel, News, Next, Order, Part, Rgb, Rights, Scene,
     Step, Stroke, Through, nfc, signal::Pulse,
@@ -153,6 +153,8 @@ impl Flipper {
         };
         let mut settings = Settings::new(spoken, turn);
         settings.lock.after = LockAfter::Never;
+        // What a key does by itself is not what an app is tried for.
+        settings.vibration.ticks = false;
         let (now, shell) = (START_TICK, Shell::begun(host, settings, START_TICK));
         let mut flipper = Self { shell, now, lit: now, held: Vec::new(), said: Vec::new() };
         flipper.shell.tick(now);
@@ -543,5 +545,15 @@ impl Flipper {
 
     pub fn draw(&self) -> Frame {
         self.shell.draw()
+    }
+
+    /// The picture, when there is another one for the display.
+    pub fn picture(&mut self) -> Option<&Frame> {
+        self.shell.picture()
+    }
+
+    /// The color that the firmware gives to the light right now. The app may give another one: see [`Stage::light`].
+    pub fn signal(&self) -> Option<Color> {
+        self.shell.light()
     }
 }

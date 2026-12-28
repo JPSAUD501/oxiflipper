@@ -22,7 +22,7 @@ use core::{
 use oxiflipper_app::{End, InUse, Job, News, Runners, Why};
 use oxiflipper_ports::Clock;
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{By, Ending, Memory, OnLine, Order, Registry, Shell, System, Told, Work};
+use oxiflipper_ui::{By, Ending, Memory, OnLine, Order, PartId, Place, Registry, Shell, System, Ticket, Told, Work};
 
 /// The job that is being done, for whoever does it.
 pub type Running<'f, R, const FACTS: usize> =
@@ -34,6 +34,10 @@ pub struct Foreman<R: Registry, const FACTS: usize, const SIDES: usize> {
     runners: Runners<Order<R::Work>, R::Found, FACTS, SIDES>,
     front: Cell<Option<Ending>>,
     beside: [Side; SIDES],
+    /// Given by the shell for a program that asked for it by name. The job before it still ends.
+    next: Cell<Option<Order<Ticket>>>,
+    /// It never began, and nobody heard of that yet.
+    unbegun: Cell<Option<(u32, Ending)>>,
     /// The number of the last job.
     last: Cell<u32>,
 }
@@ -49,6 +53,16 @@ pub enum Spot {
     Front,
     /// In this place beside it.
     Beside(usize),
+}
+
+/// A job that just began.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Begun {
+    pub number: u32,
+    /// Whose it is.
+    pub place: Place,
+    /// Whose code does it.
+    pub part: PartId,
 }
 
 /// What a job says, for [`Shell::tell`].
@@ -73,6 +87,8 @@ impl<R: Registry + OnLine<0>, const FACTS: usize, const SIDES: usize> Foreman<R,
             runners: Runners::new(),
             front: Cell::new(None),
             beside: array::from_fn(|_| Side { by: Cell::new(By::Person), ending: Cell::new(None) }),
+            next: Cell::new(None),
+            unbegun: Cell::new(None),
             last: Cell::new(0),
         }
     }
@@ -87,27 +103,43 @@ impl<R: Registry + OnLine<0>, const FACTS: usize, const SIDES: usize> Foreman<R,
     ///
     /// What a person asks for gets its room from what goes on beside it, and nobody is asked what to close. A program never
     /// pushes aside what the person has there: it hears that the device is busy.
-    pub fn round<M: Memory>(&self, shell: &mut Shell<System<R, M>>) {
+    ///
+    /// It says which job began, for whoever lends it what its area keeps. That has to happen before anybody works on.
+    pub fn round<M: Memory>(&self, shell: &mut Shell<System<R, M>>) -> Option<Begun> {
         let front = self.runners.front();
-        if let Some(number) = front
-            && !shell.wants(number)
-        {
-            self.runners.stop(number, if shell.ends_at_once() { Why::Person } else { Why::LetGo });
+        if let Some(number) = front {
+            if let Some(order) = shell.change(number).and_then(|order| shell.whole(order)) {
+                self.runners.change(number, order);
+            }
+            if !shell.wants(number) {
+                self.runners.stop(number, if shell.ends_at_once() { Why::Person } else { Why::LetGo });
+            }
         }
         // Asked in any case, because the shell keeps a short press for when there is room.
-        let Some(order) = shell.order(|_| front.is_none().then(|| self.number())) else { return };
-        let number = order.number;
+        let waits = if front.is_none() { self.next.take() } else { None };
+        let next = shell.order(|_| (front.is_none() && waits.is_none()).then(|| self.number()));
+        let order = waits.or(next)?;
+        let begun = Begun { number: order.number, place: order.place, part: order.work.part };
+        let number = begun.number;
         let Some(order) = shell.whole(order) else {
-            shell.tell(number, Told::Over(Ending::Stopped));
-            return;
+            self.unbegun.set(Some((number, Ending::Stopped)));
+            return None;
         };
         let needs = order.work.needs();
         let is_the_persons = |side: usize| self.beside[side].by.get() == By::Person;
         let is_refused = order.by == By::Agent && self.runners.in_the_way(needs).any(|(side, _)| is_the_persons(side));
         let job = Job { number, effect: order.work.effect(), needs, work: order };
         if is_refused || self.runners.start_over(job).is_err() {
-            shell.tell(number, Told::Over(Ending::Failed(ProblemCode::Busy)));
+            self.unbegun.set(Some((number, Ending::Failed(ProblemCode::Busy))));
+            return None;
         }
+        Some(begun)
+    }
+
+    /// Takes what [`Shell::ask`] gave for a program, and begins it with the next [`round`](Self::round), once the job
+    /// before it is over.
+    pub fn begin(&self, order: Order<Ticket>) {
+        self.next.set(Some(order));
     }
 
     /// Begins this in a place beside the front. It takes nothing from anybody.
@@ -139,6 +171,9 @@ impl<R: Registry + OnLine<0>, const FACTS: usize, const SIDES: usize> Foreman<R,
     }
 
     pub fn poll_news(&self, cx: &mut Context<'_>) -> Poll<Heard<R::Found>> {
+        if let Some((number, ending)) = self.unbegun.take() {
+            return Poll::Ready(Heard { number, told: Told::Over(ending), gave_way: false });
+        }
         // Once the end was taken, its place is free.
         let beside: [_; SIDES] = array::from_fn(|side| self.runners.beside(side));
         self.runners.poll_news(cx).map(|(number, news)| {

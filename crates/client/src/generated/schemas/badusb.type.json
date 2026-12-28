@@ -10,8 +10,7 @@
     "properties": {
       "text": {
         "type": "string",
-        "maxLength": 255,
-        "description": "The script itself, such as \"GUI r\\nDELAY 500\\nSTRINGLN notepad\". A longer one is a file, and goes in `path`."
+        "description": "The script itself, such as \"GUI r\\nDELAY 500\\nSTRINGLN notepad\"."
       },
       "layout": {
         "type": "string",

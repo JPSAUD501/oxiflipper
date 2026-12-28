@@ -10,9 +10,8 @@ use embassy_sync::{
     signal::Signal,
 };
 use embassy_time::{Instant, Timer};
-use oxiflipper_bluetooth::Address;
 use oxiflipper_card::State as CardState;
-use oxiflipper_design::Signal as Sign;
+use oxiflipper_design::{Signal as Sign, Text as Name};
 use oxiflipper_device::{
     Boot, Card, DateOrder, Device, End, Facts, Firmware, Gauge, HeapTrack, Hours, Keys as FactoryKeys, Light, LogLevel,
     Memory, Moment, Move, Power, PowerDebug, Pressing, Radio, Rail, Setting, Settings, State, Still, Task, Units,
@@ -37,13 +36,12 @@ use oxiflipper_storage::{Error, Stamp, sd};
 use super::{built, files, unpacking::Unpacking};
 use crate::{
     arena::Arena,
-    bluetooth::chip,
     calendar,
     card::{self, Keeper, Socket},
     feedback, gauge,
     header::five_volts,
     light, log,
-    platform::factory_keys,
+    platform::{factory_keys, guise},
     power,
     shared::{Motor, Shared, Supply},
     sleep,
@@ -178,8 +176,9 @@ impl Own {
         press(key, InputType::Release);
     }
 
-    pub fn name(&self) -> Option<&'static str> {
-        self.identity.name()
+    /// As a computer lists it.
+    pub fn on_the_cable(&self) -> Identity {
+        guise::on_the_cable(self.identity)
     }
 
     /// What a program asked for, once everything was said that it waits for.
@@ -219,7 +218,7 @@ impl Own {
             ram_1: memory.map_or(0, |memory| memory.sram1),
             flash: memory.map_or(0, |memory| memory.flash_pages),
             // Upstream writes it from its last byte on.
-            address: Address::of_chip(chip()).reversed(),
+            address: guise::address().reversed(),
             keys: factory_keys::good().map(|(good, is_all)| FactoryKeys { good, is_all }),
         })
     }
@@ -271,7 +270,7 @@ pub struct Asked(pub &'static Own);
 
 impl Device for Asked {
     fn facts(&self) -> Facts<'_> {
-        let identity = self.0.identity;
+        let identity = guise::seen(self.0.identity);
         let (target, body, connect) = identity.make.map_or((0, 0, 0), |make| (make.target, make.body, make.connect));
         Facts {
             chip: identity.serial.0,
@@ -300,7 +299,7 @@ impl Device for Asked {
             },
             // As upstream says it before a country was set.
             country: "--",
-            name: identity.name(),
+            name: identity.name().map(Name::of),
             firmware: Firmware {
                 commit: known(built::COMMIT),
                 is_dirty: built::IS_DIRTY,
@@ -600,8 +599,8 @@ impl Card for &'static Files {
         }
     }
 
-    fn device_name(&self) -> Option<&str> {
-        self.identity.name()
+    fn device_name(&self) -> Option<Name<8>> {
+        guise::seen(self.identity).name().map(Name::of)
     }
 
     async fn start_format(&mut self) -> Result<Self::Format, Error> {

@@ -182,6 +182,11 @@ impl Image {
         &self.blocks[..self.count.into()]
     }
 
+    /// Whether it marks where its code starts.
+    pub(crate) fn has_mark(&self) -> bool {
+        self.blocks[0] & HAS_TERMINATOR != 0
+    }
+
     /// Writes all of it. `old` is the password that the card has now, and `new` the one that it gets.
     ///
     /// The chip does not say whether it took a block, so some may be lost. Then the same write is done again, with the same
@@ -226,6 +231,21 @@ impl Image {
         }
         Some(write)
     }
+
+    /// Puts block 0 back on a card that was [opened](open), and with it the password that block 7 still has.
+    pub fn close(&self) -> Write {
+        let mut write = Write::EMPTY;
+        write.push(0, self.blocks[0] | HAS_PASSWORD, None);
+        write
+    }
+}
+
+/// Makes a card with this password one that anybody can write, and an EM4100 until [`Image::close`]. It changes block 0
+/// and nothing else, and one with another password takes nothing.
+pub fn open(password: u32) -> Write {
+    let mut write = Write::EMPTY;
+    write.push(0, EM4100, Some(password));
+    write
 }
 
 /// Takes the password from a card and leaves it as an EM4100 with whatever bits it has, as upstream does.
@@ -249,10 +269,18 @@ const EM4100: u32 = 0x0014_8040;
 /// with its card, as it does after every command that it does not take (data sheet of the ATA5577C, 4.11.2 and 5). To ask
 /// with a password is not safe: those 38 bits are a write for a chip that has none.
 pub fn ask() -> impl Iterator<Item = Pulse> + Clone {
-    // To read, from the first page, block 0.
-    const BITS: [u32; 6] = [ONE, ZERO, ZERO, ZERO, ZERO, ZERO];
+    question(Page::First, 0)
+}
 
-    let bits = BITS.into_iter().map(|on| (on, GAP));
+/// The same for any block, which [`TBlocks`](crate::TBlocks) hears. None when the page does not have it.
+pub fn ask_for(page: Page, at: u8) -> Option<impl Iterator<Item = Pulse> + Clone> {
+    (at < page.blocks()).then(|| question(page, at))
+}
+
+fn question(page: Page, at: u8) -> impl Iterator<Item = Pulse> + Clone {
+    // To read, which page, a zero, and which block.
+    let command = 0b10_0000 | u8::from(page == Page::Second) << 4 | at;
+    let bits = (0..6).rev().map(move |bit| (if command >> bit & 1 == 1 { ONE } else { ZERO }, GAP));
     [(SETTLE, START)].into_iter().chain(bits).flat_map(|(on, off)| [Pulse::high(on * CYCLE), Pulse::low(off * CYCLE)])
 }
 
@@ -277,23 +305,28 @@ impl Open {
         Some(Self { bits, config })
     }
 
-    /// What a chip answers that was just [unlocked](unlock).
+    /// What a chip answers that was just [unlocked](unlock) or [opened](open).
     pub const fn unlocked() -> Self {
         Self { bits: Bits::new(Line::Manchester { half: 32 }), config: EM4100 }
     }
 
     /// Whether it answered.
     pub fn feed(&mut self, pulse: Pulse) -> bool {
-        /// What two chips with the same card may have otherwise: the key that keeps some of it from changing, how they
-        /// say the rate, the wave for the phase, and whether they start late.
-        const ITS_OWN: u32 = 0xF0FE_0C01;
-
-        let config = self.config & !ITS_OWN;
+        let config = self.config;
         // Nothing marks where the block starts, and where the phase tells the bits nobody knows which one is a one.
-        let is_it = |bits: u32| (0..32).any(|turn| bits.rotate_left(turn) & !ITS_OWN == config);
+        let is_it = |bits: u32| (0..32).any(|turn| is_for_same(bits.rotate_left(turn), config));
         let find = |register: &Register<[u32]>| register.again().filter(|bits| is_it(*bits) || is_it(!bits));
         self.bits.feed(pulse, find).is_some()
     }
+}
+
+/// Whether two chips with these first blocks have the same card.
+pub(crate) const fn is_for_same(one: u32, other: u32) -> bool {
+    /// What they may have otherwise: the key that keeps some of it from changing, how they say the rate, the wave for the
+    /// phase, and whether they start late.
+    const ITS_OWN: u32 = 0xF0FE_0C01;
+
+    (one ^ other) & !ITS_OWN == 0
 }
 
 /// The chip has two pages. The first one has what it sends, and the second one who made it and how strong it sends.
@@ -303,19 +336,24 @@ pub enum Page {
     Second,
 }
 
+impl Page {
+    pub const fn blocks(self) -> u8 {
+        match self {
+            Self::First => BLOCKS as u8,
+            Self::Second => 4,
+        }
+    }
+}
+
 /// Writes one block. None when the page does not have it.
 ///
 /// One that is locked can never be written again, by anybody. Upstream can not lock, and says so with a zero where the
 /// lock goes.
 pub fn write_block(page: Page, at: u8, data: u32, is_locked: bool, password: Password) -> Option<Write> {
-    let count = match page {
-        Page::First => 8,
-        Page::Second => 4,
-    };
     let mut write = Write::EMPTY;
     write.steps[0] = Step { page, at, data, is_locked, password };
     write.count = 1;
-    (at < count).then_some(write)
+    (at < page.blocks()).then_some(write)
 }
 
 /// What goes into one place of a chip.

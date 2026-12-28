@@ -516,12 +516,12 @@ async fn person(between: &'static Between, screens: Screens) {
         wardrobe.choose(&shell.settings.look.theme);
         texts(|texts| put(&mut texts.theme, shell.settings.look.theme.as_str()));
 
-        let new = Wish { color: shell.light(), is_display_lit: shell.is_lit() };
+        let new = Wish::of(shell.says_now(), shell.is_lit());
         if new != wish {
             wish = new;
             light::wish(wish);
         }
-        let is_busy = shell.started().is_some() || wish != Wish::default() || !contacts.is_at_rest();
+        let is_busy = wish.is_display_lit || wish.is_calling || shell.started().is_some() || !contacts.is_at_rest();
         if !shell.is_due() {
             turn.set(bus.take());
         }

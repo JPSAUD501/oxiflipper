@@ -2,14 +2,14 @@
 
 //! Every screen, with what it can have in it, for the pictures.
 
-use oxiflipper_design::{Alphabet, Keyboard, LONGEST, Scroll, Text};
+use oxiflipper_design::{Alphabet, Keyboard, LONGEST, Line, Scroll, Text};
 use oxiflipper_ibutton::{Blank, Cyfral, Dallas, Key, Metakom, Rom};
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::Language;
+use oxiflipper_ui::NewNames;
 
 use crate::{
-    Began, By, Edit, End, Filling, Flaw, Ibutton, Keep, Kind, New, Part, Piece, Screen, Seen, Subject, Then, Typed,
-    WINDOW, Which, Why, Window, Wrong, asked::Copied, subject::path_of,
+    Began, By, Edit, End, Filling, Flaw, Ibutton, Keep, Kind, New, Offered, Part, Piece, Screen, Seen, Subject, Then,
+    Typed, WINDOW, Which, Why, Window, Wrong, asked::Copied, subject::path_of,
 };
 
 const GATE: &str = "Portão";
@@ -132,12 +132,14 @@ fn kept(give: Give<'_>) {
     give("", saved(GATE, ds1996(), Screen::Menu { selected: 0 }));
     give("end", saved(GATE, ds1990(), Screen::Menu { selected: 5 }));
 
-    let names = |selected, numbers| Screen::Names { selected, numbers, language: Language::English };
-    give("", new(ds1990(), names(0, Some([1, 1, 1, 1, 1]))));
-    give("numbers", new(ds1990(), names(3, Some([12, 2, 1, 1, 4]))));
+    let made = Line::of("DS1990 25-12-2026 14.32");
+    let offered = |numbers| Some(Offered { made: made.clone(), numbers });
+    let names = |selected, offered| Screen::Names { selected, names: NewNames::START, offered };
+    give("", new(ds1990(), names(0, offered([1, 1, 1, 1]))));
+    give("numbers", new(ds1990(), names(4, offered([12, 2, 1, 1]))));
     give("reading", new(ds1990(), names(0, None)));
     let keyboard = || Keyboard::new(Alphabet::File, LONGEST);
-    give("", new(ds1990(), Screen::Naming { keyboard: keyboard() }));
+    give("", new(ds1990(), Screen::Naming { keyboard: keyboard().with_suggestion(made.as_str()) }));
     let mut taken = keyboard().with_text(GATE).unwrap_or(keyboard());
     taken.offer("Portão 2");
     give("taken", new(ds1990(), Screen::Naming { keyboard: taken }));

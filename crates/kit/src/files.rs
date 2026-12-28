@@ -175,7 +175,7 @@ impl From<Error> for Fault {
     }
 }
 
-const fn message(icon: Icon, heading: &'static str, body: &'static str) -> Message<'static> {
+pub(crate) const fn message(icon: Icon, heading: &'static str, body: &'static str) -> Message<'static> {
     Message { picture: Picture::Icon(icon), heading, body, progress: None }
 }
 
@@ -216,8 +216,8 @@ impl Trouble {
                 portuguese: message(Icon::SdCard, "Erro no cartão SD", "Ele não fez o que foi pedido"),
             },
             Self::InUse => Both {
-                english: message(Icon::SdCard, "The SD card is in use", "Try again when it is free"),
-                portuguese: message(Icon::SdCard, "O cartão SD está em uso", "Tente de novo quando ele estiver livre"),
+                english: message(Icon::Warning, "This file is in use", "A computer may have it"),
+                portuguese: message(Icon::Warning, "Este arquivo está em uso", "Pode estar no PC"),
             },
         };
         *words.of(language)

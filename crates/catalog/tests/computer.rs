@@ -11,6 +11,7 @@ use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_area_computer::{self as computer, Program, Tools};
+use oxiflipper_area_connection::{Answer, Link, Pairing};
 use oxiflipper_badusb::Layout;
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Fit, HOLD, Key, Text, Turn};
@@ -343,7 +344,7 @@ fn a_remote_sends_what_its_key_says_and_nothing_by_being_there() {
         port.press_for(key, length);
         assert_eq!(port.sent(), expected, "{remote}, {key:?} for {length}");
         port.press(&[Key::Back]);
-        assert_eq!((port.device.screen().as_str(), port.sent()), ("home.favorites", vec![]), "{remote}");
+        assert_eq!((port.device.screen().as_str(), port.sent()), ("home.read", vec![]), "{remote}");
         // The computer has its own keyboard back.
         port.wait(6000);
         assert_eq!(port.world.parts.computer.role(), None, "{remote}");
@@ -584,7 +585,22 @@ fn nothing_goes_on_by_itself_when_a_lost_computer_is_back() {
     port.wait(3000);
     assert_eq!((port.device.screen().as_str(), port.sent()), ("computer.clicker", vec![]));
     port.press(&[Key::Back]);
-    assert_eq!(port.device.screen(), "home.favorites");
+    assert_eq!(port.device.screen(), "home.read");
+}
+
+#[test]
+fn a_computer_that_sleeps_wakes_when_the_person_or_a_program_asks() {
+    let mut port = Port::on("clicker");
+    port.world.parts.computer.sleep();
+    port.wait(5000);
+    assert_eq!(port.device.screen(), "computer.asleep", "by itself nothing wakes it");
+    port.press(&[Key::Ok]);
+    port.wait(1000);
+    assert_eq!((port.device.screen().as_str(), port.sent()), ("computer.clicker", vec![]));
+
+    port.world.parts.computer.sleep();
+    let request = Request::ComputerConnect(ComputerConnect { way: ComputerConnectWay::Cable });
+    assert_eq!(port.done(&request), Ending::Done);
 }
 
 #[test]
@@ -634,7 +650,7 @@ fn the_pointer_is_on_the_video_before_the_first_swipe() {
 fn what_we_say_while_it_sends_can_be_read() {
     let asks = [
         (
-            Request::ComputerType(ComputerType { text: "Hello, how are you?", gap_ms: 1000, layout: "" }),
+            Request::ComputerType(ComputerType { text: "Hello, how are you?", gap_ms: 1000, ..Default::default() }),
             "computer.acting",
         ),
         (Request::ComputerKeepAwake(ComputerKeepAwake::default()), "computer.acting"),
@@ -693,7 +709,7 @@ fn a_program_connects_and_the_computer_stays_for_the_next_thing() {
 
     // It is over as soon as the program says so, or a minute after the last thing.
     assert_eq!(port.done(&Request::ComputerLeave), Ending::Done);
-    assert_eq!((port.device.screen().as_str(), port.world.parts.computer.role()), ("home.favorites", None));
+    assert_eq!((port.device.screen().as_str(), port.world.parts.computer.role()), ("home.read", None));
     assert_eq!(port.done(&Request::ComputerConnect(ComputerConnect::default())), Ending::Done);
     port.wait(59_000);
     assert_eq!(port.device.screen(), "computer.connected");
@@ -744,7 +760,7 @@ fn the_remote_of_a_person_gets_the_way_and_a_program_takes_it_from_nobody() {
 fn a_program_types_all_of_a_text_or_nothing() {
     let mut port = Port::new();
     let mut types = |text| {
-        let ending = port.done(&Request::ComputerType(ComputerType { text, gap_ms: 0, layout: "" }));
+        let ending = port.done(&Request::ComputerType(ComputerType { text, ..Default::default() }));
         (ending, port.sent())
     };
     let shift = Modifiers::LEFT_SHIFT;
@@ -754,13 +770,30 @@ fn a_program_types_all_of_a_text_or_nothing() {
 }
 
 #[test]
+fn a_program_types_a_text_of_any_length_from_a_file() {
+    let types = |text: &[u8]| {
+        let mut port = Port::with_file("/notes.txt", text);
+        let asked = ComputerType { text_file: "/ext/notes.txt", ..Default::default() };
+        let ending = port.done(&Request::ComputerType(asked));
+        (ending, port.sent())
+    };
+    let whole: Vec<_> = b"abcdefg".repeat(40);
+    let typed: Vec<_> = whole.iter().flat_map(|sign| tap(NONE, letter(char::from(*sign)))).collect();
+    assert_eq!(types(&whole), (Ending::Done, typed));
+    // A letter that the keyboard does not have, at the end, and then something that is no text.
+    for (end, code) in [("ã".as_bytes(), ProblemCode::Invalid), (&[0xff], ProblemCode::Damaged)] {
+        assert_eq!(types(&[&whole, end].concat()), (Ending::Failed(code), vec![]));
+    }
+}
+
+#[test]
 fn a_program_types_for_another_keyboard_than_the_one_in_the_settings() {
     // On the card, B is where the American one has A.
     let mut file = [0; 256];
     file[2 * usize::from(b'b')] = letter('a').usage();
     let mut port = Port::with_file("/badusb/assets/layouts/mine.kl", &file);
     let mut types = |text, layout| {
-        let ending = port.done(&Request::ComputerType(ComputerType { text, gap_ms: 0, layout }));
+        let ending = port.done(&Request::ComputerType(ComputerType { text, layout, ..Default::default() }));
         (ending, port.sent())
     };
     assert_eq!(types("a", "fr-FR"), (Ending::Done, tap(NONE, letter('q'))));
@@ -856,5 +889,32 @@ fn what_goes_down_for_a_meeting_comes_up_again() {
                 }
             }
         }
+    }
+}
+
+/// Whoever opened the remote, the code of a new computer comes over it, and the remote goes on once that is in.
+#[test]
+fn the_code_of_a_new_computer_comes_over_what_waits_for_it() {
+    let connect = Request::ComputerConnect(ComputerConnect { way: ComputerConnectWay::Bluetooth });
+    for (is_program, there) in [(false, "computer.keyboard"), (true, "computer.connected")] {
+        let mut port = Port::new();
+        port.there(None);
+        match is_program {
+            true => _ = port.ask(&connect).expect("nothing goes on"),
+            false => port.open("keyboard"),
+        }
+        port.wait(500);
+        let mut pairing = Pairing::default();
+        let link = Link::ComparesCodes { name: "Laptop", code: 48_213 };
+        assert_eq!(pairing.follow(&mut port.device.shell, link), None);
+        port.wait(1000);
+        assert_eq!(port.device.screen(), "connection.compare", "{is_program}");
+        port.press(&[Key::Ok]);
+        assert_eq!(pairing.follow(&mut port.device.shell, link), Some(Answer::IsTheSame(true)));
+        assert!(port.device.screen().starts_with("computer."), "{}", port.device.screen());
+        port.there(Some(Way::Bluetooth));
+        pairing.follow(&mut port.device.shell, Link::Paired { name: "Laptop" });
+        port.wait(1000);
+        assert_eq!(port.device.screen(), there);
     }
 }

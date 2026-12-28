@@ -281,6 +281,7 @@ pub mod keeper {
                 Errand::Delete(thing) | Errand::Name(thing) | Errand::Place(thing) | Errand::Details(thing) => {
                     thing.name.as_str()
                 }
+                Errand::DeleteMod(what) => what.as_str(),
                 Errand::Pick(_) | Errand::PickMod => "",
             }
         }
@@ -350,7 +351,7 @@ pub mod keeper {
                 Errand::Delete(thing) if thing.path.as_str().starts_with("/ext/subghz") => {
                     Answer::NotDone(ProblemCode::NoCard)
                 }
-                Errand::Delete(_) => Answer::Trashed(7),
+                Errand::Delete(_) | Errand::DeleteMod(_) => Answer::Trashed(7),
                 Errand::Name(_) => other("/ext/nfc/Porta.nfc"),
                 Errand::Place(_) => other("/ext/nfc/Trabalho/Casa.nfc"),
                 Errand::Pick(_) | Errand::PickMod | Errand::Details(_) => Answer::Yes,
@@ -676,7 +677,7 @@ pub mod dolphin {
                 Touch::Hold(Key::Left) => around.asks(Wish::Lock),
                 Touch::Press(_) => *self = Self::Pressed,
                 Touch::Hold(_) => *self = Self::Held,
-                Touch::Repeat(_) | Touch::Release(_) | Touch::Letter(_) => {}
+                _ => {}
             }
             Change::Moved.into()
         }
@@ -777,7 +778,7 @@ pub mod pointer {
                         self.0.down = 0;
                     }
                 }
-                Touch::Press(_) | Touch::Repeat(_) | Touch::Letter(_) => {}
+                _ => {}
             }
             Change::Stay.into()
         }
@@ -919,7 +920,7 @@ pub mod radio {
                 Page::Saved => Says::Signal(Signal::Done),
                 Page::Send => Says::Signal(Signal::Sending),
             };
-            Nature { says, ..Nature::STILL }
+            Nature { says, listens_locked: matches!(self.page, Page::Sweep { .. }), ..Nature::STILL }
         }
 
         fn show(&self, to: &mut Shown<'_>, _: &Sight<'_, Options>) {
@@ -1019,6 +1020,10 @@ pub mod radio {
                 (Work::Listen, Told::Found(count)) => {
                     self.heard += count;
                     Change::Stay.into()
+                }
+                (Work::Sweep { .. }, Told::Found(count)) => {
+                    self.heard += count;
+                    Change::Heard(Signal::Done).into()
                 }
                 (Work::Save, Told::Over(Ending::Done)) => {
                     self.page = Page::Saved;

@@ -11,7 +11,7 @@ use core::{
     ops::{Deref, DerefMut},
 };
 
-use oxiflipper_ui::{Area, Door, Memory, NotHere, PartId, Stays};
+use oxiflipper_ui::{Area, Door, Memory, NotHere, Own, PartId, Stays};
 
 use crate::arena::{Arena, Block};
 
@@ -50,6 +50,7 @@ impl Memory for Rooms {
     type Place<T: Stays> = Room<T>;
     type Away<T: Stays> = Infallible;
     type Code<A: Area> = &'static dyn Door<A>;
+    type Extra<T: Stays + Default> = Own<T>;
 
     fn place<T: Stays + Default>(&mut self) -> Result<Room<T>, NotHere> {
         const { assert!(!needs_drop::<T>(), "nothing would drop it") }

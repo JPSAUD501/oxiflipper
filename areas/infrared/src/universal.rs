@@ -6,7 +6,7 @@ use oxiflipper_design::{
     Action, Content, Detail, Icon, Key, Line, Message, Name, Picture, Progress, Row, Touch, View, Weight, leap, step,
 };
 use oxiflipper_protocol::oxi::{ProblemCode, Request};
-use oxiflipper_ui::{Around, At, Both, Change, Language, Shown, Step, words::common};
+use oxiflipper_ui::{Around, At, Both, Change, Language, Shown, Step, Wrong, words::common};
 
 use crate::{
     ASSETS, Found, Infrared, Options,
@@ -39,17 +39,17 @@ impl Scenes for Universal {
             Request::InfraredTry(asked) => {
                 let mut names = Names::default();
                 // Nobody counted them.
-                names.push(name(asked.button)?, Mark::Group(0));
+                names.push(name(asked.button, "button")?, Mark::Group(0));
                 let from = asked.from.max(1);
                 let to = Some(asked.to).filter(|to| *to > 0);
                 if to.is_some_and(|to| to < from) {
-                    return Err(ProblemCode::Invalid);
+                    return Err(Wrong::value("to"));
                 }
                 area.keys = Keys::Library(names);
                 let models = Models::default();
                 area.is_asked(asked.path, Screen::Trying { at: 0, from, sent: from - 1, to, models })
             }
-            _ => Err(ProblemCode::Unsupported),
+            _ => Err(ProblemCode::Unsupported.into()),
         }
     }
 

@@ -2,6 +2,7 @@
 
 use core::ops::DerefMut;
 
+use oxiflipper_design::Text;
 use oxiflipper_protocol::gui::{InputKey, InputType};
 use oxiflipper_storage::{Blocks, Error, Storage, sd};
 
@@ -31,7 +32,7 @@ pub trait Card {
     async fn identity(&mut self) -> Option<sd::Identity>;
 
     /// The name of the device, which is what the old internal memory is called.
-    fn device_name(&self) -> Option<&str>;
+    fn device_name(&self) -> Option<Text<8>>;
 
     /// Deletes everything on the card, and makes it ready for files. It is refused while somebody holds a file.
     async fn start_format(&mut self) -> Result<Self::Format, Error>;
@@ -39,12 +40,14 @@ pub trait Card {
     /// Does the next piece of it. True after the last one.
     async fn go_on_formatting(&mut self, format: &mut Self::Format) -> Result<bool, Error>;
 
-    /// Starts to take the files out of an archive and put them into a folder. Both are paths on the card. Says false when
-    /// it is no archive.
+    /// Starts to take the files out of an archive and put them into a folder. Both are paths on the card. How it is packed
+    /// is in the name of the archive. Says false when it is no archive, and while another one is unpacked. Nothing began
+    /// when it says that, or when it is dropped.
     ///
     /// The one who opens this door does it, because what is packed takes more memory than a session has.
     async fn unpack(&mut self, archive: &str, folder: &str) -> bool;
-    /// Does a short piece of that, and says what came out. Its name goes into `name`.
+    /// Does a short piece of that, and says what came out. Its name goes into `name`. An archive with a name that leads out
+    /// of the folder fails there.
     async fn go_on_unpacking(&mut self, name: &mut [u8]) -> Unpacked;
     /// What is out stays.
     async fn stop_unpacking(&mut self);
@@ -114,7 +117,7 @@ pub trait Device {
 }
 
 /// Who the device is, and how it is set.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Facts<'a> {
     /// The number that ST gave to the chip.
     pub chip: [u8; 8],
@@ -130,7 +133,7 @@ pub struct Facts<'a> {
     pub region: u8,
     /// The country that the person set, in letters.
     pub country: &'a str,
-    pub name: Option<&'a str>,
+    pub name: Option<Text<8>>,
     pub firmware: Firmware<'a>,
     /// None while the second core does not answer.
     pub radio: Option<Radio>,

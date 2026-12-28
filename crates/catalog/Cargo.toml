@@ -65,12 +65,16 @@ oxiflipper-known-cards = { path = "../../protocols/cards" }
 oxiflipper-libraries = { path = "../../tools/libraries" }
 oxiflipper-modules.workspace = true
 oxiflipper-nfc = { path = "../../protocols/nfc" }
+oxiflipper-old-settings.workspace = true
 oxiflipper-packages.workspace = true
 oxiflipper-packs.workspace = true
 oxiflipper-pretend.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-rescue.workspace = true
 oxiflipper-rfid = { path = "../../protocols/rfid" }
+oxiflipper-script = { path = "../script" }
+oxiflipper-script-library = { path = "../script-library" }
+oxiflipper-services.workspace = true
 oxiflipper-shortcuts.workspace = true
 oxiflipper-signal.workspace = true
 oxiflipper-storage.workspace = true
@@ -83,7 +87,6 @@ oxiflipper-ultralight = { path = "../../protocols/ultralight" }
 oxiflipper-update.workspace = true
 oxiflipper-weather = { path = "../../protocols/weather" }
 oxiflipper-whole.workspace = true
-p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
 
 [lints]
 workspace = true

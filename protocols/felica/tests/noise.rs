@@ -238,6 +238,30 @@ fn any_one_frame_can_be_lost_in_a_login() {
     }
 }
 
+/// A card that did it and was not heard refuses the same proof, and has the data.
+#[test]
+fn any_one_frame_can_be_lost_in_a_writing() {
+    let from = lite(LITE_S, [1; 8]);
+    for lost in 0..80 {
+        let mut on = lite(LITE_S, [2; 8]);
+        let mut chip = Chip::new(&mut on, 7);
+        for at in 0..3 {
+            assert_eq!(write(&mut chip, LiteBlock::Pad(at), [9; 16], None), [0, 0]);
+        }
+        chip.field_lost();
+        let mut count = 0;
+        let reader = talk(Reader::new(Writing::new(&from, Some(LOGIN))), &mut chip, |_| {
+            count += 1;
+            if count == lost { Harm::Lose } else { Harm::None }
+        });
+        let outcome = reader.dialog().outcome();
+        assert_eq!((reader.result(), outcome.failed, outcome.first), (Some(Ok(())), 0, None), "without {lost}");
+        for at in 0..3 {
+            assert_eq!(data(chip.card(), LiteBlock::Pad(at)), [at + 1; 16], "without {lost}");
+        }
+    }
+}
+
 /// Whoever knows the old key gives a new one to a card that is closed, when its maker allowed that.
 #[test]
 fn a_closed_card_can_take_a_new_key() {

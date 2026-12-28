@@ -26,11 +26,11 @@ doctest = false
 
 [dependencies]
 oxiflipper-apps = { workspace = true, optional = true }
-oxiflipper-calls.workspace = true
-oxiflipper-kit.workspace = true
+oxiflipper-program.workspace = true
 
 [dev-dependencies]
 oxiflipper-design.workspace = true
+oxiflipper-kit.workspace = true
 
 [lints]
 workspace = true

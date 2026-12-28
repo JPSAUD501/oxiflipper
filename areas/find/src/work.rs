@@ -7,7 +7,7 @@ use oxiflipper_design::{Line, Text};
 use oxiflipper_findmy::{KeyFault, KeyFileFault, Network, PublicKey, Signal, SignalFault, Tag, TagFault};
 use oxiflipper_ports::Silent;
 use oxiflipper_protocol::oxi::{Effect, FindNetwork, FindSave, ProblemCode};
-use oxiflipper_ui::{Needs, Stays, options::Number};
+use oxiflipper_ui::{Needs, Stays, Wrong as BadAsk, options::Number};
 
 /// The longest name of a program, in bytes.
 pub const PROGRAM: usize = 32;
@@ -51,19 +51,20 @@ pub enum Source {
 }
 
 impl Put {
-    pub(crate) fn asked(asked: &FindSave<'_>) -> Result<Self, ProblemCode> {
+    pub(crate) fn asked(asked: &FindSave<'_>) -> Result<Self, BadAsk> {
         let from = match *asked {
             FindSave { path, address: [], data: [], key: "", .. } if !path.is_empty() => {
                 Source::File(Line::whole(path).ok_or(ProblemCode::NotFound)?)
             }
             FindSave { path: "", address: [], data: [], key, .. } => {
-                Source::Key(PublicKey::read(key).map_err(|_| ProblemCode::Invalid)?)
+                Source::Key(PublicKey::read(key).map_err(|_| BadAsk::value("key"))?)
             }
             FindSave { path: "", address, data, key: "", .. } => {
-                let address = Address(address.try_into().map_err(|_| ProblemCode::Invalid)?);
-                Source::Signal(Signal::new(address, data).ok_or(ProblemCode::Invalid)?)
+                let address = Address(address.try_into().map_err(|_| BadAsk::value("address"))?);
+                Source::Signal(Signal::new(address, data).ok_or(BadAsk::value("data"))?)
             }
-            _ => return Err(ProblemCode::Invalid),
+            // A tag is said in one way.
+            _ => return Err(BadAsk::value("path")),
         };
         let network = match asked.network {
             FindNetwork::NotSaid => None,
@@ -149,6 +150,8 @@ pub struct Standing {
     pub owner: Option<Owner>,
     /// Why nothing goes out, whether it is on or not.
     pub silent: Option<Silent>,
+    /// The file that was read last. The list of files opens on it.
+    pub file: Line,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]

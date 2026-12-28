@@ -12,12 +12,15 @@ mod area;
 mod arrows;
 mod beside;
 mod condition;
+mod decimal;
 mod dolphin;
 mod door;
+mod facts;
 mod favorites;
 mod fingers;
 mod guards;
 mod guests;
+pub mod keys;
 mod leads;
 mod loading;
 mod lock;
@@ -32,6 +35,7 @@ pub mod settings;
 mod shell;
 mod shown;
 mod system;
+mod taken;
 mod ticket;
 mod window;
 pub mod words;
@@ -40,20 +44,22 @@ mod work;
 pub use app::{App, Change, Device, End, Nature, Says, Wish};
 pub use area::{
     Answer, Area, Around, At, Backdrop, Card, Entry, Errand, Kinds, Pick, Planned, Returned, Route, Sight, Spot, Step,
-    Thing, Title, To,
+    Thing, Title, To, Wrong,
 };
 pub use arrows::{Arrow, Arrows, AtHome};
 pub use beside::{Beside, Goes, Marks};
 pub use condition::{Condition, Date, Half, Programs};
+pub use decimal::Decimal;
 pub use dolphin::{Deed, Dolphin, Group, Mood};
 pub use door::{Door, Whole};
+pub use facts::{MenuFacts, say_level};
 pub use favorites::{Edit, Favorites, Target};
 pub use guests::{Arrival, Everything, Guest, Rank, Reply, Yes};
 pub use leads::{ErrandKind, Lead};
 pub use loading::Loading;
 pub use lock::{Answer as PasscodeAnswer, Code, Erase, Erased, LockRecord, Tries};
 pub use look::Look;
-pub use memory::{Memory, NotHere, PartId};
+pub use memory::{Memory, NotHere, Own, PartId};
 pub use naming::{NewNames, first_free};
 pub use opening::{Problem, Reason, Said};
 pub use options::{Choice, Groups, NoOptions, Options};
@@ -65,9 +71,10 @@ pub use settings::Settings;
 pub use shell::{Has, LENT_PICTURE, LentPicture, Lets, Shell, Unchanged, Waited};
 pub use shown::{Known, Shown};
 pub use system::{OPEN, System};
+pub use taken::{Shared, Take};
 pub use ticket::Ticket;
 pub use window::Window;
-pub use words::{Both, Language, Words};
+pub use words::{Both, Language, Spoken, Words};
 pub use work::{By, Ending, NoWork, Order, Permit, Place, Program, Told, Work};
 /// What [`areas!`] says of the design and of the protocol, so that a registry needs neither.
 #[doc(hidden)]
@@ -76,5 +83,5 @@ pub use {
     memory::First,
     oxiflipper_protocol::oxi,
     seat::{Away, Lack, OnLine, Screens, Seat},
-    system::{Make, Registry, Seats, With, is_name},
+    system::{Make, Registry, Scenes, Seats, With, is_name},
 };

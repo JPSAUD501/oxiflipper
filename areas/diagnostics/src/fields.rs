@@ -7,8 +7,8 @@ use oxiflipper_design::{
     Action, Content, Fact, Icon, Key, Message, Name, Picture, Progress, Signal, Text, Touch, Value, View,
 };
 use oxiflipper_ports::bench::Field;
-use oxiflipper_protocol::oxi::{FieldSet, FieldSetResult, JobFound, ProblemCode};
-use oxiflipper_ui::{Around, Both, Change, Ending, Nature, Shown, Sight, Stays};
+use oxiflipper_protocol::oxi::{FieldSet, FieldSetResult, JobFound};
+use oxiflipper_ui::{Around, Both, Change, Ending, Nature, Shown, Sight, Stays, Wrong};
 
 use crate::{
     Give, Options, Place, Screen, What,
@@ -79,12 +79,15 @@ impl Rfid {
         Self { period: 511, pulse: 255, on: None, pressed: None }
     }
 
-    pub fn asked(asked: &FieldSet, now: u32, lasts: u32) -> Result<Self, ProblemCode> {
-        let number = |number: u32| u16::try_from(number).map_err(|_| ProblemCode::Invalid);
-        let period = if asked.period == 0 { 511 } else { number(asked.period)? };
-        let pulse = if asked.pulse == 0 { period / 2 } else { number(asked.pulse)? };
-        if !Self::PERIODS.contains(&period) || pulse > period {
-            return Err(ProblemCode::Invalid);
+    pub fn asked(asked: &FieldSet, now: u32, lasts: u32) -> Result<Self, Wrong> {
+        let number = |field, number: u32| u16::try_from(number).map_err(|_| Wrong::value(field));
+        let period = if asked.period == 0 { 511 } else { number("period", asked.period)? };
+        let pulse = if asked.pulse == 0 { period / 2 } else { number("pulse", asked.pulse)? };
+        if !Self::PERIODS.contains(&period) {
+            return Err(Wrong::value("period"));
+        }
+        if pulse > period {
+            return Err(Wrong::value("pulse"));
         }
         Ok(Self { period, pulse, on: Some(On::since(now, lasts)), pressed: None })
     }
@@ -105,13 +108,14 @@ impl Page for Rfid {
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
-        let name = Text::<24>::from_format(format_args!(
-            "{} kHz, {} %",
-            decimal(self.hertz() / 100, 1, sight.language()),
-            self.duty() / 10
-        ));
-        let number = Text::<8>::from_format(format_args!("{}", self.period));
-        let pulse = Text::<8>::from_format(format_args!("{}", self.pulse));
+        // Each step of the timer shows, and the lower ones are smaller.
+        let (hertz, language) = (self.hertz(), sight.language());
+        let number = if hertz < 100_000 { decimal(hertz, 3, language) } else { decimal(hertz / 100, 1, language) };
+        let number = Text::<8>::from_format(format_args!("{number}"));
+        let pulse = match (self.duty() / 10, self.duty() % 10) {
+            (whole, 0) => Text::<8>::from_format(format_args!("{whole}%")),
+            _ => Text::from_format(format_args!("{}%", decimal(self.duty(), 1, language))),
+        };
         let seconds = self.on.map_or(0, |on| on.left.div_ceil(1000));
         let left = Text::<8>::from_format(format_args!("{}:{:02}", seconds / 60, seconds % 60));
         let pulse = Fact { sideways: true, ..Fact::new(sight.say(Both("Pulse", "Pulso")), pulse.as_str()) };
@@ -127,7 +131,8 @@ impl Page for Rfid {
             pressed: self.pressed,
         };
         let action = turn(is_on, sight);
-        to.view("rfid", &View { action, ..View::new(Name(name.as_str()), Content::Value(value)) });
+        let name = Name(sight.say(Both("RFID field, kHz", "Campo RFID, kHz")));
+        to.view("rfid", &View { action, ..View::new(name, Content::Value(value)) });
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Then {
@@ -275,6 +280,7 @@ pub(crate) fn scenes(give: &mut Give<'_>) {
     let on = Some(On { left: 252_000, ..On::since(0, LONGEST) });
     give("", Place::Rfid, Screen::Rfid(Rfid::new()));
     give("on", Place::Rfid, Screen::Rfid(Rfid { on, ..Rfid::new() }));
+    give("lowest", Place::Rfid, Screen::Rfid(Rfid { period: 4095, pulse: 1000, ..Rfid::new() }));
     give("", Place::Nfc, Screen::Nfc(Nfc::new()));
     give("on", Place::Nfc, Screen::Nfc(Nfc { on, ..Nfc::new() }));
 }

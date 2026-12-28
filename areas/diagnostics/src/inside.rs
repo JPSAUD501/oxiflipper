@@ -3,8 +3,8 @@
 //! What the device knows of itself: its log, its memory and its tasks.
 
 use oxiflipper_design::{
-    Action, Content, Detail, Details, Fact, Icon, Key, List, Name, Page as Reader, Reading, Row, Scroll, Text, Touch,
-    View, leap, step, within,
+    Action, Content, Detail, Details, Fact, Key, List, Name, Page as Reader, Picture, Reading, Row, Scroll, Text,
+    Touch, View, leap, step, within,
 };
 use oxiflipper_ports::bench::{self, Holder, Level, LogLine};
 use oxiflipper_protocol::oxi::{
@@ -20,7 +20,7 @@ use oxiflipper_ui::{
 use crate::{
     Give, Options, Place, Screen, What,
     lines::Lines,
-    page::{MOVED, Page, STAY, Then, fill, icon, percent, size, turn, turned},
+    page::{MOVED, Page, STAY, Then, fill, message, percent, size, turn, turned},
     work::Found,
 };
 
@@ -135,7 +135,7 @@ pub(crate) struct Live {
     after: u32,
     last: u32,
     lost: u32,
-    level: Level,
+    level: Option<Level>,
     is_paused: bool,
     /// A program reads it. It gets what fits in one answer, and asks for what comes after that.
     is_asked: bool,
@@ -144,10 +144,10 @@ pub(crate) struct Live {
 impl Live {
     pub fn new() -> Self {
         let (lines, scroll) = (Lines::default(), Scroll::end());
-        Self { lines, scroll, after: 0, last: 0, lost: 0, level: Level::Trace, is_paused: false, is_asked: false }
+        Self { lines, scroll, after: 0, last: 0, lost: 0, level: None, is_paused: false, is_asked: false }
     }
 
-    pub fn read(after: u32, level: Level) -> Self {
+    pub fn read(after: u32, level: Option<Level>) -> Self {
         Self { after, last: after, level, is_asked: true, ..Self::new() }
     }
 
@@ -161,7 +161,7 @@ impl Live {
             }
         }
         self.last = line.number;
-        if line.level > self.level {
+        if self.level.is_some_and(|level| line.level > level) {
             return;
         }
         let level = match line.level {
@@ -198,7 +198,7 @@ impl Page for Live {
                 level => level,
             };
             body = fill(sight.say(Both("The level is {}", "O nível é {}")), &[&sight.say(level.words())]);
-            Content::Message(icon(Icon::Tools, sight.say(Both("Nothing yet", "Nada ainda")), body.as_str()))
+            Content::Message(message(Picture::Dolphin, sight.say(Both("Nothing yet", "Nada ainda")), body.as_str()))
         } else {
             let page = Reader::of(Reading::Columns(self.lines.as_str().trim_end_matches('\n')), &self.scroll);
             Content::Page(Reader { before: self.lines.gone(), ..page })
@@ -428,7 +428,7 @@ impl Page for Tasks {
         ));
         let title = if self.count == 0 { sight.say(TASKS) } else { title.as_str() };
         let content = if self.count == 0 {
-            Content::Loading(sight.say(Both("Looking", "Olhando")))
+            Content::Loading(sight.say(Both("Counting the tasks", "Contando as tarefas")))
         } else {
             Content::List(List { count: self.rows(), selected: self.selected, row: &row, empty: None })
         };
@@ -528,7 +528,7 @@ impl Page for Registers {
         }
         let title = sight.say(REGISTERS);
         let content = if self.count == 0 {
-            Content::Loading(sight.say(Both("Looking", "Olhando")))
+            Content::Loading(sight.say(Both("Reading them", "Lendo os registros")))
         } else {
             Content::Details(Details { facts: &facts[..self.count], scroll: &self.scroll })
         };

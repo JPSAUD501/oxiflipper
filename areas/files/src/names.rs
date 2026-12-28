@@ -8,6 +8,7 @@ use core::str::Chars;
 
 use oxiflipper_design::{Icon, Line, Text};
 use oxiflipper_storage::Stamp;
+use oxiflipper_trash::is_in;
 use oxiflipper_ui::{Both, Kinds, Language, settings::Order};
 
 /// The end of a name that says what kind of file it is, with its dot. ".draft" is a hidden file and no ending.
@@ -23,9 +24,9 @@ pub fn ends_with(name: &str, end: &str) -> bool {
     name.len().checked_sub(end.len()).is_some_and(|at| name[at..].eq_ignore_ascii_case(end))
 }
 
-/// Whether a path is this one, or of something in it.
-pub fn is_in(path: &str, folder: &str) -> bool {
-    path.strip_prefix(folder).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+/// A folder as a person says it: without the name that the whole card has. Empty for the card itself.
+pub fn on_card(folder: &str) -> &str {
+    folder.strip_prefix("/ext").map_or(folder, |rest| rest.trim_start_matches('/'))
 }
 
 /// The disk image that a path goes to, or into, and the rest of the path. There is none in another one.
@@ -48,6 +49,11 @@ pub fn image_of(path: &str) -> Option<&str> {
 /// Whether it is a disk image that can be opened.
 pub fn is_image(path: &str) -> bool {
     split_image(path).is_some_and(|(_, rest)| rest.is_empty())
+}
+
+/// Whether it is the file of a mod where the device looks for them, so that it may have files of its own.
+pub fn is_mod(path: &str) -> bool {
+    is_in(path, "/ext/apps") && ends_with(path, ".oxi") && image_of(path).is_none()
 }
 
 /// Which of two names comes first. Upper and lower case are the same, and a number counts as a number: "gate 2" is before

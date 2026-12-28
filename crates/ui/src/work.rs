@@ -30,6 +30,13 @@ pub trait Work: Clone + PartialEq {
     fn becomes(&self, _next: &Self) -> bool {
         false
     }
+
+    /// Whether the yes to it is for all that it sends until it is over, whatever its screens show in the meantime. Only for
+    /// a work whose page said all of that before it began, as the one of a script does. Back, the lock and whatever comes
+    /// over it end it as they end any other.
+    fn has_one_yes(&self) -> bool {
+        false
+    }
 }
 
 /// Whether what is wanted now is what goes on. It may be another value of the same work, and is never a stronger one.
@@ -168,6 +175,14 @@ pub enum Ending {
 }
 
 impl<F> Told<F> {
+    pub const fn as_ref(&self) -> Told<&F> {
+        match self {
+            Self::Progress { done, total } => Told::Progress { done: *done, total: *total },
+            Self::Found(what) => Told::Found(what),
+            Self::Over(ending) => Told::Over(*ending),
+        }
+    }
+
     /// The same for a kind of work that finds something else. There is none when this is not one of its finds.
     pub fn of<G>(self, found: impl FnOnce(F) -> Option<G>) -> Option<Told<G>> {
         Some(match self {

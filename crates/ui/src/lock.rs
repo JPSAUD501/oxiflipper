@@ -2,7 +2,7 @@
 
 use oxiflipper_design::{
     Action, Canvas, Content, Detail, Icon, Journey, Key, Line, List, Message, Picture, Row, Status, Touch, View, step,
-    system::{Lock, Passcode},
+    system::{Lock, Moon, Passcode},
 };
 use oxiflipper_stays::Stays;
 
@@ -25,6 +25,8 @@ const WAIT: u32 = 30_000;
 const MOST_TIMES_LONGER: u32 = 3;
 /// After so many wrong ones everything is deleted, when the person wants that.
 const LAST: u8 = 10;
+/// How long the lock shows which key opens it after another one was pressed, in milliseconds.
+const REFUSING: u32 = 300;
 /// How long the steps that were given stay without another one, in milliseconds.
 const PATIENCE: u32 = 10_000;
 
@@ -310,6 +312,7 @@ pub(crate) struct State<'a> {
     /// Whether this device can be turned off from here.
     pub turns_off: bool,
     pub behind: Option<&'a dyn Backdrop>,
+    pub now: u32,
 }
 
 /// What a touch on the lock does.
@@ -323,16 +326,18 @@ pub(crate) enum Did {
     HasRead,
 }
 
-/// A row of what can be done without the passcode.
+/// A row of the panel on the lock. All but the first one are done without the passcode.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Quick {
-    TurnOff,
+    Unlock,
     Sound,
+    TurnOff,
 }
 
+/// To open it is first, because that is what a held Back did before there was a passcode.
 fn quick(settings: &Settings, turns_off: bool) -> impl Iterator<Item = Quick> + Clone {
-    let has = [turns_off && settings.lock.turns_off, settings.sound.is_some()];
-    [Quick::TurnOff, Quick::Sound].into_iter().zip(has).filter_map(|(row, has)| has.then_some(row))
+    let has = [true, settings.sound.is_some(), turns_off && settings.lock.turns_off];
+    [Quick::Unlock, Quick::Sound, Quick::TurnOff].into_iter().zip(has).filter_map(|(row, has)| has.then_some(row))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -358,6 +363,8 @@ pub(crate) struct Locked {
     screen: Screen,
     /// When the last key was, or when one began to count again.
     touched: u32,
+    /// When a key was pressed last that does not open it, for as long as the hint says which one does.
+    tried: Option<u32>,
 }
 
 impl Locked {
@@ -373,9 +380,11 @@ impl Locked {
             (Screen::Erased(_), Touch::Press(Key::Back), _) => return Did::HasRead,
             (Screen::Erased(_), ..) if is_ok => return Did::HasRead,
             (Screen::Closed, Touch::Hold(Key::Back), None) => return Did::Opens,
+            (Screen::Closed, Touch::Press(_), None) => self.tried = Some(now),
+            (Screen::Closed, Touch::Press(key), Some(_)) if key != Key::Back => self.tried = Some(now),
             (Screen::Closed, Touch::Press(Key::Back), Some(_)) => self.screen = Screen::Asks(Steps::default()),
             (Screen::Closed, Touch::Hold(Key::Back), Some(_)) => {
-                let has_rows = quick(settings, turns_off).next().is_some();
+                let has_rows = quick(settings, turns_off).count() > 1;
                 self.screen = if has_rows { Screen::Panel(0) } else { Screen::Asks(Steps::default()) };
             }
             (Screen::Asks(mut given), Touch::Press(Key::Back), _) => {
@@ -397,6 +406,7 @@ impl Locked {
             (Screen::Panel(selected), ..) => {
                 let is_sideways = matches!(touch, Touch::Press(Key::Left | Key::Right));
                 match quick(settings, turns_off).nth(selected) {
+                    Some(Quick::Unlock) if is_ok => self.screen = Screen::Asks(Steps::default()),
                     Some(Quick::TurnOff) if is_ok => return Did::TurnsOff,
                     Some(Quick::Sound) if is_ok || is_sideways => return Did::ChangesSound,
                     _ => self.screen = Screen::Panel(step(selected, quick(settings, turns_off).count(), touch)),
@@ -424,6 +434,10 @@ impl Locked {
         }
     }
 
+    pub const fn has_panel(&self) -> bool {
+        matches!(self.screen, Screen::Panel(_))
+    }
+
     pub fn is_erasing(&self) -> bool {
         matches!(self.screen, Screen::Erases(_))
     }
@@ -438,6 +452,16 @@ impl Locked {
 
     pub const fn has_erased(&mut self, what: Erased) {
         self.screen = Screen::Erased(what);
+    }
+
+    /// How long after `now` it stops to say that another key opens it.
+    pub fn refuses_for(&self, now: u32) -> Option<u32> {
+        self.tried.map(|since| REFUSING.saturating_sub(now.wrapping_sub(since)))
+    }
+
+    /// Whether it stops to say now that another key opens it.
+    pub fn stops_refusing(&mut self, now: u32) -> bool {
+        self.tried.take_if(|since| now.wrapping_sub(*since) >= REFUSING).is_some()
     }
 
     /// A passcode that somebody began and left is not there for the next one to end. It says so when that happens.
@@ -466,11 +490,13 @@ impl Locked {
                 };
                 let refused_for = tries.refused_for().filter(|_| given.count() == 0);
                 let (heading, given, hint) = (say(words::PASSCODE), given.count(), hint.as_str());
-                let passcode = Passcode { heading, length: code.count(), given, refused_for, hint };
+                let (length, waits) = (code.count(), tries.wait());
+                let passcode = Passcode { heading, length, given, last: None, refused_for, waits, hint };
                 to.see("", "lock.passcode", Seen::Passcode(&passcode));
             }
             (Screen::Panel(selected), _) => {
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match quick(settings, state.turns_off).nth(at) {
+                    Some(Quick::Unlock) => show(Row::of(Action::press(say(common::OPEN))).icon(Icon::Key)),
                     Some(Quick::TurnOff) => show(Row::of(Action::hold(say(words::TURN_OFF))).icon(Icon::Power)),
                     Some(Quick::Sound) => show(sound(settings)),
                     None => {}
@@ -490,10 +516,10 @@ impl Locked {
             }
             (Screen::Erased(what), _) => {
                 let (icon, heading, body) = match what {
-                    Erased::All => (Icon::Check, words::ERASED, words::TEN_WRONG),
+                    Erased::All => (Icon::Trash, words::ERASED, words::TEN_WRONG),
                     Erased::AllButCard => (Icon::Warning, words::CARD_STAYED, words::CARD_IS_READABLE),
                 };
-                notice(to, "lock.erased", settings, (icon, heading, body, words::GOT_IT));
+                notice(to, "lock.erased", settings, (icon, heading, body, words::common::GOT_IT));
             }
             _ => self.show_closed(to, state),
         }
@@ -508,8 +534,8 @@ impl Locked {
             if shows.seconds { Line::from_format(format_args!("{time}:{:02}", known.seconds)) } else { Line::of(time) }
         });
         let date = known.and_then(|known| known.date).filter(|_| shows.date).map(|date| date.say(settings.language));
-        let (hint, down_for) =
-            if self.code.is_some() { (words::PRESS_BACK, 0) } else { (words::HOLD_BACK, state.down_for) };
+        let is_held = self.code.is_none();
+        let (hint, down_for) = if is_held { (common::OPEN, state.down_for) } else { (words::PASSCODE, 0) };
         let draw = state.behind.map(|behind| move |canvas: &mut Canvas<'_>| behind.draw(canvas));
         let lock = Lock {
             time: time.as_ref().map_or("", Line::as_str),
@@ -517,12 +543,25 @@ impl Locked {
             date: date.as_ref().map_or("", Line::as_str),
             note: if state.is_waiting { say(words::WAITING) } else { "" },
             hint: if shows.hint { say(hint) } else { "" },
+            is_held,
+            moon: known.and_then(|known| moon(known.clock, settings.language)).unwrap_or_default(),
             down_for,
+            tried_for: self.tried.map(|since| state.now.wrapping_sub(since)),
             behind: draw.as_ref().map(|draw| draw as &dyn Fn(&mut Canvas<'_>)),
             status: None,
         };
         with_status(state, shows.line, |status| to.see("", "lock", Seen::Lock(&Lock { status, ..lock })));
     }
+}
+
+/// The moon of this moment, in seconds since 1970, by the mean length of its month. It is never a day off.
+fn moon(clock: u64, language: Language) -> Option<Moon> {
+    /// It was new on 6 January 2000, at 18:14 UTC.
+    const NEW: u64 = 947_182_440;
+    const MONTH: u64 = 2_551_443;
+    let days = clock.checked_sub(NEW)? % MONTH / 86_400;
+    // Nobody tells the device where it is, and most who speak Portuguese live in the south.
+    Some(Moon { days: days as u8, is_south: language == Language::Portuguese })
 }
 
 /// How the erasing went, with what OK does.

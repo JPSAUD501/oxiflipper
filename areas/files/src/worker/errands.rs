@@ -8,14 +8,11 @@ use oxiflipper_design::Line;
 use oxiflipper_ports::{Files, Path};
 use oxiflipper_protocol::oxi::OnTaken;
 use oxiflipper_storage::Info;
-use oxiflipper_trash as trash;
+use oxiflipper_trash::{self as trash, is_in, is_same};
 use oxiflipper_ui::{Ending, Permit};
 
-use super::{Done, NOT_OURS, On, Worker, ending, is_itself, parts_for};
-use crate::{
-    names::is_in,
-    work::{Ends, Found, Held, Work},
-};
+use super::{Done, NOT_OURS, On, Worker, ending, parts_for};
+use crate::work::{Ends, Found, Held, Work};
 
 /// A file under this fits in the trash of any card there is, so nobody waits for the size of the card.
 const SMALL: u64 = 1 << 20;
@@ -57,7 +54,7 @@ impl On<'_> {
                 Ok(())
             }
             (Work::Delete { path, parts }, Some(_)) => {
-                self.delete(files, inside(path).as_str(), &Ends::of(parts), self.stop).await
+                self.delete(files, inside(path).as_str(), &Ends::of(parts)).await
             }
             (Work::Remove { id }, Some(_)) => self.free(files, Some(*id)).await,
             (Work::Empty, Some(_)) => self.free(files, None).await,
@@ -99,10 +96,10 @@ impl On<'_> {
     async fn rename(&self, files: &mut Files<'_>, from: &str, to: &str, parts: &[&str]) -> Done {
         let parts = parts_for(to, parts);
         let info = files.stat(Path::named(from)?).await?;
-        if !is_itself(from, to) {
+        if !is_same(from, to) {
             self.refuse_taken(files, to, parts).await?;
         }
-        trash::move_to(files, from, to, parts).await?;
+        trash::move_to(files, from, to, parts, None).await?;
         self.takes_along(files, from, Some(to)).await;
         self.now(to, info.is_folder).await;
         Ok(())

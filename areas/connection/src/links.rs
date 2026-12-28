@@ -3,37 +3,22 @@
 //! Who is let in: the list, all about one of them, and the way to forget it.
 
 use oxiflipper_design::{
-    Action, Content, Detail, Icon, Key, Label, List, Name, Question, Row, Signal, Text, Touch, Turn, View, step, within,
+    Action, Content, Detail, Details, Fact, Icon, Key, Label, List, Message, Name, Picture, Question, Row, Scroll,
+    Signal, Text, Touch, Turn, View, step, within,
 };
 use oxiflipper_ports::{LinkWay, PEER_NAME, PeerKind, Stack, Which};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{
-    Both, Change, Choice, Ending, Language, Nature, Says, Settings, Shown, Spot, Stays, settings::ByCable,
-    words::common,
+    Change, Choice, Ending, Language, Nature, NoOptions, Says, Settings, Shown, Sight, Spot, Stays, settings::ByCable,
 };
 
-use crate::{
-    Found, Next, Thing, Work,
-    radio::Radio,
-    record::Record,
-    words::{
-        BLUETOOTH, BY_CABLE, COMPUTER, CONNECTION, FORGET, FORGET_IT, FORGET_THEM, FORGETTING, KEEP, NONE_YET, OPENING,
-        THEY_DID, name_or, paired,
-    },
-};
-
-const NOW: Both = Both("Now", "Agora");
-const FORGET_ALL: Both = Both("Forget all", "Esquecer tudo");
-/// Upright, a row of a list that goes on has two dots too few for the words of the other way.
-const FORGET_ALL_UPRIGHT: Both = Both("Forget all", "Tirar todos");
-const THEY_DID_UPRIGHT: Both = Both("What they did", "Histórico");
-const BY: Both = Both("By", "Por");
-const CABLE: Both = Both("Cable", "Cabo");
-const SEEN: Both = Both("Last seen", "Visto");
-const IT_DID: Both = Both("What it did", "O que fez");
+use crate::{Found, Next, Thing, Work, radio::Radio, record::Record, words::*};
 
 /// Eight programs, as many phones as the second core keeps, and what is on the cable.
 const MOST: usize = 41;
+
+/// The row of the first thing to do with one of them, after what is only there to be read.
+const FIRST_TO_DO: usize = 2;
 
 #[derive(Stays)]
 pub(crate) struct Links {
@@ -65,6 +50,11 @@ enum Page {
     Forgetting {
         at: Option<usize>,
     },
+    /// It did not work, so whoever it was can still get in.
+    NotForgotten {
+        at: Option<usize>,
+    },
+    HowTo(Scroll),
 }
 
 /// Where to be once the things are here.
@@ -77,6 +67,8 @@ pub(crate) enum Goal {
         name: Text<PEER_NAME>,
         selected: usize,
     },
+    /// The question whether to forget the one with this name.
+    Forget(Text<PEER_NAME>),
 }
 
 /// Where another screen of this area goes back to.
@@ -90,16 +82,19 @@ pub(crate) struct Origin {
 enum Kind {
     Bluetooth,
     Thing(usize),
-    NoneYet,
     ByCable,
-    TheyDid,
+    History,
     ForgetAll,
+    /// In the place of the first one until there is one, and the last row after that.
+    HowTo,
 }
 
 /// What the person looks at, wherever it is in the list by now.
 enum On {
     Thing(u32),
     Row(Kind),
+    /// The place of the first one, while there is none.
+    Nobody,
 }
 
 /// The rows of one of them.
@@ -107,7 +102,7 @@ enum On {
 enum About {
     Way,
     Seen,
-    ItDid,
+    History,
     Forget,
 }
 
@@ -131,7 +126,7 @@ impl Links {
     fn rows(&self) -> usize {
         match self.count() {
             0 => 4,
-            count => count + 4,
+            count => count + 5,
         }
     }
 
@@ -140,11 +135,12 @@ impl Links {
         let after = (row + 1).saturating_sub(1 + count.max(1));
         match (row, after) {
             (0, _) => Kind::Bluetooth,
-            (_, 0) if count == 0 => Kind::NoneYet,
+            (_, 0) if count == 0 => Kind::HowTo,
             (_, 0) => Kind::Thing(row - 1),
             (_, 1) => Kind::ByCable,
-            (_, 2) => Kind::TheyDid,
-            _ => Kind::ForgetAll,
+            (_, 2) => Kind::History,
+            (_, 3) => Kind::ForgetAll,
+            _ => Kind::HowTo,
         }
     }
 
@@ -170,13 +166,17 @@ impl Links {
                 None if name.as_str().is_empty() => list(self.row(Kind::ByCable)),
                 None => list(0),
             },
+            Goal::Forget(name) => match self.find(name.as_str()) {
+                Some(at) => Page::Forget { at: Some(at), selected: 0 },
+                None => list(self.row(Kind::ByCable)),
+            },
         };
-        self.is_alone &= matches!(self.page, Page::Thing { .. });
+        self.is_alone &= matches!(self.page, Page::Thing { .. } | Page::Forget { .. });
     }
 
     fn abouts(thing: &Thing) -> &'static [About] {
         match thing.kind {
-            PeerKind::Program => &[About::Way, About::Seen, About::ItDid, About::Forget],
+            PeerKind::Program => &[About::Way, About::Seen, About::History, About::Forget],
             _ => &[About::Way, About::Seen, About::Forget],
         }
     }
@@ -186,13 +186,14 @@ impl Links {
             Page::List { selected, .. } => {
                 matches!(self.kind(within(selected, self.rows())), Kind::ByCable | Kind::ForgetAll)
             }
-            Page::Thing { .. } => true,
+            Page::Thing { .. } | Page::NotForgotten { .. } => true,
             Page::Forget { selected, .. } => selected == 1,
-            Page::Opening(_) | Page::Forgetting { .. } => false,
+            Page::Opening(_) | Page::Forgetting { .. } | Page::HowTo(_) => false,
         };
         let says = match self.page {
             Page::Forgetting { .. } => Says::Signal(Signal::Working),
             Page::List { said: Some(said), .. } => Says::Signal(said),
+            Page::NotForgotten { .. } => Says::Signal(Signal::Failed),
             _ => Says::Nothing,
         };
         Nature { says, is_awaited: matches!(self.page, Page::Forgetting { .. }), is_only_for_person, ..Nature::STILL }
@@ -200,7 +201,12 @@ impl Links {
 
     pub fn work(&self) -> Option<Work> {
         match self.page {
-            Page::Opening(_) | Page::List { .. } | Page::Thing { .. } | Page::Forget { .. } => Some(Work::Look),
+            Page::Opening(_)
+            | Page::List { .. }
+            | Page::Thing { .. }
+            | Page::Forget { .. }
+            | Page::NotForgotten { .. }
+            | Page::HowTo(_) => Some(Work::Look),
             Page::Forgetting { at: None } => Some(Work::Forget(Which::All)),
             Page::Forgetting { at: Some(at) } => self.thing(at).map(|thing| Work::Forget(Which::One(thing.id))),
         }
@@ -240,11 +246,14 @@ impl Links {
     fn on(&self) -> Option<On> {
         let kind = match self.page {
             Page::List { selected, .. } => self.kind(within(selected, self.rows())),
-            Page::Thing { at, .. } | Page::Forget { at: Some(at), .. } => Kind::Thing(at),
-            Page::Forget { at: None, .. } => Kind::ForgetAll,
-            Page::Opening(_) | Page::Forgetting { .. } => return None,
+            Page::Thing { at, .. } | Page::Forget { at: Some(at), .. } | Page::NotForgotten { at: Some(at) } => {
+                Kind::Thing(at)
+            }
+            Page::Forget { at: None, .. } | Page::NotForgotten { at: None } => Kind::ForgetAll,
+            Page::Opening(_) | Page::Forgetting { .. } | Page::HowTo(_) => return None,
         };
         Some(match kind {
+            Kind::HowTo if self.count() == 0 => On::Nobody,
             Kind::Thing(at) => On::Thing(self.thing(at)?.id),
             kind => On::Row(kind),
         })
@@ -254,23 +263,27 @@ impl Links {
     fn stay_on(&mut self, on: On) -> Change {
         let now = match on {
             On::Thing(id) => self.things.iter().flatten().position(|thing| thing.id == id).map(Kind::Thing),
-            On::Row(Kind::ForgetAll) if self.count() == 0 && matches!(self.page, Page::Forget { .. }) => None,
-            // The first one came, or the last one left.
-            On::Row(Kind::NoneYet) if self.count() > 0 => Some(Kind::Thing(0)),
+            On::Row(Kind::ForgetAll) if self.count() == 0 && !matches!(self.page, Page::List { .. }) => None,
+            // The first one came.
+            On::Nobody if self.count() > 0 => Some(Kind::Thing(0)),
+            On::Nobody => Some(Kind::HowTo),
             On::Row(kind) => Some(kind),
         };
         let row = now.map(|kind| self.row(kind));
         let last = self.count().max(1);
         match (&mut self.page, now) {
             (Page::List { selected, .. }, _) => *selected = row.unwrap_or((*selected).min(last)),
-            (Page::Thing { at, .. } | Page::Forget { at: Some(at), .. }, Some(Kind::Thing(now))) => *at = now,
-            (Page::Thing { at, .. } | Page::Forget { at: Some(at), .. }, _) => {
+            (
+                Page::Thing { at, .. } | Page::Forget { at: Some(at), .. } | Page::NotForgotten { at: Some(at) },
+                Some(Kind::Thing(now)),
+            ) => *at = now,
+            (Page::Thing { at, .. } | Page::Forget { at: Some(at), .. } | Page::NotForgotten { at: Some(at) }, _) => {
                 self.is_alone = false;
                 self.page = Page::List { selected: (*at + 1).min(last), said: None };
                 return Change::Returned;
             }
-            (Page::Forget { at: None, .. }, None) => {
-                self.page = Page::List { selected: self.row(Kind::NoneYet), said: None };
+            (Page::Forget { at: None, .. } | Page::NotForgotten { at: None }, None) => {
+                self.page = Page::List { selected: self.row(Kind::HowTo), said: None };
                 return Change::Returned;
             }
             _ => {}
@@ -282,23 +295,23 @@ impl Links {
         let Page::Forgetting { at } = self.page else { return Change::Stay };
         self.is_alone = false;
         // One that is not there any more is what the person wanted.
-        let is_gone = matches!(ending, Ending::Done | Ending::Failed(ProblemCode::NotFound));
-        match at {
-            Some(at) if is_gone => {
-                self.things[at] = None;
-                self.things[at..].rotate_left(1);
-            }
-            None if is_gone => self.things.fill(None),
-            _ => {}
+        if !matches!(ending, Ending::Done | Ending::Failed(ProblemCode::NotFound)) {
+            self.page = Page::NotForgotten { at };
+            return Change::Opened;
         }
         let selected = match at {
             // On the one that took its place.
-            Some(at) => (at + 1).min(self.count().max(1)),
-            None if is_gone => self.row(Kind::NoneYet),
-            None => self.row(Kind::ForgetAll),
+            Some(at) => {
+                self.things[at] = None;
+                self.things[at..].rotate_left(1);
+                (at + 1).min(self.count().max(1))
+            }
+            None => {
+                self.things.fill(None);
+                self.row(Kind::HowTo)
+            }
         };
-        let said = Some(if is_gone { Signal::Done } else { Signal::Failed });
-        self.page = Page::List { selected, said };
+        self.page = Page::List { selected, said: Some(Signal::Done) };
         Change::Opened
     }
 
@@ -326,14 +339,30 @@ impl Links {
                 self.touch_list(selected, touch, is_ok, settings)
             }
             Page::Thing { at, selected } => self.touch_thing(at, selected, touch, is_ok, is_back),
-            Page::Forget { at, selected: 1 } if is_ok => {
+            Page::Forget { at, selected: 1 } | Page::NotForgotten { at } if is_ok => {
                 self.page = Page::Forgetting { at };
                 Next::Here(Change::Opened)
+            }
+            // The person came for this question alone.
+            Page::Forget { .. } if (is_ok || is_back) && self.is_alone => Next::Leaves,
+            Page::NotForgotten { at } if is_back => {
+                let selected = at.map_or_else(|| self.row(Kind::ForgetAll), |at| at + 1);
+                self.page = Page::List { selected, said: None };
+                Next::Here(Change::Returned)
+            }
+            Page::NotForgotten { .. } => Next::Here(Change::Stay),
+            Page::HowTo(_) if is_back => {
+                self.page = Page::List { selected: self.row(Kind::HowTo), said: None };
+                Next::Here(Change::Returned)
+            }
+            Page::HowTo(ref scroll) => {
+                scroll.touch(touch);
+                Next::Here(Change::Stay)
             }
             Page::Forget { at, .. } if is_ok || is_back => {
                 self.page = match at {
                     Some(at) => Page::Thing { at, selected: usize::MAX },
-                    None => Page::List { selected: usize::MAX, said: None },
+                    None => Page::List { selected: self.row(Kind::ForgetAll), said: None },
                 };
                 Next::Here(Change::Returned)
             }
@@ -367,10 +396,14 @@ impl Links {
                 };
             }
             Kind::Thing(at) if is_ok => {
-                self.page = Page::Thing { at, selected: 0 };
+                self.page = Page::Thing { at, selected: FIRST_TO_DO };
                 return Next::Here(Change::Opened);
             }
-            Kind::TheyDid if is_ok => {
+            Kind::HowTo if is_ok => {
+                self.page = Page::HowTo(Scroll::default());
+                return Next::Here(Change::Opened);
+            }
+            Kind::History if is_ok => {
                 return Next::Opens(Record::new(Text::default(), Some(Origin { goal, is_alone: false })).into());
             }
             Kind::ForgetAll if is_ok => {
@@ -397,7 +430,7 @@ impl Links {
         let abouts = Self::abouts(thing);
         let selected = within(selected, abouts.len());
         match abouts[selected] {
-            About::ItDid if is_ok => {
+            About::History if is_ok => {
                 let goal = Goal::Thing { name: thing.name.clone(), selected };
                 let origin = Origin { goal, is_alone: self.is_alone };
                 Next::Opens(Record::new(thing.name.clone(), Some(origin)).into())
@@ -422,18 +455,22 @@ impl Links {
                 let about = oxiflipper_design::Line::of(self.thing(*at)?.name.as_str());
                 Some(if self.is_alone { Spot::new("connection.thing") } else { list }.about(about))
             }
-            Page::Opening(_) | Page::Forget { .. } | Page::Forgetting { .. } => None,
+            Page::HowTo(_) => Some(list.on_row(self.row(Kind::HowTo))),
+            Page::Opening(_) | Page::Forget { .. } | Page::Forgetting { .. } | Page::NotForgotten { .. } => None,
         }
     }
 
-    pub fn show(&self, to: &mut Shown<'_>, settings: &Settings) {
+    pub fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+        let settings = sight.settings;
         let language = settings.language;
-        let say = |words: Both| words.of(language);
+        let say = |words: Word| words.of(language);
         match &self.page {
             Page::Opening(goal) => {
                 let opening = Content::Loading(say(OPENING));
                 match goal {
-                    Goal::Thing { name, .. } => to.view("thing", &View::new(title(name.as_str(), language), opening)),
+                    Goal::Thing { name, .. } | Goal::Forget(name) => {
+                        to.view("thing", &View::new(title(name.as_str(), language), opening))
+                    }
                     Goal::Row(_) | Goal::ByCable => to.view("", &View::new(say(CONNECTION), opening)),
                 }
             }
@@ -459,15 +496,26 @@ impl Links {
                     Some(thing) => title(thing.name.as_str(), language),
                     None => say(CONNECTION).into(),
                 };
-                let back = Some(say(common::STOP));
+                let back = Some(say(STOP));
                 to.view("forgetting", &View { back, ..View::new(title, Content::Loading(say(FORGETTING))) });
+            }
+            Page::NotForgotten { at } => {
+                let title = match at.and_then(|at| self.thing(at)) {
+                    Some(thing) => title(thing.name.as_str(), language),
+                    None => say(CONNECTION).into(),
+                };
+                show_not_forgotten(title, at.is_none(), to, language);
+            }
+            Page::HowTo(scroll) => {
+                let name = sight.condition().map_or("", |condition| condition.name.as_str());
+                show_how_to(name, scroll, to, language);
             }
         }
     }
 
     fn show_list(&self, selected: usize, to: &mut Shown<'_>, settings: &Settings) {
-        let say = |words: Both| words.of(settings.language);
-        let (open, change) = (Action::press(say(common::OPEN)), Action::press(say(common::CHANGE)));
+        let say = |words: Word| words.of(settings.language);
+        let (open, change) = (Action::press(say(OPEN)), Action::press(say(CHANGE)));
         let is_upright = settings.turn == Turn::Portrait;
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             show(match self.kind(at) {
@@ -484,16 +532,14 @@ impl Links {
                     let row = if has_icon { row.icon(icon(thing.kind)) } else { row };
                     if thing.is_here { row.detail(Detail::Text(say(NOW).into())) } else { row }
                 }
-                Kind::NoneYet => Row::fact(say(NONE_YET), ""),
+                Kind::HowTo => Row::new(say(HOW_TO), open),
                 Kind::ByCable => {
-                    let now = say(settings.connection.by_cable.words());
+                    let now = settings.connection.by_cable.words().of(settings.language);
                     Row::new(say(BY_CABLE), change).detail(Detail::Choice(now.into()))
                 }
-                // There is no room for the arrow beside these words when it is upright.
-                Kind::TheyDid => Row::new(say(if is_upright { THEY_DID_UPRIGHT } else { THEY_DID }), open),
-                Kind::ForgetAll => {
-                    Row::of(Action::press(say(if is_upright { FORGET_ALL_UPRIGHT } else { FORGET_ALL })))
-                }
+                Kind::History => Row::new(say(HISTORY), open),
+                // Upright there is only room for one word, and the question says the rest.
+                Kind::ForgetAll => Row::of(Action::press(say(if is_upright { FORGET } else { FORGET_ALL }))),
             });
         };
         let count = self.rows();
@@ -502,7 +548,6 @@ impl Links {
     }
 
     pub fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
-        const PHONE: &str = "Pixel da Ana";
         let when = crate::scene_time;
         let thing = |id, name: &str, kind, way, is_here| Thing {
             id,
@@ -513,7 +558,7 @@ impl Links {
             seen: when(id as u16 - 1),
         };
         let all = [
-            thing(1, PHONE, PeerKind::Phone, LinkWay::Bluetooth, true),
+            thing(1, "Pixel da Ana", PeerKind::Phone, LinkWay::Bluetooth, true),
             thing(2, "claude-pc", PeerKind::Program, LinkWay::Cable, true),
             thing(3, "Phone 3F2A", PeerKind::Unknown, LinkWay::Bluetooth, false),
             thing(4, "Notebook", PeerKind::Computer, LinkWay::Bluetooth, false),
@@ -530,7 +575,9 @@ impl Links {
         give("", with(5, list(1)));
         give("empty", with(0, list(0)));
         give("cable", with(5, list(6)));
-        give("end", with(5, list(8)));
+        give("end", with(5, list(9)));
+        give("", with(5, Page::HowTo(Scroll::default())));
+        give("end", with(5, Page::HowTo(Scroll::down(i32::MAX))));
         give("too-many", {
             let mut links = with(5, list(38));
             for id in 6..=MOST as u32 {
@@ -541,7 +588,8 @@ impl Links {
         });
         give("opening", with(0, Page::Opening(Goal::Row(0))));
         give("forgotten", with(0, Page::List { selected: 1, said: Some(Signal::Done) }));
-        give("not-forgotten", with(5, Page::List { selected: 3, said: Some(Signal::Failed) }));
+        give("", with(5, Page::NotForgotten { at: Some(1) }));
+        give("all", with(5, Page::NotForgotten { at: None }));
         give("", with(5, Page::Thing { at: 1, selected: 2 }));
         give("phone", with(5, Page::Thing { at: 2, selected: 2 }));
         give("unnamed", with(5, Page::Thing { at: 4, selected: 0 }));
@@ -565,15 +613,46 @@ const fn icon(kind: PeerKind) -> Icon {
     }
 }
 
+/// The person has to know that whoever it was can still get in.
+pub(crate) fn show_not_forgotten(title: Label<'_>, is_all: bool, to: &mut Shown<'_>, language: Language) {
+    let say = |words: Word| words.of(language);
+    let (heading, body) = (say(NOT_FORGOTTEN), say(if is_all { ALL_STILL_IN } else { STILL_IN }));
+    let message = Message { picture: Picture::Icon(Icon::Warning), heading, body, progress: None };
+    let action = Some(Action::press(say(TRY_AGAIN)).commits());
+    to.view("forget.failed", &View { action, ..View::new(title, Content::Message(message)) });
+}
+
+/// `name` is what this device is called, which the other side shows.
+fn show_how_to(name: &str, scroll: &Scroll, to: &mut Shown<'_>, language: Language) {
+    let say = |words: Word| words.of(language);
+    let phone: Text<128> = match (language, name.is_empty()) {
+        (Language::English, false) => {
+            Text::from_format(format_args!("Turn on Bluetooth here and choose Flipper {name} in the app"))
+        }
+        (Language::Portuguese, false) => {
+            Text::from_format(format_args!("Ligue o Bluetooth aqui e escolha Flipper {name} no app"))
+        }
+        (Language::English, true) => Text::of("Turn on Bluetooth here and choose this Flipper in the app"),
+        (Language::Portuguese, true) => Text::of("Ligue o Bluetooth aqui e escolha este Flipper no app"),
+    };
+    let facts = [
+        Fact::new(say(PHONE), phone.as_str()),
+        Fact::new(say(COMPUTER), say(PROGRAM)),
+        Fact::new(say(THIS_FLIPPER), name),
+    ];
+    let facts = &facts[..facts.len() - usize::from(name.is_empty())];
+    to.view("how-to", &View::new(say(HOW_TO), Content::Details(Details { facts, scroll })));
+}
+
 fn show_thing(thing: &Thing, selected: usize, to: &mut Shown<'_>, language: Language) {
-    let say = |words: Both| words.of(language);
+    let say = |words: Word| words.of(language);
     let seen = thing.seen.short(language);
     let abouts = Links::abouts(thing);
     let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
         show(match abouts[at] {
             About::Way => Row::fact(say(BY), say(if thing.way == LinkWay::Bluetooth { BLUETOOTH } else { CABLE })),
             About::Seen => Row::fact(say(SEEN), if thing.is_here { say(NOW) } else { seen.as_str() }),
-            About::ItDid => Row::new(say(IT_DID), Action::press(say(common::OPEN))).detail(Detail::More),
+            About::History => Row::new(say(HISTORY), Action::press(say(OPEN))).detail(Detail::More),
             About::Forget => Row::of(Action::press(say(FORGET))),
         });
     };

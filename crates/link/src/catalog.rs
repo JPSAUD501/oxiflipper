@@ -219,6 +219,13 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::SubghzSend(_) => Area::Signals,
         Request::CardFormat(_) => Area::Format,
         Request::AppGet(_) | Request::AppInstall(_) | Request::AppDelete(_) => Area::Apps,
+        Request::ScriptRun(_)
+        | Request::ScriptTry(_)
+        | Request::ScriptGoOn(_)
+        | Request::ScriptEnd
+        | Request::ScriptList(_)
+        | Request::ScriptCheck(_)
+        | Request::ScriptOutput => Area::Apps,
         Request::ConnectionList(_) | Request::ConnectionForget(_) => Area::Connection,
         Request::LoginRead | Request::LoginOpen => Area::Login,
         Request::SettingsList(_) | Request::SettingsGet(_) | Request::SettingsSet(_) => Area::Settings,
@@ -276,6 +283,8 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::FileMove(_)
         | Request::FileUnpack(_)
         | Request::FilePack(_)
+        | Request::DiskLend(_)
+        | Request::DiskMake(_)
         | Request::FileDelete(_)
         | Request::TrashList(_)
         | Request::TrashRestore(_)

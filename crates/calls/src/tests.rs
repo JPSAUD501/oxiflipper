@@ -3,9 +3,9 @@
 use std::{format, string::String, vec, vec::Vec};
 
 use oxiflipper_design::{
-    Action, Animation, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Face, Fact, Found, Frame,
-    Graph, Grown, Hold, Icon, Journey, Key, List, Marks, Message, Moment, Name, Pad, Page, Picture, Portrait, Progress,
-    Question, Reached, Reading, Row, Scroll, Side, Signal, Tabs, Text, Touch, Turn, Value, View,
+    self as design, Action, Animation, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Edit,
+    Face, Fact, Found, Frame, Graph, Hold, Icon, Journey, Key, List, Marks, Message, Moment, Name, Pad, Page, Picture,
+    Portrait, Progress, Question, Reached, Reading, Row, Scroll, Side, Signal, Tabs, Text, Touch, Turn, Value, View,
 };
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{
@@ -75,6 +75,7 @@ fn each_screen(icons: &[Icon], each: &mut dyn FnMut(&View<'_>)) {
         Detail::More,
         Detail::Carried,
         Detail::Strength(2),
+        Detail::Level(40),
     ];
     let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
         let detail = details[at % details.len()];
@@ -105,7 +106,11 @@ fn each_screen(icons: &[Icon], each: &mut dyn FnMut(&View<'_>)) {
         Picture::Number("07:30"),
         Picture::Pins(&pins),
         Picture::Pins(&[(9, "3,3 V")]),
-        Picture::Portrait(Portrait { grown: Grown::Old, face: Face::Angry }),
+        Picture::Portrait(Portrait { level: 27, face: Face::Angry }),
+        Picture::Goes(design::Scene::Listens(Icon::Radio, 3)),
+        Picture::Ended(design::Ending::Half, design::Scene::Copies),
+        Picture::Rings("07:30"),
+        Picture::Act(design::Act::Balances(Icon::Card)),
         Picture::Hold(Hold::KeyReader),
         Picture::Holding(Hold::Card),
     ] {
@@ -304,6 +309,8 @@ fn each_event() -> Vec<Vec<u8>> {
         let touches = [Touch::Press(key), Touch::Repeat(key), Touch::Hold(key), Touch::Release(key)];
         events.extend(touches.map(|touch| Event::Touch { touch, is_ok: key == Key::Ok }));
     }
+    let typed = (0..=0x7F).filter_map(Touch::typed).chain([Touch::Letter('ã')]);
+    events.extend(typed.map(|touch| Event::Touch { touch, is_ok: touch == Touch::Edit(Edit::Save) }));
     let clocks = [
         Clock { time: DateTime::from_seconds(1), millisecond: 0, hours: Hours::Day, order: Order::DayMonthYear },
         Clock { hours: Hours::Half { midnight: 12 }, order: Order::MonthDayYear, ..CLOCK },
@@ -530,7 +537,7 @@ fn what_version_1_says_stays_as_it_is() {
         [each_event(), each_news(), each_request(), each_did(), screens, vec![card], nfc::each_answer()].map(hash);
     assert_eq!(
         found,
-        ["7c8b9fbe", "a0194ae1", "f5df5317", "e5f3ff60", "3908d724", "0d881fa3", "8e319559"],
+        ["6ed22093", "a0194ae1", "f5df5317", "e5f3ff60", "1cb1ad31", "0d881fa3", "8e319559"],
         "what it hears, is told, asks for, did and shows, its card, and what it is answered"
     );
 }

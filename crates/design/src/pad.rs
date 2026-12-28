@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{
-    action::{Action, Aside, draw_wait, filled},
+    action::{Action, Aside, draw_wait},
     canvas::{Area, Canvas},
     frame::{Fit, Ink},
     keys::Key,
@@ -122,13 +122,14 @@ const EDGE: i32 = 3;
 
 impl Pad<'_> {
     #[inline(never)]
-    pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
+    pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, now: Option<&str>) {
         let (width, height) = (canvas.width(), canvas.height());
         let (x, y) = (width / 2, height / 2);
         let is_bare = self.is_bare();
-        let button = match is_bare {
-            true => canvas.area().center((Weight::Bold.width(self.center.label) + 9).max(33), 21),
-            false => canvas.area().center((Weight::Regular.width(self.center.label) + 9).max(15), 15),
+        let button = match now {
+            Some(now) => canvas.area().center(Weight::Bold.width(now) + 9, LINE + 1),
+            None if is_bare => canvas.area().center((Weight::Bold.width(self.center.label) + 9).max(33), 21),
+            None => canvas.area().center((Weight::Regular.width(self.center.label) + 9).max(15), 15),
         };
 
         for name in [self.vertical, self.horizontal].into_iter().flat_map(Axis::names).flatten() {
@@ -245,7 +246,15 @@ impl Pad<'_> {
                 }
             }
         }
-        self.draw_center(canvas, button);
+        match now {
+            Some(now) => {
+                canvas.write(now, x, button.y + 2, Align::Center, Weight::Bold);
+                if self.pressed == Some(Key::Ok) {
+                    canvas.select(button);
+                }
+            }
+            None => self.draw_center(canvas, button),
+        }
     }
 
     /// Last, because everything else decides whether OK may send. Until it may, how much of the name went by is there.
@@ -288,10 +297,9 @@ impl Pad<'_> {
             let words = Area { x: place.x + mark, width: widest, ..place };
             canvas.write_lines(held.label, words, Align::Left, Weight::Regular);
             held.draw(canvas, place.x, place.y - 2, false);
-            if held.is_filling(canvas) {
-                let width = filled(place.width + 4, canvas.moment().ok_down_for);
-                canvas.select(Area { x: place.x - 2, width, ..place });
-            }
+            let place = Area { x: place.x - 2, width: place.width + 4, ..place };
+            let full = canvas.filled(place.width, canvas.moment().ok_down_for);
+            canvas.fill_to(place, full);
         } else {
             draw_wait(canvas, Area { height: 7, ..place });
         }

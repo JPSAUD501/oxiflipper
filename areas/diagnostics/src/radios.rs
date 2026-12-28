@@ -9,7 +9,7 @@ use oxiflipper_protocol::oxi::{
     JobFound, ProblemCode, RadioListen, RadioListenResult, RadioPath, RadioSend, RadioSendPattern, RadioSendResult,
     RadioSendSays, RadioUsed,
 };
-use oxiflipper_ui::{Around, Both, Change, Ending, Nature, Shown, Sight, Stays, words::common};
+use oxiflipper_ui::{Around, Both, Change, Ending, Nature, Shown, Sight, Stays, Wrong, words::common};
 
 use crate::{
     GOT_IT, Give, Options, Place, Screen, What,
@@ -191,21 +191,21 @@ impl Subghz {
         }
     }
 
-    pub fn listen(asked: &RadioListen) -> Result<Self, ProblemCode> {
+    pub fn listen(asked: &RadioListen) -> Result<Self, Wrong> {
         let test = if asked.counts_packets { Test::Packets } else { Test::Carrier };
         Ok(Self { does: Does::Listens, test, ..Self::asked(asked.radio, asked.kilohertz, asked.antenna)? })
     }
 
-    pub fn send(asked: &RadioSend) -> Result<Self, ProblemCode> {
+    pub fn send(asked: &RadioSend) -> Result<Self, Wrong> {
         let test = match asked.says {
             RadioSendSays::Carrier => Test::Carrier,
             RadioSendSays::Packets => Test::Packets,
             RadioSendSays::Code => Test::Code,
-            RadioSendSays::Hopping => return Err(ProblemCode::Unsupported),
+            RadioSendSays::Hopping => return Err(ProblemCode::Unsupported.into()),
         };
         let code = if asked.code == 0 { CODES[0] } else { asked.code };
         if code > 0x00FF_FFFF {
-            return Err(ProblemCode::Invalid);
+            return Err(Wrong::value("code"));
         }
         Ok(Self {
             does: Does::Sends,
@@ -216,10 +216,10 @@ impl Subghz {
         })
     }
 
-    fn asked(radio: RadioUsed, kilohertz: u32, path: RadioPath) -> Result<Self, ProblemCode> {
+    fn asked(radio: RadioUsed, kilohertz: u32, path: RadioPath) -> Result<Self, Wrong> {
         let kilohertz = if kilohertz == 0 { FREQUENCIES[FIRST] } else { kilohertz };
         if !is_reached(kilohertz) {
-            return Err(ProblemCode::Invalid);
+            return Err(Wrong::value("kilohertz"));
         }
         let is_outside = radio == RadioUsed::SubghzOutside;
         Ok(Self { kilohertz, path: path as usize, is_outside, is_asked: true, ..Self::new(0) })
@@ -344,6 +344,7 @@ impl Page for Subghz {
         let packets = Text::<12>::from_format(format_args!("{}", self.air.packets()));
         let code = Text::<12>::from_format(format_args!("{:08X}", self.code));
         let frequency = Text::<12>::from_format(format_args!("{}", decimal(self.kilohertz, 3, sight.language())));
+        let misfit: Text<32> = fill(sight.say(Both("for {} MHz", "para {} MHz")), &[&(self.kilohertz / 1000)]);
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let choice = |name: Both, now: &str, show: &mut dyn FnMut(Row<'_>)| {
                 show(Row::new(sight.say(name), change).detail(Detail::Choice(now.into())));
@@ -385,9 +386,9 @@ impl Page for Subghz {
                         Some(bench::Path::Mhz433) => Both("433 MHz", "433 MHz"),
                         Some(bench::Path::Mhz868) => Both("868 MHz", "868 MHz"),
                     };
-                    choice(Both("Path", "Antena"), sight.say(now), show);
+                    choice(Both("Antenna", "Antena"), sight.say(now), show);
                 }
-                SubghzRow::Misfit => show(Row::fact(sight.say(Both("Does not fit", "Não combina")), "")),
+                SubghzRow::Misfit => show(Row::fact(sight.say(Both("Not made", "Não serve")), misfit.as_str())),
                 SubghzRow::Radio => {
                     let now = if self.is_outside { Both("Outside", "Externo") } else { Both("Inside", "Interno") };
                     choice(Both("Radio", "Rádio"), sight.say(now), show);
@@ -564,18 +565,18 @@ impl Bluetooth {
         }
     }
 
-    pub fn listen(asked: &RadioListen) -> Result<Self, ProblemCode> {
+    pub fn listen(asked: &RadioListen) -> Result<Self, Wrong> {
         let test = if asked.counts_packets { BluetoothTest::Packets } else { BluetoothTest::Carrier };
         let channel = Self::channel(asked.channel)?;
         Ok(Self { does: Does::Listens, test, channel, is_fast: asked.is_fast, ..Self::ready() })
     }
 
-    pub fn send(asked: &RadioSend) -> Result<Self, ProblemCode> {
+    pub fn send(asked: &RadioSend) -> Result<Self, Wrong> {
         let test = match asked.says {
             RadioSendSays::Carrier => BluetoothTest::Carrier,
             RadioSendSays::Hopping => BluetoothTest::Hopping,
             RadioSendSays::Packets => BluetoothTest::Packets,
-            RadioSendSays::Code => return Err(ProblemCode::Unsupported),
+            RadioSendSays::Code => return Err(ProblemCode::Unsupported.into()),
         };
         let pattern = match asked.pattern {
             RadioSendPattern::Prbs9 => 0,
@@ -586,14 +587,14 @@ impl Bluetooth {
             RadioSendPattern::Zeros => 5,
         };
         let channel = Self::channel(asked.channel)?;
-        let power = POWERS.iter().position(|power| u32::from(*power) == asked.power).ok_or(ProblemCode::Invalid)?;
+        let power = POWERS.iter().position(|power| u32::from(*power) == asked.power).ok_or(Wrong::value("power"))?;
         let is_fast = asked.is_fast;
         let (does, air) = (Does::Sends, Air::of(Does::Sends));
         Ok(Self { does, air, test, channel, power, pattern, is_fast, ..Self::ready() })
     }
 
-    fn channel(channel: u32) -> Result<usize, ProblemCode> {
-        usize::try_from(channel).ok().filter(|channel| *channel < CHANNELS).ok_or(ProblemCode::Invalid)
+    fn channel(channel: u32) -> Result<usize, Wrong> {
+        usize::try_from(channel).ok().filter(|channel| *channel < CHANNELS).ok_or(Wrong::value("channel"))
     }
 
     /// The radio itself says when it cannot.
@@ -668,7 +669,7 @@ impl Page for Bluetooth {
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         match (&self.stack, &self.user) {
             (None, _) => {
-                let looking = sight.say(Both("Looking", "Olhando"));
+                let looking = sight.say(Both("Checking the radio", "Conferindo o rádio"));
                 return to.view("bluetooth", &View::new(sight.say(CANNOT_TEST), Content::Loading(looking)));
             }
             (Some(Stack { is_full: false, version: [major, minor, patch] }), _) => {

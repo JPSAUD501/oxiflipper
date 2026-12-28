@@ -3,20 +3,17 @@
 //! What comes by itself about the settings and the device as a whole: the three things that a program may ask for and
 //! never does alone, how an erase of everything went, and what a card brought.
 
-use oxiflipper_design::{Action, Content, Details, Fact, Icon, Name, Question as Asking, Scroll, Signal, View};
+use oxiflipper_design::{Action, Content, Details, Fact, Icon, Name, Question as Asking, Scroll, Signal, Text, View};
 use oxiflipper_ports::machine::Trouble;
 use oxiflipper_protocol::oxi::{Operation, ProblemCode};
-use oxiflipper_ui::{
-    Arrival, Both, Everything, Guest, Language, Rank, Shown, Spot,
-    options::Kind,
-    words::{card, common},
-};
+use oxiflipper_storage::Error;
+use oxiflipper_ui::{Arrival, Both, Everything, Guest, Language, Rank, Shown, Spot, card_code, options::Kind};
 use oxiflipper_whole::Wiped;
 
 use crate::{
-    rows::{DELETE_ALL, FORMAT, HOME, OFF},
     say::Short,
-    show::{Asked, GOT_IT, Notice, all_of_it},
+    show::{FORMATS, Notice, Over, RESETS, WIPES, all_of_it},
+    words::*,
 };
 
 /// Each is the same question as the one of the page, with who wants it on it.
@@ -48,25 +45,16 @@ impl Guest for Erases {
         // Whoever lets it come may not know what it is called.
         let or =
             |without: &'static str| if arrival.thing.as_str().is_empty() { without } else { arrival.thing.as_str() };
-        let by = arrival.who.as_str();
-        match self {
-            Self::Card => {
-                let words = match arrival.number {
-                    0 => Short::default(),
-                    kilobytes => all_of_it(kilobytes.into(), language),
-                };
-                let question = Asked::format(or(card::TITLE.of(language)), words.as_str(), by);
-                question.show("card.format.asked", selected, to, language);
-            }
-            Self::Settings => {
-                let words = Both("The SD card stays", "O cartão fica").of(language);
-                Asked::reset(or("Flipper"), words, by).show("reset.asked", selected, to, language);
-            }
-            Self::Everything => {
-                let words = Both("The SD card goes too", "O cartão também").of(language);
-                Asked::wipe(or("Flipper"), words, by).show("wipe.asked", selected, to, language);
-            }
-        }
+        let size = match arrival.number {
+            0 => Short::default(),
+            kilobytes => all_of_it(kilobytes.into(), language),
+        };
+        let (question, screen, thing, words) = match self {
+            Self::Card => (&FORMATS, "card.format.asked", or(CARD.of(language)), size.as_str()),
+            Self::Settings => (&RESETS, "reset.asked", or("Flipper"), THE_SD_CARD_STAYS.of(language)),
+            Self::Everything => (&WIPES, "wipe.asked", or("Flipper"), THE_SD_CARD_GOES_TOO.of(language)),
+        };
+        question.show(screen, &Over { thing, words, by: arrival.who.as_str() }, selected, to, language);
     }
 
     fn operation(&self) -> Option<Operation> {
@@ -128,34 +116,27 @@ impl Guest for Erased {
             Some(Wiped::ButTheCard(why)) => Some(why),
             _ => None,
         };
-        let (icon, notice) = match self {
+        let notice = match self {
             Self::Whole => {
-                let body = match why {
-                    Some(_) => Both("There was no SD card in it", "Não havia cartão SD nele"),
-                    None => Both("Nothing was left on the card", "Nada ficou no cartão"),
-                };
-                let heading = Both("All deleted", "Tudo apagado");
-                (Icon::Check, Notice::new("wiped", DELETE_ALL, heading, body).ok(GOT_IT, false))
+                let body = if why.is_some() { THERE_WAS_NO_CARD } else { NOTHING_WAS_LEFT };
+                Notice::new("wiped", Icon::Check, DELETE_ALL, ALL_DELETED, body).ok(GOT_IT, false)
             }
             Self::NotTheCard => {
                 let body = match why {
-                    Some(Trouble::OtherCard) => Both("It was another card", "Era outro cartão"),
-                    Some(Trouble::InUse) => Both("It was still in use", "Ele ainda estava em uso"),
-                    Some(Trouble::Locked) => card::LOCKED,
-                    _ => Both("It did not let go of all", "Ele não apagou tudo"),
+                    Some(Trouble::OtherCard) => IT_WAS_ANOTHER,
+                    Some(Trouble::InUse) => IT_WAS_IN_USE,
+                    Some(Trouble::Locked) => CARD_LOCKED,
+                    _ => DID_NOT_LET_GO,
                 };
-                let heading = Both("All but the card", "Menos o cartão");
-                let notice = Notice::new("wiped.not-the-card", DELETE_ALL, heading, body);
-                (Icon::SdCard, notice.ok(FORMAT, false).back(common::CLOSE))
+                let notice = Notice::new("wiped.not-the-card", Icon::SdCard, DELETE_ALL, ALL_BUT_THE_CARD, body);
+                notice.ok(FORMAT, false).back(CLOSE)
             }
             Self::Halfway => {
-                let heading = Both("Not all of it", "Não foi tudo");
-                let body = Both("Some may still be there", "Parte ainda pode estar lá");
-                let notice = Notice::new("wiped.halfway", DELETE_ALL, heading, body);
-                (Icon::Warning, notice.ok(common::TRY_AGAIN, false).back(common::CLOSE))
+                let notice = Notice::new("wiped.halfway", Icon::Warning, DELETE_ALL, NOT_ALL_OF_IT, MAY_STILL_BE_THERE);
+                notice.ok(TRY_AGAIN, false).back(CLOSE)
             }
         };
-        notice.show(icon, None, to, language);
+        notice.show(None, to, language);
     }
 
     /// The question of the page, so nothing is deleted without another yes.
@@ -176,32 +157,10 @@ impl Guest for Erased {
     }
 }
 
-/// Whether the settings of a card count that only the person may change. The arrival has a line for each, with its name and
-/// the value that the card has for it, "lock.usb on", and their number: see [`asks`].
+/// Whether the settings of a card count that only the person may change: see [`Arrival::add_setting`].
 pub static ASKS: Asks = Asks;
 
 pub struct Asks;
-
-/// The question about as many of these, each a name and a value, as there is room for. Its number says how many they are,
-/// from the first one on, and a yes is for those.
-pub fn asks<'a>(all: impl Iterator<Item = (&'a str, &'a str)>) -> Arrival {
-    let mut arrival = Arrival::new(&ASKS);
-    for (name, value) in all {
-        if arrival.thing.room() < name.len() + value.len() + 2 {
-            break;
-        }
-        for part in [name, " ", value, "\n"] {
-            for letter in part.chars() {
-                arrival.thing.push(letter);
-            }
-        }
-        arrival.number += 1;
-    }
-    arrival
-}
-
-/// The most that can wait for a yes at once.
-const MOST: usize = 8;
 
 impl Guest for Asks {
     fn area(&self) -> &'static str {
@@ -226,23 +185,20 @@ impl Guest for Asks {
     }
 
     fn done(&self) -> Both {
-        Both("In use", "Em uso")
+        const { IN_USE.both() }
     }
 
     fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>, language: Language) {
-        let say = |words: Both| words.of(language);
-        let what = match arrival.number {
-            1 => Short::of(say(Both("1 setting of the card", "1 ajuste do cartão"))),
-            count => crate::say::short!("{count} {}", say(Both("settings of the card", "ajustes do cartão"))),
+        let say = |words: Word| words.of(language);
+        let what: Text<48> = match (arrival.number, language) {
+            (1, _) => Text::of(say(USE_THE_ONE)),
+            (count, Language::English) => Text::from_format(format_args!("Use the {count} that came with it?")),
+            (count, Language::Portuguese) => Text::from_format(format_args!("Usar os {count} que vieram nele?")),
         };
-        let answers = [
-            Action::press(say(common::NO)),
-            Action::press(say(common::DETAILS)),
-            Action::press(say(common::USE)).commits(),
-        ];
+        let answers = [Action::press(say(NO)), Action::press(say(DETAILS)), Action::press(say(USE)).commits()];
         let thing = Name(what.as_str());
         let question = Asking { icon: Icon::Settings, thing, words: "", by: "", answers: &answers, selected };
-        to.view("card.asks", &View::new(say(Both("Use them?", "Usar?")), Content::Question(question)));
+        to.view("card.asks", &View::new(say(SETTINGS_ON_CARD), Content::Question(question)));
     }
 
     fn show_details(
@@ -253,10 +209,9 @@ impl Guest for Asks {
         to: &mut Shown<'_>,
         language: Language,
     ) {
-        let mut facts = [Fact::new("", ""); MOST];
+        let mut facts = [Fact::new("", ""); Arrival::MOST_SETTINGS];
         let mut count = 0;
-        for (fact, line) in facts.iter_mut().zip(arrival.thing.as_str().lines()) {
-            let (name, value) = line.split_once(' ').unwrap_or((line, ""));
+        for (fact, (name, value)) in facts.iter_mut().zip(arrival.settings()) {
             *fact = Fact::new("?", value);
             everything(&mut |group, setting| {
                 if name.split_once('.') == Some((group, setting.key)) {
@@ -266,25 +221,29 @@ impl Guest for Asks {
             count += 1;
         }
         let details = Details { facts: &facts[..count], scroll };
-        to.view("card.asks.details", &View::new(common::DETAILS.of(language), Content::Details(details)));
+        to.view("card.asks.details", &View::new(DETAILS.of(language), Content::Details(details)));
     }
 
     fn scene(&'static self) -> Arrival {
-        let all = [("lock.usb", "on"), ("lock.at_start", "off"), ("look.theme", "Cyberpunk")];
-        asks(all.into_iter())
+        let mut arrival = Arrival::new(self);
+        for (name, value) in [("lock.usb", "on"), ("lock.at_start", "off"), ("look.theme", "Cyberpunk")] {
+            arrival.add_setting(name, value);
+        }
+        arrival
     }
 }
 
 /// A value of the card as the page of the setting says it. What the setting cannot be is said as it is.
 fn said(kind: Kind, value: &str, language: Language) -> &str {
-    let words = match kind {
-        Kind::Switch if value == "on" => Some(Both("On", "Ligado")),
-        Kind::Switch if value == "off" => Some(OFF),
-        Kind::Choice(each) => (0..).map_while(each).find(|(key, _)| *key == value).map(|(_, words)| words),
-        Kind::Text { .. } if value.is_empty() => Some(Both("Original", "Original")),
-        _ => None,
-    };
-    words.map_or(value, |words| words.of(language))
+    match kind {
+        Kind::Switch if value == "on" => IS_ON.of(language),
+        Kind::Switch if value == "off" => OFF.of(language),
+        Kind::Choice(each) => {
+            (0..).map_while(each).find(|(key, _)| *key == value).map_or(value, |(_, words)| words.of(language))
+        }
+        Kind::Text { .. } if value.is_empty() => ORIGINAL.of(language),
+        _ => value,
+    }
 }
 
 /// A file of settings could not be read, so it has another name now, and the device goes on with what it has. It is about
@@ -298,9 +257,10 @@ pub enum Told {
     NotSaved,
 }
 
-/// What to tell when the card refuses a change of these lists, which is after the person saw it changed.
-pub fn not_saved(why: ProblemCode) -> Arrival {
-    Arrival::new(&NOT_SAVED).with(why as u32)
+/// What to tell when the card refuses a change of these lists, which is after the person saw it changed. It is with the
+/// error of whoever keeps them.
+pub fn not_saved(why: Error) -> Arrival {
+    Arrival::new(&NOT_SAVED).with(card_code(why) as u32)
 }
 
 impl Guest for Told {
@@ -319,29 +279,42 @@ impl Guest for Told {
     fn show(&self, arrival: &Arrival, _: usize, to: &mut Shown<'_>, language: Language) {
         match self {
             Self::Unreadable => {
-                let name = Both("Now in", "Agora em").of(language);
-                let facts = [Fact::new(name, arrival.thing.as_str())];
-                let details = Details { facts: &facts, scroll: &Scroll::default() };
-                let action = Some(Action::press(GOT_IT.of(language)));
-                let title = Both("Settings not read", "Ajustes não lidos").of(language);
-                let view = View::new(title, Content::Details(details));
-                to.view("card.unreadable", &View { action, ..view });
+                let notice = Notice::new("card.unreadable", Icon::File, CARD, SETTINGS_NOT_READ, KEPT_THE_FILE);
+                notice.ok(GOT_IT, false).more(SEE_WHERE).show(None, to, language);
             }
             Self::NotSaved => {
                 let reasons = [
-                    (ProblemCode::NoCard, card::MISSING),
-                    (ProblemCode::CardUnreadable, card::NOT_READ),
+                    (ProblemCode::NoCard, CARD_MISSING),
+                    (ProblemCode::CardUnreadable, CARD_NOT_READ),
                     // The lists have room, so it is the card that has none.
-                    (ProblemCode::Full, card::FULL),
-                    (ProblemCode::CardLocked, card::LOCKED),
+                    (ProblemCode::Full, CARD_FULL),
+                    (ProblemCode::CardLocked, CARD_LOCKED),
+                    (ProblemCode::Protected, CARD_LOCKED),
                 ];
                 let why = reasons.into_iter().find(|(code, _)| *code as u32 == arrival.number);
-                let body = why.map_or(common::FAILED, |(_, words)| words);
-                let heading = Both("Not saved", "Não salvou");
-                let notice = Notice::new("home.refused", HOME, heading, body).ok(GOT_IT, false);
-                notice.show(Icon::Warning, None, to, language);
+                let body = why.map_or(FAILED, |(_, words)| words);
+                let notice = Notice::new("home.refused", Icon::Warning, HOME, DID_NOT_SAVE, body).ok(GOT_IT, false);
+                notice.show(None, to, language);
             }
         }
+    }
+
+    /// Under the only row, which is OK.
+    fn details(&self) -> Option<usize> {
+        if let Self::Unreadable = self { Some(1) } else { None }
+    }
+
+    fn show_details(
+        &self,
+        arrival: &Arrival,
+        scroll: &Scroll,
+        _: Everything<'_>,
+        to: &mut Shown<'_>,
+        language: Language,
+    ) {
+        let facts = [Fact::new(NOW_IN.of(language), arrival.thing.as_str())];
+        let details = Details { facts: &facts, scroll };
+        to.view("card.unreadable.where", &View::new(SETTINGS_NOT_READ.of(language), Content::Details(details)));
     }
 
     fn scene(&'static self) -> Arrival {
@@ -350,7 +323,7 @@ impl Guest for Told {
                 let path = "/ext/badusb/.badkb.settings.old1";
                 Arrival::new(self).about(path).unwrap_or_else(|| Arrival::new(self))
             }
-            Self::NotSaved => not_saved(ProblemCode::CardLocked),
+            Self::NotSaved => not_saved(Error::Protected),
         }
     }
 }

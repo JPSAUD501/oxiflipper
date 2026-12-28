@@ -240,7 +240,7 @@ unsafe fn ring<'b>(
     }
 }
 
-fn request(channel: usize, dma: &Peri<'_, DMA2_CH1>) -> Request {
+pub(super) fn request(channel: usize, dma: &Peri<'_, DMA2_CH1>) -> Request {
     match channel {
         0 => TimerDma::<TIM2, Ch1>::request(&**dma),
         1 => TimerDma::<TIM2, Ch2>::request(&**dma),

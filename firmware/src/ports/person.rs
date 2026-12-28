@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::Signal;
+use oxiflipper_ports::Sign;
 
 use crate::{feedback, light};
 
@@ -18,6 +19,15 @@ impl oxiflipper_ports::Person for Person {
         let pattern = signal.pattern();
         light::say(Some(pattern));
         feedback::play(pattern);
+    }
+
+    fn own(&self, sign: Sign) {
+        match sign {
+            Sign::Light { color, milliseconds } => light::shine_in(color.into(), milliseconds),
+            Sign::Vibration { milliseconds } => feedback::push(milliseconds),
+            Sign::Tone { hertz, milliseconds } => feedback::sing(hertz, milliseconds),
+            Sign::Display { is_lit } => light::keep_display(is_lit),
+        }
     }
 
     fn quiet(&self) {

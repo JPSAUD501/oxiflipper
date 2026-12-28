@@ -204,7 +204,7 @@ fn a_try_that_cannot_be_kept_is_not_free() {
     let mut flipper = Flipper::new(true);
     flipper.store.set_busy(true);
     flipper.give(&WRONG);
-    assert!(flipper.says().contains("Memory failed"), "{}", flipper.says());
+    assert!(flipper.says().contains("Wait"), "{}", flipper.says());
     flipper.press(&PASSCODE);
     assert!(flipper.device.shell.is_locked());
     // A flash that refuses it is not asked again on every turn.

@@ -3,7 +3,9 @@
 //! Reads all of a package, and hands it to the updater.
 
 use oxiflipper_app::Tell;
-use oxiflipper_packages::{Agreed, Asker, OnCard, Place, Ports, Stayed, Weighed, Yes, hand_over, restart, weigh};
+use oxiflipper_packages::{
+    Agreed, Asker, OnCard, Package, Place, Ports, Stayed, Weighed, Yes, hand_over, restart, weigh,
+};
 use oxiflipper_ports::{
     Stop,
     machine::{Ask, Start as Restart, Whole},
@@ -11,7 +13,7 @@ use oxiflipper_ports::{
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Ending, card_code};
 use oxiflipper_update::{Reason, Step, Workspace};
-use oxiflipper_updating::Reader;
+use oxiflipper_updating::{Reader, Rest};
 
 use super::until;
 use crate::work::{Found, Recovery, Work};
@@ -39,7 +41,7 @@ pub async fn install(
     match next {
         Next::Nothing => Ending::Done,
         Next::HandOver(weighed, agreed, reader) => {
-            tell.fact(Found::Installing).await;
+            tell.fact(Found::Installing(weighed.rest)).await;
             let yes = Yes { permit, agreed, by_program: asker.program.is_some(), reader };
             let found = match hand_over(ports, &weighed, yes).await {
                 Stayed::Against(against) => Found::Against(against),
@@ -71,7 +73,7 @@ pub async fn recover(which: Recovery, ports: Ports<'_>, asker: Asker<'_>, tell: 
         Recovery::Chip => Restart::Recovery,
         Recovery::Ours => Restart::OwnRecovery,
     };
-    tell.fact(Found::Installing).await;
+    tell.fact(Found::Installing(Rest::default())).await;
     let whole = Whole::new(ports.machine);
     restart(ports.card, ports.clock, whole.ask(Ask::Restart(start), &mut |_, _| {})).await;
     Ending::Failed(ProblemCode::Failed)
@@ -111,8 +113,11 @@ async fn look_at(
 ) -> Result<Option<Weighed>, ProblemCode> {
     let told = |done, total| tell.progress(done, total);
     let card = &mut OnCard::new(ports.card, Some(&told));
-    let weighed = weigh(card, ports, place, space).await.map_err(card_code)?;
-    tell.fact(Found::Package(weighed.package.clone())).await;
+    let begins = async |package: &Package, speed| {
+        tell.fact(Found::Speed(speed)).await;
+        tell.fact(Found::Package(package.clone())).await;
+    };
+    let weighed = weigh(card, ports, place, space, begins).await.map_err(card_code)?;
     if weighed.against.problem.is_none() && !weighed.against.has_no_updater {
         tell.fact(Found::Fits { kilobytes: weighed.kilobytes }).await;
     }

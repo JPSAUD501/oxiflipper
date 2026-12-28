@@ -31,7 +31,7 @@ pub use left::Left;
 pub use levels::Levels;
 pub use plan::{Entry, Plan};
 pub use queue::{Progress, Queue};
-pub use waves::{Tick, Waves, Width};
+pub use waves::{Tick, Waves, Width, low_and_high};
 pub use wire::{Action, Contact, Course, Hold, Key, Responder, Slot};
 
 /// How fast the core and both timers count.

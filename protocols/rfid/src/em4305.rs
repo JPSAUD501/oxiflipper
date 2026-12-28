@@ -13,6 +13,8 @@ use crate::register::Register;
 use crate::t5577::PskCarrier;
 use crate::{CYCLE, Card, Protocol};
 
+pub const WORDS: u8 = 16;
+const PASSWORD: u8 = 2;
 /// The word that says how the card sends. Those that it sends come right after it.
 const CONFIG: u8 = 4;
 /// How many words come after it that a chip sends. The last two of the sixteen say which ones are locked.
@@ -184,7 +186,13 @@ impl Image {
 /// The answer comes once, right after the question. So the field has to be on for as long as a reader needs to hear
 /// anything before this goes out.
 pub fn ask() -> Write {
-    Write::new(Does::Ask)
+    Write::new(Does::Ask(CONFIG))
+}
+
+/// The same for any of its sixteen words, which [`EmWords`](crate::EmWords) hears. None for one that it does not have, and
+/// for its password, which it never says.
+pub fn ask_for(at: u8) -> Option<Write> {
+    (at < WORDS && at != PASSWORD).then(|| Write::new(Does::Ask(at)))
 }
 
 /// Hears what a chip answers to [`ask`].
@@ -208,8 +216,7 @@ impl Answer {
 
         let config = self.config;
         let is_it = |word: &u32| (word ^ config) & SENDS == 0;
-        let find = |register: &Register<[u32]>| word(register.last(YES + WORD)?).filter(is_it);
-        self.bits.feed(pulse, find).map(|word| word & LOCKS_WRITING != 0)
+        self.bits.feed(pulse, |register| answered(register).filter(is_it)).map(|word| word & LOCKS_WRITING != 0)
     }
 }
 
@@ -218,6 +225,11 @@ const WORD: usize = 45;
 /// How many of the yes before it are looked at. That is eight bits, 00001010, and where the bits begin is not known
 /// before the first one that is not like the one before it.
 const YES: usize = 3;
+
+/// The word that a chip has just said.
+pub(crate) fn answered(register: &Register<[u32]>) -> Option<u32> {
+    word(register.last(YES + WORD)?)
+}
 
 /// The word of an answer, when it is one and all of its parities are right.
 fn word(answer: u64) -> Option<u32> {
@@ -248,15 +260,15 @@ pub struct Write {
 #[derive(Clone, Debug)]
 enum Does {
     Write { image: Image, password: Option<u32> },
-    Ask,
+    Ask(u8),
 }
 
 impl Does {
     /// The bits of a command, and how many they are.
     fn command(&self, at: u8) -> Option<(u64, u8)> {
         match (self, at) {
-            (Self::Ask, 0) => Some((READ << 7 | place(CONFIG), 12)),
-            (Self::Ask, _) => None,
+            (Self::Ask(word), 0) => Some((READ << 7 | place(*word), 12)),
+            (Self::Ask(_), _) => None,
             (Self::Write { password: Some(password), .. }, 0) => Some((LOGIN << WORD | data(*password), 50)),
             (Self::Write { image, password }, at) => {
                 let (at, word) = image.words().nth((at - u8::from(password.is_some())).into())?;

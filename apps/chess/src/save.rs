@@ -4,7 +4,7 @@
 
 use oxiflipper_design::Line as Text;
 use oxiflipper_files::{Data, Header, Kind, Line, header};
-use oxiflipper_kit::{Files, Over, Trouble, read_lines, save_lines};
+use oxiflipper_kit::{Files, NotSaved, Over, Seen, Trouble, read_lines, save_lines};
 
 use crate::{board::Board, mind::Level};
 
@@ -55,28 +55,36 @@ impl Settings {
 }
 
 /// The game on the card. The copy is there for when the file itself makes no sense.
-pub fn read(files: &mut dyn Files) -> Option<Board> {
-    [GAME, COPY].into_iter().find_map(|name| {
-        let mut bytes = [0; 128];
-        let count = files.read(name, 0, &mut bytes).ok()?;
-        core::str::from_utf8(bytes.get(..count)?).ok().and_then(Board::from_fen)
+pub fn open(files: &mut dyn Files) -> (Option<Board>, Seen) {
+    Seen::open(GAME, files, |files| {
+        for name in [GAME, COPY] {
+            let mut bytes = [0; 128];
+            let count = match files.read(name, 0, &mut bytes) {
+                Err(Trouble::Gone) => 0,
+                count => count?,
+            };
+            let text = bytes.get(..count).and_then(|bytes| core::str::from_utf8(bytes).ok());
+            if let Some(board) = text.and_then(Board::from_fen) {
+                return Ok(Some(board));
+            }
+        }
+        Ok(None)
     })
 }
 
-pub fn write(files: &mut dyn Files, board: &Board) -> Result<(), Trouble> {
+pub fn write(files: &mut dyn Files, seen: &mut Seen, board: &Board) -> Result<(), NotSaved> {
     let mut text = Text::default();
     board.to_fen(|letter| _ = text.push(letter));
     // Momentum leaves out the last letter of the file, so there has to be this one.
     text.push('\n');
-    [GAME, COPY].into_iter().try_for_each(|name| {
-        let mut rest = text.as_str().as_bytes();
-        files.save(name, Over::Itself, &mut |piece| {
-            let (now, later) = rest.split_at(piece.len().min(rest.len()));
-            piece[..now.len()].copy_from_slice(now);
-            rest = later;
-            now.len()
-        })
-    })
+    let mut rest = text.as_str().as_bytes();
+    seen.save_bytes(files, rest)?;
+    Ok(files.save(COPY, Over::Itself, &mut |piece| {
+        let (now, later) = rest.split_at(piece.len().min(rest.len()));
+        piece[..now.len()].copy_from_slice(now);
+        rest = later;
+        now.len()
+    })?)
 }
 
 /// What the file does not say is as in Momentum.

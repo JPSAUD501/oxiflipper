@@ -101,6 +101,9 @@ pub(crate) enum Seen<'a> {
 /// Whoever looks at it.
 pub(crate) trait Eye {
     fn see(&mut self, area: &'static str, name: &'static str, seen: Seen<'_>);
+
+    /// Only who looks at the picture sees this.
+    fn draw_over(&mut self, _: &dyn Fn(&mut Canvas<'_>)) {}
 }
 
 /// Where a screen shows itself, with the name that programs, scripts and the pictures of the documentation know it by.
@@ -131,6 +134,12 @@ impl<'a> Shown<'a> {
         self.eye.see(self.area, name, Seen::View(view));
     }
 
+    /// Draws over the screen that was just shown, for as long as it comes in. It is no part of what the screen says, so a
+    /// program is told nothing of it, and its keys do what they do from the start.
+    pub fn over(&mut self, draw: &dyn Fn(&mut Canvas<'_>)) {
+        self.eye.draw_over(draw);
+    }
+
     /// The main menu in the style of the person, who holds the device this way. A program reads it as a list, whatever
     /// it looks like, and the title is for that one.
     pub fn launcher(&mut self, name: &'static str, title: &str, launcher: &Launcher<'_>, turn: Turn) {
@@ -147,7 +156,7 @@ impl<'a> Shown<'a> {
         self.eye.see(self.area, name, Seen::Prompt(prompt));
     }
 
-    /// How many steps were given, and never which ones. Only for a screen that is
+    /// How many steps were given, and which one was the last only for the eyes of the person. Only for a screen that is
     /// [`is_only_for_person`](crate::Nature::is_only_for_person).
     pub fn passcode(&mut self, name: &'static str, passcode: &Passcode<'_>) {
         self.eye.see(self.area, name, Seen::Passcode(passcode));
@@ -169,6 +178,8 @@ pub(crate) struct Painter<'c, 'f> {
     pub canvas: &'c mut Canvas<'f>,
     /// What goes on beside a screen is on it, too, without the screen having to say so.
     pub marks: Marks,
+    /// A program can ask for the picture, and it is not told the steps of a passcode.
+    pub is_seen_by_others: bool,
 }
 
 /// A line with nothing in it but the marks.
@@ -180,11 +191,17 @@ fn only(marks: &Marks) -> Option<Status<'_>> {
 
 impl Painter<'_, '_> {
     fn view(&mut self, view: &View<'_>) {
-        let Some(status) = only(&self.marks).filter(|_| view.status.is_none()) else {
-            return view.draw(self.canvas);
-        };
+        let Some(beside) = only(&self.marks) else { return view.draw(self.canvas) };
+        // A screen that has a line of its own keeps what it says there, after what goes on beside it.
+        let own = view.status.unwrap_or(Status { marks: &[], ..beside });
+        let beside = beside.marks;
+        let mut marks = [Mark::Waiting; Mark::ALL.len()];
+        let all = beside.iter().chain(own.marks.iter().filter(|mark| !beside.contains(mark)));
+        let count = marks.iter_mut().zip(all).map(|(place, mark)| *place = *mark).count();
+        let status = Status { marks: &marks[..count], ..own };
+        let has_line = !view.title.text().is_empty() && !matches!(view.content, Content::Drawing(_));
         // Where there is no title there is no line to put them in.
-        if view.title.text().is_empty() || matches!(view.content, Content::Drawing(_)) {
+        if view.status.is_none() && !has_line {
             view.draw(self.canvas);
             status.draw_over(self.canvas);
         } else {
@@ -199,10 +216,17 @@ impl Eye for Painter<'_, '_> {
             Seen::View(view) | Seen::Speaking { view, .. } => self.view(view),
             Seen::Prompt(prompt) => prompt.draw(self.canvas),
             Seen::Lock(lock) => lock.draw(self.canvas),
-            Seen::Passcode(passcode) => passcode.draw(self.canvas),
+            Seen::Passcode(passcode) => {
+                let last = passcode.last.filter(|_| !self.is_seen_by_others);
+                Passcode { last, ..*passcode }.draw(self.canvas);
+            }
             Seen::Launcher { title, launcher, .. } => {
                 self.view(&View::new(title, Content::Drawing(&|canvas| launcher.draw(canvas))));
             }
         }
+    }
+
+    fn draw_over(&mut self, draw: &dyn Fn(&mut Canvas<'_>)) {
+        draw(self.canvas);
     }
 }

@@ -7,7 +7,7 @@ use oxiflipper_design::Text;
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_stays::Stays;
 
-use crate::{beside::Beside, memory::PartId, work::Work};
+use crate::{memory::PartId, work::Work};
 
 /// A work of one of the areas, by its number. Whoever keeps it has nothing of the area, so it is as small for a script as
 /// for one key, and the area can go.
@@ -23,11 +23,20 @@ pub struct Ticket {
     effect: Effect,
     name: Text<32>,
     needs: Needs,
+    has_one_yes: bool,
 }
 
 impl Ticket {
     pub(crate) fn new<W: Work>(part: PartId, (number, version): Mark, work: &W) -> Self {
-        Self { part, number, version, effect: work.effect(), name: Text::of(work.name()), needs: work.needs() }
+        Self {
+            part,
+            number,
+            version,
+            effect: work.effect(),
+            name: Text::of(work.name()),
+            needs: work.needs(),
+            has_one_yes: work.has_one_yes(),
+        }
     }
 
     pub(crate) const fn is_of(&self, (number, _): Mark) -> bool {
@@ -50,6 +59,10 @@ impl Work for Ticket {
 
     fn becomes(&self, next: &Self) -> bool {
         self.part.area == next.part.area && self.number == next.number
+    }
+
+    fn has_one_yes(&self) -> bool {
+        self.has_one_yes
     }
 }
 
@@ -84,12 +97,15 @@ pub(crate) struct Works<W> {
     asked: Option<Kept<W>>,
     /// What was given last to whoever does it.
     begun: Option<Kept<W>>,
-    beside: [Option<Kept<W>>; 2],
+    /// The same of the one beside the screen that every area may want: [`Listening`](crate::Beside::Listening), or
+    /// [`Lock`](crate::Beside::Lock) for the
+    /// first screen, which listens to nothing.
+    pub beside: Option<Kept<W>>,
 }
 
 impl<W> Default for Works<W> {
     fn default() -> Self {
-        Self { now: None, asked: None, begun: None, beside: [None, None] }
+        Self { now: None, asked: None, begun: None, beside: None }
     }
 }
 
@@ -133,25 +149,5 @@ impl<W: Work> Works<W> {
 
     pub fn begun(&self, ticket: &Ticket) -> Option<&W> {
         self.begun.as_ref().filter(|kept| ticket.is_of(kept.mark)).map(|kept| &kept.work)
-    }
-
-    pub fn beside(&self, beside: Beside) -> Option<&Kept<W>> {
-        self.beside[place(beside)?].as_ref()
-    }
-
-    pub fn begins_beside(&mut self, beside: Beside, work: W) -> Option<&W> {
-        let place = place(beside)?;
-        let mark = Kept::beside(self.beside[place].as_ref(), &work);
-        Some(&self.beside[place].insert(Kept { mark, work }).work)
-    }
-}
-
-/// Only these are wanted by an open area. The others are of no room. What moves behind the lock is of the first screen
-/// alone, which listens to nothing, so no other room pays for a third one.
-const fn place(beside: Beside) -> Option<usize> {
-    match beside {
-        Beside::Listening | Beside::Lock => Some(0),
-        Beside::Gps => Some(1),
-        Beside::FiveVolts | Beside::Beacon | Beside::Asked => None,
     }
 }

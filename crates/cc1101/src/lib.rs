@@ -38,6 +38,7 @@
 #![forbid(unsafe_code)]
 
 mod airtime;
+mod asked;
 mod chip;
 mod frequency;
 mod law;
@@ -49,11 +50,11 @@ mod registers;
 mod rules;
 mod tuner;
 
-pub use airtime::Airtime;
+pub use airtime::{Airtime, OnAir};
 pub use chip::{Board, Front, Wiring};
 pub use embedded_hal::spi::{ErrorKind, MODE_0 as BUS_MODE};
 pub use frequency::{Frequency, Path};
-pub use law::{Damaged, Law, Limits, Switches};
+pub use law::{Damaged, Law, Switches};
 pub use power::AMPLIFIER_ADDS;
 pub use preset::{Direct, Packets, Preset, Problem};
 pub use radio::{

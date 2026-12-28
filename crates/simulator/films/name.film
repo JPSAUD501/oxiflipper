@@ -1,0 +1,22 @@
+# A name is typed.
+press left up ok
+key 01A2B3C4D5E6F73D
+wait 800
+screen ibutton.found
+press ok
+wait 500
+press up ok
+screen ibutton.name.type
+film
+wait 600
+# It says Home.
+press down ok
+press down ok
+press up right x5 ok
+press up left ok
+wait 400
+landscape: press right x3 down x4
+portrait: press down x6
+wait 300
+press ok
+wait 2500

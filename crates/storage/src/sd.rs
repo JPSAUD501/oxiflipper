@@ -110,6 +110,7 @@ struct Started {
     counts_blocks: bool,
     count: u32,
     pace: Pace,
+    is_locked: bool,
     identity: Identity,
 }
 
@@ -557,7 +558,9 @@ impl<S: Slot> Card<S> {
         }
         let count = capacity(&layout).ok_or(Trouble::said(What::Refused, layout[0]).of(LAYOUT))?;
         let pace = if bits(&layout, SWITCHES, 1) == 1 { self.speed_up().await } else { Pace::Fast };
-        Ok(Started { counts_blocks, count, pace, identity: Identity(identity) })
+        // Bits 13 and 12: for good, or for now (5.3.2, PERM_WRITE_PROTECT and TMP_WRITE_PROTECT).
+        let is_locked = layout[14] & 0x30 != 0;
+        Ok(Started { counts_blocks, count, pace, is_locked, identity: Identity(identity) })
     }
 
     /// Asks the card something about itself.
@@ -860,6 +863,10 @@ impl<S: Slot> Blocks for Card<S> {
         self.started.map_or(0, |started| started.count)
     }
 
+    fn is_locked(&self) -> bool {
+        self.started.is_some_and(|started| started.is_locked)
+    }
+
     async fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
         let (mut done, mut tries) = (0, Tries::NONE);
         while (done as usize) < into.len() {
@@ -895,7 +902,8 @@ fn bits(layout: &[u8; 16], from: usize, count: usize) -> u32 {
 fn capacity(layout: &[u8; 16]) -> Option<u32> {
     let bits = |from, count| bits(layout, from, count);
     match bits(126, 2) {
-        0 => (bits(62, 12) + 1).checked_shl(bits(47, 3) + 2 + bits(80, 4))?.checked_shr(9),
+        // In blocks from the start: the bytes of a card of 4 GB are one too many for the number.
+        0 => Some((bits(62, 12) + 1) << (bits(47, 3) + 2 + bits(80, 4).checked_sub(9)?)),
         1 => (bits(48, 22) + 1).checked_mul(1024),
         _ => None,
     }

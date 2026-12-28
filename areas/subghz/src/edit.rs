@@ -7,9 +7,10 @@ use core::array::from_fn;
 use oxiflipper_design::{
     Action, Alphabet, Content, Detail, Details, Fact as Shows, Icon, Keyboard, List, Message, Name, Picture, Row, View,
 };
-use oxiflipper_ports::codes::Protocol;
+use oxiflipper_ports::codes::{Fact, Protocol};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Stamp;
+use oxiflipper_transmit::ways_to_count;
 use oxiflipper_ui::{Around, Both, Change, Errand, Kinds, Route, Shown, Sight, Step, Target, Thing, words::common};
 
 use crate::{
@@ -21,28 +22,26 @@ use crate::{
     say, words,
 };
 
-const BUTTONS: Both = Both("Buttons", "Botões");
 const RENAME: Both = Both("Rename", "Renomear");
 const FAVORITE: Both = Both("Favorite", "Favorito");
-const MOVE_TO: Both = Both("Move to", "Levar para");
+const MOVE_TO: Both = Both("Move to", "Mover para");
 const WHERE: Both = Both("Where", "Onde");
 const NOW: Both = Both("Now", "Agora");
-const MOVES: Both = Both("Moves", "Anda");
 const AS_USUAL: Both = Both("As usual", "Normal");
-const HOW_IT_MOVES: Both = Both("How it moves", "Como ele anda");
+const HOW_IT_MOVES: Both = Both("How it moves", "Como anda");
+const FAR: Both = Both("A big leap", "Salto grande");
+const OLD_MAY_STOP: Both = Both("The old remote may stop", "O antigo pode parar");
 
 /// A row of what can be done with one.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Edit {
     WhatIsIt,
-    Buttons,
     Teach,
     Counter,
     Where,
     Rename,
     Favorite,
     MoveTo,
-    Details,
     Delete,
     Remove,
 }
@@ -59,33 +58,56 @@ impl Moves {
     const USUAL: Self = Self {
         name: AS_USUAL,
         heading: Both("One more each time", "Mais um por vez"),
-        body: Both("Or the step in Sub-GHz", "Ou o passo em Sub-GHz"),
+        body: Both("Or the step in Settings", "Ou o passo em Ajustes"),
     };
+    /// For who opened this by chance.
+    const ONLY_IF: Both = Both("Only if the gate needs it", "Só se o portão pedir");
     const STAYS: Self = Self {
         name: Both("Stays", "Parado"),
-        heading: Both("It never moves", "Ele não anda"),
+        heading: Self::ONLY_IF,
         body: Both("Always the same number", "Sempre o mesmo número"),
     };
-    const ZERO: Self = Self::in_turn("0000 0001", "0000, 0001, FFFE, FFFF");
-    const MIDDLE: Self = Self::in_turn("807B 807C", "807B, 807C, 007B, 007C");
+    const ZERO: Self = Self::in_turn(
+        Both("Cycle 0000", "Ciclo 0000"),
+        Both("0000, 0001, FFFE, FFFF, in turn", "0000, 0001, FFFE, FFFF, em ciclo"),
+    );
+    const MIDDLE: Self = Self::in_turn(
+        Both("Cycle 807B", "Ciclo 807B"),
+        Both("807B, 807C, 007B, 007C, in turn", "807B, 807C, 007B, 007C, em ciclo"),
+    );
 
-    const fn in_turn(name: &'static str, numbers: &'static str) -> Self {
-        const IN_TURN: Both = Both("In turn, again and again", "Em ciclo");
-        Self { name: Both(name, name), heading: IN_TURN, body: Both(numbers, numbers) }
+    const fn in_turn(name: Both, body: Both) -> Self {
+        Self { name, heading: Self::ONLY_IF, body }
     }
 
     /// The numbers are those of upstream (Read, `lib/subghz/protocols`).
     const fn of(protocol: Protocol) -> &'static [Self] {
         match protocol {
             Protocol::NiceFlorS => {
-                const { &[Self::USUAL, Self::in_turn("0001 FFFE", "0001, FFFE"), Self::in_turn("0000 0001", "0000, 0001")] }
+                const {
+                    &[
+                        Self::USUAL,
+                        Self::in_turn(
+                            Both("Cycle FFFE", "Ciclo FFFE"),
+                            Both("0001 and FFFE, in turn", "0001 e FFFE, em ciclo"),
+                        ),
+                        Self::in_turn(
+                            Both("Cycle 0000", "Ciclo 0000"),
+                            Both("0000 and 0001, in turn", "0000 e 0001, em ciclo"),
+                        ),
+                    ]
+                }
             }
             Protocol::CameAtomo => const { &[Self::USUAL, Self::ZERO, Self::MIDDLE, Self::STAYS] },
             Protocol::AlutechAt4n => {
                 const {
                     &[
                         Self::USUAL,
-                        Self { heading: Both("For the MCSW-3.3M", "Para o MCSW-3.3M"), ..Self::ZERO },
+                        Self {
+                            name: Both("MCSW-3.3M", "MCSW-3.3M"),
+                            heading: Both("For the MCSW-3.3M board", "Para a placa MCSW-3.3M"),
+                            ..Self::ZERO
+                        },
                         Self {
                             name: Both("0 to 5", "0 a 5"),
                             heading: Both("For other boards", "Para outras placas"),
@@ -100,13 +122,19 @@ impl Moves {
                         Self::USUAL,
                         Self::ZERO,
                         Self {
-                            name: Both("+3333", "+3333"),
-                            heading: Both("In leaps", "Aos saltos"),
+                            name: Both("In leaps", "Aos saltos"),
+                            heading: Self::ONLY_IF,
                             body: Both("Adds 3333 each time", "Soma 3333 por vez"),
                         },
-                        Self::in_turn("8006 8007", "8006, 8007, 0006, 0007"),
+                        Self::in_turn(
+                            Both("Cycle 8006", "Ciclo 8006"),
+                            Both("8006, 8007, 0006, 0007, in turn", "8006, 8007, 0006, 0007, em ciclo"),
+                        ),
                         Self::MIDDLE,
-                        Self::in_turn("0000 FFFF", "0000, FFFF"),
+                        Self::in_turn(
+                            Both("Cycle FFFF", "Ciclo FFFF"),
+                            Both("0000 and FFFF, in turn", "0000 e FFFF, em ciclo"),
+                        ),
                         Self::STAYS,
                     ]
                 }
@@ -116,15 +144,15 @@ impl Moves {
     }
 }
 
-/// Whether the counter of this kind can move in the way that has this number.
-pub(crate) fn has_mode(protocol: Protocol, mode: u32) -> bool {
-    (mode as usize) < Moves::of(protocol).len()
-}
-
-/// Whether a file that says this may be sent. A kind that has only the usual way never reads what its file says of it.
-pub(crate) fn can_count(protocol: Protocol, mode: u32) -> bool {
-    Moves::of(protocol).len() == 1 || has_mode(protocol, mode)
-}
+/// Each way that a file can have has its words.
+const _: () = {
+    let all = [Protocol::NiceFlorS, Protocol::CameAtomo, Protocol::AlutechAt4n, Protocol::KeeLoq, Protocol::Princeton];
+    let mut at = 0;
+    while at < all.len() {
+        assert!(Moves::of(all[at]).len() == ways_to_count(all[at]));
+        at += 1;
+    }
+};
 
 /// Whether the counter of this kind can be this number.
 pub(crate) const fn fits_counter(protocol: Protocol, counter: u32) -> bool {
@@ -167,12 +195,10 @@ impl Subghz {
     pub(crate) fn edits(&self, about: About) -> impl Iterator<Item = Edit> + Clone + use<> {
         let is_file = about == About::File;
         let is_recording = self.facts().is_some_and(|opened| matches!(opened.kind, Kind::Recording { .. }));
-        let is_from_details = self.way.back().any(|place| place.screen == Screen::Details(about));
         let has_counter = self.counter().is_some() && self.kind().is_some_and(Protocol::can_be_sent);
         let has_place = self.facts().is_some_and(|opened| opened.place.is_some()) || self.radio.watching.gps.is_some();
         let all = [
             (Edit::WhatIsIt, is_file && is_recording),
-            (Edit::Buttons, is_file && self.has_buttons()),
             // A receiver learns what counts, and knows the rest by its code.
             (Edit::Teach, is_file && has_counter),
             (Edit::Counter, is_file && has_counter),
@@ -180,7 +206,6 @@ impl Subghz {
             (Edit::Rename, is_file),
             (Edit::Favorite, is_file),
             (Edit::MoveTo, is_file),
-            (Edit::Details, is_file && !is_from_details),
             (Edit::Delete, is_file),
             (Edit::Remove, about == About::Heard),
         ];
@@ -204,10 +229,12 @@ impl Subghz {
     pub(crate) fn press_edit(&mut self, around: &mut Around<'_, '_, Options>) -> Step {
         let row = self.row();
         match self.screen() {
-            Screen::Details(about) => self.go(Screen::Edit(about)),
+            Screen::Details(about) => match self.only_edit(about) {
+                Some(Edit::Remove) => self.remove_heard(),
+                _ => self.go(Screen::Edit(about)),
+            },
             Screen::Edit(about) => match self.edits(about).nth(row) {
                 Some(Edit::WhatIsIt) => self.go(Screen::Decode { is_on: true }),
-                Some(Edit::Buttons) => self.go(Screen::Buttons),
                 Some(Edit::Teach) => match self.course() {
                     Some(course) => self.go_teach(course),
                     None => Change::Stay.into(),
@@ -217,7 +244,6 @@ impl Subghz {
                 Some(Edit::Rename) => self.goes(Errand::Name),
                 Some(Edit::MoveTo) => self.goes(Errand::Place),
                 Some(Edit::Delete) => self.goes(Errand::Delete),
-                Some(Edit::Details) => self.go(Screen::Details(about)),
                 Some(Edit::Favorite) => {
                     let target = Target::Thing(self.path.clone());
                     let favorites = around.favorites();
@@ -227,16 +253,12 @@ impl Subghz {
                     };
                     match changed {
                         Ok(()) => Change::Moved.into(),
-                        Err(code) => self
-                            .card_trouble(code)
-                            .unwrap_or_else(|| self.fail(Problem::file(words::NOTHING_CHANGED, code))),
+                        Err(code) => {
+                            self.card_trouble(code).unwrap_or_else(|| self.fail(Problem::file(words::NOT_SAVED, code)))
+                        }
                     }
                 }
-                Some(Edit::Remove) => {
-                    self.rows.remove(self.heard, true);
-                    self.leave_thing();
-                    self.go(Screen::Removed)
-                }
+                Some(Edit::Remove) => self.remove_heard(),
                 None => Change::Stay.into(),
             },
             _ => Change::Stay.into(),
@@ -269,6 +291,19 @@ impl Subghz {
         }
     }
 
+    /// What can be done with it, when that is one thing and a menu would have one row.
+    fn only_edit(&self, about: About) -> Option<Edit> {
+        let mut edits = self.edits(about);
+        edits.next().filter(|_| edits.next().is_none())
+    }
+
+    /// Out of the list, with a way back.
+    fn remove_heard(&mut self) -> Step {
+        self.rows.remove(self.heard, true);
+        self.leave_thing();
+        self.go(Screen::Removed)
+    }
+
     pub(crate) fn mode(&self) -> Option<u32> {
         match &self.facts()?.kind {
             Kind::Code { mode, .. } => Some(*mode),
@@ -282,7 +317,7 @@ impl Subghz {
             if let Some(step) = self.card_trouble(code) {
                 return step;
             }
-            return self.fail_instead(Problem::file(words::NOTHING_CHANGED, code).again(Screen::Changing(to)));
+            return self.fail_instead(Problem::file(words::NOT_SAVED, code).again(Screen::Changing(to)));
         }
         self.way.pop_to(|screen| screen == Screen::Counter);
         Change::Returned.into()
@@ -290,8 +325,10 @@ impl Subghz {
 
     pub(crate) fn show_details(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let about = self.screen().about().unwrap_or(About::File);
-        if let Screen::Position(about) = self.screen() {
-            return self.show_position(about, to, sight);
+        match self.screen() {
+            Screen::Position(about) => return self.show_position(about, to, sight),
+            Screen::Places(about) => return self.show_places(about, to, sight),
+            _ => {}
         }
         let title = self.title_of(about, sight);
         let name = Name(title.as_str());
@@ -335,9 +372,9 @@ impl Subghz {
                     show(match at {
                         0 => Row::new(sight.say(NOW), change).detail(Detail::Text(number.as_str().into())),
                         _ if ways.len() > 1 => {
-                            Row::new(sight.say(MOVES), change).detail(Detail::Text(moves.as_str().into()))
+                            Row::new(sight.say(HOW_IT_MOVES), change).detail(Detail::Text(moves.as_str().into()))
                         }
-                        _ => Row::fact(sight.say(MOVES), moves.as_str()),
+                        _ => Row::fact(sight.say(HOW_IT_MOVES), moves.as_str()),
                     });
                 };
                 let list = List { count: 2, selected: self.row(), row: &row, empty: None };
@@ -361,10 +398,9 @@ impl Subghz {
             }
             Screen::TypeCounter => self.show_typing("counter.value", words::COUNTER, to, sight),
             Screen::FarAhead => {
-                let far = Both("That is far ahead", "É um salto grande");
-                let stops = Both("The old remote may stop", "O controle velho pode parar");
                 let action = Some(Action::press(sight.say(words::SAVE)).commits());
-                to.view("counter.far", &View { action, ..View::new(name, message(Icon::Warning, far, stops)) });
+                let view = View::new(name, message(Icon::Warning, FAR, OLD_MAY_STOP));
+                to.view("counter.far", &View { action, ..view });
             }
             _ => {}
         }
@@ -377,7 +413,6 @@ impl Subghz {
             let of = |words: Both| Row::of(Action::press(sight.say(words)));
             show(match edit {
                 Edit::WhatIsIt => of(words::WHAT_IS_IT),
-                Edit::Buttons => of(BUTTONS),
                 Edit::Teach => of(words::TEACH),
                 Edit::Counter => of(words::COUNTER),
                 Edit::Where => of(WHERE),
@@ -385,7 +420,6 @@ impl Subghz {
                 Edit::Favorite => Row::new(sight.say(FAVORITE), Action::press(sight.say(common::CHANGE)))
                     .detail(Detail::Switch(is_favorite)),
                 Edit::MoveTo => of(MOVE_TO),
-                Edit::Details => of(common::DETAILS),
                 Edit::Delete => of(words::DELETE),
                 Edit::Remove => of(words::REMOVE),
             });
@@ -424,9 +458,12 @@ impl Subghz {
             _ => all.get(at - first).map_or(Shows::new("", ""), |(name, value)| Shows::new(name, value.as_str())),
         });
         let details = Details { facts: &shown[..first + count], scroll: &self.scroll };
-        let words = if about == About::File { words::EDIT } else { words::MORE };
-        let action = Some(Action::press(sight.say(words)));
-        to.view("details", &View { action, ..View::new(name, Content::Details(details)) });
+        let action = match self.only_edit(about) {
+            Some(Edit::Remove) => Action::press(sight.say(words::REMOVE)).commits(),
+            _ if about == About::File => Action::press(sight.say(words::EDIT)),
+            _ => Action::press(sight.say(words::MORE)),
+        };
+        to.view("details", &View { action: Some(action), ..View::new(name, Content::Details(details)) });
     }
 
     fn each_fact(&self, about: About, opened: &Opened, sight: &Sight<'_, Options>, tell: &mut dyn FnMut(Both, Value)) {
@@ -434,24 +471,43 @@ impl Subghz {
         const BITS: Both = Both("Bits", "Bits");
         const FOLDER_NAME: Both = Both("Folder", "Pasta");
         let number = |number: u32| Value::from_format(format_args!("{number}"));
+        let tell_frequency = |tell: &mut dyn FnMut(Both, Value)| {
+            // The file of a page may leave it out.
+            if opened.frequency != 0 {
+                tell(words::FREQUENCY, Value::of(long(opened.frequency).as_str()));
+            }
+        };
         match &opened.kind {
             Kind::Code { code, means, .. } => {
                 tell(TYPE, Value::of(code.protocol().name()));
+                tell_frequency(tell);
                 let digits = usize::from(code.bits()).div_ceil(4).min(16);
                 tell(Both("Code", "Código"), Value::from_format(format_args!("{:0digits$X}", code.key())));
-                tell(BITS, number(code.bits().into()));
-                means.facts().for_each(|fact| {
-                    let (words, value) = facts::row(fact, code, sight.language());
-                    tell(words, value);
-                });
+                let place = |fact: &Fact| match fact {
+                    Fact::Button(..) => 0,
+                    Fact::Counter(_) => 1,
+                    Fact::Serial(_) => 2,
+                    _ => 3,
+                };
+                for at in 0..=3 {
+                    if at == 3 {
+                        tell(BITS, number(code.bits().into()));
+                    }
+                    means.facts().filter(|fact| place(fact) == at).for_each(|fact| {
+                        let (words, value) = facts::row(fact, code, sight.language());
+                        tell(words, value);
+                    });
+                }
             }
             Kind::Bits { bits, pulse } => {
                 tell(TYPE, Value::of(sight.say(words::UNKNOWN)));
+                tell_frequency(tell);
                 tell(BITS, number(*bits));
                 tell(Both("Pulse", "Pulso"), Value::from_format(format_args!("{pulse} µs")));
             }
             Kind::Recording { milliseconds, pulses } => {
                 tell(TYPE, Value::of(sight.say(words::RECORDING)));
+                tell_frequency(tell);
                 let length = seconds(milliseconds / 100, sight.language());
                 tell(Both("Length", "Duração"), Value::of(length.as_str()));
                 tell(Both("Pulses", "Pulsos"), number(*pulses));
@@ -459,11 +515,10 @@ impl Subghz {
             Kind::Report(report) => {
                 say::each_fact(report, sight.settings, tell);
                 tell(TYPE, Value::of(report.kind()));
+                tell_frequency(tell);
             }
         }
-        // The file of a page may leave both out.
         if opened.frequency != 0 {
-            tell(words::FREQUENCY, Value::of(long(opened.frequency).as_str()));
             tell(words::MODULATION, Value::of(opened.modulation.map_or("CUSTOM", oxiflipper_ui::Choice::key)));
         }
         if let Some(place) = opened.place {

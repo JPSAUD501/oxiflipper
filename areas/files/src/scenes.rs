@@ -11,6 +11,7 @@ use crate::*;
 
 const GATE: &str = "/ext/subghz/Portão da garagem.sub";
 const BADGE: &str = "/ext/nfc/Crachá do trabalho.nfc";
+const PENDRIVE: &str = "/ext/Pendrive.img";
 const NOTES: &str = "/ext/notes.txt";
 const SOME: [(&str, bool); 4] =
     [("Praia", true), ("Alarme.sub", false), ("Portão da garagem.sub", false), ("Portão 2.sub", false)];
@@ -53,7 +54,7 @@ fn job(path: &str, task: Task, state: State) -> Files {
 fn pick(title: Title, files: &[&str], takes_folder: bool, list: List) -> Files {
     let folder = Line::of("/ext/infrared");
     let files = Kinds::new(files).unwrap_or_default();
-    let why = Why::Pick(Pick { title, files, takes_folder, folder: folder.clone() });
+    let why = Why::Pick(Pick { takes_folder, ..Pick::new(title, files, folder.clone()) });
     Files { why, begin: Begin::Item, folder, ..new(CARD, Screen::List(list)) }
 }
 
@@ -77,6 +78,7 @@ pub fn each(give: &mut dyn FnMut(&'static str, Files)) {
     questions(give);
     jobs(give);
     problems(give);
+    disks(give);
 }
 
 fn lists(give: &mut dyn FnMut(&'static str, Files)) {
@@ -88,7 +90,7 @@ fn lists(give: &mut dyn FnMut(&'static str, Files)) {
     give("empty", browse("/ext/Fotos", list(Kind::Browse, &[], 0)));
     give("opening", browse(CARD, loading(Kind::Browse, 0)));
     give("many", browse("/ext/subghz", loading(Kind::Browse, 1200)));
-    let far = List { first: 80, total: 1200, ..list(Kind::Browse, &SOME, 84) };
+    let far = List { first: 80, total: 1200, ..list(Kind::Browse, &SOME, 82) };
     give("far", browse("/ext/subghz", far));
     let disk = [("DCIM", true), ("LEIAME.TXT", false)];
     give("disk", browse("/ext/apps_data/mass_storage/Pendrive.img", list(Kind::Browse, &disk, 0)));
@@ -99,6 +101,8 @@ fn lists(give: &mut dyn FnMut(&'static str, Files)) {
     give("empty", pick(which(), &[".ir"], false, list(Kind::Pick, &[], 0)));
     give("opening", pick(which(), &[".ir"], false, loading(Kind::Pick, 0)));
     let to = Title::Ours(Both("Where to", "Para onde").into());
+    let nowhere = pick(which(), &[".ir"], false, list(Kind::Pick, &[], 0));
+    give("empty-card", Files { folder: Line::of(CARD), ..nowhere });
     give("folder", pick(to, &[], true, list(Kind::Pick, &remotes[..1], 0)));
     let theirs = Title::Theirs(Line::of("Wallpaper"));
     give("script", pick(theirs, &[".bmp", ".png"], false, list(Kind::Pick, &[("beach.png", false)], 0)));
@@ -143,7 +147,7 @@ fn things(give: &mut dyn FnMut(&'static str, Files)) {
     give("text", menu(NOTES, false, Do::View));
     give("favorite", menu(NOTES, false, Do::Favorite));
     give("archive", menu("/ext/fotos.tar.gz", false, Do::Unpack));
-    give("disk", menu("/ext/Pendrive.img", false, Do::Open));
+    give("disk", menu(PENDRIVE, false, Do::ToComputer));
     give("", menu("/ext/Fotos da viagem", true, Do::Find));
     give("root", menu(CARD, true, Do::Trash));
     give("", in_trash(menu(GATE, false, Do::Restore)));
@@ -155,6 +159,11 @@ fn things(give: &mut dyn FnMut(&'static str, Files)) {
         keyboard.offer("Casa 2.nfc");
     }
     give("taken", taken);
+    let mut long = typing(BADGE, false, Naming::Rename, "Crachá do trabalho.nfc");
+    if let Screen::Typing { is_too_long, .. } = &mut long.screen {
+        *is_too_long = true;
+    }
+    give("", long);
     give("", typing(CARD, true, Naming::NewFolder(None), ""));
     let mut find = about(CARD, true, Screen::Menu);
     find.word = Text::of("portao");
@@ -219,6 +228,8 @@ fn jobs(give: &mut dyn FnMut(&'static str, Files)) {
     let to = Task::Move { merges: false, is_copy: false };
     give("move", job(GATE, to, State::BEGINS));
     give("moved", job(GATE, to, State::Done));
+    let across = Task::Move { merges: false, is_copy: true };
+    give("in-both", job("/ext/nfc/Fotos da viagem", across, State::InBoth));
     give("not-moved", job(GATE, to, failed(ProblemCode::Protected)));
     let to_disk = Job { state: failed(ProblemCode::Full), ..Job::new(Task::Copy, Line::of("/ext/Pendrive.img/a")) };
     give("disk-full", about(GATE, false, Screen::Job(to_disk)));
@@ -259,6 +270,19 @@ fn jobs(give: &mut dyn FnMut(&'static str, Files)) {
     give("", Files { why: Why::Program, ..about(CARD, true, answer) });
 }
 
+fn disks(give: &mut dyn FnMut(&'static str, Files)) {
+    give("", about(CARD, true, Screen::Sizes { selected: 3 }));
+    give("", typing(CARD, true, Naming::NewDisk { megabytes: 128 }, "128 MB"));
+    let made = |state| {
+        let job = Job { state, ..Job::new(Task::MakeDisk { megabytes: 128 }, Line::of(PENDRIVE)) };
+        about(CARD, true, Screen::Job(job))
+    };
+    give("", made(State::BEGINS));
+    give("done", made(State::Done));
+    give("too-large", made(State::Failed(ProblemCode::Invalid)));
+    lent::scenes(PENDRIVE, &mut |words, lent, how| give(words, about(PENDRIVE, false, Screen::Lend { lent, how })));
+}
+
 fn problems(give: &mut dyn FnMut(&'static str, Files)) {
     let note = |path, note| about(path, false, Screen::Note(note, After::Menu));
     let photos = |note| Files { folder: Line::of("/ext/Fotos"), ..new("/ext/Fotos", Screen::Note(note, After::Leave)) };
@@ -270,7 +294,8 @@ fn problems(give: &mut dyn FnMut(&'static str, Files)) {
     give("", note("/ext/som.wav", Note::NoMod));
     give("", note(GATE, Note::DoesNotOpen { is_full: false }));
     give("too-many", note(GATE, Note::DoesNotOpen { is_full: true }));
-    give("not-read", note(GATE, Note::NotRead(ProblemCode::Failed)));
+    give("not-read", note(GATE, Note::NotRead(ProblemCode::Failed, Reads::Text)));
+    give("gone", note(GATE, Note::NotRead(ProblemCode::NotFound, Reads::Text)));
     give("", note(GATE, Note::TooLong));
     give("damaged", note(GATE, Note::Damaged));
     give("", note(GATE, Note::NotSaved(ProblemCode::Protected, Naming::Rename)));

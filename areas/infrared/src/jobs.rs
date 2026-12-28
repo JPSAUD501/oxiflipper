@@ -20,7 +20,7 @@ use crate::{
     held::OnCard,
     keys::{Heard, State},
     light::{Out, Unlit},
-    work::{Given, How},
+    work::{Given, How, length_of},
 };
 
 mod agent;
@@ -292,10 +292,44 @@ async fn recorded<'h>(files: &mut Files<'_>, heard: Heard, held: &'h mut Held) -
     held.signal(heard).ok_or(Reason::Gone.into())
 }
 
-fn given<'h>(signal: &Given, held: &'h mut Held) -> Option<Signal<'h>> {
+async fn given<'h>(files: &mut Files<'_>, signal: &Given, held: &'h mut Held) -> Result<Signal<'h>> {
     match signal {
-        Given::Message(message) => Some(Signal::Known(*message)),
-        Given::Raw(carrier, lengths) => typed(*carrier, lengths.iter(), held),
+        Given::Message(message) => Ok(Signal::Known(*message)),
+        Given::Raw(carrier, lengths) => Ok(typed(*carrier, lengths.iter(), held).ok_or(Reason::Damaged)?),
+        Given::File(carrier, path) => {
+            let count = lengths_of(files, path.as_str(), held.room()).await?;
+            Ok(Signal::Raw(held.recorded(*carrier, count).ok_or(Reason::Damaged)?))
+        }
+    }
+}
+
+/// Reads a file with nothing but lengths, and says how many there are.
+async fn lengths_of(files: &mut Files<'_>, path: &str, room: &mut [u32]) -> Result<usize> {
+    /// The longest number that one can be, and one more letter to see that a word is longer.
+    const WORD: usize = 8;
+    let mut file = files.open(path_of(path)?).await?;
+    let (mut bytes, mut kept, mut at, mut count) = ([0; 128], 0, 0, 0);
+    loop {
+        // The start of a word that goes on in the next part is still there.
+        let new = files.read(&mut file, at, &mut bytes[kept..]).await?;
+        at += new as u64;
+        let there = &bytes[..kept + new];
+        let is_last = kept + new < bytes.len();
+        let whole = match there.iter().rposition(u8::is_ascii_whitespace) {
+            _ if is_last => there.len(),
+            Some(end) if there.len() - end <= WORD => end,
+            _ => return Err(Reason::Damaged.into()),
+        };
+        for word in there[..whole].split(u8::is_ascii_whitespace).filter(|word| !word.is_empty()) {
+            let length = str::from_utf8(word).ok().and_then(length_of).ok_or(Reason::Damaged)?;
+            *room.get_mut(count).ok_or(Reason::TooLong)? = length;
+            count += 1;
+        }
+        if is_last {
+            return Ok(count);
+        }
+        kept = there.len() - whole;
+        bytes.copy_within(whole.., 0);
     }
 }
 

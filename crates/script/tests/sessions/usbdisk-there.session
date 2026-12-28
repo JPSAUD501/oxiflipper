@@ -1,0 +1,3 @@
+script modules/usbdisk.js
+file /ext/apps_data/mass_storage/128MB.img "an image"
+answer usbdisk.wasEjected 0 true

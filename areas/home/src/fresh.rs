@@ -11,29 +11,18 @@ use oxiflipper_design::{
     Touch, Turn, View, brand::MARK,
 };
 use oxiflipper_files::Place;
-use oxiflipper_packages::news_in;
+use oxiflipper_packages::{news_in, short};
 use oxiflipper_packs::{Picture as Dots, PictureReader, Size, Slides, slide_length};
 use oxiflipper_ports::{Files, Folder};
 use oxiflipper_storage::{Error, File};
-use oxiflipper_ui::{
-    Around, Both, Change, End, Ending, Language, Nature, NoOptions, Says, Shown, Sight, Stays, words::common,
-};
+use oxiflipper_ui::{Around, Change, End, Ending, Language, Nature, NoOptions, Says, Shown, Sight, Stays};
 use oxiflipper_update::{LAST, PICTURES, Step, UNTOLD};
 
 use crate::{
     HOUR,
-    guests::GOT_IT,
+    words::*,
     work::{Found, Work},
 };
-
-const WHAT_IS_NEW: Both = Both("What is new", "Novidades");
-const UPDATED: Both = Both("Updated", "Atualizado");
-const AS_IT_WAS: Both = Both("Your things are as they were", "Suas coisas estão como antes");
-const NOT_UPDATED: Both = Both("Not updated", "Não atualizou");
-const SAME_AS_BEFORE: Both = Both("The version from before is still here", "A versão de antes continua aqui");
-const FILES_MISSING: Both = Both("Files missing", "Faltam arquivos");
-const NEW_BUT: Both = Both("The new version lacks some of its files", "A versão nova está sem alguns arquivos");
-const SETTINGS_LOST: Both = Both("Some settings did not come back", "Alguns ajustes não voltaram");
 
 /// Where the last update is told whole, with what to do about it.
 const DONE_PAGE: &str = "update.done";
@@ -93,8 +82,30 @@ pub struct Fresh {
     /// Something was found on the card, which is not to come again.
     has_some: bool,
     name: Text<40>,
+}
+
+/// What it reads: the words of a package, or the dots of a picture. It is in the [place](crate::shared::Shared) that the
+/// screens have together.
+#[derive(Stays)]
+pub struct Read {
     length: usize,
     room: [u8; ROOM],
+}
+
+impl Default for Read {
+    fn default() -> Self {
+        Self { length: 0, room: [0; ROOM] }
+    }
+}
+
+impl Read {
+    fn text(&self) -> &str {
+        let bytes = &self.room[..self.length];
+        match str::from_utf8(bytes) {
+            Ok(text) => text,
+            Err(error) => str::from_utf8(&bytes[..error.valid_up_to()]).unwrap_or_default(),
+        }
+    }
 }
 
 pub enum Next {
@@ -109,16 +120,7 @@ pub enum Next {
 
 impl Fresh {
     pub fn new(language: Language, is_first: bool) -> Self {
-        Self {
-            page: Page::Looks,
-            language,
-            is_first,
-            wanted: None,
-            has_some: false,
-            name: Text::default(),
-            length: 0,
-            room: [0; ROOM],
-        }
+        Self { page: Page::Looks, language, is_first, wanted: None, has_some: false, name: Text::default() }
     }
 
     /// The first screen is what the person sees.
@@ -191,19 +193,19 @@ impl Fresh {
         Next::Stays(Change::Stay)
     }
 
-    pub fn finds(&mut self, found: &Found) -> Change {
+    pub fn finds(&mut self, found: &Found, read: &mut Read) -> Change {
         match found {
             Found::Part { at, bytes } => {
-                if let Some(room) = self.room.as_chunks_mut::<PART>().0.get_mut(*at) {
+                if let Some(room) = read.room.as_chunks_mut::<PART>().0.get_mut(*at) {
                     *room = *bytes;
                 }
                 return Change::Stay;
             }
             Found::Update { outcome, name, length } => {
-                (self.has_some, self.name, self.length) = (true, name.clone(), (*length).min(ROOM));
+                (self.has_some, self.name, read.length) = (true, name.clone(), (*length).min(ROOM));
                 self.page = match outcome {
                     Outcome::Done if self.is_first => return Change::Stay,
-                    Outcome::Done if !self.text().trim().is_empty() => Page::News(Scroll::default()),
+                    Outcome::Done if !read.text().trim().is_empty() => Page::News(Scroll::default()),
                     outcome => Page::Ended(*outcome),
                 };
             }
@@ -236,38 +238,33 @@ impl Fresh {
         }
     }
 
-    fn text(&self) -> &str {
-        let bytes = &self.room[..self.length];
-        match str::from_utf8(bytes) {
-            Ok(text) => text,
-            Err(error) => str::from_utf8(&bytes[..error.valid_up_to()]).unwrap_or_default(),
-        }
-    }
-
-    pub fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    pub fn show(&self, read: Option<&Read>, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let press = |words| Some(Action::press(sight.say(words)));
         let title = Name(self.name.as_str());
+        let updated = Text::<64>::from_format(format_args!("{} {}", sight.say(UPDATED_TO), short(self.name.as_str())));
+        let updated = Name(updated.as_str());
         match &self.page {
             Page::Looks => {}
             Page::News(scroll) => {
-                let content = Content::Page(Reading::new(self.text(), scroll));
-                to.view("news", &View { action: press(GOT_IT), ..View::new(title, content) });
+                let content = Content::Page(Reading::new(read.map_or("", Read::text), scroll));
+                to.view("news", &View { action: press(GOT_IT), ..View::new(updated, content) });
             }
             Page::Ended(outcome) => {
-                let (name, heading, body) = match outcome {
-                    Outcome::Done => ("news.updated", UPDATED, AS_IT_WAS),
-                    Outcome::WithoutFiles => ("news.files", FILES_MISSING, NEW_BUT),
-                    Outcome::WithoutSettings => ("news.settings", UPDATED, SETTINGS_LOST),
-                    Outcome::Failed => ("news.failed", NOT_UPDATED, SAME_AS_BEFORE),
+                let (name, title, heading, body) = match outcome {
+                    Outcome::Done => ("news.updated", updated, ALL_SET, AS_IT_WAS),
+                    Outcome::WithoutFiles => ("news.files", title, FILES_MISSING, NEW_BUT),
+                    Outcome::WithoutSettings => ("news.settings", updated, CHECK_SETTINGS, SETTINGS_LOST),
+                    Outcome::Failed => ("news.failed", title, NOT_UPDATED, SAME_AS_BEFORE),
                 };
                 let is_good = *outcome == Outcome::Done;
                 let picture = if is_good { Picture::Dolphin } else { Picture::Icon(Icon::Warning) };
                 let message = Message { picture, heading: sight.say(heading), body: sight.say(body), progress: None };
-                let ok = if !is_good && sight.has(DONE_PAGE) { common::DETAILS } else { GOT_IT };
+                let ok = if !is_good && sight.has(DONE_PAGE) { DETAILS } else { GOT_IT };
                 to.view(name, &View { action: press(ok), ..View::new(title, Content::Message(message)) });
             }
             Page::Slide { slides, .. } => {
-                let dots = Dots { size: slides.size, rows: &self.room };
+                let Some(read) = read else { return };
+                let dots = Dots { size: slides.size, rows: &read.room };
                 let is_portrait = sight.settings.turn == Turn::Portrait;
                 let (width, height) = (i32::from(slides.size.width()), i32::from(slides.size.height()));
                 let draw = |canvas: &mut Canvas<'_>| {
@@ -286,25 +283,28 @@ impl Fresh {
         }
     }
 
-    pub fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
+    pub fn scenes(give: &mut dyn FnMut(Self, Read)) {
         let with = |page, text: &str| {
-            let name = Text::of("Oxiflipper 0.2.0");
-            let mut fresh = Self { page, name, length: text.len(), ..Self::new(Language::English, false) };
-            fresh.room[..text.len()].copy_from_slice(text.as_bytes());
-            fresh
+            // No version of ours has more letters.
+            let is_long = matches!(page, Page::Ended(Outcome::Done));
+            let name = Text::of(if is_long { "Oxiflipper 0.10.12-beta" } else { "Oxiflipper 0.2.0" });
+            let mut read = Read { length: text.len(), ..Read::default() };
+            read.room[..text.len()].copy_from_slice(text.as_bytes());
+            (Self { page, name, ..Self::new(Language::English, false) }, read)
         };
         let text = "A remote learns a whole panel in one go.\nThe list of versions says which one is in use.\n";
-        give("", with(Page::News(Scroll::default()), text));
+        let mut give = |(fresh, read)| give(fresh, read);
+        give(with(Page::News(Scroll::default()), text));
         for outcome in [Outcome::Done, Outcome::WithoutFiles, Outcome::WithoutSettings, Outcome::Failed] {
-            give("", with(Page::Ended(outcome), ""));
+            give(with(Page::Ended(outcome), ""));
         }
         if let Ok(size) = Size::new(128, 64) {
-            let mut fresh = with(Page::Slide { at: 0, slides: Slides { size, pictures: 2 } }, "");
+            let (fresh, mut read) = with(Page::Slide { at: 0, slides: Slides { size, pictures: 2 } }, "");
             let edges = (0..128).flat_map(|x| [(x, 0), (x, 63)]).chain((0..64).flat_map(|y| [(0, y), (127, y)]));
             for (x, y) in edges.chain(MARK.dots().map(|(x, y)| (x + 48, y + 16))) {
-                fresh.room[(y * 16 + x / 8) as usize] |= 0x80 >> (x % 8);
+                read.room[(y * 16 + x / 8) as usize] |= 0x80 >> (x % 8);
             }
-            give("", fresh);
+            give((fresh, read));
         }
     }
 }

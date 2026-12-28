@@ -85,17 +85,20 @@ pub const TECHNICAL: [Place; 7] = [
 ];
 
 /// The pages of Settings. Each has its icon wherever it is put, so that "Sub-GHz" the page is not taken for the radio.
-pub const PAGES: [Place; 17] = [
+pub const PAGES: [Place; 20] = [
     place("settings.display", Both("Display", "Tela"), Icon::Settings),
     place("settings.sound", Both("Sound", "Som"), Icon::Settings),
     place("settings.lock", Both("Lock", "Bloqueio"), Icon::Settings),
     place("settings.home", Both("Home", "Início"), Icon::Settings),
-    place("settings.line", Both("Status line", "Linha de estado"), Icon::Settings),
+    place("settings.line", Both("Top bar", "Barra do topo"), Icon::Settings),
     place("settings.dolphin", Both("Dolphin", "Golfinho"), Icon::Settings),
     place("look", Both("Look", "Visual"), Icon::Settings),
     place("look.animations", Both("Animations", "Animações"), Icon::Settings),
     place("look.light", Both("Color light", "Cor da luz"), Icon::Settings),
     place("settings.card", Both("SD card", "Cartão SD"), Icon::Settings),
+    place("settings.card.details", Both("Free space", "Espaço livre"), Icon::SdCard),
+    place("settings.card.speed", Both("SD card speed", "Velocidade SD"), Icon::SdCard),
+    place("settings.card.format", Both("Format the card", "Formatar cartão"), Icon::SdCard),
     place("settings.clock", Both("Clock", "Relógio"), Icon::Settings),
     place("settings.battery", Both("Battery", "Bateria"), Icon::Settings),
     place("connection", Both("Connection", "Conexão"), Icon::Settings),
@@ -122,8 +125,8 @@ pub const REMOTES: [Place; 11] = [
 
 /// What ends the lists of remotes and of cards: more to do with them, without one that is saved.
 pub const TOOLS: [Place; 2] = [
-    place("infrared.universal", Both("Universal", "Universal"), Icon::Remote),
-    place("rfid.tools", Both("Card tools", "Mais para cartões"), Icon::Tools),
+    place("infrared.universal", Both("Universal remote", "Controle universal"), Icon::Remote),
+    place("rfid.tools", Both("Card tools", "Ferramentas"), Icon::Tools),
 ];
 
 /// All of them, in the order in which a person looks for them.
@@ -255,17 +258,31 @@ pub const KINDS: [Kind; 5] = [
 
 impl Kind {
     pub fn of(path: &str) -> Option<Self> {
-        let is = |end: &str| {
-            path.len() > end.len() && path.as_bytes()[path.len() - end.len()..].eq_ignore_ascii_case(end.as_bytes())
-        };
-        KINDS.into_iter().find(|kind| is(kind.end))
+        KINDS.into_iter().find(|kind| has_end(path, kind.end))
     }
+}
+
+/// The end of the name and the icon of a script, which is a file to open and not a thing that somebody saved.
+fn script(path: &str) -> Option<(&'static str, Icon)> {
+    let is_typed = path.starts_with("/ext/badusb/");
+    let typed = [(".txt", Icon::Keyboard)].into_iter().filter(|_| is_typed);
+    let mut scripts = typed.chain([(".js", Icon::Program), (".ts", Icon::Program)]);
+    scripts.find(|(end, _)| has_end(path, end))
+}
+
+fn has_end(path: &str, end: &str) -> bool {
+    path.len() > end.len() && path.as_bytes()[path.len() - end.len()..].eq_ignore_ascii_case(end.as_bytes())
+}
+
+/// The end of a name that says what the file is, and the icon that says the same.
+fn said(path: &str) -> Option<(&'static str, Icon)> {
+    Kind::of(path).map(|kind| (kind.end, kind.icon)).or_else(|| script(path))
 }
 
 /// The name of a thing as the person knows it: without the folders, and without the end that says what it is.
 pub fn name_of(path: &str) -> &str {
     let name = path.rsplit('/').next().unwrap_or(path);
-    Kind::of(name).map_or(name, |kind| &name[..name.len() - kind.end.len()])
+    said(path).map_or(name, |(end, _)| &name[..name.len().saturating_sub(end.len())])
 }
 
 /// What a target is called.
@@ -287,7 +304,7 @@ pub fn label(target: &Target, language: Language) -> Label<'_> {
 
 pub fn icon(target: &Target) -> Icon {
     match target {
-        Target::Thing(path) | Target::File(path) => Kind::of(path.as_str()).map_or(Icon::File, |kind| kind.icon),
+        Target::Thing(path) | Target::File(path) => said(path.as_str()).map_or(Icon::File, |(_, icon)| icon),
         Target::Folder(_) => Icon::Folder,
         Target::Mod(_) => Icon::App,
         Target::Place(name) => find(name.as_str()).map_or(Icon::Warning, |place| place.icon),

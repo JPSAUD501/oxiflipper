@@ -4,11 +4,13 @@
 //! what goes out is real: the pulses are those of a remote and of a tag, and a card answers as it does in the air.
 
 mod bench;
+mod bluetooth;
 mod buzzer;
 mod contacts;
 mod dialogs;
 mod infrared;
 mod nfc;
+mod pins;
 mod rfid;
 mod subghz;
 mod turns;

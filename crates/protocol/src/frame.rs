@@ -8,8 +8,8 @@ use crate::{
 };
 
 /// The most bytes of one message, without its length. The largest old ones carry a picture or a ping of 1,024 bytes, or a
-/// path of 255 and 512 of a file.
-pub const LARGEST: usize = 1088;
+/// path of 255 and 512 of a file. The largest of ours is a job that found much and went wrong all the same.
+pub const LARGEST: usize = 1136;
 
 /// What is around ours in a `PB.Main`: a `command_id` of up to six bytes, a tag of two and a length of two.
 const AROUND: usize = 10;

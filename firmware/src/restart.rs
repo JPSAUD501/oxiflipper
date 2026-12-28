@@ -4,15 +4,56 @@
 //! package from the card.
 
 use cortex_m::{asm, peripheral::SCB};
-use embassy_stm32::pac::{FLASH, SYSCFG, syscfg::vals::MemMode};
+use embassy_stm32::pac::{FLASH, GPIOB, GPIOH, IWDG, SYSCFG, gpio::vals::Idr, iwdg::vals::Key, syscfg::vals::MemMode};
+use embassy_time::Timer;
 use oxiflipper_rescue::Mode;
 
 use crate::calendar;
 
-/// At once, whatever goes on. Whoever has something to lose asks `platform/ending.rs`.
-pub fn restart(mode: Mode) -> ! {
+/// How often it looks whether the keys are up, in milliseconds. A contact that opens is at rest before the next look.
+const TICK: u32 = 20;
+
+/// Whether a key is down that would choose another way to start: OK is ST's bootloader, which nothing of ours can keep the
+/// chip from, and Left is our recovery.
+fn leads_elsewhere() -> bool {
+    GPIOH.idr().read().idr(3) == Idr::High || GPIOB.idr().read().idr(11) == Idr::Low
+}
+
+/// As soon as the person lets the key go that led here, whatever else goes on. Whoever has something to lose asks
+/// `platform/ending.rs`.
+pub async fn restart(mode: Mode) -> ! {
+    /// One that is stuck does not keep the device from starting again.
+    const LONGEST: u32 = 10_000;
+    for _ in 0..LONGEST / TICK {
+        let is_held = leads_elsewhere();
+        Timer::after_millis(TICK.into()).await;
+        if !is_held {
+            break;
+        }
+    }
+    at_once(mode)
+}
+
+/// Without a look at the keys.
+pub fn at_once(mode: Mode) -> ! {
     keep(mode);
     asm::dsb();
+    SCB::sys_reset()
+}
+
+/// Where nothing runs any more, after a crash. It waits for the keys as [`restart`] does, and not as long.
+pub fn after_a_crash() -> ! {
+    const LONGEST: u32 = 3_000;
+    /// The core never runs faster.
+    const BEATS: u32 = 64_000;
+    for _ in 0..LONGEST / TICK {
+        if !leads_elsewhere() {
+            break;
+        }
+        // Nobody else does it now, and the watchdog would not look at the keys.
+        IWDG.kr().write(|w| w.set_key(Key::Reset));
+        asm::delay(TICK * BEATS);
+    }
     SCB::sys_reset()
 }
 

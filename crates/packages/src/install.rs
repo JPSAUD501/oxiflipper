@@ -11,12 +11,12 @@ use oxiflipper_rescue::{LARGEST_UPDATER, Marked, PACKAGES, POINTER, Program, SPA
 use oxiflipper_storage::Error;
 use oxiflipper_ui::Stays;
 use oxiflipper_update::{Checked, Device, Files as _, Part, Problem, Reason, Step, Workspace, check, check_files};
-use oxiflipper_updating::Reader;
+use oxiflipper_updating::{Reader, Rest, Speed};
 
 use crate::{
     OnCard, Package, Place, Ports, Walk, Word, beside, describe, described,
     hand::{LAST_PICTURE, RESTART},
-    is_too_low, kilobytes, leave_word,
+    is_too_low, kilobytes, known_speed, leave_word,
 };
 
 /// Where a firmware has what it loads while it runs.
@@ -70,29 +70,35 @@ pub struct Weighed {
     pub kilobytes: u32,
     pub parts: Parts,
     pub against: Against,
+    /// Where the bar is now that all of it was read, for the updater, which goes on from there.
+    pub rest: Rest,
+    /// How fast this card was.
+    pub speed: Speed,
 }
 
 /// Reads all of a package and writes nothing. It tells how many kilobytes it read, and of how many, to whom the card was
-/// opened for. Only a card that is not read any more is an error, and a place where there is no package.
+/// opened for, and before that what the package says about itself and how fast the card was the last time. Only a card that is not read any more is an error, and a place where there is no package.
 pub async fn weigh(
     card: &mut OnCard<'_, '_>,
     ports: Ports<'_>,
     place: &Place,
     work: &mut Workspace,
+    begins: impl AsyncFnOnce(&Package, Speed),
 ) -> Result<Weighed, Error> {
     let chip = ports.machine.chip();
-    let (package, description) = described(card, place, chip).await?;
-    if let Some(description) = description {
-        let mut total = 0;
-        for name in [&description.loader, &description.firmware, &description.radio.file, &description.resources] {
-            total += card.stat(beside(place, name).as_str()).await.map_or(0, |info| info.size);
-        }
-        card.count_to(total);
-    }
+    let (package, _) = described(card, place, chip).await?;
+    let known = known_speed(card).await?.unwrap_or_default();
+    begins(&package, known).await;
+    let load = package.load;
+    card.count_to(u64::from(load.all()) * 1024);
+    let start = ports.clock.now();
     let (checked, mut problem) = match read(card, place, chip, work).await {
         Ok(checked) => (Some(checked), None),
         Err(problem) => (None, Some(problem)),
     };
+    let took = u32::try_from(ports.clock.now() - start).unwrap_or(u32::MAX);
+    let speed = Speed::of(load.all(), took).unwrap_or(known);
+    let rest = load.at(load.all(), known, speed);
     let mut needs = 0;
     if let Some(checked) = checked {
         if checked.is_ours {
@@ -120,7 +126,7 @@ pub async fn weigh(
         has_other_options: checked.is_some_and(|checked| checked.has_other_options),
         is_unsigned: true,
     };
-    Ok(Weighed { package, kilobytes: kilobytes(needs), parts: Parts::InTheFlash, against })
+    Ok(Weighed { package, kilobytes: kilobytes(needs), parts: Parts::InTheFlash, against, rest, speed })
 }
 
 /// First what goes into the flash, and then what the archive has for the card.
@@ -222,8 +228,15 @@ pub async fn hand_over(ports: Ports<'_>, weighed: &Weighed, yes: Yes<'_>) -> Sta
     }
     ports.clock.sleep(LAST_PICTURE).await;
     let card = &mut OnCard::new(ports.card, None);
-    let word = Word { date: ports.clock.date(), by_program: yes.by_program, reader: yes.reader, wants: None };
-    let stayed = match leave_word(card, &weighed.package.place, word).await {
+    let word = Word {
+        date: ports.clock.date(),
+        by_program: yes.by_program,
+        wants: None,
+        reader: yes.reader,
+        rest: weighed.rest,
+        speed: Some(weighed.speed),
+    };
+    let stayed = match leave_word(card, &weighed.package.place, word, ports.own).await {
         Err(error) => Stayed::Card(error),
         Ok(()) => match Whole::new(ports.machine).install(yes.permit).await {
             Err(trouble) => Stayed::Machine(trouble),

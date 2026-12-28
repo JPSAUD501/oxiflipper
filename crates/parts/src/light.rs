@@ -23,10 +23,40 @@ pub const START: [Write; 7] = [
     [0x0f, 150],
     // On its own clock, saving power, and blinking too fast to be seen or heard.
     [0x08, 0b0110_0001],
-    // Each light goes by its register, and none by the small programs that the part can run.
+    // Each light goes by its register, until an engine of the part has something to do: see `engine`.
     [0x70, 0],
     // On, with steps of brightness that look even to the eye.
     [0x00, 0b1100_0000],
+];
+
+/// White and blue, half a second each, for ever and without a program of ours: the part goes on with it by itself, while
+/// ST's bootloader has the chip too. It takes [`START`] before, and [`BY_REGISTER`](crate::engine::BY_REGISTER) ends it.
+/// Blue stays on, and the first of the small programs turns red and green on and off (**Read** in `lp5562_execute_blink`
+/// of upstream's `lib/drivers/lp5562.c`). Between two of these the part wants 0.1 ms, which is less than one takes at
+/// 100 kHz.
+pub const RECOVERY: [Write; 17] = [
+    // The program is only taken while it does not run.
+    [0x01, 0b01_0000],
+    // On, and 31 steps of 15.6 ms.
+    [0x10, 0x40],
+    [0x11, 0xff],
+    [0x12, 0x5f],
+    [0x13, 0x00],
+    // Off, for as long.
+    [0x14, 0x40],
+    [0x15, 0x00],
+    [0x16, 0x5f],
+    [0x17, 0x00],
+    // From the start.
+    [0x18, 0x00],
+    [0x19, 0x00],
+    [0x01, 0b10_0000],
+    [0x04, 0],
+    [0x03, 0],
+    [0x02, 0xff],
+    // Red and green go by the program, and the others by their registers.
+    [0x70, 0b0001_0100],
+    [0x00, 0b1110_0000],
 ];
 
 /// How much red, green and blue there is in each color.
@@ -58,8 +88,25 @@ pub const fn display(level: u8) -> Write {
     [0x0e, level]
 }
 
-/// The next step of the display on its way to another brightness. From dark to full it takes ten.
-pub fn towards(level: u8, end: u8) -> u8 {
-    const STEP: u8 = 26;
-    end.clamp(level.saturating_sub(STEP), level.saturating_add(STEP))
+/// How the light of the display gets to another brightness.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Way {
+    /// Up from dark, or while it goes on and off: whoever waits for it sees something at once.
+    Quick,
+    /// Out, when nobody used a key for a while. Who still looks sees it go, and has the time to press one.
+    Slow,
+}
+
+impl Way {
+    /// How often the display takes a step, in milliseconds.
+    pub const STEP: u64 = 10;
+
+    /// The next step. From dark to full it takes 100 ms, and 640 ms to go out slowly.
+    pub fn towards(self, level: u8, end: u8) -> u8 {
+        let step = match self {
+            Self::Quick => 26,
+            Self::Slow => 4,
+        };
+        end.clamp(level.saturating_sub(step), level.saturating_add(step))
+    }
 }

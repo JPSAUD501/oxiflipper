@@ -25,6 +25,9 @@ impl Code {
                 }
             }
         }
+        // A phone does not read it as a negative.
+        let (side, clear) = (self.side() as i32 * scale, CLEAR * scale);
+        canvas.part(Area::new(x - clear, y - clear, side + 2 * clear, side + 2 * clear)).keep();
     }
 
     /// As large as the display lets it be. In portrait there is room under it, for what it is called and what it says:

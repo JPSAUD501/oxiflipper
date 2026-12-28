@@ -6,7 +6,7 @@
 //! Nothing here writes to the flash. The updater does that, after the device ended as it always does.
 
 use oxiflipper_modules::Listed;
-use oxiflipper_packages::{OnCard, Ports, Settings, settle};
+use oxiflipper_packages::{OnCard, Own, Ports, Settings, settle};
 use oxiflipper_ports::Card;
 use oxiflipper_storage::Error;
 use oxiflipper_update::Workspace;
@@ -21,11 +21,19 @@ pub struct Updates {
     /// The parts of this firmware that are on the card, as its image lists them. There is none while all of it is in the
     /// flash.
     pub parts: &'static [Listed],
+    pub own: Own<'static>,
 }
 
 impl Updates {
     pub fn ports<'p>(&self, card: &'p dyn Card) -> Ports<'p> {
-        Ports { card, clock: &Ticking, battery: &battery::Kept, machine: self.machine, parts: self.parts }
+        Ports {
+            card,
+            clock: &Ticking,
+            battery: &battery::Kept,
+            machine: self.machine,
+            parts: self.parts,
+            own: self.own,
+        }
     }
 
     /// The 37 KB to read a package or a copy of the settings. None while something else has the memory.

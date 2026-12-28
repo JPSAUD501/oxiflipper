@@ -1,0 +1,17 @@
+[package]
+name = "oxiflipper-pictures"
+description = "Pictures of screens as files, and all of those of an external app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-kit.workspace = true
+oxiflipper-stage.workspace = true
+png = "0.18.1"
+
+[lints]
+workspace = true

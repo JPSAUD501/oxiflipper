@@ -522,8 +522,7 @@ impl Rfid {
 
 /// The person picks a card that is saved.
 fn pick_card() -> Step {
-    let files = Kinds::of(&[".rfid"]);
-    let pick = Pick { title: Title::ours(WHICH), files, takes_folder: false, folder: Line::of(FOLDER) };
+    let pick = Pick::new(Title::ours(WHICH), Kinds::of(&[".rfid"]), Line::of(FOLDER));
     Step::Go(Route::Errand(Errand::Pick(pick)))
 }
 
@@ -836,7 +835,7 @@ impl Area for Rfid {
         }
     }
 
-    fn heard(&mut self, work: &Work, told: Told<Found>, _: &mut Around<'_, '_, Options>) -> Step {
+    fn heard(&mut self, work: &Work, told: Told<Found>, around: &mut Around<'_, '_, Options>) -> Step {
         if matches!(work, Work::Waits | Work::Draft { .. }) {
             return self.waited(work, told);
         }
@@ -891,7 +890,11 @@ impl Area for Rfid {
                 Change::Stay.into()
             }
             (Work::Save { .. }, Told::Found(Found::Taken(free))) => {
-                let Screen::Naming { naming, saving, .. } = &mut self.screen else { return Change::Stay.into() };
+                let Screen::Naming { naming, saving, .. } = &mut self.screen else {
+                    let name = free.as_str().rsplit('/').next().unwrap_or_default();
+                    around.is_free(Line::from_format(format_args!("{name}.rfid")).as_str());
+                    return Change::Stay.into();
+                };
                 *saving = None;
                 naming.is_taken(&free).into()
             }
@@ -988,11 +991,10 @@ impl Area for Rfid {
 
     fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
         if self.is_about_hand(request) {
-            return self.go_on_with(request);
+            return self.go_on_with(request).map_err(|wrong| around.refuses(wrong));
         }
-        self.asked = request.operation();
-        self.names = NewNames::of(around.settings());
-        self.ask_reading(request)
+        (self.asked, self.names) = (request.operation(), NewNames::of(around.settings()));
+        self.ask_reading(request).map_err(|wrong| around.refuses(wrong))
     }
 
     fn found(&self) -> JobFound<'_> {

@@ -8,6 +8,7 @@ use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_badusb::{self as badusb, Options, Ports};
+use oxiflipper_area_connection::{Answer, Link, Pairing};
 use oxiflipper_badusb::{Layout, Settings as InFile};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
@@ -299,6 +300,8 @@ fn a_paused_script_is_still_there_when_its_code_comes_late() {
     let comes = |stage: &mut Stage<'_>| {
         stage.device.shell.arrived(memory.ends());
         stage.wait(500);
+        // Nobody keeps the code of what is not on.
+        memory.forget();
     };
     stage.press(Key::Ok);
     stage.wait(2000);
@@ -611,8 +614,7 @@ fn the_line_that_stops_a_long_script_is_among_its_troubles() {
     assert_eq!(stage.screen(), "badusb.trouble");
     assert!(stage.words().contains("121"), "{}", stage.words());
     stage.press(Key::Down);
-    // The rest is counted under it.
-    stage.press(Key::Up);
+    // The rest is counted under it, and is no row to go to.
     stage.press(Key::Up);
     stage.press(Key::Ok);
     stage.wait(500);
@@ -644,4 +646,35 @@ fn a_program_gives_the_keyboard_numbers_that_nobody_can_guess() {
     };
     let now = now.to_owned();
     assert!(now.len() == 8 && stage.words().contains(&format!("{}:{}", &now[..4], &now[4..])), "{now}");
+}
+
+/// The computer is a new one, and the code that it asks for is on the display that says that the script waits.
+#[test]
+fn the_code_of_a_new_computer_comes_over_the_script_that_waits_for_it() {
+    let room = Room::with(&[("badusb/demo.txt", b"STRING a\n")]);
+    let mut stage = Stage::with_demo(&room);
+    room.device.keyboard.take_away();
+    stage.press(Key::Ok);
+    stage.wait(3000);
+    let mut pairing = Pairing::default();
+    let mut follow = |stage: &mut Stage<'_>, link| {
+        let answer = pairing.follow(&mut stage.device.shell, link);
+        stage.wait(1000);
+        (answer, stage.screen())
+    };
+    let first = Link::ShowsCode { name: "Laptop", code: 48_213 };
+    let is = |screen: &str| (None, screen.to_owned());
+    assert_eq!(follow(&mut stage, first), is("connection.code"));
+    // A no is for that computer, and the script waits for another.
+    stage.press(Key::Back);
+    assert_eq!(follow(&mut stage, first), (Some(Answer::Ends), "badusb.waiting".to_owned()));
+    assert_eq!(follow(&mut stage, Link::NotPaired), is("badusb.waiting"));
+    assert_eq!(follow(&mut stage, Link::ShowsCode { name: "", code: 7 }), is("connection.code"));
+    assert_eq!(follow(&mut stage, Link::NotPaired), is("connection.failed"));
+    assert_eq!(follow(&mut stage, Link::ShowsCode { name: "", code: 8 }), is("connection.code"));
+    // The script may hear of its computer before the radio says that it is in.
+    room.device.keyboard.connect();
+    stage.wait(3000);
+    assert_eq!((stage.screen().as_str(), stage.typed().as_str()), ("badusb.done", "a"));
+    assert_eq!(follow(&mut stage, Link::Paired { name: "" }), is("badusb.done"));
 }

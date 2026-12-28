@@ -11,8 +11,8 @@ use std::task::{Context, Poll};
 
 use common::{Boot, Chip as Flash, Cut, Flipper, ours, package, package_of_another, theirs};
 use oxiflipper_packages::{
-    Agreed, Last, OnCard, Outcome, Place, Ports, RadioStack, Settings, Stayed, Weighed, Yes, hand_over, last, settle,
-    weigh,
+    Agreed, Last, OnCard, Outcome, Own, Place, Ports, RadioStack, Settings, Stayed, Weighed, Yes, hand_over, last,
+    settle, weigh,
 };
 use oxiflipper_ports::{
     Charge, Desk, Permit, Slot,
@@ -87,6 +87,7 @@ impl Room {
                 battery: &self.device.battery,
                 machine: &self.machine,
                 parts: &[],
+                own: Own { store: &self.device.store, chosen: &self.device.store },
             };
             let done = &done;
             tasks.add(async move {
@@ -103,7 +104,8 @@ impl Room {
     fn weigh(&self, place: &Place) -> Weighed {
         let written = self.device.card.written();
         let weighed = self.run(async |ports| {
-            weigh(&mut OnCard::new(ports.card, None), ports, place, &mut Box::new(Workspace::new())).await
+            let card = &mut OnCard::new(ports.card, None);
+            weigh(card, ports, place, &mut Box::new(Workspace::new()), async |_, _| {}).await
         });
         assert_eq!(self.device.card.written(), written, "something was written");
         weighed.expect("it ends").expect("a card that is read")
@@ -126,7 +128,7 @@ impl Room {
             if card.delete(UNTOLD).await.is_err() {
                 return None;
             }
-            last(card).await.expect("a card that is read")
+            last(card, ports.machine.chip()).await.expect("a card that is read")
         })
         .expect("it ends")
     }

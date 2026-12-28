@@ -3,11 +3,11 @@
 //! The test of every dot of the display, of its voltages, and of how fast it draws.
 
 use oxiflipper_design::{
-    Action, Align, Area, Canvas, Content, Detail, Icon, Ink, Key, List, Row, Text, Touch, View, Weight, step,
+    Action, Align, Area, Canvas, Content, Detail, FRAME, Icon, Ink, Key, List, Row, Text, Touch, View, Weight, step,
 };
 use oxiflipper_ports::bench::Panel;
 use oxiflipper_protocol::oxi::{DisplayTest, DisplayTestBias, DisplayTestPattern, DisplayTestResult, JobFound};
-use oxiflipper_ui::{Around, Both, Change, Choice as _, End, Nature, Shown, Sight, Stays, words::common};
+use oxiflipper_ui::{Around, Both, Change, Choice as _, End, Nature, Shown, Sight, Stays, Wrong, words::common};
 
 use crate::{
     Bias, Give, Options, Place, Screen, What,
@@ -16,7 +16,10 @@ use crate::{
 };
 
 pub(crate) const DISPLAY: Both = Both("Display", "Tela");
+/// Wherever it stands alone, as in the favorites.
 pub(crate) const SPEED: Both = Both("Draw speed", "Vel. da tela");
+/// Right under the display, in the list of the parts of the device.
+pub(crate) const SPEED_OF_IT: Both = Both("Its speed", "Velocidade");
 
 #[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub(crate) enum Pattern {
@@ -69,7 +72,7 @@ impl Display {
     }
 
     /// As a program wants it. There is none for a number that the display does not have.
-    pub fn asked(asked: &DisplayTest, options: &Options) -> Option<Self> {
+    pub fn asked(asked: &DisplayTest, options: &Options) -> Result<Self, Wrong> {
         let mut display = Self::new(options);
         display.pattern = match asked.pattern {
             DisplayTestPattern::Full => Pattern::Full,
@@ -79,21 +82,23 @@ impl Display {
             DisplayTestPattern::Block | DisplayTestPattern::Speed => Pattern::Block,
         };
         (display.stage, display.is_swapped) = (Stage::Test, asked.is_swapped);
-        display.size = i32::try_from(asked.size.max(1)).ok().filter(|size| *size <= Self::LARGEST)?;
+        let size = i32::try_from(asked.size.max(1)).ok().filter(|size| *size <= Self::LARGEST);
+        display.size = size.ok_or(Wrong::value("size"))?;
         if asked.contrast > 0 {
-            let contrast = i32::try_from(asked.contrast).ok().filter(|contrast| *contrast <= 63)?;
-            display.now.0 = oxiflipper_ui::options::Number::near(contrast);
+            let contrast = i32::try_from(asked.contrast).ok().filter(|contrast| *contrast <= 63);
+            display.now.0 = oxiflipper_ui::options::Number::near(contrast.ok_or(Wrong::value("contrast"))?);
         }
         if asked.ratio > 0 {
             let is_there = |ratio: &i32| (30..=65).contains(ratio) && ratio % 5 == 0;
-            display.now.1 = oxiflipper_ui::options::Number::near(i32::try_from(asked.ratio).ok().filter(is_there)?);
+            let ratio = i32::try_from(asked.ratio).ok().filter(is_there).ok_or(Wrong::value("ratio"))?;
+            display.now.1 = oxiflipper_ui::options::Number::near(ratio);
         }
         match asked.bias {
             DisplayTestBias::AsItIs => {}
             DisplayTestBias::Ninth => display.now.2 = Bias::Ninth,
             DisplayTestBias::Seventh => display.now.2 = Bias::Seventh,
         }
-        Some(display)
+        Ok(display)
     }
 
     fn keep(&self, options: &mut Options) {
@@ -107,7 +112,8 @@ impl Display {
         if self.pattern == Pattern::Full {
             canvas.fill(canvas.area(), Ink::Dark);
         } else if self.pattern == Pattern::Block {
-            let step = (canvas.moment().age / 32) as i32;
+            let step = (canvas.moment().age / FRAME) as i32;
+            canvas.moves(FRAME);
             let bounce = |room: i32| {
                 let room = room.max(1);
                 (step % (2 * room) - room).abs()
@@ -274,6 +280,7 @@ impl Speed {
     fn draw(&self, words: &str, canvas: &mut Canvas<'_>) {
         let (width, height) = (canvas.width(), canvas.height());
         let age = canvas.moment().age as i32 & 0xF_FFFF;
+        canvas.moves(1);
         for (at, side) in [22, 27, 17, 31, 13].into_iter().enumerate() {
             // Each with a rhythm of its own.
             let at = at as i32;

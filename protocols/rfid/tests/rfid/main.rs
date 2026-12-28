@@ -4,6 +4,7 @@
 
 mod cards;
 mod decode;
+mod dump;
 mod files;
 mod proxmark;
 mod writes;

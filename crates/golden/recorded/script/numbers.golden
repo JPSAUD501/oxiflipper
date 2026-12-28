@@ -17,19 +17,19 @@ output: " \n= undefined\n"
 output: "= argument should be a number, string given\nat s.js:1\n"
 
 [6]
-output: "10 9 5\n= undefined\n"
-
-[7]
 output: "0\n= undefined\n"
 
-[8]
+[7]
 output: "\"1.5\"\n= undefined\n"
 
-[9]
+[8]
 output: "4294967295 2147483648 4294967296 -2147483649 -4294967296 -1 255 1099511627775 4294967295 1099511627777\n= undefined\n"
 
-[10]
+[9]
 output: "4294967296 -9.2233720368547758e+18 68719476736 2 -3 2147483645 5 4 4294967296 0 4294967295 -4294967296 2 -2\n= undefined\n"
+
+[10]
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
 
 [11]
 output: "= implicit type conversion is prohibited\nat s.js:1\n"
@@ -47,145 +47,139 @@ output: "= implicit type conversion is prohibited\nat s.js:1\n"
 output: "= implicit type conversion is prohibited\nat s.js:1\n"
 
 [16]
-output: "= implicit type conversion is prohibited\nat s.js:1\n"
+output: "nan\n= undefined\n"
 
 [17]
 output: "nan\n= undefined\n"
 
 [18]
-output: "nan\n= undefined\n"
+output: "false\n= undefined\n"
 
 [19]
-output: "false\n= undefined\n"
-
-[20]
 output: "false false false\n= undefined\n"
 
-[21]
+[20]
 output: "false\n= undefined\n"
 
-[22]
+[21]
 output: "false false true true true true true\n= undefined\n"
 
-[23]
+[22]
 output: "true false\n= undefined\n"
 
-[24]
+[23]
 output: "true true false false\n= undefined\n"
 
-[25]
+[24]
 output: "false\n= undefined\n"
 
-[26]
+[25]
 output: "true false\ntrue true\n= undefined\n"
 
-[27]
-output: "2 \n= undefined\n"
-
-[28]
+[26]
 output: "\"x\" 1 0\n= undefined\n"
 
-[29]
+[27]
 output: "\"five\"\ntrue\n= undefined\n"
 
-[30]
+[28]
 output: "1\n= undefined\n"
 
-[31]
+[29]
 output: "2 4\n= undefined\n"
 
-[32]
+[30]
 output: "= implicit type conversion is prohibited\nat s.js:1\n"
 
-[33]
+[31]
 output: "7 5 10 1 true 1 true \"number\"\n= undefined\n"
 
-[34]
+[32]
 output: "2 2 2\n= undefined\n"
 
-[35]
+[33]
 output: "-3 -3 false -4 3\n-3\n4\n= undefined\n"
 
-[36]
+[34]
 output: "7\n14\n3.5\n1\n24\n12\n6\n4\n7\n6\n= undefined\n"
 
-[37]
+[35]
 output: "\"ab\"\n= implicit type conversion is prohibited\nat s.js:1\n"
 
-[38]
+[36]
 output: "{\"xy\": 6, \"x\": 5} 5 6\n= undefined\n"
 
-[39]
+[37]
 output: "{\"1.500000\": 6, \"1\": 5} 5 5\n= undefined\n"
 
-[40]
+[38]
 output: "{\"null\": 1}\n= undefined\n"
 
-[41]
+[39]
 output: "{\"undefined\": 2, \"true\": 1}\n= undefined\n"
 
+[40]
+output: "= conversion from object to string is not supported\nat s.js:1\n"
+
+[41]
+output: "= conversion from object to string is not supported\nat s.js:1\n"
+
 [42]
-output: "= conversion from object to string is not supported\nat s.js:1\n"
-
-[43]
-output: "= conversion from object to string is not supported\nat s.js:1\n"
-
-[44]
 output: "{\"\": 1} 1\n= undefined\n"
 
-[45]
+[43]
 output: "nan nan nan nan 1 1 nan\n= undefined\n"
 
-[46]
+[44]
 output: "3.300000 0.300000 0.333333 -0.333333 10000000000 15000000000 0.000000 123456.789000 \n= undefined\n"
 
-[47]
+[45]
 output: "ff ff ffffff01 0 z 21 \n= undefined\n"
 
-[48]
+[46]
 output: "0.100000 0.123457 1.000000 0.999999 2.000000 123.456789 0.000001 0.000002 0.000000 \n= undefined\n"
 
-[49]
+[47]
 output: "0.500000 1.500000 2.500000 0.000002 0.000004 1.000001 1.000001 \n= undefined\n"
 
-[50]
+[48]
 output: "\"00\" \"ff\" \"ab\"\n= undefined\n"
 
-[51]
+[49]
 output: "11169 \"2ba1\"\n= undefined\n"
 
-[52]
+[50]
 output: "894552257\n= undefined\n"
 
-[53]
+[51]
 output: "820923264\n= undefined\n"
 
-[54]
+[52]
 output: "-3.5 -1 1 -4 3 7 -7 7 -8 0\n= undefined\n"
 
-[55]
+[53]
 output: "false false false false false false false\n= undefined\n"
 
-[56]
+[54]
 output: "{\"1\": \"c\"}\n= undefined\n"
 
-[57]
+[55]
 output: "{\"00\": 5, \"0\": 6, \"-1\": 2}\n= undefined\n"
 
-[58]
+[56]
 output: "{\"nan\": 1}\n= undefined\n"
 
-[59]
+[57]
 output: "= conversion from object to string is not supported\nat s.js:1\n"
 
-[60]
+[58]
 output: "nan nan nan nan \n= undefined\n"
 
-[61]
+[59]
 output: "0.000001 0.000002 \n= undefined\n"
 
-[62]
+[60]
 output: "5 9 -5 1 5 true false true false true false true\n= undefined\n"
 
-[63]
+[61]
 output: "\"5\"\n= undefined\n"

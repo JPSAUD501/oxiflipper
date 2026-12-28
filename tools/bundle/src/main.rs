@@ -3,7 +3,7 @@
 //! Makes a whole update: the part that stays, the updater, the firmware behind it, and the files for the card. Among
 //! those are the parts of the firmware that are not in its flash, with a list of them.
 //!
-//!     cargo bundle                    the firmware, with its parts, and what is in `assets/card`
+//!     cargo bundle                    the firmware, with its parts, what is in `assets/card`, and the themes of ours
 //!     cargo bundle --files FOLDER     also these, for the root of the card
 //!                  --pictures FILE    a slideshow of Momentum's slideshow.py, for after the update
 //!                  --example NAME     one of firmware/examples in the place of the firmware, for a trial of updates
@@ -41,6 +41,10 @@ fn main() -> Result<()> {
     let workspace = Workspace::find()?;
     let root = &workspace.root;
     let mut resources = read_folder(&root.join("assets/card"))?;
+    for theme in oxiflipper_themes::find(&root.join("themes"))? {
+        let packed = theme.pack_together()?.files.into_iter();
+        resources.extend(packed.map(|(path, file)| (format!("asset_packs/{}/{path}", theme.name), file.bytes)));
+    }
     let (mut pictures, mut example) = (None, None);
     for option in env::args().skip(1).collect::<Vec<_>>().chunks(2) {
         match option {
@@ -94,6 +98,18 @@ fn main() -> Result<()> {
     resources.insert(format!("{FOLDER}/{LIST}"), list.into_bytes());
     resources.extend(modules.all.into_iter().map(|part| (format!("{FOLDER}/{}", part.name), part.file)));
 
+    let mut folders = BTreeMap::<&str, (usize, usize)>::new();
+    for (path, bytes) in &resources {
+        let (count, size) = folders.entry(path.rsplit_once('/').map_or("", |(folder, _)| folder)).or_default();
+        *count += 1;
+        *size += bytes.len();
+    }
+    for (folder, (count, size)) in &folders {
+        println!("{folder:24} {count:4} files {size:8}");
+    }
+    let size: usize = resources.values().map(Vec::len).sum();
+    println!("{:24} {:4} files {size:8}", "on the card", resources.len());
+
     let version = env!("CARGO_PKG_VERSION");
     let parts = Parts {
         info: format!("Oxiflipper {version}"),
@@ -102,7 +118,11 @@ fn main() -> Result<()> {
         resources: Some(resources),
         news: [Some(read_news(root, "en")?), Some(read_news(root, "pt")?)],
         pictures,
-        time: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
+        // `cargo release` gives the date of the commit, so that the same one always makes the same package.
+        time: match env::var("SOURCE_DATE_EPOCH") {
+            Ok(time) => time.parse()?,
+            Err(_) => SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
+        },
     };
     let name = example.unwrap_or_else(|| format!("oxiflipper-{version}"));
     let folder = root.join("target/bundle").join(name);

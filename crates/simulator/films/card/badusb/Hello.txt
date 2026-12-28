@@ -1,0 +1,3 @@
+REM Says hello on any computer
+DELAY 500
+STRINGLN Hello from a Flipper

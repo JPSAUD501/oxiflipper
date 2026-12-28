@@ -3,7 +3,7 @@
 use oxiflipper_design::Line;
 use oxiflipper_ui::{Both, Language, words::common};
 
-pub use common::{ALLOW, DETAILS, KEEP, NO, OPENING, TRY_AGAIN};
+pub use common::{ALLOW, DETAILS, GOT_IT, KEEP, NO, OPENING, TRY_AGAIN};
 
 pub const LOGIN_KEY: Both = Both("Login key", "Chave de login");
 /// Its row in the menu, which has room for one long word.
@@ -13,12 +13,9 @@ pub const PLUG_IN: Both = Both("Plug in the cable", "Ligue o cabo");
 pub const TO_THE_COMPUTER: Both = Both("To the computer with the site", "No computador do site");
 pub const READY: Both = Both("Ready", "Pronto");
 pub const LOG_IN_THERE: Both = Both("Log in on the site", "Entre no site");
-pub const IT_IS_THIS_ONE: Both = Both("It is this one", "É este aqui");
-pub const CALLED: Both = Both("The computer called it", "O computador chamou por ele");
-pub const SIGNED_ALONE: Both = Both("It got an answer without asking you", "Recebeu resposta sem perguntar");
-
-pub const IN_USE: Both = Both("In use", "Em uso");
-pub const USE_HERE: Both = Both("Use here", "Usar aqui");
+pub const IT_IS_THIS_ONE: Both = Both("This is the key", "É esta chave");
+pub const CALLED: Both = Both("The computer is looking for it", "O computador está procurando");
+pub const SIGNED_ALONE: Both = Both("Used your key without asking for your OK", "Usou sua chave sem pedir seu OK");
 
 pub const UNKNOWN_SITE: Both = Both("Unknown site", "Site desconhecido");
 pub const BY_SSH: Both = Both("A computer by SSH", "Um computador por SSH");
@@ -61,13 +58,30 @@ pub const MAKING: Both = Both("Making the key", "Criando a chave");
 
 pub const DOES_NOT_OPEN: Both = Both("The key does not open", "A chave não abre");
 pub const USED_UP: Both = Both("This key is used up", "A chave se esgotou");
-pub const LOSES_LOGINS: Both = Both("A new one loses your logins", "Uma nova perde seus logins");
-pub const MAKE_NEW: Both = Both("Make new", "Criar nova");
+pub const OF_ANOTHER: Both = Both("Key of another Flipper", "Chave de outro Flipper");
+pub const LOGINS_IN_IT: Both = Both("Your logins are in it", "Seus logins estão nela");
+pub const ITS_CARD_OR_NEW: Both = Both("Use its card, or make another key", "Use o cartão dele ou crie outra");
+/// It only leads to the question. The key is made there.
+pub const NEW_KEY: Both = Both("New key", "Outra chave");
+pub const MAKE_ANOTHER: Both = Both("Make a new key?", "Criar outra chave?");
+pub const LOGINS_STOP: Both = Both("Your logins stop working", "Seus logins param de valer");
+pub const MAKE: Both = Both("Make", "Criar");
 pub const NO_ANSWER: Both = Both("The key did not answer", "A chave não respondeu");
 pub const TURN_OFF_AND_ON: Both = Both("Turn it off and on", "Desligue e ligue de novo");
 pub const REASON: Both = Both("Reason", "Motivo");
 pub const DAMAGED: Both = Both("The file is damaged", "O arquivo está com defeito");
-pub const OTHER_DEVICE: Both = Both("This card came from another Flipper?", "Este cartão veio de outro Flipper?");
+pub const COUNT_DOES_NOT_OPEN: Both = Both("The count does not open", "A contagem não abre");
+pub const LOGINS_STAY: Both = Both("Your logins go on", "Seus logins continuam");
+pub const COUNT_ANEW: Both = Both("Count anew", "Recontar");
+pub const COUNT_FROM_TODAY: Both = Both(
+    "The file with the count is damaged, or of a newer firmware. A new count starts from today, and the file stays as cnt.u2f.old",
+    "O arquivo da contagem está com defeito, ou é de um firmware mais novo. A nova contagem parte de hoje, e o arquivo fica como cnt.u2f.old",
+);
+/// A counter with a wrong letter in it looks the same, and nothing tells the two apart.
+pub const OTHER_DEVICE: Both = Both(
+    "Another Flipper made it, and it only opens there. If it was this one, its count is damaged: delete u2f/cnt.u2f from the card, and the logins go on",
+    "Outro Flipper a criou, e ela só abre nele. Se foi este, a contagem está com defeito: apague u2f/cnt.u2f do cartão, e os logins continuam",
+);
 
 pub const KEY_IS_ON_IT: Both = Both("The key is on it", "A chave fica nele");
 

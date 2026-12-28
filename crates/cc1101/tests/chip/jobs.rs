@@ -258,7 +258,7 @@ fn the_analyzer_finds_a_remote_in_31_hops_without_starting_over() {
     let first = at(433_920_000 - 300_000);
     let tuned = bench.radio("inside").tune(&Preset::SCAN_NARROW, first).expect("it tunes");
     timed(&bench, 0);
-    let mut receiving = tuned.isolate().receive().expect("it listens");
+    let mut receiving = tuned.isolate(true).receive().expect("it listens");
     let mut loudest = None;
     for hop in 0..HOPS {
         let since = bench.chip().now;

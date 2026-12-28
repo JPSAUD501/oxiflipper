@@ -83,7 +83,8 @@ pub struct SubReader<'b> {
     /// With its line, for when the protocol has no such codes.
     bits: Option<(u16, u32)>,
     key: ([u8; LONGEST_KEY], usize),
-    pulse: Option<u32>,
+    /// And in which line.
+    pulse: Option<(u32, u32)>,
     guard: Option<u32>,
     seed: Option<u32>,
     allows_zero: Option<bool>,
@@ -133,6 +134,10 @@ impl RadioReader {
             "Custom_preset_data" => {
                 let (bytes, count) = self.registers.get_or_insert(([0; Registers::LONGEST], 0));
                 collect(part, value, bytes, count)?;
+                // Before the preset, nobody knows whether they are wanted.
+                if part.is_last && matches!(self.preset, Some(Err(_))) {
+                    Registers::new(&bytes[..*count]).map_err(|fault| value.error(fault))?;
+                }
             }
             // The other two are how upstream wrote them once.
             "Lat" | "Latitute" => self.latitude = self.latitude.or(value.decimals().one()?),
@@ -227,7 +232,9 @@ impl<'b> SubReader<'b> {
             }
             "Bit" => first(&mut self.bits, (value.numbers().one()?, part.place.line)),
             "Key" => collect(part, value, &mut self.key.0, &mut self.key.1)?,
-            "TE" => self.bin_raw.pulse = *self.pulse.get_or_insert(value.numbers().one()?),
+            "TE" => {
+                self.bin_raw.pulse = self.pulse.get_or_insert((value.numbers().one()?, part.place.line)).0;
+            }
             "Guard_time" => first(&mut self.guard, value.numbers().one()?),
             "Seed" => first(&mut self.seed, u32::from_be_bytes(value.bytes().all()?)),
             "AllowZeroSeed" => first(&mut self.allows_zero, value.switches().one()?),
@@ -273,15 +280,24 @@ impl<'b> SubReader<'b> {
         let radio = self.radio.finish(line)?;
         let signal = match self.named.ok_or(missing("Protocol"))? {
             Named::Raw => Signal::Raw(self.recording.ok_or(missing("RAW_Data"))?),
-            Named::BinRaw if self.pulse.is_none() => return Err(missing("TE")),
             Named::BinRaw if self.bin_raw.bits() == 0 => return Err(missing("Bit_RAW")),
             Named::BinRaw => {
+                self.pulse()?;
                 self.check_block()?;
                 Signal::BinRaw
             }
             Named::Protocol(protocol) => Signal::Code(self.code(protocol)?),
         };
         Ok(Saved { radio, signal, mode: self.mode.unwrap_or(0), repeats: self.repeats })
+    }
+
+    /// While pulses that last no time go out, nothing waits, and no other task has its turn.
+    fn pulse(&self) -> Result<u32, Error> {
+        match self.pulse {
+            None => Err(Error { line: self.line, fault: Fault::Missing("TE") }),
+            Some((0, line)) => Err(Error { line, fault: Fault::OutOfRange }),
+            Some((pulse, _)) => Ok(pulse),
+        }
     }
 
     /// The bytes of the last block have to be there before anything else.
@@ -307,10 +323,10 @@ impl<'b> SubReader<'b> {
         let extra = match protocol {
             Protocol::Princeton => {
                 let guard = self.guard.and_then(Pace::guard).or(Some(Pace::GUARD));
-                Extra::Pace(Pace { pulse: self.pulse.ok_or(missing("TE"))?, guard })
+                Extra::Pace(Pace { pulse: self.pulse()?, guard })
             }
             Protocol::Smc5326 | Protocol::HoltekHt12x | Protocol::Legrand => {
-                Extra::Pace(Pace { pulse: self.pulse.ok_or(missing("TE"))?, guard: None })
+                Extra::Pace(Pace { pulse: self.pulse()?, guard: None })
             }
             Protocol::KeeLoq => Extra::Maker(Maker { name: self.maker, seed: self.seed }),
             Protocol::StarLine => Extra::Maker(Maker { name: self.maker, seed: None }),

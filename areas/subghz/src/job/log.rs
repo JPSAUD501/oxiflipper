@@ -3,7 +3,9 @@
 //! The file of what was heard, so that nothing is lost when a person leaves the list or the device is off.
 //!
 //! It has one slot for each place in [`Held`], and a slot is the text of a `.sub` file with a few fields more, except that
-//! of a page. A signal that comes is written alone, in its own place. Without a card there is only what is in memory.
+//! of a page. A signal that comes is written alone, in its own place. Nothing is written before [`recall`] read what is
+//! there, so a new listening adds to the list and only [`start_over`] ends it. Without a card there is only what is in
+//! memory.
 
 use oxiflipper_files::{Data, Line, Writer, parts};
 use oxiflipper_ports::Files;
@@ -66,9 +68,9 @@ impl Beside {
 
     /// None when there is no room for how the radio was set.
     fn moment(&self, radio: &Radio, held: &mut Held) -> Option<Moment> {
-        held.has_room(&radio.preset).then(|| Moment {
+        Some(Moment {
             frequency: radio.frequency,
-            modulation: held.tune(&radio.preset),
+            modulation: held.tune(&radio.preset)?,
             strength: Strength(self.strength),
             when: When(self.when).stamp(),
             place: radio.position.and_then(Where::of_file),
@@ -96,23 +98,15 @@ async fn slot(files: &mut Files<'_>, file: &mut File, at: u8, into: &mut [u8; SL
 }
 
 /// Writes one that is held into its slot. Its strength, when it was not heard since, and its name, when there is none
-/// here, stay as they are there. What did not come from the air has no slot.
+/// here, stay as they are there. What did not come from the air has no slot, and nothing has one without the card.
 pub async fn keep(files: &mut Files<'_>, held: &mut Held, at: u8, saved_as: Option<&str>) -> Result<(), Trouble> {
-    if !held.is_of(at, Of::Air) {
+    if !held.is_on_card || !held.is_of(at, Of::Air) {
         return Ok(());
     }
     let path = place(HEARD)?;
-    let mut file = if held.is_on_card {
-        files.open(path).await?
-    } else {
-        // The first of a new list takes the place of the one before.
-        match files.delete(path).await {
-            Ok(()) | Err(Error::NotFound) => {}
-            Err(error) => return Err(error.into()),
-        }
-        let file = files.create(path).await?;
-        held.is_on_card = true;
-        file
+    let mut file = match files.open(path).await {
+        Err(Error::NotFound) => files.create(path).await?,
+        file => file?,
     };
     let mut text = [0; SLOT];
     let strength = held.strength(at);
@@ -131,20 +125,21 @@ pub async fn keep(files: &mut Files<'_>, held: &mut Held, at: u8, saved_as: Opti
         is_unknown: matches!(kept, Kept::Bits(_)),
     };
     let signal = match &kept {
-        Kept::Code(code) => code.lines(),
+        Kept::Code(code) => Some(code.lines()),
         Kept::Bits(_) => {
             card::write(files, place(UNKNOWN)?, &kept, &radio).await?.finish().await?;
-            lines(&[])
+            Some(lines(&[]))
         }
-        // It has a form of its own.
-        Kept::Report { .. } => lines(&[]),
+        Kept::Report { .. } => None,
     };
-    let length = if let Kept::Report { report, when } = &kept {
-        report::fill(report, (&radio, *when), beside.lines(), &mut text)
-    } else {
-        let all: &mut dyn Iterator<Item = Line<'_>> =
-            &mut [radio.lines(), signal, beside.lines()].into_iter().flatten();
-        Writer::new(all).fill(&mut text)
+    let length = match (signal, &kept) {
+        (Some(signal), _) => {
+            let all: &mut dyn Iterator<Item = Line<'_>> =
+                &mut [radio.lines(), signal, beside.lines()].into_iter().flatten();
+            Writer::new(all).fill(&mut text)
+        }
+        (None, Kept::Report { report, when }) => report::fill(report, (&radio, *when), beside.lines(), &mut text),
+        (None, _) => 0,
     };
     match text.get_mut(length..) {
         Some([]) | None => text = [0; SLOT],
@@ -196,7 +191,10 @@ pub async fn recall(
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
     held.empty();
-    let Some(mut file) = open(files).await? else { return Ok(()) };
+    let Some(mut file) = open(files).await? else {
+        held.is_on_card = true;
+        return Ok(());
+    };
     let mut text = [0; SLOT];
     let mut unknown = None;
     for at in 0..Rows::MOST as u8 {
@@ -222,7 +220,6 @@ pub async fn recall(
     {
         held.restore(at, None, &moment, beside.times, beside.saved_as.is_some());
     }
-    held.is_on_card = true;
     for at in held.in_order() {
         if held.times(at) == 0 {
             continue;
@@ -236,6 +233,20 @@ pub async fn recall(
             tell.fact(Found::Heard(heard)).await;
         }
     }
+    held.is_on_card = true;
+    Ok(())
+}
+
+/// Another list begins, here and on the card.
+pub async fn start_over(files: &mut Files<'_>, held: &mut Held) -> Result<(), Trouble> {
+    held.begin_list();
+    for path in [HEARD, UNKNOWN] {
+        match files.delete(place(path)?).await {
+            Ok(()) | Err(Error::NotFound) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    held.is_on_card = true;
     Ok(())
 }
 

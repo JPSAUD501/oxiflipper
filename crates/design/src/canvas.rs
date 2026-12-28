@@ -5,13 +5,18 @@ use core::ops::Range;
 use crate::{
     action::{Action, Aside},
     drawing::Drawing,
+    feel::Feel,
     frame::{Fit, Frame, HEIGHT, Ink, NamesRead, WIDTH},
+    glide::Trail,
     keys::{Key, Turn},
-    letters::Weight,
+    letters::{Weight, only_letters},
     list::{EARLY_LEFT, EARLY_RIGHT, TO_DOWN, TO_LEFT, TO_RIGHT, TO_UP},
+    passage::Stage,
+    scene::Past,
     theme::Theme,
     toward::Toward,
 };
+use oxiflipper_stays::Stays;
 
 /// A rectangle, in dots.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -88,6 +93,17 @@ impl Area {
     }
 }
 
+/// How much moves. The person sets it.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Stays)]
+pub enum Motion {
+    /// Everything that says something by it.
+    Full,
+    /// Only what goes on or takes long. One picture is there, and then the next one is. A picture that nobody sees on a
+    /// display, as in a test, is drawn so.
+    #[default]
+    Less,
+}
+
 /// The time, as a picture needs it. All in milliseconds.
 #[derive(Clone, Copy, Default)]
 pub struct Moment {
@@ -111,6 +127,9 @@ pub struct Moment {
     pub too_early: [bool; 6],
     /// The key that is down for what is done as it comes up.
     pub armed: Option<Key>,
+    pub motion: Motion,
+    /// What the picture before this one showed, so that an end comes out of what went on: see [`Frame::past`].
+    pub past: Past,
 }
 
 /// A part of the picture. It starts at 0, 0 whatever part it is, and nothing drawn on it leaves it.
@@ -126,6 +145,10 @@ pub struct Canvas<'f> {
     /// Where it is on the display. It may go past `visible`.
     part: Area,
     visible: Area,
+    /// Where things were. A picture at rest has none.
+    trail: Option<&'f mut Trail>,
+    /// See [`Self::again`].
+    is_again: bool,
     /// None for our own letters and icons.
     pub(crate) theme: Option<&'f Theme<'f>>,
 }
@@ -157,12 +180,20 @@ const fn apart(dots: u32) -> u16 {
 impl<'f> Canvas<'f> {
     pub fn new(frame: &'f mut Frame, turn: Turn, moment: Moment) -> Self {
         let top = Toward::of(turn);
-        Self { frame, held: turn, top, ink: Ink::Dark, moment, part: top.whole(), visible: top.whole(), theme: None }
+        let (part, visible) = (top.whole(), top.whole());
+        let (trail, is_again, theme) = (None, false, None);
+        Self { frame, held: turn, top, ink: Ink::Dark, moment, part, visible, trail, is_again, theme }
+    }
+
+    /// For a picture that shows how things get from where they were to where they are now.
+    pub fn with_trail(self, trail: &'f mut Trail) -> Self {
+        Self { trail: Some(trail), ..self }
     }
 
     pub fn part(&mut self, area: Area) -> Canvas<'_> {
         let part = area.moved(self.part.x, self.part.y);
-        Canvas { frame: self.frame, part, visible: self.visible.common(part), ..*self }
+        let visible = self.visible.common(part);
+        Canvas { frame: self.frame, part, visible, trail: self.trail.as_deref_mut(), ..*self }
     }
 
     /// The same part for what is turned: a word along the side of a chart, an arrow that points down. All that is drawn
@@ -182,7 +213,38 @@ impl<'f> Canvas<'f> {
     /// All of the display, as whoever holds it upright sees it, however it is held now. For what only has that shape:
     /// see [`Turn::upright`] for its keys.
     pub fn upright(&mut self) -> Canvas<'_> {
-        Canvas::new(self.frame, Turn::Portrait, self.moment).in_theme(self.theme)
+        let canvas = Canvas::new(self.frame, Turn::Portrait, self.moment);
+        Canvas { trail: self.trail.as_deref_mut(), is_again: self.is_again, theme: self.theme, ..canvas }
+    }
+
+    pub(crate) fn trail(&mut self) -> Option<&mut Trail> {
+        self.trail.as_deref_mut()
+    }
+
+    pub(crate) const fn is_again(&self) -> bool {
+        self.is_again
+    }
+
+    /// Clears this area and draws what is there once more, somewhere on its way. Only its dots count. What the picture
+    /// says and what the keys do on it is known from drawing it at rest, before this.
+    pub(crate) fn again(&mut self, area: Area, draw: impl FnOnce(&mut Canvas<'_>)) {
+        let said = self.frame.said();
+        let place = self.placed(area);
+        let mut canvas = self.part(self.area());
+        (canvas.visible, canvas.is_again) = (canvas.visible.common(place), true);
+        canvas.fill(area, Ink::Clear);
+        draw(&mut canvas);
+        self.frame.say(said);
+    }
+
+    /// The same area in the whole picture.
+    pub(crate) const fn placed(&self, area: Area) -> Area {
+        Area { x: self.part.x + area.x, y: self.part.y + area.y, ..area }
+    }
+
+    /// The same area of the whole picture in this part.
+    pub(crate) const fn in_part(&self, area: Area) -> Area {
+        Area { x: area.x - self.part.x, y: area.y - self.part.y, ..area }
     }
 
     /// All of the display, as whoever turns it to have the keys on the right sees it, however it is held now. For a wide
@@ -195,7 +257,8 @@ impl<'f> Canvas<'f> {
     /// as the display.
     pub fn sideways(&mut self) -> Canvas<'_> {
         let turn = if self.turn() == Turn::LeftHanded { Turn::LeftHanded } else { Turn::Landscape };
-        Canvas::new(self.frame, turn, self.moment)
+        let canvas = Canvas::new(self.frame, turn, self.moment);
+        Canvas { trail: self.trail.as_deref_mut(), is_again: self.is_again, theme: self.theme, ..canvas }
     }
 
     pub const fn area(&self) -> Area {
@@ -240,9 +303,21 @@ impl<'f> Canvas<'f> {
     }
 
     /// Puts a picture of the whole display here that was drawn somewhere else, for the same way to hold the device. These are
-    /// its [`strips`](Frame::strips).
-    pub const fn copy(&mut self, strips: &[u8; WIDTH * HEIGHT / 8]) {
+    /// its [`strips`](Frame::strips), and what of it is [`kept`](Frame::kept).
+    pub fn copy(&mut self, strips: &[u8; WIDTH * HEIGHT / 8], [left, right, top, bottom]: [u8; 4]) {
         self.frame.copy(strips);
+        if left < right && top < bottom {
+            self.frame.keep(left.into()..right.into(), top.into()..bottom.into());
+        }
+    }
+
+    /// All of this part stays as it is drawn when the person has a dark display, where all else is turned over. It is for
+    /// what is wrong or cannot be read as a negative: a code for the camera of a phone with the edge around it, a photo, a
+    /// night. What lies over it stays too.
+    pub fn keep(&mut self) {
+        if let Some((columns, rows)) = self.in_sight(self.area()) {
+            self.frame.keep(columns, rows);
+        }
     }
 
     pub fn dot(&mut self, x: i32, y: i32, ink: Ink) {
@@ -264,7 +339,7 @@ impl<'f> Canvas<'f> {
             is_clean &= (shown == 0 || self.dots(x, y, shown, Way::Down)) && shown == *dots;
         }
         if !is_clean {
-            self.frame.worsen(Fit::Broken);
+            self.worsen(Fit::Broken);
         }
     }
 
@@ -291,6 +366,9 @@ impl<'f> Canvas<'f> {
     ///
     /// A picture has thousands of dots, and one by one they take longer than all else that it needs. A byte of the
     /// display has eight of a column, so those go together, and the others at least share their place.
+    ///
+    /// In the firmware each loop has it in its place. An app has a copy of what it draws with, and less room than time.
+    #[cfg_attr(feature = "said", inline(always))]
     fn dots(&mut self, x: i32, y: i32, dots: u16, way: Way) -> bool {
         use Toward::{Down, Left, Right, Up};
         let (start, line) = if let Way::Down = way { (y, x as usize) } else { (x, y as usize) };
@@ -302,16 +380,24 @@ impl<'f> Canvas<'f> {
             (Down, Way::Across) | (Right, Way::Down) => back_from(WIDTH),
             (Down, Way::Down) | (Left, Way::Across) => back_from(HEIGHT),
         };
-        match (self.top, way) {
-            (Up, Way::Down) | (Left, Way::Across) => self.frame.dots_down(line, first, dots, self.ink),
-            (Down, Way::Down) | (Right, Way::Across) => self.frame.dots_down(WIDTH - 1 - line, first, dots, self.ink),
-            (Up, Way::Across) | (Right, Way::Down) => self.frame.dots_across(first, line, dots, self.ink),
-            (Down, Way::Across) | (Left, Way::Down) => self.frame.dots_across(first, HEIGHT - 1 - line, dots, self.ink),
+        // One place for each of the two, because all of this is in the loop that writes a letter.
+        let line = match (self.top, way) {
+            (Up, _) | (Left, Way::Across) | (Right, Way::Down) => line,
+            (Down, Way::Down) | (Right, Way::Across) => WIDTH - 1 - line,
+            (Down, Way::Across) | (Left, Way::Down) => HEIGHT - 1 - line,
+        };
+        if matches!((self.top, way), (Up | Down, Way::Down) | (Left | Right, Way::Across)) {
+            self.frame.dots_down(line, first, dots, self.ink)
+        } else {
+            self.frame.dots_across(first, line, dots, self.ink)
         }
     }
 
     pub(crate) fn worsen(&mut self, fit: Fit) {
-        self.frame.worsen(fit);
+        // What is on its way is cut by an edge, and lies over other things.
+        if cfg!(feature = "said") && !self.is_again {
+            self.frame.worsen(fit);
+        }
     }
 
     /// What OK acts on is only named in part, so nothing that takes a held key is offered.
@@ -331,6 +417,8 @@ impl<'f> Canvas<'f> {
     /// The title, which says which screen this is.
     pub(crate) fn name_screen(&mut self, title: &str) {
         self.frame.name_screen(title);
+        let title = self.frame.title();
+        self.trail().into_iter().for_each(|trail| trail.name_screen(title));
     }
 
     /// A name that has to be told apart before OK does anything.
@@ -338,9 +426,25 @@ impl<'f> Canvas<'f> {
         self.frame.add_name(name);
     }
 
+    /// Something here looks different after this many milliseconds, whatever happens: see [`Frame::next_in`]. Whoever
+    /// draws by the time of the [`Moment`] says so for as long as it goes on, because nothing else brings the next picture.
+    pub fn moves(&mut self, every: u32) {
+        self.frame.moves(every);
+    }
+
+    /// What is shown here, for the next picture.
+    pub(crate) const fn pass_on(&mut self, past: Past) {
+        self.frame.pass_on(past);
+    }
+
     /// All of a long name went by. This is its [`digest`](crate::frame::digest).
     pub(crate) fn finish_name(&mut self, name: u32) {
         self.frame.finish_name(name);
+    }
+
+    /// Where the keys are on this picture, for how they feel.
+    pub(crate) const fn feels(&mut self) -> &mut Feel {
+        self.frame.feels()
     }
 
     /// Whether it did before, on another screen of the same thing.
@@ -374,7 +478,7 @@ impl<'f> Canvas<'f> {
     /// that nobody would see. Here nothing does, so a picture where OK needs them is broken.
     pub(crate) fn need_clear(&mut self, words: &str) {
         let mut was_space = !words.is_empty();
-        let is_clear = words.chars().all(|letter| {
+        let is_clear = only_letters(words).all(|letter| {
             let is_space = matches!(letter, ' ' | '\n');
             let is_seen = if is_space { !was_space } else { Weight::Regular.has(letter) };
             was_space = is_space;
@@ -424,7 +528,7 @@ impl<'f> Canvas<'f> {
     /// For the words of a key: there have to be some, and all of them can be read.
     pub(crate) fn need_words(&mut self, words: &str) {
         let is_read = |letter: char| letter == ' ' || Weight::Regular.has(letter);
-        if words.bytes().all(|byte| byte == b' ') || !words.chars().all(is_read) {
+        if words.bytes().all(|byte| byte == b' ') || !only_letters(words).all(is_read) {
             self.worsen(Fit::Broken);
         }
     }
@@ -507,6 +611,7 @@ impl<'f> Canvas<'f> {
     }
 
     /// The place on the display, when it is in sight.
+    #[inline(always)]
     fn on_display(&self, x: i32, y: i32) -> Option<(usize, usize)> {
         if !self.visible.contains(x, y) {
             return None;
@@ -514,8 +619,26 @@ impl<'f> Canvas<'f> {
         Some(self.top.on_display(x as usize, y as usize))
     }
 
+    /// Where this is on the display as it is built, and what is out of sight is at the nearest edge of it.
+    pub(crate) fn nearest(&self, area: Area) -> (Range<usize>, Range<usize>) {
+        let (area, whole) = (self.placed(area), self.top.whole());
+        // `clamp` would bring the words of its panic into every app.
+        let near = |from: i32, to: i32, most: i32| {
+            let from = from.max(0).min(most - 1);
+            (from, to.max(1).min(most) - from)
+        };
+        let (x, width) = near(area.x, area.right(), whole.width);
+        let (y, height) = near(area.y, area.bottom(), whole.height);
+        self.top.ranges(Area { x, y, width, height })
+    }
+
+    pub(crate) const fn stage(&mut self) -> &mut Stage {
+        self.frame.stage_mut()
+    }
+
     /// Also just outside of this part.
-    pub(crate) fn is_dark(&self, x: i32, y: i32) -> bool {
+    #[cfg_attr(feature = "said", inline(always))]
+    pub fn is_dark(&self, x: i32, y: i32) -> bool {
         let (x, y) = (self.part.x + x, self.part.y + y);
         self.top.whole().contains(x, y) && {
             let (column, row) = self.top.on_display(x as usize, y as usize);
@@ -524,23 +647,28 @@ impl<'f> Canvas<'f> {
     }
 
     pub fn fill(&mut self, area: Area, ink: Ink) {
-        // Only what is in sight, so that a wrong size costs nothing.
+        if let Some((columns, rows)) = self.in_sight(area) {
+            self.frame.fill(columns, rows, ink);
+        }
+    }
+
+    /// Where this is on the display as it is built. Only what is in sight, so that a wrong size costs nothing.
+    fn in_sight(&self, area: Area) -> Option<(Range<usize>, Range<usize>)> {
         let place = area.moved(self.part.x, self.part.y).common(self.visible);
         if place.width == 0 || place.height == 0 {
-            return;
+            return None;
         }
-        let [left, top, right, bottom] = [place.x, place.y, place.right(), place.bottom()].map(|edge| edge as usize);
-        let (columns, rows) = match self.top {
-            Toward::Up => (left..right, top..bottom),
-            Toward::Right => (WIDTH - bottom..WIDTH - top, left..right),
-            Toward::Down => (WIDTH - right..WIDTH - left, HEIGHT - bottom..HEIGHT - top),
-            Toward::Left => (top..bottom, HEIGHT - right..HEIGHT - left),
-        };
-        self.frame.fill(columns, rows, ink);
+        Some(self.top.ranges(place))
     }
 
     /// Turns dark and clear around, leaving the four corner dots. It is what "selected" looks like.
     pub fn select(&mut self, area: Area) {
+        self.focus(area);
+        self.turn_over(area);
+    }
+
+    /// The same for what is not the thing itself, such as how long its key was held.
+    pub(crate) fn turn_over(&mut self, area: Area) {
         if area.width > 0 && area.height > 0 {
             self.fill(Area::new(area.x + 1, area.y, area.width - 2, 1), Ink::Flip);
             self.fill(Area::new(area.x, area.y + 1, area.width, area.height - 2), Ink::Flip);
@@ -613,4 +741,48 @@ impl<'f> Canvas<'f> {
             }
         }
     }
+
+    /// The same at three times its size, for the one picture of a whole display.
+    pub(crate) fn draw_huge(&mut self, drawing: &Drawing<'_>, x: i32, y: i32) {
+        /// How many of its columns go together: three dots of each, in the sixteen of a row.
+        const TOGETHER: i32 = 5;
+        for from in (0..drawing.width()).step_by(TOGETHER as usize) {
+            // With one more on each side.
+            let part = |row| drawing.part(from - 1, row);
+            let (mut up, mut here) = (0, part(0));
+            for row in 0..drawing.height() {
+                let down = part(row + 1);
+                let mut rows = [0_u16; 3];
+                for column in 1..=TOGETHER.min(drawing.width() - from) {
+                    let around =
+                        [up, here, down].map(|row| [column - 1, column, column + 1].map(|at| row >> at & 1 == 1));
+                    for (to, dots) in rows.iter_mut().zip(thrice(around)) {
+                        *to |= dots << (3 * (column - 1));
+                    }
+                }
+                for (dots, below) in rows.into_iter().zip(0..) {
+                    self.dots_across(x + 3 * from, y + 3 * row + below, dots);
+                }
+                (up, here) = (here, down);
+            }
+        }
+    }
+}
+
+/// The nine dots that one becomes among those around it. A stair is cut, and a corner stays one.
+fn thrice([[a, b, c], [d, e, f], [g, h, i]]: [[bool; 3]; 3]) -> [u16; 3] {
+    // Whether the two sides of each corner are alike, and unlike the other two.
+    let [ab, bc, dg, gi] = [
+        d == b && b != f && d != h,
+        b == f && b != d && f != h,
+        d == h && d != b && h != f,
+        h == f && h != d && f != b,
+    ];
+    let of = |is_cut: bool, side: bool| if is_cut { side } else { e };
+    let row = |[left, middle, right]: [bool; 3]| u16::from(left) | u16::from(middle) << 1 | u16::from(right) << 2;
+    [
+        row([of(ab, d), of(ab && e != c || bc && e != a, b), of(bc, f)]),
+        row([of(ab && e != g || dg && e != a, d), e, of(bc && e != i || gi && e != c, f)]),
+        row([of(dg, d), of(dg && e != i || gi && e != g, h), of(gi, f)]),
+    ]
 }

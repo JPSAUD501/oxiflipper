@@ -190,6 +190,15 @@ impl Wire for Wires<'_> {
         self.0.line().gone().await;
     }
 
+    fn is_asleep(&self) -> bool {
+        self.0.line().is_asleep()
+    }
+
+    async fn wake(&self) {
+        // One that does not let itself be woken stays as it is, and says so by that.
+        _ = self.0.wake().await;
+    }
+
     async fn send(&mut self, report: Report) -> Result<(), Gone> {
         match self.0.send(report).await {
             // A setup screen knows no mouse, and has nothing to do with it.
@@ -206,7 +215,7 @@ impl Wire for Wires<'_> {
     }
 
     async fn lamps(&self, known: Option<Lamps>) -> Lamps {
-        self.0.lamps_other_than(known.unwrap_or_default()).await
+        self.0.lamps_other_than(known).await
     }
 }
 

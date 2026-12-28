@@ -279,13 +279,13 @@ impl Loaded {
 
     /// The rows as they are after it. It says whether their file is to be written too.
     fn change(&mut self, edit: &Edit) -> bool {
-        let before = self.rows.clone();
         let added = match edit {
             Edit::Add { target, .. } => Some(self.list.row(target, At::New)),
             Edit::Remove { .. } | Edit::Shift { .. } | Edit::Moved { .. } | Edit::Reset => None,
         };
+        let is_shared = self.theirs.is_none() || self.rows.edit_is_shared(edit, added);
         self.rows.edit(edit, added);
-        self.theirs.is_none() || matches!(edit, Edit::Moved { .. }) || !before.shares_with(&self.rows)
+        is_shared
     }
 
     /// Writes our file with these rows in it, and then theirs, which then has the same order.
@@ -377,6 +377,12 @@ impl Reading {
         }
     }
 
+    /// Whether the files have more rows than the ones that come. There is room for the place of
+    /// [`Favorites::MOST`](oxiflipper_ui::Favorites::MOST).
+    pub const fn is_cut(&self) -> bool {
+        self.loaded.rows.is_cut()
+    }
+
     /// The next row, with its place in the list.
     pub async fn next(&mut self, files: &mut Files<'_>) -> Result<Option<(usize, Target)>, Error> {
         while let Some(row) = self.loaded.rows.all().get(self.next).copied() {
@@ -390,12 +396,12 @@ impl Reading {
     }
 }
 
-/// Gives each row of a list, in its order.
+/// Gives each row of a list, in its order, and says whether there are more: see [`Reading::is_cut`].
 pub async fn each(
     files: &mut Files<'_>,
     list: List,
     mut each: impl FnMut(usize, Target) -> ControlFlow<()>,
-) -> Result<(), Error> {
+) -> Result<bool, Error> {
     // Read where it stays, because what goes from place to place is on the stack twice.
     let mut reading = Reading::of(list);
     reading.read(files).await?;
@@ -404,13 +410,17 @@ pub async fn each(
             break;
         }
     }
-    Ok(())
+    Ok(reading.is_cut())
 }
 
 /// Does to the files what was done on the device. After an [`Edit::Moved`] the list is to be read again.
 pub async fn edit(files: &mut Files<'_>, list: List, edit: &Edit) -> Result<(), Error> {
     let mut loaded = Loaded::new(list);
     loaded.read(files).await?;
+    // What is written has only the rows that were read, and the rest would be gone.
+    if loaded.rows.is_cut() {
+        return Err(Error::TooLarge);
+    }
     if *edit == Edit::Reset {
         return reset(files, &mut loaded).await;
     }

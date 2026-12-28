@@ -2,12 +2,9 @@
 
 //! Every file of tests here, in one program: each program of its own would link the whole device again.
 
-#[path = "../../../protocols/u2f/tests/support/mod.rs"]
-mod chip;
 #[path = "../../update/tests/common/mod.rs"]
 mod common;
 mod device;
-mod shelf;
 
 mod back;
 mod badusb;
@@ -17,11 +14,13 @@ mod diagnostics;
 mod files;
 mod find;
 mod home;
+mod home_card;
 mod ibutton;
 mod infrared;
 mod kept;
 mod late;
 mod lent;
+mod lent_disk;
 mod lock;
 mod login;
 mod look;
@@ -32,8 +31,10 @@ mod parts;
 mod pins;
 mod rfid;
 mod screens;
+mod scripts;
 mod settings;
 mod subghz;
+mod taken;
 mod update;
 
 /// Cargo looks for no other file, so one that is missing above would never run.

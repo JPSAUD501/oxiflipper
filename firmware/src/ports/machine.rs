@@ -292,7 +292,7 @@ fn trouble(error: Error) -> Trouble {
         Error::Gone => Trouble::NoCard,
         Error::InUse => Trouble::InUse,
         Error::Full | Error::FolderFull => Trouble::Full,
-        Error::Protected => Trouble::Locked,
+        Error::Protected | Error::Locked => Trouble::Locked,
         _ => Trouble::Failed,
     }
 }

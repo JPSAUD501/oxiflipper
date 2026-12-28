@@ -3,16 +3,9 @@
 //! Made-up mods, for the pictures of the documentation and the checks that go over all screens.
 
 use oxiflipper_design::{Line, Scroll, Text};
-use oxiflipper_ports::mods::{
-    About, Bus, Delete, Dots, Installed, Key, Listed, ModName, Refusal, Right, Rights, Trust, Wiring,
-};
-use oxiflipper_ui::{Both, words::card};
+use oxiflipper_ports::mods::{About, Bus, Delete, Dots, Installed, Key, Listed, Refusal, Right, Rights, Trust, Wiring};
 
-use crate::{
-    Among, How, Mods, Screen, Under, What,
-    known::Known,
-    words::{NOT_DONE, NOT_HERE, ONE_IS_OPEN, TOO_MANY_FAVORITES},
-};
+use crate::{Again, Among, How, Mods, Reason, Screen, Under, What, Why, known::Known};
 
 /// A snake, a clock and a ladder, as their makers would draw them.
 const ICONS: [Dots; 3] = [
@@ -59,6 +52,7 @@ fn snake() -> About {
         rights,
         wiring: Wiring::default(),
         transmits: false,
+        is_for_fun: true,
         made_for: Text::of("0.4"),
         here: Text::of("0.3"),
         license: Text::of("GPL-3.0"),
@@ -74,6 +68,7 @@ fn remote() -> About {
         name: Text::of("Fan Remote"),
         purpose: Text::of("Turns a ceiling fan on and off"),
         transmits: true,
+        is_for_fun: false,
         path: Text::of("/ext/apps/Sub-GHz/Fan Remote.oxi"),
         ..snake()
     }
@@ -87,6 +82,7 @@ fn plain() -> About {
         trust: Trust::Unknown,
         file_bytes: None,
         rights: Rights::default(),
+        is_for_fun: false,
         wiring: Wiring { bus: Some(Bus::Serial), pins: [13, 14, 0, 0, 0, 0] },
         path: Text::of("/ext/apps/GPIO/GPS Speedometer.oxi"),
         ..snake()
@@ -127,8 +123,8 @@ pub(crate) fn give_all(give: &mut dyn FnMut(&'static str, Mods)) {
     give("opening", Mods { has_groups: true, ..Mods::new(Screen::Groups) });
 
     give("", games());
-    give("end", Mods { row: 5, ..games() });
-    give("pick", Mods { is_picking: true, ..games() });
+    give("end", Mods { row: 4, ..games() });
+    give("pick", Mods { why: Why::Pick, ..games() });
     let codes = ["Barcode", "QR Code"].into_iter().zip([9, 1]).map(|(name, at)| listed(name, at));
     give("", with(Mods::list(Among::For(Line::of("/ext/notas/Wi-Fi.txt"))), codes));
     let odd = |refused, name| Listed { refused, ..listed(name, 9) };
@@ -167,18 +163,18 @@ pub(crate) fn give_all(give: &mut dyn FnMut(&'static str, Mods)) {
     give("", at(snake(), Screen::Reason { under, refusal: Refusal::TooNew, scroll: Scroll::default() }));
     let nobody = Mods::new(Screen::Reason { under, refusal: Refusal::Gone, scroll: Scroll::default() });
     give("gone", nobody);
-    let nothing = Both("", "");
-    for (words, heading, why) in [
-        ("", NOT_DONE, nothing),
-        ("busy", NOT_DONE, ONE_IS_OPEN),
-        ("favorites", NOT_DONE, TOO_MANY_FAVORITES),
-        ("planned", NOT_DONE, NOT_HERE),
+    for (words, why, again) in [
+        ("", Reason::Failed, Again::Open(What::Key(snake().key))),
+        ("busy", Reason::Busy, Again::Open(What::Key(snake().key))),
+        ("favorites", Reason::FavoritesFull, Again::Favorites),
+        ("planned", Reason::NotHere, Again::Nothing),
+        ("deleting", Reason::NotDeleted, Again::Delete),
+        ("open", Reason::IsOpen, Again::Delete),
     ] {
-        give(words, at(snake(), Screen::NotDone { under, heading: heading.into(), why: why.into() }));
+        give(words, at(snake(), Screen::NotDone { under, why, again }));
     }
-    give("card", Mods::new(Screen::NotDone { under, heading: card::NOT_READ.into(), why: nothing.into() }));
+    give("card", Mods::new(Screen::NotDone { under, why: Reason::NotRead, again: Again::List }));
 
-    give("", Mods { screen: Screen::Manage, row: 2, ..games() });
     give("", at(snake(), Screen::Item { selected: 0 }));
     give("end", at(snake(), Screen::Item { selected: 5 }));
     give("new", at(plain(), Screen::Item { selected: 0 }));
@@ -193,6 +189,9 @@ pub(crate) fn give_all(give: &mut dyn FnMut(&'static str, Mods)) {
     give("", at(snake(), Screen::Delete { selected: 0, fits_trash: true }));
     give("too-large", at(snake(), Screen::Delete { selected: 0, fits_trash: false }));
 
+    let path = Line::of("/ext/apps/Games/Snake.oxi");
+    give("", Mods { why: Why::Delete, ..Mods::new(Screen::Looking { path }) });
+
     let id = || Text::of("snake");
     give(
         "",
@@ -204,9 +203,10 @@ pub(crate) fn give_all(give: &mut dyn FnMut(&'static str, Mods)) {
         }),
     );
     let installed = Installed { id: id(), version: Text::of("1.2"), replaced: None };
-    give("", Mods::new(Screen::Installed(installed)));
+    let named = |screen| Mods { name: Text::of("Snake"), ..Mods::new(screen) };
+    give("", named(Screen::Installed(installed)));
     let how = Delete { is_for_good: false, keeps_files: false };
-    give("", Mods::new(Screen::Deleting { under, key: Key::Mod(id()), how, percent: Some(40) }));
-    give("", Mods { name: ModName::default(), ..Mods::new(Screen::Deleted { under, number: Some(7) }) });
-    give("for-good", Mods::new(Screen::Deleted { under, number: None }));
+    give("", named(Screen::Deleting { under, key: Key::Mod(id()), how, percent: Some(40) }));
+    give("", named(Screen::Deleted { under, number: Some(7) }));
+    give("for-good", named(Screen::Deleted { under, number: None }));
 }

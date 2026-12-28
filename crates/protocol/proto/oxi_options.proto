@@ -135,4 +135,9 @@ message Size {
   bool is_kept = 4;
   // Nothing can be done without it. So it is with a target too.
   bool is_required = 5;
+  // A longer text goes into a file on the SD card, and the field with this name says which. A program on a computer does
+  // that by itself, so what a model reads has no limit.
+  string in_file = 6;
+  // There can be more things than one answer has. A program on a computer asks for the next ones by itself.
+  bool goes_on = 7;
 }

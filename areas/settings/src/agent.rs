@@ -16,7 +16,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{
-    App, Options as _, Settings as Device, Shell, Stays, Unchanged,
+    App, Options as _, Settings as Device, Shell, Stays, Unchanged, Wrong,
     options::{Counts, Kind, LONGEST, Setting, Unset},
     settings::{Alarm, Alarms, Days},
 };
@@ -211,7 +211,7 @@ pub fn answer<A: App>(
             give(Reply::AlarmList(AlarmListResult { alarms: &all[..count] }));
         }
         Request::AlarmSave(asked) => {
-            let alarm = read_alarm(asked).ok_or(ProblemCode::Invalid)?;
+            let alarm = read_alarm(asked).map_err(|wrong| shell.refuses(wrong))?;
             let mut alarms = shell.settings.alarms;
             let at = asked.number.checked_sub(1).map(|at| at as usize);
             if at.is_some_and(|at| at >= alarms.count()) {
@@ -357,10 +357,11 @@ fn change<A: App>(shell: &mut Shell<A>, asked: &SettingsSet<'_>) -> Result<Chang
 }
 
 fn set<A: App>(shell: &mut Shell<A>, key: &str, to: Option<&str>) -> Result<(), ProblemCode> {
-    shell.change_for_program(key, to).map_err(|why| match why {
+    let Err(why) = shell.change_for_program(key, to) else { return Ok(()) };
+    Err(match why {
         Unchanged::NotNow(code) => code,
         Unchanged::Unset(Unset::NotFound) => ProblemCode::NotFound,
-        Unchanged::Unset(Unset::Invalid(_)) => ProblemCode::Invalid,
+        Unchanged::Unset(Unset::Invalid(_)) => shell.refuses(Wrong::value("value")),
         Unchanged::Unset(Unset::OnlyForPerson(_)) => ProblemCode::Refused,
     })
 }
@@ -404,15 +405,17 @@ fn write_days(days: Days) -> Text<32> {
 }
 
 /// There is none for a time or a day that does not exist.
-fn read_alarm(asked: &AlarmSave<'_>) -> Option<Alarm> {
-    let mut alarm = Alarm::at(u8::try_from(asked.hour).ok()?, u8::try_from(asked.minute).ok()?)?;
+fn read_alarm(asked: &AlarmSave<'_>) -> Result<Alarm, Wrong> {
+    let hour = u8::try_from(asked.hour).ok().filter(|hour| *hour < 24).ok_or(Wrong::value("hour"))?;
+    let minute = u8::try_from(asked.minute).ok().and_then(|minute| Alarm::at(hour, minute));
+    let mut alarm = minute.ok_or(Wrong::value("minute"))?;
     for day in asked.days.split_whitespace() {
-        let at = DAYS.iter().position(|other| *other == day)?;
+        let at = DAYS.iter().position(|other| *other == day).ok_or(Wrong::value("days"))?;
         // To say one twice does not take it away.
         alarm.days = if alarm.days.has(at) { alarm.days } else { alarm.days.turned(at) };
     }
     alarm.is_on = !asked.is_off;
-    Some(alarm)
+    Ok(alarm)
 }
 
 fn as_message(at: usize, alarm: Alarm, days: &str, now: Stamp) -> oxi::Alarm<'_> {

@@ -7,6 +7,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_rfid::{Card as Badge, Protocol};
 use oxiflipper_tags::Chip;
+use oxiflipper_ui::Wrong;
 
 use crate::{
     Done, First, InHand, Rfid, Work, Written,
@@ -15,14 +16,14 @@ use crate::{
 };
 
 impl Rfid {
-    pub(super) fn ask_copying(&mut self, request: &Request<'_>) -> Result<(), ProblemCode> {
+    pub(super) fn ask_copying(&mut self, request: &Request<'_>) -> Result<(), Wrong> {
         match request {
             Request::TagCopy(copy) => {
                 // A 125 kHz card is its number, so there is no memory to copy on its own.
                 if copy.part == TagCopyPart::Memory {
-                    return Err(ProblemCode::Unsupported);
+                    return Err(ProblemCode::Unsupported.into());
                 }
-                let (old, new) = (password_bytes(copy.password)?, password_bytes(copy.lock)?);
+                let (old, new) = (password_bytes(copy.password, "password")?, password_bytes(copy.lock, "lock")?);
                 let (hand, card, from) = match copy.path {
                     "" => {
                         let card = card_of(copy.kind, copy.uid)?;
@@ -36,7 +37,7 @@ impl Rfid {
                 // The guard only works when the number is in the card's own kind; a saved one is read later.
                 let there = match (copy.over, &from) {
                     ([], _) | (_, Some(_)) => None,
-                    (over, None) => Some(Badge::new(card.protocol(), over).ok_or(ProblemCode::Invalid)?),
+                    (over, None) => Some(Badge::new(card.protocol(), over).ok_or(Wrong::value("over"))?),
                 };
                 let path = from.clone();
                 let work = Work::Copy { card, there, old, new, path, from };
@@ -45,19 +46,19 @@ impl Rfid {
             }
             Request::RfidUnlock(unlock) => {
                 if unlock.passwords.len() % 4 != 0 {
-                    return Err(ProblemCode::Invalid);
+                    return Err(Wrong::value("passwords"));
                 }
                 let first =
                     First::of(unlock.passwords.as_chunks::<4>().0.iter().map(|bytes| u32::from_be_bytes(*bytes)));
                 // An unlocked T5577 reads as an EM4100, so the number it will say is read as one.
                 let there = match unlock.over {
                     [] => None,
-                    over => Some(Badge::new(Protocol::Em4100, over).ok_or(ProblemCode::Invalid)?),
+                    over => Some(Badge::new(Protocol::Em4100, over).ok_or(Wrong::value("over"))?),
                 };
                 let work = Work::Unlock { there, first, and_known: unlock.and_known };
                 self.run(work);
             }
-            _ => return Err(ProblemCode::Unsupported),
+            _ => return Err(ProblemCode::Unsupported.into()),
         }
         Ok(())
     }
@@ -102,10 +103,10 @@ impl Rfid {
 }
 
 /// Four bytes make a password, nothing makes none, and anything else is wrong. Zero is a password like any other.
-fn password_bytes(bytes: &[u8]) -> Result<Option<u32>, ProblemCode> {
+fn password_bytes(bytes: &[u8], field: &'static str) -> Result<Option<u32>, Wrong> {
     match bytes {
         [] => Ok(None),
         [a, b, c, d] => Ok(Some(u32::from_be_bytes([*a, *b, *c, *d]))),
-        _ => Err(ProblemCode::Invalid),
+        _ => Err(Wrong::value(field)),
     }
 }

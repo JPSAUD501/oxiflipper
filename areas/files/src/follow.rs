@@ -9,8 +9,7 @@ use oxiflipper_design::Line;
 use oxiflipper_files::{Change, Data, Place, Update};
 use oxiflipper_ports::{Files, Path};
 use oxiflipper_storage::Error;
-
-use crate::names::is_in;
+use oxiflipper_trash::is_in;
 
 /// A field for each thing in a folder that has something of its own: "/Demos/notes.txt: pt-BR".
 struct List {
@@ -28,7 +27,7 @@ pub async fn goes(files: &mut Files<'_>, from: &str, to: Option<&str>) -> Result
     for list in LISTS {
         // A list has a line for few files, so one is written at a time.
         while let Some((place, value)) = list.find(files, from).await? {
-            let rest = place.as_str().strip_prefix(list.key(from).unwrap_or_default()).unwrap_or_default();
+            let rest = place.as_str().get(list.key(from).map_or(0, str::len)..).unwrap_or_default();
             let now = to.and_then(|to| list.key(to)).map(|to| Line::from_format(format_args!("{to}{rest}")));
             let now = now.as_ref().map(|now| (now.as_str(), Change::Set(Data::Text(value.as_str()))));
             let old = (place.as_str(), Change::Remove);
@@ -42,7 +41,7 @@ pub async fn goes(files: &mut Files<'_>, from: &str, to: Option<&str>) -> Result
 impl List {
     /// What the list calls something that is in its folder, or the folder itself.
     fn key<'p>(&self, path: &'p str) -> Option<&'p str> {
-        path.strip_prefix(self.folder).filter(|key| key.is_empty() || key.starts_with('/'))
+        path.get(self.folder.len()..).filter(|_| is_in(path, self.folder))
     }
 
     /// The first field for this path or for something in it.

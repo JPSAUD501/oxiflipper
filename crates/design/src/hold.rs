@@ -5,10 +5,10 @@
 
 use crate::{
     Drawing, Icon,
-    canvas::{Area, Canvas},
+    canvas::{Area, Canvas, Motion},
     drawing,
     frame::Ink,
-    message::{Picture, WAVE},
+    message::Picture,
     motion::STEP,
 };
 
@@ -118,6 +118,16 @@ const SOCKET: Drawing = drawing!(
     "....#####...."
 );
 
+const WAVE: Drawing = drawing!(
+    "#.."
+    ".#."
+    ".##"
+    ".##"
+    ".##"
+    ".#."
+    "#.."
+);
+
 impl Hold {
     pub(crate) const WIDTH: i32 = 44;
     pub(crate) const HEIGHT: i32 = 36;
@@ -139,8 +149,23 @@ impl Hold {
     /// comes once and stays, because the person is the one who does it now.
     pub(crate) fn draw(self, canvas: &mut Canvas<'_>, is_on: bool) {
         const DROP: i32 = 2;
-        let step = (canvas.moment().age / STEP).min(3) as i32;
-        let away = DROP * (3 - step);
+        const STEPS: u32 = 3;
+        /// How long a wave is there, and then is not.
+        const BEAT: u32 = 3 * STEP;
+        let moment = canvas.moment();
+        // Whoever reads all at once is a program, and sees it where it stays.
+        let step = match moment.motion {
+            Motion::Full if !moment.reads_all => (moment.age / STEP).min(STEPS),
+            _ => STEPS,
+        };
+        let away = DROP * (STEPS - step) as i32;
+        if step < STEPS {
+            canvas.moves(STEP);
+        }
+        if is_on {
+            canvas.moves(BEAT - moment.now % BEAT);
+        }
+        let has_waves = is_on && (moment.reads_all || moment.now / BEAT % 3 != 1);
         let (thing, x, y) = match self {
             Self::Card => (&CARD, 4, 9 + away),
             Self::Reader => (&READER, 6, 11),
@@ -161,7 +186,7 @@ impl Hold {
             }
         }
         canvas.draw(thing, x, y);
-        if is_on && canvas.moment().age / (3 * STEP) % 3 != 1 {
+        if has_waves {
             let y = y - if matches!(self, Self::Card | Self::Key) { away } else { 0 };
             let y = y + thing.height() - WAVE.height() - 1;
             let (left, right) = (x - 2, x + thing.width() + 1);

@@ -1,0 +1,40 @@
+# From home to each area and back.
+wait 600
+press left
+screen home.read
+wait 500
+press right x4
+screen home.more
+wait 600
+press down ok
+screen files.list
+wait 900
+press back
+wait 500
+press down ok
+screen subghz
+wait 900
+press back
+wait 500
+press down ok
+wait 900
+press back
+wait 500
+press down ok
+screen scripts
+wait 900
+press back
+wait 500
+press down ok
+screen pins
+wait 900
+press back
+wait 500
+press down x2 ok
+screen settings
+wait 900
+press back
+wait 500
+press back
+screen home.favorites
+wait 800

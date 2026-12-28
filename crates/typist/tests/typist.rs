@@ -61,9 +61,12 @@ impl<T> Watched<T> {
 #[derive(Default)]
 struct Line {
     is_here: bool,
+    is_asleep: bool,
+    /// It lets a keyboard wake it.
+    may_wake: bool,
     /// The computer takes nothing.
     is_stuck: bool,
-    lamps: Lamps,
+    lamps: Option<Lamps>,
     heard: Vec<Report>,
 }
 
@@ -80,6 +83,14 @@ impl Wire for FakeWire {
         self.0.until(|line| !line.is_here).await;
     }
 
+    fn is_asleep(&self) -> bool {
+        self.0.value.borrow().is_asleep
+    }
+
+    async fn wake(&self) {
+        self.0.change(|line| (line.is_here, line.is_asleep) = (line.may_wake, !line.may_wake));
+    }
+
     async fn send(&mut self, report: Report) -> Result<(), Gone> {
         self.0.until(|line| !line.is_here || !line.is_stuck).await;
         self.0.change(|line| {
@@ -92,8 +103,8 @@ impl Wire for FakeWire {
     async fn settle(&mut self) {}
 
     async fn lamps(&self, known: Option<Lamps>) -> Lamps {
-        self.0.until(|line| line.lamps != known.unwrap_or_default()).await;
-        self.0.value.borrow().lamps
+        self.0.until(|line| line.lamps.is_some() && line.lamps != known).await;
+        self.0.value.borrow().lamps.unwrap_or_default()
     }
 }
 
@@ -446,6 +457,27 @@ fn a_remote_keeps_its_keys_down_from_one_job_to_the_next() {
     world.wait(1);
     assert_eq!(world.log(), ["nothing"]);
     assert_eq!(world.link(), None);
+}
+
+#[test]
+fn a_computer_that_sleeps_is_there_and_wakes_when_it_lets_a_keyboard_do_it() {
+    let mut world = World::new();
+    world.join(Some(Way::Cable), Asker::Person);
+    world.cable.change(|line| line.is_asleep = true);
+    assert_eq!(world.link(), Some(Link::Waits(Way::Cable)), "it never knew the device");
+    world.arrive(Way::Cable);
+    assert_eq!(world.link(), Some(Link::Here(Way::Cable)));
+    world.go_away(Way::Cable);
+    assert_eq!(world.link(), Some(Link::Asleep));
+    for (may_wake, link) in [(false, Link::Asleep), (true, Link::Here(Way::Cable))] {
+        world.cable.change(|line| line.may_wake = may_wake);
+        world.typist.wake();
+        world.settle();
+        assert_eq!(world.link(), Some(link));
+    }
+    // A cable that is out is another thing.
+    world.go_away(Way::Cable);
+    assert_eq!(world.link(), Some(Link::Waits(Way::Cable)));
 }
 
 #[test]

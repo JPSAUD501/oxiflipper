@@ -11,12 +11,13 @@ use std::rc::Rc;
 
 use oxiflipper_app::{Job as Errand, Needs, News as Heard, Runner, Tell};
 use oxiflipper_area_files::Worker;
+use oxiflipper_area_home as home;
 use oxiflipper_area_ibutton::{Bench, Shelf};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key as Button, Turn};
 use oxiflipper_ibutton::{Cyfral, Decoder, Key, Rom};
-use oxiflipper_ports::{Desk, Files, Slot, Stop, serve};
-use oxiflipper_pretend::{HeldKey, Tasks};
+use oxiflipper_ports::{Desk, Files, Slot, Stop, mods::Mods, serve};
+use oxiflipper_pretend::{HeldKey, Mods as Installed, Tasks};
 use oxiflipper_protocol::oxi::{
     Effect, IbuttonSearch, JobFound, ProblemCode, Request, ScreenContent, TagContents, TagCopy, TagCopyPart,
     TagCopyResultEnd, TagEdit, TagFacts, TagRead, TagReadTechnology, TagSave, TagUse,
@@ -42,6 +43,7 @@ type News = RefCell<VecDeque<(u32, Told<Found>)>>;
 struct Room {
     device: oxiflipper_pretend::Device,
     desks: [Desk; 2],
+    mods: Installed,
     shelf: Cell<Option<Box<Shelf>>>,
     /// What a work has of its area, on the way back.
     kept: Cell<Option<(Place, Kept)>>,
@@ -50,8 +52,10 @@ struct Room {
 
 impl Room {
     fn new() -> Self {
+        let device = oxiflipper_pretend::Device::new();
         Self {
-            device: oxiflipper_pretend::Device::new(),
+            mods: Installed::new(device.card.clone()),
+            device,
             desks: [Desk::new(), Desk::new()],
             shelf: Cell::new(Some(Box::default())),
             kept: Cell::new(None),
@@ -86,6 +90,13 @@ impl Room {
                 let ending = self.run(number, does, Found::Files).await;
                 self.kept.set(Some((place, Kept::Files(held))));
                 ending
+            }
+            // It is of the tabs, where a key goes that was saved.
+            Work::Home(work) => {
+                let (mut files, mut mods) = (Files::new(&self.desks[0]), Mods::new(&self.mods));
+                let mut tell = |found| self.news.borrow_mut().push_back((number, Told::Found(Found::Home(found))));
+                let done = home::run(&mut files, &mut mods, &work, &System::has_screen, &mut tell).await;
+                done.map_or_else(Ending::Failed, |()| Ending::Done)
             }
             _ => panic!("nothing else has any work"),
         };
@@ -157,7 +168,7 @@ impl World<'_> {
                 self.jobs += 1;
                 Some(self.jobs)
             };
-            let Some(order) = device.order(begin) else { return };
+            let Some(order) = device.next(begin) else { return };
             self.begin(device, order);
         }
     }
@@ -284,7 +295,7 @@ const ON_CARD: &str = "ibutton/Gate.ibtn";
 
 #[test]
 fn a_key_is_read_saved_and_used_at_a_reader() {
-    use Button::{Back, Ok};
+    use Button::{Back, Down, Ok};
     let room = Room::new();
     room.device.card.put(ON_CARD, FILE.as_bytes());
     let mut port = Port::new(&room);
@@ -294,11 +305,12 @@ fn a_key_is_read_saved_and_used_at_a_reader() {
     assert_eq!(port.screen(), "ibutton.found");
 
     // There is a gate already, so this is the second one.
-    port.press(&[Ok, Ok]);
+    port.press(&[Ok, Down, Ok]);
     assert_eq!(port.screen(), "ibutton.saved");
     assert_eq!(port.file("ibutton/Gate 2.ibtn"), FILE);
     port.wait(1500);
-    assert_ne!(port.screen(), "ibutton.saved", "it goes away by itself");
+    let where_it_is = ("home.cards".to_owned(), "Gate 2".to_owned());
+    assert_eq!((port.screen(), port.device.selected()), where_it_is, "it goes to where the key is now");
 
     port.open("", Some("/ext/ibutton/Gate 2.ibtn"));
     assert_eq!(port.screen(), "ibutton.ready");
@@ -346,7 +358,7 @@ fn back_leaves_after_a_key_was_read_from_the_list_of_all() {
 
 #[test]
 fn a_key_that_nobody_saved_is_still_there_later() {
-    use Button::{Back, Ok};
+    use Button::{Back, Down, Ok};
     let (room, large) = (Room::new(), large());
     let is_there = || room.device.card.file("ibutton/.draft.ibtn").is_some();
     let mut port = Port::new(&room);
@@ -361,7 +373,7 @@ fn a_key_that_nobody_saved_is_still_there_later() {
 
     port.open("", Some(DRAFT));
     assert_eq!(port.screen(), "ibutton.found");
-    port.press(&[Ok, Ok]);
+    port.press(&[Ok, Down, Ok]);
     assert_eq!((port.file(ON_CARD), is_there()), (large_file(&large), false));
 
     // One that is typed is no less work.
@@ -415,7 +427,7 @@ fn a_key_with_a_wrong_check_is_only_kept_when_the_person_wants_it() {
     port.wait(800);
     assert_eq!(port.screen(), "ibutton.unsure");
     port.press(&[Button::Down, Button::Ok, Button::Ok]);
-    assert_eq!(port.file("ibutton/Gate.ibtn"), FILE.replace("22\n", "23\n"));
+    assert_eq!(port.file("ibutton/DS1990 25-12-2026 12.30.ibtn"), FILE.replace("22\n", "23\n"));
 }
 
 #[test]

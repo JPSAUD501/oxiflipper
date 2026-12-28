@@ -29,8 +29,8 @@ use oxiflipper_chat::{self as chat, Around, Chat};
 use oxiflipper_design::{Key, Signal};
 use oxiflipper_parts::{identity, keys::Contacts};
 use oxiflipper_ports::{
-    Antenna, Barred, Exchange, Heard, LONGEST_PACKET, Limits, Listening, Permit, Radio, Sender, Stop, Tuning, Unheard,
-    Unsent, Untuned,
+    Antenna, Barred, Copies, Exchange, Heard, LONGEST_PACKET, Limits, Listening, Permit, Radio, Sender, Stop, Tuning,
+    Unheard, Unsent, Untuned,
 };
 use oxiflipper_services::log::{LONGEST, Level as LogLevel, Read};
 use oxiflipper_signal::{Carrier, Encoder, Level, Pulse, Repeat, Source};
@@ -122,7 +122,11 @@ mod watch;
 use board::Board;
 use keys::Keys;
 use platform::region;
-use ports::radio::{SubGhz, half::Half, wire::DataWire};
+use ports::radio::{
+    SubGhz,
+    half::Half,
+    wire::{DataWire, Outlets},
+};
 use radios::{
     spi::Wires,
     subghz::{Data, inside},
@@ -193,14 +197,15 @@ macro_rules! radio {
             second: bench.dma2_channel_2.reborrow(),
             rings: $rings.reborrow(),
         });
-        let wire = DataWire::new(bench.timer_2.reborrow(), bench.subghz_data.reborrow(), &lane, $speaker);
+        let outlets = Outlets { speaker: $speaker, pin_17: None };
+        let wire = DataWire::new(bench.timer_2.reborrow(), bench.subghz_data.reborrow(), &lane, &outlets);
         let mut half = Half::new("inside", chip!(bench), wire, $law);
         let mut $radio = SubGhz::new(&mut half, None, $law);
     };
 }
 
 fn at(hertz: u32, registers: &[u8]) -> Tuning<'_> {
-    Tuning { hertz, registers, from: Antenna::Automatic, has_sound: false }
+    Tuning { hertz, registers, from: Antenna::Automatic, is_isolated: false, copies: Copies::default() }
 }
 
 fn am650() -> &'static [u8] {
@@ -458,6 +463,8 @@ impl oxiflipper_ports::Person for Messages {
         self.0.set(self.0.get() + 1);
     }
 
+    fn own(&self, _: oxiflipper_ports::Sign) {}
+
     fn quiet(&self) {}
 }
 
@@ -571,7 +578,7 @@ struct Listened {
 /// time how loud it is.
 async fn listen(radio: &mut dyn Radio) -> Listened {
     let mut heard = Listened { right: 0, wrong: 0, loud: true };
-    if radio.tune(&Tuning { has_sound: true, ..at(REMOTE, am650()) }).is_err() {
+    if radio.tune(&Tuning { copies: Copies { on_speaker: true, on_pin: false }, ..at(REMOTE, am650()) }).is_err() {
         return heard;
     }
     let (ear, meter) = radio.listen();

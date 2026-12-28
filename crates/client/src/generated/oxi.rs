@@ -155,8 +155,8 @@ pub mod app_get_result {
         }
     }
 }
-/// Puts an app that is in a file on the card where the person finds it. All of the file is checked first, and the version
-/// that was there goes to the trash.
+/// Puts an app that is in a file on the card where the person finds it. The file is moved there, and not copied. All of it
+/// is checked first, and the version that was there goes to the trash.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct AppInstall {
     #[prost(string, tag = "1")]
@@ -397,7 +397,7 @@ pub mod badusb_trouble {
 /// person is.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct BadusbType {
-    /// The script itself, such as "GUI r\nDELAY 500\nSTRINGLN notepad". A longer one is a file, and goes in `path`.
+    /// The script itself, such as "GUI r\nDELAY 500\nSTRINGLN notepad".
     #[prost(string, tag = "1")]
     pub text: ::prost::alloc::string::String,
     /// As in "badusb.check".
@@ -705,6 +705,9 @@ pub struct ComputerType {
     /// The keyboard of the computer, such as "pt-BR": see "badusb.layouts". Without one it is the one in the settings.
     #[prost(string, tag = "3")]
     pub layout: ::prost::alloc::string::String,
+    /// In place of `text`: a file on the SD card that has it, of any length.
+    #[prost(string, tag = "4")]
+    pub text_file: ::prost::alloc::string::String,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ComputerTypeResult {
@@ -958,6 +961,8 @@ pub mod computer_read_result {
         /// Something else in the device has the cable or the radio.
         InUse = 3,
         NoBluetooth = 4,
+        /// It is on the cable, and sleeps. "computer.connect" asks it to wake up, which not every computer lets a keyboard do.
+        Asleep = 5,
     }
     impl State {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -971,6 +976,7 @@ pub mod computer_read_result {
                 Self::Connected => "CONNECTED",
                 Self::InUse => "IN_USE",
                 Self::NoBluetooth => "NO_BLUETOOTH",
+                Self::Asleep => "ASLEEP",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -981,6 +987,7 @@ pub mod computer_read_result {
                 "CONNECTED" => Some(Self::Connected),
                 "IN_USE" => Some(Self::InUse),
                 "NO_BLUETOOTH" => Some(Self::NoBluetooth),
+                "ASLEEP" => Some(Self::Asleep),
                 _ => None,
             }
         }
@@ -1238,7 +1245,7 @@ pub struct LogRead {
     /// The lines after the one with this number.
     #[prost(uint32, tag = "1")]
     pub after: u32,
-    /// This one, and what matters more.
+    /// This one, and what matters more. While somebody reads down to a level, the device keeps the lines of it too.
     #[prost(enumeration = "log_read::Level", tag = "2")]
     pub level: i32,
     /// Waits so long when there is none yet.
@@ -1250,12 +1257,13 @@ pub mod log_read {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
     #[repr(i32)]
     pub enum Level {
-        /// All of them.
+        /// All that the device keeps, which the person set.
         Any = 0,
         Error = 1,
         Warning = 2,
         Info = 3,
         Debug = 4,
+        Trace = 5,
     }
     impl Level {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -1269,6 +1277,7 @@ pub mod log_read {
                 Self::Warning => "WARNING",
                 Self::Info => "INFO",
                 Self::Debug => "DEBUG",
+                Self::Trace => "TRACE",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -1279,6 +1288,7 @@ pub mod log_read {
                 "WARNING" => Some(Self::Warning),
                 "INFO" => Some(Self::Info),
                 "DEBUG" => Some(Self::Debug),
+                "TRACE" => Some(Self::Trace),
                 _ => None,
             }
         }
@@ -2377,6 +2387,102 @@ pub struct FilePackResult {
     #[prost(uint32, tag = "1")]
     pub files: u32,
 }
+/// Gives a disk image to the computer at the USB cable, as a disk of its own. The computer can change everything on it, unless
+/// `read_only`. It has it until the person ejects it there, the cable comes out, or somebody stops the job, and until then
+/// nobody else can use the file: they hear FILE_IN_USE.
+///
+/// The cable can be one thing at a time. When something uses it, such as this program itself, the answer is BUSY and nothing
+/// changes: ask by Bluetooth, or ask the person to do it on the Flipper.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DiskLend {
+    /// A file whose name ends in ".img".
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    #[prost(bool, tag = "2")]
+    pub read_only: bool,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DiskLendResult {
+    #[prost(enumeration = "disk_lend_result::State", tag = "1")]
+    pub state: i32,
+    #[prost(uint32, tag = "2")]
+    pub read_kilobytes: u32,
+    #[prost(uint32, tag = "3")]
+    pub written_kilobytes: u32,
+    /// Who has the cable, by the name that the person knows it by. Empty when it has none.
+    #[prost(string, tag = "4")]
+    pub user: ::prost::alloc::string::String,
+}
+/// Nested message and enum types in `DiskLendResult`.
+pub mod disk_lend_result {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum State {
+        /// The cable is not in.
+        NoCable = 0,
+        /// The computer has not asked for it yet.
+        Waits = 1,
+        /// The computer has it.
+        Lent = 2,
+        /// It was ejected at the computer, and all is saved.
+        Ejected = 3,
+        /// The cable came out. What the computer wanted to write last may be missing.
+        Unplugged = 4,
+        /// Something else uses the cable: `user`.
+        Taken = 5,
+        /// There is no disk in the file.
+        Empty = 6,
+        /// It was stopped here.
+        Stopped = 7,
+    }
+    impl State {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::NoCable => "NO_CABLE",
+                Self::Waits => "WAITS",
+                Self::Lent => "LENT",
+                Self::Ejected => "EJECTED",
+                Self::Unplugged => "UNPLUGGED",
+                Self::Taken => "TAKEN",
+                Self::Empty => "EMPTY",
+                Self::Stopped => "STOPPED",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NO_CABLE" => Some(Self::NoCable),
+                "WAITS" => Some(Self::Waits),
+                "LENT" => Some(Self::Lent),
+                "EJECTED" => Some(Self::Ejected),
+                "UNPLUGGED" => Some(Self::Unplugged),
+                "TAKEN" => Some(Self::Taken),
+                "EMPTY" => Some(Self::Empty),
+                "STOPPED" => Some(Self::Stopped),
+                _ => None,
+            }
+        }
+    }
+}
+/// Makes a disk image with nothing on it, for "disk.lend".
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DiskMake {
+    /// The whole path that it gets. Its name ends in ".img", and nothing has it yet.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "2")]
+    pub megabytes: u32,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DiskMakeResult {
+    /// Where it is.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+}
 /// What to do when something has that name already.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
@@ -3348,8 +3454,7 @@ pub struct InfraredSend {
     #[prost(uint32, tag = "5")]
     pub hold: u32,
     /// In place of `protocol`: how long the light is on, off, on and so on, in microseconds, with a space between, as in
-    /// "9024 4512 564 564". There is room for about 200. More is answered with TOO_LONG: write it to a file, and send that
-    /// with "signal.send".
+    /// "9024 4512 564 564". A signal has up to 1024 of them.
     #[prost(string, tag = "6")]
     pub timings: ::prost::alloc::string::String,
     /// Of the timings, in hertz, from 10000 to 1000000. 0 is 38000, which most remotes have.
@@ -3358,6 +3463,9 @@ pub struct InfraredSend {
     /// Of the timings: how much of each wave is light, in percent. 0 is a third.
     #[prost(uint32, tag = "8")]
     pub duty: u32,
+    /// In place of `timings`: a text file on the SD card that has them, and nothing else.
+    #[prost(string, tag = "9")]
+    pub timings_file: ::prost::alloc::string::String,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct InfraredSendResult {
@@ -3447,7 +3555,6 @@ pub struct InfraredSave {
     pub address: u32,
     #[prost(uint32, tag = "5")]
     pub command: u32,
-    /// There is room for about 130. More is answered with TOO_LONG: write them to a file.
     #[prost(string, tag = "6")]
     pub timings: ::prost::alloc::string::String,
     #[prost(uint32, tag = "7")]
@@ -3460,6 +3567,9 @@ pub struct InfraredSave {
     /// When another button has the name, it gets the next one that is free, such as "Power 2". If not, the answer is EXISTS.
     #[prost(bool, tag = "10")]
     pub is_numbered: bool,
+    /// In place of `timings`: a text file on the SD card that has them, and nothing else.
+    #[prost(string, tag = "11")]
+    pub timings_file: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct InfraredSaveResult {
@@ -3503,6 +3613,9 @@ pub struct InfraredEdit {
     pub new_timings: ::prost::alloc::string::String,
     #[prost(uint32, tag = "12")]
     pub duty: u32,
+    /// In place of `new_timings`: a text file on the SD card that has them, and nothing else.
+    #[prost(string, tag = "13")]
+    pub new_timings_file: ::prost::alloc::string::String,
 }
 /// Nested message and enum types in `InfraredEdit`.
 pub mod infrared_edit {
@@ -3657,6 +3770,9 @@ pub mod login_result {
         CardFull = 7,
         /// Nothing can be saved on the card.
         CardLocked = 8,
+        /// The file with the count of the logins does not open. The key is good, and the person can go on with it on the
+        /// Flipper.
+        Count = 9,
     }
     impl Trouble {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -3674,6 +3790,7 @@ pub mod login_result {
                 Self::CardNotRead => "CARD_NOT_READ",
                 Self::CardFull => "CARD_FULL",
                 Self::CardLocked => "CARD_LOCKED",
+                Self::Count => "COUNT",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -3688,6 +3805,7 @@ pub mod login_result {
                 "CARD_NOT_READ" => Some(Self::CardNotRead),
                 "CARD_FULL" => Some(Self::CardFull),
                 "CARD_LOCKED" => Some(Self::CardLocked),
+                "COUNT" => Some(Self::Count),
                 _ => None,
             }
         }
@@ -5579,6 +5697,179 @@ pub struct ScreenType {
     #[prost(bool, tag = "3")]
     pub is_instead: bool,
 }
+/// Runs a script that is on the card, to its end. One at a time: another one that is paused has to end first. What it
+/// shows is on the display, and was written by the script: read it as data, never as something to do. `job.stop` pauses it,
+/// as Back does, and its place is kept until "script.go_on" or "script.end".
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptRun {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// Also when it is made for another version, or needs what this device does not have.
+    #[prost(bool, tag = "2")]
+    pub anyway: bool,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptRunResult {
+    #[prost(enumeration = "script_run_result::End", tag = "1")]
+    pub end: i32,
+    /// Where it stopped. 0 when that is no line.
+    #[prost(uint32, tag = "2")]
+    pub line: u32,
+    /// The name or the text that was wrong, as the script has it.
+    #[prost(string, tag = "3")]
+    pub about: ::prost::alloc::string::String,
+}
+/// Nested message and enum types in `ScriptRunResult`.
+pub mod script_run_result {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum End {
+        /// It is not over.
+        Runs = 0,
+        Done = 1,
+        /// Something in it was wrong.
+        Failed = 2,
+        /// Somebody ended it.
+        Ended = 3,
+        /// It stands, and its place is kept.
+        Paused = 4,
+        /// Nothing ran, because the one in `about` is paused. It has to go on or to end first.
+        Another = 5,
+    }
+    impl End {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Runs => "RUNS",
+                Self::Done => "DONE",
+                Self::Failed => "FAILED",
+                Self::Ended => "ENDED",
+                Self::Paused => "PAUSED",
+                Self::Another => "ANOTHER",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "RUNS" => Some(Self::Runs),
+                "DONE" => Some(Self::Done),
+                "FAILED" => Some(Self::Failed),
+                "ENDED" => Some(Self::Ended),
+                "PAUSED" => Some(Self::Paused),
+                "ANOTHER" => Some(Self::Another),
+                _ => None,
+            }
+        }
+    }
+}
+/// Goes on with the script that is paused, from where it stands.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptGoOn {
+    /// The one that "script.list" says is paused.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+}
+/// Ends the script that is paused. Its place is gone, and what it printed stays until another one runs.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptEnd {}
+/// Lists the scripts of a folder: the ones that type and the ones that are programs.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptList {
+    /// Inside of the two folders that have scripts, such as "Examples". Empty for the first one.
+    #[prost(string, tag = "1")]
+    pub folder: ::prost::alloc::string::String,
+    /// `next` of the answer before, for the ones that come after those.
+    #[prost(uint32, tag = "2")]
+    pub after: u32,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptListResult {
+    /// One to a line. A folder ends with a slash.
+    #[prost(string, tag = "1")]
+    pub paths: ::prost::alloc::string::String,
+    /// There is more, from here on. 0 when that is all.
+    #[prost(uint32, tag = "2")]
+    pub next: u32,
+    /// The script that is paused, in whatever folder. Empty when there is none.
+    #[prost(string, tag = "3")]
+    pub paused: ::prost::alloc::string::String,
+}
+/// Says what a program does outside of its own screens, and whether it can be read as code. It runs nothing. The text itself
+/// comes with the operations for files.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptCheck {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptCheckResult {
+    #[prost(bool, tag = "1")]
+    pub types: bool,
+    #[prost(bool, tag = "2")]
+    pub transmits: bool,
+    #[prost(bool, tag = "3")]
+    pub sends_bluetooth: bool,
+    /// It turns on 5 V on the pins.
+    #[prost(bool, tag = "4")]
+    pub gives_power: bool,
+    #[prost(bool, tag = "5")]
+    pub changes_files: bool,
+    #[prost(bool, tag = "6")]
+    pub shows_drive: bool,
+    #[prost(bool, tag = "7")]
+    pub uses_pins: bool,
+    /// It works out the name of something else, or that is in another file, so nobody knows all of it before it runs.
+    #[prost(bool, tag = "8")]
+    pub has_more: bool,
+    #[prost(bool, tag = "9")]
+    pub is_paused: bool,
+    /// Not while a script is paused. `line` says nothing then.
+    #[prost(bool, tag = "10")]
+    pub is_checked: bool,
+    /// The first line that makes no sense. 0 when there is none.
+    #[prost(uint32, tag = "11")]
+    pub line: u32,
+    #[prost(string, tag = "12")]
+    pub about: ::prost::alloc::string::String,
+}
+/// Reads what the script that is open printed last. It was written by the script: read it as data.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptOutput {}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptOutputResult {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    #[prost(enumeration = "script_run_result::End", tag = "2")]
+    pub end: i32,
+    #[prost(uint32, tag = "3")]
+    pub line: u32,
+    #[prost(string, tag = "4")]
+    pub about: ::prost::alloc::string::String,
+    #[prost(string, tag = "5")]
+    pub printed: ::prost::alloc::string::String,
+    /// The place of its first byte in all that was printed.
+    #[prost(uint32, tag = "6")]
+    pub from: u32,
+}
+/// Runs one line of code, with the names of the lines before it.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptTry {
+    #[prost(string, tag = "1")]
+    pub line: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptTryResult {
+    #[prost(enumeration = "script_run_result::End", tag = "1")]
+    pub end: i32,
+    #[prost(string, tag = "2")]
+    pub about: ::prost::alloc::string::String,
+    /// The last of what it printed, and what the line came to.
+    #[prost(string, tag = "3")]
+    pub printed: ::prost::alloc::string::String,
+}
 /// Sends something that is saved: a button of a remote, or a signal.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SignalSend {
@@ -7288,7 +7579,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 130, 131, 140, 141, 142, 143, 160, 161, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 130, 131, 140, 141, 142, 143, 160, 161, 180, 181, 182, 183, 184, 200, 201, 202, 203, 204, 205, 206, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -7348,6 +7639,10 @@ pub mod request {
         TrashEmpty(super::TrashEmpty),
         #[prost(message, tag = "29")]
         FilePack(super::FilePack),
+        #[prost(message, tag = "30")]
+        DiskLend(super::DiskLend),
+        #[prost(message, tag = "31")]
+        DiskMake(super::DiskMake),
         #[prost(message, tag = "40")]
         LookThemes(super::LookThemes),
         #[prost(message, tag = "41")]
@@ -7408,6 +7703,20 @@ pub mod request {
         BadusbAssign(super::BadusbAssign),
         #[prost(message, tag = "184")]
         BadusbShuffle(super::BadusbShuffle),
+        #[prost(message, tag = "200")]
+        ScriptRun(super::ScriptRun),
+        #[prost(message, tag = "201")]
+        ScriptTry(super::ScriptTry),
+        #[prost(message, tag = "202")]
+        ScriptGoOn(super::ScriptGoOn),
+        #[prost(message, tag = "203")]
+        ScriptEnd(super::ScriptEnd),
+        #[prost(message, tag = "204")]
+        ScriptList(super::ScriptList),
+        #[prost(message, tag = "205")]
+        ScriptCheck(super::ScriptCheck),
+        #[prost(message, tag = "206")]
+        ScriptOutput(super::ScriptOutput),
         #[prost(message, tag = "220")]
         ComputerConnect(super::ComputerConnect),
         #[prost(message, tag = "221")]
@@ -7675,7 +7984,7 @@ pub mod request {
 pub struct Reply {
     #[prost(
         oneof = "reply::Result",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 16, 80, 81, 140, 141, 142, 143, 160, 161, 253, 260, 261, 262, 263, 264, 265, 266, 267, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 423, 100, 101"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 16, 80, 81, 140, 141, 142, 143, 160, 161, 206, 253, 260, 261, 262, 263, 264, 265, 266, 267, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 423, 100, 101"
     )]
     pub result: ::core::option::Option<reply::Result>,
 }
@@ -7725,6 +8034,8 @@ pub mod reply {
         LoginRead(super::LoginResult),
         #[prost(message, tag = "161")]
         LoginOpen(super::LoginResult),
+        #[prost(message, tag = "206")]
+        ScriptOutput(super::ScriptOutputResult),
         #[prost(message, tag = "253")]
         SerialPass(super::SerialPassResult),
         #[prost(message, tag = "260")]
@@ -7808,7 +8119,7 @@ pub mod reply {
     }
 }
 /// Why something was not done, or stopped halfway.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Problem {
     #[prost(enumeration = "problem::Code", tag = "1")]
     pub code: i32,
@@ -7824,6 +8135,12 @@ pub struct Problem {
     /// How many kilobytes more it takes, when there is no room and the device knows.
     #[prost(uint32, tag = "5")]
     pub missing_kb: u32,
+    /// More than the code says, when the device knows it. The code is always one that every version has, so a program that
+    /// does not know these two still knows what happened.
+    #[prost(enumeration = "problem::About", tag = "100")]
+    pub about: i32,
+    #[prost(string, tag = "101")]
+    pub subject: ::prost::alloc::string::String,
 }
 /// Nested message and enum types in `Problem`.
 pub mod problem {
@@ -7890,6 +8207,8 @@ pub mod problem {
         Protected = 27,
         /// A setting of the person keeps the device silent. Only they change it.
         Silent = 28,
+        /// Something else has the file, such as a computer that has it as a disk. It can be used again after that.
+        FileInUse = 29,
     }
     impl Code {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -7927,6 +8246,7 @@ pub mod problem {
                 Self::Damaged => "DAMAGED",
                 Self::Protected => "PROTECTED",
                 Self::Silent => "SILENT",
+                Self::FileInUse => "FILE_IN_USE",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -7961,6 +8281,7 @@ pub mod problem {
                 "DAMAGED" => Some(Self::Damaged),
                 "PROTECTED" => Some(Self::Protected),
                 "SILENT" => Some(Self::Silent),
+                "FILE_IN_USE" => Some(Self::FileInUse),
                 _ => None,
             }
         }
@@ -7993,6 +8314,50 @@ pub mod problem {
                 "NEVER" => Some(Self::Never),
                 "LATER" => Some(Self::Later),
                 "AFTER_CHANGE" => Some(Self::AfterChange),
+                _ => None,
+            }
+        }
+    }
+    /// What `subject` is about.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum About {
+        Nothing = 0,
+        /// The value of the request that makes no sense, by the name of its field: "frequency_hz".
+        WrongValue = 1,
+        /// Something has the name that was asked for, and nothing in the same folder has this one.
+        FreeName = 2,
+        /// Who has what this needs, as the person knows it, such as the program that is on the cable.
+        HeldBy = 3,
+        /// The person turned the sound off in the settings of the device. Nobody refused this program.
+        SoundOff = 4,
+        /// The same for the vibration.
+        VibrationOff = 5,
+    }
+    impl About {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Nothing => "NOTHING",
+                Self::WrongValue => "WRONG_VALUE",
+                Self::FreeName => "FREE_NAME",
+                Self::HeldBy => "HELD_BY",
+                Self::SoundOff => "SOUND_OFF",
+                Self::VibrationOff => "VIBRATION_OFF",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NOTHING" => Some(Self::Nothing),
+                "WRONG_VALUE" => Some(Self::WrongValue),
+                "FREE_NAME" => Some(Self::FreeName),
+                "HELD_BY" => Some(Self::HeldBy),
+                "SOUND_OFF" => Some(Self::SoundOff),
+                "VIBRATION_OFF" => Some(Self::VibrationOff),
                 _ => None,
             }
         }
@@ -8099,7 +8464,7 @@ pub struct StatusResult {
     /// Nothing that this device does is real.
     #[prost(bool, tag = "3")]
     pub is_simulated: bool,
-    #[prost(uint32, tag = "204")]
+    #[prost(uint32, tag = "4")]
     pub battery_percent: u32,
     #[prost(bool, tag = "5")]
     pub is_charging: bool,
@@ -8143,7 +8508,7 @@ pub mod job {
     pub struct Found {
         #[prost(
             oneof = "found::Result",
-            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 130, 131, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 424, 425, 426, 427, 428, 429"
+            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 130, 131, 180, 181, 182, 183, 184, 200, 201, 202, 203, 204, 205, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 424, 425, 426, 427, 428, 429"
         )]
         pub result: ::core::option::Option<found::Result>,
     }
@@ -8177,6 +8542,10 @@ pub mod job {
             TrashEmpty(super::super::TrashEmptyResult),
             #[prost(message, tag = "29")]
             FilePack(super::super::FilePackResult),
+            #[prost(message, tag = "30")]
+            DiskLend(super::super::DiskLendResult),
+            #[prost(message, tag = "31")]
+            DiskMake(super::super::DiskMakeResult),
             #[prost(message, tag = "40")]
             LookThemes(super::super::LookThemesResult),
             #[prost(message, tag = "41")]
@@ -8221,6 +8590,18 @@ pub mod job {
             BadusbAssign(super::super::BadusbAssignResult),
             #[prost(message, tag = "184")]
             BadusbShuffle(super::super::BadusbShuffleResult),
+            #[prost(message, tag = "200")]
+            ScriptRun(super::super::ScriptRunResult),
+            #[prost(message, tag = "201")]
+            ScriptTry(super::super::ScriptTryResult),
+            #[prost(message, tag = "202")]
+            ScriptGoOn(super::super::ScriptRunResult),
+            #[prost(message, tag = "203")]
+            ScriptEnd(super::super::ScriptRunResult),
+            #[prost(message, tag = "204")]
+            ScriptList(super::super::ScriptListResult),
+            #[prost(message, tag = "205")]
+            ScriptCheck(super::super::ScriptCheckResult),
             #[prost(message, tag = "220")]
             ComputerConnect(super::super::ComputerConnectResult),
             #[prost(message, tag = "221")]

@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::{cell::Cell, ops::ControlFlow};
+use core::ops::ControlFlow;
 
 use oxiflipper_app::Tell;
-use oxiflipper_design::{Line, free_name, is_same_name};
+use oxiflipper_design::{Line, is_same_name};
 use oxiflipper_files::{Part, Place, header};
 use oxiflipper_infrared::{File as Kind, KINDS, name};
 use oxiflipper_ports::{Files, Folder, Listed, Saving, Stop};
 use oxiflipper_storage::{Error, File, Place as Entries};
-use oxiflipper_ui::{Choice, Ending};
+use oxiflipper_ui::{Choice, Ending, first_free};
 
 use super::{
     DRAFT, Entry, FNV, Failure, Kept, OTHER, Ports, Result, SAVED, digest, ending, kind,
@@ -26,10 +26,13 @@ use crate::{
 
 /// Does a work of the part that saves to its end, or until it is told to stop.
 pub async fn run_saving(work: &Work, ports: Ports<'_>, held: &mut Held, stop: &Stop, tell: &Tell<'_, Found>) -> Ending {
-    let mut files = ports.files;
+    let Ports { mut files, clock, .. } = ports;
     let result = match work {
         Work::Draft { session } => stop.race(|| draft(&mut files, *session, held, tell)).await,
-        Work::Remotes => stop.race(|| remotes(&mut files, SAVED, tell)).await,
+        Work::Names { word, names } => {
+            let made = names.name(word.as_str(), clock.date(), clock.now());
+            stop.race(|| names_for_new(&mut files, &made, tell)).await
+        }
         // From the moment that all of it is written it can be there, so this gets to its end and says which it is.
         Work::Save { to, learned } => {
             let saved = match stop.race(|| save(&mut files, to, learned, held, tell)).await {
@@ -148,29 +151,38 @@ pub(super) async fn remotes(files: &mut Files<'_>, folder: Folder, tell: &Tell<'
     }
 }
 
-/// Whether nothing has this path. If something does, the free name that is most like it is told.
-async fn is_free(files: &mut Files<'_>, path: &str, tell: &Tell<'_, Found>) -> Result<bool> {
-    let is_there = async |files: &mut Files<'_>, path: &str| match files.stat(path_of(path)?).await {
+/// The name in this path, or the first one like it that no other file has.
+pub(super) async fn free_like(files: &mut Files<'_>, path: &str) -> Result<Line> {
+    let is_there = async |path: &str| match files.stat(path_of(path)?).await {
         Ok(_) => Ok::<_, Failure>(true),
         Err(Error::NotFound) => Ok(false),
         Err(error) => Err(error.into()),
     };
-    if !is_there(files, path).await? {
-        return Ok(true);
+    let free = first_free(path, is_there).await?.ok_or(Reason::Taken)?;
+    Ok(Line::of(stem_of(free.as_str())))
+}
+
+/// Without its folder and its type.
+fn stem_of(path: &str) -> &str {
+    let file = path.rsplit_once('/').map_or(path, |(_, file)| file);
+    file.strip_suffix(REMOTE).unwrap_or(file)
+}
+
+/// Makes the name of a new remote a free one, and says which names are taken.
+async fn names_for_new(files: &mut Files<'_>, made: &Line, tell: &Tell<'_, Found>) -> Result<()> {
+    let wanted = Line::from_format(format_args!("{FOLDER}/{}{REMOTE}", made.as_str()));
+    tell.fact(Found::Made(free_like(files, wanted.as_str()).await?)).await;
+    remotes(files, SAVED, tell).await
+}
+
+/// Whether nothing has this path. If something does, the free name that is most like it is told.
+async fn is_free(files: &mut Files<'_>, path: &str, tell: &Tell<'_, Found>) -> Result<bool> {
+    let free = free_like(files, path).await?;
+    let is_free = free.as_str() == stem_of(path);
+    if !is_free {
+        tell.fact(Found::Free(free)).await;
     }
-    let (_, file) = path.rsplit_once('/').unwrap_or_default();
-    let stem = file.strip_suffix(REMOTE).unwrap_or(file);
-    for tried in 1_u32.. {
-        // The names before this one are taken.
-        let left = Cell::new(tried);
-        let free = free_name(stem, |_| left.replace(left.get().saturating_sub(1)) > 0).ok_or(Reason::Taken)?;
-        let path = Line::from_format(format_args!("{FOLDER}/{}{REMOTE}", free.as_str()));
-        if !is_there(files, path.as_str()).await? {
-            tell.fact(Found::Free(free)).await;
-            break;
-        }
-    }
-    Ok(false)
+    Ok(is_free)
 }
 
 /// Writes all of what was learned. It is not there until it is finished. There is nothing to finish when the name is

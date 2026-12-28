@@ -6,11 +6,10 @@
 use core::cell::Cell;
 
 use oxiflipper_design::{Line, NameWords, NewName, free_name};
-use oxiflipper_stays::Stays;
 use oxiflipper_storage::Stamp;
 
 use crate::{
-    Language, Settings,
+    Language, Settings, Stays,
     settings::{DateOrder, NamesBy},
 };
 

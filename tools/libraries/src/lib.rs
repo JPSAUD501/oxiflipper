@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Makes the index of a library of infrared signals, and takes out what the library has twice. See [`Index`] for what is
-//! in it.
+//! What the firmware brings for the SD card: see [`card`]. It makes the index of a library of infrared signals, and takes
+//! out what the library has twice. See [`Index`] for what is in it.
+
+mod card;
 
 use std::collections::BTreeMap;
 
 use oxiflipper_files::{Header, Place, parts};
 use oxiflipper_infrared::{Code, File, Group, Index, KINDS, Message, Raw, Signal, SignalReader, Spot, model, name};
+
+pub use card::{Files, LIBRARIES, card};
 
 /// The buttons that a library may have twice with the same signal. Most projectors ask for Power once more before they
 /// turn off.

@@ -47,6 +47,8 @@ pub enum Seek {
 pub struct List {
     pub kind: Kind,
     pub rows: Rows,
+    /// Those that still come would leave a gap.
+    pub is_full: bool,
     /// Which one of all the first of the rows is.
     pub first: usize,
     pub total: usize,
@@ -74,11 +76,12 @@ pub enum On<'a> {
     Thing(Row<'a>),
     /// It comes in a moment.
     Unread,
-    NotAll,
     /// Ours, after the things.
     Last,
 }
 
+/// More rows than the display shows, whichever way it is held.
+const LONG: usize = 8;
 /// Nearer than this to the end of what is at hand, the next part is read. Left and Right go over five rows.
 const NEAR: usize = 5;
 
@@ -87,6 +90,7 @@ impl List {
         Self {
             kind,
             rows: Rows::default(),
+            is_full: false,
             first: 0,
             total: 0,
             selected: 0,
@@ -112,7 +116,7 @@ impl List {
             Kind::Browse | Kind::Trash => usize::from(has_things),
             Kind::Pick => 0,
             Kind::Results if self.is_searching() => 0,
-            Kind::Results => usize::from(self.is_cut) + usize::from(has_things),
+            Kind::Results => usize::from(has_things),
         }
     }
 
@@ -120,10 +124,15 @@ impl List {
         front + self.total + self.last()
     }
 
+    /// Whether the row after the things is far away.
+    pub const fn is_long(&self) -> bool {
+        self.total > LONG
+    }
+
     pub fn on(&self, front: usize, row: usize) -> On<'_> {
         let Some(at) = row.checked_sub(front) else { return On::Front };
         if at >= self.total {
-            return if self.is_cut && at == self.total { On::NotAll } else { On::Last };
+            return On::Last;
         }
         at.checked_sub(self.first).and_then(|at| self.rows.get(at)).map_or(On::Unread, On::Thing)
     }
@@ -140,15 +149,28 @@ impl List {
         }
     }
 
+    /// The paths in the trash can be too long for all of a part of it. The one that was looked for is there in any case.
+    fn keep(&mut self, row: Row<'_>) {
+        // What a search finds has no places, so nothing is a gap there.
+        while !self.is_full && !self.rows.push(row) && self.kind != Kind::Results {
+            if self.rows.count() == 0 || self.first + self.rows.count() > self.at {
+                self.is_full = true;
+            } else {
+                self.rows.remove(0);
+                self.first += 1;
+            }
+        }
+    }
+
     /// Says whether something is on the selected row now that was not.
     pub fn hear(&mut self, found: Found) -> bool {
         match found {
             Found::Window { first, total, at } => {
                 self.rows.clear();
-                (self.first, self.total, self.at) = (first, total, at);
+                (self.is_full, self.first, self.total, self.at) = (false, first, total, at);
             }
             Found::Row { name, is_folder, id } => {
-                self.rows.push(Row { name: name.as_str(), is_folder, id });
+                self.keep(Row { name: name.as_str(), is_folder, id });
                 if self.kind == Kind::Results {
                     self.total = self.rows.count();
                     return self.total == 1;

@@ -4,7 +4,7 @@
 //! which turns the device off.
 
 use oxiflipper_design::Color;
-use oxiflipper_parts::{charger, light};
+use oxiflipper_parts::{charger, engine, light};
 use stm32_metapac::{
     I2C1, RCC,
     i2c::{
@@ -15,7 +15,7 @@ use stm32_metapac::{
 };
 
 use crate::{
-    clock::wait,
+    clock::{self, wait},
     pins::{self, I2C_CLOCK, I2C_DATA},
 };
 
@@ -39,6 +39,18 @@ impl Light {
         }
     }
 
+    /// White and blue by turns, which nothing else has. It goes on without this program.
+    pub fn show_recovery(&mut self) {
+        for change in light::RECOVERY {
+            _ = write(light::ADDRESS, change);
+        }
+    }
+
+    /// Ends that, so that [`show`](Self::show) counts again.
+    pub fn end_recovery(&mut self) {
+        _ = write(light::ADDRESS, engine::BY_REGISTER);
+    }
+
     /// The one behind the display, from 0 to 255.
     pub fn show_display(&mut self, level: u8) {
         _ = write(light::ADDRESS, light::display(level));
@@ -52,10 +64,20 @@ pub fn turn_off() {
     wait(1_000_000);
 }
 
+/// The bus is as after a reset. What the light shows stays.
+pub(crate) fn forget() {
+    for is_reset in [true, false] {
+        RCC.apb1rstr1().modify(|w| w.set_i2c1rst(is_reset));
+    }
+    RCC.apb1enr1().modify(|w| w.set_i2c1en(false));
+    RCC.ccipr().modify(|w| w.set_i2c1sel(I2csel::Pclk1));
+}
+
 /// The wires have resistors of their own that pull them up.
 fn listen() {
     const FUNCTION: u8 = 4;
     pins::wake();
+    clock::start_16();
     I2C_DATA.drive_low_only(true);
     I2C_CLOCK.drive_low_only(true);
     // Whoever was cut in the middle of an answer still waits for the rest of its beats.

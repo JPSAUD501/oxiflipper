@@ -8,7 +8,7 @@ use oxiflipper_infrared::Message;
 use oxiflipper_ports::Fault;
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_signal::Carrier;
-use oxiflipper_ui::{Both, Choice, Needs, Stays};
+use oxiflipper_ui::{Both, Choice, Language, Needs, NewNames, Stays, Wrong};
 
 use crate::{
     Heard,
@@ -41,6 +41,8 @@ pub enum Work {
         learned: Option<Learned>,
         /// The remote that it is for, when it is saved already.
         path: Line,
+        /// For the name of the remote that something else gets, which was learned before and still waits.
+        language: Language,
     },
     /// What the libraries that come with the firmware call this code: [`Found::Name`]. Those for this kind of remote come
     /// first.
@@ -62,9 +64,9 @@ pub enum Work {
     /// Sends each signal of a library with this name once, from this number on, and to the other one when there is one. The
     /// first one is 1.
     Try { path: Line, name: Line, number: u32, to: Option<u32>, from: Through },
-    /// Gives each remote that is saved as [`Found::Remote`].
-    Remotes,
-    /// The same for the libraries that come with the firmware.
+    /// Makes a name for a new remote, which is [`Found::Made`], and gives each one that is saved as [`Found::Remote`].
+    Names { word: Line, names: NewNames },
+    /// Gives each of the libraries that come with the firmware as [`Found::Remote`].
     Packs,
     /// For a program that reads along: each code as it comes, also those of a button that is held, as [`Found::Again`].
     /// What no protocol knows comes whole, as [`Found::Lengths`]. Nothing of it is kept.
@@ -190,6 +192,16 @@ pub enum What {
 pub enum Given {
     Message(Message),
     Raw(Carrier, Lengths),
+    /// The lengths are in this text file.
+    File(Carrier, Text<64>),
+}
+
+/// In microseconds. What comes after a longer silence is another signal.
+const LENGTHS: core::ops::RangeInclusive<u32> = 1..=1_000_000;
+
+/// The length that a word of a list says.
+pub fn length_of(word: &str) -> Option<u32> {
+    word.parse().ok().filter(|length| LENGTHS.contains(length))
 }
 
 /// The lengths of a recording that a program gave. Seven bits to a byte, the lowest first, so that most of them take two.
@@ -206,7 +218,7 @@ impl<const ROOM: usize> Lengths<ROOM> {
     /// One more. It says whether there was room, and whether a signal can have it.
     pub fn add(&mut self, length: u32) -> bool {
         let before = self.end;
-        let is_added = (1..=Self::LONGEST).contains(&length) && self.push(length).is_some();
+        let is_added = LENGTHS.contains(&length) && self.push(length).is_some();
         if !is_added {
             self.end = before;
         }
@@ -214,17 +226,13 @@ impl<const ROOM: usize> Lengths<ROOM> {
     }
 
     /// Numbers with a space between.
-    pub fn read(text: &str) -> Result<Self, ProblemCode> {
+    pub fn read(text: &str, field: &'static str) -> Result<Self, Wrong> {
         let mut all = Self::EMPTY;
         for word in text.split_ascii_whitespace() {
-            let length = word.parse().ok().filter(|length| (1..=Self::LONGEST).contains(length));
-            all.push(length.ok_or(ProblemCode::Invalid)?).ok_or(ProblemCode::TooLong)?;
+            all.push(length_of(word).ok_or(Wrong::value(field))?).ok_or(Wrong::too_long(field))?;
         }
-        if all.end == 0 { Err(ProblemCode::Invalid) } else { Ok(all) }
+        if all.end == 0 { Err(Wrong::value(field)) } else { Ok(all) }
     }
-
-    /// In microseconds. What comes after a longer silence is another signal.
-    const LONGEST: u32 = 1_000_000;
 
     fn push(&mut self, mut length: u32) -> Option<()> {
         loop {
@@ -306,7 +314,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::Look { .. }
             | Self::List { .. }
             | Self::Libraries { .. }
-            | Self::Remotes
+            | Self::Names { .. }
             | Self::Packs
             | Self::Decode { to: None, .. }
             | Self::Waits
@@ -327,7 +335,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::Look { .. }
             | Self::List { .. }
             | Self::Libraries { .. }
-            | Self::Remotes
+            | Self::Names { .. }
             | Self::Waits
             // Whoever has pin 2 gives it, or not.
             | Self::Module
@@ -348,7 +356,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Look { .. } => "infrared.look",
             Self::List { .. } => "infrared.facts",
             Self::Libraries { .. } => "infrared.libraries",
-            Self::Remotes => "infrared.remotes",
+            Self::Names { .. } => "infrared.remotes",
             Self::Packs => "infrared.packs",
             Self::Follow { .. } => "infrared.follow",
             Self::Decode { .. } => "infrared.decode",
@@ -392,6 +400,8 @@ pub enum Found {
         name: Line,
         position: u32,
     },
+    /// The name for a new remote, which no other one has.
+    Made(Line),
     /// The name of a remote that is saved, without its folder and its type.
     Remote(Line),
     /// The name that was wanted has another remote. This one is free.
@@ -403,7 +413,7 @@ pub enum Found {
     Lengths(Piece),
     /// The file is one with signals.
     Opened,
-    /// What is to be written has a place on the card, or nothing is.
+    /// There is a new file on the card for what is to be written, or nothing is.
     Ready,
     /// A signal of a file that is only lengths.
     Recording {
@@ -412,8 +422,16 @@ pub enum Found {
     },
     /// The next one says already what it is.
     Known,
+    /// The signal of the file with this number, from 1, is none, and the work ends here.
+    Broken {
+        name: Line,
+        number: u32,
+    },
     /// This one could not be written, and that is why the work is about to fail.
-    Unsaved(Line),
+    Unsaved {
+        name: Line,
+        number: u32,
+    },
     /// What a library calls it.
     Name(Line),
     /// The device that the signals from here on are of, as a library says it. Empty when it does not.

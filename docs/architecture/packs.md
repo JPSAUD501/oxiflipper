@@ -1,6 +1,6 @@
 # Asset packs and animations
 
-An asset pack is a folder on the card that changes how the device looks: its animations, its icons and its letters. The animations that come with the firmware have the same files. [`crates/packs`](../../crates/packs/src/lib.rs) reads all of them and decides which animation plays. [`areas/look`](../../areas/look/src/lib.rs) lists them, prepares one and has it as a setting. [`crates/theme`](../../crates/theme/src/lib.rs) has the letters and the icons of the chosen one, and every screen is drawn with them. [`crates/animations`](../../crates/animations/src/lib.rs) plays the animations on the home screen. Only examples start either of them, in the emulator.
+An asset pack is a folder on the card that changes how the device looks: its animations, its icons and its letters. The animations that come with the firmware have the same files. [`crates/packs`](../../crates/packs/src/lib.rs) reads all of them and decides which animation plays. [`crates/animations`](../../crates/animations/src/lib.rs) plays them on the home screen. [`areas/look`](../../areas/look/src/lib.rs) lists the packs, prepares one and has it as a setting. [`crates/theme`](../../crates/theme/src/lib.rs) has the letters and the icons of the chosen one, and every screen is drawn with them. The firmware does not run either of the two works yet, the one that plays an animation and the one that takes a theme to the flash.
 
 What is written here was **read** in Momentum and compared with its own code on a computer, with the two packs of its release and with damaged ones ([the oracle](../../tools/oracle/README.md)). None of it was tried on a device.
 
@@ -11,6 +11,8 @@ What is written here was **read** in Momentum and compared with its own code on 
   Anims/manifest.txt           which animations there are, and for whom
   Anims/ANIMATION/meta.txt     how one plays, and what the dolphin says
   Anims/ANIMATION/frame_0.bm   its pictures
+  Anims/ANIMATION/frames.bms   or all of them in one file. This one is ours
+  Anims/ANIMATION/upright/     meta.txt and frames.bms, for the display held upright. This one is ours
   Icons/GROUP/ICON.bmx         an icon
   Icons/GROUP/ICON/meta        an icon that moves
   Icons/GROUP/ICON/frame_00.bm its pictures
@@ -18,12 +20,30 @@ What is written here was **read** in Momentum and compared with its own code on 
 /ext/dolphin/                  the original animations, as in Anims
 ```
 
-- **Every part can be missing,** and then ours stays. With a `manifest.txt` the animations are those of the pack alone, and without one the original ones. A folder whose name starts with a dot is not a pack.
+- **Every part can be missing,** and then ours stays. With a `manifest.txt` the animations are those of the pack alone, without one the original ones, and without those [ours](#the-one-that-is-ours). A folder whose name starts with a dot is not a pack.
 - **Packs of the first versions** were in `/ext/dolphin_custom`. Each moves to the new place at the start. One whose name is taken there stays where it is, whole, and is not in the list until a person renames it. This rule is ours, and [`move_old`](../../crates/theme/src/old.rs) does it whenever a card comes. Momentum puts the two folders together and gives a number to each file whose name is taken, so nothing asks for it, and what one pack does not have comes from the other.
 - **A picture** (`.bm`) is one byte that says if it is packed, and the dots: a row starts on a byte, and its first dot is the lowest bit. A packed one has a byte that means nothing and its length in two bytes, and then heatshrink with a window of 8 bits and a length of 4. It does not say its own size. An icon has it before the picture, in two numbers of four bytes, and the pictures of an animation have the size in their text file.
 - **The pictures of an animation are `frame_0.bm`, and those of an icon `frame_00.bm`.** Momentum's document has the first for both, and its packer makes the right ones. So a pack made by hand can have the other, and [`Frame`](../../crates/packs/src/folder.rs) can name both.
 - **There is no file for an icon called `.icon`.** The nearest thing is the folder of an icon that moves, whose `meta` has the width, the height, the pictures in a second and how many there are.
 - **Slides** (`hdgr`) are several pictures in one file, for a person to go through. The firmware shows them after an update.
+
+## Held upright
+
+Every picture of Momentum is made for the display held across. Ours turns, so an animation can have a folder `upright` in its own, with a `meta.txt` and pictures of up to 64 by 128 dots. For who draws them it is an animation like any other, with its own steps, its own speed and its own bubbles, whose places are those of the display held upright. Its name, its level and its weight are in the list already.
+
+- **On the card all of them are in [one file](#all-pictures-in-one-file),** which `oxi theme pack` makes of the PNG pictures.
+- **The other pictures stay needed.** They show when the display lies, and on every other firmware.
+- **Another firmware does not mind.** It opens what the `meta.txt` of the animation names, and nothing else (**read** in Momentum). Its packer passes over a folder in an animation, so a pack made with it comes without these and still plays.
+- **When they are missing, or one of them is wrong,** the pictures for the display held across show instead. Half of one fits. It is not made smaller, because that takes the thin lines and the small letters away. A [camera](../../crates/animations/src/camera.rs) looks at the half where something happens, and goes to the rest from time to time. The picture stands on the lower edge, its sky goes on up to the clock, dark by night, and what the dolphin says is in there, in lines that fit. With less motion the camera stays where it is.
+- **When the person turns the display,** the same animation goes on with the other pictures from its first step, and leaves when it would have.
+
+## All pictures in one file
+
+`frames.bms` starts with the place of each of the 256 pictures that there can be, in four bytes, or 0 where there is none. What is there is a `.bm` as any other, one after the other. The size of all of them is in the `meta.txt` beside it. A card is slow with thousands of files, because each one is written, listed and found by its name, and takes at least one cluster, which is 32 KB on most cards. In one file, a picture is found by its place, and the file stays open while the animation plays.
+
+- **The pictures for the display held upright are always like this,** in any theme, because no other firmware reads them.
+- **Those for the display held across are like this in [our own theme](#the-one-that-is-ours) alone.** Momentum opens only a file for each picture, so `oxi theme pack` makes those, and a theme of a person works in both firmwares as before.
+- **An animation that has `frames.bms` plays from it,** also when the other files are there. So the two forms of a theme can lie in the same folder, and each firmware takes its own.
 
 ## Prepared once, and kept in the flash
 
@@ -58,7 +78,7 @@ A packed picture only repeats what came up to 256 bytes before, and that is stil
 - **What is too large is packed all the same,** because Momentum may show it, and the check says that this device will not.
 - **What would never be used is named.** An animation that is not in `manifest.txt` is one, and is left out.
 - **A folder that `oxi` did not make stays,** and so does one that was changed since, until the person says `--over`. A hidden file, `.oxi-packed`, has what was made. The old theme goes only when the new one is whole. The folder that is read is never written, whatever is asked.
-- **The preview is the home screen of our own shell,** with the pictures of each animation. Letters and icons stand below it by themselves.
+- **The preview is the home screen of our own shell,** with the pictures of each animation, first held across and then upright. Letters and icons stand below it by themselves.
 
 Where Momentum's packer goes wrong, ours does not follow:
 
@@ -68,7 +88,11 @@ Where Momentum's packer goes wrong, ours does not follow:
 - `.PNG` is a picture too.
 - Everything that cannot be read is listed at once. There the first one ends it all.
 
-A firmware with themes in its package needs no other tool: `oxi theme pack THEMES FILES/asset_packs`, and then `cargo bundle --files FILES`.
+## The one that is ours
+
+`cargo bundle --files FILES` packs every theme of [`themes`](../../themes) into the package, beside `FILES`. There is one, `Oxi`, with [our own dolphin](../design/brand.md#the-dolphin-that-moves), and `cargo dolphin` draws it. It is in the list as any other, and it also plays by itself on a card that has no original animations. It never goes to `/ext/dolphin`, because those files belong to the other firmware, which reads them too.
+
+**In the package its pictures are [together](#all-pictures-in-one-file),** so the list of the package has four files for each animation, and not one for each of its 150 pictures or so. Momentum still lists the theme, and shows its animation for an error when somebody chooses it (**read** in upstream, `animation_manager.c`). Whoever wants it there takes `oxiflipper-VERSION-theme.tgz` of [a release](update.md#a-release), or makes the same with `cargo oxi theme pack themes`.
 
 ## What is too large, or damaged
 
@@ -76,7 +100,7 @@ A pack comes from anywhere. What is wrong hides nothing else, and always has an 
 
 | What | Limit | Beyond it |
 | --- | --- | --- |
-| Picture | 128 by 64 | `TooLarge`: ours stays, or the animation that says that something is wrong |
+| Picture | 128 by 64, and 64 by 128 in `upright` | `TooLarge`: ours stays, or the other pictures of the animation, or the animation that says that something is wrong |
 | Picture that ends early | | `CutShort`. Bytes after the last dot do not matter |
 | Pictures of one animation, icon or file | numbers from 0 to 255 | an error |
 | Steps of an animation, both parts | 255 | an error, and the animation does not play |
@@ -93,11 +117,11 @@ Momentum wants the lines of both text files in one order, and drops the rest of 
 
 ## Which animation plays
 
-An animation may play when the level and the mood of the dolphin are in its range, or when the person asked for all of them. Two are inside the firmware and join every list: one for a battery that does not hold its charge, one for no card. The gauge says how much the battery still holds of what it held when it was new, and at 70% or less it is worn out. **Read** in upstream, `POWER_HEALTH_LOW_THRESHOLD`. Chance chooses among those, by weight, and the one that plays now only plays again when there is no other.
+An animation may play when the level and the mood of the dolphin are in its range, or when the person asked for all of them. In Momentum two are inside the firmware and join every list: one for a battery that does not hold its charge, one for no card. Here the dolphin of the firmware tells both, as said below. The gauge says how much the battery still holds of what it held when it was new, and at 70% or less it is worn out. **Read** in upstream, `POWER_HEALTH_LOW_THRESHOLD`. Chance chooses among those, by weight, and the one that plays now only plays again when there is no other.
 
 [`Tally`](../../crates/packs/src/choice.rs) goes through the list twice, adding up and then finding, so the list stays on the card. Each animation comes as often as in Momentum. For the same number of chance it is another one, because Momentum goes through its list from the end.
 
-Before all of that comes what [the dolphin](../../areas/home/src/dolphin.rs) has to tell, in words of ours: that it can go up a level, that there is no card, that the card cannot be read, that the files of this version are not on it, and that a new card works. The first three stay for as long as they are true, and the last goes by itself. With files missing, OK opens their repair. OK is also the way to the menu, so after any key it is silent about them until a card goes in again. In Momentum each one stays until a short press of Right. Here none has to be sent away, so the arrows open what the person chose for them, except that Right goes up a level when there is one to go up. A paired program reads what is in the bubble. The words of an animation come and go by themselves, so they do not make another screen for it.
+Before all of that comes what [the dolphin](../../areas/home/src/dolphin.rs) has to tell, in words of ours: that it can go up a level, that there is no card, that the card cannot be read, that the files of this version are not on it, that a new card works, and that the battery is worn out. A new level stays for as long as it is there to take. What is wrong is said again at each key, and after twelve seconds the dolphin rests, and then sleeps. The battery is said once after each start. With files missing, OK opens their repair. OK is also the way to the menu, so after any key it is silent about them until a card goes in again. That a card works goes by itself. In Momentum each one stays until a short press of Right. Here none has to be sent away, so the arrows open what the person chose for them, except that Right goes up a level when there is one to go up. A paired program reads what is in the bubble. The words of an animation come and go by themselves, so they do not make another screen for it.
 
 A person chooses how long an animation stays: as its file says, for ever, or any time up to a day.
 
@@ -106,6 +130,16 @@ What a person would notice next to Momentum:
 - The active part starts as the key is pressed. Momentum waits for two steps, which takes a second in an animation with two pictures a second.
 - After an app closes, an animation goes on where it stood. Momentum starts it again, with its active part.
 - When no animation has a weight they all count the same. Momentum divides by zero there, which on this chip always gives the first of its list that does not play (**read** in its program and the manual of the core).
+
+## On a dark display
+
+A person who has a [dark display](../design/interface.md#the-dark-display) sees all pictures turned over, and a night becomes a day with black stars. So a line of ours can say that pictures stay as they were drawn:
+
+- **`Dark: keep` in the `meta.txt` of an animation,** anywhere before its bubbles, is for that one.
+- **`Dark: night`** keeps only those of its pictures that are mostly dark. It is for one that begins by day and goes into the night, so that nothing on the display is suddenly bright.
+- **The same line in `manifest.txt`,** before the first `Name`, is for all animations of the theme that say nothing themselves.
+
+Momentum reads past a line that it does not know (**read** in its code), so a theme with it works there as before. The letters and the icons of a theme are always turned over with the screen that they are on.
 
 ## What a pack replaces
 
@@ -117,7 +151,7 @@ What of Momentum has a place here, and what does not. The names are in [`pieces.
 | `Fonts/Secondary` | the regular letters |
 | `Fonts/BigNumbers` | the numerals |
 | `Fonts/Keyboard`, `Fonts/BatteryPercent` | the letters on the keys of the keyboard, and the number of the battery. Without them, `Secondary` is there too |
-| 17 icons of up to 10 by 10 dots | 14 of our 56 icons |
+| 17 icons of up to 10 by 10 dots | 14 of our 58 icons |
 | the other 255 icons, and the 15 that move | nothing |
 | `Anims` | the animations of the home screen |
 

@@ -9,7 +9,7 @@ use oxiflipper_area_infrared::{
 use oxiflipper_console::Effect;
 use oxiflipper_design::{Line, is_same_name};
 use oxiflipper_device::infrared::{
-    Decoded, Infrared, InfraredCommands, Message, NoRemote, NotDecoded, Protocol, Run, Signal,
+    Decoded, Infrared, InfraredCommands, Message, NoRemote, NotDecoded, Protocol, Run, Signal, Which,
 };
 use oxiflipper_infrared as protocols;
 use oxiflipper_ports::Clock;
@@ -50,6 +50,15 @@ impl<'s> InfraredDoor<'s> {
                 Came::Fact(Found::Infrared(found)) => return Ok(found),
                 Came::Over(ending) => return Err(ending),
                 Came::Fact(_) | Came::Progress(_) => {}
+            }
+        }
+    }
+
+    /// How the job ended, once it did.
+    async fn end(&self) -> Ending {
+        loop {
+            if let Err(ending) = self.found().await {
+                return ending;
             }
         }
     }
@@ -253,7 +262,13 @@ impl Infrared for InfraredDoor<'_> {
                 Ok(Its::Opened) => is_open = true,
                 Ok(Its::Ready) => return Ok(()),
                 Ok(_) => {}
-                Err(_) if is_open => return Err(NotDecoded::NotWritten),
+                Err(ending) if is_open => {
+                    // The path that is not there is said with the file.
+                    if ending != Ending::Failed(ProblemCode::NotFound) {
+                        self.station.failed(ending);
+                    }
+                    return Err(NotDecoded::NotWritten);
+                }
                 Err(Ending::Failed(ProblemCode::Unsupported | ProblemCode::Damaged)) => {
                     return Err(NotDecoded::BadHead);
                 }
@@ -271,11 +286,26 @@ impl Infrared for InfraredDoor<'_> {
                 Ok(Its::Heard(Heard::Known(message))) => Decoded::Message(Self::say(message, false)),
                 Ok(Its::Again(message)) => Decoded::Message(Self::say(message, true)),
                 Ok(Its::Known) => Decoded::Known,
-                Ok(Its::Unsaved(name)) => Decoded::NotSaved { name: keep(name.as_str(), into) },
+                Ok(Its::Broken { name, number }) => {
+                    let which = Which { name: keep(name.as_str(), into), number };
+                    match self.end().await {
+                        Ending::Failed(ProblemCode::Damaged | ProblemCode::Unsupported) => {}
+                        // What came before it did not go on the card either.
+                        ending => self.station.failed(ending),
+                    }
+                    Decoded::Invalid(which)
+                }
+                Ok(Its::Unsaved { name, number }) => {
+                    let which = Which { name: keep(name.as_str(), into), number };
+                    let ending = self.end().await;
+                    self.station.failed(ending);
+                    Decoded::NotSaved(which)
+                }
                 Ok(_) => continue,
-                Err(Ending::Failed(ProblemCode::Damaged | ProblemCode::Unsupported)) => Decoded::Invalid,
-                // The last of it did not go on the card.
-                Err(Ending::Failed(_)) => Decoded::NotSaved { name: 0 },
+                Err(ending @ Ending::Failed(_)) => {
+                    self.station.failed(ending);
+                    Decoded::Cut
+                }
                 Err(_) => Decoded::End,
             };
         }

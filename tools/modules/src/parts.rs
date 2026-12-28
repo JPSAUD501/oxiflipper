@@ -3,6 +3,8 @@
 //! The parts of the firmware that are on the card. All of them are compiled at once, into one static library, and each is
 //! linked from that by its own name. So a part has nothing of another one, the slow half of the work is done once however
 //! many there are, and their list is only in `firmware/modules/src/lib.rs`.
+//!
+//! The [script engine](crate::engine) comes with them, in pieces of its own.
 
 use std::{
     env,
@@ -25,13 +27,13 @@ use crate::{
 
 const PACKAGE: &str = "oxiflipper-firmware-modules";
 /// How the name of each part ends, and that of nothing else in the library.
-const END: &str = ".mod";
-const SCRIPT: &str = "firmware/modules/module.x";
+pub(crate) const END: &str = ".mod";
+const SCRIPT: &str = include_str!("../../../firmware/modules/module.x");
 /// Where a part starts, as the script calls it.
-const START: &str = "_base";
+pub(crate) const START: &str = "_base";
 /// Where each part is linked a second time. For most of its addresses, the lower half carries there. Where none does, a
 /// carry that was forgotten or taken from another address would give the same, and nobody would see it.
-const ELSEWHERE: u32 = 0x2001_E008;
+pub(crate) const ELSEWHERE: u32 = 0x2001_E008;
 
 /// The parts of one build.
 pub struct Parts {
@@ -40,6 +42,7 @@ pub struct Parts {
     pub all: Vec<Part>,
 }
 
+#[derive(Default)]
 pub struct Part {
     /// Of its file.
     pub name: String,
@@ -53,9 +56,29 @@ pub struct Part {
     pub work: u32,
     /// What the image is: code, constants, and data that starts with a value.
     pub sizes: [u64; 3],
+    /// What it was made of. A library for scripts has no program.
+    pub program: Option<PathBuf>,
 }
 
 impl Part {
+    /// A part and what comes after its header in the file. `other` is the same program somewhere else.
+    pub(crate) fn of(name: &str, path: PathBuf, program: &Program, other: &Program) -> Result<(Self, Vec<u8>), String> {
+        let placed = program.place(&[0], 0)?;
+        if program != other || placed.moved(ELSEWHERE)? != program.place(&[0], ELSEWHERE)?.image {
+            return Err("it is not what the linker makes of it when it is moved".into());
+        }
+        let part = Self {
+            name: format!("{name}{END}"),
+            image: placed.image.len(),
+            zeros: program.pieces[0].zeros,
+            moves: placed.moves.len(),
+            sizes: program.pieces[0].sizes,
+            program: Some(path),
+            ..Self::default()
+        };
+        Ok((part, [placed.image, placed.moves].concat()))
+    }
+
     /// Its name without what every file of a part ends with.
     pub fn stem(&self) -> &str {
         self.name.trim_end_matches(END)
@@ -80,13 +103,17 @@ impl Workspace {
         self.root.join("target/modules")
     }
 
+    pub(crate) fn engine_folder(&self) -> PathBuf {
+        self.parts_folder().join("script")
+    }
+
     /// Makes all parts. What is the same as the last time is not written again, so whoever needs it is not built again.
     pub fn parts(&self) -> Result<Parts, Box<dyn Error>> {
         let folder = self.parts_folder();
         let library = self.library()?;
         let names = names(&fs::read(&library)?, END)?;
         let linker = Linker::find(self, SCRIPT)?;
-        let made = thread::scope(|scope| {
+        let mut made = thread::scope(|scope| {
             let link = |name| linker.part(name, &library, &folder).map_err(|why| format!("{name}: {why}"));
             let threads: Vec<_> = names.iter().map(|name| scope.spawn(move || link(name))).collect();
             let ends =
@@ -94,13 +121,19 @@ impl Workspace {
             ends.collect::<Result<Vec<_>, String>>()
         })?;
 
+        let (engine, lent) = self.engine()?;
+        made.extend(engine);
+
         let bodies: Vec<_> = made.iter().map(|(_, body)| sha256(&[body])).collect();
-        let build = Build::of(&bodies);
+        let build = Build::of(&bodies, lent.iter().map(String::as_str));
         let version = env!("CARGO_PKG_VERSION");
         let numbers: Vec<u16> = version.split('.').map(str::parse).collect::<Result<_, _>>()?;
         let numbers = Version::try_from(numbers).map_err(|_| format!("{version} has no three numbers"))?;
         let mut parts = Parts { version, all: Vec::new() };
         let mut manifest = format!("build {}\n", hex(&build.0));
+        for name in &lent {
+            writeln!(manifest, "lent {name}")?;
+        }
         for (mut part, body) in made {
             part.file = [&header(build, numbers)[..], &body].concat();
             part.hash = sha256(&[&part.file]);
@@ -113,15 +146,13 @@ impl Workspace {
         Ok(parts)
     }
 
-    /// The program that a part was made of.
-    pub fn program_of(&self, part: &Part) -> PathBuf {
-        self.parts_folder().join("at-0").join(part.stem())
-    }
-
-    /// The same with what the compiler wrote for a debugger. That makes it so large that only
-    /// whoever asks for it gets it.
-    pub fn described(&self, name: &str) -> Result<PathBuf, Box<dyn Error>> {
-        let name = name.trim_end_matches(END);
+    /// The program of a part, with what the compiler wrote for a debugger. That makes one from the library so large that
+    /// only whoever asks for it gets it.
+    pub fn described(&self, part: &Part) -> Result<PathBuf, Box<dyn Error>> {
+        if let Some(program) = part.program.as_ref().filter(|path| path.starts_with(self.engine_folder())) {
+            return Ok(program.clone());
+        }
+        let name = part.stem();
         let into = self.parts_folder().join("described").join(name);
         Linker::find(self, SCRIPT)?.link(name, &self.library()?, &[(START, 0)], &into, &[])?;
         Ok(into)
@@ -147,22 +178,11 @@ impl Linker {
         };
         let both = read(0).and_then(|program| Ok((program, read(ELSEWHERE)?)));
         let (program, other) = both.map_err(|why| why.to_string())?;
-        let placed = program.place(&[0], 0)?;
-        if program != other || placed.moved(ELSEWHERE)? != program.place(&[0], ELSEWHERE)?.image {
-            return Err("it is not what the linker makes of it when it is moved".into());
+        if program.lent().next().is_some() {
+            return Err("only the script engine borrows from the firmware".into());
         }
-        let work = placed.image.first_chunk().ok_or("there is nothing in it")?;
-        let body = [&placed.image[..], &placed.moves].concat();
-        let part = Part {
-            name: format!("{name}{END}"),
-            file: Vec::new(),
-            hash: [0; 32],
-            image: placed.image.len(),
-            zeros: program.pieces[0].zeros,
-            moves: placed.moves.len(),
-            work: u32::from_le_bytes(*work),
-            sizes: program.pieces[0].sizes,
-        };
+        let (mut part, body) = Part::of(name, folder.join("at-0").join(name), &program, &other)?;
+        part.work = u32::from_le_bytes(*body.first_chunk().ok_or("there is nothing in it")?);
         Ok((part, body))
     }
 }

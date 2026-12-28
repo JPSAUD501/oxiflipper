@@ -7,6 +7,7 @@ One idea is behind all of them: **a key is for the picture that was there as it 
 ## One key
 
 - **A direction answers as it goes down.** OK and Back answer as they come up, because they can also be held. Where OK is an `Action::at_once` it answers as it goes down, too, and however short the tap, one whole code goes out: a gate does not hear half of one.
+- **A picture on its way is only for the eyes.** One picture becomes the next in a tenth of a second ([Motion](interface.md#motion)), and the keys go by the next one from the beginning. What is on the display meanwhile is made apart, in [`passing`](../../crates/ui/src/shell/passing.rs), and nothing else asks for it, so no key does anything else because something moves.
 - **OK does what the picture says.** A screen gets `is_ok` from `Frame::offers`, asked with the picture that is on the display. While our words on it, or the name of what OK acts on, are not whole, it offers nothing that sends, `commits` or is held.
 - **OK does one thing, and at most a second one when it is held.** Both are on the picture. The held one counts only when it was there as OK went down, and never on a press that was already on its way. A picture that offers two for the same touch is broken.
 - **An arrow can have two uses, too, where a screen says so.** It then answers as it comes up, or after 500 ms, and not as it goes down. Everywhere else a direction answers at once.
@@ -73,41 +74,49 @@ A `Guest` comes over the screens, and all of them are where they were when it go
 - **One that counts down shows how much time is left,** with a bar that gets shorter and with no number: in a `Message` a held OK is for every word, so none changes by itself. Its time goes on while the lock or an alarm is over it, and what happens at the end is up to whoever let it come. An empty battery is the first.
 - **A guest can take a third answer, with Right,** when a no would be read in two ways. For an empty battery OK turns the device off, Right keeps it on, and Back puts the notice away while the time goes on. Back has no word there, because it only does what it does everywhere.
 - **After a yes the display says so for a moment,** unless whoever asked still has something to do for it: a phone that is pairing decides too, so what is said then is how that ended. A guest says which of the two it is.
+- **The code of a pairing comes over what waits for that computer,** such as a script or a remote, also with a keyboard on the screen. It is what the person looks for just then, so it does not wait as other questions do, and what waits goes on under it.
 - **The key that says yes is the key for what it opens.** When a yes leads to a screen that begins something, its permit goes there with it.
 
 ## Beside the screen
 
-- **What goes on has a mark on every screen,** in the panel and on the lock: 5 V, "Find Flipper", a radio that listens, a GPS. Where the title has no room for it the title comes first, and the panel still has all of them.
+- **What goes on has a mark on every screen,** in the panel and on the lock: 5 V, "Find Flipper", a disk image that the computer has, a radio that listens, a GPS. Where the title has no room for it the title comes first, and the panel still has all of them.
 - **A switch has a row in the panel, right after the lock,** while it is on. The row stays until the panel closes, so a second press turns it on again and nothing else moves under the thumb.
-- **5 V and "Find Flipper" go on behind the panel and the lock,** because the person turned them on for something that is not on the display. What listens for a screen pauses there with the screen.
+- **5 V, "Find Flipper" and the disk go on behind the panel and the lock,** because the person turned them on for something that is not on the display. What listens for a screen pauses there with the screen, but for what the person left [listening behind the lock](#behind-the-panel-and-the-lock).
 - **What an agent turned on ends with Back,** as all that it does, and with the lock when no program may work there. What the person turned on, Back never ends.
-- **The dolphin behind the lock is a picture and nothing more.** It is there when the person chose that, and moves when they chose that too and somebody can see it. It never lights the display or keeps it lit, it reads nothing in the dark, and a question or the passcode over it stops it. When it may not move, its first picture is read once and stands. Upright it is above the words, because they would cover half of it. A cover does not slide down over the display as in upstream: the lock is there on the next frame.
+- **The dolphin behind the lock is a picture and nothing more.** It is there when the person chose that, and moves when they chose that too and somebody can see it. It never lights the display or keeps it lit, it reads nothing in the dark, and a question or the passcode over it stops it. When it may not move, its first picture is read once and stands. Upright it is above the words, because they would cover half of it.
+- **The cover is only a picture.** The device is locked from before its first step, and open from before it goes up. No key and no radio waits for it: a key does what it does on the locked screen, wherever the cover is. It is one of [the ways from one picture to the next](interface.md#from-one-picture-to-the-next).
+- **The light goes off once the cover is down,** because who locks the device is done with it. Back, or something that calls the person, lights it as always. After a start it stays on, because the person is about to open it.
+- **"Dolphin moves" and "Cover slides" are two settings,** because a person may want the dolphin to go on behind the lock and still not wait for a cover to see the time. The first is about what is there for as long as the lock is, and the second about how it comes and goes. Without the second the cover is there, and the light off, on the next frame. With less motion on the whole device it is there at once too.
 
 ## The SD card
 
-- **It says what it needs once, over the screen that needs it,** and goes by itself when the card is there. A card that goes in while nothing waits for it is one sound, and no screen.
+- **It says what it needs once, over the screen that needs it,** and goes by itself when the card is there. A card that goes in while nothing waits for it is one sound, and no screen. One that comes out is another one, so a card that worked itself loose is noticed too. Behind the lock neither says anything.
+- **Two troubles are both said,** one after the other, each over the screen that has it. A third takes the place of the lowest.
 - **Nothing is written because a card came back.** The person does it again.
 - **Back does without the card:** it stops what waited for it, and the screen under it is there again.
 - **It waits for what is critical.** Nothing about the card comes over that.
 
 ## A work that asks
 
-A script that the person started may want to send while it runs. It is still the same work: its screen asks, and what the person says goes back to it with `Shell::lets`.
+A script says on its page all that it sends, and OK there is the yes for the whole run, whatever its screens show meanwhile. It is gone when the run ends, and when anything stops or covers it.
+
+A work that only finds out on its way what it wants to send, as a login key does, is still the same work: its screen asks, and what the person says goes back to it with `Shell::lets`.
 
 - **A yes is for one signal,** or for all of them until the end when "Mods send" is "Ask once". What writes a tag or deletes something is asked for each time.
-- **The shell keeps that yes, and not the script.** It is gone with the end of the work, when the device locks, when the quick panel opens, and when Back stops a signal.
-- **A no is for one signal.** The script goes on, and hears of it.
+- **The shell keeps that yes, and not the work.** It is gone with the end of the work, when the device locks, when the quick panel opens, and when Back stops a signal.
+- **A no is for one signal.** The work goes on, and hears of it.
 
 ## Behind the panel and the lock
 
-- **Back, held, gets to the quick panel from anywhere,** even as a job ends. It stops the work: nothing is sent, typed, read or asked behind the panel or the lock, but for [the switches](#beside-the-screen).
+- **Back, held, gets to the quick panel from anywhere,** even as a job ends. It stops the work: nothing is sent, typed, read or asked behind the panel or the lock, but for [the switches](#beside-the-screen) and what listens behind the lock.
+- **What the person left listening goes on behind the lock,** when its screen says `Nature::listens_locked`: they lock the keys to put the device in a pocket, and wait for a remote. Each thing that is heard has its light, vibration and sound, the display stays dark, and "Something is waiting" is on the lock. The device does not turn itself off meanwhile. The quick panel stops it, so a lock from there does too: the row "Lock" of the options of that screen is the way.
 - **What comes up behind the panel waits until it closes.** A key that began over the panel does nothing under it that `commits`.
 - **The lock says once, with light and vibration, that something came,** also when that was behind the panel before it. It has "Something is waiting" until the person opens it, but never what it is. What comes again and again does not call again for five minutes, or until Back is pressed, unless the first was only news and this one wants an answer.
 - **When the device locks by itself, a question is not answered:** it waits. What comes by itself gives the person the time before the lock once more, and only once.
 - **Turning the device off and on opens nothing.** With a passcode it starts locked, also after an update, unless the person turned that off and it was open when it went off.
 - **A wrong passcode is kept before the screen says that it was wrong.** Until then the steps stay on the display as they are, and none is taken. So whoever pulls the battery out when they see it has lost the try. What is left to them is the few milliseconds between the last step and the end of the write: a cut there takes the try back.
 - **The right one opens at once,** and that the count is back at zero is kept behind it. A cut in between leaves the device locked, with the count from before.
-- **What cannot be kept is not a free try.** The lock says that the memory failed, stays closed and takes nothing for 30 seconds. The count goes on in memory, and is offered again after that time. When the flash is broken for good, a restart takes these tries back, and nothing here can help that.
+- **What cannot be kept is not a free try.** The lock says to wait, stays closed and takes nothing for 30 seconds. The count goes on in memory, and is offered again after that time. When the flash is broken for good, a restart takes these tries back, and nothing here can help that.
 - **After a restart a wait begins again, whole.** The device cannot know how long it was off: without a battery its clock loses the time, and somebody can set it. It only knows how many were wrong. So a count that ends in a wait gives all of that wait, also to a person who had waited already, for four minutes at most.
 - **Deleting after ten wrong ones begins once that is kept, and only ends when all is gone.** A restart goes on with it, whatever the settings say by then, because they may be gone. Neither the passcode nor Up at the start opens the device before that. When it fails, the lock says so and OK tries again.
 
@@ -115,7 +124,7 @@ A script that the person started may want to send while it runs. It is still the
 
 - **Its order is the one of a person who has the device in the hand and does not want to look:** the lock is first, and turning it off is one Up away.
 - **Left and Right change volume and light,** five at a time, and turn a switch. OK does nothing with an amount. A step of the volume turns the sound on and plays a note, and the light never goes so low that the panel cannot be read.
-- **"Settings" opens over what is there,** so Back returns to it. When nothing can make room, the title says "Go back first".
+- **"Settings" opens over what is there,** so Back returns to it. When nothing can make room, because all that is open has something that was not saved, the title says to go back first. Nobody is ever asked what to close.
 - **"Close" is there only while a mod or a script is open,** right above turning the device off, so it is two Ups away and never under the finger that wants to turn off. It gives what it closes two seconds to save, and asks nothing.
 - **What the device cannot do has no row.** Whoever has the hardware says what it can in `Shell::has`.
 - **An area can ask for the same things** with `around.asks`: lock, lock only the keys, turn off, open the panel. It counts only as the answer to a touch.
@@ -133,6 +142,12 @@ What it can do and what it is refused is in [Agents](../architecture/agents.md#t
 - **Back stops it at once, and takes all that it has in one step** as the key goes down: the command that nobody took yet, its job, and what would go on by itself on each screen that it opened. So whatever ends in that moment, nothing of it begins after. What the screen says about itself is not asked for that, as a screen that only reads does not say that it is at work. What the person does on the screen that it used stops too.
 - **That one Back does not leave the screen, too.** It counts for an agent that acts, and for two seconds after: who sees the device do something by itself reaches for Back, and may be a moment late. Held, it still opens the panel. After it nothing of the agent is left that could take another Back, so the next one is the person's and leads on. For ten seconds nothing that the agent asks for is done.
 - **Behind the lock only a job goes on that an agent asked for by its name,** and only where the person let programs work there. The screen stays dark and nothing vibrates, as the device is in a pocket: the light tells. A question that comes of the job waits under the lock. Back stops the agent, and is the key of the lock as well. Turning the device off ends the job, also on a cable, where the chip stays on.
+
+## Typing on a computer
+
+- **What is typed in the command line goes into the keyboard on the screen,** when there is one: letters of both cases, Left and Right in the text, Up and Down to its start and its end, Backspace, Ctrl+A to clear, and Enter to save. It is the same as with the keys of the device, so it needs no yes of its own.
+- **Without a keyboard on the screen,** a key of the computer stands for one of the device where it can.
+- **It counts as the person,** so the display stays on, and the lock and the turning off wait.
 
 ## A display that a program has
 

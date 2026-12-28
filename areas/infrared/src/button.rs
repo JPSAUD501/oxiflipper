@@ -12,7 +12,9 @@ pub struct Reader {
 
 impl Reader {
     /// Remotes and files have degrees Celsius.
-    pub const fn degrees(self, celsius: u8) -> u8 {
+    pub const fn degrees(self, celsius: u8) -> u16 {
+        // One of the summer has no room in a byte once it is multiplied.
+        let celsius = celsius as u16;
         match self.units {
             Units::Metric => celsius,
             Units::Imperial => (celsius * 9 + 2) / 5 + 32,

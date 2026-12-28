@@ -8,6 +8,7 @@ use oxiflipper_design::{Key, Line, Scroll, Signal, Text, Touch, leap, step};
 use oxiflipper_protocol::oxi::{BadusbTypeBy, JobFound, ProblemCode, Request};
 use oxiflipper_ui::{
     Area as _, Around, CardTrouble, Change, Deed, Door, Ending, Nature, Shown, Sight, Spot, Step, To, Told,
+    Wrong as BadAsk,
 };
 
 use crate::{
@@ -25,13 +26,13 @@ pub(crate) struct OneScript;
 
 impl Badusb {
     /// What a program said: a file or a text, and with which keyboard.
-    fn is_about(&mut self, path: &str, text: &str, layout: &str, options: &Options) -> Result<(), ProblemCode> {
+    fn is_about(&mut self, path: &str, text: &str, layout: &str, options: &Options) -> Result<(), BadAsk> {
         self.script.what = match path {
-            "" => Line::whole(text).map(What::Text).ok_or(ProblemCode::TooLong)?,
+            "" => Line::whole(text).map(What::Text).ok_or(BadAsk::too_long("text"))?,
             path if is_script(path) => Line::whole(path).map(What::File).ok_or(ProblemCode::NotFound)?,
-            _ => return Err(ProblemCode::NotFound),
+            _ => return Err(ProblemCode::NotFound.into()),
         };
-        let by_hand = LayoutName::whole(layout).ok_or(ProblemCode::Invalid)?;
+        let by_hand = LayoutName::whole(layout).ok_or(BadAsk::value("layout"))?;
         self.script.keys = Keys { by_hand, ..usual(options) };
         Ok(())
     }
@@ -223,16 +224,18 @@ impl Door<Badusb> for OneScript {
     ) -> Result<(), ProblemCode> {
         match request {
             Request::BadusbCheck(request) => {
-                area.is_about(request.path, request.text, request.layout, around.options)?;
+                let is_said = area.is_about(request.path, request.text, request.layout, around.options);
+                is_said.map_err(|wrong| around.refuses(wrong))?;
                 area.screen = Screen::Opening;
                 Ok(())
             }
             // There is nothing to type, or two things.
             Request::BadusbType(request) if request.text.is_empty() == request.path.is_empty() => {
-                Err(ProblemCode::Invalid)
+                Err(around.refuses(BadAsk::value("text")))
             }
             Request::BadusbType(request) => {
-                area.is_about(request.path, request.text, request.layout, around.options)?;
+                let is_said = area.is_about(request.path, request.text, request.layout, around.options);
+                is_said.map_err(|wrong| around.refuses(wrong))?;
                 area.script.is_asked = true;
                 area.start(Order {
                     what: area.script.what.clone(),
@@ -272,6 +275,7 @@ impl Door<Badusb> for OneScript {
         }
         match &mut area.screen {
             Screen::Opening | Screen::Script | Screen::Trouble { by: None } if is_back => area.leave(),
+            Screen::Trouble { by: None } if is_ok && area.script.checked.lines == 0 => area.leave(),
             Screen::Script | Screen::Trouble { by: None } if is_ok => area.run(around.options),
             Screen::Script => {
                 area.script.scroll.touch(touch);
@@ -280,6 +284,9 @@ impl Door<Badusb> for OneScript {
             Screen::Trouble { by } if is_down && area.script.checked.count > 0 => {
                 area.screen = Screen::Troubles { selected: 0, by: *by };
                 Change::Opened.into()
+            }
+            Screen::Trouble { by: None } if is_right && area.script.lacks_letters() && !area.script.is_asked => {
+                area.choose(area.script.keyboards())
             }
             Screen::Trouble { .. } if is_ok || is_back => area.close(),
             Screen::Troubles { selected, by } if is_ok => match area.script.wrongs().nth(*selected) {
@@ -295,7 +302,8 @@ impl Door<Badusb> for OneScript {
                 Change::Returned.into()
             }
             Screen::Troubles { selected, .. } => {
-                *selected = leap(*selected, area.script.wrongs().count(), touch);
+                // How many more there are is only to be read.
+                *selected = leap(*selected, area.script.wrongs().filter(|wrong| *wrong != Wrong::More).count(), touch);
                 Change::Moved.into()
             }
             Screen::Place { .. } if is_back => area.leave_place(),
@@ -348,6 +356,7 @@ impl Door<Badusb> for OneScript {
                 area.going = None;
                 area.choose(area.script.keyboards())
             }
+            Screen::Lost(Lost::Layout) if is_ok && !area.script.is_asked => area.choose(area.script.keyboards()),
             Screen::Lost(_) if is_ok || is_back => area.leave_lost(),
             Screen::Stopped | Screen::Done if is_ok || is_back => area.close(),
             _ => Change::Stay.into(),

@@ -8,7 +8,7 @@ use oxiflipper_protocol::oxi::{FileDeleteResult, TrashEmptyResult};
 use oxiflipper_ui::Language;
 
 use crate::names::size;
-use crate::show::{DELETE, Listed, MORE, Seen, blank, empty_folder, message};
+use crate::show::{DELETE, GO_BACK, Listed, MORE, NAME_TOO_LONG, ONLY_FOR_GOOD, Seen, blank, empty_folder, message};
 #[allow(clippy::wildcard_imports, reason = "it is one part of the same thing")]
 use crate::*;
 
@@ -16,9 +16,10 @@ const FOR_GOOD: Both = Both("Delete for good?", "Apagar de vez?");
 
 pub struct Errands;
 
-/// `/ext/infrared` of all that is in there.
+/// `/ext/infrared` of all that is in there, and `/ext/apps_data/findmy` of what is in that one.
 fn area_of(folder: &str) -> &str {
-    folder.match_indices('/').nth(2).map_or(folder, |(at, _)| folder.split_at(at).0)
+    let after = if is_in(folder, "/ext/apps_data") { 3 } else { 2 };
+    folder.match_indices('/').nth(after).map_or(folder, |(at, _)| folder.split_at(at).0)
 }
 
 impl Files {
@@ -49,6 +50,8 @@ impl Files {
                 self.type_name(Naming::NewFolder(Some(act)), "");
                 Change::Opened.into()
             }
+            (Kind::Pick, Picked::Last) if self.is_root() => Step::Leave,
+            (Kind::Pick, Picked::Last) => self.look_above(),
             (_, Picked::Front | Picked::Last) => Step::Give(Answer::Folder(self.folder.clone())),
             (Kind::Pick, Picked::Thing(ThingAt { name, is_folder: false, .. })) => {
                 match join(self.folder.as_str(), name.as_str()) {
@@ -82,6 +85,8 @@ impl Files {
         let (folder, end) = match naming {
             Naming::Rename => (split(self.path.as_str()).0, self.hidden_end()),
             Naming::New(_) => (self.folder.as_str(), self.hidden_end()),
+            Naming::NewDisk { .. } if is_image(name) => (self.folder.as_str(), ""),
+            Naming::NewDisk { .. } => (self.folder.as_str(), names::IMAGE),
             Naming::NewFolder(_) | Naming::Find => (self.folder.as_str(), ""),
         };
         let name = Line::from_format(format_args!("{name}{end}"));
@@ -90,11 +95,14 @@ impl Files {
 
     fn take_name(&mut self, naming: Naming, name: Line, around: &mut Us<'_, '_>) -> Step {
         let Some(path) = self.typed(naming, name.as_str()) else {
-            self.screen = Screen::Note(Note::TooLong, self.after_typing(naming));
+            if let Screen::Typing { is_too_long, .. } = &mut self.screen {
+                *is_too_long = true;
+            }
             return Change::Opened.into();
         };
         match naming {
             Naming::New(act) => return self.place(act, Some(path), around),
+            Naming::NewDisk { megabytes } => return self.begin_job(Task::MakeDisk { megabytes }, path, around),
             Naming::Rename if path == self.path => return self.back_to_menu(),
             Naming::Rename if matches!(self.why, Why::Browse) && !self.is_folder && self.has_other_end(&name) => {
                 self.screen = Screen::Ending { name, selected: 0 };
@@ -204,7 +212,7 @@ impl Files {
             Told::Over(Ending::Done) => {
                 match now.take() {
                     Some(Now { path, is_folder, .. }) if naming == Naming::Rename => {
-                        let _ = around.favorites().moved(&self.path, &path, is_folder);
+                        around.has_moved(&self.path, &path, is_folder);
                         self.take(path, is_folder, self.source);
                     }
                     Some(Now { path, .. }) => self.folder = path,
@@ -247,9 +255,9 @@ impl Files {
         };
         let act = |words: Both| Shows::of(Action::press(sight.say(words)).commits());
         let row = |on: On<'_>, show: show::ShowRow<'_>| match (on, kind) {
-            (On::Thing(thing), _) => self.show_thing(&thing, kind, show, sight),
+            (On::Thing(thing), _) => self.show_thing(&thing, list, show, sight),
             (On::Front, Kind::Place(Act::Copy)) => show(act(Both("Copy here", "Copiar aqui"))),
-            (On::Front, Kind::Place(Act::Move)) => show(act(Both("Put here", "Pôr aqui"))),
+            (On::Front, Kind::Place(Act::Move)) => show(act(Both("Move here", "Mover aqui"))),
             (On::Front, Kind::Place(Act::Unpack)) => show(act(Both("Unpack here", "Extrair aqui"))),
             (On::Front, _) => {
                 let words = sight.say(Both("Use this", "Usar esta"));
@@ -260,9 +268,10 @@ impl Files {
         let kinds;
         let (empty, action) = match &self.why {
             Why::Pick(pick) if !is_place => {
-                kinds = looks_for(&pick.files, sight.language());
-                let heading = sight.say(Both("None here", "Nenhum aqui"));
-                (blank(Picture::Icon(Icon::Folder), heading, kinds.as_str()), None)
+                kinds = nothing_for(pick, sight.language());
+                let body = sight.say(Both("Look in another folder", "Procure em outra pasta"));
+                let out = if self.is_root() { common::CLOSE } else { Both("Up", "Subir") };
+                (blank(Picture::Icon(Icon::Folder), kinds.as_str(), body), Some(out))
             }
             _ => (empty_folder(sight), Some(MORE)),
         };
@@ -295,9 +304,11 @@ impl Files {
             let title = sight.say(Both("Login key", "Chave de login"));
             return to.view("delete-key", &View { action, ..View::new(title, content) });
         }
-        let [keep, trash, delete] = [Both("Keep", "Manter"), Both("To trash", "À lixeira"), DELETE]
-            .map(|words| Action::press(sight.say(words)));
-        let (three, two) = ([keep, trash, delete], [keep, delete]);
+        let [keep, trash] =
+            [Both("Keep", "Manter"), Both("To trash", "À lixeira")].map(|words| Action::press(sight.say(words)));
+        // Nothing brings it back, so it is not done with a press too many.
+        let [for_good, delete] = [ONLY_FOR_GOOD, DELETE].map(|words| Action::hold(sight.say(words)));
+        let (three, two) = ([keep, trash, for_good], [keep, delete]);
         let mut all = Line::default();
         let (title, answers, thing) = match ask {
             Ask::Delete { has_something: true } => {
@@ -321,16 +332,19 @@ impl Files {
     }
 }
 
-/// What a list to pick from has rows for.
-fn looks_for(files: &Kinds, language: Language) -> Line {
+/// What a list to pick from says that has nothing in it.
+fn nothing_for(pick: &Pick, language: Language) -> Line {
+    if let Some(words) = &pick.empty {
+        return Line::of(words.of(language));
+    }
     let mut all = Line::default();
-    for (at, end) in files.all().enumerate() {
+    for (at, end) in pick.files.all().enumerate() {
         let _ = write!(all, "{}{end}", if at == 0 { "" } else { ", " });
     }
     match (all.as_str(), language) {
-        ("" | Kinds::ANY, _) => Line::default(),
-        (all, Language::English) => Line::from_format(format_args!("It looks for {all} files")),
-        (all, Language::Portuguese) => Line::from_format(format_args!("Procura arquivos {all}")),
+        ("" | Kinds::ANY, _) => Line::of(Both("None here", "Nenhum aqui").of(language)),
+        (all, Language::English) => Line::from_format(format_args!("No {all} file here")),
+        (all, Language::Portuguese) => Line::from_format(format_args!("Nenhum {all} aqui")),
     }
 }
 
@@ -365,19 +379,19 @@ impl Door<Files> for Errands {
             }
             Errand::Place(thing) => {
                 area.is_for(thing);
-                area.folder = Line::of(CARD);
-                area.open_list(Kind::Place(Act::Move), Seek::Start);
+                area.begin_place(Act::Move);
             }
-            Errand::Details(_) | Errand::PickMod => return None,
+            Errand::Details(_) | Errand::PickMod | Errand::DeleteMod(_) => return None,
         }
         Some(())
     }
 
     fn ask(&self, area: &mut Files, request: &Request<'_>, around: &mut Us<'_, '_>) -> Result<(), ProblemCode> {
         let (path, task) = match request {
-            Request::FileDelete(request) => {
-                (on_card(request.path)?, if request.for_good { Task::Delete } else { Task::ToTrash })
-            }
+            Request::FileDelete(request) => (
+                on_card("path", request.path).map_err(|wrong| around.refuses(wrong))?,
+                if request.for_good { Task::Delete } else { Task::ToTrash },
+            ),
             Request::TrashEmpty(request) => {
                 let task = if request.number == 0 { Task::Empty } else { Task::Remove(request.number) };
                 (Line::of(CARD), task)
@@ -391,9 +405,16 @@ impl Door<Files> for Errands {
         area.nature()
     }
 
-    fn show(&self, area: &Files, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    fn show(&self, area: &Files, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         match &area.screen {
             Screen::List(list) => area.show_folder(list, to, sight),
+            Screen::Typing { is_too_long: true, .. } => {
+                let heading = sight.say(NAME_TOO_LONG);
+                let body = sight.say(Both("Use a shorter one", "Use um mais curto"));
+                let action = Some(Action::press(sight.say(GO_BACK)));
+                let content = message(Picture::Icon(Icon::Warning), heading, body);
+                to.view("name.too-long", &View { action, ..View::new(area.title(sight), content) });
+            }
             Screen::Typing { naming, keyboard, .. } => show::keyboard(*naming, keyboard, to, sight),
             Screen::Ending { name, selected } => area.show_ending(name, *selected, to, sight),
             Screen::Weighing => {
@@ -431,7 +452,7 @@ impl Door<Files> for Errands {
         area.end_job()
     }
 
-    fn stop(&self, area: &mut Files, _: &mut Us<'_, '_>) -> Step {
+    fn stop(&self, area: &mut Files, around: &mut Us<'_, '_>) -> Step {
         match &mut area.screen {
             Screen::List(list) if list.was_there => {
                 list.seek = None;
@@ -441,7 +462,7 @@ impl Door<Files> for Errands {
                 *is_saving = false;
                 Change::Moved.into()
             }
-            Screen::Job(_) => area.stop_job(),
+            Screen::Job(_) => area.stop_job(around),
             Screen::Weighing => area.back_to_menu(),
             _ => Step::Leave,
         }
@@ -481,7 +502,7 @@ impl Door<Files> for Errands {
             }
             (Screen::Weighing, Told::Over(Ending::Failed(code))) => {
                 let after = area.no_other_kind(code);
-                area.fail(code, Note::NotRead(code), after)
+                area.fail(code, Note::NotRead(code, Reads::ForQuestion), after)
             }
             _ => Change::Stay.into(),
         }

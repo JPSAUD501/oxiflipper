@@ -7,7 +7,7 @@ use crate::{
     canvas::{Area, Canvas},
     drawing,
     frame::{Fit, Ink},
-    letters::Align,
+    letters::{Align, only_letters},
     theme::{Face, Room},
 };
 
@@ -313,6 +313,22 @@ const fn numeral(character: char) -> Option<&'static Drawing<'static>> {
             "....."
             "....."
         ],
+        '%' => numeral![
+            "##...##"
+            "##...##"
+            "##..##."
+            "....##."
+            "...##.."
+            "...##.."
+            "...##.."
+            "..##..."
+            "..##..."
+            "..##..."
+            ".##...."
+            ".##..##"
+            "##...##"
+            "##...##"
+        ],
         '°' => numeral![
             ".###."
             "##.##"
@@ -348,7 +364,7 @@ static WIDTHS: [u8; '°' as usize + 1] = {
 
 pub fn numerals_width(text: &str) -> i32 {
     let width_of = |letter: char| WIDTHS.get(letter as usize).map_or(0, |width| i32::from(*width));
-    text.chars().map(width_of).sum::<i32>().max(GAP) - GAP
+    only_letters(text).map(width_of).sum::<i32>().max(GAP) - GAP
 }
 
 /// One number over the words of a screen, as large as there is room for: at twice the size when it can be. When the
@@ -364,13 +380,24 @@ pub(crate) enum Size {
 const PARTS: [char; 2] = [':', ' '];
 
 impl Size {
+    /// For a number that stays on one line.
+    pub fn on_a_line(text: &str, width: i32, height: i32) -> Self {
+        let (wide, tall) = Self::Double.of(text);
+        if wide <= width && tall <= height { Self::Double } else { Self::Plain }
+    }
+
+    /// How many times as large as [`Self::Plain`] a digit is.
+    pub const fn times(self) -> i32 {
+        if let Self::Plain = self { 1 } else { 2 }
+    }
+
     pub fn for_room(text: &str, width: i32, height: i32) -> Self {
         let fits = |size: &Self| {
             let (wide, tall) = size.of(text);
             wide <= width && tall <= height
         };
         // Three groups in a column are no number any more.
-        let is_pair = text.matches(PARTS).count() == 1;
+        let is_pair = text.bytes().filter(|byte| PARTS.contains(&(*byte).into())).count() == 1;
         let all = [Self::Double, Self::Stacked].into_iter().filter(|size| is_pair || *size != Self::Stacked);
         all.into_iter().find(fits).unwrap_or(Self::Plain)
     }
@@ -396,7 +423,7 @@ impl Canvas<'_> {
                 return;
             }
             let mut left = (width - 2 * numerals_width(text)) / 2;
-            for drawing in text.chars().map(numeral) {
+            for drawing in only_letters(text).map(numeral) {
                 let Some(drawing) = drawing else {
                     canvas.worsen(Fit::Broken);
                     continue;
@@ -425,20 +452,16 @@ impl Canvas<'_> {
 
     /// The same for digits that are alone in the middle of a place, which has this much room for wider ones.
     pub(crate) fn write_numerals_within(&mut self, text: &str, x: i32, y: i32, room: i32) {
-        if self.fits_in_theme(text.chars(), Face::Numerals, i32::MAX) {
+        if self.fits_in_theme(only_letters(text), Face::Numerals, i32::MAX) {
             let own = numerals_width(text);
             let room = Room { x: x + own / 2, align: Align::Center, top: y, own, most: room.max(own) };
-            if self.write_in_theme(text.chars(), Face::Numerals, room) {
+            if self.write_in_theme(only_letters(text), Face::Numerals, room) {
                 return;
             }
         }
-        self.write_our_numerals(text, x, y);
-    }
-
-    fn write_our_numerals(&mut self, text: &str, x: i32, y: i32) {
         let mut left = x;
         let sight = self.columns_in_sight();
-        for character in text.chars() {
+        for character in only_letters(text) {
             let Some(drawing) = numeral(character) else {
                 self.worsen(Fit::Broken);
                 continue;
@@ -456,23 +479,27 @@ impl Canvas<'_> {
         }
     }
 
-    /// The same digits in the same place, hollow: a line around each of them. The lines of two of them are one. They are
-    /// ours with every theme, because nobody knows the form of others.
-    pub(crate) fn outline_numerals(&mut self, text: &str, x: i32, y: i32) {
-        self.write_our_numerals(text, x, y);
+    /// A number in one of the sizes of one line, hollow: a line around each of its digits. The lines of two of them are
+    /// one. They are ours with every theme, because nobody knows the form of others.
+    pub(crate) fn outline_number(&mut self, text: &str, size: Size, x: i32, y: i32) {
+        let times = size.times();
+        let is_whole = text.chars().all(|character| numeral(character).is_some());
+        if !is_whole || x < 0 || x + times * numerals_width(text) > self.width() {
+            self.worsen(Fit::Broken);
+        }
         for ink in [Ink::Dark, Ink::Clear] {
             let mut left = x;
             for drawing in text.chars().filter_map(numeral) {
                 for (column, row) in drawing.dots() {
-                    let (x, y) = (left + column, y + row);
+                    let dot = Area::new(left + times * column, y + times * row, times, times);
                     if ink == Ink::Dark {
-                        self.fill(Area::new(x - 1, y, 3, 1), ink);
-                        self.fill(Area::new(x, y - 1, 1, 3), ink);
+                        self.fill(dot.inset(-1, 0), ink);
+                        self.fill(dot.inset(0, -1), ink);
                     } else {
-                        self.dot(x, y, ink);
+                        self.fill(dot, ink);
                     }
                 }
-                left += drawing.width() + GAP;
+                left += times * (drawing.width() + GAP);
             }
         }
     }

@@ -89,13 +89,19 @@ pub struct Wires<'b> {
     pauses: Option<Pauses<'b>>,
     timer: Peri<'b, TIM2>,
     dma: signals::Dma<'b>,
+    has_copy: bool,
 }
 
 impl<'b> Wires<'b> {
     pub fn new(parts: Parts<'b>, clock: Clock) -> Self {
         let Parts { mut timer, dma } = parts;
         reset(&mut timer);
-        Self { clock, zero: 0, pauses: None, timer, dma }
+        Self { clock, zero: 0, pauses: None, timer, dma, has_copy: false }
+    }
+
+    /// Whether B3 gets what the data line gets. Whoever says so has that pin.
+    pub fn copy(&mut self, has_copy: bool) {
+        self.has_copy = has_copy;
     }
 
     fn catch(&mut self) -> Pauses<'b> {
@@ -185,12 +191,13 @@ impl oxiflipper_st25r3916::Wires for Wires<'_> {
         let ring = self.dma.rings.first();
         let mut score = Score::new(load);
         score.fill(ring, 0);
+        let edges = if self.has_copy { &EDGES_TWICE } else { &EDGES };
         // SAFETY: none of the memory is ever freed. Nobody else has the ring while this has the channels, nor the timer,
-        // and the last register changes no other pin.
+        // and the last register changes no other pin, but for the copy, which is this one's too.
         let (gaps, _edges) = unsafe {
             (
                 channels.0.write_raw(requests.0, ring as *const _ as *const [u32], TIMER.arr().as_ptr(), waking),
-                channels.1.write_raw(requests.1, &EDGES, GPIOB.bsrr().as_ptr().cast::<u32>(), turning),
+                channels.1.write_raw(requests.1, edges, GPIOB.bsrr().as_ptr().cast::<u32>(), turning),
             )
         };
         let mut playing = Playing { gaps, length: ring.len() };
@@ -230,6 +237,8 @@ const TO_START: i32 = 24;
 const LOW: Bsrr = Bsrr(1 << (16 + OUT));
 /// What DMA writes to the data line at the edges, in turn.
 static EDGES: [u32; 2] = [1 << OUT, LOW.0];
+/// The same with the copy, on pin 3 of the same port.
+static EDGES_TWICE: [u32; 2] = [1 << OUT | 1 << 3, LOW.0 | 1 << (16 + 3)];
 
 /// The ring has the gaps after each edge, a beat shorter, as the timer wants them. It is
 /// written in pieces, and behind the last one is a gap without an end. A timer that is faster than the core stops there,

@@ -16,7 +16,7 @@ pub mod pb_system;
 /// The name of each operation, and the JSON of what an agent reads about it: `name`, `description`, `effect`,
 /// `longestMs` for a job, `isPlanned` for one that no firmware does yet, `tool` for one that a model gets,
 /// `inputSchema` and `outputSchema`.
-pub const OPERATIONS: [(&str, &str); 196] = [
+pub const OPERATIONS: [(&str, &str); 205] = [
     ("hello", include_str!("schemas/hello.json")),
     ("pair", include_str!("schemas/pair.json")),
     ("status", include_str!("schemas/status.json")),
@@ -43,6 +43,8 @@ pub const OPERATIONS: [(&str, &str); 196] = [
     ("trash.restore", include_str!("schemas/trash.restore.json")),
     ("trash.empty", include_str!("schemas/trash.empty.json")),
     ("file.pack", include_str!("schemas/file.pack.json")),
+    ("disk.lend", include_str!("schemas/disk.lend.json")),
+    ("disk.make", include_str!("schemas/disk.make.json")),
     ("look.themes", include_str!("schemas/look.themes.json")),
     ("look.check", include_str!("schemas/look.check.json")),
     ("look.use", include_str!("schemas/look.use.json")),
@@ -73,6 +75,13 @@ pub const OPERATIONS: [(&str, &str); 196] = [
     ("badusb.layouts", include_str!("schemas/badusb.layouts.json")),
     ("badusb.assign", include_str!("schemas/badusb.assign.json")),
     ("badusb.shuffle", include_str!("schemas/badusb.shuffle.json")),
+    ("script.run", include_str!("schemas/script.run.json")),
+    ("script.try", include_str!("schemas/script.try.json")),
+    ("script.go_on", include_str!("schemas/script.go_on.json")),
+    ("script.end", include_str!("schemas/script.end.json")),
+    ("script.list", include_str!("schemas/script.list.json")),
+    ("script.check", include_str!("schemas/script.check.json")),
+    ("script.output", include_str!("schemas/script.output.json")),
     ("computer.connect", include_str!("schemas/computer.connect.json")),
     ("computer.press", include_str!("schemas/computer.press.json")),
     ("computer.type", include_str!("schemas/computer.type.json")),
@@ -302,7 +311,7 @@ pub const TOOLS: [(&str, &str); 22] = [
 ];
 
 /// Why something was not done, and what a person or a model reads about it.
-pub const PROBLEMS: [(&str, &str); 28] = [
+pub const PROBLEMS: [(&str, &str); 29] = [
     ("UNSUPPORTED", "This device does not know the operation, or cannot do it yet."),
     ("NOT_PAIRED", "Nobody paired this program. Ask with \"pair\"."),
     ("REFUSED", "The person said no. Do not ask again, unless the person says so."),
@@ -349,4 +358,8 @@ pub const PROBLEMS: [(&str, &str); 28] = [
     ("DAMAGED", "What is in the file is broken, or it is of another kind than its name says."),
     ("PROTECTED", "The file says that it is only for reading."),
     ("SILENT", "A setting of the person keeps the device silent. Only they change it."),
+    (
+        "FILE_IN_USE",
+        "Something else has the file, such as a computer that has it as a disk. It can be used again after that.",
+    ),
 ];

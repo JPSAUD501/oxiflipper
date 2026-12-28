@@ -14,7 +14,7 @@
 #![forbid(unsafe_code)]
 
 use oxiflipper_protocol::{
-    Broken, Envelope, Frame, Full, Inbox, Kept,
+    Broken, Detail, Envelope, Frame, Full, Inbox, Kept,
     app::{AppState, AppStateResponse, DataExchangeRequest},
     gui::{InputKey, InputType, ScreenFrame, SendInputEventRequest},
     oxi::{
@@ -574,7 +574,7 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
             return Err(ProblemCode::Stopped);
         }
         let state = &mut self.state;
-        if state.jobs.running().next().is_some() {
+        if state.jobs.in_the_way(operation.effect(), false).is_some() {
             return Err(ProblemCode::Busy);
         }
         let by = state.actor(start.session.index);
@@ -623,6 +623,11 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
     /// So many bytes more are needed for what this job saves. It is said before its end, which is [`ProblemCode::Full`].
     pub fn lacks(&mut self, job: u32, bytes: u64) {
         self.state.jobs.lacks(job, u32::try_from(bytes.div_ceil(1000)).unwrap_or(u32::MAX));
+    }
+
+    /// More about why this job goes wrong than its code says. It is said before its end, which is [`End::Failed`].
+    pub fn explain(&mut self, job: u32, detail: Detail<'_>) {
+        self.state.jobs.explain(job, detail);
     }
 
     /// A job ended, with what it found until then.
@@ -1124,7 +1129,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
     }
 
     /// What a program hears when it may not do something.
-    fn why_not(&mut self, index: usize, code: ProblemCode) -> Problem {
+    fn why_not(&mut self, index: usize, code: ProblemCode) -> Problem<'static> {
         let place = self.place(index);
         if code == ProblemCode::StoppedByPerson {
             self.stops.refused(place, self.sessions[index].speaks_ours, self.now);
@@ -1409,6 +1414,10 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
         if let Some(code) = self.cuts_off(index, &request) {
             return self.refuse(index, command_id, code);
         }
+        // What the person has to say yes to waits for them, and so does the lock.
+        if self.is_locked && (operation.needs_yes() || request == Request::LockOpen) {
+            return self.refuse(index, command_id, ProblemCode::Locked);
+        }
         if operation.longest_ms().is_some() {
             if let Some(job) = self.jobs.in_the_way(operation.effect(), false) {
                 let in_the_way = Problem { job: job.number, ..problem(ProblemCode::Busy) };
@@ -1577,6 +1586,13 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
             | Request::BadusbLayouts
             | Request::BadusbAssign(_)
             | Request::BadusbShuffle
+            | Request::ScriptRun(_)
+            | Request::ScriptTry(_)
+            | Request::ScriptGoOn(_)
+            | Request::ScriptEnd
+            | Request::ScriptList(_)
+            | Request::ScriptCheck(_)
+            | Request::ScriptOutput
             | Request::RegistersRead(_)
             | Request::MemoryRead
             | Request::TasksRead(_)
@@ -1603,6 +1619,8 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
             | Request::TrashRestore(_)
             | Request::TrashEmpty(_)
             | Request::FilePack(_)
+            | Request::DiskLend(_)
+            | Request::DiskMake(_)
             | Request::LookThemes(_)
             | Request::LookCheck(_)
             | Request::LookUse(_)
@@ -1866,7 +1884,7 @@ fn name(program: &str) -> Option<Program> {
 }
 
 /// Why something was not done, with whether it is worth asking again.
-pub const fn problem(code: ProblemCode) -> Problem {
+pub const fn problem(code: ProblemCode) -> Problem<'static> {
     let retry = match code {
         ProblemCode::None
         | ProblemCode::Unsupported
@@ -1893,10 +1911,11 @@ pub const fn problem(code: ProblemCode) -> Problem {
         | ProblemCode::Full
         | ProblemCode::FolderFull
         | ProblemCode::Protected
+        | ProblemCode::FileInUse
         | ProblemCode::CardLocked
         | ProblemCode::InTheWay
         | ProblemCode::Damaged
         | ProblemCode::Silent => ProblemRetry::AfterChange,
     };
-    Problem { code, retry, job: 0, again_after_ms: 0, missing_kb: 0 }
+    Problem::new(code, retry)
 }

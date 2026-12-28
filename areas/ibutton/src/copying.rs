@@ -9,7 +9,7 @@ use oxiflipper_ibutton::{Key, Model, Rom};
 use oxiflipper_protocol::oxi::{
     JobFound, ProblemCode, TagCopy, TagCopyPart, TagCopyResult, TagCopyResultEnd, TagCopyResultWhy,
 };
-use oxiflipper_ui::{Change, Ending, Shown, Sight, Step, Told, words::common};
+use oxiflipper_ui::{Change, Ending, Shown, Sight, Step, Told, Wrong, words::common};
 
 use crate::{
     Does, End, Filling, Found, Ibutton, Options, Part, Screen, Subject, Work,
@@ -135,17 +135,19 @@ impl Ibutton {
         to.view(name, &View { action, ..View::new(Name(title.as_str()), content) });
     }
 
-    pub(crate) fn begin_copy(&mut self, request: &TagCopy<'_>) -> Result<(), ProblemCode> {
+    pub(crate) fn begin_copy(&mut self, request: &TagCopy<'_>) -> Result<(), Wrong> {
         let over = match request.over {
             [] => None,
-            over => Some(rom_of(over).ok_or(ProblemCode::Invalid)?),
+            over => Some(rom_of(over).ok_or(Wrong::value("over"))?),
         };
         let subject = subject(request.path, request.kind, request.uid)?;
         let screen = match (request.part, subject.key()) {
-            (TagCopyPart::Number, Some(Key::Cyfral(_) | Key::Metakom(_))) => return Err(ProblemCode::Unsupported),
+            (TagCopyPart::Number, Some(Key::Cyfral(_) | Key::Metakom(_))) => {
+                return Err(ProblemCode::Unsupported.into());
+            }
             (TagCopyPart::Number, _) => Screen::Copying,
             // Nobody said what is in it.
-            (TagCopyPart::Memory, Some(_)) => return Err(ProblemCode::Invalid),
+            (TagCopyPart::Memory, Some(_)) => return Err(Wrong::value("path")),
             (TagCopyPart::Memory, None) => Screen::Filling { done: 0, total: 0, is: Filling::Going },
         };
         self.begin_with(subject, screen);

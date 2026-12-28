@@ -10,7 +10,7 @@ use crate::{
     Effect,
     console::{Console, EVERY, RED, RESET},
     heard::Heard,
-    table::{Around, Command, Commands, Hears, List, Next, Wrong},
+    table::{Around, Command, Commands, Ends, Hears, List, Next, Wrong},
 };
 
 /// Nothing is said before this. qFlipper opens the port and closes it at once, and then opens it again.
@@ -163,40 +163,69 @@ impl<C: Commands> Shell<C> {
         self.now = Now::Greets { until: now + QUIET_FOR, greeting };
     }
 
-    /// The port is closed, or the device is locked. What runs stops, but a line that came before that and was not read
-    /// yet is still done when it changes something: a script can send `power reboot` and leave. The lines that were
+    /// The port is closed, or the device is locked. What runs [ends with that](Ends), or goes on to its end, and so does
+    /// each line that came before and was not read yet: a script can send `power reboot` and leave. The lines that were
     /// typed stay for the next time.
     ///
-    /// Call it again when it was dropped where it waits.
-    pub async fn close(&mut self, commands: &mut C, now: u64) {
-        if self.acts() > Some(Effect::Reads) {
-            // It may have been read and nothing more, and whoever left cannot know that.
+    /// Call it again at the time that it gives, when what goes on waits for that, and until it gives none. It can be
+    /// dropped where it waits, and is then called again too.
+    pub async fn close(&mut self, commands: &mut C, now: u64) -> Option<u64> {
+        // Whether what runs would wait for somebody who left.
+        let mut is_in_vain = false;
+        loop {
+            // Nobody reads it.
             self.console.drop_output();
-            self.work(commands, now).await;
-        }
-        while let Now::Types = self.now
-            && !self.heard.is_empty()
-        {
-            self.console.drop_output();
-            self.work(commands, now).await;
-            while let Now::Runs(run) = &self.now
-                && C::effect(run) > Effect::Reads
-            {
-                self.console.drop_output();
-                if self.work(commands, now).await != Work::Again {
+            match &mut self.now {
+                Now::Types if !self.heard.is_empty() => {}
+                Now::Helps { .. } => {
+                    self.done();
+                    continue;
+                }
+                Now::Runs(run) => {
+                    let takes_all = C::hears(run) == Hears::All;
+                    let goes_on = match C::ends(run) {
+                        _ if is_in_vain => false,
+                        Ends::ByItself => true,
+                        Ends::WhenTold => !self.is_stopping,
+                        // It is done as far as it needs nobody. What it takes may be there already, such as the yes to
+                        // its question or the end of a text.
+                        Ends::WithPort => {
+                            let has_more = self.next == Next::More || takes_all && !self.heard.is_empty();
+                            !self.is_stopping && has_more && C::effect(run) > Effect::Reads
+                        }
+                    };
+                    if !goes_on {
+                        commands.stop(run).await;
+                        if takes_all {
+                            self.heard.clear();
+                        }
+                        self.done();
+                        is_in_vain = false;
+                        continue;
+                    }
+                }
+                Now::Asks { is_shown, .. } => {
+                    self.is_withdrawn |= *is_shown;
                     break;
                 }
+                _ => break,
+            }
+            let waiting = self.heard.len();
+            let work = self.work(commands, now).await;
+            if let Now::Runs(run) = &self.now {
+                is_in_vain = match (C::ends(run), work) {
+                    (Ends::WithPort, _) => self.next != Next::More && self.heard.len() == waiting,
+                    (_, Work::Wait(Some(at))) => return Some(at),
+                    (_, work) => work == Work::Wait(None),
+                };
             }
         }
-        match &mut self.now {
-            Now::Runs(run) => commands.stop(run).await,
-            Now::Asks { is_shown, .. } => self.is_withdrawn |= *is_shown,
-            _ => {}
-        }
         self.release(commands).await;
+        commands.leave().await;
         self.now = Now::Closed;
         self.console.clear();
         self.heard.clear();
+        None
     }
 
     async fn release(&mut self, commands: &mut C) {
@@ -228,7 +257,7 @@ impl<C: Commands> Shell<C> {
         let stop = bytes.iter().rposition(|byte| *byte == CTRL_C);
         let after = stop.map_or(0, |at| at + 1);
         if stop.is_some() {
-            self.is_stopping = true;
+            self.is_stopping = self.hears_stop();
             self.heard.clear();
         }
         match hears {
@@ -266,11 +295,19 @@ impl<C: Commands> Shell<C> {
         runs.max(self.kept)
     }
 
-    /// The person pressed Back on the device. What runs stops, and for ten seconds nothing starts that does more than read.
-    /// Whoever sent it is told why.
+    /// Whether Ctrl+C and Back stop what goes on.
+    pub fn hears_stop(&self) -> bool {
+        !matches!(&self.now, Now::Runs(run) if C::ends(run) == Ends::ByItself)
+    }
+
+    /// The person pressed Back on the device. What runs stops, unless it only [ends by itself](Ends::ByItself), and for ten
+    /// seconds nothing starts that does more than read. Whoever sent it is told why.
     pub fn stop(&mut self, now: u64) {
         self.stopped_at = Some(now);
         self.is_releasing = true;
+        if !self.hears_stop() {
+            return;
+        }
         if let Now::Helps { .. } | Now::Asks { .. } | Now::Runs(_) = self.now {
             (self.is_stopping, self.is_by_person) = (true, true);
             self.heard.clear();
@@ -326,8 +363,8 @@ impl<C: Commands> Shell<C> {
     /// Does the next thing. Call it after anything that went in, or that was taken.
     ///
     /// It can be dropped where it waits, for Back or when the cable is out. Nobody knows then how far the command came, so
-    /// it does not go on: the next call stops it, and so does [`Shell::close`]. Never drop it only because bytes came. It
-    /// does a short piece, and they can wait for that.
+    /// it does not go on: the next call stops it, and so does [`Shell::close`]. Only what [ends by itself](Ends::ByItself)
+    /// does that piece again. Never drop it only because bytes came. It does a short piece, and they can wait for that.
     pub async fn work(&mut self, commands: &mut C, now: u64) -> Work {
         if mem::take(&mut self.is_withdrawn) {
             return Work::AskNoMore;
@@ -407,9 +444,16 @@ impl<C: Commands> Shell<C> {
         let line = self.console.text();
         let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
         let mut arguments = Arguments::new(trim(rest));
-        let Some(command) = self.console.find(Self::ALL, name) else {
-            self.console.say_unknown(Self::ALL);
-            return self.done();
+        let command = match self.console.find(Self::ALL, name) {
+            Some(command) => command,
+            None => {
+                let Some(command) = self.console.by_name(Self::ALL) else {
+                    self.console.say_unknown(Self::ALL);
+                    return self.done();
+                };
+                arguments = Arguments::new(line);
+                command
+            }
         };
         if command.is_alone && self.has_app {
             return self.done_with("this command cannot be run while an application is open");
@@ -444,6 +488,7 @@ impl<C: Commands> Shell<C> {
                     match wrong {
                         Wrong::Argument(name, usage) => self.console.say_usage(name, usage, left),
                         Wrong::Say(text) => self.console.say_text(text),
+                        Wrong::Unknown => self.console.say_unknown(Self::ALL),
                     }
                     return self.done();
                 }
@@ -526,17 +571,23 @@ impl<C: Commands> Shell<C> {
         let until = match self.next {
             Next::At(at) if now < at => Some(at),
             Next::Listen => None,
-            Next::More | Next::At(_) | Next::Done | Next::Keeps => Some(now),
+            Next::More | Next::At(_) | Next::Done | Next::Keeps | Next::Unknown => Some(now),
         };
         if until != Some(now) && !has_news {
             return Work::Wait(until);
         }
         let mut page = self.console.page();
         // It stays so when this is dropped where it waits.
-        self.is_stopping = true;
+        self.is_stopping = C::ends(run) != Ends::ByItself;
         self.next = commands.next(run, Around { now, heard: &mut self.heard, page: &mut page }).await;
         self.is_stopping = false;
         let length = page.len();
+        if self.next == Next::Unknown {
+            self.console.take_page(length);
+            self.console.say_unknown(Self::ALL);
+            self.done();
+            return Work::Again;
+        }
         if length > 0 {
             self.console.say_page(length);
         }

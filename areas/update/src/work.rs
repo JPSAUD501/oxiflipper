@@ -6,8 +6,8 @@ use oxiflipper_design::Text;
 use oxiflipper_packages::{Against, Agreed, Last, Package, Place};
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_ui::{Language, Needs, Stays};
-use oxiflipper_update::{Problem, Repaired};
-use oxiflipper_updating::Reader;
+use oxiflipper_update::{Problem, Repaired, Restored};
+use oxiflipper_updating::{Reader, Rest, Speed};
 
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub enum Work {
@@ -26,6 +26,9 @@ pub enum Work {
     News { place: Place, language: Language },
     /// Reads how the last update ended.
     Last,
+    /// Reads one thing that is new in a package, counted from 0, and the picture that it brings for it. It can have others
+    /// for who did not have Oxiflipper before.
+    Page { place: Place, is_first: bool, at: u8, language: Language },
     /// Finds the copies of the settings.
     Backups,
     /// Copies the settings, to a file with the date in its name when no other one is given.
@@ -56,6 +59,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::Check { .. }
             | Self::News { .. }
             | Self::Last
+            | Self::Page { .. }
             | Self::Backups => Effect::Reads,
             Self::Save { .. } | Self::Repair { replaces: false } => Effect::Changes,
             // What is critical cannot be stopped, and most of this one can. Its screen says when it cannot any more.
@@ -73,6 +77,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::Install { .. }
             | Self::News { .. }
             | Self::Last
+            | Self::Page { .. }
             | Self::Backups
             | Self::Save { .. }
             | Self::Restore { .. }
@@ -90,6 +95,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Install { .. } => "update.install",
             Self::News { .. } => "update.news",
             Self::Last => "update.last",
+            Self::Page { .. } => "update.page",
             Self::Backups => "settings.list",
             Self::Save { .. } => "settings.save",
             Self::Restore { .. } => "settings.restore",
@@ -98,6 +104,9 @@ impl oxiflipper_ui::Work for Work {
         }
     }
 }
+
+/// So many bytes of a picture come at once.
+pub const ROWS: usize = 256;
 
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the texts in")]
@@ -115,11 +124,22 @@ pub enum Found {
     Against(Against),
     /// The word for the updater did not get to the card. Nothing has changed.
     NotBegun(Problem),
-    /// From here on it goes on by itself, over a restart.
-    Installing,
+    /// How fast this card was read when a package was checked before.
+    Speed(Speed),
+    /// From here on it goes on by itself, over a restart. The updater finds the same on the card.
+    Installing(Rest),
     /// The next piece of a text.
     Text(Text<256>),
     Last(Last),
+    /// So many things are new: see [`Work::Page`].
+    Pages(u8),
+    /// The picture of this one is so large, in dots.
+    Picture {
+        width: u8,
+        height: u8,
+    },
+    /// The next rows of it. The first dot of a byte is its lowest bit.
+    Rows([u8; ROWS]),
     /// The name of a copy of the settings.
     Backup(Text<40>),
     /// The settings are in this file.
@@ -127,9 +147,7 @@ pub enum Found {
         place: Place,
         bytes: u32,
     },
-    Restored {
-        files: u32,
-    },
+    Restored(Restored),
     /// A file of ours that is not as it came.
     Changed(Place),
     Repaired(Repaired),

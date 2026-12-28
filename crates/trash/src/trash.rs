@@ -9,7 +9,7 @@ use oxiflipper_files::{Data, Line as Written, Place as TextPlace, header};
 use oxiflipper_ports::{Files, Path};
 use oxiflipper_storage::{Error, Place, Stamp};
 
-use crate::folders::{First, clear, family, find_free, first, join, make_way, split};
+use crate::folders::{First, clear, family, find_free, first, is_in, is_taken, join, make_way, split};
 
 pub const FOLDER: &str = "/ext/.trash";
 
@@ -176,8 +176,7 @@ pub async fn page(files: &mut Files<'_>, before: u32, into: &mut [u32]) -> Resul
 ///
 /// What is larger than the trash is [`Error::TooLarge`], and what is in it already [`Error::Protected`].
 pub async fn put(files: &mut Files<'_>, thing: Put<'_>, room: u64) -> Result<u32, Error> {
-    let is_ours = |path: &str| path == FOLDER || path.strip_prefix(FOLDER).is_some_and(|rest| rest.starts_with('/'));
-    if is_ours(thing.path) || Path::named(thing.path)?.rest().is_empty() {
+    if is_in(thing.path, FOLDER) || Path::named(thing.path)?.rest().is_empty() {
         return Err(Error::Protected);
     }
     if thing.bytes > room {
@@ -321,10 +320,25 @@ pub async fn restore(files: &mut Files<'_>, id: u32) -> Result<Back, Error> {
     let mut parts = [""; PARTS];
     let count = parts.iter_mut().zip(kept.parts.as_str().split_ascii_whitespace()).map(|(to, end)| *to = end).count();
     let parts = &parts[..count];
-    let path = find_free(files, folder.as_str(), kept.name.as_str(), parts).await?;
     let place = Entry::Thing(id).path();
-    // The other parts go first, and the one that the person knows is the last to come back.
     let old = join(place.as_str(), kept.name.as_str()).ok_or(Error::BadName)?;
+    let record = kept.bytes.filter(|_| parts.len() > 1).map(|bytes| Entry::Record { id, bytes }.path());
+    let begun = match &record {
+        Some(record) => goes_to(files, record.as_str(), old.as_str(), parts).await?,
+        None => None,
+    };
+    let path = match begun {
+        Some(path) => path,
+        None => {
+            let path = find_free(files, folder.as_str(), kept.name.as_str(), parts).await?;
+            if let Some(record) = &record {
+                // It only matters if this is cut, and a card without room for it still gives the thing back.
+                let _ = note(files, record.as_str(), path.as_str()).await;
+            }
+            path
+        }
+    };
+    // The other parts go first, and the one that the person knows is the last to come back.
     for (from, to) in family(old.as_str(), parts).zip(family(path.as_str(), parts)).skip(1) {
         let (Some(from), Some(to)) = (from, to) else { return Err(Error::BadName) };
         match files.rename(Path::named(from.as_str())?, Path::named(to.as_str())?).await {
@@ -342,6 +356,41 @@ pub async fn restore(files: &mut Files<'_>, id: u32) -> Result<Back, Error> {
     // It is back, whatever becomes of the place that it had.
     let _ = remove(files, id, &mut |_| {}).await;
     Ok(Back { path, is_folder: kept.is_folder, favorite: kept.favorite })
+}
+
+/// The field of a record that says where the parts of a thing went when it was given back and that was cut. The rest of
+/// them have to go there too, although some of its names are taken now.
+const GOES_TO: &str = "Goes to";
+
+/// Where a thing was on its way to, unless another one took a name there since.
+async fn goes_to(files: &mut Files<'_>, record: &str, old: &str, parts: &[&str]) -> Result<Option<Line>, Error> {
+    let mut path = None;
+    let mut file = files.open(Path::named(record)?).await?;
+    let read = files.read_text::<()>(&mut file, TextPlace::START, |part| {
+        if let Some(field) = part.field.filter(|field| field.key == GOES_TO) {
+            path = field.value.text().ok().and_then(Line::whole).filter(|path| Path::named(path.as_str()).is_ok());
+        }
+        ControlFlow::Continue(())
+    });
+    let _ = read.await?;
+    let Some(path) = path else { return Ok(None) };
+    for (from, to) in family(old, parts).zip(family(path.as_str(), parts)) {
+        let (Some(from), Some(to)) = (from, to) else { return Ok(None) };
+        if is_taken(files, to.as_str(), &[]).await? && is_taken(files, from.as_str(), &[]).await? {
+            return Ok(None);
+        }
+    }
+    Ok(Some(path))
+}
+
+async fn note(files: &mut Files<'_>, record: &str, path: &str) -> Result<(), Error> {
+    let record = Path::named(record)?;
+    let mut old = files.open(record).await?;
+    let mut saving = files.save(record).await?;
+    let size = old.size();
+    saving.copy(&mut old, 0..size).await?;
+    saving.write_text([Written::Field(GOES_TO, Data::Text(path))]).await?;
+    saving.finish().await
 }
 
 /// Deletes one for good. `gone` hears how many of its files are gone.

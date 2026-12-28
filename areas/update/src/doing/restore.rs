@@ -37,7 +37,8 @@ async fn begin(
     // Nothing takes the place of the settings of now before the copy of them can be read.
     check_settings(card, place.as_str(), space).await.map_err(|_| ProblemCode::Failed)?;
     tell.fact(Found::Saved { place, bytes }).await;
-    let files = restore_settings(card, from.as_str(), space).await.map_err(code_of)?;
-    tell.fact(Found::Restored { files }).await;
+    let restored = restore_settings(card, from.as_str(), space).await.map_err(code_of)?;
+    ports.own.chosen.restored();
+    tell.fact(Found::Restored(restored)).await;
     Ok(())
 }

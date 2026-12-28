@@ -23,9 +23,7 @@ mod words;
 mod world;
 
 use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Message, Picture, Row, Touch, View, step, within};
-use oxiflipper_kit::{
-    About, App, Both, Change, Deed, Group, Language, License, NotSaved, Origin, Scene, Trouble, With,
-};
+use oxiflipper_kit::{About, App, Both, Change, Deed, Group, Language, License, NotSaved, Origin, Scene, Seen, With};
 
 use fingers::Fingers;
 use level::LEVELS;
@@ -46,10 +44,12 @@ pub struct Doom {
     due: u32,
     /// The steps of the whole game, with those of the times that they died.
     steps: u32,
+    /// The game that the card had.
+    seen: Seen,
     best: Best,
     song: Song,
     /// Why the game or the best time is not on the card.
-    trouble: Option<Trouble>,
+    trouble: Option<NotSaved>,
 }
 
 #[derive(Clone, Copy)]
@@ -87,7 +87,7 @@ enum Entry {
     Time,
     Best,
     AllLevels,
-    NotSaved(Trouble),
+    NotSaved(NotSaved),
 }
 
 impl Doom {
@@ -144,21 +144,22 @@ impl Doom {
 
     /// Writes down what there is to go on with, and the best times.
     fn keep(&mut self, with: &mut With<'_>) {
-        let (number, files) = (self.world.number, &mut *with.files);
+        let (number, files, seen) = (self.world.number, &mut *with.files, &mut self.seen);
         let game = match self.state {
             State::Title { .. } => return,
             State::Playing | State::Paused { .. } if !self.world.is_dead() => {
-                save::keep_game(files, &self.world, self.steps)
+                save::keep_game(files, seen, &self.world, self.steps)
             }
             State::Playing | State::Paused { .. } | State::Died { .. } => {
-                save::keep_game(files, &World::new(number, HEALTHY), self.steps)
+                save::keep_game(files, seen, &World::new(number, HEALTHY), self.steps)
             }
-            State::Done { .. } => save::keep_game(files, &World::new(number + 1, self.world.health), self.steps),
-            State::Out { .. } => save::drop_game(files),
+            State::Done { .. } => save::keep_game(files, seen, &World::new(number + 1, self.world.health), self.steps),
+            // Whoever got out of the last level has nothing to go on with.
+            State::Out { .. } => seen.delete(files),
         };
         let best = if self.best == Best::default() { Ok(self.best) } else { save::keep_best(files, self.best) };
         self.best = best.unwrap_or(self.best);
-        self.trouble = game.err().or(best.err());
+        self.trouble = game.err().or(best.err().map(NotSaved::Card));
     }
 
     fn stop(&mut self, with: &mut With<'_>) {
@@ -241,7 +242,7 @@ impl Doom {
                 Entry::Time => show(Row::fact(words.time, time(seconds(world.steps)).as_str())),
                 Entry::Best => show(Row::fact(words.best, time(self.best[world.number]).as_str())),
                 Entry::AllLevels => show(Row::fact(words.all_levels, time(seconds(self.steps)).as_str())),
-                Entry::NotSaved(trouble) => show(NotSaved::Card(trouble).row(language)),
+                Entry::NotSaved(trouble) => show(trouble.row(language)),
             }
         };
         let list = List { count: self.entries().count(), selected, row: &row, empty: None };
@@ -302,7 +303,7 @@ impl App for Doom {
     const SCENES: &'static [Scene] = scenes::SCENES;
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        let saved = save::read_game(with.files);
+        let (saved, seen) = save::open_game(with.files);
         let is_saved = saved.is_some();
         let (world, steps) = saved.unwrap_or_else(|| (World::new(0, HEALTHY), 0));
         let mut doom = Self {
@@ -311,6 +312,7 @@ impl App for Doom {
             fingers: Fingers::default(),
             due: with.now,
             steps,
+            seen,
             // With no card there is still a game. It is only said when there is something to keep.
             best: save::read_best(with.files).unwrap_or_default(),
             song: Song::default(),

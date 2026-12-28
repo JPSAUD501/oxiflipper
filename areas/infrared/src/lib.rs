@@ -10,8 +10,8 @@
 use oxiflipper_design::{Icon, Line, Text, Touch};
 use oxiflipper_protocol::oxi::Operation;
 use oxiflipper_ui::{
-    Area, Around, Both, Card, Choice, Door, Entry, Errand, Kinds, Lead, Pick, Route, Shown, Sight, Stays, Step, Title,
-    To as Opens, options,
+    Area, Around, Both, Card, Choice, Door, Entry, Errand, Kinds, Lead, NewNames, Pick, Route, Shown, Sight, Stays,
+    Step, Title, To as Opens, options,
 };
 
 mod act;
@@ -119,6 +119,8 @@ pub struct Infrared {
     is_rooted: bool,
     through: Through,
     hear_as: HearAs,
+    /// How the person wants what is new to be called.
+    names: NewNames,
     layer: Layer,
     used: Used,
     /// Another one for each remote that is learned.
@@ -170,6 +172,7 @@ impl Infrared {
             is_rooted: false,
             through: Through::Inside,
             hear_as: HearAs::Automatic,
+            names: NewNames::START,
             layer: Layer::First,
             used: Used::default(),
             session: 0,
@@ -292,7 +295,7 @@ impl Infrared {
     fn pick(title: Both, last: Option<&Line>) -> Step {
         let files = Kinds::new(Self::CARD.files).unwrap_or_default();
         let folder = last.cloned().unwrap_or_else(|| Line::of(FOLDER));
-        let pick = Pick { title: Title::Ours(title.into()), files, takes_folder: false, folder };
+        let pick = Pick::new(Title::Ours(title.into()), files, folder);
         Step::Go(Route::Errand(Errand::Pick(pick)))
     }
 }

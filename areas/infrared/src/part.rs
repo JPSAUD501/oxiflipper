@@ -5,14 +5,14 @@
 
 use core::marker::PhantomData;
 
-use oxiflipper_design::{Key, Signal, Text, Touch};
+use oxiflipper_design::{Key, Line, Signal, Text, Touch};
 use oxiflipper_protocol::oxi::{
     InfraredLibrariesResult, InfraredSaveResult, InfraredSendResult, InfraredSignals, InfraredTryResult, JobFound,
     Operation, ProblemCode, Request, SignalSendResult,
 };
 use oxiflipper_ui::{
-    Answer, Around, At, Change, Door, End, Ending, Language, Nature, Returned, Says, Shown, Sight, Spot, Step,
-    To as Opens, Told, words::common,
+    Answer, Around, At, Change, Door, End, Ending, Language, Nature, NewNames, Returned, Says, Shown, Sight, Spot,
+    Step, To as Opens, Told, Wrong, words::common,
 };
 
 use crate::{
@@ -37,7 +37,7 @@ pub(crate) trait Scenes {
 
     /// Nothing in the area is another than its [`Default`] yet, but what the options say.
     fn open(area: &mut Infrared, at: At<'_>, options: &Options) -> Option<()>;
-    fn ask(area: &mut Infrared, request: &Request<'_>) -> Result<(), ProblemCode>;
+    fn ask(area: &mut Infrared, request: &Request<'_>) -> Result<(), Wrong>;
     fn see(area: &Infrared, to: &mut Shown<'_>, sight: &Sight<'_, Options>);
     /// A key that is neither OK nor Back.
     fn arrow(area: &mut Infrared, touch: Touch, around: &mut Around<'_, '_, Options>) -> Step;
@@ -193,7 +193,7 @@ impl<S: Scenes> Door<Infrared> for Part<S> {
         Self::is_on(area);
         area.goes_by(around.options);
         area.gave.operation = request.operation();
-        S::ask(area, request)
+        S::ask(area, request).map_err(|wrong| around.refuses(wrong))
     }
 
     fn nature(&self, area: &Infrared) -> Nature {
@@ -232,6 +232,7 @@ impl<S: Scenes> Door<Infrared> for Part<S> {
 
     fn touch(&self, area: &mut Infrared, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
         Self::is_on(area);
+        area.names = NewNames::of(around.settings());
         area.gave.operation = None;
         let was_sending = area.is_sending();
         let step = if let Some(step) = S::types(area, touch, is_ok, around) {
@@ -320,7 +321,7 @@ impl<S: Scenes> Door<Infrared> for Part<S> {
         match (work, &mut area.screen) {
             (Work::Open { .. }, _) => area.keys = Keys::Saved(Names::default()),
             (Work::Draft { .. }, _) => area.keys = Keys::Learned(Learned::new(Kind::Any)),
-            (Work::Remotes, Screen::Names { taken, .. }) => *taken = 0,
+            (Work::Names { .. }, Screen::Names { made, taken, .. }) => (*made, *taken) = (Line::default(), 0),
             // What was learned before stays, and so does the remote that sends.
             _ => {}
         }
@@ -333,7 +334,14 @@ impl<S: Scenes> Door<Infrared> for Part<S> {
                 area.trouble = Some(trouble);
                 Change::Stay.into()
             }
-            Told::Found(found) => S::finds(area, found, around.settings().language),
+            Told::Found(found) => {
+                match &found {
+                    Found::Free(name) => around.is_free(name.as_str()),
+                    Found::HeldBy(who) => around.is_held_by(who.as_str()),
+                    _ => {}
+                }
+                S::finds(area, found, around.settings().language)
+            }
             Told::Progress { done, .. } => {
                 area.gave.number = done;
                 if let Screen::Trying { sent, .. } = &mut area.screen {

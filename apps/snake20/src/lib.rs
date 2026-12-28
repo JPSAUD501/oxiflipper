@@ -198,7 +198,7 @@ impl Snake20 {
                 let released = way(key, with.turn);
                 self.held = self.held.filter(|(way, _)| Some(*way) != released);
             }
-            Touch::Hold(_) | Touch::Letter(_) => return Change::Stay,
+            _ => return Change::Stay,
         }
         Change::Progress
     }

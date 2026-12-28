@@ -1,0 +1,51 @@
+{
+  "name": "script.list",
+  "description": "Lists the scripts of a folder: the ones that type and the ones that are programs.",
+  "effect": "READS",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "files_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "folder": {
+        "type": "string",
+        "maxLength": 96,
+        "description": "Inside of the two folders that have scripts, such as \"Examples\". Empty for the first one."
+      },
+      "after": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "`next` of the answer before, for the ones that come after those."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "paths": {
+        "type": "string",
+        "maxLength": 400,
+        "description": "One to a line. A folder ends with a slash."
+      },
+      "next": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "There is more, from here on. 0 when that is all."
+      },
+      "paused": {
+        "type": "string",
+        "maxLength": 96,
+        "description": "The script that is paused, in whatever folder. Empty when there is none."
+      }
+    },
+    "required": [
+      "paths",
+      "next",
+      "paused"
+    ]
+  }
+}

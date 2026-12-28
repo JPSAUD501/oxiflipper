@@ -9,7 +9,7 @@ use std::rc::Rc;
 use oxiflipper_area_home as home;
 use oxiflipper_area_settings as settings;
 use oxiflipper_catalog::{Found, Work};
-use oxiflipper_design::{Fit, HOLD, Key, Turn};
+use oxiflipper_design::{Color, Cue, Fit, HOLD, Key, Turn};
 use oxiflipper_ports::{
     Clock as _, Desk, Files, Slot, Stop,
     machine::{CardIs, Deed, Erase, Start, Trouble},
@@ -22,7 +22,8 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_storage::{Stamp, Storage};
 use oxiflipper_ui::{
-    Code, Ending, Language, Order, Reply as Said, Settings, Ticket, Told, Yes,
+    Code, Ending, Guest as _, Language, Order, Reply as Said, Settings, Ticket, Told, Yes,
+    options::Kind,
     settings::{Alarm, Alarms, DateOrder, Days, Hours, LockAfter, OwnName},
 };
 use oxiflipper_whole::Wiped;
@@ -85,7 +86,8 @@ impl World {
     }
 
     fn begin(&mut self, order: Order<Work>) {
-        let Work::Settings(work) = order.work else { panic!("nothing else has any work") };
+        // A row may open another area, whose work stays as it begins.
+        let Work::Settings(work) = order.work else { return };
         let going = Going { number: order.number, stop: Rc::default(), told: Rc::default() };
         let (clock, machine) = (self.clock.clone(), self.machine.clone());
         let (stop, told) = (going.stop.clone(), going.told.clone());
@@ -343,6 +345,32 @@ fn a_program_turns_the_device_off() {
     assert!(port.device.shell.is_off());
 }
 
+/// Nobody has to leave the page to know what they chose. What a program changes is for nobody to hear.
+#[test]
+fn what_is_heard_or_felt_shows_itself_as_the_person_changes_it() {
+    let mut port = Port::new();
+    port.open("settings.sound");
+    let shows = |port: &mut Port, words: &str, key: Key| {
+        port.go_to(words);
+        port.device.shell.started();
+        port.press(&[key]);
+        port.device.shell.started().map(|pattern| (pattern.vibration, pattern.tones))
+    };
+    assert_eq!(shows(&mut port, "Volume", Key::Left), Some((&[][..], Cue::Loud.pattern().tones)));
+    assert_eq!(shows(&mut port, "Keys vibrate", Key::Right), Some((&[13][..], &[][..])));
+    assert_eq!(shows(&mut port, "Keys vibrate", Key::Right), Some((&[16][..], &[][..])));
+    assert_eq!(shows(&mut port, "Vibration", Key::Ok), None, "it is off now");
+    assert_eq!(shows(&mut port, "Vibration", Key::Ok), Some((&[100][..], &[][..])));
+    port.open("settings.display");
+    port.go_to("Status light");
+    let mut light = None;
+    port.device.press_for(Key::Left, 50, &mut |device| light = light.or(device.shell.light()));
+    assert_eq!(light, Some(Color::White));
+    port.device.shell.started();
+    port.device.shell.change_for_program("speaker.volume", Some("40")).expect("it may");
+    assert_eq!(port.device.shell.started(), None);
+}
+
 #[test]
 fn a_time_is_set_and_a_page_goes_on_showing_it() {
     let mut port = Port::new();
@@ -430,7 +458,7 @@ fn back_stops_the_measure_and_then_leaves() {
 fn what_did_not_work_says_so_and_can_be_done_again() {
     let mut port = Port::new();
     port.open("settings.advanced");
-    port.go_to("Reset");
+    port.go_to("Reset settings");
     port.press(&[Key::Ok]);
     port.world.machine.fail_with(Trouble::Failed);
     port.press(&[Key::Down, Key::Ok]);
@@ -439,7 +467,7 @@ fn what_did_not_work_says_so_and_can_be_done_again() {
     // What came by itself is seen before a key counts.
     port.wait(1_000);
     port.press(&[Key::Back]);
-    assert_eq!(port.row().0, "Reset");
+    assert_eq!(port.row().0, "Reset settings");
     port.press(&[Key::Ok, Key::Down, Key::Ok]);
     assert_eq!(port.world.machine.deeds(), [Deed::Erase(Erase::Settings)]);
 }
@@ -592,6 +620,43 @@ fn a_program_reads_and_changes_a_setting() {
     assert_eq!(port.answer(&gone), Err(ProblemCode::NotFound));
 }
 
+/// Also those that a card of Momentum does not have, and those of each area.
+#[test]
+fn a_program_changes_all_but_what_only_the_person_may() {
+    let port = &mut Port::new();
+    let mut all = Vec::new();
+    port.device.shell.each_setting(&mut |group, setting| {
+        let other = match setting.kind {
+            Kind::Switch => if setting.now == "on" { "off" } else { "on" }.to_owned(),
+            Kind::Choice(give) => {
+                let mut keys = (0..).map_while(give).map(|(key, _)| key);
+                keys.find(|key| *key != setting.now).expect("there are two").to_owned()
+            }
+            Kind::Number { least, most, .. } => {
+                [least, most].map(|end| end.to_string()).into_iter().find(|end| end != setting.now).expect("two ends")
+            }
+            Kind::Text { most, .. } => "1".repeat(most),
+            Kind::Color => "#010203".to_owned(),
+        };
+        // Those have requests of their own.
+        if group != "alarms" {
+            all.push((format!("{group}.{}", setting.key), setting.is_only_for_person, setting.now.to_owned(), other));
+        }
+    });
+    for (name, is_only_for_person, before, other) in all {
+        let set = SettingsSet { key: &name, value: &other, was: &before, is_first: false };
+        let done = port.answer(&Request::SettingsSet(set)).map(|_| ());
+        assert_eq!(done, if is_only_for_person { Err(ProblemCode::Refused) } else { Ok(()) }, "{name}");
+        let mut now = None;
+        port.device.shell.each_setting(&mut |group, setting| {
+            if name.split_once('.') == Some((group, setting.key)) {
+                now = Some(setting.now.to_owned());
+            }
+        });
+        assert_eq!(now, Some(if is_only_for_person { before } else { other }), "{name}");
+    }
+}
+
 #[test]
 fn a_program_gets_every_setting_once() {
     let port = &mut Port::new();
@@ -643,6 +708,57 @@ fn a_program_saves_and_deletes_an_alarm() {
     assert_eq!(port.answer(&save(0, 6, "")), Err(ProblemCode::Full));
 }
 
+/// The number of an alarm is that of another one as soon as one before it is gone.
+#[test]
+fn what_is_done_with_an_open_alarm_never_reaches_another_one() {
+    let hours = |port: &Port| port.device.shell.settings.alarms.iter().map(Alarm::hour).collect::<Vec<_>>();
+    let with_open = |hour: &str| {
+        let mut port = Port::new();
+        (7..=9).for_each(|hour| port.add_alarm(hour, 0, Days::NONE));
+        port.open("settings.alarms");
+        port.go_to(hour);
+        port.press(&[Key::Ok]);
+        port
+    };
+    let delete = |port: &mut Port, number| {
+        assert!(port.answer(&Request::AlarmDelete(AlarmDelete { number })).is_ok());
+    };
+
+    let mut port = with_open("08:00");
+    port.go_to("Delete");
+    port.press(&[Key::Ok]);
+    assert_eq!(port.device.screen(), "settings.alarm.delete");
+    delete(&mut port, 2);
+    port.press(&[Key::Down, Key::Ok]);
+    assert_eq!(hours(&port), [7, 9]);
+
+    // The one that is open has another number now.
+    let mut port = with_open("08:00");
+    delete(&mut port, 1);
+    port.go_to("On");
+    port.press(&[Key::Ok]);
+    let alarms = port.device.shell.settings.alarms;
+    assert_eq!(alarms.iter().map(|alarm| (alarm.hour(), alarm.is_on)).collect::<Vec<_>>(), [(8, false), (9, true)]);
+}
+
+#[test]
+fn what_a_computer_types_is_kept_by_enter_and_goes_nowhere_else() {
+    let mut port = Port::new();
+    port.open("settings.name");
+    let types = |port: &mut Port, codes: &[u8]| {
+        let is_taken = |code: &u8| port.device.shell.types(*code, port.device.now);
+        codes.iter().all(is_taken)
+    };
+    // There is a list, where a letter is nothing.
+    assert!(!types(&mut port, b"T"));
+    port.go_to("Another name");
+    port.press(&[Key::Ok]);
+    // All that was there goes. Then: Left twice, a letter, Backspace, another letter, and one that a name cannot have.
+    assert!(types(&mut port, b"\x01Tuano\x14\x14x\x08\x08ac-\r"));
+    assert_eq!(port.device.shell.settings.identity.name.get(), Some("Tuacno"));
+    assert_eq!(port.device.screen(), "settings.name");
+}
+
 #[test]
 fn a_restart_is_told_which_one() {
     let mut port = Port::new();
@@ -657,13 +773,8 @@ fn a_restart_is_told_which_one() {
 /// The scenes have the settings that the device comes with. These are the ones that make its rows longest.
 #[test]
 fn what_a_card_wants_can_be_read_before_the_yes() {
-    let all =
-        ["lock.usb", "lock.bluetooth", "lock.at_start", "mods.send", "subghz.wider", "subghz.beyond", "look.theme"];
     let mut port = Port::new();
-    // More than one question has room for. The rest is for the next one.
-    let arrival = settings::asks(all.iter().map(|name| (*name, "a value that is long")));
-    assert_eq!((arrival.number, arrival.thing.as_str().lines().count()), (3, 3));
-    let number = port.device.shell.come(arrival).expect("there is room");
+    let number = port.device.shell.come(settings::ASKS.scene()).expect("there is room");
     port.wait(1_000);
     port.press(&[Key::Down, Key::Ok]);
     assert_eq!(port.device.screen(), "settings.card.asks.details");
@@ -713,13 +824,13 @@ fn every_row_can_be_read_whatever_was_chosen() {
                         }
                     };
                     check(&mut port, "there");
-                    port.press(&[Key::Ok]);
-                    check(&mut port, "after OK");
                     // Past the last one it begins again.
                     let count = port.device.shell.look(0).lend(|screen| match screen.content {
                         ScreenContent::Rows(rows) => rows.count,
                         _ => 0,
                     });
+                    port.press(&[Key::Ok]);
+                    check(&mut port, "after OK");
                     if down as u32 >= count.max(3) {
                         break;
                     }

@@ -12,25 +12,27 @@ pub(crate) const THEME: Both = Both("Theme", "Tema");
 pub(crate) const ORIGINAL: Both = Both("Original", "Original");
 pub(crate) const MENU: Both = Both("Menu", "Menu");
 pub(crate) const ANIMATIONS: Both = Both("Animations", "Animações");
+pub(crate) const DOLPHIN: Both = Both("Dolphin", "Golfinho");
+pub(crate) const TOP_BAR: Both = Both("Top bar", "Barra do topo");
 pub(crate) const LIGHT: Both = Both("Color light", "Cor da luz");
-pub(crate) const FAVORITE: Both = Both("Favorite", "Favorito");
 pub(crate) const NO_ROOM: Both = Both("No room for more", "Não cabem mais");
 pub(crate) const HUNDRED: Both = Both("100 favorites are the most", "O máximo são 100 favoritos");
 
 pub(crate) const READING: Both = Both("Reading the card", "Lendo o cartão");
 pub(crate) const ADD: Both = Both("Add", "Adicionar");
 pub(crate) const PUT_IT: Both = Both("Put it on the card", "Ponha no cartão");
-pub(crate) const IN_FOLDER: Both = Both("In the folder asset_packs", "Na pasta asset_packs");
+pub(crate) const IN_FOLDER: Both =
+    Both("On a computer, copy the theme to asset_packs", "No computador, copie o tema para\nasset_packs");
 pub(crate) const GOT_IT: Both = Both("Got it", "Entendi");
 pub(crate) const THEMES_ON_IT: Both = Both("Themes come on it", "Os temas vêm nele");
 
 pub(crate) const GETTING_READY: Both = Both("Getting ready", "Preparando");
 pub(crate) const LOOKING: Both = Both("Checking", "Conferindo");
-pub(crate) const NOT_ALL: Both = Both("In use, not all", "Em uso, com faltas");
+pub(crate) const IN_USE: Both = Both("In use", "Em uso");
 pub(crate) const NOT_USED: Both = Both("Not used", "Não deu para usar");
 pub(crate) const NOT_READ: Both = Both("Not read", "Não leu");
-pub(crate) const NOTHING: Both = Both("It has nothing for us", "Não tem nada para nós");
-pub(crate) const GONE: Both = Both("It is not there any more", "Não está mais lá");
+pub(crate) const NOTHING: Both = Both("It is not a theme", "Não é um tema");
+pub(crate) const GONE: Both = Both("It is not on the card any more", "Ele saiu do cartão");
 pub(crate) const DAMAGED: Both = Both("A file of it is damaged", "Tem defeito");
 pub(crate) const NOT_KEPT: Both = Both("The device did not keep it", "Não guardou");
 pub(crate) const CARD_IN_USE: Both = Both("Card in use", "Cartão em uso");
@@ -41,8 +43,8 @@ pub(crate) const LETTERS: Both = Both("Letters", "Letras");
 pub(crate) const ICONS: Both = Both("Icons", "Ícones");
 
 pub(crate) const SPEED: Both = Both("Speed", "Velocidade");
-pub(crate) const NEXT: Both = Both("The next one", "A próxima");
-pub(crate) const SHOW_ALL: Both = Both("Show all", "Todas");
+pub(crate) const NEXT: Both = Both("Change", "Trocar");
+pub(crate) const SHOW_ALL: Both = Both("Show all", "Mostrar todas");
 
 pub(crate) const INSTALLED: Both = Both("Installed", "Instalada");
 pub(crate) const ALL_THREE: Both = Both("All three", "As três");
@@ -56,7 +58,7 @@ pub(crate) const STRENGTH: Both = Both("Strength", "Força");
 pub(crate) const FROM_TO: Both = Both("From 1 to 255", "De 1 a 255");
 
 pub(crate) const IS_IT_THERE: Both = Both("Is the board installed?", "A placa está instalada?");
-pub(crate) const TAKES_PIN: Both = Both("It takes the pin of the vibration", "Ela usa o pino da vibração");
+pub(crate) const TAKES_PIN: Both = Both("With it, the device stops vibrating", "Com ela, o aparelho para de vibrar");
 pub(crate) const TURN_ON: Both = Both("Turn on", "Ligar");
 
 pub(crate) const COLOR: Both = Both("Color", "Cor");

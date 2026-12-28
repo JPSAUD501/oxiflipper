@@ -3,7 +3,7 @@
 use oxiflipper_files::{Error, Fault, Field, Header, Kind, Part, Place, Value};
 use oxiflipper_stays::Stays;
 
-use crate::{Size, Text};
+use crate::{Dark, Form, Size, Text};
 
 // Any version is read, because Momentum does not look at it either.
 const KINDS: &[Kind<()>] = &[Kind { name: "Flipper Animation", versions: 0..=u32::MAX, kind: () }];
@@ -26,6 +26,7 @@ pub struct Animation {
     pub seconds: u16,
     /// How many seconds have to pass after the active part before it can play again.
     pub rest: u16,
+    pub dark: Dark,
     sets: [Set; Self::MOST_SETS],
     set_count: u8,
 }
@@ -73,6 +74,7 @@ pub enum Tail {
 /// A bubble that is wrong is an error and is left out, and the animation plays without it.
 #[derive(Debug)]
 pub struct AnimationReader {
+    form: Form,
     header: Header<()>,
     line: u32,
     width: Option<u8>,
@@ -85,6 +87,7 @@ pub struct AnimationReader {
     per_second: Option<u8>,
     seconds: Option<u16>,
     rest: Option<u16>,
+    dark: Dark,
     bubbles: BubbleReader,
     last_slot: Option<u8>,
     sets: [Set; Animation::MOST_SETS],
@@ -159,7 +162,13 @@ impl Default for AnimationReader {
 
 impl AnimationReader {
     pub const fn new() -> Self {
+        Self::of(Form::Wide)
+    }
+
+    /// For one with pictures of this form.
+    pub const fn of(form: Form) -> Self {
         Self {
+            form,
             header: Header::new(KINDS),
             line: 1,
             width: None,
@@ -172,6 +181,7 @@ impl AnimationReader {
             per_second: None,
             seconds: None,
             rest: None,
+            dark: Dark::Turns,
             bubbles: BubbleReader { draft: None },
             last_slot: None,
             sets: [Set { place: Place::START, first: 0 }; Animation::MOST_SETS],
@@ -194,8 +204,8 @@ impl AnimationReader {
         // The keys of a bubble are others.
         let Some(Field { key, value }) = part.field else { return Ok(()) };
         match key {
-            "Width" => self.width = Some(one_to(value, 128)?),
-            "Height" => self.height = Some(one_to(value, 64)?),
+            "Width" => self.width = Some(one_to(value, self.form.most().0)?),
+            "Height" => self.height = Some(one_to(value, self.form.most().1)?),
             "Passive frames" => self.passive = Some(value.numbers().one()?),
             "Active frames" => self.active = Some(value.numbers().one()?),
             "Frames order" => self.read_order(value, part.is_first)?,
@@ -203,6 +213,7 @@ impl AnimationReader {
             "Frame rate" => self.per_second = Some(byte(value)?),
             "Duration" => self.seconds = Some(double(value)?),
             "Active cooldown" => self.rest = Some(double(value)?),
+            Dark::KEY => self.dark = Dark::read(value)?,
             // Another number is no news: the bubbles say themselves how many there are.
             "Bubble slots" => self.is_silent = byte(value)? == 0,
             _ => {}
@@ -257,7 +268,7 @@ impl AnimationReader {
             _ => {}
         }
         Ok(Animation {
-            size: Size::new(width.into(), height.into()).map_err(|_| error(Fault::OutOfRange))?,
+            size: Size::of(self.form, width.into(), height.into()).map_err(|_| error(Fault::OutOfRange))?,
             passive,
             active,
             order: self.order,
@@ -265,6 +276,7 @@ impl AnimationReader {
             per_second: self.per_second.ok_or(missing("Frame rate"))?,
             seconds: self.seconds.ok_or(missing("Duration"))?,
             rest: self.rest.ok_or(missing("Active cooldown"))?,
+            dark: self.dark,
             sets: self.sets,
             set_count: if self.is_silent { 0 } else { self.set_count as u8 },
         })

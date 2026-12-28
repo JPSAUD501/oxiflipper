@@ -27,7 +27,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let modules = match env::var("OXIFLIPPER_MODULES") {
         Ok(folder) => modules(Path::new(&folder))?,
         // One that `cargo modules` did not build knows no module, so it refuses all of them.
-        Err(_) => describe(&[0; 16], "", ""),
+        Err(_) => describe(&[0; 16], &[], "", ""),
     };
     fs::write(Path::new(&folder).join("modules.rs"), modules)?;
 
@@ -107,10 +107,11 @@ fn memory() -> Result<String, Box<dyn Error>> {
 fn modules(folder: &Path) -> Result<String, Box<dyn Error>> {
     let manifest = folder.join("manifest");
     println!("cargo::rerun-if-changed={}", manifest.display());
-    let (mut build, mut listed, mut files) = (Vec::new(), String::new(), String::new());
+    let (mut build, mut lent, mut listed, mut files) = (Vec::new(), Vec::new(), String::new(), String::new());
     for line in fs::read_to_string(&manifest)?.lines() {
         match line.split(' ').collect::<Vec<_>>()[..] {
             ["build", id] => build = bytes(id)?,
+            ["lent", name] => lent.push(name.to_owned()),
             ["module", name, hash, image, zeros, moves, _] => {
                 let hash = bytes(hash)?;
                 write!(
@@ -122,14 +123,16 @@ fn modules(folder: &Path) -> Result<String, Box<dyn Error>> {
             _ => return Err(format!("{} has a line that is not known: {line}", manifest.display()).into()),
         }
     }
-    Ok(describe(&build, &listed, &files))
+    Ok(describe(&build, &lent, &listed, &files))
 }
 
 /// Of each app, for a test that has no card.
 fn packages(folder: &Path) -> Result<String, Box<dyn Error>> {
     let mut files = String::new();
-    for file in fs::read_dir(folder)? {
-        let path = file?.path();
+    // The order of a folder is not the same on every computer.
+    let mut paths = fs::read_dir(folder)?.map(|file| Ok(file?.path())).collect::<Result<Vec<_>, std::io::Error>>()?;
+    paths.sort();
+    for path in paths {
         if let (Some("oxi"), Some(name)) = (path.extension().and_then(|end| end.to_str()), path.file_stem()) {
             println!("cargo::rerun-if-changed={}", path.display());
             write!(files, "({name:?}, include_bytes!({path:?})),")?;
@@ -138,10 +141,23 @@ fn packages(folder: &Path) -> Result<String, Box<dyn Error>> {
     Ok(files)
 }
 
-fn describe(build: &[u8], listed: &str, files: &str) -> String {
+fn describe(build: &[u8], lent: &[String], listed: &str, files: &str) -> String {
+    // The compiler knows what these functions take, and there is no type for all of them. So only the linker sees them.
+    let (table, lent) = if lent.is_empty() {
+        (String::new(), "&[]")
+    } else {
+        let words: String = lent.iter().map(|name| format!("\".word {name}\",")).collect();
+        let table = format!(
+            "core::arch::global_asm!(\".section .rodata.lent\", \".balign 4\", \"_lent:\", {words} \".text\");
+             unsafe extern \"C\" {{ static _lent: [u32; {}]; }}",
+            lent.len()
+        );
+        (table, "// SAFETY: it is right above, and nobody writes there.\nunsafe { &_lent }")
+    };
     format!(
         "use oxiflipper_modules::{{Build, Manifest}};
-         pub static MANIFEST: Manifest = Manifest {{ build: Build({build:?}), modules: &[{listed}] }};
+         {table}
+         pub static MANIFEST: Manifest = Manifest {{ build: Build({build:?}), lent: {lent}, modules: &[{listed}] }};
          /// The files themselves, for a test that has no card. Only those that it names go into its flash.
          pub const FILES: &[(&str, &[u8])] = &[{files}];"
     )

@@ -34,14 +34,17 @@ use report::Findings;
 /// The longest that a picture may keep everything else waiting, in milliseconds.
 const MOST: u32 = 8;
 /// The kinds that take longer than that with the hardest texts, and how long they may. Two of them spell each letter that
-/// the display does not have, two draw hundreds of letters with accents, one over the other, and one measures a text of
-/// several kinds of letters to its end. The shapes are ten, each as large as the picture.
-const HARD: [(&str, u32); 7] = [
-    ("pad", 13),
+/// the display does not have, two draw hundreds of letters with accents, one over the other, one lays out 48 names and
+/// values, one measures a text of several kinds of letters to its end, and one has four long texts. The shapes are ten,
+/// each as large as the picture.
+const HARD: [(&str, u32); 9] = [
+    ("journey", 9),
+    ("pad", 14),
     ("value", 15),
-    ("details that OK writes", 18),
+    ("details", 14),
+    ("details that OK writes", 21),
     ("page that OK runs", 18),
-    ("words in shapes", 18),
+    ("words in shapes", 17),
     ("shapes", 13),
     // Only with a theme that has no letter of ours for a part of the text.
     ("lock", 9),

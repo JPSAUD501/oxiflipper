@@ -8,8 +8,9 @@ mod support;
 use std::path::Path;
 
 use oxiflipper_golden::Golden;
+use oxiflipper_pretend::KeyChip;
 use oxiflipper_u2f::{Hid, LONGEST, Received, Reply, Start, Token};
-use support::{Files, Software, long, run, short};
+use support::{Files, long, run, short};
 
 #[test]
 fn programs_get_the_answers_that_they_were_content_with() {
@@ -18,7 +19,7 @@ fn programs_get_the_answers_that_they_were_content_with() {
         let golden = Golden::parse(&std::fs::read_to_string(path).expect("it is recorded"));
         let [said] = golden.cases() else { panic!("{client} has one conversation") };
 
-        let (mut card, mut chip) = (Files::default(), Software::default());
+        let (mut card, mut chip) = (Files::default(), KeyChip::default());
         let opened = run(Token::open(&mut card, &mut chip, Start::AsItIs, 0, &mut [0; LONGEST]));
         let (mut token, mut hid) = (opened.expect("the card is empty").token, Hid::new(1));
         let mut answers = Vec::new();

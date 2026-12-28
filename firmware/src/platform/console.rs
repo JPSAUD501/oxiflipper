@@ -75,7 +75,8 @@ pub enum Question {
 pub struct Acting {
     /// None for whoever types commands.
     pub who: Option<Who>,
-    /// Back stops them. For an old program that never said what it is, Back is a key like the others.
+    /// Back stops them. For an old program that never said what it is, Back is a key like the others, and also while
+    /// something goes on that nothing stops, such as a card that is being formatted.
     pub is_for_back: bool,
 }
 
@@ -361,7 +362,22 @@ impl Console {
                     talk.shell.feed(&packet[..count]);
                 }
             }
-            talk.put_in_order().await;
+            talk.end_session().await;
+            loop {
+                self.show(&talk);
+                let goes_on = async {
+                    match talk.close().await {
+                        Some(at) => reaches(at).await,
+                        None => return false,
+                    }
+                    true
+                };
+                match select(goes_on, self.stopped.wait()).await {
+                    Either::First(true) => {}
+                    Either::First(false) => break,
+                    Either::Second(()) => talk.stop(),
+                }
+            }
             self.show(&talk);
             self.end().await;
         }
@@ -416,8 +432,7 @@ impl Console {
             };
             let time = async {
                 match round.wakes_at {
-                    // A tick is no whole part of a millisecond.
-                    Some(at) => Timer::at(Instant::from_millis(at) + Duration::from_ticks(1)).await,
+                    Some(at) => reaches(at).await,
                     None => pending().await,
                 }
             };
@@ -495,7 +510,10 @@ impl Role for Console {
     fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
         let plug = stage.users.look().plug;
         let session = async move |port: &mut Serial<'_>, guest: &Guest<'_>| self.serve(port, guest, plug).await;
-        Placed::new(arena, || usb::command_line(stage, self.own.name(), session))
+        Placed::new(arena, || async move {
+            let known = self.own.on_the_cable();
+            usb::command_line(stage, known.name(), session).await;
+        })
     }
 }
 
@@ -637,7 +655,7 @@ impl Talk {
             return Some(Acting { who: Some(who), is_for_back: !who.program.is_empty() });
         }
         let acts = self.shell.acts().is_some_and(|effect| effect > Effect::Reads);
-        acts.then_some(Acting { who: None, is_for_back: true })
+        acts.then_some(Acting { who: None, is_for_back: self.shell.hears_stop() })
     }
 
     fn stop(&mut self) {
@@ -648,8 +666,7 @@ impl Talk {
         }
     }
 
-    /// Call it again when it was dropped where it waits.
-    async fn put_in_order(&mut self) {
+    async fn end_session(&mut self) {
         if let Some(id) = self.session {
             self.link.close(id);
         }
@@ -658,11 +675,22 @@ impl Talk {
         (self.session, self.name) = (None, Program::EMPTY);
         self.rest = Rest::EMPTY;
         self.shell.session_ended();
-        // A line that was typed before its program left can still turn the device off.
-        self.shell.close(self.commands, millis()).await;
-        self.own.0.let_go();
-        self.question = None;
     }
+
+    /// Ends the command line, or says when to call this again: what was typed before its program left can still be done.
+    async fn close(&mut self) -> Option<u64> {
+        let goes_on = self.shell.close(self.commands, millis()).await;
+        if goes_on.is_none() {
+            self.own.0.let_go();
+            self.question = None;
+        }
+        goes_on
+    }
+}
+
+async fn reaches(at: u64) {
+    // A tick is no whole part of a millisecond.
+    Timer::at(Instant::from_millis(at) + Duration::from_ticks(1)).await;
 }
 
 fn millis() -> u64 {

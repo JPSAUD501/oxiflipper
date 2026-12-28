@@ -325,8 +325,11 @@ fn a_keyboard_answers_a_setup_screen_and_a_system() {
             keyboard.send(press(Key::A)).await.unwrap();
             assert_eq!(cable.read(0x81).await, [0, 0, 4, 0, 0, 0, 0, 0]);
             assert_eq!(cable.ask(0xA1, 0x01, 0x0100, 0, 8).await, Ok(vec![0, 0, 4, 0, 0, 0, 0, 0]));
+            // That all of them are off is news too, when it is the first thing that it says.
+            cable.tell(0x21, 0x09, 0x0200, 0, &[0]).await.unwrap();
+            assert_eq!(keyboard.lamps_other_than(None).await, Lamps::default());
             cable.tell(0x21, 0x09, 0x0200, 0, &[0b001]).await.unwrap();
-            assert!(keyboard.lamps().num_lock);
+            assert!(keyboard.lamps().is_some_and(|lamps| lamps.num_lock));
 
             // The system that starts reads the map, and uses what is in it.
             cable.descriptor(0x22, 0, 0).await.unwrap();

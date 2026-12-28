@@ -10,11 +10,12 @@ use oxiflipper_gps::{self as gps, Time};
 use oxiflipper_ports::codes::{
     self as subghz, Code, Codes, Fact, Key, Name, Protocol, Radio, Remote, Secret, Selection, Step, Strength,
 };
-use oxiflipper_ports::{Antenna, Barred, Limits, Region, SerialPins};
+use oxiflipper_ports::{Antenna, Barred, Copies, Limits, Region, SerialPins};
 use oxiflipper_protocol::oxi::{Effect, SubghzFrequency};
 use oxiflipper_signal::Pulse;
 use oxiflipper_storage::Stamp;
-use oxiflipper_ui::{Needs, Stays};
+pub use oxiflipper_transmit::{How, Which};
+use oxiflipper_ui::{Needs, Stays, Words};
 
 use crate::{
     Brand, Chosen, Course, Gist, Given, Model, Modulation, Module, Numbers, Options, Repeats, Report, Reports, WhenFull,
@@ -32,8 +33,13 @@ pub enum Work {
     Settle {
         saves_all: bool,
     },
-    /// Reads what the last listening heard back into [`Held`](crate::Held), and gives each one as [`Found::Heard`].
+    /// Reads what was heard before back into [`Held`](crate::Held), and gives each one as [`Found::Heard`]. Until then
+    /// nothing that is heard goes to the card, so that nothing takes the place of what is there.
     Recall,
+    /// Forgets all that was heard, on the card too.
+    StartOver,
+    /// Forgets the one in this place.
+    Remove(u8),
     /// What the last time left without a name, as [`Found::Waiting`].
     LookBack,
     /// Goes through the frequencies until the strongest one rests, which is [`Found::Frequency`].
@@ -81,8 +87,13 @@ pub enum Work {
         /// Those that a person typed, to be made whole. It fails when no remote has them.
         typed: Option<Numbers>,
     },
-    /// Which of the names that the device proposes are taken, as [`Found::Taken`].
-    LookForNames,
+    /// Makes a name for something new, and looks which of those that the device proposes are taken, as [`Found::Names`].
+    LookForNames {
+        /// What it is.
+        word: Words,
+        /// When it came. None is now.
+        when: Option<Stamp>,
+    },
     /// Never writes over anything: see [`Found::NameTaken`].
     Save {
         what: What,
@@ -145,7 +156,7 @@ pub struct Setting {
     pub frequency: u32,
     pub modulation: Chosen,
     pub antenna: Antenna,
-    pub has_sound: bool,
+    pub copies: Copies,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
@@ -235,9 +246,11 @@ pub struct Watching {
     pub seconds: Option<u32>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Learning {
     pub setting: Setting,
+    /// The file of the new remote has registers of its own, so it is heard with those and not with a modulation.
+    pub like_file: Option<Line>,
     pub wants: Wants,
 }
 
@@ -316,37 +329,26 @@ pub struct Sending {
     pub moves: Step,
     pub limits: Limits,
     pub antenna: Antenna,
+    pub copies: Copies,
 }
 
-/// Which button of the remote.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
-pub enum Which {
-    /// The one that this key of the device stands for.
-    Key(Key),
-    /// The one with this code.
-    Button(u8),
-}
-
-impl Which {
-    /// How a program says it. Nothing is the button that was saved.
-    pub(crate) fn named(name: &str) -> Option<Self> {
-        Some(Self::Key(match name {
-            "" => Key::Ok,
-            "up" => Key::Up,
-            "down" => Key::Down,
-            "left" => Key::Left,
-            "right" => Key::Right,
-            code => return u8::from_str_radix(code, 16).ok().map(Self::Button),
-        }))
+impl Sending {
+    pub(crate) const fn without_what(&self) -> oxiflipper_transmit::Sending {
+        let Self { which, how, seed, moves, limits, antenna, copies, .. } = *self;
+        oxiflipper_transmit::Sending { which, how, seed, moves, limits, antenna, copies }
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
-pub enum How {
-    /// For as long as the key is down, and at least one whole signal. A recording begins again until then, and it ends
-    /// where it is unless its work becomes one with [`How::Times`]: it can be long, and nobody would see it go on.
-    Held,
-    Times(u32),
+/// How a program says a button. Nothing is the one that was saved.
+pub(crate) fn button(name: &str) -> Option<Which> {
+    Some(Which::Key(match name {
+        "" => Key::Ok,
+        "up" => Key::Up,
+        "down" => Key::Down,
+        "left" => Key::Left,
+        "right" => Key::Right,
+        code => return u8::from_str_radix(code, 16).ok().map(Which::Button),
+    }))
 }
 
 /// What a person changes about a counter.
@@ -413,6 +415,34 @@ pub enum ListEdit {
     First(u32),
 }
 
+impl Work {
+    /// Where the signals of the radio go as well. Whoever begins it gives the radio what that takes.
+    #[must_use]
+    pub const fn copies(&self) -> Copies {
+        match self {
+            Self::Listen(Listening { setting, .. })
+            | Self::Keep { from: Origin::Air(Listening { setting, .. }), .. }
+            | Self::Record(Recording { setting, .. })
+            | Self::RecordTo { how: Recording { setting, .. }, .. }
+            | Self::Repeat(Repeating { setting, .. })
+            | Self::Learn(Learning { setting, .. }) => setting.copies,
+            Self::Send(Sending { copies, .. }) => *copies,
+            _ => Copies { on_speaker: false, on_pin: false },
+        }
+    }
+
+    /// Where a GPS speaks meanwhile.
+    #[must_use]
+    pub const fn gps(&self) -> Option<Serial> {
+        match self {
+            Self::Listen(Listening { gps, .. })
+            | Self::Keep { from: Origin::Air(Listening { gps, .. }), .. }
+            | Self::Watch(Watching { gps, .. }) => *gps,
+            _ => None,
+        }
+    }
+}
+
 impl oxiflipper_ui::Work for Work {
     /// The key of a recording may go up and down while it is sent.
     fn becomes(&self, next: &Self) -> bool {
@@ -430,7 +460,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::LookBack
             | Self::Watch(_)
             | Self::Roll { .. }
-            | Self::LookForNames
+            | Self::LookForNames { .. }
             | Self::LookForKeys(_)
             | Self::LookForMakers
             | Self::Follow { from: Stream::File(_), .. }
@@ -439,13 +469,16 @@ impl oxiflipper_ui::Work for Work {
             | Self::ReadRegion
             | Self::ReadOwn
             | Self::ReadLists => Effect::Reads,
-            // The last one is what was left of the first, and writes what that does.
+            // The last three are what was left of the first, and write what that does. The person was asked when something
+            // would be lost. It is done later, when no key says it any more, so none of them can wait for one.
             Self::Listen(_)
             | Self::Record(_)
             | Self::Find(_)
             | Self::Learn(_)
             | Self::Follow { from: Stream::Air(_), .. }
-            | Self::Settle { .. } => Effect::Listens,
+            | Self::Settle { .. }
+            | Self::StartOver
+            | Self::Remove(_) => Effect::Listens,
             Self::Save { .. }
             | Self::Make { .. }
             | Self::Create { .. }
@@ -465,8 +498,8 @@ impl oxiflipper_ui::Work for Work {
                 heard(setting)
             }
             Self::Follow { from: Stream::Air(setting), .. } => heard(setting),
-            Self::Send(Sending { antenna, .. }) => radio(*antenna),
-            Self::Learn(Learning { setting, .. }) | Self::Repeat(Repeating { setting, .. }) => radio(setting.antenna),
+            Self::Send(Sending { antenna, copies, .. }) => both(radio(*antenna), copied(*copies)),
+            Self::Learn(Learning { setting, .. }) | Self::Repeat(Repeating { setting, .. }) => heard(setting),
             Self::Find(Finding { antenna, .. }) => radio(*antenna),
             Self::Keep { from, .. } => match from {
                 Origin::Air(how) => hearing(how),
@@ -477,6 +510,8 @@ impl oxiflipper_ui::Work for Work {
             }
             Self::Settle { .. }
             | Self::Recall
+            | Self::StartOver
+            | Self::Remove(_)
             | Self::LookBack
             | Self::Follow { from: Stream::File(_), .. }
             | Self::LookForMakers
@@ -484,7 +519,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::Open { .. }
             | Self::Others { .. }
             | Self::Roll { .. }
-            | Self::LookForNames
+            | Self::LookForNames { .. }
             | Self::Save { .. }
             | Self::Make { .. }
             | Self::Create { .. }
@@ -502,7 +537,7 @@ impl oxiflipper_ui::Work for Work {
     fn name(&self) -> &'static str {
         match self {
             Self::Listen(_) => "subghz.listen",
-            Self::Settle { .. } | Self::Recall | Self::LookBack => "subghz.heard",
+            Self::Settle { .. } | Self::Recall | Self::StartOver | Self::Remove(_) | Self::LookBack => "subghz.heard",
             Self::Find(_) => "subghz.find",
             Self::Repeat(_) => "subghz.repeat",
             Self::Watch(_) => "subghz.status",
@@ -512,7 +547,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Send(_) => "subghz.send",
             Self::Learn(_) => "subghz.teach",
             Self::Roll { .. } => "subghz.new",
-            Self::LookForNames => "subghz.names",
+            Self::LookForNames { .. } => "subghz.names",
             Self::Save { .. } | Self::Make { .. } => "subghz.save",
             Self::Keep { .. } => "subghz.keep",
             Self::Create { .. } => "subghz.create",
@@ -538,13 +573,28 @@ const fn radio(antenna: Antenna) -> Needs {
     }
 }
 
-/// None of these share anything: see `Needs`.
+/// None of these share anything, or this would not compile.
+const _: Needs = Needs::SUBGHZ_OUTSIDE
+    .and(Needs::SPEAKER)
+    .expect("they share nothing")
+    .and(Needs::SUBGHZ_COPY_ON_17)
+    .expect("they share nothing")
+    .and(Needs::SERIAL)
+    .expect("they share nothing")
+    .and(Needs::SERIAL_C)
+    .expect("they share nothing");
+
 fn both(one: Needs, other: Needs) -> Needs {
     one.and(other).unwrap_or(one)
 }
 
 fn heard(setting: &Setting) -> Needs {
-    both(radio(setting.antenna), if setting.has_sound { Needs::SPEAKER } else { Needs::NOTHING })
+    both(radio(setting.antenna), copied(setting.copies))
+}
+
+fn copied(Copies { on_speaker, on_pin }: Copies) -> Needs {
+    let speaker = if on_speaker { Needs::SPEAKER } else { Needs::NOTHING };
+    both(speaker, if on_pin { Needs::SUBGHZ_COPY_ON_17 } else { Needs::NOTHING })
 }
 
 fn hearing(how: &Listening) -> Needs {
@@ -559,12 +609,25 @@ const fn serial(gps: Option<Serial>) -> Needs {
     }
 }
 
+/// Why something of the list goes when the next signal comes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+pub enum Goes {
+    /// There is no more room, and the oldest one makes some.
+    Oldest,
+    /// There is only room for the bits of one that nobody knows.
+    Unknown,
+}
+
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put a file in")]
 pub enum Found {
     Heard(Heard),
     /// The place of an old one is for a new one now.
     Forgotten(u8),
+    /// What the next signal may take away that nobody saved, said before it does.
+    GoesNext(Option<Goes>),
+    /// No card takes what is heard, so it is only here.
+    NotKept,
     /// Two rows were the same remote, which is one now and was heard so often.
     Joined {
         into: u8,
@@ -604,7 +667,8 @@ pub enum Found {
     IsOutside,
     /// The radio outside is gone, and the one inside goes on.
     IsInside,
-    /// How loud it is, ten times each second, and how much is recorded, in tenths of a second.
+    /// How loud it is, and how much is recorded, in tenths of a second. Ten times each second, and of a listening only when
+    /// that is another step of what a screen shows.
     Louder {
         strength: Strength,
         tenths: u32,
@@ -618,8 +682,13 @@ pub enum Found {
     Rolled(Numbers),
     /// What the old remote said.
     Seed(NonZeroU32),
-    /// One bit for each of the names that the device proposes.
-    Taken(u8),
+    /// The names that the device proposes.
+    Names {
+        /// Made for it, and free.
+        made: Line,
+        /// One bit for each of the others that something has.
+        taken: u8,
+    },
     /// Nothing was saved. This name is free.
     NameTaken(Line),
     File {
@@ -633,6 +702,8 @@ pub enum Found {
     NoModule,
     /// The radio did not get to its frequency.
     NoRadio,
+    /// The chip cannot be set as the modulation says.
+    BadModulation,
     /// The person does not have a modulation of that name any more.
     NoModulation,
     Fault(Fault),
@@ -646,6 +717,8 @@ pub enum Found {
     /// One bit for each kind of a maker, when the card has what it needs.
     Known(u8),
     Lists(Lists),
+    /// Where listening begins, as the file of the lists has it.
+    First(u32),
     Own(Name),
 }
 
@@ -698,6 +771,8 @@ pub enum Wrong {
     Missing,
     /// Such as a protocol that nobody here knows.
     Unknown,
+    /// Too many of something, or not enough.
+    Count,
     Value,
 }
 
@@ -758,6 +833,18 @@ pub struct Meaning {
     /// Which button Up, Down, Left and Right stand for.
     pub(crate) arrows: [Option<u8>; 4],
     pub(crate) facts: [Option<Fact>; Fact::MOST],
+}
+
+impl Kind {
+    /// The same in both languages.
+    pub(crate) const fn name(&self) -> &'static str {
+        match self {
+            Self::Code { code, .. } => code.protocol().name(),
+            Self::Bits { .. } => "BinRAW",
+            Self::Recording { .. } => "RAW",
+            Self::Report(report) => report.kind(),
+        }
+    }
 }
 
 /// What a person has in `setting_user`, as a program gets it.
@@ -877,8 +964,13 @@ impl Setting {
             frequency: options.frequency.get(),
             modulation: options.modulation,
             antenna: options.module.antenna(),
-            has_sound: options.sound,
+            copies: options.copies(),
         }
+    }
+
+    /// The same without the speaker.
+    pub(crate) const fn silent(self) -> Self {
+        Self { copies: Copies { on_speaker: false, ..self.copies }, ..self }
     }
 }
 

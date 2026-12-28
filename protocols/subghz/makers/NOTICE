@@ -1,0 +1,9 @@
+The files in this folder are the work of others. They are free under the GNU General Public License, version 3, as the
+rest of this repository, and are here as they were found, byte by byte.
+
+They hold what a remote of KeeLoq, Nice Flor-S or Alutech AT-4N needs to be read, encrypted for a key inside the chip of
+the Flipper. Only the device reads them, and nothing in this repository has them in plain. They come from the Sub-GHz app
+of Momentum (https://github.com/Next-Flip/Momentum-Firmware), as it ships with its version 012, in
+applications/main/subghz/resources/subghz/assets.
+
+    Copyright the contributors to Momentum, and to the projects that it is made of

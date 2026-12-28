@@ -17,7 +17,11 @@ use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_storage::Error;
 use oxiflipper_ui::{Ending, Needs, Stays, card_code};
 use oxiflipper_update::{Files as _, Reason};
-use oxiflipper_updating::Reader;
+use oxiflipper_updating::{Reader, Rest};
+
+/// So much of the way is done when the device restarts. The updater goes on from there. Nobody read the package, so nobody
+/// knows how long it takes.
+pub const ON_THE_WAY: Rest = Rest { bar: 10, left: None };
 
 /// The name of a screen, such as "infrared.learn".
 pub type Screen = Text<32>;
@@ -165,9 +169,15 @@ async fn begin(
         return Err(ProblemCode::Full);
     }
     let wants = if wants.as_str().is_empty() { "parts" } else { wants.as_str() };
-    let word =
-        Word { date: ports.clock.date(), by_program: asker.program.is_some(), wants: Some(wants), reader: *reader };
-    leave_word(card, &place, word).await.map_err(card_code)?;
+    let word = Word {
+        date: ports.clock.date(),
+        by_program: asker.program.is_some(),
+        wants: Some(wants),
+        reader: *reader,
+        rest: ON_THE_WAY,
+        speed: None,
+    };
+    leave_word(card, &place, word, ports.own).await.map_err(card_code)?;
     Ok(true)
 }
 

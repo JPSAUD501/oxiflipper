@@ -95,6 +95,8 @@ pub async fn run(wires: Wires, around: Around) {
     let mut had = (false, false);
     let mut now = Instant::now();
     shell.start_up(millis(now));
+    // What the light said about the start ends here.
+    light::wish(wish);
     let mut trial = Trial::default();
     let mut turn = pin!(bus.take());
     loop {
@@ -102,7 +104,7 @@ pub async fn run(wires: Wires, around: Around) {
         foreman.round(shell);
         presence.look(shell);
 
-        let new = Wish { color: shell.light(), is_display_lit: shell.is_lit() };
+        let new = Wish::of(shell.says_now(), shell.is_lit());
         if new != wish {
             wish = new;
             light::wish(wish);
@@ -112,7 +114,8 @@ pub async fn run(wires: Wires, around: Around) {
             feedback::play(pattern);
         }
 
-        let is_busy = wish != Wish::default() || started.is_some() || !contacts.is_at_rest();
+        // The colored light goes on by itself.
+        let is_busy = wish.is_display_lit || wish.is_calling || started.is_some() || !contacts.is_at_rest();
         if !shell.is_due() {
             // A place in the line that nobody asks about any more would keep the card waiting.
             turn.set(bus.take());
@@ -156,6 +159,7 @@ pub async fn run(wires: Wires, around: Around) {
             Some((key, true)) => {
                 // The shell does not hear of the key that ends an alarm.
                 power::used(now);
+                light::wake();
                 if calendar::ringing().is_some() {
                     if key == Key::Back {
                         calendar::snooze()
@@ -202,7 +206,7 @@ pub async fn run(wires: Wires, around: Around) {
                 Timer::after_millis(20).await;
             }
             keys.close().await;
-            restart(Mode::Normal);
+            restart(Mode::Normal).await;
         }
     }
 }

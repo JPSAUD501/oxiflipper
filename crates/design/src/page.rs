@@ -113,7 +113,7 @@ impl<'a> Page<'a> {
         let notes = if self.before == 0 { self.notes } else { "" };
         let lines = Read { notes, text, before: self.before, room, written };
         let height = canvas.height();
-        let Sight { first, from, furthest, count } = self.scroll.sight(&lines, height, self.after == 0);
+        let Sight { first, from, furthest, count, passes } = self.scroll.sight(&lines, canvas, self.after == 0);
 
         let (mut y, mut next, mut seen) = (0, from, (usize::MAX, 0));
         // Where the line is that has the mark, if it is in sight.
@@ -135,6 +135,16 @@ impl<'a> Page<'a> {
         if let Some(y) = marked.filter(|_| !is_past) {
             canvas.fill(Area::new(0, y, canvas.width() - BAR, LINE), Ink::Flip);
         }
+        if let Some(passes) = passes {
+            let area = Area { width: canvas.width() - BAR, ..canvas.area() };
+            canvas.again(area, |canvas| {
+                let left = passes.left;
+                passes.lines(&lines, height).for_each(|(at, y)| lines.draw(canvas, at, y + 1));
+                if let Some(y) = marked.filter(|_| !is_past) {
+                    canvas.fill(Area { y: y + left, height: LINE, ..area }, Ink::Flip);
+                }
+            });
+        }
         if self.before + self.after > 0 {
             // How many lines there are in the whole is not known, so the bar goes by the bytes.
             let start = seen.0.min(seen.1);
@@ -153,7 +163,7 @@ impl<'a> Page<'a> {
         let left = canvas.width() - BAR - place(across - 1) - Weight::Regular.width("00");
         let (count, shown) = (bytes.count.div_ceil(across), (canvas.height() / LINE) as usize);
         let first = self.scroll.first_of(count, across, shown);
-        for (row, y) in (first..count.min(first + shown)).zip((1..).step_by(LINE as usize)) {
+        let draw_row = |canvas: &mut Canvas<'_>, row: usize, y: i32| {
             let from = row * across;
             let name = bytes.name.map_or_else(|| place_of(from, bytes.count, across), |name| name(from));
             if Weight::Regular.width(name.as_str()) > left - air {
@@ -169,6 +179,18 @@ impl<'a> Page<'a> {
             if self.mark.is_some_and(|mark| (from..from + across).contains(&mark)) {
                 canvas.fill(Area::new(0, y - 1, canvas.width() - BAR, LINE), Ink::Flip);
             }
+        };
+        let y_of = |row: usize| 1 + (row as i32).wrapping_sub(first as i32).wrapping_mul(LINE);
+        (first..count.min(first + shown)).for_each(|row| draw_row(canvas, row, y_of(row)));
+        let off = canvas.scroll_text((1, first * across), &|(_, byte)| Some(y_of(byte / across)));
+        if off != 0 {
+            let area = Area { width: canvas.width() - BAR, height: shown as i32 * LINE + 1, ..canvas.area() };
+            canvas.again(area, |canvas| {
+                let more = (off.abs() / LINE + 1) as usize;
+                for row in first.saturating_sub(more)..count.min(first + shown + more) {
+                    draw_row(canvas, row, y_of(row) + off);
+                }
+            });
         }
         for y in (0..canvas.height()).step_by(2) {
             canvas.dot(left - (air + 1) / 2, y, Ink::Flip);
@@ -258,11 +280,18 @@ impl<'a> Read<'a> {
         match self.written {
             Written::Words => cut_words(self.rest(start), self.room, Weight::Regular),
             Written::Exactly(exactly) => exactly.cut(self.rest(start), self.goes_on(start)),
-            Written::Evenly { cells } => cut_even(self.rest(start), cells),
+            Written::Evenly { cells } => cut_even(self.rest(start), cells - self.indent(start)),
         }
     }
 
+    /// How many letters further to the right a line begins that goes on from the one over it, so that it looks like none of
+    /// its own.
+    fn indent(&self, start: usize) -> i32 {
+        self.goes_on(start).into()
+    }
+
     /// Whether the line that starts here goes on from the one over it, and is none of the text itself.
+    #[inline(always)]
     fn goes_on(&self, start: usize) -> bool {
         let before = (start - self.before).checked_sub(1).and_then(|before| self.text.as_bytes().get(before));
         before.is_some_and(|before| *before != b'\n')
@@ -287,7 +316,7 @@ impl<'a> Read<'a> {
                 }
                 canvas.write_exactly(&line, if line.goes_on { 2 + exactly.further } else { 2 }, y, Weight::Regular);
             }
-            Written::Evenly { .. } if of > 0 => canvas.write_even(line, 1, y),
+            Written::Evenly { .. } if of > 0 => canvas.write_even(line, 1 + CELL * self.indent(start), y),
             _ => canvas.write(line.trim_ascii_end(), 2, y, Align::Left, Weight::Regular),
         }
     }

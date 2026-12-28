@@ -11,7 +11,7 @@ use oxiflipper_ui::{Both, Change, Ending, Nature, Says, Shown, Sight, Stays, Tol
 
 use crate::{
     options::Options,
-    tool::{Near, Tool, Went, is_back, is_move, message},
+    tool::{Near, TWO_WIRES, Tool, Went, is_back, is_move, is_upright, message, wires},
     words,
     work::{ChipPart, Does, Found, Keep, Many, Register},
 };
@@ -25,10 +25,9 @@ const PORT: Both = Both("Port", "Porta");
 const ENERGY: Both = Both("Power", "Energia");
 const AUDIO: Both = Both("Audio", "Áudio");
 
-const NO_ANSWER: Both = Both("No answer", "Não responde");
-const NOTHING: Both = Both("Nothing answers yet", "Nada responde");
-const WIRES: Both =
-    Both("Data 15, clock 16, power 9, ground 18", "Dados no 15, relógio no 16, energia no 9, terra no 18");
+const NO_ANSWER: Both = Both("No answer", "Sumiu");
+const UNKNOWN: Both = Both("Unknown", "Sem nome");
+const LOOKING_FOR: Both = Both("Looking for chips", "Procurando chips");
 const LINES_LOW: Both = Both("The lines are low", "Linhas em nível baixo");
 const CHECK_POWER: Both = Both("Check the power and the ground", "Confira a energia e o terra");
 const MAYBE: Both = Both("Maybe", "Talvez");
@@ -198,8 +197,10 @@ impl Chip {
                 );
             }
             State::NotWritten => {
-                let content = message(Picture::Icon(Icon::Warning), sight.say(NOT_WRITTEN), sight.say(NO_ANSWER));
-                return to.view("chip.written", &View::new(title, content));
+                let content =
+                    message(Picture::Icon(Icon::Warning), sight.say(NOT_WRITTEN), sight.say(words::CHECK_WIRES));
+                let again = Action::press(sight.say(common::TRY_AGAIN)).sends();
+                return to.view("chip.written", &View { action: Some(again), ..View::new(title, content) });
             }
             State::Still => false,
             State::Gone => true,
@@ -307,19 +308,32 @@ impl Tool for Chips {
             let Some(address) = self.addresses().nth(at) else {
                 return show(Row::of(Action::press(sight.say(words::FIND))));
             };
-            let name = name(address);
-            let kind = known(address).map_or("", |(kind, _)| sight.say(kind));
-            let kind = if self.answers & bit(address) == 0 { sight.say(NO_ANSWER) } else { kind };
+            // What it may be says more than its address, so it comes first.
+            let kind = known(address).map(|(kind, _)| sight.say(kind));
+            let name = match kind {
+                Some(kind) => Text::<24>::from_format(format_args!("{kind} {}", name(address).as_str())),
+                None => Text::of(name(address).as_str()),
+            };
+            let value = match kind {
+                _ if self.answers & bit(address) == 0 => sight.say(NO_ANSWER),
+                Some(_) => "",
+                None => sight.say(UNKNOWN),
+            };
             let open = Action::press(sight.say(common::OPEN));
-            show(Row::new(Name(name.as_str()), open).detail(Detail::News(kind.into())));
+            show(Row::new(Name(name.as_str()), open).detail(Detail::News(value.into())));
         };
-        let (heading, body) = if self.is_low { (LINES_LOW, CHECK_POWER) } else { (NOTHING, WIRES) };
-        let picture = if self.is_on { Picture::Receiving(Icon::Pins) } else { Picture::Icon(Icon::Pins) };
-        let empty = Message { picture, heading: sight.say(heading), body: sight.say(body), progress: None };
+        let empty = if self.is_low {
+            let picture = if self.is_on { Picture::Receiving(Icon::Pins) } else { Picture::Icon(Icon::Pins) };
+            Message { picture, heading: sight.say(LINES_LOW), body: sight.say(CHECK_POWER), progress: None }
+        } else {
+            wires(TWO_WIRES, self.is_on, sight)
+        };
         let list = List { count: self.rows(), selected: self.row(), row: &row, empty: Some(empty) };
         let find = (!self.is_on && self.seen == 0).then(|| Action::press(sight.say(words::FIND)));
         let back = self.is_on.then(|| sight.say(common::STOP));
-        to.view("chips", &View { action: find, back, ..View::new(sight.say(words::CHIPS), Content::List(list)) });
+        let is_looking = self.is_on && self.seen == 0 && !self.is_low && !is_upright(sight);
+        let title = sight.say(if is_looking { LOOKING_FOR } else { words::CHIPS });
+        to.view("chips", &View { action: find, back, ..View::new(title, Content::List(list)) });
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Near<'_, '_>) -> Went {
@@ -333,6 +347,10 @@ impl Tool for Chips {
             }
             if is_ok && matches!(chip.state, State::Still | State::Gone) {
                 chip.state = State::Reading;
+                return Change::Opened.into();
+            }
+            if is_ok && chip.state == State::NotWritten {
+                chip.state = State::Writing;
                 return Change::Opened.into();
             }
             chip.scroll.touch(touch);

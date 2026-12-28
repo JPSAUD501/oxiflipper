@@ -7,7 +7,8 @@
 //! ([`Writing`](oxiflipper_rfid::Writing)). Two other things are asked of the chip in a way that changes nothing, so that
 //! the screen says only what is true: whether a T5577 has a password ([`Open`](oxiflipper_rfid::t5577::Open), the direct
 //! read of block 0), and whether an EM4305 wants one to be written ([`Answer`](oxiflipper_rfid::em4305::Answer), the read
-//! of its configuration word). The reasons are in [`docs/architecture/hardware.md`](../../../docs/architecture/hardware.md).
+//! of its configuration word). Where the card had its number before the write, the number does not prove that it took a
+//! new password, and it is opened with that one for a moment. The reasons are in [`docs/architecture/hardware.md`](../../../docs/architecture/hardware.md).
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, Text};
@@ -15,7 +16,7 @@ use oxiflipper_files::{Change, Data, Place, Update};
 use oxiflipper_ports::{Blanking, Clock, Coil, Files, Heard, Random, Reading, Stop};
 use oxiflipper_rfid::{
     Card, Demodulation, Progress, Reader, Writing, em4305,
-    t5577::{self, Open, Password},
+    t5577::{self, Image, Open, Password},
 };
 use oxiflipper_signal::Pulse;
 use oxiflipper_tags::{Chip, Copied};
@@ -91,8 +92,9 @@ pub async fn copy(
     // What is on the back has to be the one that was approved, or silent as it was.
     let had = look(coil, clock, demod).await?;
     tell.fact(Found::Had(had)).await;
+    let had_its_number = had.and_then(|found| found.as_written()) == Some(wanted);
     match had {
-        Some(found) if found.as_written() == Some(wanted) && new.is_none() => {
+        Some(_) if had_its_number && new.is_none() => {
             tell.fact(Found::Copied(Copied::Same)).await;
             return Ok(());
         }
@@ -114,7 +116,13 @@ pub async fn copy(
             let heard = write_and_read(&mut write, demod, coil, clock, permit).await?;
             saw |= heard.is_some();
             if writing.judge(heard, elapsed(clock, start)) == Progress::Written {
-                return done(Chip::T5577, new, path, files, tell).await;
+                let has_it = match new {
+                    Some(new) if had_its_number => has_password(image, new, wanted, demod, coil, clock, permit).await?,
+                    _ => true,
+                };
+                if has_it {
+                    return done(Chip::T5577, new, path, files, tell).await;
+                }
             }
         }
         if let Some(image) = &em4305 {
@@ -151,6 +159,31 @@ async fn raise<'c>(coil: &'c mut dyn Coil, clock: &dyn Clock, permit: &'c Permit
     let blanking = Blanking::new(coil, permit, WRITING.field());
     clock.sleep(Writing::WAKE.into()).await;
     blanking
+}
+
+/// Whether a card that sends this number has this password. One that has it can be opened with it, and only an open one
+/// answers the direct read. It is closed again before this says anything, whatever was heard.
+async fn has_password(
+    image: &Image,
+    password: u32,
+    wanted: Card,
+    demod: Demodulation,
+    coil: &mut dyn Coil,
+    clock: &dyn Clock,
+    permit: &Permit,
+) -> Result<bool, Trouble> {
+    let mut gaps = t5577::open(password).chain(t5577::ask());
+    let was_opened = prove(&mut gaps, &mut Open::unlocked(), coil, clock, permit).await?;
+    for _ in 0..ROUNDS {
+        let heard = write_and_read(&mut image.close(), demod, coil, clock, permit).await?;
+        // An EM4100 sends its number while it is open too.
+        if heard.and_then(|card| card.as_written()) == Some(wanted)
+            && !prove(&mut t5577::ask(), &mut Open::unlocked(), coil, clock, permit).await?
+        {
+            return Ok(was_opened);
+        }
+    }
+    Ok(false)
 }
 
 /// Writes the gaps at 125 kHz and reads the card back. A card that answers that same field is read with the field never

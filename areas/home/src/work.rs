@@ -12,7 +12,7 @@ use oxiflipper_ports::{
     mods::{self, Among, Key, Mods},
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
-use oxiflipper_shortcuts::{KINDS, List, Reading, find};
+use oxiflipper_shortcuts::{KINDS, List, Reading, Waiting, find, waits};
 use oxiflipper_storage::{Error, Place};
 use oxiflipper_ui::{Language, Needs, Stays, Target, card_code};
 
@@ -34,7 +34,7 @@ pub enum Work {
     /// The rows of a list of the person from this one on, and how many there are.
     Rows { list: List, from: usize },
     /// The same for what is saved, in the order of the names.
-    Files { shelf: Shelf, from: Edge },
+    Files(Part),
     /// What was read or heard and waits to be saved.
     Waits,
     /// Whether anything is saved, for the first start.
@@ -52,38 +52,7 @@ pub enum Work {
     Sweep,
 }
 
-/// A file where an area keeps what was read or heard until the person saves it. It is there for as long as something waits.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
-pub enum Waiting {
-    /// The buttons of a remote that was learned.
-    Buttons,
-    /// The signals that were heard.
-    Heard,
-    Recording,
-}
-
-impl Waiting {
-    pub const ALL: [Self; 3] = [Self::Buttons, Self::Heard, Self::Recording];
-
-    /// Without the folder of the card.
-    pub const fn path(self) -> &'static str {
-        match self {
-            Self::Buttons => "infrared/.draft.ir",
-            Self::Heard => "subghz/.heard",
-            Self::Recording => "subghz/.draft.sub",
-        }
-    }
-
-    /// The screen that has it.
-    pub const fn screen(self) -> &'static str {
-        match self {
-            Self::Buttons => "infrared.learned",
-            Self::Heard | Self::Recording => "subghz",
-        }
-    }
-}
-
-/// Which of them are there.
+/// What was read or heard and waits to be saved, as far as anyone knows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Waits {
     pub all: [bool; Waiting::ALL.len()],
@@ -91,6 +60,12 @@ pub struct Waits {
 }
 
 impl Waits {
+    /// Says whether others wait now.
+    pub fn are(&mut self, all: [bool; Waiting::ALL.len()]) -> bool {
+        self.is_read = true;
+        core::mem::replace(&mut self.all, all) != all
+    }
+
     pub fn looks_again(&mut self) {
         self.is_read = false;
     }
@@ -106,6 +81,23 @@ pub enum Shelf {
     Remotes,
     Cards,
 }
+
+/// Some of the files of a shelf, from about this one on.
+#[derive(Clone, Debug, Stays)]
+pub struct Part {
+    pub shelf: Shelf,
+    pub from: usize,
+    /// It only counts at the start, so it makes no other value.
+    pub edge: Edge,
+}
+
+impl PartialEq for Part {
+    fn eq(&self, other: &Self) -> bool {
+        (self.shelf, self.from) == (other.shelf, other.from)
+    }
+}
+
+impl Eq for Part {}
 
 /// Where a part of a long list begins. A name says it, because the files are in no order on the card.
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
@@ -129,7 +121,8 @@ pub enum Found {
     },
     /// It comes after the rows, because only the end of the list says it.
     Count(usize),
-    Waits(Waits),
+    /// Which of them wait, in the order of [`Waiting::ALL`].
+    Waits([bool; Waiting::ALL.len()]),
     /// Of the mod in this row. It comes last, and only of one that is there.
     Its {
         index: usize,
@@ -172,7 +165,7 @@ impl oxiflipper_ui::Work for Work {
     fn needs(&self) -> Needs {
         match self {
             Self::Rows { .. }
-            | Self::Files { .. }
+            | Self::Files(_)
             | Self::Waits
             | Self::Things
             | Self::Record
@@ -186,7 +179,7 @@ impl oxiflipper_ui::Work for Work {
     fn name(&self) -> &'static str {
         match self {
             Self::Rows { .. } => "home.rows",
-            Self::Files { .. } => "home.files",
+            Self::Files(_) => "home.files",
             Self::Waits => "home.waits",
             Self::Things => "home.things",
             Self::Record => "home.record",
@@ -257,8 +250,8 @@ pub async fn run(
 ) -> Result<(), ProblemCode> {
     match work {
         Work::Rows { list, from } => rows(files, mods, *list, *from, has, tell).await,
-        Work::Files { shelf, from } => saved(files, *shelf, from, has, tell).await,
-        Work::Waits => waits(files, tell).await,
+        Work::Files(part) => saved(files, part, has, tell).await,
+        Work::Waits => waits(files).await.map(|all| tell(Found::Waits(all))),
         Work::Things => things(files, tell).await,
         Work::Record => record(files, tell).await,
         Work::Play(_) => return Err(ProblemCode::Unsupported),
@@ -331,19 +324,6 @@ pub(crate) async fn is_there(files: &mut Files<'_>, target: &Target) -> Result<b
     }
 }
 
-async fn waits(files: &mut Files<'_>, tell: &mut dyn FnMut(Found)) -> Result<(), Error> {
-    let mut waits = Waits { is_read: true, ..Waits::default() };
-    for (one, is_there) in Waiting::ALL.into_iter().zip(&mut waits.all) {
-        *is_there = match files.stat(Folder::CARD.path(one.path())?).await {
-            Ok(info) => info.size > 0,
-            Err(Error::NotFound | Error::Gone) => false,
-            Err(error) => return Err(error),
-        };
-    }
-    tell(Found::Waits(waits));
-    Ok(())
-}
-
 /// Something on a shelf: its name, and which of the sources it is of. A folder that the person made opens in the list of
 /// files, and its things are there.
 #[derive(Clone)]
@@ -413,21 +393,20 @@ impl Nearest {
 /// Goes once through the folders and keeps only the part that is asked for, however many files there are.
 async fn saved(
     files: &mut Files<'_>,
-    shelf: Shelf,
-    from: &Edge,
+    Part { shelf, edge, .. }: &Part,
     has: &dyn Fn(&str) -> bool,
     tell: &mut dyn FnMut(Found),
 ) -> Result<(), Error> {
-    let is_first = !matches!(from, Edge::Before(_) | Edge::Last);
-    let mark = match from {
-        Edge::From(target) | Edge::After(target) | Edge::Before(target) => Entry::of(shelf, target),
+    let is_first = !matches!(edge, Edge::Before(_) | Edge::Last);
+    let mark = match edge {
+        Edge::From(target) | Edge::After(target) | Edge::Before(target) => Entry::of(*shelf, target),
         Edge::First | Edge::Last => None,
     };
     let mut nearest = Nearest { entries: [const { None }; WINDOW], count: 0, is_first };
     // Those before the part that is asked for, or before its end.
     let (mut before, mut count) = (0, 0);
     for (at, source) in shelf.sources().iter().enumerate().filter(|(_, source)| has(source.area)) {
-        each(files, source.folder, |listed| {
+        each(files, source.folder, &mut |listed| {
             // A name that has no room for its folder is none that could be opened.
             let fits = CARD.len() + source.name.len() + 1 + listed.name.len() <= LONGEST;
             let is_folder = listed.info.is_folder;
@@ -436,7 +415,7 @@ async fn saved(
                 return ControlFlow::Continue(());
             }
             count += 1;
-            let is_wanted = match (from, mark.as_ref().map(|mark| mark.compare(listed.name, at, is_folder))) {
+            let is_wanted = match (edge, mark.as_ref().map(|mark| mark.compare(listed.name, at, is_folder))) {
                 (Edge::From(_), Some(order)) => order != Ordering::Greater,
                 (Edge::After(_), Some(order)) => order == Ordering::Less,
                 (Edge::Before(_), Some(order)) => order == Ordering::Greater,
@@ -452,7 +431,7 @@ async fn saved(
     }
     let first = if is_first { before } else { before.saturating_sub(nearest.count) };
     for (index, entry) in (first..).zip(nearest.entries.iter().flatten()) {
-        tell(Found::Row { index, target: entry.target(shelf), is_there: true });
+        tell(Found::Row { index, target: entry.target(*shelf), is_there: true });
     }
     tell(Found::Count(count));
     Ok(())
@@ -462,7 +441,7 @@ async fn saved(
 async fn each(
     files: &mut Files<'_>,
     folder: Folder,
-    each: impl FnMut(Listed<'_>) -> ControlFlow<()>,
+    each: &mut dyn FnMut(Listed<'_>) -> ControlFlow<()>,
 ) -> Result<(), Error> {
     match files.list(folder.itself(), Place::START, each).await {
         Err(Error::NotFound) => Ok(()),
@@ -475,7 +454,7 @@ async fn things(files: &mut Files<'_>, tell: &mut dyn FnMut(Found)) -> Result<()
     let mut has_some = false;
     let folders = REMOTES.iter().chain(&CARDS).map(|source| source.folder).chain([SIGNALS]);
     for folder in folders {
-        each(files, folder, |listed| {
+        each(files, folder, &mut |listed| {
             let is_thing = |name: &str| !name.starts_with('.') && KINDS.iter().any(|kind| has_end(name, kind.end));
             has_some |= !listed.info.is_folder && is_thing(listed.name);
             if has_some { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }

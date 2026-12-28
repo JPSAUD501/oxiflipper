@@ -1,0 +1,108 @@
+# What Node 24.24.0 does with crates/script/tests/modern/values.js, and what QuickJS 2026-06-04 does where it differs.
+# Made by tools/script-judges. Do not edit: its README says how to record it again.
+
+[typeof]
+node: "number string boolean undefined object object object function symbol function function\n"
+
+[loose equality]
+node: "true true true false false true true true false true\n"
+
+[strict equality]
+node: "true true false true false false false\n"
+
+[what counts as true]
+node: "true,true,true,true,true,true,true true,true,true,true,true,true\n"
+
+[plus]
+node: "12 12 2 1 NaN  1,23 [object Object] anull trueb 12\n"
+
+[the other operators make numbers]
+node: "42 4 3 NaN 0 2 10 -3 0 12 31 1000 NaN 0 NaN\n"
+
+[comparing]
+node: "true true false true false true false false true true true\n"
+
+[divisions and remainders]
+node: "2.5 Infinity -Infinity NaN 2 -2 1.5 NaN 5 -Infinity true\n"
+
+[bits have 32]
+node: "-2147483648 1 2 4294967295 -1 15 -16711936 -6 5 -5 6 0 -2147483648 3 0 1661992960\n"
+
+[up and down]
+node: "4 2 1\n6 number\nNaN\n"
+
+[numbers as texts]
+node: "0.1 0.30000000000000004 0.3333333333333333 100 1e+21 100000000000000000000 123456789012345680000 1.5e-7 0.000001 1e-7 0 0 5e-324 1.7976931348623157e+308 4.35 9007199254740992 0.5\n"
+
+[numbers in another base]
+node: "ff -11111111 0.1 ff.8 z 25 0 0.0022002200\n"
+
+[toFixed]
+node: "1.00 1.4 0.00 -2 3 1e+21 123 0.0000010 -0.00 123000000000000000000.00\n"
+
+[toPrecision and toExponential]
+node: "123.5 0.00012 1.2e+5 1.00e-7 1.23456e+5 1.5e-4 5.000e+0 0.00e+0\n"
+
+[a digit too many]
+node: "RangeError\nRangeError\nRangeError\n"
+
+[texts as numbers]
+node: "0 5 NaN 3 7 NaN 0.5 5 Infinity NaN 0 NaN 1 7 NaN\n"
+
+[parseInt and parseFloat]
+node: "12 31 35 5 NaN -5 NaN 1112745 7 3.14 -50 NaN 1.2\n"
+
+[questions about numbers]
+node: "true false true false true false false true\n"
+
+[the borders of numbers]
+node: "9007199254740991 -9007199254740991 2.220446049250313e-16 1.7976931348623157e+308 5e-324 Infinity NaN\n"
+
+[values as texts]
+node: "null undefined 1,2,3, [object Object] Symbol(a) true 1,2 true\n"
+
+[values as objects]
+node: "object 6 2 b true true false abc true 5\n"
+
+[Boolean]
+node: "false true false true true false\n"
+
+[valueOf and toString are asked]
+node: "6 text 10 true true text 5 text\n"
+
+[valueOf that gives an object leaves it to toString]
+node: "7 v,t\n"
+
+[an object that is no value]
+node: "TypeError\n"
+
+[Symbol.toPrimitive says what is wanted]
+node: "string default NaN NaN false false\n"
+
+[operands go from left to right]
+node: "get a,get b,get c,b,c,a\n"
+
+[a symbol is no number and no text]
+node: "TypeError\nTypeError\nTypeError\n"
+
+[and, or]
+node: "2 0 1 2 null null 3\n"
+
+[names of nothing]
+node: "undefined null --1 true true\n"
+
+[fields of simple values]
+node: "3 b undefined true String undefined\nTypeError\n"
+
+[a field of a simple value cannot be set]
+node: "TypeError\nTypeError\nTypeError\n"
+
+[large numbers stay whole]
+node: "9007199254740991 9007199254740992 18446744073709552000 9999999999990 4294967296 1000000000000000.5\n"
+
+[numbers that are hard to write]
+node: "5e-7 1.23e-18 1.0000000000000002 0.30000000000000004 9.95 1e+23 1.1e-10 5e-324 2.2250738585072014e-308 8.41e+21 0.19999999999999998\n"
+
+[numbers that are hard to read]
+node: "7.25460526942337e+42 1 9007199254740992 Infinity 5e-324 123456789.12345679 0 0.5000000000000002\n"
+quickjs: "7.25460526942337e+42 1 9007199254740992 Infinity 5e-324 123456789.12345679 0 0.5000000000000001\n"

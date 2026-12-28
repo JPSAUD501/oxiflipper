@@ -4,9 +4,26 @@ use oxiflipper_design::Line;
 use oxiflipper_ui::{Both, Language, words::card};
 use oxiflipper_update::{Part, Problem, Reason, Step};
 
-pub const LEAVE: Both = Both("Leave the battery and the cable as they are", "Deixe a bateria e o cabo como estão");
+/// What the device does until it restarts, and what the updater does after it.
+pub const CHECKING: Both = Both("Checking", "Conferindo");
+pub const INSTALLING: Both = Both("Installing", "Instalando");
+/// What Back does as long as nothing has changed. It says that it does no harm, because whoever updates may be afraid of
+/// that.
+pub const SAFE_TO_STOP: Both = Both("Safe to stop", "Pode parar");
+/// The same place, from when on it is not.
+pub const KEEP_ON: Both = Both("Keep it on", "Deixe ligado");
+// Beside "Installing" in landscape, and alone on a line of portrait.
+pub const LEFT: Both = Both("", "faltam ");
+pub const SECONDS_LEFT: Both = Both(" s left", " s");
+pub const MINUTES_LEFT: Both = Both(" min left", " min");
+pub const ONE_MINUTE_LEFT: Both = Both("1 min left", "falta 1 min");
+pub const ALMOST: Both = Both("almost there", "quase lá");
+pub const SOME_MINUTES: Both = Both("some minutes", "uns minutos");
+pub const TAKES: Both = Both("Takes ", "Leva ");
+pub const SECONDS: Both = Both(" s", " s");
+pub const MINUTES: Both = Both(" min", " min");
 pub const INSTALLED: Both = Both("Installed", "Instalado");
-pub const STARTING: Both = Both("Starting again", "Reiniciando");
+pub const STARTING: Both = Both("restarting", "reiniciando");
 pub const NO_FILES: Both = Both("Its files for the SD card are missing", "Faltam os arquivos dele no cartão SD");
 pub const NOT_INSTALLED: Both = Both("Not installed", "Não instalou");
 pub const STILL_HERE: Both = Both("The version of before is still here", "A versão de antes continua aqui");
@@ -15,23 +32,7 @@ pub const CARD_AGAIN: Both = Both("Take it out and put it in again", "Tire e col
 pub const MAKE_ROOM: Both = Both("Make room on the SD card", "Libere espaço no cartão SD");
 pub const COPY_AGAIN: Both = Both("Copy it again with a computer", "Copie de novo com um computador");
 
-/// What the updater does right now.
-pub const fn doing(step: Step) -> Both {
-    match step {
-        Step::Package => Both("Reading the package", "Lendo o pacote"),
-        // The radio stack and the option bytes are only compared, as a part of the package.
-        Step::Check | Step::Bluetooth | Step::Options => Both("Checking the package", "Conferindo o pacote"),
-        Step::Save => Both("Saving the settings", "Salvando os ajustes"),
-        Step::Write => Both("Writing the firmware", "Escrevendo o firmware"),
-        Step::Compare => Both("Checking the firmware", "Conferindo o firmware"),
-        Step::Clean => Both("Tidying the SD card", "Arrumando o cartão SD"),
-        Step::Files => Both("Putting in the files", "Pondo os arquivos"),
-        // The new firmware does it, and has screens of its own.
-        Step::Restore => STARTING,
-    }
-}
-
-/// The same as something that was to be done.
+/// A step, as something that was to be done.
 pub const fn step(step: Step) -> Both {
     match step {
         Step::Package => Both("Read the package", "Ler o pacote"),

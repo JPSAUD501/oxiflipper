@@ -22,7 +22,7 @@ use oxiflipper_design::{
 };
 use oxiflipper_kit::{
     About, App, AtEnd, Both, Card, Change, GameOver, Group, Language, License, NotSaved, Note, Origin, Pitch, Rgb,
-    Scene, Step, Trouble, With,
+    Scene, Seen, Step, With,
 };
 
 use draw::{Look, Moment, clock};
@@ -68,12 +68,13 @@ pub struct MineSweeper {
     ends: Option<u32>,
     /// The card has a game that is not over.
     is_kept: bool,
+    seen: Seen,
     /// The game is not on the card as it is now.
     is_unsaved: bool,
     are_settings_unsaved: bool,
     are_times_unsaved: bool,
     /// Why something is not on the card.
-    trouble: Option<Trouble>,
+    trouble: Option<NotSaved>,
     /// How the device was held the last time that something was asked of the app.
     turn: Turn,
 }
@@ -103,7 +104,7 @@ enum Entry {
     Help,
     Time,
     Best(u32),
-    NotSaved(Trouble),
+    NotSaved(NotSaved),
 }
 
 /// The rows of the settings, in order.
@@ -212,21 +213,21 @@ impl MineSweeper {
 
     /// Tries whatever is not on the card as it is now, also what the card did not take before.
     fn save(&mut self, with: &mut With<'_>) {
-        let mut trouble = None;
+        let mut trouble: Option<NotSaved> = None;
         if self.are_settings_unsaved {
             let result = file::save_settings(with.files, self.settings);
             self.are_settings_unsaved = result.is_err();
-            trouble = trouble.or(result.err());
+            trouble = trouble.or(result.err().map(NotSaved::Card));
         }
         if self.are_times_unsaved {
             let result = file::keep_times(with.files, &mut self.times);
             self.are_times_unsaved = result.is_err();
-            trouble = trouble.or(result.err());
+            trouble = trouble.or(result.err().map(NotSaved::Card));
         }
         if self.is_unsaved && self.field.has_begun() && !self.field.is_over() {
             let game =
                 Game { field: self.field.clone(), at: self.at, no_guess: self.no_guess, seconds: self.seconds() };
-            let result = file::save_game(with.files, &game);
+            let result = file::save_game(with.files, &mut self.seen, &game);
             (self.is_unsaved, self.is_kept) = (result.is_err(), self.is_kept || result.is_ok());
             trouble = trouble.or(result.err());
         }
@@ -236,7 +237,7 @@ impl MineSweeper {
     /// The game that is on the card does not go on.
     fn forget(&mut self, with: &mut With<'_>) {
         if self.is_kept {
-            self.is_kept = file::forget_game(with.files).is_err();
+            self.is_kept = self.seen.delete(with.files).is_err();
         }
     }
 
@@ -340,7 +341,7 @@ impl MineSweeper {
             },
             Touch::Press(key) => self.move_to(key, true, with),
             Touch::Repeat(key) => self.move_to(key, false, with),
-            Touch::Hold(_) | Touch::Release(_) | Touch::Letter(_) => Change::Stay,
+            _ => Change::Stay,
         }
     }
 
@@ -419,7 +420,7 @@ impl MineSweeper {
         let (title, selected) = match &self.ending {
             Some(ending) => match ending.more(count) {
                 Some(selected) => (GameOver::more_title(language), selected),
-                None => return ending.show(words.title, count, self.trouble.map(NotSaved::Card), language, show),
+                None => return ending.show(words.title, count, self.trouble, language, show),
             },
             None if self.field.has_begun() => (words.paused, selected),
             None => (words.title, selected),
@@ -434,7 +435,7 @@ impl MineSweeper {
             Some(Entry::Help) => show(Row::of(Action::press(words.help))),
             Some(Entry::Time) => show(Row::fact(words.time, clock(self.seconds()).as_str())),
             Some(Entry::Best(seconds)) => show(Row::fact(words.best, clock(seconds).as_str())),
-            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
+            Some(Entry::NotSaved(trouble)) => show(trouble.row(language)),
             None => {}
         };
         let list = List { count, selected, row: &row, empty: None };
@@ -530,7 +531,7 @@ impl App for MineSweeper {
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
         // With no card there is still a game. It is only said when there is something to keep.
         let settings = file::read_settings(with.files).unwrap_or(Settings::FIRST);
-        let game = file::read_game(with.files).unwrap_or(None);
+        let (game, seen) = file::open_game(with.files);
         let mut app = Self {
             settings,
             field: Field::new(settings.plan),
@@ -544,6 +545,7 @@ impl App for MineSweeper {
             ending: None,
             ends: None,
             is_kept: game.is_some(),
+            seen,
             is_unsaved: false,
             are_settings_unsaved: false,
             are_times_unsaved: false,

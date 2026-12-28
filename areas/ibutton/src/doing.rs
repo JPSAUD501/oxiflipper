@@ -3,21 +3,20 @@
 //! Does what the screens want, with the pins and the card. What it needs comes in through the ports, so it runs the same
 //! in the firmware and in a test.
 
-use core::cell::Cell;
 use core::ops::ControlFlow;
 
-use oxiflipper_design::{Line, free_name};
+use oxiflipper_design::Line;
 use oxiflipper_files::{Error, Fault, Header, Place};
-use oxiflipper_ibutton::{Image, KINDS, Key, KeyReader, LARGEST, Memory, Protocol};
+use oxiflipper_ibutton::{Image, KINDS, Key, KeyReader, LARGEST, Memory};
 use oxiflipper_ports::{Clock, Contact, Files, Folder, Path, Stop, Stopped};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_storage::Error as CardError;
-use oxiflipper_ui::{Ending, Language, Permit, Work as _, card_code};
+use oxiflipper_ui::{Ending, Language, Permit, Work as _, card_code, first_free};
 
 use crate::{
-    Edit, Found, NAMES, New, WINDOW, What, Work, pins,
-    subject::{DRAFT, make, path_of},
-    words::{memory_of, proposed},
+    Edit, Found, NAMES, New, Offered, WINDOW, What, Work, pins,
+    subject::{DRAFT, make, path_of, stem},
+    words::{kind_name, memory_of, proposed},
     work::Piece,
 };
 
@@ -164,12 +163,15 @@ impl<C: Contact> Bench<'_, C> {
                 bytes.iter_mut().zip(part).for_each(|(place, byte)| *place = *byte);
                 tell.fact(Found::Bytes { from: from as u32, bytes }).await;
             }
-            Work::Names { language, kind } => {
-                let mut numbers = [1; NAMES];
+            Work::Names { names, kind } => {
+                let made = names.name(kind_name(*kind), self.clock.date(), self.clock.now());
+                let path = self.free_path(&path_of(made.as_str()).ok_or(ProblemCode::TooLong)?).await?;
+                let made = Line::of(stem(path.as_str()));
+                let mut numbers = [1; NAMES - 1];
                 for (at, number) in numbers.iter_mut().enumerate() {
-                    *number = self.free_number(at, *kind, *language).await?;
+                    *number = self.free_number(at, names.language()).await?;
                 }
-                tell.fact(Found::Names(numbers)).await;
+                tell.fact(Found::Names(Offered { made, numbers })).await;
             }
             Work::Save { what, path, is_numbered } => {
                 let key = self.load(what, opening, tell).await?;
@@ -345,9 +347,10 @@ impl<C: Contact> Bench<'_, C> {
     }
 
     /// The first number that makes this name of a new key a free one.
-    async fn free_number(&mut self, at: usize, kind: Protocol, language: Language) -> Done<u16> {
+    async fn free_number(&mut self, at: usize, language: Language) -> Done<u16> {
         for number in 1..=MOST {
-            let path = path_of(proposed(at, kind, number, language).as_str()).ok_or(ProblemCode::TooLong)?;
+            let name = proposed(at, number, language).ok_or(ProblemCode::NotFound)?;
+            let path = path_of(name.as_str()).ok_or(ProblemCode::TooLong)?;
             if !self.is_there(&path).await? {
                 return Ok(number);
             }
@@ -356,19 +359,7 @@ impl<C: Contact> Bench<'_, C> {
     }
 
     async fn free_path(&mut self, path: &Line) -> Done<Line> {
-        let (folder, name) = path.as_str().rsplit_once('/').ok_or(ProblemCode::Invalid)?;
-        for count in 1..=MOST {
-            // The card answers later, so the ones that are taken are gone over again.
-            let asked = Cell::new(0);
-            let name = free_name(name, |_| asked.replace(asked.get() + 1) < count).ok_or(ProblemCode::TooLong)?;
-            let path = Line::from_format(format_args!("{folder}/{}", name.as_str()));
-            if path.as_str().len() != folder.len() + 1 + name.as_str().len() {
-                return Err(ProblemCode::TooLong.into());
-            }
-            if !self.is_there(&path).await? {
-                return Ok(path);
-            }
-        }
-        Err(ProblemCode::Exists.into())
+        let free = first_free(path.as_str(), async |path| self.is_there(&Line::of(path)).await).await?;
+        Ok(free.ok_or(ProblemCode::Exists)?)
     }
 }

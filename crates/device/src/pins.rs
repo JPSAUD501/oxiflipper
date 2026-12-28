@@ -1,22 +1,47 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Page, Wrong};
+use oxiflipper_protocol::{
+    gpio::{self, GpioInputPull, GpioOtgMode, GpioPin, GpioPinMode},
+    pb::{CommandStatus, HeardMainContent, SaidMainContent},
+};
 
-/// The pins that a person can put something on.
+/// The pins that a person can put something on, for one who asks: the command line, or a program. A pin stays as they made
+/// it until they let go of it, until the person presses Back, or until something else on the device takes it.
 #[allow(async_fn_in_trait, reason = "the device has one core and one executor, so no future is ever sent")]
 pub trait Pins {
     /// Whether the person looks for what is wrong with the device, which shows the pins that can damage it too.
     fn is_debug(&self) -> bool;
 
     fn pin(&self, number: usize) -> Option<Pin>;
-    fn mode(&self, number: usize) -> PinMode;
-    /// An output starts low. [`PinMode::Other`] is never asked for.
-    fn set_mode(&mut self, number: usize, mode: PinMode);
-    fn is_high(&self, number: usize) -> bool;
-    fn set_high(&mut self, number: usize, is_high: bool);
 
-    /// Asks on the I2C bus of the pins if there is a chip with this address, which has 7 bits.
-    async fn answers(&mut self, address: u8) -> bool;
+    /// What this one made of it. Anything else is [`PinMode::Other`].
+    fn mode(&self, number: usize) -> PinMode;
+
+    /// An output starts low, and nothing pulls an input. [`PinMode::Other`] is never asked for.
+    async fn set_mode(&mut self, number: usize, mode: PinMode) -> Result<(), NotSet>;
+
+    /// Only of an input.
+    async fn set_pull(&mut self, number: usize, pull: Pull) -> Result<(), NotSet>;
+
+    /// Only of an input.
+    async fn is_high(&mut self, number: usize) -> Result<bool, NotSet>;
+
+    /// Only of an output.
+    async fn set_high(&mut self, number: usize, is_high: bool) -> Result<(), NotSet>;
+
+    /// The 5 V of pin 1, whoever turned them on.
+    async fn has_power(&mut self) -> bool;
+
+    /// They stay so when this one leaves.
+    async fn set_power(&mut self, is_on: bool) -> Result<(), NotSet>;
+
+    /// Every pin of this one is free again. The 5 V stay.
+    fn let_go(&mut self);
+
+    /// The addresses of the chips on the I2C bus of the pins, which have 7 bits, with a bit for each. `None` when data or
+    /// clock never goes up, so that nobody can answer.
+    async fn find_chips(&mut self) -> Option<u128>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,8 +56,133 @@ pub struct Pin {
 pub enum PinMode {
     Input,
     Output,
-    /// Something else in the device uses it.
+    /// Nobody asked for it, or something else in the device uses it.
     Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pull {
+    None,
+    Up,
+    Down,
+}
+
+/// Why a pin, or the 5 V, is not what was asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotSet {
+    /// Something else on the device has it, or another program.
+    InUse,
+    /// The person pressed Back.
+    Stopped,
+    /// The device is locked.
+    Locked,
+    /// The 5 V did not come.
+    NoPower,
+}
+
+impl NotSet {
+    const fn text(self) -> &'static str {
+        match self {
+            Self::InUse => "something else on the device uses it",
+            Self::Stopped => "somebody pressed Back on the device, so ask them before you go on",
+            Self::Locked => "the device is locked",
+            Self::NoPower => "there is no power",
+        }
+    }
+
+    const fn status(self) -> CommandStatus {
+        match self {
+            Self::InUse => CommandStatus::ErrorBusy,
+            Self::Stopped | Self::Locked | Self::NoPower => CommandStatus::Error,
+        }
+    }
+}
+
+type Answer = Result<SaidMainContent<'static>, CommandStatus>;
+
+/// Carries out the old messages about pins, and gives the answer. `None` is for a message about anything else.
+///
+/// Each program has pins of its own, and whoever has its session lets go of them with [`Pins::let_go`] when it is gone.
+/// This can be dropped where it waits, when nobody wants the answer any more.
+pub async fn hear<P: Pins>(
+    pins: &mut P,
+    asked: &HeardMainContent<'_>,
+) -> Option<(CommandStatus, SaidMainContent<'static>)> {
+    let pin = match asked {
+        HeardMainContent::GpioSetPinMode(asked) => asked.pin,
+        HeardMainContent::GpioSetInputPull(asked) => asked.pin,
+        HeardMainContent::GpioGetPinMode(asked) => asked.pin,
+        HeardMainContent::GpioReadPin(asked) => asked.pin,
+        HeardMainContent::GpioWritePin(asked) => asked.pin,
+        HeardMainContent::GpioGetOtgMode => {
+            let mode = if pins.has_power().await { GpioOtgMode::On } else { GpioOtgMode::Off };
+            return say(Ok(SaidMainContent::GpioGetOtgModeResponse(gpio::GetOtgModeResponse { mode })));
+        }
+        HeardMainContent::GpioSetOtgMode(asked) => {
+            return say(done(pins.set_power(asked.mode == GpioOtgMode::On).await));
+        }
+        _ => return None,
+    };
+    let mut every = (0..).map_while(|number| Some((number, pins.pin(number)?.name)));
+    let Some((number, _)) = every.find(|(_, name)| *name == name_of(pin)) else {
+        return say(Err(CommandStatus::ErrorInvalidParameters));
+    };
+    let mode = pins.mode(number);
+    say(match asked {
+        HeardMainContent::GpioSetPinMode(asked) => {
+            let mode = if asked.mode == GpioPinMode::Output { PinMode::Output } else { PinMode::Input };
+            done(pins.set_mode(number, mode).await)
+        }
+        HeardMainContent::GpioGetPinMode(_) => {
+            let is = |mode| SaidMainContent::GpioGetPinModeResponse(gpio::GetPinModeResponse { mode });
+            match mode {
+                PinMode::Output => Ok(is(GpioPinMode::Output)),
+                PinMode::Input => Ok(is(GpioPinMode::Input)),
+                // Upstream says beside the error that it is an input.
+                PinMode::Other => return Some((CommandStatus::ErrorGpioUnknownPinMode, is(GpioPinMode::Input))),
+            }
+        }
+        HeardMainContent::GpioSetInputPull(asked) if mode == PinMode::Input => {
+            let pull = match asked.pull_mode {
+                GpioInputPull::No => Pull::None,
+                GpioInputPull::Up => Pull::Up,
+                GpioInputPull::Down => Pull::Down,
+            };
+            done(pins.set_pull(number, pull).await)
+        }
+        HeardMainContent::GpioReadPin(_) if mode == PinMode::Input => match pins.is_high(number).await {
+            Ok(is_high) => Ok(SaidMainContent::GpioReadPinResponse(gpio::ReadPinResponse { value: is_high.into() })),
+            Err(why) => Err(why.status()),
+        },
+        HeardMainContent::GpioWritePin(asked) if mode == PinMode::Output => {
+            done(pins.set_high(number, asked.value != 0).await)
+        }
+        _ => Err(CommandStatus::ErrorGpioModeIncorrect),
+    })
+}
+
+fn done(result: Result<(), NotSet>) -> Answer {
+    result.map(|()| SaidMainContent::Empty).map_err(NotSet::status)
+}
+
+fn say(answer: Answer) -> Option<(CommandStatus, SaidMainContent<'static>)> {
+    Some(match answer {
+        Ok(content) => (CommandStatus::Ok, content),
+        Err(status) => (status, SaidMainContent::Empty),
+    })
+}
+
+const fn name_of(pin: GpioPin) -> &'static str {
+    match pin {
+        GpioPin::Pc0 => "PC0",
+        GpioPin::Pc1 => "PC1",
+        GpioPin::Pc3 => "PC3",
+        GpioPin::Pb2 => "PB2",
+        GpioPin::Pb3 => "PB3",
+        GpioPin::Pa4 => "PA4",
+        GpioPin::Pa6 => "PA6",
+        GpioPin::Pa7 => "PA7",
+    }
 }
 
 const LIST: List = List::These(&[
@@ -63,7 +213,7 @@ pub enum Run {
     Names,
     Read(usize),
     Change { number: usize, to: Change, is_sure: bool },
-    Bus { row: u8 },
+    Bus { is_on: bool },
 }
 
 #[derive(Clone, Copy)]
@@ -92,18 +242,24 @@ impl<P: Pins> PinCommands<P> {
         self.pins.pin(number).map_or("", |pin| pin.name)
     }
 
-    fn change(&mut self, number: usize, to: Change, page: &mut Page<'_>) {
+    async fn change(&mut self, number: usize, to: Change, page: &mut Page<'_>) {
+        let done = match to {
+            Change::Mode(mode) => self.pins.set_mode(number, mode).await,
+            Change::High(is_high) => self.pins.set_high(number, is_high).await,
+        };
+        if let Err(why) = done {
+            return self.say_not_set(number, why, page);
+        }
         page.text("Pin ").text(self.name(number));
         match to {
-            Change::Mode(mode) => {
-                self.pins.set_mode(number, mode);
-                page.text(if mode == PinMode::Output { " is now an output (low)" } else { " is now an input" });
-            }
-            Change::High(is_high) => {
-                self.pins.set_high(number, is_high);
-                page.text(" => ").number(is_high.into());
-            }
-        }
+            Change::Mode(PinMode::Output) => page.text(" is now an output (low)"),
+            Change::Mode(_) => page.text(" is now an input"),
+            Change::High(is_high) => page.text(" => ").number(is_high.into()),
+        };
+    }
+
+    fn say_not_set(&self, number: usize, why: NotSet, page: &mut Page<'_>) {
+        page.text("Err: pin ").text(self.name(number)).text(": ").text(why.text()).text(".");
     }
 }
 
@@ -114,7 +270,7 @@ impl<P: Pins> Commands for PinCommands<P> {
 
     fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         if command.name == "i2c" {
-            return Ok(Run::Bus { row: 0 });
+            return Ok(Run::Bus { is_on: false });
         }
         let is_mode = match arguments.word() {
             Some("read") => return Ok(self.find(arguments.rest()).map_or(Run::Names, Run::Read)),
@@ -164,16 +320,16 @@ impl<P: Pins> Commands for PinCommands<P> {
             Run::Read(number) if self.pins.mode(*number) != PinMode::Input => {
                 page.text("Err: pin ").text(self.name(*number)).text(" is not set as an input.");
             }
-            Run::Read(number) => {
-                let is_high = self.pins.is_high(*number);
-                page.text("Pin ").text(self.name(*number)).text(" <= ").number(is_high.into());
-            }
+            Run::Read(number) => match self.pins.is_high(*number).await {
+                Ok(is_high) => _ = page.text("Pin ").text(self.name(*number)).text(" <= ").number(is_high.into()),
+                Err(why) => self.say_not_set(*number, why, page),
+            },
             Run::Change { number, to: Change::High(_), .. } if self.pins.mode(*number) != PinMode::Output => {
                 page.text("Err: pin ").text(self.name(*number)).text(" is not set as an output.");
             }
-            Run::Change { number, to, is_sure: true } => self.change(*number, *to, page),
+            Run::Change { number, to, is_sure: true } => self.change(*number, *to, page).await,
             Run::Change { number, to, is_sure: false } => match heard.byte() {
-                Some(b'y' | b'Y') => self.change(*number, *to, page),
+                Some(b'y' | b'Y') => self.change(*number, *to, page).await,
                 Some(_) => _ = page.text("Cancelled.\r\n"),
                 None => {
                     page.text(match to {
@@ -184,21 +340,30 @@ impl<P: Pins> Commands for PinCommands<P> {
                     return Next::Listen;
                 }
             },
-            Run::Bus { row } => {
-                if *row == 0 {
-                    page.text(BUS);
+            Run::Bus { is_on: is_on @ false } => {
+                page.text(BUS);
+                *is_on = true;
+                return Next::More;
+            }
+            Run::Bus { is_on: true } => {
+                let chips = self.pins.find_chips().await;
+                for row in 0..8u8 {
+                    page.digits(row.into(), 16, 1).text(" | ");
+                    for column in 0..16 {
+                        let is_there = chips.is_some_and(|chips| chips >> (row << 4 | column) & 1 != 0);
+                        page.text(if is_there { "# " } else { "- " });
+                    }
+                    page.text("\r\n");
                 }
-                page.digits((*row).into(), 16, 1).text(" | ");
-                for column in 0..16 {
-                    page.text(if self.pins.answers(*row << 4 | column).await { "# " } else { "- " });
-                }
-                page.text("\r\n");
-                *row += 1;
-                if *row < 8 {
-                    return Next::More;
+                if chips.is_none() {
+                    page.text("Data or clock never goes up. Look at the wires.\r\n");
                 }
             }
         }
         Next::Done
+    }
+
+    async fn leave(&mut self) {
+        self.pins.let_go();
     }
 }

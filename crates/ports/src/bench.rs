@@ -23,11 +23,19 @@ pub trait Inside {
     /// The tasks in the order in which they started, and none after the last. The one that is idle is not here.
     fn task(&self, at: usize) -> Option<Task>;
 
+    /// Whether the clock comes from the crystal. When that stops, the chip goes on with one of its own, which is not exact
+    /// enough for the radios.
+    fn crystal_runs(&self) -> bool;
+
     /// For how much of the last second nothing ran, in tenths of a percent.
     fn idle(&self) -> u16;
 
     /// The first line of the log after the one with this number that is still kept.
     fn log(&self, after: u32) -> Option<LogLine>;
+
+    /// Somebody follows the log down to this level. Lines that matter so little get into it until some seconds after the
+    /// last time that this was said, also when the person set it to keep fewer.
+    fn follow_log(&self, level: Level);
 
     /// Writes a line to the log.
     fn note(&self, text: fmt::Arguments<'_>);

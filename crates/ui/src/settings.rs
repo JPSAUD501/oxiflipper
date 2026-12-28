@@ -4,7 +4,7 @@
 //! one definition, as those of an area are: a new setting is a line here, and then the page, a program and the file have
 //! it.
 
-use oxiflipper_design::{Key, Turn};
+use oxiflipper_design::{Key, Motion, Turn};
 use oxiflipper_protocol::oxi::ActorWay;
 use oxiflipper_stays::Stays;
 
@@ -58,9 +58,9 @@ mod pages;
 pub use alarms::{Alarm, Alarms, Days};
 pub use look::{Every, Look, Menu, NextOne, Rainbow};
 pub use pages::{
-    Advanced, AngrierAfter, CaseColor, Clock, DateOrder, Dolphin, Home, Hours, Identity, KEYS_VIBRATE, KeysWhen,
-    LockShows, LongNames, Midnight, Names, NamesBy, OffAfter, OpensOn, OwnName, Power, StatusLine, StaysLit, Units,
-    Vibration,
+    Advanced, AngrierAfter, CaseColor, Clock, DateOrder, Dolphin, Home, HomeRows, Hours, Identity, KEYS_VIBRATE,
+    KeysWhen, LockShows, LongNames, Midnight, Names, NamesBy, OffAfter, OpensOn, OwnName, Power, StatusLine, StaysLit,
+    Units, Vibration,
 };
 
 /// All of them, and what is kept with them and is no setting that somebody may read.
@@ -92,6 +92,7 @@ pub struct Settings {
     pub line: StatusLine,
     pub dolphin: Dolphin,
     pub home: Home,
+    pub home_rows: HomeRows,
     pub mods: Mods,
     pub connection: Connection,
     pub files: Files,
@@ -131,6 +132,7 @@ impl Settings {
             line: StatusLine::default(),
             dolphin: Dolphin::default(),
             home: Home::default(),
+            home_rows: HomeRows::default(),
             mods: Mods::default(),
             connection: Connection::default(),
             files: Files::default(),
@@ -158,6 +160,7 @@ options! {
         pub contrast: Number<-8, 8> = Number::near(0) => Both("Contrast", "Contraste"),
         /// The light that says something, in percent.
         pub status_light: Number<0, 100, 5> = Number::near(100) => Both("Status light", "Luz de aviso"),
+        pub motion: Motion = Motion::Full => Both("Motion", "Movimento"),
     }
 }
 
@@ -165,6 +168,8 @@ options! {
     pub struct Speaker on "settings.sound" {
         /// In percent.
         pub volume: Number<0, 100, 5> = Number::near(100) => words::VOLUME,
+        /// A soft one for each key. Off at first: they come hundreds of times in a day.
+        pub keys: bool = false => Both("Clicks", "Cliques"),
     }
 }
 
@@ -176,13 +181,13 @@ options! {
         /// When it locks by itself, and there is a passcode. Without this, that only keeps a pocket from pressing keys.
         pub asks: bool = true => Both("Ask for the passcode", "Pedir o código"),
         /// While a computer or a phone is connected and may act.
-        pub waits_for_link: bool = false => Both("Stay open when linked", "Aberto em conexão"),
-        pub at_start: bool = true => @person Both("Locked at start", "Ligar bloqueado"),
+        pub waits_for_link: bool = false => Both("Stay open when linked", "Não bloquear conectado"),
+        pub at_start: bool = true => @person Both("Starts locked", "Já liga bloqueado"),
         /// From the lock itself, without the passcode. It starts locked again.
-        pub turns_off: bool = true => Both("Turn off while locked", "Desligar bloqueado"),
+        pub turns_off: bool = true => Both("Turn off while locked", "Desligar no bloqueio"),
         /// What a paired program asks for by name goes on and begins there. It never opens the lock.
-        pub usb: bool = false => @person Both("USB while locked", "USB bloqueado"),
-        pub bluetooth: bool = false => @person Both("Bluetooth while locked", "Bluetooth bloqueado"),
+        pub usb: bool = false => @person Both("USB while locked", "USB no bloqueio"),
+        pub bluetooth: bool = false => @person Both("Bluetooth while locked", "Bluetooth no bloqueio"),
         /// All that is on the device and on the card, after ten wrong passcodes.
         pub erase_after_ten: bool = false => @person Both("Delete after 10 wrong", "Apagar após 10 erros"),
     }
@@ -221,9 +226,9 @@ options! {
         /// What begins with a dot, and so what the system keeps in "/ext/.int" as well.
         pub hidden: bool = false => Both("Hidden", "Ocultos"),
         /// What the title of a folder says.
-        pub path: PathShown = PathShown::Folder => Both("Path", "Caminho"),
+        pub path: PathShown = PathShown::Folder => Both("In the title", "No título"),
         /// How long what was opened from the favorites stays, in seconds. 0 is for good.
-        pub closes_after: Number<0, 60> = Number::near(0) => Both("Close after", "Fechar após"),
+        pub closes_after: Number<0, 60> = Number::near(0) => Both("Favorite closes", "Favorito fecha"),
     }
 }
 
@@ -234,6 +239,9 @@ options! {
         pub debug: bool = false => Both("Debug", "Depuração"),
         /// Without it the device only rests, for one that freezes in its deep sleep.
         pub deep_sleep: bool = true => Both("Deep sleep", "Sono profundo"),
+        /// What the antenna of 125 kHz hears and what a played NFC card answers, also on pins 2 and 5, for an oscilloscope.
+        /// Only in debug mode.
+        pub signal_pins: bool = false => Both("Signal pins", "Pinos de sinal"),
         /// Whose memory is counted. Everything gets slower while it is.
         pub track_memory: TrackMemory = TrackMemory::None => Both("Track use", "Medir uso"),
     }
@@ -287,6 +295,11 @@ const fn same(words: &'static str) -> Both {
     Both(words, words)
 }
 
+choice!(Motion {
+    Full = "full" Both("Full", "Completo"),
+    Less = "less" Both("Less", "Pouco"),
+});
+
 choice!(LockAfter {
     Seconds10 = "10s" same("10 s"),
     Seconds15 = "15s" same("15 s"),
@@ -339,16 +352,16 @@ choice!(Order {
 pub enum PathShown {
     None,
     Folder,
-    /// "/e/n/cards".
+    /// "n/cards".
     Short,
     Whole,
 }
 
 choice!(PathShown {
-    None = "none" Both("None", "Nenhum"),
+    None = "none" Both("Nothing", "Nada"),
     Folder = "folder" Both("Folder", "Pasta"),
-    Short = "short" Both("Short", "Curto"),
-    Whole = "whole" Both("Whole", "Inteiro"),
+    Short = "short" Both("Initials", "Iniciais"),
+    Whole = "whole" Both("Path", "Caminho"),
 });
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
@@ -564,6 +577,6 @@ macro_rules! settings {
 }
 
 settings! {
-    display speaker vibration clock alarms power names identity advanced lock lock_shows line dolphin home mods
-    connection files system log look
+    display speaker vibration clock alarms power names identity advanced lock lock_shows line dolphin home home_rows
+    mods connection files system log look
 }

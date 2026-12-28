@@ -1,12 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Axis, Graph, HOLD, Line, Message, Name, Pad, Picture, Progress, Value, step, system::ASKING};
+extern crate std;
+
+use std::boxed::Box;
+
+use oxiflipper_design::{
+    Axis, Graph, HOLD, Line, Message, Name, Pad, Picture, Progress, STEP, Value, Way, step, system::ASKING,
+};
 use oxiflipper_protocol::oxi::{ProblemCode, Request, TagUse};
 
 use super::*;
 use crate::{
     Code, Language, Needs,
     app::Nature,
+    arrows::AtHome,
     settings::LockAfter,
     work::{Ending, NoWork},
 };
@@ -65,6 +72,11 @@ impl App for Screen {
     type Work = Sending;
     type Found = NoWork;
     type Picture = &'static mut LentPicture;
+    type Home = Box<AtHome>;
+
+    fn at_home(&mut self) -> Box<AtHome> {
+        Box::default()
+    }
 
     fn work(&self) -> Option<Sending> {
         Some(Sending)
@@ -344,7 +356,7 @@ fn the_end_of_a_name_stays_as_long_as_the_rest_of_it() {
         wait(&mut shell, 10);
     }
     // The mark of OK says that the end was there for long enough to be read.
-    wait(&mut shell, SETTLE + PAUSE);
+    wait(&mut shell, SETTLE + STEP);
     let end = shell.draw();
     wait(&mut shell, 500);
     assert!(shell.draw() == end);
@@ -447,6 +459,7 @@ fn a_question_that_nobody_answered_waits_behind_the_lock() {
 fn the_lock_tells_what_came_behind_the_panel() {
     for is_locked_by_hand in [false, true] {
         let mut shell = shell(Screen::Home);
+        shell.settings.vibration.ticks = false;
         hold(&mut shell, Key::Back);
         open(&mut shell, Screen::Question);
         assert!(shell.light().is_none() && shell.started().is_none());
@@ -518,6 +531,11 @@ impl App for Ticking {
     type Work = Sending;
     type Found = NoWork;
     type Picture = &'static mut LentPicture;
+    type Home = Box<AtHome>;
+
+    fn at_home(&mut self) -> Box<AtHome> {
+        Box::default()
+    }
 
     fn work(&self) -> Option<Sending> {
         Some(Sending)
@@ -694,6 +712,11 @@ impl App for Remote {
     type Work = Sending;
     type Found = NoWork;
     type Picture = &'static mut LentPicture;
+    type Home = Box<AtHome>;
+
+    fn at_home(&mut self) -> Box<AtHome> {
+        Box::default()
+    }
 
     fn work(&self) -> Option<Sending> {
         Some(Sending)
@@ -973,7 +996,7 @@ fn what_wants_the_person_back_calls_through_the_lock() {
     let mut shell = shell(Screen::Home);
     shell.lock();
     open(&mut shell, Screen::Alarm);
-    wait(&mut shell, 2900);
+    wait(&mut shell, 3000);
     assert_eq!((shell.light(), shell.is_waiting()), (Some(Color::Amber), true));
     shell.down(Key::Down, shell.now);
     assert_eq!((shell.light(), shell.is_waiting()), (None, true));
@@ -987,9 +1010,9 @@ fn what_is_heard_is_said_over_the_work() {
     assert_eq!((shell.light(), shell.started()), (Some(Color::Green), Some(Signal::Done.pattern())));
     // Its light goes, that of the work is there again, and the work still ends in its time.
     wait(&mut shell, 600);
-    assert_eq!(shell.light(), None);
+    assert_eq!(shell.light(), Some(Color::Blue));
     wait(&mut shell, 200);
-    assert_eq!((shell.light(), shell.app), (None, Screen::Script));
+    assert_eq!((shell.light(), shell.app), (Some(Color::Blue), Screen::Script));
     wait(&mut shell, 100);
     assert_eq!(shell.app, Screen::Finished);
 }
@@ -1208,6 +1231,11 @@ impl App for Writer {
     type Work = Writing;
     type Found = NoWork;
     type Picture = &'static mut LentPicture;
+    type Home = Box<AtHome>;
+
+    fn at_home(&mut self) -> Box<AtHome> {
+        Box::default()
+    }
 
     fn work(&self) -> Option<Writing> {
         self.is_writing.then_some(Writing)
@@ -1310,6 +1338,11 @@ impl App for Saved {
     /// What comes after the file is open.
     type Found = Step;
     type Picture = &'static mut LentPicture;
+    type Home = Box<AtHome>;
+
+    fn at_home(&mut self) -> Box<AtHome> {
+        Box::default()
+    }
 
     fn work(&self) -> Option<Step> {
         if let Self::Wants(step) = *self { Some(step) } else { None }
@@ -1450,6 +1483,11 @@ impl App for Rows {
     type Work = NoWork;
     type Found = NoWork;
     type Picture = &'static mut LentPicture;
+    type Home = Box<AtHome>;
+
+    fn at_home(&mut self) -> Box<AtHome> {
+        Box::default()
+    }
 
     fn work(&self) -> Option<NoWork> {
         None
@@ -1597,4 +1635,121 @@ fn a_screen_has_a_new_number_when_it_says_something_else() {
     // To go back to it is one more change.
     open(&mut shell, Screen::Named);
     assert!(shell.revision() > second);
+}
+
+/// Two people do the same at the same time, and only one of them wants to see how a picture becomes the next.
+#[test]
+fn a_key_does_the_same_whatever_is_moving() {
+    const SCREENS: [Screen; 7] = [
+        Screen::Home,
+        Screen::Gate,
+        Screen::Script,
+        Screen::Question,
+        Screen::Finished,
+        Screen::Named,
+        Screen::NamedForGood,
+    ];
+    let mut seed = 1_u32;
+    let mut below = move |most: u32| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 16) % most
+    };
+    let (mut moved, mut turned) = (0, 0);
+    for round in 0..400 {
+        let mut shells = [Motion::Full, Motion::Less].map(|motion| {
+            let mut settings = settings(Turn::ALL[round % Turn::ALL.len()]);
+            settings.display.motion = motion;
+            settings.code = Code::new(&[Key::Up; Code::SHORTEST]).filter(|_| round % 2 == 0);
+            let mut shell = Shell::new(SCREENS[round % SCREENS.len()], settings);
+            shell.has = Has { turn_off: false, volume: true, light: true, bluetooth: true };
+            shell.start_up(0);
+            shell
+        });
+        let mut shown = [None, None];
+        for _ in 0..40 {
+            let (does, key, pause) = (below(12), Key::ALL[below(6) as usize], below(20) * 10);
+            let down_for = if does < 3 { HOLD } else { below(8) * 10 };
+            for (shell, shown) in shells.iter_mut().zip(&mut shown) {
+                let mut wait = |shell: &mut Shell<Screen>, milliseconds: u32| {
+                    for _ in 0..milliseconds / 10 {
+                        *shown = shell.picture().cloned().or(shown.take());
+                        shell.tick(shell.now + 10);
+                    }
+                };
+                match does {
+                    0 => {
+                        _ = shell.happened(|app| {
+                            *app = SCREENS[key as usize];
+                            Change::Opened
+                        })
+                    }
+                    1 => shell.lock(),
+                    _ => {
+                        // Who holds a key wants the panel.
+                        let key = if does == 2 { Key::Back } else { key };
+                        shell.down(key, shell.now);
+                        wait(shell, down_for);
+                        shell.up(key, shell.now);
+                    }
+                }
+                // The state is compared on the way, and the picture at its end.
+                wait(shell, pause);
+            }
+            let [full, less] = &shells;
+            let state = |shell: &Shell<Screen>| {
+                (shell.app, shell.panel, shell.is_locked(), shell.settings.turn, shell.light(), shell.revision)
+            };
+            assert_eq!(state(full), state(less), "{round}");
+            assert!(full.meanings() == less.meanings(), "{round}");
+            moved += u32::from(shown[0] != shown[1]);
+            turned += u32::from(full.settings.turn != Turn::ALL[round % Turn::ALL.len()]);
+        }
+        for (shell, shown) in shells.iter_mut().zip(&mut shown) {
+            // The longest name went by, and a passcode is taken again.
+            for _ in 0..20_000 {
+                *shown = shell.picture().cloned().or(shown.take());
+                if shell.next_picture().is_none() {
+                    break;
+                }
+                shell.tick(shell.now + 10);
+            }
+            assert!(shell.next_picture().is_none(), "{round}: the display is left alone at the end");
+            assert!(*shown == Some(shell.draw()), "{round}: the last picture is the one at rest");
+        }
+        assert!(shown[0] == shown[1], "{round}");
+    }
+    assert!(moved > 1000 && turned > 0, "{moved} and {turned}: most keys came while something moved");
+}
+
+/// The light goes with the cover, unless something else wants it.
+#[test]
+fn the_light_goes_off_once_the_cover_is_down() {
+    let covered = |slides: bool| {
+        let mut shell = shell(Screen::Home);
+        (shell.settings.display.motion, shell.settings.lock_shows.slides) = (Motion::Full, slides);
+        wait(&mut shell, 100);
+        shell.lock();
+        shell
+    };
+    let mut down = covered(true);
+    assert!(down.is_locked() && down.is_lit());
+    wait(&mut down, Way::Shut.lasts() + 10);
+    assert!(!down.is_lit());
+    down.down(Key::Back, down.now + 10);
+    assert!(down.is_lit());
+
+    // It is there at once for who wants that.
+    assert!(!covered(false).is_lit());
+
+    // Something that calls the person keeps the light.
+    let mut called = covered(true);
+    open(&mut called, Screen::Question);
+    wait(&mut called, 1000);
+    assert!(called.is_locked() && called.is_lit());
+
+    // One that locks in the dark does not light for it.
+    let mut dark = shell(Screen::Home);
+    wait(&mut dark, LIT + 100);
+    dark.lock();
+    assert!(!dark.is_lit());
 }

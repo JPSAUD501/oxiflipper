@@ -172,7 +172,7 @@ fn owners(shared: &'static Shared, arena: &'static Arena) -> Owners {
         store: defmt::unwrap!(beyond!(Store, arena)).write(Store::new(&shared.flash, &shared.second_core)),
         pool: defmt::unwrap!(cortex_m::singleton!(: Pool = Pool::new())),
         cipher: defmt::unwrap!(cortex_m::singleton!(: KeyDesk = KeyDesk::new())),
-        foreman: defmt::unwrap!(cortex_m::singleton!(: jobs::Foreman = jobs::Foreman::new())),
+        foreman: defmt::unwrap!(beyond!(jobs::Foreman, arena)).write(jobs::Foreman::new()),
     }
 }
 

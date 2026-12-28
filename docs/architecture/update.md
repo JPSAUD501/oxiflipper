@@ -24,9 +24,9 @@ How a firmware takes the place of another one, and what the device does when tha
 | The driver and a reader of its own, for FAT12, FAT16, FAT32 and exFAT | 15 KB |
 | The same, with what finds and checks the updater | 18 KB |
 
-So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), and all of it takes 23.6 KB with the journal, the keys, the light and the radios. The updater runs from RAM and has the real crate, because it writes.
+So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), and all of it takes 21.8 KB with the journal, the keys, the light and the radios. The updater runs from RAM and has the real crate, because it writes.
 
-**It has no pictures.** It says what it does with the light, which costs 1 KB and works when the display does not. The letters alone would take 8 KB, and it has less than 2 left.
+**It has no pictures.** It says what it does with the [light](../design/interface.md#while-the-device-starts), which costs 1.2 KB and works when the display does not. A start gets 0.1 s longer by the three colors at its beginning, as upstream's does. The letters alone would take 8 KB, and it has little more than 2 left.
 
 **First it holds the wires that do something by themselves.** A restart lets go of all pins. So weak pulls of the power controller keep the motor, the speaker, the infrared light and the RFID coil low, and the display out of its reset, until somebody drives them. They outlive a restart (**Read** in upstream), so they also hold in ST's bootloader and under any firmware that this one starts, and nobody else has to set them. It takes 88 bytes.
 
@@ -44,7 +44,7 @@ So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), a
 - **What cannot be kept has one answer for all.** With every value at its longest the store still has room, so only a worn or failing flash refuses one. That value counts until the device turns off, and [one notice](../../areas/settings/src/unkept.rs) says so, whatever it was. A value that has no room yet in the memory where it waits is given again a moment later, and nobody hears of it.
 - **It outlives the device in normal use.** The datasheet promises 10,000 erases of a page (**Read**, DS11929). A day with 30 changed settings, 20 changes, 50 times locked and opened, 20 connections, 3 changes to who paired and 10 logins erases each page about 0.6 times, so it lasts 44 years; [a test](../../crates/kept/tests/power.rs) has those numbers. What makes it shorter is a store that is nearly full, because all that counts is written again each time that a half is. With 600 bytes of settings, eight programs and a full list of phones it is about 18 years at the same pace, and 3 with every value at its longest.
 - **A value that cannot be used is left out alone.** The log says which one, that area starts as if the person had never set anything there, and the others are as they were.
-- **Another firmware takes them.** Momentum fills all of its 860 KB, and whoever comes back from it finds an empty store, or one from before if its pages were not written. Then the copy of the settings on the card is what brings them back.
+- **Another firmware takes them.** Momentum fills all of its 860 KB, and whoever comes back from it finds an empty store, or one from before if its pages were not written. Then the [copy of the settings](#what-is-in-a-copy-of-the-settings) on the card is what brings them back.
 - **What lies there is not locked.** The passcode, the pairings of phones and the secrets of paired programs are there as plain bytes. Whoever opens the device, or reads its flash over the pins for debugging or with ST's bootloader, has all of them. The lock keeps out someone who picks the device up, and not someone who takes it to a computer.
 
 ## What a card brings
@@ -53,23 +53,27 @@ So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), a
 
 - **The settings of Momentum are taken over once.** What a person chose there counts here, and a number that is no choice here becomes the closest one. A setting that is as on a new Momentum was no choice, and neither is one here that is as on a new device. What was chosen here stays. The files stay as they are, for the day when the person goes back.
 - **That it was done is in the same value as the settings,** so a lost battery cannot leave one without the other. After that no card is asked again, whoever had it. After a reset of the settings the mark has to be there too, or the next start would bring the old ones back. Whoever clears the store writes it.
-- **A restore counts more than what was chosen here,** because the person asked for it. But an update puts the same files back each time, so what was taken over before is known by its sum and not taken again.
+- **A restore counts more than what was chosen here,** because the person asked for it. What the copy has of [our own settings](#what-is-in-a-copy-of-the-settings) replaces all that were set here, and those that only the person may change are asked for as below. A copy without them only has what was chosen in Momentum. But an update puts the same files back each time, so what was taken over before is known by its sum and not taken again.
 - **Two files are of both firmwares,** the options of BadUSB and the name of the remote, because a person can use both. The side that changed since they were the same counts, and when both did, the one here. A layout that is not on the card is the usual one, as in Momentum.
-- **Anybody can write a file,** so a setting that only the person may change is not taken from one. The device asks them, once for all of them, and a restart in between does not lose the question. A locked device takes nothing at all until it is open.
+- **Anybody can write a file,** so a setting that only the person may change is not taken from one without a yes. The other settings count at once, because a program may change them too.
+- **An answer is for what the question showed.** One question has room for eight settings, or for less when their values are long. The rest comes as the next one, for which the card is read again, so the device keeps only how many were answered. A card that goes takes its question with it, and asks again when it comes back or after a restart. Another card begins anew.
+- **A locked device takes nothing at all** until it is open.
 - **A file that is damaged gets another name beside its own,** `.old1` to `.old9`, and the person hears of it. One of another kind or version may be right for another firmware, so it stays, and only the log says so.
 - **Files under the names of older firmwares get those of today,** also from Xtreme and Unleashed. When both are there, the old one stays where it is.
 
-What this build has no setting for is left out and not asked for again. The two screens, for the question and for a damaged file, are not here yet.
+What this build has no setting for is left out and not asked for again. The screens are of [the settings](../../areas/settings/src/guests.rs), and [a test](../../crates/catalog/tests/taken.rs) has them with cards of Momentum.
+
+**The order of a start** is part of this. The shell gets what the store has before it starts up, or it would begin with the wrong language and without its lock. Only then is a card read, because what is as on a new device counts as no choice. What is to be said of the start comes after both. In each round of the shell the lists of the card go first, and then the settings, which are also kept there. Before the device turns off they get one more round, and then the store writes.
 
 ## The updater
 
-It is loaded to the start of the RAM and started there, in the way that Momentum starts its own (**Read** in `targets/f7/src/update.c`). So a Momentum can install Oxiflipper with nothing but a package on the card. It has a place of 128 KB, and one that is larger does not link. Behind it are 41 KB of work and a stack of 33 KB, of which the deepest way through the program takes 18, counted in what the compiler made.
+It is loaded to the start of the RAM and started there, in the way that Momentum starts its own (**Read** in `targets/f7/src/update.c`). So a Momentum can install Oxiflipper with nothing but a package on the card. It has a place of 140 KB, and one that is larger does not link. Behind it are 39 KB of work and a stack of 23 KB, of which the deepest way through the program takes 19, counted in what the compiler made.
 
-**It takes 127.5 KB of them, so what comes new has to make its own room.** The place could be larger for our resident part, but Momentum first takes as much memory from its heap as the file is long, in one piece. That it has 128 KB so early is **Assumed**, and its own updater takes 118. So the program has only one copy of what reads files, packages and compressed data, no formatter for texts, no zeros that lie in it, a [copy of memory](../../firmware/rescue/src/memory.rs) that is short and not fast, and nothing of how a card is shared or of themes.
+**It takes 137 KB of them, so what comes new has to make its own room.** Momentum first takes as much memory from its heap as the file is long, in one piece. It does so before its scheduler and any thread of it run, from a heap that is all of its 192 KB of RAM after its own variables (**Read** in `targets/f7/src/main.c` and `stm32wb55xx_flash.ld`). That those variables take less than 45 KB is **Assumed**, and its own updater takes 118. So the program has only one copy of what reads files, packages and compressed data, no formatter for texts, no zeros that lie in it, no table of all the letters that there are, a table of 64 bytes for the sums of a package, a [copy of memory](../../firmware/rescue/src/memory.rs) that is short and not fast, and nothing of how a card is shared, of themes or of what a picture says beside its dots.
 
-**It shows what it does,** because the person has nothing else to look at for minutes. The picture says which step runs, how far the whole update is, and that the battery and the cable stay as they are. It costs 14 KB, and 3 of them are the letters. [`oxiflipper-updating`](../../crates/updating/src/lib.rs) draws all of it with the pieces of `crates/design`, so `cargo screens` shows it too.
+**It shows what it does,** because the person has nothing else to look at for minutes. The picture goes on with the one of the firmware, with every line in the same place: a dolphin over a sea that fills up, how long it still takes, and that the device stays on. Which step runs is only said when one fails, because a name for each would look like many things to wait for. The pictures cost about 14 KB, and 3 of them are the letters. [`oxiflipper-updating`](../../crates/updating/src/lib.rs) draws all of it with the pieces of `crates/design`, so `cargo screens` shows it too.
 
-- **There is one bar for the whole update, and it never goes back,** not even when the installation begins again after a failure. The area of the firmware fills it up to 60 percent while it checks the package, and leaves the way from there to the updater. Another firmware leaves nothing, so then it begins at 0. Each step counts by the time that it takes, and the times are **Assumed** until a device gives them. After a cut nobody knows where the bar was, and it begins again where the updater does.
+- **There is one bar for the whole update, and it never goes back,** not even when the installation begins again after a failure. It counts time and not bytes: the area of the firmware knows what a package has to read and to write, and how fast this card gave the last one, and [`pace.rs`](../../crates/updating/src/pace.rs) makes the share of the check and the time that is left out of both. The updater goes on from the two numbers in `update/.asked`. Another firmware leaves nothing, so then the bar begins at 0 and no time is said. How long a page takes to write, how long the restarts take and the 400 KB in a second of a card that nobody measured yet are **Assumed** until a device gives them. After a cut the bar begins again where the updater does.
 - **A picture never stands between a write and its end.** It is sent between two things that are done, takes about 2 ms on the wire, and comes when a percent is full or five times a second, so that nobody takes a long step for one that stopped.
 - **Nothing waits for the display.** It gets its picture over the bus that it shares with the card and never answers. When it does not work the update goes on, and the light says all that it said before.
 - **A failure says what happened and what to do.** When there is a firmware, the picture stays for ten seconds or until a key, and then the version of before starts. When there is none, it stays, with OK to try again and Back to turn the device off, and it does so by itself after ten minutes. A card that came out has its own picture, and the update goes on when it is back. Which file it was is only told by the firmware afterwards: a name is wider than portrait, and what writes it is what the updater has no room for.
@@ -107,7 +111,15 @@ The updater notes in the journal that the firmware is not whole, writes page aft
 
 Files are unpacked to `update/.new`, compared with their list, and moved into place, and the list comes last. Files that came with the version before and are not in the new one are taken away. If the person changed one, it goes to the trash of the card, from where the files area puts it back, and no other file of theirs is touched. The parts of the firmware in [`oxiflipper/parts`](modules.md) are no files of anybody, so an old one just goes.
 
-The settings are saved to `backup.tar` beside the package, in the shape that Momentum has. **The updater never puts any back.** An update of ours leaves them where they are, and another firmware brings back its own when it starts, as Momentum does. `update/.last` says how the last update ended: the package, whether it worked, the step, the reason and the file that it is about, and the number that Momentum shows for the same. It also says how many files of the person went to the trash. `update/.untold` is beside it until the person was told, and the firmware takes it away.
+`update/.last` says how the last update ended: the package, whether it worked, the step, the reason and the file that it is about, and the number that Momentum shows for the same. It also says how many files of the person went to the trash. `update/.untold` is beside it until the person was told, and the firmware takes it away.
+
+### What is in a copy of the settings
+
+The settings are saved to `backup.tar` beside the package, in the shape that Momentum has, and to a file that the person chooses when they ask for a copy. Those of Momentum are files of the card. Ours are in the flash, so the firmware writes them to `.int/.oxi.settings` right before each copy, also before it hands over to the updater, which has no room to read the store. Momentum leaves that file alone. It has a mark, a version, the settings as the store has them, and a sum: a damaged one restores nothing, and one of a newer version says so.
+
+**A copy has no secrets of ours,** and the screen says so. The passcode, the pairings of phones, the secrets of paired programs, and those of the login lie [plain in the flash](#the-store) and would be plain on a card that anybody can read. What is kept on the card with a key of the device, as for U2F, is no part of a copy either and stays where it is.
+
+**The updater never puts any back.** An update of ours leaves them where they are, and another firmware brings back its own when it starts, as Momentum does.
 
 ## How a firmware asks for an update
 
@@ -140,19 +152,21 @@ Two areas ask for one: `areas/update`, and `areas/parts` for [what is missing on
 
 - **It reads the whole package before it restarts,** so what is wrong is said on a screen, while the version of before is in use.
 - **It does not begin below 30 percent without a cable.** A cut does no harm, but a device that is empty in the middle cannot go on.
-- **It asks before every package whether the person trusts it,** because none has a signature yet. A program has to say `may_be_unsigned`.
-- **It writes `update/.asked`:** which package, from which version, when, whether a person or a program wanted it, and for a repair which screen the person was on their way to (`For`). It also has the language and the way the device is held, for the updater. `update/.last` has none of it, so the screen after the restart reads both. When they are not about the same folder, as after an installation from the recovery, only `.last` counts.
-- **It takes `.fupdate` away** when the device is still there five seconds after it was told to restart, so that no update begins later that nobody expects.
+- **One press begins an update of ours,** on a page that says from which version to which, that nothing is lost, how long it takes and what is new. Whoever copied it to the card and opened its page has said yes by that, and a question before each update teaches to say yes without reading. The page ends with that no package is signed yet. The package of another firmware asks first, because it takes the place of this one. A program has to say `may_be_unsigned`.
+- **It writes `update/.asked`:** which package, from which version, when, whether a person or a program wanted it, and for a repair which screen the person was on their way to (`For`). It also has the language, the way the device is held, the bar and the time that is left, for the updater, and how fast the card is, for the next update. `update/.last` has none of it, so the screen after the restart reads both. When they are not about the same folder, as after an installation from the recovery, only `.last` counts.
+- **It takes `.fupdate` away** when the device cannot restart, or is still there a minute and a half after it was told to, so that no update begins later that nobody expects.
 
 ## What the person sees after it
 
 `Shell::welcome` opens it at the first start after an update, over the first screen, which stays as it is while the card is looked at.
 
-- **What is new** is in `news.en.txt` and `news.pt.txt` beside the description. They are plain text of at most 1024 bytes, and `cargo bundle` takes them from `assets/news`. Without them the person only reads that the update is there.
+- **What is new** is in `news.en.txt` and `news.pt.txt` beside the description. They are plain text of at most 1024 bytes, with one thing in each line, and `cargo bundle` takes them from `assets/news`. Without them the person only reads that the update is there.
 - **An update that did not work** says so there, and OK opens the whole story in `update.done`.
 - **The pictures of a package** come after that, when it has any. They are in the format of Momentum, under the name in `Splashscreen`, or in `firstboot.bin` for a device that comes from another firmware. The updater copies them to `.int/.slideshow`, where Momentum has them too (**Read** in `applications/system/updater/util/update_task_worker_backup.c`), so pictures that one firmware leaves can be shown by the other. Our packages have none, because words can be read in both languages and in portrait.
 - **Each comes once.** Both files are deleted when the person is at the end or leaves with Back. A file that is broken is deleted too, and nothing is said about it.
 - **After the very first start** an update that worked is not told again, because the pages of the first start just said what this is.
+
+`areas/update` has more room for the same, and is not in the firmware yet. The page of a version has all its lines under what it says first. `update.done`, and "What is new" under More, give each line a page of its own, with the picture of the same number out of the package beside it, at half its size. A picture with no line has all of the display.
 
 **Files can be put back** from the package of the version in use, for as long as it is on the card. What is missing comes back at once, and so does a part of the firmware that is not as it should be. What is different asks first, because it may be the person's, and then theirs goes to the trash.
 
@@ -178,10 +192,12 @@ It comes when there is no firmware to start, when one never says that it works, 
 
 | Light | What it does |
 | --- | --- |
-| Blue | Waits. OK installs the package that is on the card, Left starts ST's bootloader for a computer, and Back turns the device off |
+| White and blue, by turns | Waits. OK installs the package that is on the card, Left starts ST's bootloader for a computer, and Back turns the device off |
 | Purple | Reads or checks |
 | White | Writes the flash |
 | Red | It did not work. Then it waits again, or the firmware starts when there is one |
+
+ST's bootloader has the same light. No program of ours runs then, so the part of the lights does it alone: it runs the small program that it was given before (`RECOVERY` in [`light.rs`](../../crates/parts/src/light.rs), **Read** in upstream's driver of the part). The trial of updates sees it go in the emulator, and nobody saw it on a device yet.
 
 It turns itself off after ten minutes, and so does the updater when it has to wait. If an update was cut, a card that is put in is enough, and nobody has to press a key.
 
@@ -192,12 +208,35 @@ A package is a folder, as Momentum's is. `cargo bundle` makes one in `target/bun
 - `updater.bin`, which any firmware for the Flipper can start.
 - `firmware.dfu`, with the resident part, an empty journal and the firmware in one piece. A computer that writes it to a device with no way on brings everything back.
 - `update.fuf`, which describes the others.
-- `resources.tar.gz`, the files for the card: the [parts of the firmware](modules.md) that are not in its flash, what is in [`assets/card`](../../assets/card), such as the examples of scripts, and with `--files FOLDER` also what is in there. `cargo libraries` puts the universal remotes, an example of a remote and the samples for Sub-GHz in `target/card`, so `cargo bundle --files target/card` has them.
+- `resources.tar.gz`, the files for the card: the [parts of the firmware](modules.md) that are not in its flash, what is in [`assets/card`](../../assets/card), such as the examples of scripts, [our theme](packs.md#the-one-that-is-ours), and with `--files FOLDER` also what is in there. `cargo libraries` puts the rest in `target/card`, so `cargo bundle --files target/card` has it: the universal remotes, the lists of names that NFC and 125 kHz read, and examples of a remote, a tag, recordings and settings. `oxiflipper/origins.txt` goes with them and says whose work they are.
 - `news.en.txt` and `news.pt.txt`, from `assets/news`, and `splash.bin` with `--pictures FILE`.
 
 With `--example NAME` it has one of the examples in the place of the firmware, for a trial.
 
 `cargo firmware` still makes a program for the start of the flash, which a debug probe can write and which has no recovery. A package has no signature yet, so it says that it is whole and not who made it.
+
+## A release
+
+`cargo release v0.1.0 --twice` makes all of it in `target/releases`, out of that commit and nothing else. With `HEAD`, or any other revision, it is a trial, and has the commit in its names. It publishes nothing. The tag of a version does the same in [CI](../../.github/workflows/release.yml), adds [`oxi`](../../tools/oxi) for five kinds of computer, and ends in one draft that a person looks at and publishes.
+
+| File | For |
+| --- | --- |
+| `.tgz` | qFlipper, which takes nothing but this ending for a whole update (**Read** in its source), the phone app and the web updater (**Assumed**), `oxi update send`, and a person who unpacks it into `update/` |
+| `.tar` | The same without compression. The web updater of upstream gets one like it from each release (**Read** in upstream) |
+| `.dfu` | The flash alone, for a device with nothing in it |
+| `.elf` | `cargo crash` |
+| `-theme.tgz` | The folder `asset_packs` with [our theme](packs.md#the-one-that-is-ours), for the card of a Flipper with Momentum. The one in the package plays only here |
+| `LICENSES.txt` | What every crate that is linked into a program asks to be passed on. It is on the card too, in `oxiflipper/licenses.txt` |
+| `NOTES.md` | What the page of the release says: the titles of the pull requests, and [what does not work yet](../install.md#what-does-not-work-yet) |
+| `SIZES.md` | How much each piece takes, and how much it may |
+| `oxi-...` | The program for a computer, one file for each kind |
+| `SHA256SUMS` | Whether a download is whole, for all of these. There is no signature in the first release |
+
+**The same tag makes the same bytes,** so anyone can check that a release is made of this source. `--twice` builds it a second time, in a folder with a longer name, with the crates of others downloaded again, in another time zone and language, and fails at the first byte that differs. The date in a release is that of its commit. The folders of the computer are cut from every program by a wrapper around the compiler, because cargo's own way to do it, `trim-paths`, is not stable yet. `--twice` cannot see what only another computer would change, such as the order in which a disk lists a folder: whatever reads one for a build sorts it.
+
+**News on the display** come from [`assets/news`](../../assets/news), which each version writes anew. The titles of pull requests are too many for it, and in one language.
+
+**There is one version, and one tag for it.** A person sees one Oxiflipper, so the firmware and `oxi` share the version of the workspace, and both builds refuse a tag that says another one. `release.yml` calls [one workflow](../../.github/workflows/release-firmware.yml) for the firmware and [one for `oxi`](../../.github/workflows/release-oxi.yml), because that is built on each kind of computer. They publish nothing, and only when both are done does the one draft come out of the files that they left. `cargo release` makes no `oxi`, and `--twice` says nothing about it.
 
 ## How it is tested
 

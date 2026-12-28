@@ -17,6 +17,8 @@ pub(crate) const PAGE: Both = Both("Page", "Página");
 /// What the text of a page has over it, and what stands there when nothing came with the call.
 pub(crate) const TEXT: Both = Both("Text", "Texto");
 pub(crate) const NO_TEXT: Both = Both("None", "Nenhum");
+const TEMPERATURE: Both = Both("Temperature", "Temperatura");
+const HUMIDITY: Both = Both("Humidity", "Umidade");
 
 pub(crate) const fn function(function: Function) -> &'static str {
     match function {
@@ -107,9 +109,51 @@ pub(crate) fn gist(gist: &Gist, label: Option<&str>, settings: &Settings) -> Lin
     }
 }
 
+/// The number that somebody listens to a sensor for, and what else it said.
+pub(crate) struct Measured {
+    pub number: Text<16>,
+    pub heading: Text<32>,
+    pub body: Text<16>,
+}
+
+/// None for what has no such number.
+pub(crate) fn measured(gist: &Gist, settings: &Settings) -> Option<Measured> {
+    let say = |words: Both| words.of(settings.language);
+    // The large digits have no other minus.
+    let number = |text: &str| match text.strip_prefix('−') {
+        Some(rest) => Text::from_format(format_args!("-{rest}")),
+        None => Text::of(text),
+    };
+    let first = |text: Text<16>| Text::<16>::of(text.as_str().split(' ').next().unwrap_or(""));
+    match *gist {
+        Gist::Weather { sensor, celsius: Some(celsius), humidity } => {
+            let degrees = first(degrees(celsius, settings));
+            Some(Measured {
+                number: Text::from_format(format_args!("{}°", number(degrees.as_str()).as_str())),
+                heading: match humidity {
+                    Some(percent) => Text::from_format(format_args!("{} {percent}%", say(HUMIDITY))),
+                    None => Text::of(say(TEMPERATURE)),
+                },
+                body: Text::of(sensor.name()),
+            })
+        }
+        Gist::Tire { millibars, celsius } => {
+            let unit = match settings.advanced.units {
+                Units::Metric => Both("bar in the tire", "bar no pneu"),
+                Units::Imperial => Both("psi in the tire", "psi no pneu"),
+            };
+            Some(Measured {
+                number: number(first(pressure(millibars, settings)).as_str()),
+                heading: Text::of(say(unit)),
+                body: degrees(celsius, settings),
+            })
+        }
+        _ => None,
+    }
+}
+
 /// What a report says beside its kind and the text of a page. Nothing is there that the sensor did not say.
 pub(crate) fn each_fact(report: &Report, settings: &Settings, tell: &mut dyn FnMut(Both, Value)) {
-    const TEMPERATURE: Both = Both("Temperature", "Temperatura");
     const ID: Both = Both("Id", "Id");
     const CHECK: Both = Both("Check", "Verificação");
     let say = |words: Both| Value::of(words.of(settings.language));
@@ -124,7 +168,7 @@ pub(crate) fn each_fact(report: &Report, settings: &Settings, tell: &mut dyn FnM
                 tell(TEMPERATURE, Value::of(degrees(Celsius::of(temperature), settings).as_str()));
             }
             if let Some(percent) = reading.humidity {
-                tell(Both("Humidity", "Umidade"), Value::from_format(format_args!("{percent}%")));
+                tell(HUMIDITY, Value::from_format(format_args!("{percent}%")));
             }
             if let Some(blows) = reading.wind() {
                 tell(Both("Wind", "Vento"), wind(blows, settings));

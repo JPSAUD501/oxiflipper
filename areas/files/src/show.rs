@@ -4,7 +4,7 @@
 
 use oxiflipper_design::{
     Action, Bytes, Commands, Content, Detail, Details, Fact, Label, List as Rows, Message, Name, Page, Picture,
-    Reading, Row, View,
+    Reading, Row, Turn, View,
 };
 use oxiflipper_trash::Who;
 use oxiflipper_ui::Language;
@@ -22,11 +22,12 @@ pub(crate) const DELETE: Both = Both("Delete", "Apagar");
 const NOT_THERE: Both = Both("It was moved or deleted", "Foi movida ou apagada");
 const WORKING_OUT: Both = Both("Working it out", "Contando");
 const NOT_DONE: Both = Both("Not read", "Não leu");
+pub(crate) const GO_BACK: Both = Both("Go back", "Voltar");
 const UNKNOWN: Both = Both("Unknown", "Desconhecido");
 /// A folder with more than this takes long enough to say so.
 const MANY: u32 = 300;
 
-pub(crate) type Seen<'a, 'b> = &'a Sight<'b, NoOptions>;
+pub(crate) type Seen<'a, 'b> = &'a Sight<'b, Options>;
 
 pub(crate) type ShowRow<'a> = &'a mut dyn FnMut(Row<'_>);
 
@@ -76,13 +77,13 @@ impl Files {
             _ if self.is_root() => sight.say(FILES).into(),
             PathShown::None => sight.say(FILES).into(),
             PathShown::Folder => Name(split(folder).1).into(),
-            PathShown::Whole => Name(folder).into(),
+            PathShown::Whole => Name(names::on_card(folder)).into(),
             PathShown::Short => {
                 let (over, name) = split(folder);
-                for one in over.split('/').skip(1) {
-                    let _ = write!(short, "/{}", one.chars().next().unwrap_or(' '));
+                for one in names::on_card(over).split('/').filter_map(|one| one.chars().next()) {
+                    let _ = write!(short, "{one}/");
                 }
-                let _ = write!(short, "/{name}");
+                let _ = write!(short, "{name}");
                 Name(short.as_str()).into()
             }
         }
@@ -97,6 +98,15 @@ impl Files {
             Screen::Reader(reader) => show_reader(title, reader, to, sight),
             Screen::Details(known) => self.show_details(known, to, sight),
             Screen::Options { selected } => show_options(*selected, to, sight),
+            Screen::Sizes { selected } => disks::show_sizes(*selected, to, sight),
+            Screen::Lent => {
+                if let Some(lent) = &sight.options.lent {
+                    let is_on = sight.is_on(Beside::Disk);
+                    let is_ending = !is_on && sight.is_at_work(Beside::Disk);
+                    lent.show(if is_ending { How::Ending } else { How::Beside }, to, sight.language());
+                }
+            }
+            Screen::Lend { lent, how } => lent.show(*how, to, sight.language()),
             Screen::Note(note, _) => self.show_note(*note, to, sight),
             Screen::Answer { is_over, .. } => {
                 let title = sight.say(FILES);
@@ -127,7 +137,6 @@ impl Files {
         let front = self.front(list.kind);
         let row = |at: usize, show: ShowRow<'_>| match list.on(front, at) {
             On::Unread => show(Row::coming()),
-            On::NotAll => show(Row::fact(sight.say(common::NOT_ALL), "")),
             on => row(on, show),
         };
         let rows = Rows { count: list.count(front), selected: list.selected, row: &row, empty: Some(empty) };
@@ -137,14 +146,30 @@ impl Files {
     }
 
     /// Something in the folder that is open.
-    pub(crate) fn show_thing(&self, thing: &rows::Row<'_>, kind: Kind, show: ShowRow<'_>, sight: Seen<'_, '_>) {
+    pub(crate) fn show_thing(&self, thing: &rows::Row<'_>, list: &List, show: ShowRow<'_>, sight: Seen<'_, '_>) {
+        let kind = list.kind;
         let path = join(self.folder.as_str(), thing.name).unwrap_or_default();
         let does = if kind == Kind::Pick && !thing.is_folder { common::USE } else { common::OPEN };
         let row = Row::new(Name(thing.name), Action::press(sight.say(does)));
         let row = row.icon(icon_of(path.as_str(), thing.is_folder));
         // An image is one there.
         let is_way = thing.is_folder || matches!(kind, Kind::Place(_));
-        show(if is_way { row.detail(Detail::More) } else { row });
+        let is_lent = || self.is_lent(path.as_str(), sight);
+        let row = if is_way {
+            row.detail(Detail::More)
+        } else if is_image(thing.name) && is_lent() {
+            row.detail(Detail::Text(sight.say(Both("On the PC", "No PC")).into()))
+        } else {
+            row
+        };
+        // What can be done here is far below in a long list.
+        let has_more = kind == Kind::Browse && list.is_long();
+        show(if has_more { row.held(Action::hold(sight.say(MORE)).harmless()) } else { row });
+    }
+
+    fn is_lent(&self, path: &str, sight: Seen<'_, '_>) -> bool {
+        let is_out = sight.is_on(Beside::Disk) || sight.is_at_work(Beside::Disk);
+        is_out && sight.options.lent.as_ref().is_some_and(|lent| lent.path.as_str() == path)
     }
 
     fn show_list(&self, list: &List, to: &mut Shown<'_>, sight: Seen<'_, '_>) {
@@ -154,11 +179,13 @@ impl Files {
             Kind::Trash => ("trash", sight.say(TRASH).into()),
             Kind::Results if list.seek == Some(Seek::Start) => ("found", sight.say(SEARCHING).into()),
             Kind::Results => {
+                // There are more than what fits in the list.
+                let plus = if list.is_cut { "+" } else { "" };
                 let _ = match (list.total, sight.language()) {
                     (0, _) => found.write_str(sight.say(FIND)),
-                    (count, Language::English) => write!(found, "{count} found"),
+                    (count, Language::English) => write!(found, "{count}{plus} found"),
                     (1, Language::Portuguese) => found.write_str("1 achado"),
-                    (count, Language::Portuguese) => write!(found, "{count} achados"),
+                    (count, Language::Portuguese) => write!(found, "{count}{plus} achados"),
                 };
                 ("found", found.as_str().into())
             }
@@ -172,12 +199,12 @@ impl Files {
                     let row = Row::new(Name(name), Action::press(sight.say(common::OPEN)));
                     let row = row.icon(icon_of(thing.name, thing.is_folder));
                     let is_known = !folder.is_empty();
-                    return show(if is_known { row.detail(Detail::Text(Name(folder).into())) } else { row });
+                    return show(if is_known { row.detail(Detail::Text(place(folder, sight))) } else { row });
                 }
-                (On::Thing(thing), _) => return self.show_thing(&thing, kind, show, sight),
+                (On::Thing(thing), _) => return self.show_thing(&thing, list, show, sight),
                 (_, Kind::Trash) => Both("Empty it", "Esvaziar"),
                 (_, Kind::Results) if list.failed.is_some() => common::TRY_AGAIN,
-                (_, Kind::Results) => Both("Find more", "Buscar mais"),
+                (_, Kind::Results) => Both("New search", "Nova busca"),
                 _ => MORE,
             };
             show(Row::of(Action::press(sight.say(words))));
@@ -186,7 +213,7 @@ impl Files {
         let (empty, action) = match (kind, list.failed) {
             (Kind::Trash, _) => {
                 let body = sight.say(Both("What is deleted can wait here", "O que é apagado pode esperar aqui"));
-                (blank(Picture::Dolphin, sight.say(EMPTY), body), None)
+                (blank(Picture::Dolphin, sight.say(EMPTY), body), Some(common::CLOSE))
             }
             (Kind::Results, None) => {
                 let body = Both("Try a shorter word", "Tente uma palavra menor");
@@ -213,6 +240,8 @@ impl Files {
                 }
                 // It comes back, and there is no question before it.
                 Do::Restore => Row::of(Action::press(words).commits()),
+                // It goes at once, whatever used the cable until now.
+                Do::ToComputer => Row::of(Action::press(words).commits()),
                 Do::Delete => Row::of(Action::press(words)).icon(Icon::Trash),
                 _ => Row::of(Action::press(words)),
             });
@@ -232,13 +261,14 @@ impl Files {
         let of_folder = Name(split(self.folder.as_str()).1);
         let of_mod;
         let title = self.title(sight);
+        let close = press(common::CLOSE);
         let (name, title, content, action) = match note {
             Note::Gone => {
                 let content = message(picture(Icon::Folder), sight.say(job::GONE), sight.say(NOT_THERE));
                 ("gone", of_folder.into(), content, press(LIST))
             }
             Note::FolderNotRead(code) => {
-                let (icon, heading, mut body) = match split_image(self.folder.as_str()) {
+                let (icon, mut heading, mut body) = match split_image(self.folder.as_str()) {
                     None => (
                         Icon::Folder,
                         Both("Folder not read", "Pasta não lida"),
@@ -251,14 +281,17 @@ impl Files {
                     ),
                 };
                 if code == ProblemCode::Busy {
-                    body = job::IN_USE;
+                    (heading, body) = job::IN_USE;
                 }
-                ("not-read", of_folder.into(), message(picture(icon), sight.say(heading), sight.say(body)), None)
+                ("not-read", of_folder.into(), message(picture(icon), sight.say(heading), sight.say(body)), close)
             }
             Note::DoesNotOpen { is_full } => {
-                let why = if is_full { common::TOO_MANY } else { Both("", "") };
-                let heading = sight.say(Both("It does not open", "Não abre"));
-                ("problem", title, message(picture(Icon::Warning), heading, sight.say(why)), None)
+                let (heading, body) = match is_full {
+                    true => (common::TOO_MANY, common::GO_BACK_A_FEW),
+                    false => (common::DOES_NOT_OPEN, common::GO_BACK),
+                };
+                let content = message(picture(Icon::Warning), sight.say(heading), sight.say(body));
+                ("problem", title, content, close)
             }
             Note::NoMod => {
                 let name = names::kind_of(self.path.as_str()).and_then(|kind| kind.of_mod).unwrap_or_default();
@@ -273,23 +306,34 @@ impl Files {
                 ("no-mod", title, content, press(Both("Put back", "Repor")))
             }
             Note::TooLong => {
-                let heading = sight.say(Both("Name too long", "Nome longo demais"));
-                ("name.too-long", title, message(picture(Icon::Warning), heading, ""), None)
+                let body = sight.say(Both("Use a computer for this one", "Use um computador para este"));
+                ("too-long", title, message(picture(Icon::Warning), sight.say(NAME_TOO_LONG), body), close)
             }
             Note::Damaged => {
                 let heading = sight.say(Both("Damaged", "Com defeito"));
                 let body = sight.say(Both("It can only be deleted", "Só dá para apagar"));
-                ("text", title, message(picture(Icon::Warning), heading, body), None)
+                // It opens the question.
+                ("text", title, message(picture(Icon::Warning), heading, body), press(DELETE))
             }
-            Note::NotRead(code) => {
-                let heading = sight.say(NOT_DONE);
-                let why = if code == ProblemCode::NotFound { job::GONE } else { card::NOT_READ };
-                ("problem", title, message(picture(Icon::Warning), heading, sight.say(why)), None)
+            Note::NotRead(ProblemCode::NotFound, _) => {
+                let heading = sight.say(job::GONE);
+                let body = sight.say(Both("It was moved or deleted", "Foi movido ou apagado"));
+                ("problem", title, message(picture(Icon::Warning), heading, body), close)
+            }
+            Note::NotRead(_, reads) => {
+                let heading = sight.say(Both("The card was not read", "O cartão não foi lido"));
+                let body = sight.say(Both("Take it out and put it back", "Tire e ponha de novo"));
+                let action = if reads == Reads::ForProgram { close } else { press(common::TRY_AGAIN) };
+                ("problem", title, message(picture(Icon::SdCard), heading, body), action)
             }
             Note::NotSaved(code, naming) => {
                 let is_new = matches!(naming, Naming::NewFolder(_));
-                let heading = if is_new { Both("Not saved", "Não salvou") } else { Task::Rename.failed() };
-                let why = sight.say(Task::Rename.why(code, self.writes_in_image()));
+                let (heading, why) = Task::Rename.trouble(code, self.writes_in_image());
+                let heading = match (is_new, code) {
+                    (true, ProblemCode::Busy | ProblemCode::FileInUse) | (false, _) => heading,
+                    (true, _) => Both("Not saved", "Não salvou"),
+                };
+                let why = sight.say(why);
                 (
                     "name.problem",
                     title,
@@ -312,13 +356,9 @@ impl Files {
         let path = self.path.as_str();
         let is_folder = known.info.map_or(self.is_folder, |info| info.is_folder);
         let bytes = if is_folder { known.measured.map(|all| all.bytes) } else { known.info.map(|info| info.size) };
-        let weight = bytes.map(|bytes| {
-            let short = size(bytes, language);
-            match bytes {
-                ..1024 => Line::of(short.as_str()),
-                _ => Line::from_format(format_args!("{} ({})", short.as_str(), grouped(bytes, language).as_str())),
-            }
-        });
+        let weight = bytes.map(|bytes| Line::of(size(bytes, language).as_str()));
+        // Under that the size says it already.
+        let exact = bytes.filter(|bytes| *bytes >= 1024).map(|bytes| grouped(bytes, language));
         let date = known.info.map(|info| moment(info.modified, language));
         let kind = match kind_of(path) {
             _ if is_folder => sight.say(FOLDER),
@@ -347,7 +387,6 @@ impl Files {
             facts[all] = Fact::new(sight.say(name), value);
             all += 1;
         };
-        add(Both("Name", "Nome"), split(path).1);
         let (when, by);
         if let Source::Trash { .. } = self.source {
             let kept = known.kept.as_ref();
@@ -363,21 +402,24 @@ impl Files {
             add(Both("Was in", "Estava em"), was_in);
             add(Both("Deleted", "Apagado"), when.as_ref().map_or(unknown, Line::as_str));
             add(Both("By", "Por"), by.as_str());
-        } else {
-            add(FOLDER, split(path).0);
         }
+        add(Both("Size", "Tamanho"), weight.as_str());
         if !is_folder {
             add(Both("Type", "Tipo"), kind);
         }
-        add(Both("Size", "Tamanho"), weight.as_str());
-        if let Source::Trash { .. } = self.source {
-        } else {
+        if !matches!(self.source, Source::Trash { .. }) {
             add(Both("Date", "Data"), date.as_str());
+            // Whole, as every guide writes it.
+            add(FOLDER, split(path).0);
         }
         if is_folder {
             add(Both("Files", "Arquivos"), files.as_str());
             add(Both("Folders", "Pastas"), folders.as_str());
-        } else {
+        }
+        if let Some(exact) = &exact {
+            add(Both("Bytes", "Bytes"), exact.as_str());
+        }
+        if !is_folder {
             add(Both("MD5", "MD5"), md5);
         }
         let details = Details { facts: &facts[..all], scroll: &known.scroll };
@@ -385,7 +427,16 @@ impl Files {
     }
 }
 
+pub(crate) const NAME_TOO_LONG: Both = Both("Name too long", "Nome longo demais");
+/// What nothing brings back.
+pub(crate) const ONLY_FOR_GOOD: Both = Both("For good", "De vez");
 const FOLDER: Both = Both("Folder", "Pasta");
+
+/// Where something is, as a person says it.
+fn place<'a>(folder: &'a str, sight: Seen<'_, '_>) -> Label<'a> {
+    let folder = names::on_card(folder);
+    if folder.is_empty() { sight.say(card::TITLE).into() } else { Name(folder).into() }
+}
 
 fn icon_of(path: &str, is_folder: bool) -> Icon {
     if !is_folder {
@@ -409,6 +460,7 @@ pub(crate) fn keyboard(naming: Naming, keyboard: &Keyboard, to: &mut Shown<'_>, 
         Naming::Rename => ("name", Do::Rename.words()),
         Naming::New(_) => ("name", Both("New name", "Novo nome")),
         Naming::NewFolder(_) => ("new-folder", Do::NewFolder.words()),
+        Naming::NewDisk { .. } => ("new-disk.name", Do::NewDisk.words()),
         Naming::Find => ("find", FIND),
     };
     let words = Commands {
@@ -429,7 +481,9 @@ fn show_reader(title: Label<'_>, reader: &Reader, to: &mut Shown<'_>, sight: See
     if length == 0 {
         let heading = sight.say(Both("Nothing in it", "Sem nada"));
         let body = sight.say(Both("The file is empty", "O arquivo está vazio"));
-        return to.view("text", &View::new(title, message(Picture::Icon(Icon::File), heading, body)));
+        let action = Some(Action::press(sight.say(common::CLOSE)));
+        let content = message(Picture::Icon(Icon::File), heading, body);
+        return to.view("text", &View { action, ..View::new(title, content) });
     }
     let (byte, part);
     let page = if is_hex {
@@ -446,19 +500,25 @@ fn show_reader(title: Label<'_>, reader: &Reader, to: &mut Shown<'_>, sight: See
     to.view("text", &View { action, ..View::new(title, Content::Page(page)) });
 }
 
+const FAVORITE_CLOSES: Both = Both("Favorite closes", "Favorito fecha");
+/// The same, where there is no room for more.
+const FAVORITE_SHORT: Both = Both("Fav. closes", "Fav. fecha");
+
 fn show_options(selected: usize, to: &mut Shown<'_>, sight: Seen<'_, '_>) {
     let files = &sight.settings.files;
     let after = match files.closes_after.get() {
         0 => Line::of(sight.say(common::NEVER)),
         seconds => Line::from_format(format_args!("{seconds} s")),
     };
+    let is_upright = sight.settings.turn == Turn::Portrait;
     let change = Action::press(sight.say(common::CHANGE));
     let row = |at: usize, show: ShowRow<'_>| {
         let (words, detail) = match at {
             0 => (Both("Order", "Ordem"), Detail::Choice(sight.say(files.order.words()).into())),
             1 => (Both("Hidden", "Ocultos"), Detail::Switch(files.hidden)),
-            2 => (Both("Path", "Caminho"), Detail::Choice(sight.say(files.path.words()).into())),
-            _ => (Both("Close after", "Fechar após"), Detail::Choice(after.as_str().into())),
+            2 => (Both("In the title", "No título"), Detail::Choice(sight.say(files.path.words()).into())),
+            // It is what a favorite does once it was sent.
+            _ => (if is_upright { FAVORITE_SHORT } else { FAVORITE_CLOSES }, Detail::Choice(after.as_str().into())),
         };
         show(Row::new(sight.say(words), change).detail(detail));
     };

@@ -11,7 +11,7 @@ use crate::pretend::Bench;
 const RULES: Rules<'static> = Rules { range: Range::Usual, place: Place::Ignored };
 
 fn station<M>(preset: Preset<M>, hertz: u32) -> Station<M> {
-    Station { preset, frequency: Frequency::new(hertz).expect("the chip has it") }
+    Station::new(preset, Frequency::new(hertz).expect("the chip has it"))
 }
 
 /// Every step to every other one, with the same preset and with another, ends where it should.
@@ -29,7 +29,8 @@ fn it_goes_from_anything_to_anything() {
     let here = station(Preset::AM650, 433_920_000);
     for (first, _) in steps {
         for (second, state) in steps {
-            for there in [here, station(Preset::AM650, 868_350_000), station(Preset::FM476, 433_920_000)] {
+            let isolated = Station { isolated: true, ..here };
+            for there in [here, isolated, station(Preset::AM650, 868_350_000), station(Preset::FM476, 433_920_000)] {
                 let (bench, airtime) = (Bench::new(None), Airtime::new(|| 0));
                 let mut tuner = Tuner::new(bench.radio("inside"));
                 first(&mut tuner, &here, &airtime).expect("it does it");

@@ -23,10 +23,10 @@ use oxiflipper_protocol::oxi::{
     LoginResult, LoginResultCertificate, LoginResultState as State, LoginResultTrouble, LoginResultWants, Operation,
     ProblemCode, Reply, Request,
 };
-use oxiflipper_u2f::{Known, Purpose, Question, Site};
+use oxiflipper_u2f::{Known, Purpose, Question, Site, Start};
 use oxiflipper_ui::{
-    Area, Around, At, Both, Card, CardProblem, CardTrouble, Change, Deed, End, Ending, Nature, NoOptions, Says, Shown,
-    Sight, Spot, Stays, Step, Title, To, Told, words::common,
+    Area, Around, At, Both, Card, CardProblem, CardTrouble, Change, Deed, End, Ending, Nature, NoOptions, Says, Shared,
+    Shown, Sight, Spot, Stays, Step, Take, Title, To, Told, words::common,
 };
 
 use words::*;
@@ -68,12 +68,15 @@ enum Screen {
     },
     /// There is no key yet.
     First,
-    Making {
-        instead: bool,
-    },
+    Making(Start),
     Broken(Broken),
     /// Why it does not open.
     Why(Broken, Scroll),
+    /// Whether to make another key in the place of this one.
+    Replace {
+        why: Broken,
+        selected: usize,
+    },
     Taken {
         by: User,
         selected: usize,
@@ -121,7 +124,12 @@ impl Login {
             | Screen::Answering
             | Screen::Done(_)
             | Screen::Expired { .. } => true,
-            Screen::First | Screen::Making { .. } | Screen::Broken(_) | Screen::Why(..) | Screen::Taken { .. } => false,
+            Screen::First
+            | Screen::Making(_)
+            | Screen::Broken(_)
+            | Screen::Why(..)
+            | Screen::Replace { .. }
+            | Screen::Taken { .. } => false,
         }
     }
 
@@ -176,7 +184,7 @@ impl Login {
 
     /// Whoever asked before does not hear the answer.
     fn no_card(&mut self, code: ProblemCode) -> Step {
-        if !matches!(self.screen, Screen::Making { .. }) {
+        if !matches!(self.screen, Screen::Making(_)) {
             self.screen = Screen::Opening;
         }
         self.card = Some(code);
@@ -191,20 +199,23 @@ impl Login {
                 around.lets(true);
                 self.screen = Screen::Answering;
             }
-            Screen::Done(_) | Screen::Expired { .. } => {
+            Screen::Done(_) | Screen::Expired { .. } | Screen::Waits(Note::Called | Note::SignedAlone(_)) => {
                 self.waits();
                 return Change::Returned.into();
             }
-            Screen::First => self.screen = Screen::Making { instead: false },
+            Screen::First => self.screen = Screen::Making(Start::AsItIs),
             Screen::Broken(Broken::Chip) => self.screen = Screen::Opening,
-            Screen::Broken(_) => self.screen = Screen::Making { instead: true },
+            Screen::Broken(Broken::Count) => self.screen = Screen::Making(Start::NewCounter),
+            Screen::Broken(why) => self.screen = Screen::Replace { why: *why, selected: 0 },
+            Screen::Replace { selected: 0, .. } => return self.back(),
+            Screen::Replace { .. } => self.screen = Screen::Making(Start::NewKey),
             Screen::Taken { selected: 0, .. } => return Step::Leave,
             Screen::Taken { .. } => (self.insists, self.screen) = (true, Screen::Opening),
             Screen::Opening
             | Screen::Waits(_)
             | Screen::About(_)
             | Screen::Answering
-            | Screen::Making { .. }
+            | Screen::Making(_)
             | Screen::Why(..) => return Change::Stay.into(),
         }
         Change::Opened.into()
@@ -217,7 +228,7 @@ impl Login {
             | Screen::Answering
             | Screen::Done(_)
             | Screen::Expired { .. } => self.waits(),
-            Screen::Why(why, _) => self.screen = Screen::Broken(why),
+            Screen::Why(why, _) | Screen::Replace { why, .. } => self.screen = Screen::Broken(why),
             _ => return Step::Leave,
         }
         Change::Returned.into()
@@ -244,6 +255,8 @@ fn show_message(
 
 fn show_waits(note: Note, is_here: bool, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
     let more = (None, Some(DETAILS));
+    // What stays until somebody saw it says how to answer it.
+    let seen = (Some(Action::press(sight.say(GOT_IT))), Some(DETAILS));
     let key = Picture::Icon(Icon::Key);
     match note {
         Note::Nothing if is_here => {
@@ -253,7 +266,7 @@ fn show_waits(note: Note, is_here: bool, to: &mut Shown<'_>, sight: &Sight<'_, N
             let words = (Picture::Receiving(Icon::Usb), sight.say(PLUG_IN), sight.say(TO_THE_COMPUTER));
             show_message("", words, more, to, sight);
         }
-        Note::Called => show_message("called", (key, sight.say(IT_IS_THIS_ONE), sight.say(CALLED)), more, to, sight),
+        Note::Called => show_message("called", (key, sight.say(IT_IS_THIS_ONE), sight.say(CALLED)), seen, to, sight),
         Note::SignedAlone(site) => {
             let unknown;
             let heading = match &site {
@@ -265,7 +278,7 @@ fn show_waits(note: Note, is_here: bool, to: &mut Shown<'_>, sight: &Sight<'_, N
                     unknown.as_str()
                 }
             };
-            show_message("alone", (key, heading, sight.say(SIGNED_ALONE)), more, to, sight);
+            show_message("alone", (key, heading, sight.say(SIGNED_ALONE)), seen, to, sight);
         }
     }
 }
@@ -321,7 +334,7 @@ impl Area for Login {
             Screen::Asks(_) => Says::Asking,
             Screen::Waits(Note::Called) => Says::Signal(Signal::Attention),
             Screen::Done(_) => Says::Signal(Signal::Done),
-            Screen::Making { .. } => Says::Signal(Signal::Working),
+            Screen::Making(_) => Says::Signal(Signal::Working),
             Screen::Broken(_) => Says::Signal(Signal::Failed),
             _ => Says::Nothing,
         };
@@ -332,10 +345,10 @@ impl Area for Login {
         Nature {
             says,
             end,
-            is_awaited: matches!(self.screen, Screen::Making { .. }),
+            is_awaited: matches!(self.screen, Screen::Making(_)),
             is_only_for_person: match self.screen {
-                Screen::First => true,
-                Screen::Broken(why) => why != Broken::Chip,
+                Screen::First | Screen::Broken(Broken::Count) => true,
+                Screen::Replace { selected, .. } => selected == 1,
                 // Whoever was cut off may be another program.
                 Screen::Taken { selected, .. } => selected == 1,
                 _ => false,
@@ -398,16 +411,19 @@ impl Area for Login {
                 let make = Action::press(sight.say(MAKE_IT)).commits();
                 show_message("make", words, (Some(make), None), to, sight);
             }
-            Screen::Making { .. } => to.view("making", &View::new(title, Content::Loading(sight.say(MAKING)))),
+            Screen::Making(_) => to.view("making", &View::new(title, Content::Loading(sight.say(MAKING)))),
             Screen::Broken(why) => {
                 let (heading, body) = match why {
-                    Broken::Damaged | Broken::OtherDevice => (DOES_NOT_OPEN, LOSES_LOGINS),
-                    Broken::UsedUp => (USED_UP, LOSES_LOGINS),
+                    Broken::Damaged => (DOES_NOT_OPEN, LOGINS_IN_IT),
+                    Broken::Count => (COUNT_DOES_NOT_OPEN, LOGINS_STAY),
+                    Broken::OtherDevice => (OF_ANOTHER, ITS_CARD_OR_NEW),
+                    Broken::UsedUp => (USED_UP, LOGINS_IN_IT),
                     Broken::Chip => (NO_ANSWER, TURN_OFF_AND_ON),
                 };
                 let action = match why {
                     Broken::Chip => Action::press(sight.say(TRY_AGAIN)),
-                    _ => Action::press(sight.say(MAKE_NEW)).commits(),
+                    Broken::Count => Action::press(sight.say(COUNT_ANEW)).commits(),
+                    Broken::Damaged | Broken::OtherDevice | Broken::UsedUp => Action::press(sight.say(NEW_KEY)),
                 };
                 let more = why.reason().map(|_| DETAILS);
                 let words = (Picture::Icon(Icon::Warning), sight.say(heading), sight.say(body));
@@ -417,11 +433,17 @@ impl Area for Login {
                 let facts = &[Fact::new(sight.say(REASON), why.reason().map_or("", |reason| sight.say(reason)))];
                 to.view("broken.details", &View::new(title, Content::Details(Details { facts, scroll })));
             }
+            Screen::Replace { selected, .. } => {
+                // Held, because the logins of the old one are gone with it.
+                let answers = &[Action::press(sight.say(KEEP)), Action::hold(sight.say(MAKE)).commits()];
+                let (words, selected) = (sight.say(LOGINS_STOP), *selected);
+                let question =
+                    Choices { icon: Icon::Shield, thing: Name(sight.say(LOGIN_KEY)), words, by: "", answers, selected };
+                to.view("replace", &View::new(sight.say(MAKE_ANOTHER), Content::Question(question)));
+            }
             Screen::Taken { by, selected } => {
-                let answers = &[Action::press(sight.say(KEEP)), Action::press(sight.say(USE_HERE)).commits()];
-                let (thing, selected) = (Name(by.as_str()), *selected);
-                let question = Choices { icon: Icon::Usb, thing, words: "", by: "", answers, selected };
-                to.view("taken", &View::new(sight.say(IN_USE), Content::Question(question)));
+                let take = Take { by: by.as_str(), selected: *selected, sends: false };
+                Shared::Cable.ask("taken", take, to, sight.language());
             }
         }
     }
@@ -439,7 +461,7 @@ impl Area for Login {
                 scroll.touch(touch);
                 return Change::Stay.into();
             }
-            Screen::Taken { selected, .. } => {
+            Screen::Taken { selected, .. } | Screen::Replace { selected, .. } => {
                 *selected = step(*selected, 2, touch);
                 return Change::Moved.into();
             }
@@ -469,8 +491,8 @@ impl Area for Login {
                 around.lets(false);
                 self.waits();
             }
-            Screen::Making { instead: false } => self.screen = Screen::First,
-            Screen::Making { instead: true } => self.screen = Screen::Opening,
+            Screen::Making(Start::AsItIs) => self.screen = Screen::First,
+            Screen::Making(Start::NewCounter | Start::NewKey) => self.screen = Screen::Opening,
             _ => return Step::Leave,
         }
         Change::Returned.into()
@@ -478,7 +500,7 @@ impl Area for Login {
 
     fn work(&self) -> Option<Work> {
         match self.screen {
-            Screen::Making { instead } => Some(Work::Make { instead }),
+            Screen::Making(start) => Some(Work::Make { start }),
             _ => self.serves().then_some(Work::Serve { insists: self.insists }),
         }
     }
@@ -498,7 +520,7 @@ impl Area for Login {
                 return self.found(found, around.now);
             }
             // The key is there now, or is about to say what is wrong with it.
-            Told::Over(Ending::Done) if matches!(self.screen, Screen::Making { .. }) => self.screen = Screen::Opening,
+            Told::Over(Ending::Done) if matches!(self.screen, Screen::Making(_)) => self.screen = Screen::Opening,
             Told::Over(Ending::Failed(code)) if CardTrouble::of(code).is_some() => return self.no_card(code),
             Told::Over(Ending::Failed(_)) => self.screen = Screen::Broken(Broken::Chip),
             // Somebody ended it from outside, and without it there is nothing here.
@@ -547,10 +569,10 @@ impl Area for Login {
                 result.trouble = of_card(code);
                 State::Broken
             }
-            Screen::Opening | Screen::Making { .. } => State::Opening,
+            Screen::Opening | Screen::Making(_) => State::Opening,
             Screen::First => State::NoKey,
             Screen::Taken { .. } => State::InUse,
-            Screen::Broken(why) | Screen::Why(why, _) => {
+            Screen::Broken(why) | Screen::Why(why, _) | Screen::Replace { why, .. } => {
                 result.trouble = why.for_program();
                 State::Broken
             }
@@ -624,11 +646,16 @@ impl Area for Login {
 
         give("", Self::new(Screen::Opening));
         give("", Self::new(Screen::First));
-        give("", Self::new(Screen::Making { instead: false }));
+        give("", Self::new(Screen::Making(Start::AsItIs)));
         give("", Self::new(Screen::Broken(Broken::Damaged)));
+        give("count", Self::new(Screen::Broken(Broken::Count)));
+        give("other-flipper", Self::new(Screen::Broken(Broken::OtherDevice)));
         give("used-up", Self::new(Screen::Broken(Broken::UsedUp)));
         give("chip", Self::new(Screen::Broken(Broken::Chip)));
+        give("", Self::new(Screen::Replace { why: Broken::Damaged, selected: 0 }));
+        give("make", Self::new(Screen::Replace { why: Broken::Damaged, selected: 1 }));
         give("", Self::new(Screen::Why(Broken::Damaged, Scroll::default())));
+        give("count", Self::new(Screen::Why(Broken::Count, Scroll::default())));
         give("other-flipper", Self::new(Screen::Why(Broken::OtherDevice, Scroll::default())));
         give("", Self::new(Screen::Taken { by: User::of("oxi on laptop"), selected: 0 }));
     }
@@ -639,6 +666,7 @@ impl Broken {
     const fn reason(self) -> Option<Both> {
         match self {
             Self::Damaged => Some(DAMAGED),
+            Self::Count => Some(COUNT_FROM_TODAY),
             Self::OtherDevice => Some(OTHER_DEVICE),
             Self::UsedUp | Self::Chip => None,
         }
@@ -647,6 +675,7 @@ impl Broken {
     const fn for_program(self) -> LoginResultTrouble {
         match self {
             Self::Damaged => LoginResultTrouble::Damaged,
+            Self::Count => LoginResultTrouble::Count,
             Self::OtherDevice => LoginResultTrouble::OtherFlipper,
             Self::UsedUp => LoginResultTrouble::UsedUp,
             Self::Chip => LoginResultTrouble::Chip,

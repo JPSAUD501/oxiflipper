@@ -5,11 +5,11 @@
 
 use oxiflipper_design::{Line, Touch};
 use oxiflipper_protocol::oxi::{InfraredEdit, InfraredEditChange, InfraredSave, ProblemCode, Request};
-use oxiflipper_ui::{Around, At, Language, Shown, Step};
+use oxiflipper_ui::{Around, At, Language, Shown, Step, Wrong};
 
 use crate::{
     Found, Infrared, Options, REMOTE,
-    ask::{POSSIBLE, Result, Said, name, whole},
+    ask::{FIELDS, NEW_FIELDS, POSSIBLE, Result, Said, button, name},
     keys::Keys,
     part::Scenes,
     screen::{Asked, Screen},
@@ -29,13 +29,13 @@ impl Scenes for Agent {
     fn ask(area: &mut Infrared, request: &Request<'_>) -> Result<()> {
         let (path, asked, edit) = match request {
             Request::InfraredFacts(asked) => {
-                let name = whole(asked.button, ProblemCode::NotFound)?;
+                let name = button(asked.button)?;
                 (asked.path, Asked::List { name, from: asked.from }, None)
             }
-            Request::InfraredSave(asked) if !asked.path.ends_with(REMOTE) => return Err(ProblemCode::Invalid),
+            Request::InfraredSave(asked) if !asked.path.ends_with(REMOTE) => return Err(Wrong::value("path")),
             Request::InfraredSave(asked) => (asked.path, Asked::Edit(0), Some(insert(asked)?)),
             Request::InfraredEdit(asked) => (asked.path, Asked::Edit(asked.revision), Some(edit(asked)?)),
-            _ => return Err(ProblemCode::Unsupported),
+            _ => return Err(ProblemCode::Unsupported.into()),
         };
         if let Some(edit) = edit {
             area.keys = Keys::Asked(edit);
@@ -76,33 +76,35 @@ impl Scenes for Agent {
 
 fn edit(asked: &InfraredEdit<'_>) -> Result<Edit> {
     let InfraredEdit { new_protocol: protocol, new_address: address, new_command: command, .. } = *asked;
-    let InfraredEdit { new_timings: timings, carrier, duty, .. } = *asked;
+    let InfraredEdit { new_timings: timings, new_timings_file: file, carrier, duty, .. } = *asked;
     if asked.button.is_empty() && asked.change != InfraredEditChange::Recognize {
-        return Err(ProblemCode::Invalid);
+        return Err(Wrong::value("button"));
     }
-    let which = Which::Named(whole(asked.button, ProblemCode::NotFound)?);
+    let which = Which::Named(button(asked.button)?);
     Ok(match asked.change {
-        InfraredEditChange::Nothing => return Err(ProblemCode::Invalid),
-        InfraredEditChange::Rename => Edit::Rename { which, name: Line::of(name(asked.name)?) },
+        InfraredEditChange::Nothing => return Err(Wrong::value("change")),
+        InfraredEditChange::Rename => Edit::Rename { which, name: Line::of(name(asked.name, "name")?) },
         InfraredEditChange::Move => {
-            Edit::Move { which, to: asked.position.checked_sub(1).ok_or(ProblemCode::Invalid)? as usize }
+            Edit::Move { which, to: asked.position.checked_sub(1).ok_or(Wrong::value("position"))? as usize }
         }
         InfraredEditChange::Delete => Edit::Delete { which },
         InfraredEditChange::Carrier if POSSIBLE.contains(&carrier) => Edit::Carrier { which, frequency: carrier },
-        InfraredEditChange::Carrier => return Err(ProblemCode::Invalid),
-        InfraredEditChange::Replace => {
-            Edit::Replace { which, signal: Said { protocol, address, command, timings, carrier, duty }.signal()? }
-        }
+        InfraredEditChange::Carrier => return Err(Wrong::value("carrier")),
+        InfraredEditChange::Replace => Edit::Replace {
+            which,
+            signal: Said { protocol, address, command, timings, file, carrier, duty, fields: NEW_FIELDS }.signal()?,
+        },
         InfraredEditChange::Recognize => Edit::Recognize { which: (!asked.button.is_empty()).then_some(which) },
     })
 }
 
 fn insert(asked: &InfraredSave<'_>) -> Result<Edit> {
-    let InfraredSave { protocol, address, command, timings, carrier, duty, is_numbered, .. } = *asked;
+    let InfraredSave { protocol, address, command, timings, timings_file: file, .. } = *asked;
+    let InfraredSave { carrier, duty, is_numbered, .. } = *asked;
     Ok(Edit::Insert {
-        name: Line::of(name(asked.button)?),
+        name: Line::of(name(asked.button, "button")?),
         is_numbered,
-        signal: Said { protocol, address, command, timings, carrier, duty }.signal()?,
+        signal: Said { protocol, address, command, timings, file, carrier, duty, fields: FIELDS }.signal()?,
         at: asked.position.checked_sub(1).map_or(usize::MAX, |at| at as usize),
     })
 }

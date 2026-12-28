@@ -17,6 +17,7 @@ use oxiflipper_signal::{Carrier, Pulse};
 
 use crate::{
     bench::Silent,
+    header::scope,
     signals::{
         Dma, Ear, Lane, Listener, Taken, now,
         rfid::{Card, Field, Gaps},
@@ -58,6 +59,7 @@ pub struct RfidCoil<'b> {
     doing: Doing<'b>,
 }
 
+#[expect(clippy::large_enum_variant, reason = "there is only one, and no heap for it")]
 enum Doing<'b> {
     Nothing,
     Raised(Raised<'b>),
@@ -74,6 +76,8 @@ enum Doing<'b> {
 struct Raised<'b> {
     /// It goes before the field, and the first of the two goes first.
     work: Option<(Work<'b>, Taken<'b>)>,
+    /// While it hears.
+    copy: Option<scope::Heard>,
     field: Field<'b>,
 }
 
@@ -94,7 +98,7 @@ impl<'b> RfidCoil<'b> {
         self.rest();
         // SAFETY: nothing of the last time is left.
         let field = unsafe { self.parts.field(carrier) };
-        self.doing = field.map_or(Doing::Nothing, |field| Doing::Raised(Raised { work: None, field }));
+        self.doing = field.map_or(Doing::Nothing, |field| Doing::Raised(Raised { work: None, copy: None, field }));
     }
 
     fn begin_card(&mut self) {
@@ -152,6 +156,7 @@ impl<'b> Raised<'b> {
         if !matches!(self.work, Some((Work::Hearing(_), _))) {
             self.work = None;
             self.field.set_writing(false);
+            self.copy = scope::Heard::new();
             // SAFETY: only `work` has any of it, which is empty, and gives the lane back last.
             self.work = unsafe { lane.take().map(|(dma, taken)| (Work::Hearing(parts.listener(dma)), taken)) };
         }
@@ -164,7 +169,7 @@ impl<'b> Raised<'b> {
     /// The same.
     fn writing(&mut self, lane: &'b Lane<'b>) -> Option<&mut Gaps<'b>> {
         if !matches!(self.work, Some((Work::Writing(_), _))) {
-            self.work = None;
+            (self.work, self.copy) = (None, None);
             // SAFETY: as above.
             self.work = unsafe { lane.take() }.map(|(dma, taken)| (Work::Writing(self.field.gaps(dma)), taken));
         }
