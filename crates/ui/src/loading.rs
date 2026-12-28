@@ -177,6 +177,7 @@ impl Loading {
 
     /// `title` is that of the area whose code it is, and `can_leave` is whether Back does without what was there before, and
     /// not only without what was to open.
+    #[inline(never)]
     pub(crate) fn show(
         &self,
         to: &mut Shown<'_>,

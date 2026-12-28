@@ -272,6 +272,7 @@ impl<A: App> Shell<A> {
         }
     }
 
+    #[inline(never)]
     pub(super) fn show_lent(&self, eye: &mut dyn Eye, lent: &Lent<A::Picture>) {
         let say = |words: Both| words.of(self.settings.language);
         let title: Label<'_> =

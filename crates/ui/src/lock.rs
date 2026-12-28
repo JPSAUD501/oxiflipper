@@ -501,6 +501,7 @@ impl Locked {
         is_left
     }
 
+    #[inline(never)]
     pub fn show(&self, to: &mut dyn Eye, state: &State<'_>) {
         let settings = state.settings;
         let say = |words: words::Both| words.of(settings.language);
@@ -554,6 +555,8 @@ impl Locked {
         }
     }
 
+    /// Apart, for the stack.
+    #[inline(never)]
     fn show_closed(&self, to: &mut dyn Eye, state: &State<'_>) {
         let (settings, shows) = (state.settings, &state.settings.lock_shows);
         let say = |words: words::Both| words.of(settings.language);

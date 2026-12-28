@@ -2006,7 +2006,8 @@ impl<A: App> Shell<A> {
         }
     }
 
-    /// Shows what is on, to the display or to a program. The device says nothing while it starts.
+    /// Shows what is on, to the display or to a program. The device says nothing while it starts. Only one of these is
+    /// shown at a time, so they stay apart, or the stack would have the pieces of all of them.
     fn see(&self, eye: &mut dyn Eye) {
         if matches!(self.scene, Some((Scene::Start, _))) {
             return;
@@ -2038,6 +2039,7 @@ impl<A: App> Shell<A> {
         }
     }
 
+    #[inline(never)]
     fn show_forgot(&self, eye: &mut dyn Eye) {
         let say = |words: words::Both| words.of(self.settings.language);
         let message = Message {
@@ -2051,6 +2053,7 @@ impl<A: App> Shell<A> {
         eye.see("", "start.forgot", Seen::View(&View { action, back: Some(say(words::KEEP)), ..view }));
     }
 
+    #[inline(never)]
     fn show_panel(&self, eye: &mut dyn Eye, selected: usize) {
         let say = |words: words::Both| words.of(self.settings.language);
         // OK does nothing with it: the row over it is for silence.
