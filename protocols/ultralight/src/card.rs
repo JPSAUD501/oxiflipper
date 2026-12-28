@@ -125,6 +125,7 @@ impl Card {
     }
 
     /// What is on a page, when it is known.
+    #[inline]
     pub fn page(&self, at: u16) -> Option<Page> {
         self.seen.has(at).then(|| self.pages[usize::from(at)])
     }

@@ -29,6 +29,7 @@ impl<const WORDS: usize> Seen<WORDS> {
         }
     }
 
+    #[inline]
     pub fn has(&self, at: u16) -> bool {
         at < self.total && self.words[usize::from(at / 32)] >> (at % 32) & 1 != 0
     }

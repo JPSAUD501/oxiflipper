@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::mem;
+use core::{mem, ops::Range};
 
 use oxiflipper_nfc::{Chosen, Frame, Reaction, Tag, Told};
 
@@ -57,6 +57,21 @@ enum Said {
     NoCommand,
 }
 
+/// What decides about each page that one question asks for. It is found out once, because the reader waits.
+struct Terms<'s> {
+    settings: Option<&'s Settings>,
+    hidden: Range<u16>,
+    text: Option<Text>,
+}
+
+/// Where the tag shows its number or its counter as text.
+struct Text {
+    /// In bytes from the first page on.
+    place: Range<u16>,
+    /// Which letter is the first one.
+    from: u16,
+}
+
 const REFUSED: Said = Said::No(command::NO);
 
 fn yes_if(is_done: bool) -> Said {
@@ -93,11 +108,13 @@ impl<'a> Emulated<'a> {
         self.has_changed
     }
 
+    #[inline]
     fn page_at(&self, page: u8) -> Option<u16> {
         self.card.model.page_at(Place { sector: self.sector, page })
     }
 
     /// Whether the password or a setting keeps a page from being read or written.
+    #[inline]
     fn is_guarded(&self, page: u8, settings: Option<&Settings>, writes: bool) -> bool {
         if self.card.model == Model::UltralightC {
             let is_guarded = |(first, guards_reading): (u8, bool)| {
@@ -116,8 +133,13 @@ impl<'a> Emulated<'a> {
         })
     }
 
+    fn terms<'s>(&self, settings: Option<&'s Settings>) -> Terms<'s> {
+        let text = settings.and_then(|settings| self.text(settings));
+        Terms { settings, hidden: self.card.model.hidden(), text }
+    }
+
     /// What a reader sees at a place, if it may.
-    fn show(&self, page: u8, settings: Option<&Settings>) -> Option<Page> {
+    fn show(&self, page: u8, terms: &Terms) -> Option<Page> {
         let at = self.page_at(page);
         if let (None, Some(memory)) = (at, &self.fast_memory)
             && page >= FAST_MEMORY
@@ -125,19 +147,22 @@ impl<'a> Emulated<'a> {
         {
             return Some(memory[usize::from(page - FAST_MEMORY)]);
         }
-        let at = at.filter(|_| !self.is_guarded(page, settings, false))?;
-        if self.card.model.hidden().contains(&at) {
+        let at = at.filter(|_| !self.is_guarded(page, terms.settings, false))?;
+        if terms.hidden.contains(&at) {
             return Some([0; 4]);
         }
         let mut shown = self.card.page(at)?;
-        if let Some(settings) = settings {
-            self.mirror(at, settings, &mut shown);
+        if let Some(Text { place, from }) = &terms.text {
+            for (at, byte) in (at * 4..).zip(&mut shown) {
+                if place.contains(&at) {
+                    *byte = self.letter(usize::from(at - place.start + from));
+                }
+            }
         }
         Some(shown)
     }
 
-    /// Lays the text over a page that has a part of it.
-    fn mirror(&self, page: u16, settings: &Settings, shown: &mut Page) {
+    fn text(&self, settings: &Settings) -> Option<Text> {
         let shows_counter = settings.counts_readings && (self.is_open || !settings.guards_counter);
         let end = self.card.model.user_pages()[0].end * 4;
         let start = u16::from(settings.mirror_page) * 4 + u16::from(settings.mirror_byte);
@@ -146,17 +171,10 @@ impl<'a> Emulated<'a> {
             Mirror::Counter if shows_counter => (15, 21),
             Mirror::UidAndCounter if shows_counter && start + 21 <= end => (0, 21),
             Mirror::Uid | Mirror::UidAndCounter => (0, 14),
-            Mirror::None | Mirror::Counter => return,
+            Mirror::None | Mirror::Counter => return None,
         };
-        if settings.mirror_page <= 3 || start + (to - from) > end {
-            return;
-        }
-        for (at, byte) in (page * 4..).zip(shown) {
-            let letter = at.wrapping_sub(start).wrapping_add(from);
-            if at >= start && letter < to {
-                *byte = self.letter(usize::from(letter));
-            }
-        }
+        let place = start..start + (to - from);
+        (settings.mirror_page > 3 && place.end <= end).then_some(Text { place, from })
     }
 
     fn letter(&self, at: usize) -> u8 {
@@ -175,32 +193,35 @@ impl<'a> Emulated<'a> {
 
     fn read(&mut self, page: u8, answer: &mut Frame) -> Said {
         let settings = self.card.settings();
-        let Some(first) = self.show(page, settings.as_ref()) else { return REFUSED };
-        answer.extend(&first);
+        let terms = self.terms(settings.as_ref());
+        let Some(first) = self.show(page, &terms) else { return REFUSED };
+        let mut pages = [0; 16];
+        pages[..4].copy_from_slice(&first);
         let mut next = page.checked_add(1);
-        for _ in 0..3 {
-            let shown = next.and_then(|at| self.show(at, settings.as_ref()));
+        for place in pages.as_chunks_mut().0.iter_mut().skip(1) {
+            let shown = next.and_then(|at| self.show(at, &terms));
             let is_hole = self.card.model.has_sectors() && next.is_none_or(|at| self.page_at(at).is_none());
-            let shown = shown.or(is_hole.then_some([0; 4])).unwrap_or_else(|| {
+            *place = shown.or(is_hole.then_some([0; 4])).unwrap_or_else(|| {
                 // It starts again after the last page that it may show.
                 next = Some(0);
-                self.show(0, settings.as_ref()).unwrap_or_default()
+                self.show(0, &terms).unwrap_or_default()
             });
-            answer.extend(&shown);
             next = next.and_then(|at| at.checked_add(1));
         }
+        answer.put(&pages);
         self.count_reading(settings.as_ref());
         Said::This
     }
 
     fn read_many(&mut self, first: u8, last: u8, answer: &mut Frame) -> Said {
         let settings = self.card.settings();
-        let is_there = |page| self.show(page, settings.as_ref()).is_some();
+        let terms = self.terms(settings.as_ref());
+        let is_there = |page| self.show(page, &terms).is_some();
         if last < first || usize::from(last - first) >= PAGES_AT_ONCE || !is_there(first) || !is_there(last) {
             return REFUSED;
         }
         for page in first..=last {
-            match self.show(page, settings.as_ref()) {
+            match self.show(page, &terms) {
                 Some(shown) => answer.extend(&shown),
                 None if self.page_at(page).is_none() => answer.extend(&[0; 4]),
                 None => return REFUSED,
