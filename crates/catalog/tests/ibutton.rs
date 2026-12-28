@@ -282,7 +282,7 @@ const ON_CARD: &str = "ibutton/Gate.ibtn";
 
 #[test]
 fn a_key_is_read_saved_and_used_at_a_reader() {
-    use Button::{Back, Down, Ok};
+    use Button::{Back, Ok};
     let room = Room::new();
     room.device.card.put(ON_CARD, FILE.as_bytes());
     let mut port = Port::new(&room);
@@ -292,7 +292,7 @@ fn a_key_is_read_saved_and_used_at_a_reader() {
     assert_eq!(port.screen(), "ibutton.found");
 
     // There is a gate already, so this is the second one.
-    port.press(&[Ok, Down, Down, Down, Ok]);
+    port.press(&[Ok, Ok]);
     assert_eq!(port.screen(), "ibutton.saved");
     assert_eq!(port.file("ibutton/Gate 2.ibtn"), FILE);
     port.wait(1500);
@@ -305,7 +305,7 @@ fn a_key_is_read_saved_and_used_at_a_reader() {
     assert_eq!(room.device.contacts.pins().read, [], "it is no key before the person says so");
     port.press(&[Ok]);
     port.wait(300);
-    assert_eq!((port.screen().as_str(), port.says().as_str()), ("ibutton.use", "A reader asked for it"));
+    assert_eq!((port.screen().as_str(), port.says().as_str()), ("ibutton.use", "It was read"));
     assert_eq!(room.device.contacts.pins().read, [GATE]);
     port.press(&[Back]);
     assert_eq!(port.screen(), "ibutton.ready");
@@ -344,7 +344,7 @@ fn back_leaves_after_a_key_was_read_from_the_list_of_all() {
 
 #[test]
 fn a_key_that_nobody_saved_is_still_there_later() {
-    use Button::{Back, Down, Ok};
+    use Button::{Back, Ok};
     let (room, large) = (Room::new(), large());
     let is_there = || room.device.card.file("ibutton/.draft.ibtn").is_some();
     let mut port = Port::new(&room);
@@ -359,7 +359,7 @@ fn a_key_that_nobody_saved_is_still_there_later() {
 
     port.open("", Some(DRAFT));
     assert_eq!(port.screen(), "ibutton.found");
-    port.press(&[Ok, Down, Down, Down, Ok]);
+    port.press(&[Ok, Ok]);
     assert_eq!((port.file(ON_CARD), is_there()), (large_file(&large), false));
 
     // One that is typed is no less work.
@@ -413,7 +413,7 @@ fn a_key_with_a_wrong_check_is_only_kept_when_the_person_wants_it() {
     port.wait(800);
     assert_eq!(port.screen(), "ibutton.unsure");
     port.press(&[Button::Down, Button::Ok, Button::Ok]);
-    assert_eq!(port.file("ibutton/Office.ibtn"), FILE.replace("22\n", "23\n"));
+    assert_eq!(port.file("ibutton/Gate.ibtn"), FILE.replace("22\n", "23\n"));
 }
 
 #[test]
@@ -466,7 +466,7 @@ fn another_key_at_the_reader_is_told_until_it_is_gone() {
     port.hold([]);
     room.device.contacts.pins().asks = 1;
     port.wait(300);
-    assert_eq!(port.says(), "A reader asked for it");
+    assert_eq!(port.says(), "It was read");
     assert_eq!(room.device.contacts.pins().read.last(), Some(&GATE));
 }
 
@@ -480,7 +480,7 @@ fn only_the_key_that_the_person_saw_is_written() {
     port.open("", Some(PATH));
     // The details, all that can be done with it, and to copy it.
     port.press(&[Down, Ok, Ok]);
-    assert_eq!((port.screen().as_str(), port.says().as_str()), ("ibutton.copy.ready", "Put the other key"));
+    assert_eq!((port.screen().as_str(), port.says().as_str()), ("ibutton.copy.ready", "Put the new key"));
     port.press(&[Ok]);
     assert_eq!(port.screen(), "ibutton.copy.ready", "there is nothing to write to");
 

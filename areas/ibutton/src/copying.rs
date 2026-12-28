@@ -4,7 +4,7 @@
 //! of the same. All else is in the first part, and the key that is copied stays in the area while the code changes.
 
 use oxiflipper_design::{
-    Action, Content, Icon, Journey, Key as Button, Line, Message, Name, Picture, Progress, Signal, Touch, View,
+    Action, Content, Hold, Icon, Journey, Key as Button, Line, Message, Name, Picture, Progress, Signal, Touch, View,
 };
 use oxiflipper_ibutton::{Key, Model, Rom};
 use oxiflipper_protocol::oxi::{
@@ -106,18 +106,21 @@ impl Ibutton {
         let title = self.subject.as_ref().map(Subject::title).unwrap_or_default();
         let language = sight.language();
         let kind = self.key().map_or("", |key| w::kind_name(key.protocol()));
-        let (heading, body) = match (there, part) {
-            _ if was_other => (Line::of(sight.say(w::ANOTHER_KEY)), w::NOTHING_WRITTEN),
-            (None, Part::Number) if self.is_unfed => (Line::of(sight.say(w::PUT_OTHER)), w::UNFED),
-            (None, Part::Memory) if self.is_unfed => (w::put_other(kind, language), w::UNFED),
-            (None, Part::Number) => (Line::of(sight.say(w::PUT_OTHER)), w::IT_LOSES_ALL),
-            (None, Part::Memory) => (w::put_other(kind, language), w::MEMORY_GOES),
-            (Some(rom), _) if self.is_own(rom) => (Line::of(sight.say(w::SAME)), w::PUT_THE_OTHER),
-            (Some(rom), _) if !self.is_alike(part, rom) => (w::not_a(kind, language), w::PUT_SAME_TYPE),
-            (Some(rom), Part::Number) => (w::it_is(rom, language), w::IT_LOSES_NUMBER),
-            (Some(rom), Part::Memory) => (w::it_is(rom, language), w::IT_LOSES_MEMORY),
+        let say = |words| Line::of(sight.say(words));
+        // It listens until one comes.
+        let nothing = Picture::Holding(Hold::Key);
+        let something = Picture::Icon(Icon::Contact);
+        let (picture, heading, body) = match (there, part) {
+            _ if was_other => (nothing, say(w::TAKE_OFF), say(w::PUT_FIRST_BACK)),
+            (None, _) if self.is_unfed => (nothing, say(w::PUT_NEW), say(w::UNFED)),
+            (None, Part::Number) => (nothing, say(w::PUT_NEW), say(w::BLANKS)),
+            (None, Part::Memory) => (nothing, say(w::PUT_NEW), w::same_type(kind, language)),
+            (Some(rom), _) if self.is_own(rom) => (something, say(w::SAME), say(w::PUT_THE_OTHER)),
+            (Some(rom), _) if !self.is_alike(part, rom) => (something, w::not_a(kind, language), say(w::PUT_SAME_TYPE)),
+            (Some(rom), Part::Number) => (something, w::it_is(rom, language), say(w::IT_LOSES_NUMBER)),
+            (Some(rom), Part::Memory) => (something, w::it_is(rom, language), say(w::IT_LOSES_MEMORY)),
         };
-        let content = Content::Invite(message(Picture::Icon(Icon::Key), heading.as_str(), sight.say(body)));
+        let content = Content::Invite(message(picture, heading.as_str(), body.as_str()));
         let target = self.target(part, there, was_other);
         let action = target.map(|_| Action::press(sight.say(w::COPY)).commits());
         let name = if part == Part::Number { "copy.ready" } else { "memory.ready" };
@@ -159,9 +162,8 @@ impl Door<Ibutton> for Copying {
         let says = match &area.screen {
             Screen::Copying | Screen::Filling { .. } => Says::Signal(Signal::Working),
             Screen::Ended { end: End::Copied(_) | End::MemoryCopied, .. } => Says::Signal(Signal::Done),
-            Screen::Ended { end: End::NoChange | End::Same, .. } | Screen::CopyReady { was_other: true, .. } => {
-                Says::Signal(Signal::Attention)
-            }
+            Screen::Ended { end: End::NoChange | End::NoKey | End::Same, .. }
+            | Screen::CopyReady { was_other: true, .. } => Says::Signal(Signal::Attention),
             Screen::Ended { .. } => Says::Signal(Signal::Failed),
             _ => Says::Nothing,
         };
@@ -181,7 +183,7 @@ impl Door<Ibutton> for Copying {
             Screen::Copying => {
                 let message = Message {
                     progress: Some(Progress::Unknown),
-                    ..message(Picture::Emitting(Icon::Key), sight.say(w::COPYING), sight.say(w::HOLD_STILL))
+                    ..message(Picture::Emitting(Icon::Contact), sight.say(w::COPYING), sight.say(w::HOLD_STILL))
                 };
                 to.view("copy", &View { back: stop, ..View::new(title, Content::Message(message)) });
             }
@@ -215,14 +217,18 @@ impl Door<Ibutton> for Copying {
                     (End::Same, _) => (true, w::SAME, sight.say(w::NOTHING_CHANGED)),
                     (End::NoChange, _) if area.is_unfed => (false, w::NO_CHANGE, sight.say(w::UNFED)),
                     (End::NoKey, _) if area.is_unfed => (false, w::NO_KEY, sight.say(w::UNFED)),
-                    (End::NoChange, Part::Number) => (false, w::NO_CHANGE, sight.say(w::NO_BLANK)),
+                    (End::NoChange, Part::Number) => (false, w::NO_CHANGE, sight.say(w::USE_BLANK)),
                     (End::NoChange, Part::Memory) => (false, w::NO_CHANGE, sight.say(w::LOCKED)),
                     (End::NoKey, _) => (false, w::NO_KEY, sight.say(w::PRESS_IT)),
-                    (End::Other | End::OtherKind, _) => (false, w::ANOTHER_KEY, sight.say(w::NOTHING_WRITTEN)),
+                    (End::Other | End::OtherKind, _) => (false, w::ANOTHER_KEY, sight.say(w::NOTHING_COPIED)),
                 };
                 let heading = sight.say(heading);
-                let content = Content::Message(if is_done { check(heading, body) } else { warning(heading, body) });
-                let action = Some(Action::press(sight.say(if is_done { w::ANOTHER } else { common::TRY_AGAIN })));
+                let content = Content::Message(match end {
+                    _ if is_done => check(heading, body),
+                    End::NoKey => message(Picture::Icon(Icon::Eye), heading, body),
+                    _ => warning(heading, body),
+                });
+                let action = Some(Action::press(sight.say(if is_done { w::ANOTHER_COPY } else { common::TRY_AGAIN })));
                 let name = if *part == Part::Number { "copy.over" } else { "memory.over" };
                 to.view(name, &View { action, ..View::new(title, content) });
             }

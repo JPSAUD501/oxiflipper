@@ -4,7 +4,7 @@ use std::{format, string::String, vec, vec::Vec};
 
 use oxiflipper_design::{
     Action, Animation, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Face, Fact, Found, Frame,
-    Graph, Grown, Icon, Journey, Key, List, Marks, Message, Moment, Name, Pad, Page, Picture, Portrait, Progress,
+    Graph, Grown, Hold, Icon, Journey, Key, List, Marks, Message, Moment, Name, Pad, Page, Picture, Portrait, Progress,
     Question, Reached, Reading, Row, Scroll, Side, Signal, Tabs, Text, Touch, Turn, Value, View,
 };
 use oxiflipper_hash::sha256;
@@ -106,6 +106,8 @@ fn each_screen(icons: &[Icon], each: &mut dyn FnMut(&View<'_>)) {
         Picture::Pins(&pins),
         Picture::Pins(&[(9, "3,3 V")]),
         Picture::Portrait(Portrait { grown: Grown::Old, face: Face::Angry }),
+        Picture::Hold(Hold::KeyReader),
+        Picture::Holding(Hold::Card),
     ] {
         say(Content::Message(message(picture)));
         say(Content::Invite(message(picture)));
@@ -528,7 +530,7 @@ fn what_version_1_says_stays_as_it_is() {
         [each_event(), each_news(), each_request(), each_did(), screens, vec![card], nfc::each_answer()].map(hash);
     assert_eq!(
         found,
-        ["7c8b9fbe", "a0194ae1", "f5df5317", "e5f3ff60", "ab4ce60a", "0d881fa3", "8e319559"],
+        ["7c8b9fbe", "a0194ae1", "f5df5317", "e5f3ff60", "3908d724", "0d881fa3", "8e319559"],
         "what it hears, is told, asks for, did and shows, its card, and what it is answered"
     );
 }

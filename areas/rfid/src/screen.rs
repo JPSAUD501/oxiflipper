@@ -6,9 +6,10 @@ use oxiflipper_design::{Dial, Keyboard, Line, Scroll};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_rfid::Card;
 use oxiflipper_tags::{Broken, Copying, Doors, Hearing, Naming, Reader, Ready};
-use oxiflipper_ui::{Stays, Window};
+use oxiflipper_ui::{Choice, Stays, Window};
 
 use crate::{
+    Home, Kind,
     card::{InHand, stem},
     work::{Half, Recording, Unlocked, What, Work},
 };
@@ -46,7 +47,7 @@ impl Hand {
 /// A screen that Back can lead to again. What is on it is made anew, but for the row.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum Place {
-    Home(usize),
+    Home(Home),
     Read,
     Found(usize),
     /// The menu of what was read.
@@ -68,6 +69,11 @@ pub(crate) enum Place {
 }
 
 impl Place {
+    /// The list of types, on this one.
+    pub fn types(kind: Kind) -> Self {
+        Self::Types(Kind::ALL.iter().position(|other| *other == kind).unwrap_or(0))
+    }
+
     /// Whether it is about one thing, which may be gone.
     pub const fn is_of_thing(self) -> bool {
         matches!(
@@ -96,7 +102,7 @@ pub(crate) struct Way {
 impl Way {
     const MOST: usize = 5;
 
-    pub const START: Self = Self { places: [Place::Home(0); Self::MOST], count: 0 };
+    pub const START: Self = Self { places: [Place::Home(Home::Read); Self::MOST], count: 0 };
 
     pub fn push(&mut self, place: Place) {
         if self.count == Self::MOST {

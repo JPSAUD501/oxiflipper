@@ -245,8 +245,8 @@ impl Port {
         let rows = self.device.rows();
         let at = rows.iter().position(|(_, is_selected)| *is_selected).expect("a row is selected");
         let to = rows.iter().position(|(row, _)| row == words).unwrap_or_else(|| panic!("{words} is not in {rows:?}"));
-        let steps = to.checked_sub(at).expect("it is below");
-        (0..steps).for_each(|_| self.press(&[Key::Down]));
+        let key = if to < at { Key::Up } else { Key::Down };
+        (0..to.abs_diff(at)).for_each(|_| self.press(&[key]));
         self.press(&[Key::Ok]);
     }
 
@@ -275,7 +275,7 @@ fn a_card_is_read_from_the_coil_and_saved_to_a_file() {
     port.wait(800);
     assert_eq!(port.screen(), "rfid.saved", "{}", port.screen());
     port.wait(1500);
-    let file = port.file("lfrfid/Office.rfid").expect("the card is on the SD card");
+    let file = port.file("lfrfid/Gate.rfid").expect("the card is on the SD card");
     assert!(file.contains("Key type: EM4100"), "{file}");
     assert!(file.contains("Data: 12 34 56 78 9A"), "{file}");
 }
@@ -301,7 +301,7 @@ fn a_card_that_was_read_waits_for_the_sd_card_and_is_saved_then() {
     assert_eq!(port.screen(), "rfid.name");
     port.press(&[Key::Ok]);
     port.wait(800);
-    assert!(port.has("lfrfid/Office.rfid"), "{}", port.screen());
+    assert!(port.has("lfrfid/Gate.rfid"), "{}", port.screen());
 }
 
 /// The battery is empty, or the person leaves: it is offered again, until it is saved or let go.
@@ -337,26 +337,26 @@ fn a_card_that_was_read_and_not_saved_waits() {
     for mut port in [after_a_restart(), after_leaving()] {
         port.wait(500);
         assert_eq!(port.screen(), "rfid.home");
-        port.choose("EM4100 86/30874");
+        port.choose("Unsaved");
         port.wait(500);
         port.press(&[Key::Ok]);
         port.wait(500);
         port.press(&[Key::Ok]);
         port.wait(2500);
-        let file = port.file("lfrfid/Office.rfid").expect("it is saved");
+        let file = port.file("lfrfid/Gate.rfid").expect("it is saved");
         assert!(file.contains("Data: 12 34 56 78 9A"), "{file}");
         assert!(!port.has(DRAFT));
     }
     for mut port in [after_a_restart(), after_leaving()] {
         port.wait(500);
-        port.choose("EM4100 86/30874");
+        port.choose("Unsaved");
         port.wait(500);
         port.press(&[Key::Down, Key::Down, Key::Ok]);
         port.choose("Forget it");
         port.wait(500);
         assert_eq!(port.screen(), "rfid.home");
         assert!(!port.has(DRAFT));
-        assert!(port.device.rows().iter().all(|(row, _)| !row.starts_with("EM4100")), "{:?}", port.device.rows());
+        assert!(port.device.rows().iter().all(|(row, _)| row != "Unsaved"), "{:?}", port.device.rows());
     }
 }
 

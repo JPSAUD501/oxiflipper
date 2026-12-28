@@ -13,7 +13,7 @@ use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request, TagCop
 use oxiflipper_rfid::{Card as Badge, Protocol, t5577};
 use oxiflipper_tags::{
     Broken, Chosen, Copied, Copying, Doors, Hearing, Menu, Menus, Naming, Pressed, Reader, Ready, Tag, There, Wanted,
-    Wrong,
+    Wrong, needs_another,
 };
 use oxiflipper_ui::{
     Answer, Area, Around, At, Both, Card, CardTrouble, Change, Choice, End, Ending, Entry, Errand, Kinds, Language,
@@ -53,15 +53,35 @@ const FOLDER: &str = "/ext/lfrfid";
 const WHICH: Both = Both("Which card", "Qual cartão");
 
 /// The rows of the first screen.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 enum Home {
+    /// A card that was read or typed and not saved. OK opens it again.
+    Waiting,
     Read,
     Saved,
-    Tools,
+    New,
+    Unlock,
+    Recordings,
 }
 
 impl Home {
-    const ALL: [Self; 3] = [Self::Read, Self::Saved, Self::Tools];
+    /// The one that waits is before all others, and only while there is one.
+    const WITH_ONE: [Self; 6] = [Self::Waiting, Self::Read, Self::Saved, Self::New, Self::Unlock, Self::Recordings];
+
+    const fn rows(waits: bool) -> &'static [Self] {
+        const ALL: &[Home] = &Home::WITH_ONE;
+        if waits { ALL } else { ALL.split_at(1).1 }
+    }
+
+    /// Where this row is.
+    fn at(self, waits: bool) -> usize {
+        Self::rows(waits).iter().position(|row| *row == self).unwrap_or(0)
+    }
+
+    /// Without one that waits.
+    fn of(row: usize) -> Self {
+        Self::rows(false).get(row).copied().unwrap_or(Self::Read)
+    }
 }
 
 /// What a row of the menu of a recording does that only it has.
@@ -101,7 +121,7 @@ pub struct Rfid {
 
 impl Default for Rfid {
     fn default() -> Self {
-        Self::new(Hand::Nothing, Screen::At(Place::Home(0)))
+        Self::new(Hand::Nothing, Screen::At(Place::Home(Home::Read)))
     }
 }
 
@@ -134,7 +154,6 @@ impl Rfid {
     fn enter(&mut self, place: Place) {
         self.screen = match place {
             // The last row may be gone.
-            Place::Home(row) => Screen::At(Place::Home(row.min(self.home_rows() - 1))),
             Place::Read => Screen::Read { hearing: Hearing::Nothing },
             Place::Naming => Screen::Naming { naming: Naming::default(), is_known: false, saving: None },
             Place::Details => Screen::Details { scroll: Scroll::default(), is_asking: true },
@@ -147,6 +166,8 @@ impl Rfid {
             },
             Place::UnlockReady => Screen::UnlockReady { heard: None, is_looking: true },
             Place::Recordings(selected) => Screen::Recordings(Recordings::on_row(selected)),
+            // The one that waited may be saved or gone by now.
+            Place::Home(Home::Waiting) if !self.waits() => Screen::At(Place::Home(Home::Read)),
             place => Screen::At(place),
         };
     }
@@ -323,19 +344,23 @@ impl Rfid {
 
     fn touch_ok(&mut self, place: Place, around: &mut Around<'_, '_, Options>) -> Step {
         match place {
-            Place::Home(row) => match Home::ALL.get(row) {
-                Some(Home::Read) => {
-                    self.listen = Listen::Turns;
-                    self.go(Place::Read)
-                }
-                Some(Home::Saved) => pick_card(),
-                Some(Home::Tools) => self.go(Place::Doors(Doors::Tools, 0)),
-                // The last row, when a card was read and not saved: it waits here, and OK opens it again.
-                None => {
+            Place::Home(row) => match row {
+                Home::Waiting => {
                     let Some(Draft { card, password }) = self.waiting.draft() else { return Change::Stay.into() };
                     self.hand = Hand::Card(InHand { password, ..InHand::new(card) });
                     self.go(Place::Found(0))
                 }
+                Home::Read => {
+                    self.listen = Listen::Turns;
+                    self.go(Place::Read)
+                }
+                Home::Saved => pick_card(),
+                Home::New => self.go(Place::types(around.options.kind)),
+                Home::Unlock => {
+                    self.old = None;
+                    self.go(Place::UnlockReady)
+                }
+                Home::Recordings => self.go(Place::Recordings(0)),
             },
             Place::Found(0) => self.go(Place::Naming),
             Place::Found(1) | Place::Ready => {
@@ -357,7 +382,7 @@ impl Rfid {
                     Some(("rfid.new", _)) => self.go(Place::Doors(Doors::New, 0)),
                     Some(("rfid.unlock.list", _)) => self.go(Place::Doors(Doors::Unlock, 0)),
                     Some(("rfid.recordings", _)) => self.go(Place::Recordings(0)),
-                    Some(("rfid.add.type", _)) => self.go(types(around.options.kind)),
+                    Some(("rfid.add.type", _)) => self.go(Place::types(around.options.kind)),
                     Some(("rfid.unlock.ready", _)) => {
                         self.old = None;
                         self.go(Place::UnlockReady)
@@ -389,7 +414,10 @@ impl Rfid {
     fn select(&self, place: Place, touch: Touch, around: &Around<'_, '_, Options>) -> Option<Place> {
         let menu = |menu| self.hand.card().map_or(0, |hand| Menus::of(hand, menu).count());
         Some(match place {
-            Place::Home(row) => Place::Home(step(row, self.home_rows(), touch)),
+            Place::Home(row) => {
+                let rows = Home::rows(self.waits());
+                Place::Home(*rows.get(step(row.at(self.waits()), rows.len(), touch))?)
+            }
             Place::Found(row) => Place::Found(step(row, 3, touch)),
             Place::More(row) => Place::More(step(row, menu(Menu::Found), touch)),
             Place::Edit(row) => Place::Edit(step(row, menu(Menu::Saved), touch)),
@@ -408,9 +436,9 @@ impl Rfid {
         self.hand.card().is_some_and(|hand| hand.path.is_some())
     }
 
-    /// The rows of the first screen, with the one for a card that waits when there is one.
-    fn home_rows(&self) -> usize {
-        Home::ALL.len() + usize::from(self.waiting.draft().is_some())
+    /// Whether a card was read or typed and not saved, so it is the first row of the first screen.
+    fn waits(&self) -> bool {
+        self.waiting.draft().is_some()
     }
 
     fn touch_numbers(&mut self, selected: usize) -> Step {
@@ -665,11 +693,6 @@ fn pick_card() -> Step {
     Step::Go(Route::Errand(Errand::Pick(pick)))
 }
 
-/// The list of types, on this one.
-fn types(kind: Kind) -> Place {
-    Place::Types(Kind::ALL.iter().position(|other| *other == kind).unwrap_or(0))
-}
-
 /// The digits of a number, one by one.
 fn decimal(number: u64) -> impl Iterator<Item = u64> {
     core::iter::successors(Some(number), |left| Some(left / 10).filter(|left| *left > 0))
@@ -714,9 +737,9 @@ fn recording_menu(recording: &Recording) -> Menus<Plays> {
     use oxiflipper_tags::Extra;
 
     const FIRST: Extra<Plays> =
-        Extra { words: Both("Send 1", "Enviar 1"), note: "", sends: true, does: Plays::Send(Half::First) };
+        Extra { words: Both("Send ASK", "Enviar ASK"), note: "", sends: true, does: Plays::Send(Half::First) };
     const SECOND: Extra<Plays> =
-        Extra { words: Both("Send 2", "Enviar 2"), note: "", sends: true, does: Plays::Send(Half::Second) };
+        Extra { words: Both("Send PSK", "Enviar PSK"), note: "", sends: true, does: Plays::Send(Half::Second) };
     const WHICH: Extra<Plays> =
         Extra { words: Both("Which card?", "Qual cartão?"), note: "", sends: false, does: Plays::WhichCard };
     let extra: &'static [Extra<Plays>] = match recording.has {
@@ -747,7 +770,7 @@ impl Area for Rfid {
         is_in_menu: true,
         entries: &[
             Entry { name: "read", words: Both("Read a card", "Ler cartão") },
-            Entry { name: "tools", words: Both("Card tools", "Mais usos") },
+            Entry { name: "tools", words: Both("Card tools", "Mais para cartões") },
             Entry { name: "new", words: Both("New card or key", "Novo cartão ou chave") },
             Entry { name: "add.type", words: Both("New 125 kHz card", "Novo cartão 125 kHz") },
             Entry { name: "unlock.list", words: Both("Unlock a card", "Destravar cartão") },
@@ -798,12 +821,12 @@ impl Area for Rfid {
             To::Screen(At { entry, row, .. }) => {
                 let row = row.unwrap_or(0);
                 match entry {
-                    "" => Place::Home(row.min(Home::ALL.len() - 1)),
+                    "" => Place::Home(Home::of(row)),
                     "read" => Place::Read,
                     "tools" => Place::Doors(Doors::Tools, row),
                     "new" => Place::Doors(Doors::New, row),
                     "unlock.list" => Place::Doors(Doors::Unlock, row),
-                    "add.type" => types(around.options.kind),
+                    "add.type" => Place::types(around.options.kind),
                     "unlock.ready" => Place::UnlockReady,
                     "recordings" => Place::Recordings(row),
                     _ => return None,
@@ -946,6 +969,11 @@ impl Area for Rfid {
                     self.listen = view::WAYS.get(*selected).map_or(Listen::Turns, |(_, listen)| *listen);
                     self.back()
                 }
+                Screen::Saved { name, problem: Some(code) } if needs_another(*code) => {
+                    let naming = Naming::typing(name.as_str());
+                    self.screen = Screen::Naming { naming, is_known: false, saving: None };
+                    Change::Opened.into()
+                }
                 Screen::Saved { name, problem: Some(_) } => {
                     let saving = Some(name.clone());
                     self.screen = Screen::Naming { naming: Naming::default(), is_known: true, saving };
@@ -998,6 +1026,10 @@ impl Area for Rfid {
                         self.turn(Place::Recording(0))
                     }
                 },
+                Screen::NoCard => match self.hand.recording().and_then(Recording::half) {
+                    Some(half) => self.open_screen(Screen::Sending { half, skips: false }),
+                    None => Change::Stay.into(),
+                },
                 Screen::Recorded { problem: Some(_) } => {
                     self.screen = Screen::Record { percent: 0 };
                     Change::Opened.into()
@@ -1017,10 +1049,6 @@ impl Area for Rfid {
                     return self.open_screen(Screen::Ways { selected });
                 }
                 Screen::At(Place::Ready) => return self.go(Place::Details),
-                Screen::Use { .. } if self.hand.card().is_some() => {
-                    self.enter(Place::Details);
-                    return Change::Opened.into();
-                }
                 Screen::Copying { copying: Copying::Over(Copied::NoChange | Copied::Locked), .. } => {
                     return self.ask_password(Purpose::Copy);
                 }
@@ -1342,7 +1370,7 @@ impl Area for Rfid {
             _ => None,
         };
         match &self.screen {
-            Screen::At(Place::Home(row)) => Some(Spot::new("rfid").on_row(*row)),
+            Screen::At(Place::Home(row)) => Some(Spot::new("rfid").on_row(row.at(false))),
             Screen::At(Place::Doors(doors, row)) => {
                 let name = match doors {
                     Doors::Tools => "rfid.tools",

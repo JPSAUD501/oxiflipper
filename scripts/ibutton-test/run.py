@@ -75,7 +75,7 @@ SENT = "Cyfral 1234", "Metakom 12355678", "Cyfral FFFF"
 
 class Keys(signals.Signals):
     def __init__(self, firmware: Path, emulator: Path, card: Path):
-        super().__init__(firmware, emulator, card)
+        super().__init__(firmware, emulator, card=card)
         self.card = card
         self.lines: list[tuple[int, str]] = []
         self.length, self.rest_of_line = 0, ""
@@ -125,7 +125,7 @@ class Keys(signals.Signals):
         # A key that is on its way to one screen does nothing on the one that came up just before it.
         self.pass_by(400)
         since = self.now()
-        self.touch({"back": "backspace"}.get(key, key), PRESS)
+        self.touch(key, PRESS)
         self.wait(pattern, since)
         return since
 
@@ -277,17 +277,17 @@ class Keys(signals.Signals):
         since = self.open_pins()
         # A thermometer, which has no kind of its own here.
         self.hold("dsgeneric", *"28 FF 64 1F 80 16 04".split())
-        self.tell("a thermometer is found by its number", True, self.screen("pins", "28 FF 64 1F 80 16 04", since))
+        self.tell("a thermometer is found by its number", True, self.screen("pins", "FF 64 1F 80 16 04", since))
         since = self.now()
         self.hold_file(FILES["a DS1992"])
-        self.tell("and so is a memory key", True, self.screen("pins", "08 12 34 56 78 9A BC F1", since))
-        self.select("08 12 34 56 78 9A BC F1")
+        self.tell("and so is a memory key", True, self.screen("pins", "12 34 56 78 9A BC F1", since))
+        self.select("12 34 56 78 9A BC F1")
         since = self.press("ok", r"^screen ibutton\.found: ")
         kept = self.is_kept(since)
         self.tell("which is read from the list", kept == FILES["a DS1992"].text)
         self.select("More")
         self.press("ok", r"^screen ibutton\.more: ")
-        self.select("Memory")
+        self.select("See memory")
         since = self.press("ok", "is over: Done")
         self.wait("is over: Done", since)
         shown = self.screen("data", "00", since)
@@ -305,7 +305,7 @@ class Keys(signals.Signals):
         self.press("down", r"^screen ibutton\.details: ")
         self.press("ok", r"^screen ibutton\.edit: ")
         self.select(row)
-        return self.press("ok", rf"^screen ibutton\.{name}\.ready: .*Put the other")
+        return self.press("ok", rf"^screen ibutton\.{name}\.ready: .*Put the new key")
 
     def copy(self) -> None:
         wanted = FILES["a DS1990"].number
@@ -395,20 +395,20 @@ class Keys(signals.Signals):
             self.pass_by(300)
             self.tell("nobody is answered before OK", not self.is_asked(fast, 8))
             since = self.press("ok", "begins: ibutton.use")
-            self.screen("use", "Hold it to the reader", since)
+            self.screen("use", "Its pins to the reader", since)
             self.pass_by(300)
             # Of these keys, only this one knows overdrive speed.
             for reader in signals.READERS if name == "a DS1996" else signals.READERS[:2]:
                 self.judge_answer(reader._replace(words=f"{name}: {reader.words}"), self.is_asked(reader, len(number)),
                                   number)
-            self.tell("the person hears of a reader", True, self.screen("use", "A reader asked for it", since))
+            self.tell("the person hears of a reader", True, self.screen("use", "It was read", since))
             since = self.now()
             # Another key begins to say that it is there after this one did, and does not let go.
             self.play_line([100, -480, 60, -600, 500], self.sleep_until)
             self.tell("and of another key", True, self.screen("use", "Another key is there", since))
             since = self.now()
             self.is_asked(fast, 8)
-            self.tell("until it is gone", True, self.screen("use", "A reader asked for it", since))
+            self.tell("until it is gone", True, self.screen("use", "It was read", since))
             self.stop({"a DS1990": "back", "a DS1992": "left", "a DS1996": "right"}[name], "it")
             self.home()
             self.pass_by(300)
@@ -422,7 +422,7 @@ class Keys(signals.Signals):
             self.pass_by(300)
             self.tell("nothing is sent before OK", not self.played(1))
             since = self.press("ok", "begins: ibutton.use")
-            self.screen("use", "Hold it to the reader", since)
+            self.screen("use", "Its pins to the reader", since)
             self.pass_by(500)
             self.stop(key, "it")
             pulses = sent * 20
@@ -434,13 +434,13 @@ class Keys(signals.Signals):
             self.home()
         self.open_key(SENT[0])
         since = self.press("ok", "begins: ibutton.use")
-        self.screen("use", "Hold it to the reader", since)
+        self.screen("use", "Its pins to the reader", since)
         self.pass_by(100)
         # The device does nothing else for so long that the pulses run out.
         since = self.press("up", "is over: Failed")
         self.tell("the person hears that it was cut off", True, self.screen("use.cut-off", "It was cut off", since))
         since = self.press("ok", "begins: ibutton.use")
-        self.tell("and OK begins again", True, self.screen("use", "Hold it to the reader", since))
+        self.tell("and OK begins again", True, self.screen("use", "Its pins to the reader", since))
 
     TRIED = {
         "read": read,

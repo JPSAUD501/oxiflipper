@@ -54,10 +54,10 @@ pub enum Does {
 }
 
 const COPY: Extra<Does> = Extra { words: Both("Copy", "Copiar"), note: "", sends: false, does: Does::Copy };
-/// Only this blank can have a password.
 const COPY_LOCKED: Extra<Does> =
-    Extra { words: Both("Copy locked", "Cópia travada"), note: "T5577", sends: false, does: Does::CopyLocked };
-const NUMBERS: Extra<Does> = Extra { words: Both("Numbers", "Números"), note: "", sends: false, does: Does::Numbers };
+    Extra { words: Both("Lock a copy", "Travar cópia"), note: "", sends: false, does: Does::CopyLocked };
+const NUMBERS: Extra<Does> =
+    Extra { words: Both("Edit number", "Mudar número"), note: "", sends: false, does: Does::Numbers };
 /// Of one that waits to be saved.
 const FORGET: Extra<Does> = Extra { words: Both("Forget it", "Esquecer"), note: "", sends: false, does: Does::LetGo };
 
@@ -270,7 +270,8 @@ fn sign(card: &Card) -> Text<24> {
         }
         _ => {
             let bytes = bytes(card);
-            let _ = write!(text, "{}…", bytes.as_str().get(..8).unwrap_or(bytes.as_str()));
+            // In a name "…" is what the screen left out.
+            let _ = write!(text, "{}..", bytes.as_str().get(..8).unwrap_or(bytes.as_str()));
         }
     }
     text
@@ -300,14 +301,20 @@ impl Tag for InHand {
     fn facts(&self, language: Language) -> Lines {
         let mut lines = Lines::default();
         let card = &self.card;
-        lines.push(both(words::KIND), format_args!("{}", card.protocol().name()));
-        if let Some(maker) = card.protocol().manufacturer() {
-            lines.push(Both("Maker", "Fabricante"), format_args!("{maker}"));
+        if let Some(wrong) = wrong(card) {
+            lines.push(LOOKS_WRONG, format_args!("{}", wrong.of(language)));
         }
-        for fact in words::facts(card) {
+        // Whoever opens this has the card in the other hand, and compares what is printed on it.
+        let place = |words| match words {
+            words::PRINTED => 0,
+            words::PRINTED_SHORT => 1,
+            words::NUMBER => 2,
+            _ => 3,
+        };
+        for fact in (0..=3).flat_map(|at| words::facts(card).filter(move |fact| place(fact.words) == at)) {
             let (name, value) = (both(fact.words), fact.value.show(style(language)));
             match fact.value {
-                // Whether it adds up is only worth a line when it does not, which is below.
+                // Whether it adds up is only worth a line when it does not, which is the first.
                 Value::Words(_) if matches!(fact.words, words::PARITY | words::CHECKSUM) => {}
                 _ if fact.words == words::COUNTRY => {
                     let country = self.country.as_str();
@@ -316,6 +323,10 @@ impl Tag for InHand {
                 }
                 _ => lines.push(name, format_args!("{value}")),
             }
+        }
+        lines.push(both(words::KIND), format_args!("{}", card.protocol().name()));
+        if let Some(maker) = card.protocol().manufacturer() {
+            lines.push(Both("Maker", "Fabricante"), format_args!("{maker}"));
         }
         lines.push(BYTES, format_args!("{}", bytes(card).as_str()));
         if let Some(password) = self.password {

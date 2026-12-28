@@ -9,7 +9,8 @@ use oxiflipper_rfid::{Card, Protocol};
 use oxiflipper_tags::{Broken, Chip, Copied, Copying, Doors, Flaw, Hearing, Naming, Reader, Ready, There, Wrong};
 
 use crate::{
-    Done, Draft, Half, Hand, InHand, Kind, Place, Recording, Rfid, Unlocked, What, Work, Written,
+    Done, Draft, First, Half, Hand, Home, InHand, Kind, Place, Raw, Recording, Rfid, Unlocked, Ways, What, Work,
+    Written,
     card::{with_number, wrong},
     screen::{Purpose, Recordings, Screen, Then},
     waiting::Waiting,
@@ -39,25 +40,27 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Rfid)) -> Option<()> {
     let of = |card: InHand, screen| Rfid::new(Hand::Card(card), screen);
     let details = || Screen::Details { scroll: Scroll::default(), is_asking: false };
 
-    give("", nothing(Screen::At(Place::Home(0))));
-    // A card that was read and not saved waits as the last row.
+    give("", nothing(Screen::At(Place::Home(Home::Read))));
+    // A card that was read and not saved waits as the first row.
     let waiting = Waiting::kept(Draft { card: fob, password: None });
-    give("waits", Rfid { waiting, ..nothing(Screen::At(Place::Home(3))) });
+    give("waits", Rfid { waiting, ..nothing(Screen::At(Place::Home(Home::Waiting))) });
     for (words, hearing) in [("", Hearing::Nothing), ("something", Hearing::Something), ("begins", Hearing::Begins)] {
         give(words, nothing(Screen::Read { hearing }));
     }
     give("", nothing(Screen::Ways { selected: 0 }));
+    give("chosen", Rfid { listen: crate::view::WAYS[1].1, ..nothing(Screen::Ways { selected: 2 }) });
     give("", read(Screen::At(Place::Found(0))));
     give("use", saved(Screen::At(Place::Found(1))));
     give("animal", of(pet.clone(), Screen::At(Place::Found(2))));
     give("", read(Screen::At(Place::More(0))));
     let naming = |row| Screen::Naming { naming: Naming::on_row(row), is_known: true, saving: None };
     give("", read(naming(0)));
-    give("type", read(naming(3)));
-    give("", read(naming(5)));
+    give("type", read(naming(4)));
+    give("", read(naming(6)));
     let name = Line::of("Escritório");
     give("", read(Screen::Saved { name: name.clone(), problem: None }));
-    give("failed", read(Screen::Saved { name, problem: Some(ProblemCode::Failed) }));
+    give("failed", read(Screen::Saved { name: name.clone(), problem: Some(ProblemCode::Failed) }));
+    give("in-use", read(Screen::Saved { name, problem: Some(ProblemCode::Exists) }));
 
     give("", saved(Screen::At(Place::Ready)));
     let long = InHand { path: Some(Line::of(LONG)), ..office.clone() };
@@ -66,7 +69,7 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Rfid)) -> Option<()> {
     give("read", read(details()));
     give("animal", of(pet.clone(), details()));
     let locked = InHand { password: Some(0x5124_3648), ..office.clone() };
-    give("password", of(locked, Screen::Details { scroll: Scroll::down(4), is_asking: false }));
+    give("password", of(locked, Screen::Details { scroll: Scroll::down(6), is_asking: false }));
     give("", saved(Screen::At(Place::Edit(0))));
     give("favorite", of(long, Screen::At(Place::Edit(4))));
 
@@ -174,8 +177,18 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Rfid)) -> Option<()> {
     }
 
     // What a paired program does on a screen of its own: it is acting, and when it is over the result is read.
-    give("sending", read(Screen::Running { work: Work::Use { what: What::Card(fob), seconds: 0 }, done: false }));
-    give("working", nothing(Screen::Running { work: Work::Suggest, done: false }));
+    let raw = recording("Gravação 1", both).file(Half::First);
+    for (words, work) in [
+        ("using", Work::Use { what: What::Card(fob), seconds: 0 }),
+        ("sending", Work::Send { path: raw, seconds: 0 }),
+        ("copying", Work::Copy { card: fob, there: None, old: None, new: None, path: None, from: None }),
+        ("unlocking", Work::Unlock { there: None, first: First::of([]), and_known: true }),
+        ("recording", Work::Record { stem: None, seconds: 0, ways: Ways::Both }),
+        ("looking", Work::Analyze { recording: recording("Gravação 1", both) }),
+        ("saving", Work::Edit { path: Line::of(OFFICE), revision: 0, number: Raw::default(), as_typed: false }),
+    ] {
+        give(words, nothing(Screen::Running { work, done: false }));
+    }
     give("done", nothing(Screen::Running { work: Work::Suggest, done: true }));
     let done = Done::Written(Written { end: TagCopyResultEnd::NoChange, ..Written::default() });
     give("failed", Rfid { done, ..nothing(Screen::Running { work: Work::Suggest, done: true }) });

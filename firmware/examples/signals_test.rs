@@ -502,7 +502,7 @@ async fn try_all(shared: &'static Shared, arena: &'static Arena) {
     // A job takes the bench by itself.
     drop(turn);
     let shell = rfid::prepare(arena, place(arena));
-    let work = place::<[MaybeUninit<u64>; 4096]>(arena).write([const { MaybeUninit::uninit() }; _]);
+    let work = place::<[MaybeUninit<u64>; 2304]>(arena).write([const { MaybeUninit::uninit() }; _]);
     for (trial, steps) in (18..).zip([rfid::Steps::Copy, rfid::Steps::Lock]) {
         REPORT.trial.store(trial, Relaxed);
         until_right(Placed::new(work, rfid::run(steps, shell, shared, large, say)).get()).await;

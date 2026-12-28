@@ -5,9 +5,8 @@ use core::fmt;
 use oxiflipper_design::{Action, Content, Details, Fact, Name, Scroll, Text, View};
 use oxiflipper_ui::{Both, Language, Shown};
 
-use crate::SAVE;
+use crate::{MORE, SAVE};
 
-const EDIT: Both = Both("Edit", "Editar");
 const FOLDER: Both = Both("Folder", "Pasta");
 
 /// What is known of a tag, in the order that it is shown.
@@ -47,7 +46,7 @@ impl Facts {
             *place = Fact::new(name.of(language), value);
             count += 1;
         }
-        let action = Action::press(if folder.is_some() { EDIT } else { SAVE }.of(language));
+        let action = Action::press(if folder.is_some() { MORE } else { SAVE }.of(language));
         let content = Content::Details(Details { facts: &facts[..count], scroll });
         to.view("details", &View { action: Some(action), ..View::new(Name(title), content) });
     }

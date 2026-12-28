@@ -253,8 +253,8 @@ class Signals(Trial):
         if fault := self.fault():
             raise Stuck(f"the program stopped: {fault}")
 
-    def touch(self, key: str) -> None:
-        held = HELD if key in ("ok", "right", "back") else 30
+    def touch(self, key: str, held: int | None = None) -> None:
+        held = held or (HELD if key in ("ok", "right", "back") else 30)
         self.ask(f"sendkey {({'ok': 'ret', 'back': 'backspace'}).get(key, key)} {held}")
 
     def touch_until(self, is_so: Callable[[], bool], what: str, *keys: str) -> None:
