@@ -95,7 +95,9 @@ fn packets_go_both_ways_after_a_signal() {
     for _ in 0..2 {
         tuner.listen(&here).expect("it listens");
         assert_eq!(tuner.look(&mut buffer), Ok(None));
+        assert_eq!(tuner.is_hearing(), Ok(false));
         bench.chip().hear(b"Question", 0, 0x80);
+        assert_eq!(tuner.is_hearing(), Ok(true));
         let received = tuner.look(&mut buffer).expect("it works").expect("it came");
         assert_eq!(&buffer[..received.length], b"Question");
 

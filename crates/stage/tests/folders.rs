@@ -132,7 +132,7 @@ fn a_full_card_loses_nothing_and_a_stop_leaves_no_draft() {
     slot.room = Some(LARGE / 2);
     let mut copying = Copying::new("shop", "copy").expect("short names");
     assert_eq!(finish(&mut slot, |files| copying.step(files)), Err(Trouble::Full));
-    assert!(slot.bytes("copy/copy.part").is_some_and(|bytes| !bytes.is_empty()));
+    assert!(slot.bytes(".oxiflip-copy.part").is_some_and(|bytes| !bytes.is_empty()));
     let mut again = (slot.clone(), copying.clone());
     copying.stop(&mut slot).expect("a card");
     assert!(all(&mut slot, "copy").keys().all(|path| !path.ends_with(".txt") && !path.ends_with(".part")));
@@ -272,7 +272,8 @@ fn a_folder_goes_into_an_archive() {
 fn a_disk_has_its_name_once_it_is_whole() {
     const SIZE: u32 = 1_474_560;
     let blank = Blank::new(SIZE / BLOCK as u32, "Shop", 7).expect("a size of a disk");
-    for writes in [0, 1, 5, blank.count() as usize - 1, blank.count() as usize + 1, usize::MAX] {
+    // The file, the parts of its room, the blocks and the name.
+    for writes in (0..=1 + SIZE.div_ceil(1 << 18) as usize + blank.blocks().count()).chain([usize::MAX]) {
         let mut slot = shop();
         slot.writes = Some(writes);
         let mut disk = NewDisk::new("disks/Shop.img", SIZE + 1, "Shop", 7).expect("a size of a disk");
@@ -287,9 +288,11 @@ fn a_disk_has_its_name_once_it_is_whole() {
         assert_eq!(all(&mut slot, "disks").len(), 1);
         let bytes = slot.bytes("disks/Shop.img").expect("a file");
         assert_eq!(bytes.len(), SIZE as usize);
-        for (at, block) in (0..blank.count()).map(|number| blank.block(number)) {
-            assert_eq!(bytes[at as usize * BLOCK..][..BLOCK], block, "block {at}");
+        let mut expected = vec![0; SIZE as usize];
+        for (at, block) in blank.blocks() {
+            expected[at as usize * BLOCK..][..BLOCK].copy_from_slice(&block);
         }
+        assert!(bytes == expected);
         assert_eq!(
             NewDisk::new("disks/shop.IMG", SIZE, "", 7).expect("a size of a disk").step(&mut slot),
             Err(Trouble::Taken)

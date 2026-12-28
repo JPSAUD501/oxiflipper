@@ -2,7 +2,7 @@
 
 //! What holds for every screen of every area. An area is in here from the day it has a scene.
 
-use std::collections::HashSet;
+use std::{collections::HashSet, thread};
 
 use oxiflipper_design::{Fit, HOLD, Key, Takes, Text, Turn};
 use oxiflipper_files::{Data, Line, Writer, parts};
@@ -25,40 +25,45 @@ fn each_scene(mut give: impl FnMut(&str, Device)) {
     });
 }
 
-/// Gives each scene in each way to hold the device and in each language, with what to call it.
+/// Each way to hold the device in each language.
+fn each_way() -> impl Iterator<Item = (Turn, Language)> {
+    Turn::ALL.into_iter().flat_map(|turn| Language::ALL.map(|language| (turn, language)))
+}
+
+/// Gives each scene in each way, with what to call it.
 fn each_new_scene(mut give: impl FnMut(&str, Device)) {
-    each_of_an_area(&mut give);
-    for turn in Turn::ALL {
-        for language in Language::ALL {
-            for guest in System::guests() {
-                let mut show = |keys: &[Key]| {
-                    let mut device = Device::new(System::default(), turn, language);
-                    assert!(device.shell.come(guest.scene()).is_ok(), "there is room for one");
-                    device.wait_and(if keys.is_empty() { 100 } else { 1000 }, &mut |_| {});
-                    keys.iter().for_each(|key| press(&mut device, *key));
-                    let name = format!("{}, {turn:?}, {language:?}", device.screen());
-                    give(&name, device);
-                };
-                show(&[]);
-                if let Some(details) = guest.details() {
-                    show(&[vec![Key::Down; details], vec![Key::Ok]].concat());
-                }
-            }
+    each_way().for_each(|way| each_new_scene_in(way, &mut give));
+}
+
+fn each_new_scene_in((turn, language): (Turn, Language), mut give: impl FnMut(&str, Device)) {
+    each_in((turn, language), &mut give);
+    for guest in System::guests() {
+        let mut show = |keys: &[Key]| {
+            let mut device = Device::new(System::default(), turn, language);
+            assert!(device.shell.come(guest.scene()).is_ok(), "there is room for one");
+            device.wait_and(if keys.is_empty() { 100 } else { 1000 }, &mut |_| {});
+            keys.iter().for_each(|key| press(&mut device, *key));
+            let name = format!("{}, {turn:?}, {language:?}", device.screen());
+            give(&name, device);
+        };
+        show(&[]);
+        if let Some(details) = guest.details() {
+            show(&[vec![Key::Down; details], vec![Key::Ok]].concat());
         }
     }
 }
 
 /// Without what comes over them.
 fn each_of_an_area(mut give: impl FnMut(&str, Device)) {
-    for turn in Turn::ALL {
-        for language in Language::ALL {
-            System::scenes(&mut |words, system| {
-                let mut device = Device::new(system, turn, language);
-                let name = format!("{} {words}, {turn:?}, {language:?}", device.screen());
-                give(&name, device);
-            });
-        }
-    }
+    each_way().for_each(|way| each_in(way, &mut give));
+}
+
+fn each_in((turn, language): (Turn, Language), give: &mut impl FnMut(&str, Device)) {
+    System::scenes(&mut |words, system| {
+        let mut device = Device::new(system, turn, language);
+        let name = format!("{} {words}, {turn:?}, {language:?}", device.screen());
+        give(&name, device);
+    });
 }
 
 /// The chip sleeps on what a picture says of the next one. What moves and does not say so would stand still.
@@ -208,8 +213,15 @@ fn back_leads_out_of_every_screen() {
 
 #[test]
 fn no_way_through_it_leads_to_words_that_cannot_be_read() {
-    let mut child = Child::new(1);
-    each_new_scene(|name, device| child.play(device.shell, name));
+    // It takes the longest by far of all that is in here, so each way has a core.
+    thread::scope(|all| {
+        for (seed, way) in (1..).zip(each_way()) {
+            all.spawn(move || {
+                let mut child = Child::new(seed);
+                each_new_scene_in(way, |name, device| child.play(device.shell, name));
+            });
+        }
+    });
 }
 
 /// With a real row, which goes past the other hand on the way to portrait.

@@ -3,7 +3,6 @@
 //! The settings and the favorites, from the change to the file and back.
 
 use oxiflipper_design::{Key, Line, Text, Turn};
-use oxiflipper_files::parts;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{
     Edit, Favorites, Target, Unchanged,
@@ -21,25 +20,27 @@ fn all(device: &Device) -> Vec<(String, String)> {
     all
 }
 
-fn file(device: &Device) -> String {
-    (0..).map_while(|at| device.shell.setting_to_keep(at)).map(|line| line.as_str().to_owned()).collect()
+/// What is not as it came.
+fn changed(device: &Device) -> Vec<(String, String)> {
+    let mut changed = Vec::new();
+    device.shell.each_setting(&mut |group, setting| {
+        if setting.now != setting.first {
+            changed.push((format!("{group}.{}", setting.key), setting.now.to_owned()));
+        }
+    });
+    changed
 }
 
-fn started_with(file: &str) -> Device {
+fn started_with<'k>(kept: impl IntoIterator<Item = (&'k str, &'k str)>) -> Device {
     let mut device = Device::new();
-    let _ = parts(file.as_bytes(), |part| {
-        if let Some(field) = part.field {
-            device.shell.bring_back(&field);
-        }
-        Ok::<_, ()>(())
-    });
+    kept.into_iter().for_each(|(name, value)| device.shell.bring_back(name, value));
     device
 }
 
 #[test]
 fn a_restart_changes_no_setting() {
     let mut device = Device::new();
-    assert_eq!(file(&device), "", "what nobody touched is not kept");
+    assert_eq!(changed(&device), [], "nobody touched anything");
     let changes = [
         ("lock.after", "10min"),
         ("files.closes_after", "45"),
@@ -52,15 +53,22 @@ fn a_restart_changes_no_setting() {
     }
     // The person may let a program do more than the program may.
     device.shell.settings.lock.usb = true;
-    let file = file(&device);
-    assert_eq!(file.lines().count(), changes.len() + 1, "{file}");
-    assert_eq!(all(&started_with(&file)), all(&device), "{file}");
+    let kept = changed(&device);
+    assert_eq!(kept.len(), changes.len() + 1, "{kept:?}");
+    let device_after = started_with(kept.iter().map(|(name, value)| (name.as_str(), value.as_str())));
+    assert_eq!(all(&device_after), all(&device), "{kept:?}");
 }
 
 #[test]
-fn a_damaged_file_leaves_the_rest_as_it_was() {
-    let damaged =
-        "lock.after: 11s\nlock.after\nlock: 1\nnobody.asks: on\n: on\nfiles.closes_after: 61\nlock.asks: off\n";
+fn what_makes_no_sense_leaves_the_rest_as_it_was() {
+    let damaged = [
+        ("lock.after", "11s"),
+        ("lock", "1"),
+        ("nobody.asks", "on"),
+        ("", "on"),
+        ("files.closes_after", "61"),
+        ("lock.asks", "off"),
+    ];
     let device = started_with(damaged);
     let mut expected = all(&Device::new());
     expected.iter_mut().find(|(name, _)| name == "lock.asks").expect("it is a setting").1 = "off".to_owned();

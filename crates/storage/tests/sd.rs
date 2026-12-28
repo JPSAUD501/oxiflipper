@@ -6,7 +6,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use oxiflipper_storage::{
     BLOCK, Block, Blocks, Error, Fault, Storage,
-    sd::{Card, Slot},
+    sd::{Card, Cause, Slot, What},
 };
 
 mod fake_card;
@@ -110,18 +110,54 @@ fn a_block_that_the_card_refuses_leaves_the_others() {
 }
 
 #[test]
+fn the_cause_of_a_trouble_is_said_once() {
+    let (socket, mut card) = started(Kind::Large);
+    let heard = || std::mem::take(&mut socket.0.borrow_mut().causes);
+    // What another try puts right is no trouble.
+    socket.0.borrow_mut().faults.bad_writes = vec![3];
+    run(card.write(10, &blocks(5, 6))).unwrap();
+    assert_eq!(heard(), []);
+
+    socket.0.borrow_mut().faults.refuses = Some(12);
+    for _ in 0..3 {
+        run(card.write(10, &blocks(5, 6))).unwrap_err();
+    }
+    let refused = Cause { what: What::Refused, command: Some(25), answer: Some(0x0d), block: Some(12), tries: 1 };
+    assert_eq!(heard(), [refused]);
+    socket.0.borrow_mut().faults.bad_reads = (0..100).collect();
+    run(card.read(11, &mut [[0; BLOCK]])).unwrap_err();
+    let garbled = Cause { what: What::Garbled, command: Some(17), answer: None, block: Some(11), tries: 4 };
+    assert_eq!(heard(), [garbled]);
+    run(card.read(u32::MAX, &mut [[0; BLOCK]])).unwrap_err();
+    assert_eq!(heard()[0].to_string(), "CMD17 at block 4294967295: the card ends before it, tries: 0");
+
+    // Whoever mounts it tries that again and again.
+    socket.0.borrow_mut().faults.is_mute = true;
+    run(card.read(11, &mut [[0; BLOCK]])).unwrap_err();
+    assert_eq!(heard().len(), 1);
+    for _ in 0..3 {
+        run(card.start()).unwrap_err();
+    }
+    let silent = Cause { what: What::Silent, command: Some(0), answer: None, block: None, tries: 2 };
+    assert_eq!(heard(), [silent]);
+}
+
+#[test]
 fn an_empty_slot_and_a_card_that_is_pulled_out() {
     for has_no_contact in [false, true] {
         let socket = Socket(Rc::new(RefCell::new(Fake::new(Kind::Large))));
         (socket.0.borrow_mut().faults.gone_after, socket.0.borrow_mut().faults.has_no_contact) =
             (Some(0), has_no_contact);
         assert_eq!(run(Card::new(socket.clone()).start()), Err(Fault::Gone));
+        assert_eq!(socket.0.borrow().causes.len(), usize::from(has_no_contact));
         // Nobody asks an empty slot again and again.
         assert_eq!(socket.0.borrow().power_cycles, u32::from(has_no_contact));
     }
 
-    for (bytes, has_no_contact) in (0..5000).step_by(61).flat_map(|bytes| [(bytes, false), (bytes, true)]) {
-        let (socket, mut card) = started(Kind::Large);
+    // The one that goes faster is tried again after any trouble, and the other is not.
+    let ways = [Kind::Old, Kind::Large].into_iter().flat_map(|kind| [(kind, false), (kind, true)]);
+    for (bytes, (kind, has_no_contact)) in (0..5000).flat_map(|bytes| ways.clone().map(move |way| (bytes, way))) {
+        let (socket, mut card) = started(kind);
         socket.0.borrow_mut().faults.has_no_contact = has_no_contact;
         let now = socket.0.borrow().bytes;
         socket.0.borrow_mut().faults.gone_after = Some(now + bytes);
@@ -129,7 +165,7 @@ fn an_empty_slot_and_a_card_that_is_pulled_out() {
             card.write(3, &blocks(5, 4)).await?;
             card.read(3, &mut [[0; BLOCK]; 4]).await
         });
-        assert!(matches!(result, Ok(()) | Err(Fault::Gone)), "{bytes}: {result:?}");
+        assert!(matches!(result, Ok(()) | Err(Fault::Gone)), "{kind:?}, {bytes}: {result:?}");
         if result.is_ok() {
             continue;
         }

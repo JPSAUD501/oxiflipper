@@ -165,8 +165,8 @@ impl machine::Machine for Machine {
                 Told::Done
             }
             Deed::Release => {
-                self.set_card(CardIs::Released);
-                Told::Done
+                self.set_card(CardIs::Released { is_power_needed: false });
+                Told::Card(self.0.card.borrow().clone())
             }
             Deed::TakeBack => {
                 self.set_card(CardIs::InUse(Self::card()));

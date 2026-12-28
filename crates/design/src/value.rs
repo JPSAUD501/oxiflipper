@@ -14,7 +14,7 @@ use crate::{
         Align, Cut, ExactLine, Exactly, LINE, Weight, after_spaces, count_lines, cut_words, exact_width_within,
         shortened, splits_word, whole_weight,
     },
-    line::Line,
+    line::{Line, cut},
     list::scroll_bar,
     numerals::{NUMERAL_HEIGHT, Size, numerals_width},
 };
@@ -815,12 +815,12 @@ impl Known<'_> {
     /// A line of a name that has its value under it.
     #[inline]
     fn cut_name(&self, fact: &Fact<'_>, start: usize) -> Cut {
-        cut_words(&fact.name[start..], self.width - 4, Weight::Regular)
+        cut_words(cut(fact.name, start..), self.width - 4, Weight::Regular)
     }
 
     #[inline]
     fn cut(&self, index: usize, fact: &Fact<'_>, start: usize) -> Cut {
-        let (rest, weight) = (&fact.value[start..], self.weight(index, fact));
+        let (rest, weight) = (cut(fact.value, start..), self.weight(index, fact));
         if self.is_exact { self.exactly(weight).cut(rest, start > 0) } else { cut_words(rest, self.room(), weight) }
     }
 
@@ -829,21 +829,22 @@ impl Known<'_> {
         if of.is_multiple_of(2) {
             return self.draw_name(canvas, fact, start, y + self.air(start));
         }
-        let (rest, cut) = (&fact.value[start..], self.cut(of / 2, fact, start));
+        let (rest, end) = (cut(fact.value, start..), self.cut(of / 2, fact, start));
         let weight = self.weight(of / 2, fact);
         if self.is_exact {
-            canvas.write_exactly(&ExactLine::cut(rest, cut, start > 0), self.start(), y + 1, weight);
+            canvas.write_exactly(&ExactLine::cut(rest, end, start > 0), self.start(), y + 1, weight);
         } else {
             // Its lines are one text.
-            canvas.write_ours(rest[..cut.end].trim_end(), self.start(), y + 1, Align::Left, weight);
+            canvas.write_ours(cut(rest, ..end.end).trim_ascii_end(), self.start(), y + 1, Align::Left, weight);
         }
     }
 
     fn draw_name(&self, canvas: &mut Canvas<'_>, fact: &Fact<'_>, start: usize, y: i32) {
         let value = if start == 0 { Details::beside(fact, self.width, self.is_exact) } else { None };
-        let name = if value.is_some() { fact.name } else { &fact.name[start..][..self.cut_name(fact, start).end] };
+        let name =
+            if value.is_some() { fact.name } else { cut(cut(fact.name, start..), ..self.cut_name(fact, start).end) };
         let line = Area::new(2, y + 1, self.width - 4 - value.map_or(0, |value| value + 4), LINE);
-        canvas.write_lines(name.trim_end(), line, Align::Left, Weight::Regular);
+        canvas.write_lines(name.trim_ascii_end(), line, Align::Left, Weight::Regular);
         let Some(value) = value else { return };
         if self.is_exact {
             canvas.write_exactly(&ExactLine::of(fact.value), self.width - 2 - value, y + 2, Weight::Bold);

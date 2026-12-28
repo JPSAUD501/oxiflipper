@@ -62,15 +62,14 @@ impl Update {
                 let Some(package) = &self.chosen else { return };
                 let notes = self.said_of(package, language);
                 let page = Page { notes: notes.as_str(), ..Page::new(text.as_str(), scroll) };
-                let draw =
-                    |canvas: &mut Canvas<'_>| draw::offer(canvas, self.here.as_str(), package.name.as_str(), page);
+                let draw = |canvas: &mut Canvas<'_>| draw::offer(canvas, self.here(), package.name.as_str(), page);
                 // For another firmware there is a question first, and that one decides.
                 let action = Action::press(say(INSTALL));
                 let action = Some(if package.version().is_some() { action.commits() } else { action });
                 // Whoever reads it and sees no picture gets the names of both versions in words.
                 let versions = Text::<384>::from_format(format_args!(
                     "{} → {}\n{notes}",
-                    self.here.as_str(),
+                    self.here(),
                     package.name.as_str(),
                     notes = notes.as_str()
                 ));
@@ -78,11 +77,11 @@ impl Update {
                 to.view("ready", &View { action, right, drawn: Some(&draw), ..View::new("", content) });
             }
             Screen::Nothing => {
-                let is_newest = self.newest.is_some() && self.newest <= packages::version(self.here.as_str());
+                let is_newest = self.newest.is_some() && self.newest <= packages::version(self.here());
                 let (icon, heading, body) = if is_newest {
-                    (Icon::Check, UP_TO_DATE, words::is_newest(self.here.as_str(), language))
+                    (Icon::Check, UP_TO_DATE, words::is_newest(self.here(), language))
                 } else {
-                    (Icon::Update, NOTHING_NEW, words::you_have(self.here.as_str(), language))
+                    (Icon::Update, NOTHING_NEW, words::you_have(self.here(), language))
                 };
                 let content = message(Picture::Icon(icon), say(heading), body.as_str());
                 to.view("none", &View { right, ..View::new(title, content) });
@@ -144,8 +143,7 @@ impl Update {
             Screen::Versions { selected } => {
                 let row = |at: usize, give: &mut dyn FnMut(Row<'_>)| {
                     let Some(package) = self.packages.get(at) else { return give(Row::fact(say(common::NOT_ALL), "")) };
-                    let is_here =
-                        package.version().is_some() && package.version() == packages::version(self.here.as_str());
+                    let is_here = package.version().is_some() && package.version() == packages::version(self.here());
                     let icon = match package.wrong {
                         Some(_) => Icon::Warning,
                         None if is_here => Icon::Check,
@@ -251,7 +249,7 @@ impl Update {
                     Reason::CardRead | Reason::CardWrite => (card::NOT_READ, say(card::TRY_ANOTHER)),
                     _ => (DAMAGED, say(COPY_AGAIN)),
                 };
-                let body = words::still_here(self.here.as_str(), body, language);
+                let body = words::still_here(self.here(), body, language);
                 let content = message(Picture::Icon(Icon::Warning), say(heading), body.as_str());
                 let action = Some(match trash {
                     Some(_) => Action::press(say(TRASH)),
@@ -277,7 +275,7 @@ impl Update {
                     None => (Icon::Stop, YOU_STOPPED, "", INSTALL),
                     Some(_) => (Icon::Warning, card::NOT_READ, say(card::TRY_ANOTHER), common::TRY_AGAIN),
                 };
-                let body = words::still_here(self.here.as_str(), body, language);
+                let body = words::still_here(self.here(), body, language);
                 let content = message(Picture::Icon(icon), say(heading), body.as_str());
                 let (action, more) =
                     (Some(Action::press(say(label)).commits()), trouble.as_ref().map(|_| say(common::DETAILS)));
@@ -291,7 +289,7 @@ impl Update {
             }
             Screen::Failed(_) => {
                 let (action, more) = (Some(Action::press(say(common::TRY_AGAIN))), Some(say(common::DETAILS)));
-                let body = words::still_here(self.here.as_str(), say(AS_IT_WAS), language);
+                let body = words::still_here(self.here(), say(AS_IT_WAS), language);
                 let content = message(Picture::Icon(Icon::Warning), say(NOT_INSTALLED), body.as_str());
                 to.view("failed", &View { action, more, ..View::new("", content) });
             }
@@ -395,7 +393,7 @@ impl Update {
                 to.view("repair.stopped", &View { action: close, ..View::new(say(REPAIR_FILES), content) });
             }
             Screen::NotRepaired(code) => {
-                let no_package = words::no_package(self.here.as_str(), language);
+                let no_package = words::no_package(self.here(), language);
                 let (heading, body) = match code {
                     ProblemCode::NotFound => (no_package.as_str(), say(COPY_IT)),
                     ProblemCode::Invalid => (say(DAMAGED), say(COPY_AGAIN)),
@@ -413,7 +411,7 @@ impl Update {
     fn said_of(&self, package: &Package, language: Language) -> Text<320> {
         let time = time_needed(package.load.seconds(self.speed), language);
         let time = if package.load.all() > 0 { time.as_str() } else { "" };
-        let lines = match draw::against(self.here.as_str(), package.version()) {
+        let lines = match draw::against(self.here(), package.version()) {
             None => [OTHER.of(language), time],
             Some(Ordering::Equal) => [SAME.of(language), time],
             Some(Ordering::Less) => [OLDER.of(language), time],

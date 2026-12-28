@@ -32,7 +32,7 @@ mod subghz;
 mod taking;
 
 pub use buzzer::BuzzerDoor;
-pub use chat::Chat;
+pub use chat::Talk;
 pub use contacts::ContactsDoor;
 pub use infrared::InfraredDoor;
 pub use rfid::RfidDoor;
@@ -91,7 +91,7 @@ pub(crate) enum Work {
     Rfid(area_rfid::Work),
     Ibutton(area_ibutton::Work),
     Subghz(area_subghz::Work),
-    Chat(Chat),
+    Talk(Talk),
     Tone(Tone),
 }
 
@@ -102,7 +102,7 @@ impl Work {
             Self::Rfid(work) => work.effect(),
             Self::Ibutton(work) => work.effect(),
             Self::Subghz(work) => work.effect(),
-            Self::Chat(_) => Effect::Sends,
+            Self::Talk(_) => Effect::Sends,
             Self::Tone(_) => Effect::Changes,
         }
     }
@@ -115,9 +115,14 @@ pub(crate) enum Found {
     Rfid(area_rfid::Found),
     Ibutton(contacts::Touched),
     Subghz(area_subghz::Found),
-    Chat(chat::Talk),
     /// The last one of each job that nobody stopped.
     Over(Ending),
+}
+
+impl From<Talk> for Work {
+    fn from(talk: Talk) -> Self {
+        Self::Talk(talk)
+    }
 }
 
 impl From<Tone> for Work {
@@ -147,7 +152,6 @@ areas! {
     Rfid: area_rfid::Work, area_rfid::Found;
     Ibutton: area_ibutton::Work, contacts::Touched;
     Subghz: area_subghz::Work, area_subghz::Found;
-    Chat: Chat, chat::Talk;
 }
 
 /// Text that a command prints. What there is no room for is left out.

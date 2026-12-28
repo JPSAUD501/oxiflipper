@@ -33,22 +33,23 @@ It also boots a release of Momentum, an update package as it is downloaded, and 
 | The charger, the light and the battery | Only over the I2C of the chip. A program that moves those two pins by hand talks to nobody. |
 | The battery, the charger, the cable, turning off | Yes, with `set` in `boot.py`. The 5 V of the header are there too, and [`run.py`](../../scripts/header-test/run.py) turns them on. [`whole-test`](../../scripts/whole-test/run.py) turns the device off, with a cable and without. |
 | The date and its alarm | Yes, by the clock of this computer, so an hour takes an hour. The tasks go by the time that the emulated processor had, and fall behind the date when this computer is busy: 92 s in two hours, once. |
-| Deep sleep, the watchdog, a crystal that stops | No. It waits instead of stopping its clocks, and its watchdog never restarts anything. |
-| Crashes that are told after the restart, ST's bootloader | Yes: [`run.py`](../../scripts/services-test/run.py) makes every kind of crash, one after the other, and then rests with alarms. The bootloader is a loop in its place. |
-| USB | Yes: what a computer reads, data both ways, and a cable that is pulled. [`scripts/usb-test/run.py`](../../scripts/usb-test/run.py) plays the computer for each role. Not waking a computer up, which the model does not know, nor how a real one takes its time. |
-| How fast something is, and what it draws from the battery | No. A computer that is busy makes the emulated chip slower against the wall clock, and access to a device costs it no time. |
+| Deep sleep, the watchdog | No. It waits instead of stopping its clocks, and its watchdog never restarts anything. |
+| The slow crystal | It can stop or stay away, with patch 90, and [`run.py`](../../scripts/crystal-test/run.py) sees the firmware [go on without it](hardware.md#without-the-slow-crystal). The date and the tasks do not stand still there meanwhile. The fast crystal never fails. |
+| Crashes that are told after the restart, ST's bootloader | Yes: [`run.py`](../../scripts/services-test/run.py) makes every kind of crash, one after the other, and then rests with alarms. [Another](../../scripts/home-test/run.py) crashes without a card and puts one in later, for the report and for what the person has at home. The bootloader is a loop in its place. |
+| USB | Yes: what a computer reads, data both ways, and a cable that is pulled. [`scripts/usb-test/run.py`](../../scripts/usb-test/run.py) plays the computer for each role, [`disk.py`](../../scripts/usb-test/disk.py) the one that has a file of the card as a disk, and [`scripts/console-test/run.py`](../../scripts/console-test/run.py) the person and the program on the command line. [Another](../../scripts/bridge-test/run.py) plays the computer and the serial device at both ends of the adapter. Not waking a computer up, which the model does not know, nor how a real one takes its time. |
+| How fast something is, and what it draws from the battery | No. A computer that is busy makes the emulated chip slower against the wall clock, and access to a device costs it no time. Only the bytes that the core itself moves over SPI1 take theirs. |
 | The date | It goes on through a reset. When the emulator is started again it is lost with our firmware, because it keeps the date and not where its clock comes from. |
-| The Sub-GHz and the NFC chip | Their registers, their states and how long each takes, their memories, interrupts and packets, with patches 14 and 15: [how to drive them](#the-radios). Not imitated is the air: no reach, no noise, and no shape of a wave. |
-| Our driver of the Sub-GHz chip | What it is told, which filter joins the antenna, and what it does that the data sheet forbids. [`run.py`](../../scripts/subghz-test/run.py) has a job listen, hear packets and send there, and sees that only what was asked for goes on the air, and that it stops. It hears whatever is within 500 kHz equally well, so no hop is louder than the next. |
+| The Sub-GHz and the NFC chip | Their registers, their states and how long each takes, their memories, interrupts and packets, with patches 14 and 15: [how to drive them](#the-radios). [`radios-test`](../../scripts/radios-test) tries the drivers on them, also with a chip that breaks. Not imitated is the air: no reach, no noise, and no shape of a wave. |
+| Our driver of the Sub-GHz chip | What it is told, which filter joins the antenna, and what it does that the data sheet forbids. [`run.py`](../../scripts/subghz-test/run.py) has a job listen, hear packets, send and chat there, and sees that only what was asked for goes on the air, and that it stops. It hears whatever is within 500 kHz equally well, so no hop is louder than the next. |
 | Pulses in and out | Yes, to the microsecond in and to the beat of the clock out, as [`run.py`](../../scripts/signals-test/run.py) measures them, with patches 7 to 10 and 20. It counts 16 ns for each instruction there, and access to a device takes no more. The speaker is one of them, with patch 12: [`run.py`](../../scripts/comfort-test/run.py) follows each sample there, and the light, the motor and the choices of the person with it. The wire of the LEDs of any color is measured by [`run.py`](../../scripts/colors-test/run.py), with patch 22, against their data sheets. Not imitated are the filters of the timers, the time that DMA waits for the bus, and the shape of an edge. |
-| Reading NFC cards | What is said, with cards of each family that [`run.py`](../../scripts/nfc-test/run.py) holds to it one at a time: their files are the same afterwards. The air is perfect there, so no two cards collide and no frame is damaged. |
-| Other limits in microseconds, contrast of the display | No. A byte on SPI takes no time either, so a driver has more of it here than on the chip. |
+| NFC, as a reader and as a card | What is said, with cards of each family that [`run.py`](../../scripts/nfc-test/run.py) holds to it one at a time: their files are the same afterwards. Then the firmware is the card, and a reader of the emulator's gets the same of it. [`cards.py`](../../scripts/radios-test/cards.py) has cards that leave, that answer badly and that come in twos. As a card, also how long the firmware takes for an answer, in counted instructions, with patches 115 to 117. |
+| Other limits in microseconds, contrast of the display | No. |
 
 The model is one person's reading of the same documents and of the same upstream that we read. Where it agrees with us, we can both be wrong.
 
 ## What our patches assume
 
-They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each with its reason. The second, the sixth, the seventh, the eleventh to the fifteenth, the twentieth and the twenty-first assume how a chip behaves. `setup.sh --unassumed` builds a second emulator without the second, and `OXIFLIPPER_EMULATOR` picks which one `boot.py` uses. What holds only with one of the two is not proven.
+They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each with its reason. The number of a patch says when it is applied, and not every number is taken. 2, 6, 7, 11 to 15, 20, 21, 30 and 90 assume how a chip behaves. `setup.sh --unassumed` builds a second emulator without number 2, and `OXIFLIPPER_EMULATOR` picks which one `boot.py` uses. What holds only with one of the two is not proven.
 
 1. **Build only this board,** and ask no key server on the way. It changes how it is built, and not what the chip does.
 2. **LPTIM raises its reload flag when the counter goes back to 0,** and not one tick before, at `ARR`. ST's errata says that the flag comes one clock late, and draws it there (**Read** in ES0394 Rev 18, 2.11.3 and its figure 2). Nobody has looked at a chip. Embassy's driver counts a whole period as soon as it sees the flag, so without this patch its time jumps 2 s ahead for one tick, every 2 s. **If the patch is wrong, a firmware that keeps time that way has a wrong clock on every device.** To know, read the flag on one while the counter is at `0xFFFF`. Our clock only reads the counter, and does not need the answer.
@@ -64,7 +65,7 @@ They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each w
 12. **The timer of the speaker counts, and asks DMA for its samples.** TIM16 could only be read back, which was enough for tones. Now it is the same model as TIM17, with its repetition counter and with its own number at the DMAMUX, 34 (**Read** in RM0434, the chapters on TIM16 and TIM17 and on DMAMUX). **If that number, or that the request comes once for each sample and not for each pulse, is wrong, samples are silent or have the wrong speed on a device,** and tones are right all the same. To know, play a stream of a known tone on one and hear how high it is.
 13. **A torn piece of the flash can be put there.** The property `torn` names pieces that a lost battery left half written. Reading one gives wrong bytes, the error `ECCD` with its address, and the interrupt that cannot be masked (**Read** in RM0434, 3.3.4). Assumed is that the error comes at every read, while on a chip a weak piece can read as right once and as wrong the next time, and that a write over such a piece is refused. **If the patch is wrong, a start after a lost battery can still crash on a device.** To know, take the power of one away in the middle of an erase and read the page.
 14. **The CC1101 takes its time, and has its memory.** It is made from TI's data sheet, SWRS061I, with the place of each number beside it. Assumed are four things: from `FSTXON` to `TX` takes no time, `SRES` starts the crystal anew, `SIDLE` halfway to a state gives `IDLE` at once, and carrier sense is at -90 dBm whatever the registers say. **If they are wrong, a driver waits a little too short after one of them,** and `MARCSTATE` on a device says so. What has edges on an output of a timer now also has the second one only when the timer runs.
-15. **The ST25R3916 takes its time, and has somebody to talk to.** It is made from ST's data sheet, DS12484 revision 8, and from the standards. Assumed are the crystal's 0.7 ms, that the chip says 200 cycles late that a frame starts or is over, that an answer takes 5 cycles through the chip, that a question of type A is sent when the zero after it is, and that in transparent mode the interrupt pin is high for as long as a pause. Where the data sheet says two things about what clears the FIFO, 4.4.3 was taken: the interrupts stay. **If the 200 cycles are more, a card has less time to answer than here,** and a logic analyzer on the interrupt pin says so.
+15. **The ST25R3916 takes its time, and has somebody to talk to.** It is made from ST's data sheet, DS12484 revision 8, and from the standards. Assumed are the crystal's 0.7 ms, that the chip says 200 cycles late that a frame starts or is over, that an answer takes 5 cycles through the chip, that a question of type A is sent when the zero after it is, and that in transparent mode the interrupt pin is high for as long as a pause. Where the data sheet says two things about what clears the FIFO, 4.4.3 was taken: the interrupts stay. A stop also ends a measurement (**Read** in table 13), although 4.3.3 wants nothing else asked during one. **If the 200 cycles are more, a card has less time to answer than here,** and a logic analyzer on the interrupt pin says so.
 16. **A breakpoint does not move the clock.** Where instructions are counted and a sleep takes no time, each breakpoint took the clock to the next timer, up to 250 ms ahead, so whatever a debugger measured was wrong. It is a mistake of QEMU, and says nothing about the chip. The walk rests on it.
 
 The ones from 20 on are about what the timers, the pins and the chips of the radios do:
@@ -72,6 +73,18 @@ The ones from 20 on are about what the timers, the pins and the chips of the rad
 20. **A compare of a timer asks DMA too,** as a capture does. The model only raised a flag. ST describes the two in the same way, and upstream has nothing that does it. Ours asks an iButton key with it: one compare lets go of the wire, and the next one looks at it. **If the patch is wrong, no key of 1-Wire answers on a device.** To know, hold a DS1990 to one.
 21. **A CC1101 on the header is heard through a comparator, sends what TIM2 has written to B2, and can be pulled out.** The model only knew upstream's way, with TIM17. That B2 is input 1 of the first comparator is **Read** in ST's header, and our driver and this patch both have it from there. **If the number is another one, nothing is heard from a module on a device,** and it sends all the same. The charger can also be told that too much is drawn from the 5 V.
 22. **A pin can say when it moves.** With `OXIFLIPPER_PIN_TRACE` each change of one pin goes to a file, with its time. It says nothing about the chip.
+
+The numbers between are free.
+
+30. **The radio chips hear pins that a program moves by hand.** They only heard SPI1. The CC1101 takes a bit when the clock rises and the ST25R3916 when it falls (**Read** in their data sheets, SWRS061I and DS12484), and `/machine/radio-wires` has what each heard, with the shortest times on the wires. The answer of a chip is not on the wire, except that the CC1101 is ready, and `silent` takes that away too. **If an edge is the wrong one, the resident part stops no radio on a device, and the trial says that it does.** To know, let a CC1101 send, restart the chip, and listen.
+
+90. **The slow crystal can fail.** The property `no-slow-crystal` of the clocks stops it, or keeps it from starting. Assumed is how the chip says that: with `LSECSSD` and an interrupt when clock security is on, and with an `LSERDY` that never comes. **If that is wrong, a device whose crystal stops hangs until its watchdog restarts it,** and then goes on without the crystal all the same. To know, take the crystal off a board that can be spared.
+
+The ones from 115 on are about the time that an answer of a card takes:
+
+115. **A reader of NFC goes by the clock,** and the record of the chip says how long the firmware took. A program on the link hears that its field is there, or gone, 5 ms later, the time that ISO 14443-3 gives a card. It also knows a firmware that hears ISO 15693 with TIM2, as ours does, and one that fills the FIFO after the command to send. **If a real chip wants all of an answer before that command, ours sends broken ones of type A that are longer than four bytes.** To know, hold a phone to an NTAG of ours.
+116. **A byte of SPI1 takes its time** when the core moves it. It was in as soon as it was written, so counted instructions were silent about a third of what an answer takes.
+117. **A timer is in time where instructions are counted.** The model waited for a firmware that fills a ring, and played some rounds in batches of a millisecond, for a computer that is slower than the chip. It says nothing about the chip.
 
 ## The walk
 
@@ -81,10 +94,6 @@ The ones from 20 on are about what the timers, the pins and the chips of the rad
 - **What only comes from outside,** such as a card at the reader, a phone, or an SD card that is pulled out.
 - **What it leaves out:** what sends, writes or erases, by its words. What comes after such a key is not walked, and the list at the end says where that is.
 - **How deep the stack can get.** It says how deep it got. `cargo budget` works out the rest.
-
-The numbers between are free.
-
-30. **The radio chips hear pins that a program moves by hand.** They only heard SPI1. The CC1101 takes a bit when the clock rises and the ST25R3916 when it falls (**Read** in their data sheets, SWRS061I and DS12484), and `/machine/radio-wires` has what each heard, with the shortest times on the wires. The answer of a chip is not on the wire, except that the CC1101 is ready, and `silent` takes that away too. Its model is ready at once, where a real one needs 150 µs after its sleep. **If an edge is the wrong one, the resident part stops no radio on a device, and the trial says that it does.** To know, let a CC1101 send, restart the chip, and listen.
 
 ## The header
 
@@ -103,14 +112,16 @@ Who has a pin, and what happens to it when somebody else wants it, is in [a tria
 
 ## The radios
 
-A test drives both chips over the monitor of the emulator, and is all that is around them. Nothing is on the air by itself, and nothing goes out of the computer. There is an example for each, a program of the firmware and the script that is its other side. Start from those:
+A test drives both chips over the monitor of the emulator, and is all that is around them. Nothing is on the air by itself, and nothing goes out of the computer. There is a program of the firmware for each, and the script that is its other side and breaks it. Run them when a driver changes, and start from them for a trial of your own:
 
 | | The firmware | The other side |
 | --- | --- | --- |
-| CC1101 | [`subghz_test.rs`](../../firmware/examples/subghz_test.rs) | [`run.py`](../../scripts/subghz-test/run.py) |
+| CC1101 | [`subghz_radio_test.rs`](../../firmware/examples/subghz_radio_test.rs) | [`subghz.py`](../../scripts/radios-test/subghz.py) |
+| The same, as a job of the firmware has it | [`subghz_test.rs`](../../firmware/examples/subghz_test.rs) | [`run.py`](../../scripts/subghz-test/run.py) |
 | ST25R3916 | [`nfc_radio_test.rs`](../../firmware/examples/nfc_radio_test.rs) | [`nfc.py`](../../scripts/radios-test/nfc.py) |
+| The same, with cards of each family | [`nfc_test.rs`](../../firmware/examples/nfc_test.rs) | [`cards.py`](../../scripts/radios-test/cards.py) |
 
-[`trial.py`](../../scripts/emulator/trial.py) starts the program and reads what it found. `trial.give(part, name, value)` sets a property and `trial.look_at(part, name)` reads one, where the part is `subghz` or `nfc`. By hand it is `qom-set /machine/nfc fault mute` on the monitor, without quotes. A value of more than one line comes from a file, as `file:PATH`, and `give` does that by itself.
+[`trial.py`](../../scripts/emulator/trial.py) starts the program and reads what it found. `trial.give(part, name, value)` sets a property and `trial.look_at(part, name)` reads one, where the part is `subghz` or `nfc`. `trial.found(what)` says whether the program has got that far. By hand it is `qom-set /machine/nfc fault mute` on the monitor, without quotes. A value of more than one line comes from a file, as `file:PATH`, and `give` does that by itself.
 
 These are the same for both:
 
@@ -144,7 +155,7 @@ v 40 260100F60A > 88 0000785634120104E078FF bad
 
 - First is the technology, `a`, `b`, `f` or `v`. A frame is how many bits it has and their bytes, with the checksum, as they go over the air. [`frames.py`](../../scripts/emulator/frames.py) writes them, and also all that cards of type A say until one is chosen. Where the parity of type A is not the odd one, `p` and its bits in hexadecimal come after the bytes.
 - Answers with a `+` between them come at once, and collide where they differ. `-` is silence, which is also what a question gets that is not there.
-- `@` is when the answer starts, in cycles of the field after the end of the question. Without it, it comes as the standards have it. `bad` damages it.
+- `@` is when the answer starts, in cycles of the field after the end of the question. Without it, it comes as the standards have it. `bad` damages it. In ISO15693 only the bits say so, because the chip does not look at them.
 - The same question can be there more than once. Then each time takes the next one, and after the last comes the first.
 
 **`asks`** is a reader for when the chip is a card. It does one line after the other, and reads `busy` until it is done:

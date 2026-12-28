@@ -5,7 +5,7 @@
 
 mod support;
 
-use oxiflipper_ccid::{Atr, AtrFault, Command, Commands, Protocol, Protocols, Reader, Status, Step};
+use oxiflipper_ccid::{Atr, AtrFault, Command, Commands, Protocol, Protocols, Reader, Reply, Status, Step};
 use proptest::prelude::*;
 use support::{packets, say, test_card};
 
@@ -127,6 +127,29 @@ fn long_echo(length: usize) -> Vec<u8> {
     let size = u16::try_from(length).expect("it fits in a command").to_be_bytes();
     let data = (0..length).map(|at| (at % 251) as u8);
     [1, 4, 0, 0, 0].into_iter().chain(size).chain(data).chain([0, 0]).collect()
+}
+
+#[test]
+fn a_command_is_told_as_it_was_sent() {
+    let short: [&[u8]; 6] = [
+        &[1, 1, 0, 0],
+        &[1, 2, 0, 0, 0],
+        &[1, 2, 0, 0, 255],
+        &[1, 3, 7, 8, 2, 5, 6],
+        &[1, 4, 0, 0, 2, 5, 6, 0],
+        &[1, 2, 0, 0, 0, 0, 0],
+    ];
+    let mut rooms = rooms(70_000);
+    let mut computer = Computer::new(Commands::Long, Protocols::Both, &mut rooms);
+    for command in short.into_iter().chain([&long_echo(300)[..]]) {
+        let mut heard = Vec::new();
+        let card = |command: Command<'_>, reply: &mut Reply<'_>| {
+            heard = command.bytes().collect();
+            test_card(command, reply)
+        };
+        say(&mut computer.reader, computer.atr, card, &message(TRANSFER, 7, [0; 3], command));
+        assert_eq!(heard, command);
+    }
 }
 
 #[test]

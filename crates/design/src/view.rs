@@ -129,25 +129,7 @@ impl<'a> View<'a> {
         };
         let canvas = &mut canvas.plain_if(self.is_plain());
         let portrait = canvas.is_portrait();
-        let mut area = canvas.area();
-        if let (Some(tabs), false) = (&self.tabs, portrait) {
-            let place = area.take_left(15);
-            tabs.draw(&mut canvas.part(place));
-            area.take_left(1);
-        }
-        let mut foot = Area::new(0, 0, 0, 0);
-        self.foot(content, portrait, &mut |part| foot = area.take_bottom(part.height(canvas)));
-        if portrait {
-            if let Some(status) = &self.status {
-                let place = area.take_top(11);
-                status.draw(&mut canvas.part(place));
-            }
-            if let Some(tabs) = &self.tabs {
-                let place = area.take_top(14);
-                tabs.draw(&mut canvas.part(place));
-            }
-        }
-        self.title(content, canvas, &mut area);
+        let [area, foot] = self.places(content, canvas);
         let is_drawn = self.drawn.is_some();
         if self.more.is_some()
             && !is_drawn
@@ -178,34 +160,70 @@ impl<'a> View<'a> {
         let is_target = self.is_guarded();
         match content {
             _ if is_drawn => self.drawn.into_iter().for_each(|draw| draw(part)),
-            Content::List(list) | Content::Menu(list) => list.draw(part),
+            Content::List(list) | Content::Menu(list) => apart(|| list.draw(part)),
             Content::Invite(message) if is_target && !part.can_offer_hold() => {
                 Message { heading: "", body: "", ..*message }.draw(part);
             }
-            Content::Message(message) | Content::Invite(message) => message.draw(part),
-            Content::Journey(journey) => journey.draw(part),
-            Content::Loading(words) => load(part, words),
-            Content::Question(question) => question.draw(part),
-            Content::Found(found) => found.draw(part),
+            Content::Message(message) | Content::Invite(message) => apart(|| message.draw(part)),
+            Content::Journey(journey) => apart(|| journey.draw(part)),
+            Content::Loading(words) => apart(|| load(part, words)),
+            Content::Question(question) => apart(|| question.draw(part)),
+            Content::Found(found) => apart(|| found.draw(part)),
             Content::Pad(pad) => {
-                pad.draw(part);
+                apart(|| pad.draw(part));
                 if let (Some(held), false) = (&self.held, portrait) {
                     Pad::draw_held(part, held);
                 }
             }
-            Content::Value(value) => value.draw(part),
-            Content::Dial(dialing) => dialing.draw(part),
-            Content::Details(details) => details.draw(part, is_target),
-            Content::Page(page) => page.draw(part, is_target),
-            Content::Graph(graph) => graph.draw(part),
+            Content::Value(value) => apart(|| value.draw(part)),
+            Content::Dial(dialing) => apart(|| dialing.draw(part)),
+            Content::Details(details) => apart(|| details.draw(part, is_target)),
+            Content::Page(page) => apart(|| page.draw(part, is_target)),
+            Content::Graph(graph) => apart(|| graph.draw(part)),
             Content::Keyboard { keyboard, words } => {
                 keyboard.draw(part, self.title.text, words);
             }
-            Content::Typewriter { typewriter, words } => typewriter.draw(part, words),
+            Content::Typewriter { typewriter, words } => apart(|| typewriter.draw(part, words)),
             Content::Drawing(_) => {}
         }
         // After the words, because what they look like decides what OK may do.
         self.foot(content, portrait, &mut |part| part.draw(&mut canvas.part(foot)));
+    }
+
+    /// Draws what is around the picture and the words of a message, and gives the place for those. It is for an app that
+    /// draws that part itself, and has nothing in it of all the other contents, which an app would have a copy of.
+    pub fn draw_around(&self, canvas: &mut Canvas<'_>) -> Area {
+        let [mut area, foot] = self.places(&self.content, canvas);
+        if let Content::Message(message) = &self.content {
+            message.draw_progress(canvas, &mut area);
+        }
+        self.foot(&self.content, canvas.is_portrait(), &mut |part| part.draw(&mut canvas.part(foot)));
+        area
+    }
+
+    /// Draws what is over the content, and beside it, and gives the place for the content and that for the foot.
+    fn places(&self, content: &Content<'_>, canvas: &mut Canvas<'_>) -> [Area; 2] {
+        let portrait = canvas.is_portrait();
+        let mut area = canvas.area();
+        if let (Some(tabs), false) = (&self.tabs, portrait) {
+            let place = area.take_left(15);
+            tabs.draw(&mut canvas.part(place));
+            area.take_left(1);
+        }
+        let mut foot = Area::new(0, 0, 0, 0);
+        self.foot(content, portrait, &mut |part| foot = area.take_bottom(part.height(canvas)));
+        if portrait {
+            if let Some(status) = &self.status {
+                let place = area.take_top(11);
+                status.draw(&mut canvas.part(place));
+            }
+            if let Some(tabs) = &self.tabs {
+                let place = area.take_top(14);
+                tabs.draw(&mut canvas.part(place));
+            }
+        }
+        self.title(content, canvas, &mut area);
+        [area, foot]
     }
 
     /// Whether something here acts on the thing in the title.
@@ -423,6 +441,13 @@ impl Tabs<'_> {
         let line = if portrait { Area::new(0, height - 1, width, 1) } else { Area::new(width - 1, 0, 1, height) };
         canvas.fill(line, Ink::Dark);
     }
+}
+
+/// Does this in a call of its own. The stack is small, and the compiler would give one function the room of all kinds of
+/// content at once.
+#[inline(never)]
+fn apart<T>(work: impl FnOnce() -> T) -> T {
+    work()
 }
 
 impl fmt::Debug for View<'_> {

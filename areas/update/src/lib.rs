@@ -54,8 +54,8 @@ pub struct Update {
     end: Option<End>,
     /// The newest version there is, when a program that knows it said so.
     newest: Option<Version>,
-    /// The version in use.
-    here: Text<16>,
+    /// For a picture, which shows the same version whatever this one is.
+    is_made_up: bool,
     language: Language,
     /// How fast this card was the last time.
     speed: Speed,
@@ -406,13 +406,18 @@ impl Update {
             last: None,
             end: None,
             newest: None,
-            here: Text::of(VERSION),
+            is_made_up: false,
             language: Language::English,
             speed: Speed::default(),
             asked: None,
             said: Text::default(),
             not_opened: None,
         }
+    }
+
+    /// The version in use.
+    const fn here(&self) -> &'static str {
+        if self.is_made_up { scenes::HERE } else { VERSION }
     }
 
     /// For a package that is not read yet.
@@ -438,7 +443,7 @@ impl Update {
                 Some((last.story.as_ref()?, last.asked.is_none()))
             }
             BeforePages::More => {
-                let package = self.packages.of(packages::version(self.here.as_str())?)?;
+                let package = self.packages.of(packages::version(self.here())?)?;
                 package.news.map(|_| (&package.place, false))
             }
         }
@@ -566,7 +571,7 @@ impl Update {
     }
 
     fn choose_newest(&mut self) {
-        let here = packages::version(self.here.as_str());
+        let here = packages::version(self.here());
         self.chosen = self.packages.newest().filter(|package| package.version() > here).cloned();
     }
 
@@ -1313,7 +1318,7 @@ impl Area for Update {
         let problem = trouble.map(|trouble| for_program(&trouble.problem, trouble.code.as_str()));
         match (self.asked, &self.end) {
             (Some(Operation::UpdateList), _) => JobFound::UpdateList(UpdateListResult {
-                version: self.here.as_str(),
+                version: self.here(),
                 packages: self.said.as_str(),
                 has_more: self.packages.is_cut,
             }),

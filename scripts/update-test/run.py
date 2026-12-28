@@ -6,8 +6,8 @@
     run.py [--cuts N] [--seed N] [--pictures FOLDER] [--momentum FOLDER] target/bundle/oxiflipper-0.1.0
 
 What it looks at is the flash, the light, the display and the program that runs. The device has the older of two firmwares,
-and a card with a package of the new one. Both are the one of the bundle, and each has 200 KB of its own behind it, so
-that there is something to write.
+and a card with a package of the new one. Both are the one of the bundle, and each has up to 200 KB of its own behind it, as
+much as there is room for, so that there is something to write.
 
 It also listens to what the resident part and the updater tell the two radio chips before anything else.
 
@@ -75,6 +75,8 @@ MODE, UPDATE = 0x10F1, 3 << 16
 """The two words beside the clock with which a firmware asks for an update."""
 NOTES, IT_WORKS = 0x4000_2890, 0x0F11_0100
 """The word beside the clock where a firmware on trial says that it works."""
+PULLS, HELD = 0x5800_0420, [0, 1 << 8, 1 << 0, 1 << 1 | 1 << 8 | 1 << 9 | 1 << 13]
+"""The pulls that stay on through a restart: up and down for port A, and then for port B."""
 SAVED, SAVED_WORDS = 4240, 4160
 """The size of what the emulator keeps while it is off, and where the words beside the clock are in it."""
 
@@ -91,7 +93,9 @@ SHORTEST = 100
 """In ns. Neither data sheet asks for more between two edges, or between two times that a chip is selected."""
 
 TAIL = 200 << 10
-"""How much each firmware has that the other one has not."""
+"""How much each firmware has at most that the other one has not."""
+END = 816 << 10
+"""Where the pages of a firmware end."""
 LINES = 12
 """How many of the log to show."""
 PATIENCE = 300
@@ -330,6 +334,12 @@ class Flipper:
             raise Wrong(f"The emulator has not all of scripts/emulator/patches: {said}")
         return [Heard.read(line) for line in said.split(";") if line]
 
+    def check_pulls(self) -> None:
+        """The motor, the speaker, the infrared light, the RFID coil and two wires of the display never float."""
+        said = self.command(f"xp /4wx {PULLS:#x}").split(":")[1]
+        if [int(word, 16) for word in said.split()[:4]] != HELD:
+            raise Wrong(f"These wires are held: {said}")
+
     def flash(self) -> bytes:
         return self.image.read_bytes()
 
@@ -406,10 +416,14 @@ class Walk:
         self.bundle, self.scratch, self.pictures = scratch / "package", scratch, pictures
         # The older firmware differs only in what comes after it, so this one is good for both.
         self.elf = bundle.absolute().parent / "build/thumbv7em-none-eabihf/release/oxiflipper"
-        grow(bundle, self.bundle, random.randbytes(TAIL))
+        (at, image), *_ = pieces(bundle)
+        tail = min(TAIL, END - at - len(image))
+        if tail < PAGE:
+            raise Wrong("Nothing fits behind this firmware, so two of them would be the same.")
+        grow(bundle, self.bundle, random.randbytes(tail))
         package = pieces(self.bundle)
         ((at, image),) = package
-        older = [(at, image[:-TAIL] + random.randbytes(TAIL))]
+        older = [(at, image[:-tail] + random.randbytes(tail))]
         blank = b"\xff" * SIZE
         self.new, self.old = written(blank, package), written(blank, older)
         self.end = max(at + len(piece) for at, piece in package)
@@ -579,10 +593,12 @@ class Walk:
         with self.flipper(self.old) as flipper:
             flipper.on()
             self.until_home(flipper, self.old)
+            flipper.check_pulls()
             flipper.hold("left", 1500)
             flipper.command("system_reset")
             flipper.waits()
             flipper.press_until("left", lambda: flipper.runs() in ST)
+            flipper.check_pulls()
             # The key can still be down, and after a reset that would be the recovery again.
             flipper.off()
             flipper.on()

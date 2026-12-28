@@ -3,6 +3,8 @@
 use oxiflipper_arcade::{Tilt, number};
 use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, LINE, Line, Weight, drawing};
 
+use oxiflipper_kit::{Mark, draw_key};
+
 use crate::{
     game::{Ball, Game},
     words::Words,
@@ -45,7 +47,7 @@ pub fn game(game: &Game, fps: Option<u32>, words: &Words, canvas: &mut Canvas<'_
     }
     let (x, y) = match game.ball {
         Ball::Waiting => {
-            canvas.write(words.throw, width / 2, height - 26, Align::Center, Weight::Bold);
+            draw_key(canvas, (Mark::Ok, words.throw), width / 2, height - 26, Align::Center);
             (game.paddle, shape.rest())
         }
         Ball::Flying { x, y, .. } => (x, y),

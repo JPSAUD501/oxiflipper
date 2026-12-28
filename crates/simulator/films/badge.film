@@ -1,6 +1,9 @@
 # A badge of 125 kHz is read, saved and used.
+open rfid
+screen rfid.home
+film
 wait 600
-press left ok
+press ok
 screen rfid.read
 wait 1200
 badge EM4100 0A5C3F0177

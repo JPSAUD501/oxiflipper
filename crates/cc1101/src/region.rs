@@ -45,7 +45,7 @@ impl Region {
         Self { country, bands, count: COUNT }
     }
 
-    /// From the bytes of the file. `None` when it is damaged, and then the factory's number counts.
+    /// From the bytes of the file. `None` when it is damaged.
     pub fn read(bytes: &[u8]) -> Option<Self> {
         let mut region = Self { country: [0; 2], bands: [NO_BAND; MOST], count: 0 };
         read(bytes, &mut region).ok()?;

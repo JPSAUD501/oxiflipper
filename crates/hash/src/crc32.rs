@@ -4,7 +4,7 @@
 #[derive(Clone, Copy, Debug)]
 pub struct Crc32(u32);
 
-/// For half a byte. One for a whole byte has 1 KB, and the updater has no room for that.
+/// For four bits at a time. A table for eight would be 1 KB, and the updater has no room for that.
 const TABLE: [u32; 16] = {
     let mut table = [0; 16];
     let mut at = 0;
@@ -39,11 +39,9 @@ impl Crc32 {
     }
 
     pub fn add(&mut self, bytes: &[u8]) {
+        let half = |sum: u32| sum >> 4 ^ TABLE[sum as usize & 15];
         for byte in bytes {
-            self.0 ^= u32::from(*byte);
-            for _ in 0..2 {
-                self.0 = TABLE[(self.0 & 15) as usize] ^ self.0 >> 4;
-            }
+            self.0 = half(half(self.0 ^ u32::from(*byte)));
         }
     }
 

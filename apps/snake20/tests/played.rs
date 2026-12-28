@@ -103,6 +103,8 @@ fn what_was_not_saved_is_saved_once_there_is_a_card() {
         let scene = Snake20::SCENES.last().expect("a scene");
         let mut stage = Stage::<Snake20>::play(scene, Language::English, Turn::Landscape);
         stage.change_slot(|slot| *slot = Slot::new(card));
+        // From the list to the end, and then out.
+        stage.press(Key::Back);
         stage.press(Key::Back);
         assert!(stage.has_left());
         assert_eq!(stage.slot().text("best.txt"), Some(kept));

@@ -25,6 +25,8 @@ const REST_OF_SILENCE: Duration = Duration::from_millis(3);
 pub(crate) trait Role {
     /// The computer starts over.
     fn reset(&self) {}
+    /// The computer set the device up, or woke, and is there from now on.
+    fn begins(&self) {}
     fn told(&self, line: &Line, request: Request, data: &[u8]) -> Option<()>;
     fn asked<'a>(&self, request: Request, room: &'a mut [u8]) -> Option<&'a [u8]>;
 }
@@ -210,10 +212,16 @@ impl Handler for Requests<'_> {
     }
 
     fn configured(&mut self, is_set_up: bool) {
+        if let Some(role) = self.role.filter(|_| is_set_up) {
+            role.begins();
+        }
         self.line.set_up(is_set_up);
     }
 
     fn suspended(&mut self, is_asleep: bool) {
+        if let Some(role) = self.role.filter(|_| !is_asleep) {
+            role.begins();
+        }
         self.line.sleeps(is_asleep);
     }
 

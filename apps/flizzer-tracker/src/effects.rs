@@ -3,7 +3,7 @@
 //! What the effects are called. A command is the number of the effect, and then a value of two digits. Those of the
 //! family E have only one digit for the value.
 
-use oxiflipper_kit::Both;
+use oxiflipper_kit::{Both, Language};
 
 use crate::song::program;
 
@@ -94,8 +94,8 @@ pub fn find(command: u16) -> Option<usize> {
     EFFECTS.iter().position(|effect| effect.code == code)
 }
 
-pub fn name(command: u16) -> Option<&'static Both<&'static str>> {
-    find(command).map(|at| &EFFECTS[at].name)
+pub fn name(command: u16, language: Language) -> Option<&'static str> {
+    find(command).map(|at| *EFFECTS[at].name.of(language))
 }
 
 /// How much the value can be, and none for an effect that has no value.

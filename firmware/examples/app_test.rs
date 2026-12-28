@@ -84,7 +84,13 @@ mod watch;
 
 /// There is no date here that could be too old after a sleep.
 mod calendar {
+    use oxiflipper_services::calendar::{Stamp, at};
+
     pub fn slept() {}
+
+    pub fn now() -> Stamp {
+        at(0)
+    }
 }
 
 mod made {
@@ -275,7 +281,7 @@ impl Crash {
     }
 
     fn is_told_right(self) -> bool {
-        let Some((Last::Crash, Some(record))) = crash::last() else { return false };
+        let (Some(Last::Crash), Some((record, _))) = (crash::last(), crash::waiting()) else { return false };
         let wrong = Cause::Fault(record::Fault { status: 0x82, address: Some(NOWHERE) });
         let (cause, place) = match self {
             Self::HangBesideAnApp => (Cause::Hang, hang as fn() as usize),
@@ -431,7 +437,12 @@ async fn compare<A: App>(
     let (mut random, mut files, mut sound, mut device) = (Random::new(RANDOM), Memory { text }, Mute, Mute);
     let mut hardware = NoHardware;
     let mut now = u32::MAX - 3_000;
-    let mut here = A::open(None, &mut with(now, &mut random, &mut files, &mut sound, &mut device, &mut hardware));
+    let mut here = {
+        let with = &mut with(now, &mut random, &mut files, &mut sound, &mut device, &mut hardware);
+        let mut here = A::open(None, with);
+        here.opened(None, with);
+        here
+    };
     let mut opened = guest.tell(Event::Open { file: None, random: RANDOM }, at(now), |_| ()).await;
     let mut same = 0;
     for number in 0..steps {
@@ -738,7 +749,7 @@ impl Files for Memory {
         Err(Trouble::Protected)
     }
 
-    fn make(&mut self, _: &str, _: u32) -> Result<(), Trouble> {
+    fn lengthen(&mut self, _: &str, _: u32) -> Result<u32, Trouble> {
         Err(Trouble::Protected)
     }
 
@@ -799,8 +810,8 @@ impl oxiflipper_sandbox::Files for Memory {
         Files::add(self, name, bytes)
     }
 
-    async fn make(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
-        Files::make(self, name, size)
+    async fn lengthen(&mut self, name: &str, size: u32) -> Result<u32, Trouble> {
+        Files::lengthen(self, name, size)
     }
 
     async fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble> {

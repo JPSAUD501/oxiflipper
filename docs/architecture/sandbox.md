@@ -2,7 +2,7 @@
 
 An app that somebody else wrote runs on the device without being trusted. It cannot reach the firmware, the chip or any file outside of one folder, it cannot keep the device from answering, and the person can always leave it. This page is about how that holds, and what it asks of whoever touches it. [External apps](apps.md) is about writing one.
 
-It runs in the [emulator](emulator.md), and was never tried on a device. The firmware that a person gets opens no app yet: nothing there starts one, and the list of apps is not there. [What the emulator proves](#what-the-emulator-proves) says what to try first.
+It runs in the [emulator](emulator.md), and was never tried on a device. The firmware that a person gets opens no app yet: what runs one from the card is there, and the task and the screens that ask for it are not. [What the emulator proves](#what-the-emulator-proves) says what to try first.
 
 | | A [module](modules.md) | An app |
 | --- | --- | --- |
@@ -17,9 +17,11 @@ It runs in the [emulator](emulator.md), and was never tried on a device. The fir
 cargo apps                            # makes the packages, in target/apps, and prints what each takes
 cargo apps --example app_test         # also a firmware with the packages in it, for the trial
 scripts/app-test/run.py target/thumbv7em-none-eabihf/release/examples/app_test EMULATOR
+cargo apps --example mods_test        # opens them from a card, in the real shell, with the light and the speaker
+scripts/mods-test/run.py target/thumbv7em-none-eabihf/release/examples/mods_test EMULATOR
 ```
 
-An app becomes a package with one file in [`firmware/apps/src/bin`](../../firmware/apps/src/bin), which names its type and how much stack it gets. [`oxiflipper-calls`](../../crates/calls/src/lib.rs) is what crosses, [`oxiflipper-sandbox`](../../crates/sandbox/src/lib.rs) is all that the firmware decides and is tested on a computer, and [`cage.rs`](../../firmware/src/cage.rs) is the chip.
+Every app of the list in [`crates/apps`](../../crates/apps/src/lib.rs) becomes a package. All of them are built once, as one library, and each is linked from there by its name. [`oxiflipper-calls`](../../crates/calls/src/lib.rs) is what crosses, [`oxiflipper-sandbox`](../../crates/sandbox/src/lib.rs) is all that the firmware decides and is tested on a computer, [`cage.rs`](../../firmware/src/cage.rs) is the wall in the chip, and [`app.rs`](../../firmware/src/platform/app.rs) gives an open app its memory, its light and its sound.
 
 ## How it is kept in
 
@@ -33,9 +35,9 @@ An app becomes a package with one file in [`firmware/apps/src/bin`](../../firmwa
 
 **What the core takes back is the firmware's own copy.** When an app comes out, the core leaves its registers on the stack of the app, with where it goes on and its status. The app chooses where that is, and it may be on the desk, right under the answer that it asks for. The core believes that status: with the number of an exception in it, the way in fails as a fault of the firmware, and the device stops. So the firmware copies those 104 bytes before it writes anything, and puts them back as the last thing before the app goes on. What the app loses then is its own answer.
 
-**One app is open at a time,** because there is one memory protection. Whoever opens an app lends it the only [`Seat`](../../firmware/src/cage.rs), so a second one does not compile while the first is there.
+**One app is open at a time,** because there is one memory protection. [`Host`](../../firmware/src/platform/app.rs) has the only [`Seat`](../../firmware/src/cage.rs), and [`Keeper`](../../crates/sandbox/src/shelf/mod.rs) closes the app that is there before it opens the next one.
 
-**It gets two seconds of its own for each event.** What the firmware or the card takes meanwhile does not count, but each thing that it asks for costs it at least 100 µs, so one that asks forever ends too. That is still up to 20,000 requests for one event, and nobody knows how long a card takes for them, because its driver is not there. Whoever brings it measures that, and limits their number if it is too long. One that always wants to go on at once is called again after 10 ms.
+**It gets two seconds of its own for each event.** What the firmware or the card takes meanwhile does not count, but each thing that it asks for costs it at least 100 µs, so one that asks forever ends too. That is still up to 20,000 requests for one event, and as many reads take 35 seconds in the emulator, whose card is faster than a real one. Their number has no limit of its own, because nobody waits for them: the screen, the panel and the other tasks go on, and the app is closed two seconds after somebody asks for it. One that always wants to go on at once is called again after 10 ms.
 
 **The firmware draws, and never the app.** After each event an app says its whole screen, and [`Screen`](../../crates/sandbox/src/guest.rs) keeps it. So the screen, the clock, the light and Back work while the app is busy or hangs.
 
@@ -75,7 +77,7 @@ The plan was five. What an app can ask for grows with every area, and a call for
 
 ## What an app may do
 
-**Without asking: a screen, and files in one folder of its own** in `/ext/apps_data`, and the one file that the person chose last, only to read: what they opened the app with, or took from the list of the whole card. A name that leads anywhere else has nothing behind it. **But the package itself says which folder that is,** so one can name the folder of another app, and read and change what is there. Nothing stops that yet. Whoever writes the list of apps has to settle whose a folder is before the first app opens from it. [`Right`](../../crates/kit/src/rights.rs) is what it can ask for besides that. The files answer to theirs: [`Home`](../../crates/sandbox/src/files.rs) lists and reads the rest of the card with `AllFiles`, and changes it with `Write`. Whoever answers [`Device::fact`](../../crates/kit/src/device.rs) checks `Identity`. The calls of [`Hardware`](../../crates/kit/src/hardware.rs) cross as a value for each part of it, such as [`NfcRequest`](../../crates/calls/src/nfc.rs), [`Wired`](../../crates/calls/src/wires.rs) or [`Computer`](../../crates/calls/src/computer.rs), and what comes by itself crosses as [`Told`](../../crates/calls/src/news.rs). What the app names no right for is refused on its own side already, by [`NoHardware`](../../crates/kit/src/hardware/none.rs), so the code that would ask is not in it.
+**Without asking: a screen, and files in one folder of its own** in `/ext/apps_data`, and the one file that the person chose last, only to read: what they opened the app with, or took from the list of the whole card. A name that leads anywhere else has nothing behind it. [`Right`](../../crates/kit/src/rights.rs) is what it can ask for besides that. The files answer to theirs: [`Home`](../../crates/sandbox/src/files.rs) lists and reads the rest of the card with `AllFiles`, and changes it with `Write`. Whoever answers [`Device::fact`](../../crates/kit/src/device.rs) checks `Identity`. The calls of [`Hardware`](../../crates/kit/src/hardware.rs) cross as a value for each part of it, such as [`NfcRequest`](../../crates/calls/src/nfc.rs), [`Wired`](../../crates/calls/src/wires.rs) or [`Computer`](../../crates/calls/src/computer.rs), and what comes by itself crosses as [`Told`](../../crates/calls/src/news.rs). What the app names no right for is refused on its own side already, by [`NoHardware`](../../crates/kit/src/hardware/none.rs), so the code that would ask is not in it.
 
 **The firmware decides, and not the shim in the app.** [`Guard`](../../crates/sandbox/src/guard.rs) sees each request before a driver does. It goes by the rights that the app names and that the person gave, by whether the device is locked, by whether the key that the app is hearing of `sends` on the picture, and `commits` for a lock that is for ever, and by what such a key began before. What the key does it reads from the last screen of the app itself, which it draws once more for that. What the hardware can never do stops there as well, so a driver only gets what is possible. It never sees the name that an app has for a file either, only where that is on the card, after the same check as for any file. Whoever has them gives them as one [`Drivers`](../../crates/sandbox/src/drivers.rs), and nobody does yet, so in a package all of it is refused.
 
@@ -87,7 +89,23 @@ The plan was five. What an app can ask for grows with every area, and a call for
 
 **There is no right to send.** An app that listens to a radio says so with a right, and one that sends gets a key of the person for each signal. The firmware makes the event of a key, so it knows whether the person just pressed one, on which screen, and that it is not used up. The answer to a request to send goes by that. A setting for one yes for a session belongs in the same place. An app that says that it is sending is not believed either: the light for that only comes from whoever sends.
 
+**A folder belongs to the first app that the person allowed with it.** The package says which folder it wants, and anybody can write the name of another app's there. So the device keeps whose each folder is, by the `id` of the app, and a second one that wants it gets the same name with a number behind it. It stays the folder of the first until that one is deleted with its files. In the same way an app only takes over old files from the few places where Momentum's apps left them, which are in [`old.rs`](../../crates/sandbox/src/shelf/old.rs), and not from any place that its package names.
+
 **What a person allowed is one file,** by its hash, with the rights that they gave. It is compared again while the app is loaded, and not a byte of it runs before all of them are right. A new version of an app is another file and another question.
+
+**The device keeps what was allowed on the card, under a seal.** `/ext/.mods/allowed` has a line for each app, and a hash over them with 32 random bytes that never leave the device. An app with `Write`, or a program on a computer, can change the file, and then it is as if there was none and the person is asked again. What the seal does not stop is an older file of the same device that somebody puts back: it brings back what the person had allowed at that time, for exactly those files. It takes a right that the person gave, or the card in another hand, and gives nothing that they never said yes to.
+
+## The apps on the card
+
+[`shelf`](../../crates/sandbox/src/shelf/mod.rs) answers whoever asks about apps, behind the port [`Shelf`](../../crates/ports/src/mods.rs).
+
+**The list is a file, made again only when `apps` changed.** To make it the start of every package has to be read, which nobody waits for twice. So `/ext/.mods/list` has a line of one length for each, in the order of their names, and a hash of all paths, sizes and dates in `/ext/apps`. It has at most 512, and two files with one `id` are one app, the newer of them.
+
+**One question at a time, and an order between them.** The screen comes first, and a program that asks while an app is open hears that it is busy. When the screen asks for something else, the person has left the app, so it closes and then the question is answered. Installing, deleting and putting back are done or not done: before the first change they can be stopped, and after it they go to their end.
+
+**What an open app asks of the card goes in the order in which a person misses it:** what they answered, then their keys, then what the app only wanted to be told. The list of files for a question comes between those, so an app that reads without end keeps nobody from choosing a file.
+
+**The shell is between the person and the app.** [`Beside`](../../crates/sandbox/src/beside.rs) puts an open app over the screen that opened it. Behind the quick panel and the lock it goes on without the light, the sound, the motor and the keys, and "Close" in the panel ends it. It gets two seconds to save then, and is over after them whatever it does. When it does not answer Back for half a second, the next Back ends it. When it breaks, only it ends, and whoever opened it hears `Refusal::Broke` and has the sentence.
 
 ## The package
 
@@ -119,6 +137,8 @@ A file `.oxi`, of numbers with the lowest byte first:
 
 QEMU has the memory protection of this core, with its regions and their eighths, the levels of privilege, and the faults with their addresses. [`app_test`](../../firmware/examples/app_test.rs) runs four real apps there, step by step beside the same app without a cage, and their pictures are the same. Then [one app](../../firmware/apps/examples/hostile.rs) tries every way out that we know, and after each the next one runs. Before all of that the trial crashes by itself: alone, while an app is open, while one runs, with a task that hangs beside one, and while DMA writes over the arena. The start after each has the right record.
 
+[`mods_test`](../../firmware/examples/mods_test.rs) opens the apps from a card, as the device will: from the list, after a yes, in the real shell, with keys. There an app has the light, the motor and the speaker, loses them to the panel and gets only the steady light back. It cannot read, list or change what is in the folder of another. One that panics or hangs ends alone, with its error, and the panel closes one that hangs. One reads 20,000 times. After all of that every byte of the arena is free, the list is the same and the next app opens. With five apps on the card the list takes 49 ms to make, and Counter 75 ms from the question to its first screen, with a card that answers at once.
+
 What it cannot say, from the ARMv7-M Architecture Reference Manual (DDI 0403E.e) where it says **Read**:
 
 - **Nobody without privileges reads the core's own registers,** wherever the regions are: these addresses never go through the memory protection, and give a bus error (**Read**, B3.2 and B3.5). There are two exceptions. The bits that would open the first, a register that starts an interrupt, are off, and nothing turns them on. The other is where a debug probe listens.
@@ -127,6 +147,20 @@ What it cannot say, from the ARMv7-M Architecture Reference Manual (DDI 0403E.e)
 - **The registers for floats go to the stack at once,** and not when somebody needs them, which is how the core starts. Otherwise a fault that belongs to the app could come while the firmware works. It costs each interrupt that comes while an app calculates with floats some more cycles, which nobody measured.
 - **How long anything takes.** The emulator counts instructions: about 780 for a call and its answer.
 
+## How much memory an app gets
+
+**All that an app needs is in memory while it is open:** its code, its constants, what it keeps, the room that it asked for, its stack and its desk. Together that is at most 112 KB, so that a module of the firmware fits beside it. `cargo apps` prints what each takes and fails when one takes more. The few that do are in a list in [`apps.rs`](../../tools/modules/src/bin/apps.rs) with how much they may take, and that list only gets shorter.
+
+**Nobody says how much stack an app gets.** [`packages.rs`](../../tools/modules/src/packages.rs) counts it in the instructions: the deepest way from the start, twice the deepest function that is only called through a pointer, what a panic takes, and 1,024 bytes over that. In a run of the scenes of all apps on an emulated core none came closer than 752 bytes to the count without those 1,024.
+
+**What makes an app large is seldom its own.** These cost the most, and none is to be seen in the source:
+
+- **A state that is made as a value.** The compiler copies what `App::open` returns over the stack two or three times. An app that keeps more than a few hundred bytes has [`App::CLOSED`](../../crates/kit/src/app.rs) and `App::begin` instead, and begins in the place where it stays.
+- **A part of a text by its place,** such as `&text[3..]`. The panic for a wrong place quotes the text, and that brings 6 KB of code and tables. `text.get(3..)` brings nothing.
+- **A float that is read or written as text,** which brings 20 KB of the standard library.
+- **The cable and Bluetooth,** in an app that only types with `Ask::Type`. It says so with `App::HAS_LINKS`, and then nothing of them is in its program.
+- **Texts and tables that are needed one at a time.** In [`App::FILES`](apps.md) they stay on the card until then.
+
 ## What it costs
 
 Read from what the linker made, and for Momentum from the `firmware.elf` and the `.fap` files of `mntm-012`. An app has the stack in its memory there too, which is 2,048 bytes in all four.
@@ -134,17 +168,21 @@ Read from what the linker made, and for Momentum from the `firmware.elf` and the
 | | Oxiflipper | Momentum |
 | --- | --- | --- |
 | Flash, to load and run apps | 13,122 bytes | 7,036 bytes |
+| Flash, for the list, the rights, the trash, the shell around an app and its questions | About 125 KB | Not measured |
 | Flash, for the table of functions that apps call | None | 25,392 bytes |
-| RAM, always | 249 bytes | 5 bytes |
-| RAM, while an app is open | 4 KB for its screen, 2,320 bytes for the task that waits for it | Not measured |
+| RAM, always | 2.3 KB, of which 1,820 bytes are the questions of the two who can ask | 5 bytes |
+| RAM, while an app is open | 30 KB of the arena: 14,184 bytes for its screen and its questions, 7,640 for the task that waits for it, 5,736 for its sound, 2,776 for its messages | Not measured |
+| RAM, while the list is made | 33 KB of the arena, to put it in order | Not measured |
 
 | | File | Memory | Momentum's file | Momentum's memory, without what it takes from the heap |
 | --- | --- | --- | --- | --- |
-| Counter | 13,155 | 22,528 | 3,792 | 2,887 |
-| Tetris | 40,281 | 52,224 | 7,000 | 4,663 |
-| QR Code | 45,891 | 71,680 | 15,512 | 10,665 |
-| Barcode | 62,598 | 81,920 | 36,576 | 16,667 |
+| Counter | 34,972 | 48,128 | 3,792 | 2,887 |
+| Tetris | 47,572 | 62,464 | 7,000 | 4,663 |
+| QR Code | 60,222 | 79,872 | 15,512 | 10,665 |
+| Barcode | 71,089 | 94,208 | 36,576 | 16,667 |
 
 **An app of ours is much larger, and that is the price of the wall.** Momentum's apps can call more than 2,600 functions of the firmware directly, with nothing between them. Ours bring their own copy of what they use of `kit` and `design`, both languages, a desk, and a stack that is large enough for the deepest call. The arena has 112 KB, so one app fits at a time, with room for a module beside most of them.
+
+**The stack of the tasks is what is short.** All of them share 14 KB, and the compiler puts what a future waits for into whoever waits, with the room of all kinds of work at once. [`apart`](../../crates/sandbox/src/apart.rs) keeps such work in calls of its own. The deepest way through an app takes 12.7 KB, read from the instructions. Whoever adds a kind of work that waits for the card puts it apart, too.
 
 **A hard screen keeps everything else waiting for up to 17 ms.** The firmware draws it in one go, in a task, and a text is laid out once for each picture. What each kind of screen takes, with ordinary texts and with the hardest that we found, is in [Interface](../design/interface.md#how-long-a-picture-takes). The trial has two of the hardest beside a task that wants its turn every 10 ms, and fails when that waits longer than 30 ms, with these 10 in it. This counts instructions too, and a real core waits for its flash as well.

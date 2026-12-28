@@ -114,7 +114,7 @@ impl Among {
 }
 
 /// The groups that have a mod.
-#[derive(Default, Stays)]
+#[derive(Stays)]
 pub(crate) struct Groups {
     known: [bool; KNOWN.len()],
     /// Those that the person made, by name.
@@ -123,6 +123,13 @@ pub(crate) struct Groups {
     pub is_cut: bool,
     /// How many mods there are. None until all of this is known.
     pub mods: Option<u16>,
+}
+
+impl Default for Groups {
+    fn default() -> Self {
+        let folders = [const { Folder::EMPTY }; Self::MOST];
+        Self { known: [false; KNOWN.len()], folders, count: 0, is_cut: false, mods: None }
+    }
 }
 
 impl Groups {

@@ -3,6 +3,7 @@
 use core::f32::consts::FRAC_1_SQRT_2;
 
 use oxiflipper_design::{Align, Area, Canvas, Font, Ink, LINE, Line, Weight, drawing};
+use oxiflipper_kit::{Mark, draw_key, draw_mark, key_width};
 
 use crate::game::{Arch, BUMPER_GLOW, Game, Phase, flipper_end};
 use crate::point::{Point, root};
@@ -49,8 +50,9 @@ fn draw_tall(game: &Game, words: &Words, canvas: &mut Canvas<'_>) {
         Phase::Waiting => {
             let ball = table.balls.first().map_or(0, |ball| round(ball.at.y / 10.0));
             let y = if ball < TALL / 2 { TALL * 5 / 8 } else { TALL / 4 };
-            let words = Line::from_format(format_args!("OK: {}", words.launch));
-            draw_sign(words.as_str(), Weight::Regular, y, true, canvas);
+            let key = (Mark::Ok, words.launch);
+            let sign = clear_sign(key_width(key), y, canvas);
+            draw_key(canvas, key, sign.x, sign.y, Align::Left);
         }
         Phase::Tilted => draw_sign(words.tilt, Weight::Bold, TALL * 3 / 8, blinks(canvas), canvas),
         Phase::Rolling if game.warns() && blinks(canvas) => draw_sign("!", Weight::Bold, TALL / 4, true, canvas),
@@ -75,7 +77,7 @@ fn draw_wide(game: &Game, words: &Words, canvas: &mut Canvas<'_>) {
     let is_seen = blinks(&mut side);
     match game.phase {
         Phase::Waiting => {
-            side.write("OK", middle, height - 2 * LINE - 2, Align::Center, Weight::Bold);
+            draw_mark(&mut side, Mark::Ok, middle - 2, height - 2 * LINE - 2);
             side.write(words.launch, middle, height - LINE - 1, Align::Center, Weight::Regular);
         }
         Phase::Tilted if is_seen => side.write(words.tilt, middle, height - LINE - 6, Align::Center, Weight::Bold),
@@ -102,13 +104,18 @@ fn blinks(canvas: &mut Canvas<'_>) -> bool {
 
 /// Words over the table, in a box, so that they can be read whatever is there.
 fn draw_sign(text: &str, weight: Weight, y: i32, is_seen: bool, canvas: &mut Canvas<'_>) {
-    let width = weight.width(text) + 7;
-    let area = Area::new((canvas.width() - width) / 2, y, width, LINE + 4);
+    let sign = clear_sign(weight.width(text), y, canvas);
+    if is_seen {
+        canvas.write(text, sign.x, sign.y, Align::Left, weight);
+    }
+}
+
+/// A frame over the table with room for so many dots of a line, which it gives.
+fn clear_sign(wide: i32, y: i32, canvas: &mut Canvas<'_>) -> Area {
+    let area = Area::new((canvas.width() - wide - 7) / 2, y, wide + 7, LINE + 4);
     canvas.fill(area, Ink::Clear);
     canvas.outline(area);
-    if is_seen {
-        canvas.write(text, canvas.width() / 2, y + 3, Align::Center, weight);
-    }
+    Area::new(area.x + 4, y + 3, wide, LINE)
 }
 
 fn number(score: u32) -> Line {

@@ -103,8 +103,8 @@ impl News {
     pub fn after<'n>(
         &'n self,
         number: u32,
-        jobs: &'n Jobs,
-        stops: &Stops,
+        jobs: &'n Jobs<'_>,
+        stops: &Stops<'_>,
         place: Place,
         now: u64,
     ) -> Option<Event<'n>> {

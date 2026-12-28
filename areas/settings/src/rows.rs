@@ -570,7 +570,7 @@ impl Seen<'_> {
             Item::NoCard => matches!(card, Some(CardIs::None)),
             Item::ReadingCard => matches!(card, None | Some(CardIs::Starting)),
             Item::NotRead => matches!(card, Some(CardIs::NotRead)),
-            Item::UseCard => matches!(card, Some(CardIs::Released)),
+            Item::UseCard => matches!(card, Some(CardIs::Released { .. })),
             Item::FreeSpace | Item::TakeOut | Item::Speed | Item::Format => matches!(card, Some(CardIs::InUse(_))),
             _ => true,
         }

@@ -150,7 +150,7 @@ impl Written {
     const fn old_file(self, file: Option<OldFile>) -> Self {
         match file {
             Some(OldFile { from, to }) => {
-                assert!(is_path(from) && is_path(to), "it is not the name of a file");
+                assert!(is_old(from) && is_path(to), "it is not the name of a file");
                 self.byte(1).text(from).text(to)
             }
             None => self.byte(0),
@@ -216,6 +216,27 @@ const fn is_path(path: &str) -> bool {
         }
     }
     is_plain_part(rest)
+}
+
+/// Where an older version kept its file. One of them put it in the root of the card with a dot in front:
+/// `.blackjack.settings`. The folders of the firmware have such a dot too, and no ending, and neither they nor what is in
+/// them is an app's.
+const fn is_old(path: &str) -> bool {
+    match path.as_bytes() {
+        [b'.', rest @ ..] => is_plain_part(rest) && has_ending(rest),
+        _ => is_path(path),
+    }
+}
+
+const fn has_ending(bytes: &[u8]) -> bool {
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] == b'.' {
+            return true;
+        }
+        at += 1;
+    }
+    false
 }
 
 /// Whether it names a file or a folder and nothing else, on any card.
@@ -308,7 +329,7 @@ impl<'a> Card<'a> {
         let is_icon = card.icon.is_none_or(|icon| (icon.width(), icon.height()) == (ICON, ICON));
         let is_right = [card.name.english, card.name.portuguese].into_iter().all(is_name)
             && [card.id, card.folder].into_iter().all(is_plain)
-            && card.old_file.is_none_or(|(from, to)| is_path(from) && is_path(to))
+            && card.old_file.is_none_or(|(from, to)| is_old(from) && is_path(to))
             && is_icon
             && (card.command.is_none() || card.rights.has(Right::Terminal));
         if is_right { Ok(card) } else { Err(Bad) }

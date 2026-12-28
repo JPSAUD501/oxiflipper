@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, LINE, Line, ROW, Weight, drawing};
-use oxiflipper_table::{Game, Mark, draw_foot};
+use oxiflipper_kit::{Language, Mark, draw_foot};
+use oxiflipper_table::GAME;
 
 use crate::{
     SlotMachine,
     game::{PARTS, PITCH, REELS, STEPS, Symbol, turned},
-    words::Words,
+    words::WORDS,
 };
 
 const COIN: Drawing = drawing!("..###.." ".#...#." "#..#..#" "#..#..#" "#..#..#" ".#...#." "..###..");
@@ -14,7 +15,8 @@ const COIN: Drawing = drawing!("..###.." ".#...#." "#..#..#" "#..#..#" "#..#..#"
 const WINDOW: Area = Area::new(0, 0, 26, 26);
 const SYMBOL: i32 = 18;
 
-pub fn draw(app: &SlotMachine, words: &Words, game: &Game, canvas: &mut Canvas<'_>) {
+pub fn draw(app: &SlotMachine, language: Language, canvas: &mut Canvas<'_>) {
+    let (words, game) = (WORDS.of(language), GAME.of(language));
     let is_portrait = canvas.is_portrait();
     let mut bet = Line::from_format(format_args!("{} {}", words.bet, app.game.bet));
     if is_portrait && Weight::Regular.width(bet.as_str()) > canvas.width() - ROW {
@@ -58,7 +60,7 @@ pub fn draw(app: &SlotMachine, words: &Words, game: &Game, canvas: &mut Canvas<'
         draw_reel(app, at, canvas, Area { x, y, ..WINDOW });
     }
     room.take_top(height + 1);
-    let Some(said) = app.says(words, if is_portrait { '\n' } else { ' ' }) else { return };
+    let Some(said) = app.says(language, if is_portrait { '\n' } else { ' ' }) else { return };
     let weight = if app.has_news() { Weight::Bold } else { Weight::Regular };
     room.take_top(if is_portrait { 3 } else { 1 });
     canvas.write_lines(said.as_str(), room.inset(1, 0), Align::Center, weight);

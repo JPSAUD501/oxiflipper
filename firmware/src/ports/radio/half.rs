@@ -3,12 +3,12 @@
 use core::task::{Context, Poll};
 
 use embassy_time::{Duration, Instant};
-use oxiflipper_cc1101::{self as cc1101, Board, Direct, Payload, Radio, Station, Strength, Trouble, Tuner};
+use oxiflipper_cc1101::{self as cc1101, Board, Direct, Law, Payload, Radio, Station, Strength, Trouble, Tuner};
 use oxiflipper_ports::{Ear, Emitter, LONGEST_PACKET, Late, Limits, Meter, Packet, Unheard, packets::Gone};
 use oxiflipper_signal::{Carrier, Pulse};
 
-use super::{Law, barred};
-use crate::signals::wake_after;
+use super::{asked, barred};
+use crate::{radios::subghz::tell, signals::wake_after};
 
 const _: () = assert!(LONGEST_PACKET == cc1101::LONGEST_PACKET);
 
@@ -35,6 +35,8 @@ pub trait Side {
     fn listen_for_packets(&mut self, to: &Station<cc1101::Packets>) -> Result<(), Trouble>;
 
     fn poll_packet(&mut self, cx: &mut Context<'_>, into: &mut [u8; LONGEST_PACKET]) -> Poll<Result<Packet, Gone>>;
+
+    fn is_hearing(&mut self) -> bool;
 
     fn send_packet(&mut self, bytes: &[u8], limits: Limits) -> Result<(), Unheard>;
 
@@ -70,10 +72,12 @@ pub trait Wire: Ear {
 
 /// A chip with its wire.
 pub struct Half<'b, B: Board, W: Wire> {
+    /// "inside" or "outside", for the log.
+    place: &'static str,
     wire: W,
     signals: Signals<'b, B>,
     packets: Tuner<'b, B, cc1101::Packets>,
-    law: Law<'b>,
+    law: &'b Law,
     limits: Limits,
     signal: Option<Station<Direct>>,
     packet: Option<Station<cc1101::Packets>>,
@@ -86,8 +90,9 @@ pub struct Half<'b, B: Board, W: Wire> {
 struct Signals<'b, B: Board>(Tuner<'b, B, Direct>);
 
 impl<'b, B: Board, W: Wire> Half<'b, B, W> {
-    pub fn new(radio: Radio<B>, wire: W, law: Law<'b>) -> Self {
+    pub fn new(place: &'static str, radio: Radio<B>, wire: W, law: &'b Law) -> Self {
         Self {
+            place,
             wire,
             signals: Signals(Tuner::new(radio)),
             packets: Tuner::empty(),
@@ -105,7 +110,8 @@ impl<'b, B: Board, W: Wire> Half<'b, B, W> {
         if !self.wire.ready() {
             return None;
         }
-        if let Err(trouble) = self.signals.0.send(to, &self.law.rules(self.limits), self.law.airtime) {
+        let (law, radio) = (self.law, &mut self.signals.0);
+        if let Err(trouble) = law.with(asked(self.limits), |rules| radio.send(to, rules, law.airtime())) {
             defmt::warn!("nothing goes out: {}", defmt::Debug2Format(&trouble));
             self.wire.rest();
             return None;
@@ -157,6 +163,10 @@ impl<B: Board, W: Wire> Side for Half<'_, B, W> {
         self.silence();
         self.wire.hear_aloud(has_sound);
         self.packets.lend(&mut self.signals.0);
+        // Not at each hop, which is only another frequency.
+        if self.signal.is_none_or(|before| before.preset != to.preset) {
+            tell(self.place, &to.preset);
+        }
         self.signal = Some(*to);
         self.signals.0.tune(to)
     }
@@ -179,6 +189,9 @@ impl<B: Board, W: Wire> Side for Half<'_, B, W> {
         self.silence();
         self.wire.rest();
         self.signals.0.lend(&mut self.packets);
+        if self.packet.is_none_or(|before| before.preset != to.preset) {
+            tell(self.place, &to.preset);
+        }
         self.packet = Some(*to);
         self.packets.listen(to)
     }
@@ -194,10 +207,16 @@ impl<B: Board, W: Wire> Side for Half<'_, B, W> {
         }
     }
 
+    fn is_hearing(&mut self) -> bool {
+        // A chip in trouble hears nothing, and says so to whoever asks for a packet.
+        self.packets.is_hearing().unwrap_or(false)
+    }
+
     fn send_packet(&mut self, bytes: &[u8], limits: Limits) -> Result<(), Unheard> {
         let payload = Payload::new(bytes).ok_or(Unheard::Length)?;
         let to = self.packet.as_ref().ok_or(Unheard::Gone)?;
-        let sent = self.packets.send(to, &self.law.rules(limits), self.law.airtime, payload);
+        let (law, radio) = (self.law, &mut self.packets);
+        let sent = law.with(asked(limits), |rules| radio.send(to, rules, law.airtime(), payload));
         self.since = Instant::now();
         sent.map_err(|trouble| match trouble {
             Trouble::Refused(refusal) => Unheard::Barred(barred(refusal)),

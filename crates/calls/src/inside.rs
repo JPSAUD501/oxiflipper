@@ -14,8 +14,8 @@ use core::{cell::RefCell, fmt::Write as _};
 use oxiflipper_design::{Line, Turn};
 use oxiflipper_kit::{
     Answer as Known, App, Ask, BatteryDetails, Block, Bytes, Change, Crypt, Deed, Device, Entry, Fact, Files, Glow,
-    Language, LogLevel, MOST_FACTS, Modules, News, NoKey, NoRandom, Note, Over, Part, Random, Rgb, Right, SAMPLES,
-    STROKES, Sound, Space, Stroke, Trouble, Typed, With, bluetooth::Name,
+    Language, LogLevel, MOST_FACTS, Modules, News, NoKey, NoRandom, Note, Over, Part, Random, Rgb, Right, Rights,
+    SAMPLES, STROKES, Sound, Space, Stroke, Trouble, Typed, With, bluetooth::Name, is_closed_known,
 };
 
 use crate::{
@@ -44,7 +44,9 @@ pub struct TooMuch;
 
 /// Runs an [`App`] on its side: from what the firmware called it for to what it says. The app itself knows nothing of it.
 pub struct Inside<A> {
+    /// Also there before it is open, when it is an [`App::CLOSED`].
     app: Option<A>,
+    is_open: bool,
     random: Random,
 }
 
@@ -56,7 +58,7 @@ impl<A: App> Default for Inside<A> {
 
 impl<A: App> Inside<A> {
     pub const fn new() -> Self {
-        Self { app: None, random: Random::new(0) }
+        Self { app: A::CLOSED, is_open: false, random: Random::new(0) }
     }
 
     /// Does what the message on the desk is about, and leaves what the app has to say there. It says how long that is.
@@ -75,6 +77,10 @@ impl<A: App> Inside<A> {
             desk[..length].fill(0);
         }
 
+        // It opens once, and may be asked what a card is before that.
+        if self.is_open == matches!(event, Kept::Open { .. }) && !matches!(event, Kept::Explain) {
+            return Err(TooMuch);
+        }
         let app = &mut self.app;
         if let (Some(app), Some(reached)) = (&*app, reached) {
             app.show(language, &mut |view| {
@@ -109,7 +115,16 @@ impl<A: App> Inside<A> {
         };
         let (app, did) = match (event, app) {
             (Kept::Open { has_file, .. }, app) => {
-                (&*app.insert(A::open(has_file.then_some(word.as_str()), with)), Some(Change::Opened))
+                self.is_open = true;
+                let file = has_file.then_some(word.as_str());
+                if const { !is_closed_known::<A>() } {
+                    open(app, file, with);
+                } else if let Some(app) = app {
+                    apart(|| app.begin(file, with));
+                }
+                let app = app.as_mut().ok_or(TooMuch)?;
+                apart(|| app.opened(file, with));
+                (&*app, Some(Change::Opened))
             }
             (Kept::Explain, _) => return Ok(explain::<A>(&word, with, firmware)),
             (_, None) => return Err(TooMuch),
@@ -120,8 +135,8 @@ impl<A: App> Inside<A> {
                 return if is_for_it { Ok(air::pulses(app, part, most, with, firmware)) } else { Err(TooMuch) };
             }
             (Kept::News, Some(app)) => {
-                // An app without rights only hears of letters, and then the others take no room in it.
-                let has_none = const { A::RIGHTS.bits() == 0 && !A::IS_LED };
+                // An app that uses nothing of the hardware only hears of letters, and then the others take no room in it.
+                let has_none = const { uses_no_hardware::<A>() && !A::IS_LED };
                 let raw =
                     if const { A::RIGHTS.has(Right::Radio) } { air::raw(app, length, with, firmware) } else { None };
                 let did = match raw {
@@ -134,19 +149,20 @@ impl<A: App> Inside<A> {
                     }
                     None => news::<A, LONGEST_NEWS>(app, length, with, firmware)?,
                 };
-                let did = close(app, Some(did.by_itself()), with);
+                let did = Some(did.by_itself());
+                close(app, &did, with);
                 (&*app, did)
             }
             (event, Some(app)) => {
                 let did = act(app, event, &word, with);
-                let did = close(app, did, with);
+                close(app, &did, with);
                 if matches!(event, Kept::Secret) {
                     word.wipe();
                 }
                 (&*app, did)
             }
         };
-        say(app, did, language, turn, now, firmware.borrow_mut().desk())
+        say(app, &did, language, turn, now, firmware.borrow_mut().desk())
     }
 }
 
@@ -231,9 +247,22 @@ impl Event<'_> {
     }
 }
 
+/// Calls the app with a frame of the stack that is gone afterwards. If not, what it works with as it opens and with each
+/// key would be in one frame, and all of it would be there while it shows itself.
+#[inline(never)]
+fn apart<T>(call: impl FnOnce() -> T) -> T {
+    call()
+}
+
+/// Until it is in its place the state is on the stack, so nothing else is done in the same function.
+#[inline(never)]
+fn open<A: App>(app: &mut Option<A>, file: Option<&str>, with: &mut With<'_>) {
+    *app = Some(A::open(file, with));
+}
+
 /// None when the app is over.
 fn act<A: App>(app: &mut A, event: Kept, word: &Line, with: &mut With<'_>) -> Option<Change> {
-    Some(match event {
+    let answer = match &event {
         // It is open, and what is made or heard was before.
         Kept::Open { .. }
         | Kept::Look
@@ -241,46 +270,46 @@ fn act<A: App>(app: &mut A, event: Kept, word: &Line, with: &mut With<'_>) -> Op
         | Kept::Strokes { .. }
         | Kept::News
         | Kept::Explain
-        | Kept::Pulses { .. } => Change::Stay,
-        Kept::Touch { touch, is_ok } => app.touch(touch, is_ok, with),
-        Kept::Back => match app.back(with) {
-            Some(change) => change,
-            None => {
-                app.leave(with);
-                return None;
+        | Kept::Pulses { .. } => return Some(Change::Stay),
+        Kept::Touch { touch, is_ok } => return Some(apart(|| app.touch(*touch, *is_ok, with))),
+        Kept::Back => {
+            let change = apart(|| app.back(with));
+            if change.is_none() {
+                apart(|| app.leave(with));
             }
-        },
-        Kept::Text => app.answered(Known::Text(word.as_str()), with),
-        Kept::Name => app.answered(Known::Name(word.as_str()), with),
-        Kept::File => app.answered(Known::File(word), with),
-        Kept::Hex(bytes) => app.answered(Known::Hex(bytes.as_slice()), with),
-        Kept::Number(number) => app.answered(Known::Number(number), with),
-        Kept::OneOf { left } => app.answered(Known::OneOf { file: word, left }, with),
-        Kept::Secret => app.answered(Known::Secret(word.as_str()), with),
-        Kept::Typed(typed) => app.answered(Known::Typed(typed), with),
-        Kept::Date(date) => app.answered(Known::Date(date), with),
-        Kept::Time(time) => app.answered(Known::Time(time), with),
-        Kept::Nothing => app.answered(Known::Nothing, with),
-        Kept::Wake => app.wake(with).by_itself(),
-        Kept::ClockSet => app.clock_set(with).by_itself(),
-        Kept::CardChanged => app.card_changed(with).by_itself(),
+            return change;
+        }
+        Kept::Wake => return Some(apart(|| app.wake(with).by_itself())),
+        Kept::ClockSet => return Some(apart(|| app.clock_set(with).by_itself())),
+        Kept::CardChanged => return Some(apart(|| app.card_changed(with).by_itself())),
         Kept::Pause => {
-            app.pause(with);
-            Change::Stay
+            apart(|| app.pause(with));
+            return Some(Change::Stay);
         }
         Kept::Leave => {
-            app.leave(with);
+            apart(|| app.leave(with));
             return None;
         }
-    })
+        Kept::Text => Known::Text(word.as_str()),
+        Kept::Name => Known::Name(word.as_str()),
+        Kept::File => Known::File(word),
+        Kept::Hex(bytes) => Known::Hex(bytes.as_slice()),
+        Kept::Number(number) => Known::Number(*number),
+        Kept::OneOf { left } => Known::OneOf { file: word, left: *left },
+        Kept::Secret => Known::Secret(word.as_str()),
+        Kept::Typed(typed) => Known::Typed(*typed),
+        Kept::Date(date) => Known::Date(*date),
+        Kept::Time(time) => Known::Time(*time),
+        Kept::Nothing => Known::Nothing,
+    };
+    Some(apart(|| app.answered(answer, with)))
 }
 
 /// One that ends by itself hears of it as of any other end.
-fn close<A: App>(app: &mut A, did: Option<Change>, with: &mut With<'_>) -> Option<Change> {
+fn close<A: App>(app: &mut A, did: &Option<Change>, with: &mut With<'_>) {
     if matches!(did, Some(Change::Leave | Change::Open(_))) {
-        app.leave(with);
+        apart(|| app.leave(with));
     }
-    did
 }
 
 /// Apart from the rest, because these take a kilobyte of the stack, and most apps have no stream.
@@ -329,6 +358,13 @@ fn news<A: App, const MOST: usize>(
     Ok(did.unwrap_or(Change::Stay))
 }
 
+/// Whether its rights are only about what is in the device, or about keys that the firmware types for it.
+const fn uses_no_hardware<A: App>() -> bool {
+    let quiet = Rights::NONE.with(Right::Identity);
+    let quiet = if A::HAS_LINKS { quiet } else { quiet.with(Right::Keyboard) };
+    A::RIGHTS.and(quiet).bits() == A::RIGHTS.bits()
+}
+
 /// What a person typed on a computer.
 fn letter(length: usize, firmware: &Shared<'_>) -> Option<char> {
     let mut firmware = firmware.borrow_mut();
@@ -356,16 +392,17 @@ fn explain<A: App>(file: &Line, with: &mut With<'_>, firmware: &Shared<'_>) -> u
 }
 
 /// Writes a [`Said`](crate::Said).
+#[inline(never)]
 fn say<A: App>(
     app: &A,
-    did: Option<Change>,
+    did: &Option<Change>,
     language: Language,
     turn: Turn,
     now: u32,
     desk: &mut [u8; DESK],
 ) -> Result<usize, TooMuch> {
     let letters = |count: usize| u16::try_from(count).unwrap_or(u16::MAX);
-    let did = match &did {
+    let did = match did {
         None | Some(Change::Leave) => Did::Closed,
         Some(Change::Open(next)) => Did::Open { file: next.file.as_str(), comes_back: next.comes_back },
         Some(Change::Stay) => Did::Stay,
@@ -567,8 +604,8 @@ impl Files for Card<'_, '_> {
         self.act(Request::Shorten { name, size })
     }
 
-    fn make(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
-        self.act(Request::Make { name, size })
+    fn lengthen(&mut self, name: &str, size: u32) -> Result<u32, Trouble> {
+        ask(&mut **self.0.borrow_mut(), Request::Lengthen { name, size })?.take().map_err(odd)
     }
 
     fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble> {

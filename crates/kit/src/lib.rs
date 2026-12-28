@@ -19,11 +19,14 @@ mod device;
 mod disk;
 mod files;
 mod folders;
+mod foot;
+mod game_over;
 mod hardware;
 mod known;
 mod log;
 mod naming;
 mod next;
+mod not_saved;
 mod note_name;
 mod path;
 mod random;
@@ -34,16 +37,19 @@ mod shipped;
 mod sound;
 mod time;
 mod typing;
+mod when;
 mod words;
 
 pub use about::{About, Group, License, Origin};
-pub use app::{Answer, App, Ask, Bytes, Change, MOST_FACTS, OldFile, With};
+pub use app::{Answer, App, Ask, Bytes, Change, MOST_FACTS, OldFile, With, is_closed_known};
 pub use command::{Command, Word};
 pub use day::is_day;
 pub use device::{BEATS, Battery, Deed, Device, Glow, Kind, NoRandom};
 pub use disk::NewDisk;
 pub use files::{Entry, Fault, Files, Over, Space, Trouble, read_lines, save_lines};
 pub use folders::{Copying, Erasing, Walk, free_file, path_in};
+pub use foot::{Mark, draw_foot, draw_key, draw_mark, key_width};
+pub use game_over::{AtEnd, GameOver};
 pub use hardware::{
     AppIdentity, Ban, Band, BitShape, Bluetooth, BluetoothProfile, BluetoothRole, BluetoothService, Button, Buttons,
     By, CARD_ANSWER, Came, CardId, ContactKey, ContactKeys, DataBits, DiskIdentity, Drive, Ending, Endpoint,
@@ -58,6 +64,7 @@ pub use known::{BatteryDetails, Fact, Modules};
 pub use log::{LONGEST_LOG, LogLevel};
 pub use naming::{NamedBy, Naming};
 pub use next::Next;
+pub use not_saved::{NotSaved, try_again};
 pub use note_name::{key_named, name_of_key};
 /// Names, pairings and characteristics, for [`Bluetooth`].
 pub use oxiflipper_bluetooth as bluetooth;
@@ -81,6 +88,9 @@ pub use oxiflipper_rfid as rfid;
 pub use oxiflipper_rfid_words as rfid_words;
 /// Marks, pauses and carriers, for all that sends or listens.
 pub use oxiflipper_signal as signal;
+/// Which names the device deletes when nobody goes on with the file. An app gives its own files such a name, right in its
+/// folder, until they are whole.
+pub use oxiflipper_storage::is_draft;
 /// Codes and presets, for [`SubGhz`].
 pub use oxiflipper_subghz as subghz;
 /// Keys, colors and the cursor, for [`Terminal`].
@@ -96,6 +106,7 @@ pub use shipped::{Shipped, shipped_name};
 pub use sound::{NOTES, Note, Pitch, RATES, SAMPLES, Sound};
 pub use time::{Clock, DateTime, Hours, Order, Weekday};
 pub use typing::{End, STROKES, Stroke, Through, Typed};
+pub use when::When;
 pub use words::{Both, Language, Units};
 
 /// The families of 13.56 MHz of which an app may want more than the file that [`Nfc::read`] makes: with a password or a key

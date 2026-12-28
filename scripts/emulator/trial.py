@@ -45,7 +45,8 @@ def end_when_stopped() -> None:
 class Trial:
     """A program that runs, for as long as this is open. `emulator` is a folder that scripts/emulator/setup.sh made, and
     `given` are options of its `run`. `flash` is what the chip had before, from `off`, `card` is the image of an SD card, and
-    keeps what is written to it, and `parts` are options of QEMU.
+    keeps what is written to it, `keys` are the ones in the slots of the chip that the factory leaves empty, and `parts` are
+    options of QEMU.
 
     It counts instructions, 16 ns for each, so what a program finds does not depend on how busy this computer is. One that
     talks to somebody out here needs the time of the wall instead: then `counts` is off."""
@@ -58,6 +59,7 @@ class Trial:
         counts: bool = True,
         flash: bytes | None = None,
         card: Path | None = None,
+        keys: dict[int, bytes] | None = None,
         parts: tuple[str, ...] = (),
     ):
         if why := complaint(emulator):
@@ -75,6 +77,8 @@ class Trial:
             (self.device / "sd.img").symlink_to(card.absolute())
         if flash is not None:
             (self.device / "flash.img").write_bytes(flash)
+        if keys:
+            self._fill_slots(keys)
         self.scratch = tempfile.TemporaryDirectory(prefix="trial-")
         self.said = Path(self.scratch.name) / "said"
         self.monitor = None
@@ -89,6 +93,12 @@ class Trial:
             self.process = subprocess.Popen(
                 call, stdin=subprocess.DEVNULL, stdout=output, stderr=output, start_new_session=True
             )
+
+    def _fill_slots(self, keys: dict[int, bytes]) -> None:
+        from fe_enclave import factory_store, write_store
+
+        self.device.mkdir(parents=True, exist_ok=True)
+        write_store(self.device / "enclave.keys", factory_store() | {slot: ("simple", key) for slot, key in keys.items()})
 
     def launcher(self, *call: str) -> list[str]:
         return [sys.executable, str(self.emulator / "flipperemu"), "--device", self.name, *call]
@@ -128,6 +138,14 @@ class Trial:
         at = ram.find(mark)
         end = at + len(mark)
         return (RAM + end, ram[end:]) if at >= 0 else None
+
+    def found(self, what: str) -> bool:
+        """Whether a program with firmware/examples/trial/report.rs has said this already."""
+        memory = self.after(MARK)
+        return memory is not None and what.encode() in [
+            CHECK.unpack_from(memory, STATE.size + at * CHECK.size)[0].rstrip(bytes(1))
+            for at in range(STATE.unpack_from(memory)[1])
+        ]
 
     def fault(self) -> str:
         """What stopped the chip, or nothing. A panic is one too."""
@@ -188,8 +206,15 @@ def tell(what: str, got: object, wanted: object) -> bool:
     return got == wanted
 
 
-def judge(description: str, others: Callable[[Trial], Iterator[tuple[str, object, object] | None]] | None = None) -> int:
-    """Runs the program that the arguments name, and says each thing that it finds.
+def judge(
+    description: str,
+    others: Callable[[Trial], Iterator[tuple[str, object, object] | None]] | None = None,
+    begin: Callable[[Trial], object] = lambda _: None,
+    card: Path | None = None,
+    keys: dict[int, bytes] | None = None,
+) -> int:
+    """Runs the program that the arguments name, and says each thing that it finds. What it needs from outside once comes
+    from `begin`.
 
     `others` plays who else is there, such as a card in the field. It goes on a little each time that the program is looked
     at. It yields nothing where it has to wait, and what it looked at, what it got and what it wanted where it knows."""
@@ -201,7 +226,8 @@ def judge(description: str, others: Callable[[Trial], Iterator[tuple[str, object
 
     shown, moved, is_right = 0, time.monotonic(), True
     try:
-        with Trial(given.firmware.absolute(), given.emulator.absolute()) as trial:
+        with Trial(given.firmware.absolute(), given.emulator.absolute(), card=card, keys=keys) as trial:
+            begin(trial)
             play = others(trial) if others else iter(())
             while time.monotonic() < moved + PATIENCE:
                 time.sleep(0.2)

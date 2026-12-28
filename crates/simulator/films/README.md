@@ -42,7 +42,7 @@ One thing on each line, in order. What comes after `#` is for the reader.
 | `reader` | It is held to the reader of a door |
 | `cable in`, `card out`, `battery 9` | What it is told of those. A card can also be `bad` |
 | `time 23:10` | The clock says this now. `time never` is a clock that nobody set |
-| `package NAME` | A made-up update with this name is on the card |
+| `package Oxiflipper 0.2.0` | A made-up update with this name is on the card. Once it is installed, the updater has the display for 12 s, and the device starts again |
 | `comes alarm` | Something comes by itself: `alarm`, `battery-low` or `battery-empty` |
 | `dolphin 12 3` | The dolphin has this level, and is so angry |
 

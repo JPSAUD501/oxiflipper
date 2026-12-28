@@ -77,8 +77,8 @@ impl Files for Failing {
         self.change(|slot| slot.add(name, bytes))
     }
 
-    fn make(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
-        self.change(|slot| slot.make(name, size))
+    fn lengthen(&mut self, name: &str, size: u32) -> Result<u32, Trouble> {
+        self.change(|slot| slot.lengthen(name, size))
     }
 
     fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble> {
@@ -187,8 +187,8 @@ fn spell(stage: &mut Stage<FlipBip>, text: &str) {
     let mut spell = Spell::start();
     loop {
         let is_way = |at: &usize| match spell.choice(*at) {
-            Choice::Word(number) => word(number) == text,
-            Choice::Letters(letters) => text.starts_with(letters),
+            Choice::Word(number) => word(number).as_str() == text,
+            Choice::Letters(letters) => text.starts_with(letters.as_str()),
         };
         // A whole word comes before the longer ones that begin with it.
         let at = (0..spell.count()).find(is_way).expect("a way to every word");

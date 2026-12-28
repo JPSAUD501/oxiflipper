@@ -20,7 +20,8 @@ use crate::{
 /// waits longest. One that matters more also takes the place of one that is on, which comes again afterwards.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Rank {
-    /// The person should know. It waits while something is sent, while a program acts, and behind the lock.
+    /// The person should know. It waits while something is sent, while a program acts, behind the lock, and on a screen
+    /// that [`keeps_notices`](crate::Nature::keeps_notices).
     Notice,
     /// Somebody waits for an answer that only the person can give. On a locked device it is over at once, because nobody
     /// is there.

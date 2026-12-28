@@ -4,7 +4,7 @@ use core::ops::ControlFlow;
 
 use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Heard, Hears, List, Next, Page, Wrong};
 use oxiflipper_hash::Md5;
-use oxiflipper_storage::{BLOCK, Blocks, Entry, File, Format, Info, Place, Storage, System};
+use oxiflipper_storage::{BLOCK, Blocks, Entry, File, Info, Place, Storage, System};
 
 use crate::{
     Card, Failure, Path, Unpacked, part,
@@ -123,7 +123,7 @@ pub struct FileCommands<C> {
 
 /// A command about files, and how far it is.
 #[allow(clippy::large_enum_variant, reason = "there is only one, and no heap for it")]
-pub enum Run {
+pub enum Run<F> {
     Say(&'static str),
     Failed(Failure),
     List {
@@ -169,7 +169,7 @@ pub enum Run {
     },
     /// Since when.
     Extract(Option<u64>),
-    Format(Formatting),
+    Format(Formatting<F>),
 }
 
 /// Where a file is that is read in chunks.
@@ -201,11 +201,11 @@ impl Text {
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is only one, and no heap for it")]
-pub enum Formatting {
+pub enum Formatting<F> {
     Asks,
     Waits,
     Begins,
-    GoesOn(Format),
+    GoesOn(F),
 }
 
 impl<C: Card> FileCommands<C> {
@@ -214,13 +214,20 @@ impl<C: Card> FileCommands<C> {
     }
 
     /// Whether the files can be others after what it does now.
-    fn changes(run: &Run) -> bool {
+    fn changes(run: &Run<C::Format>) -> bool {
         let is_asked = matches!(run, Run::Format(Formatting::Asks | Formatting::Waits | Formatting::Begins));
         Self::effect(run) >= Effect::Changes && !is_asked
     }
 
+    /// What there is of the copy goes. When somebody else has the card, the next copy takes its place.
+    async fn give_up(&mut self, copy: &mut Copy) {
+        if let Ok(mut storage) = self.card.storage().await {
+            copy.give_up(&mut *storage).await;
+        }
+    }
+
     /// What it does with `/`, where all the places are.
-    fn all(&mut self, verb: Verb) -> Result<Run, Wrong> {
+    fn all(&mut self, verb: Verb) -> Result<Run<C::Format>, Wrong> {
         Ok(match verb {
             Verb::List => Run::Say("\t[D] int\r\n\t[D] ext\r\n\t[D] any\r\n"),
             Verb::Stat => Run::Say("Storage\r\n"),
@@ -233,7 +240,7 @@ impl<C: Card> FileCommands<C> {
         })
     }
 
-    async fn step(&mut self, run: &mut Run, around: Around<'_, '_>) -> Result<Next, Failure> {
+    async fn step(&mut self, run: &mut Run<C::Format>, around: Around<'_, '_>) -> Result<Next, Failure> {
         let Around { now, heard, page } = around;
         let (path, other) = (&mut self.path, &mut self.other);
         match run {
@@ -251,7 +258,7 @@ impl<C: Card> FileCommands<C> {
             Run::Format(formatting) => return self.format(formatting, heard, page).await,
             _ => {}
         }
-        let mut guard = self.card.storage().await;
+        let mut guard = self.card.storage().await?;
         let storage = &mut *guard;
         match run {
             Run::Say(_) | Run::Failed(_) | Run::Timestamp | Run::Info | Run::Format(_) | Run::Extract(_) => {}
@@ -289,7 +296,7 @@ impl<C: Card> FileCommands<C> {
                 return Ok(Next::More);
             }
             Run::Stat if path.is_root() => {
-                let space = storage.space().await?;
+                let Some(space) = part::space(storage).await? else { return Ok(Next::More) };
                 page.text("Storage, ").number(space.total / 1_024).text("KiB total, ");
                 page.number(space.free / 1_024).text("KiB free\r\n");
             }
@@ -409,7 +416,11 @@ impl<C: Card> FileCommands<C> {
                 return Ok(if join.step(storage, path, other).await? { Next::Done } else { Next::More });
             }
             Run::Remove if path.is_root() => return Err(Failure::BadName),
-            Run::Remove => storage.delete(path.on_card()).await?,
+            Run::Remove => {
+                if !part::delete(storage, path).await? {
+                    return Ok(Next::More);
+                }
+            }
             Run::Rename => {
                 // When there is nothing to move, nothing is made for it.
                 storage.stat(path.on_card()).await?;
@@ -468,13 +479,22 @@ impl<C: Card> FileCommands<C> {
 
     async fn info(&mut self, page: &mut Page<'_>) -> Result<Next, Failure> {
         let is_card = self.path.shown()[0] == "/ext";
+        let space = match self.card.storage().await {
+            Ok(mut storage) => part::space(&mut *storage).await,
+            Err(error) => Err(error),
+        };
+        let space = match space {
+            Ok(None) => return Ok(Next::More),
+            Ok(Some(space)) => Ok(space),
+            Err(error) => Err(error),
+        };
         page.text("Label: ");
         if !is_card {
             page.text(self.card.device_name().unwrap_or("Unknown"));
         }
-        let mut guard = self.card.storage().await;
+        let space = space?;
+        let mut guard = self.card.storage().await?;
         let storage = &mut *guard;
-        let space = storage.space().await?;
         if is_card {
             for letter in storage.label().await?.letters() {
                 page.letter(letter);
@@ -504,7 +524,7 @@ impl<C: Card> FileCommands<C> {
 
     async fn format(
         &mut self,
-        formatting: &mut Formatting,
+        formatting: &mut Formatting<C::Format>,
         heard: &mut Heard,
         page: &mut Page<'_>,
     ) -> Result<Next, Failure> {
@@ -527,14 +547,12 @@ impl<C: Card> FileCommands<C> {
                 None => Next::Listen,
             }),
             Formatting::Begins => {
-                let serial = self.card.serial();
-                let format = self.card.storage().await.start_format("Flipper SD", serial).await?;
-                *formatting = Formatting::GoesOn(format);
+                *formatting = Formatting::GoesOn(self.card.start_format().await?);
                 Ok(Next::More)
             }
             // Of how much is done nothing is said, because programs take the next line for the end.
             Formatting::GoesOn(format) => {
-                if self.card.storage().await.go_on_formatting(format).await?.1.is_none() {
+                if !self.card.go_on_formatting(format).await? {
                     return Ok(Next::More);
                 }
                 page.text("SD card was successfully formatted.\r\n");
@@ -590,11 +608,11 @@ fn say_entry(page: &mut Page<'_>, info: &Info, name: &mut dyn FnMut(&mut Page<'_
 }
 
 impl<C: Card> Commands for FileCommands<C> {
-    type Run = Run;
+    type Run = Run<C::Format>;
 
     const LIST: &'static List = &LIST;
 
-    fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run<C::Format>, Wrong> {
         let verb = arguments.one_of(&VERBS).ok_or(USAGE)?;
         let path = arguments.quoted().ok_or(USAGE)?;
         self.other = Path::EMPTY;
@@ -643,7 +661,7 @@ impl<C: Card> Commands for FileCommands<C> {
         })
     }
 
-    fn effect(run: &Run) -> Effect {
+    fn effect(run: &Run<C::Format>) -> Effect {
         match run {
             Run::Say(_) | Run::Failed(_) => Effect::Open,
             Run::List { .. }
@@ -660,7 +678,7 @@ impl<C: Card> Commands for FileCommands<C> {
         }
     }
 
-    fn hears(run: &Run) -> Hears {
+    fn hears(run: &Run<C::Format>) -> Hears {
         match run {
             Run::Write { .. } | Run::WriteChunk { .. } | Run::ReadChunks { .. } => Hears::All,
             Run::Format(Formatting::Asks | Formatting::Waits) => Hears::All,
@@ -668,7 +686,7 @@ impl<C: Card> Commands for FileCommands<C> {
         }
     }
 
-    async fn next(&mut self, run: &mut Run, around: Around<'_, '_>) -> Next {
+    async fn next(&mut self, run: &mut Run<C::Format>, around: Around<'_, '_>) -> Next {
         let Around { now, heard, page } = around;
         let result = self.step(run, Around { now, heard, page: &mut *page }).await;
         if Self::changes(run) {
@@ -678,7 +696,7 @@ impl<C: Card> Commands for FileCommands<C> {
             Ok(next) => next,
             Err(failure) => {
                 if let Run::Copy(copy) = run {
-                    copy.give_up(&mut *self.card.storage().await).await;
+                    self.give_up(copy).await;
                 }
                 page.text("Storage error: ").text(failure.text()).text("\r\n");
                 Next::Done
@@ -686,7 +704,7 @@ impl<C: Card> Commands for FileCommands<C> {
         }
     }
 
-    async fn stop(&mut self, run: &mut Run) {
+    async fn stop(&mut self, run: &mut Run<C::Format>) {
         if Self::changes(run) {
             // The piece that was dropped may have come this far.
             self.card.changed();
@@ -694,9 +712,11 @@ impl<C: Card> Commands for FileCommands<C> {
         match run {
             // What was typed until now counts.
             Run::Write { text: Some(text), waiting } => {
-                let _ = text.add(&mut *self.card.storage().await, &self.other.lend()[..*waiting]).await;
+                if let Ok(mut storage) = self.card.storage().await {
+                    let _ = text.add(&mut *storage, &self.other.lend()[..*waiting]).await;
+                }
             }
-            Run::Copy(copy) => copy.give_up(&mut *self.card.storage().await).await,
+            Run::Copy(copy) => self.give_up(copy).await,
             Run::Extract(_) => self.card.stop_unpacking().await,
             _ => {}
         }

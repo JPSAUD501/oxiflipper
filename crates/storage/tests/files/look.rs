@@ -21,6 +21,8 @@ pub struct Look {
     /// What every system skips: parts of a name without a file, and clusters past the size of one.
     pub leftovers: usize,
     pub label: String,
+    /// In how many places of the card each file is.
+    pub pieces: BTreeMap<String, usize>,
 }
 
 struct Reader<'a> {
@@ -32,6 +34,8 @@ struct Reader<'a> {
     table: Vec<u8>,
     bits: u32,
     seen: BTreeSet<u32>,
+    /// Those of the last chain.
+    pieces: usize,
     look: Look,
     /// What the exFAT card calls the large form of each letter.
     large: Vec<u16>,
@@ -73,8 +77,15 @@ fn look_at_all(image: &Image) -> Result<Look, String> {
     let boot = image.get(at);
     check!(u16_at(&boot, 510) == 0xaa55 && is_boot(&boot), "no file system");
     let read = |from: u32, count: u32| (from..from + count).flat_map(|n| image.get(n)).collect::<Vec<u8>>();
-    let look =
-        Look { view: View::new(), cluster: 0, lost: vec![], copies_match: true, leftovers: 0, label: String::new() };
+    let look = Look {
+        view: View::new(),
+        cluster: 0,
+        lost: vec![],
+        copies_match: true,
+        leftovers: 0,
+        label: String::new(),
+        pieces: BTreeMap::new(),
+    };
     let mut reader = Reader {
         image,
         is_exfat: false,
@@ -84,6 +95,7 @@ fn look_at_all(image: &Image) -> Result<Look, String> {
         table: vec![],
         bits: 0,
         seen: BTreeSet::new(),
+        pieces: 0,
         look,
         large: vec![],
         bitmap: vec![],
@@ -157,6 +169,7 @@ impl Reader<'_> {
         };
         let needed = size.map(|size| size.div_ceil(self.cluster));
         let (mut bytes, mut cluster, mut count) = (vec![], first, 0);
+        self.pieces = usize::from(first != 0);
         if first == 0 {
             check!(needed.unwrap_or(0) == 0, "a file with a size has no clusters");
             return Ok(bytes);
@@ -177,7 +190,10 @@ impl Reader<'_> {
             }
             match self.next(cluster) {
                 next if next >= end => break,
-                next => cluster = next,
+                next => {
+                    self.pieces += usize::from(next != cluster + 1);
+                    cluster = next;
+                }
             }
         }
         check!(needed.is_none_or(|needed| needed <= count), "{count} clusters, and the size needs {needed:?}");
@@ -189,6 +205,9 @@ impl Reader<'_> {
     }
 
     fn add(&mut self, path: &str, what: Option<Vec<u8>>) -> Result<(), String> {
+        if what.is_some() {
+            self.look.pieces.insert(path.into(), self.pieces);
+        }
         check!(self.look.view.insert(path.into(), what).is_none(), "{path} is there twice");
         Ok(())
     }

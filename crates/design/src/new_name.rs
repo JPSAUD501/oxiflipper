@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::{LONGEST, Line};
+use crate::{LONGEST, Line, cut};
 
 /// What tells a new file from the others of its kind, when nobody typed a name for it. Which of the two is up to the
 /// person, for the whole device.
 #[derive(Clone, Copy, Debug)]
 pub enum NewName {
-    /// When it was made: year, month and day, and hour, minute and second. The seconds are not said, because
-    /// [`free_name`](crate::free_name) tells two of the same minute apart.
-    Date([u16; 3], [u8; 3]),
+    /// When it was made: the day, the month and the year in the order in which the person reads them, and the hour and
+    /// the minute. The seconds are not said, because [`free_name`](crate::free_name) tells two of the same minute apart.
+    /// Who does not know the time has no date to give, and gives words.
+    Date([u16; 3], [u8; 2]),
     /// Two words, for two numbers at random.
     Words(&'static NameWords, [u32; 2]),
 }
@@ -53,20 +54,25 @@ impl NewName {
     /// first. Without a word it is only the rest. The card takes it whatever the word is, and it is at most [`LONGEST`].
     pub fn of(self, word: &str, is_first: bool) -> Line {
         let rest = match self {
-            Self::Date([year, month, day], [hour, minute, _]) => {
-                Line::from_format(format_args!("{day:02}-{month:02}-{year} {hour:02}.{minute:02}"))
+            Self::Date([first, second, third], [hour, minute]) => {
+                let [first, second, third, hour, minute] =
+                    [first, second, third, hour.into(), minute.into()].map(|part: u16| u32::from(part));
+                Line::from_format(format_args!("{first:02}-{second:02}-{third:02} {hour:02}.{minute:02}"))
             }
             Self::Words(words, [one, two]) => {
                 Line::from_format(format_args!("{} {}", pick(words.firsts, one), pick(words.seconds, two)))
             }
         };
         let mut clean = Line::default();
-        let is_refused = |letter: char| letter.is_control() || "\\/:*?\"<>|".contains(letter);
+        let is_refused = |letter: char| {
+            letter.is_control() || matches!(letter, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+        };
         // The card refuses a dot or a space at the end, and hides what starts with a dot.
-        for letter in word.trim_matches([' ', '.']).chars().take(LONGEST.saturating_sub(rest.count() + 1)) {
+        for letter in trim(word).chars().take(LONGEST.saturating_sub(rest.count() + 1)) {
             clean.push(if is_refused(letter) { '-' } else { letter });
         }
-        let clean = clean.as_str().trim_end_matches([' ', '.']);
+        // It may have been cut short right after one of them, and it begins with none.
+        let clean = trim(clean.as_str());
         match (clean, is_first) {
             ("", _) => rest,
             (word, true) => Line::from_format(format_args!("{word} {}", rest.as_str())),
@@ -77,8 +83,25 @@ impl NewName {
 
 /// Each of them is as likely as the others.
 fn pick(words: &'static str, number: u32) -> &'static str {
-    let count = words.split(' ').count() as u64;
-    words.split(' ').nth(((u64::from(number) * count) >> 32) as usize).unwrap_or_default()
+    let is_space = |(_, byte): &(usize, u8)| *byte == b' ';
+    let count = words.bytes().enumerate().filter(is_space).count() as u64 + 1;
+    let mut left = (u64::from(number) * count) >> 32;
+    let mut from = 0;
+    for (at, _) in words.bytes().enumerate().filter(is_space) {
+        if left == 0 {
+            return cut(words, from..at);
+        }
+        (left, from) = (left - 1, at + 1);
+    }
+    cut(words, from..)
+}
+
+/// Without the dots and the spaces at both ends.
+fn trim(text: &str) -> &str {
+    let is_kept = |byte: u8| !matches!(byte, b' ' | b'.');
+    let Some(from) = text.bytes().position(is_kept) else { return "" };
+    let end = text.bytes().rposition(is_kept).map_or(from, |at| at + 1);
+    cut(text, from..end)
 }
 
 #[cfg(test)]
@@ -87,7 +110,7 @@ mod tests {
 
     use super::*;
 
-    const DATE: NewName = NewName::Date([2026, 12, 5], [4, 32, 59]);
+    const DATE: NewName = NewName::Date([5, 12, 2026], [4, 32]);
 
     #[test]
     fn a_word_comes_before_or_after_the_rest() {

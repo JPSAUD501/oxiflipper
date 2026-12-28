@@ -27,7 +27,11 @@ pub struct Entry {
 }
 
 /// What a mod says of itself, in the place of the path that another thing has. So a row with it takes no more room.
+///
+/// Which of the two it is takes one byte, and a row that is not there is another value of it. So [`Rows`] is empty when all
+/// of its bytes are that one, and the compiler makes it where it stays. With more bytes it makes all of them on the stack.
 #[derive(Stays)]
+#[repr(u8)]
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the path in")]
 enum Thing {
     Mod(Text<32>, Option<Its>),
@@ -135,17 +139,32 @@ impl Rows {
 
     /// The person carried this row to another place. It and those in between are in sight there at once.
     pub fn shift(&mut self, from: usize, to: usize) {
-        let entries = core::mem::replace(&mut self.entries, [const { None }; WINDOW]);
-        for mut entry in entries.into_iter().flatten() {
-            entry.index = match entry.index {
-                index if index == from => to,
-                index if from < index && index <= to => index - 1,
-                index if to <= index && index < from => index + 1,
-                index => index,
-            };
-            self.put(entry);
+        let carried = self.take(from);
+        if from < to {
+            (from..to).for_each(|index| self.carry(index + 1, index));
+        } else {
+            (to..from).rev().for_each(|index| self.carry(index, index + 1));
+        }
+        if let Some(entry) = carried {
+            self.put(Entry { index: to, ..entry });
         }
         self.read_again();
+    }
+
+    fn take(&mut self, index: usize) -> Option<Entry> {
+        self.entries[index % WINDOW].take_if(|entry| entry.index == index)
+    }
+
+    fn carry(&mut self, from: usize, to: usize) {
+        if let Some(entry) = self.take(from) {
+            self.put(Entry { index: to, ..entry });
+        }
+    }
+
+    /// Nothing is known any more. It is done where they are, because all of them are too large for the stack.
+    pub fn clear(&mut self) {
+        self.entries.iter_mut().for_each(|entry| *entry = None);
+        (self.count, self.is_stale, self.asked, self.problem, self.waits) = (None, false, None, None, false);
     }
 
     pub fn begins(&mut self, work: &Work) {

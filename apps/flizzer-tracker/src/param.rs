@@ -8,6 +8,7 @@ use oxiflipper_synth::{Mix, VOICES, Wave};
 
 use crate::{
     grid::note_signs,
+    list::{hex, line, number, signs},
     song::{HIGHEST, Instrument, Note, flag, sound},
 };
 
@@ -181,19 +182,14 @@ impl Param {
         match self.place(&mut of.clone()) {
             Place::Wave(waves, wave) => Shown::Switch(*waves & wave.0 != 0),
             Place::Flag(flags, flag) => Shown::Switch(*flags & flag != 0),
-            Place::Number(number) => Shown::Text(Line::from_format(format_args!("{number:02X}"))),
-            Place::Note(note) => {
-                let signs = note_signs(Note::Key(*note));
-                Shown::Text(Line::from_format(format_args!("{}", str::from_utf8(&signs).unwrap_or_default())))
+            Place::Number(number) => Shown::Text(hex(*number)),
+            Place::Note(note) => Shown::Text(signs(&note_signs(Note::Key(*note)))),
+            Place::Fine(fine) => {
+                let sign = if *fine < 0 { "−" } else { "" };
+                Shown::Text(line(format_args!("{sign}{}", u32::from(fine.unsigned_abs()))))
             }
-            Place::Fine(fine) => Shown::Text(match *fine {
-                fine @ ..0 => Line::from_format(format_args!("−{}", fine.unsigned_abs())),
-                fine => Line::from_format(format_args!("{fine}")),
-            }),
             Place::Mix(mix) => Shown::Mix((*mix).into()),
-            Place::Source(source) if usize::from(*source) < VOICES => {
-                Shown::Text(Line::from_format(format_args!("{}", *source + 1)))
-            }
+            Place::Source(source) if usize::from(*source) < VOICES => Shown::Text(number(u32::from(*source) + 1)),
             Place::Source(_) => Shown::Itself,
         }
     }

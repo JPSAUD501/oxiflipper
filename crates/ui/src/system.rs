@@ -236,6 +236,8 @@ impl<R: Registry + OnLine<0>, M: Memory + Default> System<R, M> {
 impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
     const LEADS: Leads = Leads(R::AREAS);
 
+    /// Apart, or whoever gives it to the shell would have it on the stack twice.
+    #[inline(never)]
     pub fn new(mut memory: M) -> Self {
         let mut system = Self {
             first: R::first(&mut memory),

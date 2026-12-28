@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 """Runs firmware/examples/nfc_test.rs in the emulator, holds one NFC card after the other to it, and compares each with
-the file that the example makes of what it read.
+the file that the example makes of what it read. Then the example is that card, and a reader of the emulator's reads it.
+
+It also says how long the firmware took for its answers, and how long the card kept everything else waiting. An instruction
+is 16 ns long there, and a byte of the SPI a microsecond.
 
     cargo firmware --example nfc_test
     run.py target/thumbv7em-none-eabihf/release/examples/nfc_test EMULATOR
@@ -12,6 +15,7 @@ emulator did not run.
 """
 
 import argparse
+import itertools
 import struct
 import sys
 import time
@@ -23,7 +27,7 @@ sys.path.insert(0, str(ROOT / "scripts/emulator"))
 from trial import PATIENCE, NoEmulator, Trial  # noqa: E402
 
 MARK = b"oxi nfc trial 01"
-WORDS = ("done", "fault", "left", "ended", "pictures", "length")
+WORDS = ("done", "fault", "left", "ended", "pictures", "acts", "waited", "length")
 FAULTS = ("", "the bus", "another chip", "the oscillator", "the chip is stuck")
 
 CARDS = {
@@ -37,6 +41,10 @@ CARDS = {
     "ST25TB": ("st25tb", "D0021C0123456789"),
     "SLIX2": ("slix", "E004010812345678"),
 }
+# What the example gives an Ultralight C for a key, because no reader is ever told one.
+KEY = bytes(range(16))
+# The ones that the example can be, and which reader reads them.
+ACTS = {"NTAG215": "ntag", "Ultralight C": "ulc", "Type 4 Tag": "t4t", "FeliCa Lite-S": "felica", "SLIX2": "vicinity"}
 
 
 class Stuck(Exception):
@@ -115,6 +123,91 @@ class Cards(Trial):
             before, after = self.press("right")
             left, ended = (after.words[word] - before.words[word] for word in ("left", "ended"))
             self.compare(f"it is read after {left} readings that were left halfway and {ended} whole", after.file, wanted)
+            forbidden = self.look_at("nfc", "misuse")
+            self.tell("the data sheet forbids none of it", not forbidden, forbidden)
+            self.give("nfc", "misuse", "none")
+            if reader := ACTS.get(name):
+                self.act(reader, card, given(reader, wanted))
+
+    def act(self, reader: str, card: str, wanted: str) -> None:
+        """The Flipper is that card: while it draws, while the time is taken, and after it was left halfway many times."""
+        record = Path(self.scratch.name) / "record"
+        for key, what in (("up", "while it draws"), ("left", "while the time is taken"), ("down", "after many halfway")):
+            self.hold(card)
+            before = self.until(lambda report: report.words["pictures"] > 2, "the first picture")
+            self.ask(f"sendkey {key} 30")
+            self.until(lambda report: report.words["acts"], "the card")
+            self.ask("qom-set /machine/nfc card none")
+            self.ask(f"qom-set /machine/nfc record {record}")
+            if key == "down":
+                self.disturb(before.words["left"] + 400)
+            self.compare(f"a reader reads the same, {what}", self.read(reader), wanted)
+            self.ask("qom-set /machine/nfc record off")
+            after = Report(self.after(MARK))
+            self.ask("sendkey esc 30")
+            self.until(lambda report: report.words["done"] > before.words["done"], "the end of the card")
+            self.tell("the chip rests", self.ask("qom-get /machine/nfc radio").strip().strip('"') == "idle")
+            if key != "down":
+                self.time(reader, record.read_text())
+            if key == "left":
+                print(f"      everything else waits for {after.words['waited'] / 64:.1f} us at most", flush=True)
+
+    def time(self, reader: str, record: str) -> None:
+        exchanges = [line.split()[1:] for line in record.splitlines()]
+        took = {}
+        for (who, *said), (_, *then) in itertools.pairwise(exchanges):
+            if who == "reader" and then[:1] == ["took"]:
+                bits = int(said[said.index(">") + 1])
+                took[int(then[1]) / 1000, bits // 8] = said[2][:8]
+        slowest = sorted(took.items(), reverse=True)[:4]
+        for (micros, length), question in slowest:
+            print(f"      {micros:.1f} us for {length} bytes, to {question}", flush=True)
+        if reader in ("ntag", "t4t"):
+            # The first moment that ISO 14443-3 has for an answer. An Ultralight C has to work out more than that allows.
+            self.tell("the chip has each answer in time", max(micros for (micros, _), _ in slowest) < 86)
+
+    def disturb(self, left: int) -> None:
+        """A reader that comes and goes, until the card was left so many times."""
+        import fe_nfc_reader
+
+        link = fe_nfc_reader.ReaderLink(self.device / "nfc.sock")
+        while self.words()["left"] < left:
+            link.on()
+            for question in ("activate", "send 32 3000028A", "send 32 E0803173", "send 40 260100F60A"):
+                try:
+                    link.ask(question)
+                except RuntimeError:
+                    break
+            link.off()
+        link.close()
+
+    def words(self) -> dict[str, int]:
+        return self.until(lambda _: True, "the report").words
+
+    def read(self, reader: str) -> str:
+        import fe_nfc_reader
+
+        if reader == "ntag":
+            before = self.ask("qom-get /machine/nfc tx")
+            self.ask("qom-set /machine/nfc reader ntag")
+            end = time.monotonic() + PATIENCE
+            while (after := self.ask("qom-get /machine/nfc tx")) == before:
+                if time.monotonic() > end:
+                    raise Stuck("the reader did not come to its end")
+                time.sleep(0.05)
+            return Path(after.strip().strip('"')).read_text()
+        link = fe_nfc_reader.ReaderLink(self.device / "nfc.sock")
+        try:
+            link.on()
+            if reader == "ulc":
+                key = "\n".join(f"Page {44 + at}: {KEY[at * 4 :][:4].hex(' ')}" for at in range(4))
+                return fe_nfc_reader.read_ulc(link, key)[0]
+            return getattr(fe_nfc_reader, f"read_{reader}")(link)[0]
+        except (RuntimeError, fe_nfc_reader.Silence) as trouble:
+            print(f"      {trouble!r}")
+            return ""
+        finally:
+            link.close()
 
 
 def made(kind: str, uid: bytes) -> tuple[str, str]:
@@ -138,6 +231,22 @@ def made(kind: str, uid: bytes) -> tuple[str, str]:
         pages = whole.splitlines()
         return whole, "\n".join(pages[:-32] + ["mem 00 00 00 00"] * 32)
     return whole, whole
+
+
+def given(reader: str, card: str) -> str:
+    """What a reader gets of the example, where that is not what it gets of the emulator's own card."""
+    # What no reader is told, and what this kind of card does not have.
+    hidden = {"ulc": ("signature", "counter", "tearing"), "vicinity": ("pwd-",)}.get(reader, ())
+    lines = [line for line in card.splitlines() if not line.startswith(hidden)]
+    if reader == "ntag":
+        lines[-2] = "mem 00 00 00 00"  # Nobody reads a password.
+    elif reader == "ulc":
+        lines[-4:] = [f"mem {KEY[at * 4 :][:4].hex(' ')}" for at in range(4)]  # The reader keeps the key that was right.
+    elif reader == "felica":
+        blocks = [at for at, line in enumerate(lines) if line.startswith("mem")]
+        lines[blocks[22]] = f"mem {bytes(18).hex(' ')}"  # The key, in place of which there are zeros.
+        lines[blocks[25]] = f"mem 01 b2 {bytes(16).hex(' ')}"  # A proof, to a reader that sent no number for one.
+    return "\n".join(lines)
 
 
 def main() -> int:

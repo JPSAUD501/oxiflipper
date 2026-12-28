@@ -37,8 +37,8 @@ const SHADES: [[i32; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15
 pub fn draw(world: &World, words: &Words, canvas: &mut Canvas<'_>) {
     let (width, height) = (canvas.width(), canvas.height());
     if canvas.is_portrait() {
-        let view = 74;
-        draw_view(world, words, (58, 62), &mut canvas.part(Area::new(0, 0, width, view)));
+        let view = 84;
+        draw_view(world, words, (58, 76), &mut canvas.part(Area::new(0, 0, width, view)));
         // Its walls are darker the further away they are.
         canvas.part(Area::new(0, 0, width, view)).keep();
         draw_band(world, &mut canvas.part(Area::new(0, view, width, BAND)));

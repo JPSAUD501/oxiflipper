@@ -263,6 +263,23 @@ const fn numeral(character: char) -> Option<&'static Drawing<'static>> {
             "......"
             "......"
         ],
+        // Before a number that is only about right.
+        '~' => numeral![
+            "......."
+            "......."
+            "......."
+            "......."
+            "......."
+            ".##..##"
+            "#######"
+            "##..##."
+            "......."
+            "......."
+            "......."
+            "......."
+            "......."
+            "......."
+        ],
         // Between two groups of digits.
         '/' => numeral![
             "......#"

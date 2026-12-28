@@ -6,19 +6,25 @@
 //! The 3.3 V on pin 9 have none of this. They are the same as the SD card's, and nothing on the board tells when too much
 //! is drawn from them: the card is the first to notice.
 
-use core::{cell::RefCell, task::Waker};
+use core::{
+    cell::RefCell,
+    future::poll_fn,
+    task::{Poll, Waker},
+};
 
 use embassy_sync::{
     blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
     signal::Signal,
     waitqueue::MultiWakerRegistration,
 };
-use oxiflipper_header::{Do, FiveVolts, Seen, Share, State};
+use oxiflipper_header::{Do, FiveVolts, Seen, Share, State, Why};
+use oxiflipper_ports::Fault;
 
 use super::owner;
 
-/// How many can wait to hear how it went: the loans that need them, and the ports of who works in front and beside.
-const WAITING: usize = 6;
+/// How many can wait to hear how it went: the loans that need them, a module on each port, and the ports of who works in
+/// front and beside.
+const WAITING: usize = 8;
 
 struct Watched {
     five: FiveVolts,
@@ -71,6 +77,22 @@ impl Feed {
             is_there
         })
     }
+
+    /// Why this one counts for nothing any more. If it still does, the waker hears of the next change, whatever that is.
+    pub fn look(&self, waker: Option<&Waker>) -> Option<Why> {
+        with(|watched| {
+            let lost = self.0.as_ref().and_then(|share| watched.five.lost(share));
+            if let Some(waker) = waker.filter(|_| lost.is_none()) {
+                watched.waiting.register(waker);
+            }
+            lost
+        })
+    }
+
+    /// Waits until there is a fault, which ends it.
+    pub async fn lost(&self) -> Why {
+        poll_fn(|context| self.look(Some(context.waker())).map_or(Poll::Pending, Poll::Ready)).await
+    }
 }
 
 impl Drop for Feed {
@@ -94,6 +116,20 @@ pub fn supply() -> State {
         state if watched.five.is_wanted() => state,
         _ => State::Off,
     })
+}
+
+/// Whether somebody wants them and they are not there yet, or not any more until the battery takes over from a cable.
+pub fn is_coming() -> bool {
+    with(|watched| watched.five.is_wanted() && watched.five.state() == State::Off)
+}
+
+/// As a job hears it. The charger that does not do it is the one that cannot, whatever it is busy with.
+pub const fn fault(why: Why) -> Fault {
+    match why {
+        Why::TooMuchCurrent => Fault::TooMuchCurrent,
+        Why::BatteryLow => Fault::BatteryLow,
+        Why::Charger => Fault::Charging,
+    }
 }
 
 /// What is on pin 1, in millivolts. Nobody looks while nobody wants them.

@@ -67,7 +67,7 @@ const fn state_of(card: &CardIs) -> Option<CardReadResultState> {
         CardIs::None => return None,
         CardIs::Starting => CardReadResultState::Starting,
         CardIs::NotRead => CardReadResultState::NotRead,
-        CardIs::Released => CardReadResultState::Released,
+        CardIs::Released { .. } => CardReadResultState::Released,
         CardIs::InUse(_) => CardReadResultState::InUse,
     })
 }

@@ -10,7 +10,7 @@ use embassy_futures::join::join;
 use oxiflipper_files::{Data, Field, Line, Place as TextPlace};
 use oxiflipper_ports::{Desk, Files, Folder, Settings, Slot, Stored, Unkept, refuse_late, serve};
 use oxiflipper_pretend::{Card, Device, Tasks};
-use oxiflipper_storage::{Error, Place, Stamp, Storage};
+use oxiflipper_storage::{BLOCK, Blank, Error, Place, Stamp, Storage};
 
 const NFC: Folder = Folder::new("nfc");
 
@@ -185,6 +185,34 @@ fn a_file_that_is_being_saved_goes_first_and_the_others_wait() {
     assert_eq!(room.card().file("nfc/second"), Some(vec![2; 3000]));
 }
 
+#[test]
+fn others_are_answered_in_the_middle_of_a_question_that_takes_long() {
+    const FAR: u64 = 1 << 20;
+    let room = Room::new();
+    room.card().put("nfc/small", b"mine");
+    let [far, small] = ["far", "small"].map(|name| NFC.path(name).expect("a name"));
+    let is_over = Cell::new(false);
+    let looks = Cell::new(0);
+    room.run(join(
+        async {
+            let mut files = room.files();
+            let mut file = files.create(far).await.expect("room");
+            files.write(&mut file, FAR, b"end").await.expect("room");
+            is_over.set(true);
+        },
+        async {
+            while !is_over.get() {
+                Files::new(&room.desks[1]).stat(small).await.expect("it is there");
+                looks.set(looks.get() + 1);
+            }
+        },
+    ));
+    let mut expected = vec![0; FAR as usize];
+    expected.extend(b"end");
+    assert!(room.card().file("nfc/far") == Some(expected));
+    assert!(looks.get() > 100, "{}", looks.get());
+}
+
 /// The card is being prepared, or somebody formats it, and the person goes back.
 #[test]
 fn what_was_given_up_before_the_card_came_is_not_done() {
@@ -313,6 +341,28 @@ fn a_card_that_was_pulled_out_says_so_until_it_is_mounted_again() {
 }
 
 #[test]
+fn the_image_of_a_disk_has_nothing_of_what_was_deleted() {
+    let room = Room::new();
+    let size = u64::from(Blank::LEAST) * BLOCK as u64;
+    let name = |name| NFC.path(name).expect("a name");
+    room.run(async {
+        let mut files = room.files();
+        let mut before = files.save(name("before.bin")).await.expect("room");
+        before.write(&vec![0x5a; size as usize]).await.expect("room");
+        before.finish().await.expect("room");
+        files.delete(name("before.bin")).await.expect("it is there");
+        files.create_image(name("disk.img"), size, 7).await.expect("room");
+        assert_eq!(files.create_image(name("small.img"), size - 1, 7).await, Err(Error::Unknown));
+    });
+    let mut expected = vec![0; size as usize];
+    for (number, block) in Blank::new(Blank::LEAST, "", 7).expect("a size").blocks() {
+        expected[number as usize * BLOCK..][..BLOCK].copy_from_slice(&block);
+    }
+    assert!(room.card().file("nfc/disk.img").expect("it is there") == expected);
+    assert_eq!(room.card().names("nfc"), ["disk.img"]);
+}
+
+#[test]
 fn a_job_cannot_take_the_folder_of_its_area_away() {
     let room = Room::new();
     let elsewhere = Folder::CARD.path("elsewhere").expect("a name");
@@ -357,7 +407,7 @@ impl Stored for Look {
 }
 
 #[test]
-fn settings_survive_another_version_and_a_store_that_is_full() {
+fn settings_survive_another_version_and_a_store_that_is_busy() {
     let store = Device::new().store;
     let settings = Settings::new(&store);
     assert_eq!(settings.load::<Look>(), Look::default());
@@ -365,8 +415,8 @@ fn settings_survive_another_version_and_a_store_that_is_full() {
     settings.keep(&look).expect("room");
     assert_eq!(settings.load::<Look>(), look);
 
-    store.set_full(true);
-    assert_eq!(settings.keep(&Look::default()), Err(Unkept));
+    store.set_busy(true);
+    assert_eq!(settings.keep(&Look::default()), Err(Unkept::NotYet));
     assert_eq!(settings.load::<Look>(), look);
 
     // A field that this version does not have, a value that it does not take, and no end after the last line.

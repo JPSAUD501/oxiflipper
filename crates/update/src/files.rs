@@ -318,7 +318,7 @@ pub(crate) async fn make_folder<F: Files>(files: &mut F, path: &str) -> Result<(
 }
 
 /// Makes the folders that something is in.
-async fn make_folders<F: Files>(files: &mut F, path: &str) -> Result<(), Reason> {
+pub(crate) async fn make_folders<F: Files>(files: &mut F, path: &str) -> Result<(), Reason> {
     for (at, _) in path.match_indices('/') {
         make_folder(files, &path[..at]).await?;
     }

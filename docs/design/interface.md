@@ -70,7 +70,7 @@ The person never has to know these. The pieces and the shell keep them, and nobo
 | 500 ms | OK or Back goes down | A hold. The action fills with black |
 | 700 ms | A key lights the display, going down or coming up, a question comes, or a script ended | What `commits`: ○ in the place of ● |
 | 1 s | Each line of a name that is too long | What OK does to it: a line that grows over dots |
-| 30 s | The last key | The light goes off, except during work that `is_awaited` |
+| 30 s | The last key, of a finger or typed on a computer | The light goes off, except during work that `is_awaited` |
 | 1 minute, or as it is set | The last key | The device locks, except while something goes on |
 | 1 hour | The last key | The device turns off on what came by itself, `off_after`, such as the first start |
 
@@ -87,7 +87,7 @@ The person never has to know these. The pieces and the shell keep them, and nobo
 - **Things stay where they were put.** A list never reorders itself, and each tab remembers its place. Only the person moves a favorite, and leaving without putting it down, also through "Home", puts it back. One taken out by mistake goes back to where it was.
 - **Say only what the device knows.** "Sent", never "Opened": the gate does not answer. An air conditioner does not either, so "Turn on" and "Turn off" are two rows, and not one that guesses.
 - **Good defaults before settings.** A person should rarely need one. Every option upstream has is still there, out of the way.
-- **Never a dead end.** An empty list says how to fill it, and an error says what to try.
+- **Never a dead end.** An empty list says how to fill it, and an error says what to try. Where that takes a file from a computer, Down says in which folder of the card.
 
 ## Keys
 
@@ -98,7 +98,7 @@ The person never has to know these. The pieces and the shell keep them, and nobo
 | **OK**, while it is down | Sends, on the screen of what is sent to |
 | **OK**, held | The shortcut where the mark is a dot with a track: sends from the list, clears, turns off. Until it is done only Back is the way out, and the arrows do nothing |
 | **Back** | Goes one step back. While something goes on, it stops that first, and keeps what was found. A script pauses, as with Right, which also goes on with it. OK ends it, running or paused |
-| **Back**, held | Opens the quick panel: lock, sound, volume, turn, display light, settings, Bluetooth, turn off. What this device cannot do is not there |
+| **Back**, held | Opens the quick panel: lock, sound, volume, turn, display light, settings, Bluetooth, closing what is open, turn off. What this device cannot do is not there |
 | **Up**, **Down** | Go through what is on the screen, or change its value. Down opens the details where the screen says so |
 | An arrow, held | Goes on. On a `Pad` with `Side::held` it acts for as long as it is down, and two of them act together. On a `Drawing` that asks for it with `Canvas::hold_arrows`, it is another shortcut, and a press answers as the key comes up |
 | **Left**, **Right** | Go to the tab beside this one, or change the selected setting. In a long list with neither, go over five rows, and in a text over a page. Right does more where the foot of the screen says so |
@@ -350,7 +350,7 @@ The black band with a shield is only on the firmware's own questions. Under the 
 
 ## Light, vibration and sound
 
-One device speaks with them, so they are one family and go by the clock of the picture: a success has its light, its short push and its first note in the frame where its check begins. The rhythm carries the meaning and the color repeats it, for who does not tell red from green and for who does not look. A screen or a mod gives a [`Signal`](../../crates/design/src/signal.rs), never a color or a tone. What the device says beside those is a [`Cue`](../../crates/design/src/cue.rs), and only the firmware gives one. No signal is the only one to say something: the screen says it too.
+One device speaks with them, so they are one family and go by the clock of the picture: a success has its light, its short push and its first note at once, with the first frame of the picture that says it, and its check is drawn while they go on. The rhythm carries the meaning and the color repeats it, for who does not tell red from green and for who does not look. A screen or a mod gives a [`Signal`](../../crates/design/src/signal.rs), never a color or a tone. What the device says beside those is a [`Cue`](../../crates/design/src/cue.rs), and only the firmware gives one. No signal is the only one to say something: the screen says it too.
 
 Done, Failed and the bytes end by themselves, Attention and Alarm end with any key, and the others last as long as what they say. Vibration and sound come once, when it starts, but for the alarm. What comes while the work goes on, such as a remote that was heard, is said once over the light of the work: `Change::Heard`.
 
@@ -387,11 +387,11 @@ Done, Failed and the bytes end by themselves, Attention and Alarm end with any k
 
 **Nothing moves or sounds while something listens closely.** Who sends or reads pulses by the clock, has the 125 kHz field on, or records, holds [`keep_still`](../../firmware/src/held.rs). What happens then is said when that is over, unless more than 0.4 s went by.
 
-**No light is switched on or off, it comes and goes.** The light of the display comes up in 0.1 s and goes down in 0.6 s, so who still reads has time for a key. The colored light starts at once and fades, and what lasts breathes. The lamp does that by itself, from the pattern, with the processor asleep. A mod's own color, and the color of a test, stay as they are given.
+**No light is switched on or off, it comes and goes.** The light of the display comes up in 0.1 s and goes down in 0.6 s, so who still reads has time for a key. The colored light starts at once and fades, and what lasts breathes. Every color stays for at least 100 ms, so that it is seen, also when what it says is over sooner. The lamp does that by itself, from the pattern, with the processor asleep. A mod's own color, and the color of a test, stay as they are given.
 
 `cargo sounds` writes each of them as a file into `target/sounds`, and all in a row, with the shape of the wave that the buzzer gets. A computer's speaker makes more of the low notes than the buzzer does.
 
-The light of the display goes off half a minute after the last key, or once the device is locked, and not while the person waits for work that has an end. Listening goes on in the dark, and so does a badge in use, until the person stops it. What a radio hears, a screen that opens by itself and what comes behind the lock light it again. A key lights it and does what it says, because the picture is there without the light: a gate opens in the dark. Only what `commits` waits, and while something goes on only what sends and Back do anything: who looks how far a script is does not end it.
+The light of the display goes off half a minute after the last key, also one that a computer sent, or once the device is locked, and not while the person waits for work that has an end. Listening goes on in the dark, and so does a badge in use, until the person stops it. What a radio hears, a screen that opens by itself and what comes behind the lock light it again. A key lights it and does what it says, because the picture is there without the light: a gate opens in the dark. Only what `commits` waits, and while something goes on only what sends and Back do anything: who looks how far a script is does not end it.
 
 ## Motion
 

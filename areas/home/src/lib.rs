@@ -248,7 +248,8 @@ impl Home {
     /// Those of another tab are not known yet.
     fn hold_rows(&mut self, tab: Tab) {
         if self.tab != tab {
-            (self.tab, self.rows) = (tab, Rows::default());
+            self.tab = tab;
+            self.rows.clear();
         }
     }
 
@@ -275,8 +276,8 @@ impl Home {
     /// As if the device had just started, on this screen.
     fn begin_on(&mut self, screen: Screen) {
         (self.screen, self.tab, self.selected) = (screen, Tab::Favorites, [0; Tab::ALL.len()]);
-        self.rows = Rows::default();
-        self.record = Record::default();
+        self.rows.clear();
+        self.record.clear();
         self.waits = Waits::default();
         self.editor = Editor::FIRST;
         (self.led, self.on_menu, self.tabs_from, self.came, self.sweeps) = (None, 0, None, None, false);

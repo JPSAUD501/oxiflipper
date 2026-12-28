@@ -27,10 +27,13 @@ oxiflipper-app = { path = "crates/app" }
 oxiflipper-apps = { path = "crates/apps" }
 oxiflipper-arcade = { path = "crates/arcade" }
 oxiflipper-archive = { path = "crates/archive" }
+oxiflipper-bridge = { path = "crates/bridge" }
 oxiflipper-calls = { path = "crates/calls" }
 oxiflipper-card = { path = "crates/card" }
 oxiflipper-cards = { path = "crates/cards" }
 oxiflipper-catalog = { path = "crates/catalog" }
+oxiflipper-chat = { path = "crates/chat" }
+oxiflipper-choices = { path = "crates/choices" }
 oxiflipper-client = { path = "crates/client" }
 oxiflipper-codes = { path = "crates/codes" }
 oxiflipper-console = { path = "crates/console" }
@@ -50,6 +53,7 @@ oxiflipper-keypad = { path = "crates/keypad" }
 oxiflipper-kit = { path = "crates/kit" }
 oxiflipper-link = { path = "crates/link" }
 oxiflipper-modules = { path = "crates/modules" }
+oxiflipper-old-settings = { path = "crates/old-settings" }
 oxiflipper-oracle = { path = "tools/oracle/compare" }
 oxiflipper-packages = { path = "crates/packages" }
 oxiflipper-packs = { path = "crates/packs" }
@@ -82,6 +86,7 @@ oxiflipper-tones = { path = "crates/tones" }
 oxiflipper-trash = { path = "crates/trash" }
 oxiflipper-tunes = { path = "crates/tunes" }
 oxiflipper-turns = { path = "crates/turns" }
+oxiflipper-typist = { path = "crates/typist" }
 oxiflipper-ui = { path = "crates/ui" }
 oxiflipper-update = { path = "crates/update" }
 oxiflipper-updating = { path = "crates/updating" }
@@ -170,6 +175,20 @@ opt-level = "z"
 opt-level = "z"
 
 [profile.release.package.k256]
+opt-level = "z"
+
+# For the library that `cargo apps` links every package from. All of an app is in memory while it is open, and this way its
+# code takes a sixth less. What is only for a debugger would make the library ten times as large.
+[profile.apps]
+inherits = "release"
+debug = false
+opt-level = "z"
+
+# They wait for the card or for a person, whatever they do.
+[profile.release.package.oxiflipper-sandbox]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-trash]
 opt-level = "z"
 
 # For the two programs of `firmware/rescue`: one has six pages of the flash, and the other shares the RAM with its work.

@@ -19,7 +19,7 @@ use oxiflipper_parts::{
 use oxiflipper_services::{
     battery::Use,
     colors::{LIGHTS, Look, Rgb, Told},
-    glow::{Comfort, Glow, Guest, Layers, Saying},
+    glow::{Comfort, Glow, Guest, Layers, Saying, Seen, Shown},
     log::Level,
 };
 
@@ -37,6 +37,8 @@ struct State {
     layers: Layers,
     /// What a job says over the screen, since when.
     said: Option<(Pattern, Instant)>,
+    /// What both of these have shown.
+    seen: Seen,
     comfort: Comfort,
     /// What the LEDs that the person put there show.
     colors: Option<Look>,
@@ -57,6 +59,7 @@ static STATE: CriticalSectionMutex<State> = CriticalSectionMutex::new(State {
         is_dark: false,
     },
     said: None,
+    seen: Seen::NOTHING,
     comfort: Comfort::MOST,
     colors: None,
     has_wire: false,
@@ -68,7 +71,11 @@ static CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static WENT_OUT: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 fn change(act: impl FnOnce(&mut State)) {
-    STATE.lock(act);
+    STATE.lock(|state| {
+        act(state);
+        // Now, because it can be gone again before the task looks.
+        look(state, Instant::now());
+    });
     CHANGED.signal(());
 }
 
@@ -81,7 +88,6 @@ pub fn wish(wish: Wish) {
 }
 
 /// How an app that is on the screen sets both, or a test of them.
-#[expect(dead_code, reason = "no app and no test is opened yet")]
 pub fn lend(guest: Guest) {
     change(|state| state.layers.guest = guest);
 }
@@ -121,7 +127,6 @@ pub fn turn_off() {
 /// Waits until that is done, for who restarts the device after it. The LEDs of any color would go on with what they show
 /// through an update and the recovery, which know nothing of them. It takes 0.2 s, and has no end when the part of the
 /// lights does not answer, so it wants a limit.
-#[expect(dead_code, reason = "who ends the device in every way is not here yet")]
 pub async fn went_out() {
     WENT_OUT.wait().await;
 }
@@ -176,9 +181,11 @@ fn end_of_said(now: Instant) -> Option<Instant> {
     })
 }
 
-fn layers(state: &State) -> Layers {
+/// What all of them show, and when to look again for a color that has to stay until then.
+fn look(state: &mut State, now: Instant) -> (Shown, Option<Instant>) {
     let said = state.said.map(|(pattern, since)| Saying::of(&pattern, since.as_millis() as u32));
-    Layers { screen: said.or(state.layers.screen), ..state.layers }
+    let (screen, again) = state.seen.next(said.or(state.layers.screen), now.as_millis());
+    (Layers { screen, ..state.layers }.shown(), again.map(Instant::from_millis))
 }
 
 /// The light of three colors, as the part was told to have it.
@@ -265,10 +272,11 @@ async fn shine(bus: &Bus, motor: &Turns<Motor>, told: &mut Told) -> Result<Infal
     loop {
         let now = Instant::now();
         let is_said_until = end_of_said(now);
-        let (shown, comfort, look, goes_out) = STATE.lock(|state| {
-            let shown = layers(state).shown();
+        let (shown, stays, comfort, look, goes_out) = STATE.lock(|state| {
+            let (shown, stays) = look(state, now);
             let look = state.colors.map(|look| state.trial.map_or(look, Look::Still));
-            (shown, if shown.is_forced { Comfort::MOST } else { state.comfort }, look, state.layers.is_dark)
+            let comfort = if shown.is_forced { Comfort::MOST } else { state.comfort };
+            (shown, stays, comfort, look, state.layers.is_dark)
         });
         lamp.show(bus, shown.glow, comfort.status).await?;
 
@@ -310,7 +318,8 @@ async fn shine(bus: &Bus, motor: &Turns<Motor>, told: &mut Told) -> Result<Infal
             WENT_OUT.signal(());
         }
         // The night may begin or end meanwhile.
-        let look_again = [(!is_done).then_some(now + STEP), has_night.then_some(now + MINUTE), next, is_said_until];
+        let look_again =
+            [(!is_done).then_some(now + STEP), has_night.then_some(now + MINUTE), next, is_said_until, stays];
         match look_again.into_iter().flatten().min() {
             Some(moment) => _ = select(CHANGED.wait(), Timer::at(moment)).await,
             None => CHANGED.wait().await,

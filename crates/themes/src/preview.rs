@@ -72,7 +72,7 @@ impl Packed {
         }
         for letters in Letters::ALL {
             let file = self.files.get(&format!("Fonts/{}.u8f", letters.file()));
-            if let Some(font) = file.and_then(|file| Font::new(&file.bytes).ok()) {
+            if let Some(Ok(font)) = file.map(|file| Font::new(&file.bytes)) {
                 rows.push((format!("letters of {}", letters.file()), written(&font, letters)));
             }
         }

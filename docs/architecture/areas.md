@@ -116,7 +116,7 @@ What one work finds and the next one needs can be too large for a screen: the 1,
 
 ## Where an open area is
 
-**The platform gives the memory, and each area says how much.** [`Memory`](../../crates/ui/src/memory.rs) gives a place for one value of a type, as large as that type, and code. There is no limit that is the same for all, so a small area pays nothing for a large one. An open area has two places: its room, with the area and the works that somebody has a ticket of, and what its works hold. On the device both are in the [arena](modules.md#memory), and on a computer they are on the heap. The largest room is 8,600 bytes for the files, and the smallest one of 1,376 is for the settings (measured with the compiler for the chip, December 2026).
+**The platform gives the memory, and each area says how much.** [`Memory`](../../crates/ui/src/memory.rs) gives a place for one value of a type, as large as that type, and code. There is no limit that is the same for all, so a small area pays nothing for a large one. An open area has two places: its room, with the area and the works that somebody has a ticket of, and what its works hold. On the device both are in the [arena](modules.md#memory), and on a computer they are on the heap. The room of home takes 12,520 bytes, and that of the settings 2,152 (measured with the compiler for the chip, December 2026).
 
 **Code and state are apart.** What an area does is a [`Door`](../../crates/ui/src/door.rs), which has no state and works on the area in the room. So the code of a part can go and another can come, and what the person did stays where it is. It is the same whether the code is in flash or came from the card.
 

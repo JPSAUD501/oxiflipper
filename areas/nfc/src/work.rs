@@ -614,8 +614,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::Scan { .. }
             | Self::Talk(_)
             | Self::Page { .. } => Needs::NFC,
-            // Which of the two it is, only the memory of the card says.
-            Self::Use { .. } | Self::Listen { .. } => Needs::NFC_CARD_V,
+            Self::Use { .. } | Self::Listen { .. } => Needs::NFC_CARD,
             Self::Open { .. }
             | Self::Sum
             | Self::Names { .. }

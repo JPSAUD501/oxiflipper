@@ -202,14 +202,14 @@ fn the_wait_begins_again_after_a_restart_whatever_the_clock_says() {
 #[test]
 fn a_try_that_cannot_be_kept_is_not_free() {
     let mut flipper = Flipper::new(true);
-    flipper.store.set_full(true);
+    flipper.store.set_busy(true);
     flipper.give(&WRONG);
     assert!(flipper.says().contains("Memory failed"), "{}", flipper.says());
     flipper.press(&PASSCODE);
     assert!(flipper.device.shell.is_locked());
     // A flash that refuses it is not asked again on every turn.
     assert!(flipper.device.shell.lock_to_keep().is_none());
-    flipper.store.set_full(false);
+    flipper.store.set_busy(false);
     flipper.wait(31_000);
     assert_eq!(flipper.kept().wrong, 1);
     flipper.give(&PASSCODE);

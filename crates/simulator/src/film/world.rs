@@ -403,6 +403,11 @@ impl<'r> World<'r> {
         Ok(())
     }
 
+    /// What the device wrote down for the updater.
+    pub fn asked(&self) -> Vec<u8> {
+        self.room.device.card.file(oxiflipper_updating::ASKED).unwrap_or_default()
+    }
+
     /// What the updater does, with its own code.
     fn install(&self) -> Result<(), String> {
         let mut files = Storage::new(self.room.device.card.clone());

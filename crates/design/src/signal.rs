@@ -45,7 +45,7 @@ pub enum Color {
     White,
 }
 
-/// Milliseconds on and off, by turns.
+/// Milliseconds on and off, by turns. The light keeps a color for 100 ms, so no part that is on is shorter.
 pub type Rhythm = &'static [u16];
 
 /// How long the motor pushes for what a key does: it is felt, and not noticed. Assumed, as the two below.
@@ -110,7 +110,7 @@ impl Signal {
         const CALLS: &[Tone] = &[Tone::new(HOME, 90), Tone::rest(40), Tone::new(HOME, 220).fades(20)];
         /// Three octaves apart, so that who does not hear the one hears the other.
         const BELL: &[Tone] = &[Tone::new(2093, 250), Tone::new(262, 250)];
-        const BLINK: Rhythm = &[40, 60];
+        const BLINK: Rhythm = &[100, 60];
         let (color, light, vibration, tones): (_, _, Rhythm, &[_]) = match self {
             Self::Done => (Color::Green, Light::Once(&[600]), &[SHORT], DONE),
             Self::DoneQuietly => (Color::Green, Light::Once(&[600]), &[SHORT], &[]),

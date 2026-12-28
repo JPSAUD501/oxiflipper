@@ -135,8 +135,8 @@ fn draw_cell(cell: Cell, (x, y): (i32, i32), ink: Ink, canvas: &mut Canvas<'_>) 
 /// How many swaps are left, and the score.
 fn draw_numbers(game: &Game, canvas: &mut Canvas<'_>) {
     canvas.draw(&SWAPS, 1, 0);
-    canvas.write(count(game.swaps.into()).as_str(), 10, 0, Align::Left, Weight::Regular);
-    let score = count(game.score());
+    canvas.write(number(game.swaps.into()).as_str(), 10, 0, Align::Left, Weight::Regular);
+    let score = number(game.score());
     if canvas.is_portrait() {
         canvas.write(score.as_str(), canvas.width() - 1, 0, Align::Right, Weight::Bold);
     } else {
@@ -164,6 +164,6 @@ fn draw_ok(game: &Game, is_over: bool, words: &Words, canvas: &mut Canvas<'_>) {
     canvas.write(word, x + mark, y, Align::Left, Weight::Regular);
 }
 
-pub fn count(number: u32) -> Line {
+pub fn number(number: u32) -> Line {
     Line::from_format(format_args!("{number}"))
 }

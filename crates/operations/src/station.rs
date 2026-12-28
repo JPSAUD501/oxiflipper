@@ -5,13 +5,14 @@ use core::future::{Future, poll_fn};
 use core::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{InUse, Job, Loan, Needs, News, Progress, Runner, Runners, Running, Why};
+use oxiflipper_chat::Chat;
 use oxiflipper_console::Effect;
 use oxiflipper_design::Text;
 use oxiflipper_ports::{Clock, Stop, Tone, WakerSlot};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{App, Ending, Permit, Shell};
 
-use crate::{Chat, Found, Settings, Work, chat::Texts};
+use crate::{Found, Settings, Talk, Work};
 
 /// How many things that a job found wait for the command.
 const FACTS: usize = 6;
@@ -79,7 +80,7 @@ pub struct Station {
     is_news: Cell<bool>,
     permit: Cell<Option<Permit>>,
     settings: Cell<Settings>,
-    pub(crate) texts: Texts,
+    pub(crate) chat: Chat,
     /// Something came that the person did not see yet.
     has_notice: Cell<bool>,
     /// Whoever waits for the turn, on both sides.
@@ -107,7 +108,7 @@ impl Station {
             is_news: Cell::new(false),
             permit: Cell::new(None),
             settings: Cell::new(Settings::default()),
-            texts: Texts::new(),
+            chat: Chat::new(),
             has_notice: Cell::new(false),
             command: WakerSlot::new(),
             host: WakerSlot::new(),
@@ -173,7 +174,6 @@ impl Station {
     /// Ends what goes on, and gives back what the command had. It can be dropped, and then it is called again.
     pub(crate) async fn end(&self) {
         self.finish().await;
-        self.texts.clear();
         self.failure.set(None);
         self.is_news.set(false);
         self.permit.set(None);
@@ -221,6 +221,15 @@ impl Station {
     /// Tells the job to stop. [`Station::end`] waits for that.
     pub(crate) fn stop(&self) {
         self.jobs.stop(self.number.get(), Why::Person);
+    }
+
+    /// How the job ends. What else it tells is let go of.
+    pub(crate) async fn over(&self) -> Ending {
+        loop {
+            if let Came::Over(ending) = self.news().await {
+                return ending;
+            }
+        }
     }
 
     /// Stops the job, and waits until all that it had is free.
@@ -297,7 +306,7 @@ impl Station {
             Work::Rfid(work) => Due::Rfid(Doing { work, duty }),
             Work::Ibutton(work) => Due::Ibutton(Doing { work, duty }),
             Work::Subghz(work) => Due::Subghz(Doing { work, duty }),
-            Work::Chat(work) => Due::Chat(Doing { work, duty }),
+            Work::Talk(work) => Due::Talk(Doing { work, duty }),
             Work::Tone(work) => Due::Tone(Doing { work, duty }),
         }
     }
@@ -310,7 +319,7 @@ pub enum Due<'s> {
     Rfid(Doing<'s, oxiflipper_area_rfid::Work>),
     Ibutton(Doing<'s, oxiflipper_area_ibutton::Work>),
     Subghz(Doing<'s, oxiflipper_area_subghz::Work>),
-    Chat(Doing<'s, Chat>),
+    Talk(Doing<'s, Talk>),
     Tone(Doing<'s, Tone>),
 }
 
@@ -347,8 +356,8 @@ impl<W> Doing<'_, W> {
         self.duty.permit.as_ref()
     }
 
-    pub(crate) fn texts(&self) -> &Texts {
-        &self.duty.station.texts
+    pub(crate) fn station(&self) -> &Station {
+        self.duty.station
     }
 
     pub(crate) fn tell<F: Into<Found>>(&self) -> oxiflipper_app::Tell<'_, F> {

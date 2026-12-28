@@ -13,6 +13,7 @@ pub(crate) const KEYS: Both = Both("Keys", "Chaves");
 pub(crate) const READ_A_KEY: Both = Both("Read a contact key", "Ler chave de contato");
 pub(crate) const HOLD_TO_PINS: Both = Both("Hold it to the pins", "Encoste nos pinos");
 pub(crate) const ON_THE_BACK: Both = Both("On the back", "Atrás do aparelho");
+pub(crate) const UNFED: Both = Both("No 5 V on pin 1. Some keys need it", "Sem 5 V no pino 1. Algumas precisam");
 pub(crate) const HOLD_STILL: Both = Both("Hold it still", "Não tire");
 pub(crate) const READING: Both = Both("Reading", "Lendo");
 pub(crate) const SOMETHING: Both = Both("Something is there", "Tem algo aí");

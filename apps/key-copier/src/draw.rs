@@ -63,12 +63,7 @@ pub fn video(words: &Words, canvas: &mut Canvas<'_>) {
     let side = code.side() as i32 * DOT;
     let edge = (canvas.width().min(canvas.height()) - side) / 2;
     let left = canvas.width() - edge - side;
-    for y in 0..code.side() {
-        for x in (0..code.side()).filter(|x| code.is_dark(*x, y)) {
-            canvas.fill(Area::new(left + x as i32 * DOT, edge + y as i32 * DOT, DOT, DOT), Ink::Dark);
-        }
-    }
-    canvas.part(Area::new(left - edge, 0, side + 2 * edge, side + 2 * edge)).keep();
+    code.draw_at(left, edge, DOT, canvas);
     let room = if canvas.is_portrait() {
         Area::new(1, side + 2 * edge, canvas.width() - 2, canvas.height() - side - 2 * edge)
     } else {

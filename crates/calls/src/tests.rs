@@ -396,7 +396,7 @@ fn each_request() -> Vec<Vec<u8>> {
         Request::Write { name: "a", at: 70_000, bytes: b"novo" },
         Request::Add { name: "a", bytes: b"fim" },
         Request::Replace { name: "a", to: "b" },
-        Request::Make { name: "a", size: 70_000 },
+        Request::Lengthen { name: "a", size: 70_000 },
         Request::MakeFolder { name: "a/b" },
         Request::Shorten { name: "a", size: 70_000 },
         Request::AddFrom { name: "a", from: "b", at: 70_000, most: 8192 },
@@ -627,6 +627,13 @@ fn a_card_with_a_name_that_lies_is_none() {
     assert!(Card::read(&with("Sample", "Simple")).is_ok());
     // A line of the help that would tell the terminal to do something.
     assert!(Card::read(&with("All of", "\x1B[2J  ")).is_err());
+
+    // An old file may be in the root of the card with a dot in front, and what is the firmware's never is one.
+    let old = "apps/Games/sample.save";
+    assert!(Card::read(&with(old, ".sample.settings.saved")).is_ok());
+    for new in [".mods/apps/allowed.txt", ".modules-of-the-device"] {
+        assert!(Card::read(&with(old, new)).is_err(), "{new:?}");
+    }
 }
 
 /// Looks at all that goes after a request, as the firmware does.

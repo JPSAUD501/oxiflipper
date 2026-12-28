@@ -40,7 +40,7 @@ Every picture of Momentum is made for the display held across. Ours turns, so an
 
 A pack has hundreds of files, and a start may read none of them. So its letters and icons go through two places:
 
-1. **One file in the folder of the pack,** `.oxi.theme`. Whoever offers the packs to the person makes it when they choose one, with everything in it checked. [`prepared.rs`](../../crates/theme/src/prepared.rs) says how it lies there.
+1. **One file in the folder of the pack,** `.oxi.theme`. [`areas/look`](../../areas/look/src/prepare.rs) makes it when the person chooses the pack, with everything in it checked. [`prepared.rs`](../../crates/theme/src/prepared.rs) says how it lies there. It starts with a digest of the names, the sizes and the dates of all the files: with the same ones the pack is in use at once, and with others it is prepared again. It is written whole or not at all, so to stop halfway leaves the pack that was in use. Animations are not in it, only how many can play: they are read from their own files as they play.
 2. **The 20 KB of the flash that are for a theme.** What a screen can use goes there, as letters and icons that are drawn from where they are. So they take no memory, and are there before a card is read and without one. [`worn.rs`](../../crates/theme/src/worn.rs) says how they lie there.
 
 [`Wardrobe`](../../crates/theme/src/wardrobe.rs) decides what the screens have:
@@ -58,12 +58,6 @@ Momentum keeps the whole pack in memory, and each picture of the animation that 
 
 A packed picture only repeats what came up to 256 bytes before, and that is still in the picture. So it needs no other memory, wherever the pieces are cut.
 
-## Prepared once
-
-A pack has hundreds of files, and a start may not read all of them. So the first time that a person uses one, every file is checked, and what has a place here goes to one file in its folder, [`.oxi.theme`](../../areas/look/src/theme.rs). It starts with a digest of the names, the sizes and the dates of all the files: with the same ones the pack is in use at once, and with others it is prepared again. It is written whole or not at all, so to stop halfway leaves the pack that was in use. [`Worn`](../../areas/look/src/worn.rs) reads it back into a memory of a fixed size. What has no room there, or is not as it was written, stays ours.
-
-Animations are not in it, only how many can play. They are read from their own files as they play.
-
 ## Made on a computer
 
 `oxi theme pack` turns a folder of PNG pictures and letters into a pack, and `oxi theme check` says what is wrong with one. An agent has the same two through MCP. All of it is in [`crates/themes`](../../crates/themes/src/lib.rs), and needs nothing else installed.
@@ -74,7 +68,7 @@ Animations are not in it, only how many can play. They are read from their own f
 - **What is too large is packed all the same,** because Momentum may show it, and the check says that this device will not.
 - **What would never be used is named.** An animation that is not in `manifest.txt` is one, and is left out.
 - **A folder that `oxi` did not make stays,** and so does one that was changed since, until the person says `--over`. A hidden file, `.oxi-packed`, has what was made. The old theme goes only when the new one is whole. The folder that is read is never written, whatever is asked.
-- **The preview is the home screen of our own shell,** with the pictures of each animation, first held across and then upright. Letters and icons stand below it by themselves, because no screen draws with them yet.
+- **The preview is the home screen of our own shell,** with the pictures of each animation, first held across and then upright. Letters and icons stand below it by themselves.
 
 Where Momentum's packer goes wrong, ours does not follow:
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 """Runs firmware/examples/subghz_test.rs in the emulator, puts a remote and a packet on the air, presses the keys that it
-waits for, and looks at the chip meanwhile.
+waits for, talks to its chat, and looks at the chip meanwhile.
 
     cargo firmware --example subghz_test
     run.py target/thumbv7em-none-eabihf/release/examples/subghz_test EMULATOR
@@ -25,6 +25,11 @@ CARRIER = ",".join(["10000000,-1"] * 30_000)
 PULSES = ",".join(["500,-1000"] * 30_000)
 HEARD = b"from the other side"
 SENT = b"and back to it"
+SAID = (
+    b"\x1b[0;33mOxi\x1b[0m: a text that is longer than two of the packets that go out for it, so that the "
+    b"other side has to put it together again\r\n"
+)
+ANSWER = b"\x1b[0;33mMomentum\x1b[0m: and one that came in two of them, with nothing before or after\r\n"
 # How the example says that it waits for a look at the chip.
 LOOK = "OK once it looked: "
 # A code of the example.
@@ -35,14 +40,29 @@ def packet(content: bytes) -> str:
     return (bytes([len(content)]) + content).hex().upper()
 
 
+def pieces(text: bytes) -> list[bytes]:
+    return [text[at : at + 60] for at in range(0, len(text), 60)]
+
+
 class Chip(Trial):
     is_right = True
+    # How many packets were out before the chat.
+    before = 0
 
     def check(self, what: str, got: object, wanted: object) -> None:
         self.is_right &= tell(what, got, wanted)
 
     def of(self, name: str) -> str:
         return self.look_at("subghz", name)
+
+    def sent(self) -> list[str]:
+        return [line.partition(",")[2] for line in self.of("sent").splitlines()]
+
+    def say(self, content: bytes, how: str = "") -> None:
+        """Somebody else sends a packet, and this waits until it is over."""
+        self.give("subghz", "packet", f"@{REMOTE},{how}{packet(content)}")
+        while self.of("packet"):
+            time.sleep(0.05)
 
     def signals(self) -> int:
         """How often it was on the air."""
@@ -82,9 +102,13 @@ class Chip(Trial):
                 self.press("down")
                 # The one with the wrong checksum is for nobody.
                 for one in ("bad,", ""):
-                    self.give("subghz", "packet", f"@{REMOTE},{one}{packet(HEARD)}")
-                    while self.of("packet"):
-                        time.sleep(0.05)
+                    self.say(HEARD, one)
+            case "it waits for an answer":
+                # It sends each as Momentum's chat does.
+                while len(self.sent()) < self.before + len(pieces(SAID)):
+                    time.sleep(0.05)
+                for piece in pieces(ANSWER):
+                    self.say(piece)
             case "it waits for OK":
                 self.rests()
                 self.check("times on the air before OK", self.signals(), 0)
@@ -110,8 +134,11 @@ class Chip(Trial):
                 self.codes(None)
             case "the packets are out":
                 self.rests()
-                first = self.of("sent").splitlines()[0]
-                self.check("the packet", first.partition(",")[2], packet(SENT))
+                self.check("the packet", self.sent()[0], packet(SENT))
+                self.before = len(self.sent())
+            case "all that was said is out":
+                self.rests()
+                self.check("the packets", self.sent()[self.before :], [packet(piece) for piece in 2 * pieces(SAID)])
 
     def try_all(self) -> None:
         shown, moved = 0, time.monotonic()

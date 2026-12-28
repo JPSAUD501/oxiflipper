@@ -3,12 +3,12 @@
 //! Whoever plays a script: the fingers, and the loop that the firmware has around the shell.
 
 use oxiflipper_catalog::System as Catalog;
-use oxiflipper_design::{Frame, Key, Turn};
-use oxiflipper_files::parts;
+use oxiflipper_design::{Frame, Key, STEP, Turn};
 use oxiflipper_kit::App;
 use oxiflipper_parts::keys::{Closed, Contacts, KEYS, Pace};
 use oxiflipper_stage::{Slot, Stage};
 use oxiflipper_ui::{Language, Settings};
+use oxiflipper_updating::{Reader, Rest, Shows};
 
 use super::{
     Shell,
@@ -22,8 +22,11 @@ use super::{
 const OFF: u32 = 400;
 /// When a script begins, in milliseconds after the device was on: by then the card was read and nothing moves.
 const SETTLED: u32 = 1_000;
+/// How long the updater takes in a film, and how long it says that it is done. It takes minutes on a device.
+const UPDATES: u32 = 12_000;
+const IS_UPDATED: u32 = 1_500;
 /// The number that says that the first start is over, so that a film begins at home.
-const START_IS_OVER: &str = "home.start: 5\n";
+const START_IS_OVER: &str = "home.start: 6\n";
 
 /// What a script is played with.
 pub trait Hands {
@@ -93,11 +96,32 @@ pub struct Device<'r> {
     now: u32,
     /// When the loop goes on, unless a key goes down before.
     next: u32,
-    /// Off for a moment, until then.
-    is_off_until: Option<u32>,
+    /// What there is in the place of the shell.
+    away: Option<Away>,
     /// What went wrong meanwhile, for the next line of the script.
     problem: Option<String>,
     reel: Reel,
+}
+
+/// The device while no shell runs on it.
+#[derive(Clone, Copy)]
+enum Away {
+    /// The display is dark until this moment. After it the updater comes, if it is there, and else the shell.
+    Off {
+        until: u32,
+        updater: Option<Updater>,
+    },
+    Updates {
+        since: u32,
+        updater: Updater,
+    },
+}
+
+/// What the device wrote down for the updater, before it went off.
+#[derive(Clone, Copy)]
+struct Updater {
+    rest: Rest,
+    reader: Reader,
 }
 
 impl<'r> Device<'r> {
@@ -112,7 +136,7 @@ impl<'r> Device<'r> {
             closed: 0,
             now: 0,
             next: 0,
-            is_off_until: None,
+            away: None,
             problem: None,
             reel: Reel::default(),
         };
@@ -125,16 +149,11 @@ impl<'r> Device<'r> {
         Ok(device)
     }
 
-    /// Lines of the file of the settings.
+    /// Lines as those of the file of the settings. One that is not of this version is left out, as the device does.
     fn set(&mut self, lines: &str) {
-        let text = lines.as_bytes();
-        // One that is not of this version is left out, as the device does.
-        let _ = parts::<()>(text, |part| {
-            if let Some(field) = part.field {
-                self.shell.bring_back(&field);
-            }
-            Ok(())
-        });
+        for (name, value) in lines.lines().filter_map(|line| line.split_once(": ")) {
+            self.shell.bring_back(name, value);
+        }
     }
 
     fn set_one(&mut self, line: &str) -> Result<(), String> {
@@ -169,14 +188,23 @@ impl<'r> Device<'r> {
     /// Once around the loop of the firmware, in `firmware/src/interface.rs`.
     fn turn_around(&mut self) {
         let now = self.now;
-        if let Some(end) = self.is_off_until {
-            if now < end {
-                self.next = end;
+        match self.away {
+            Some(Away::Off { until, .. }) if now < until => {
+                self.next = until;
                 return;
             }
-            self.is_off_until = None;
-            self.world.greet(&mut self.shell);
-            self.shell.start_up(now);
+            Some(Away::Off { updater: Some(updater), .. }) => return self.update(now, updater),
+            Some(Away::Updates { since, updater }) if now < since + UPDATES + IS_UPDATED => {
+                return self.update(since, updater);
+            }
+            Some(Away::Updates { updater, .. }) => return self.goes_off(updater.reader.turn, None),
+            Some(Away::Off { updater: None, .. }) => {
+                self.away = None;
+                self.world.greet(&mut self.shell);
+                self.shell.start_up(now);
+                self.shell.welcome();
+            }
+            None => {}
         }
         match self.contacts.read(self.closed) {
             Some((key, true)) => self.shell.down(key, now),
@@ -184,6 +212,9 @@ impl<'r> Device<'r> {
             None => self.shell.tick(now),
         }
         self.world.go(now, &mut self.shell);
+        if let Some(record) = self.shell.lock_to_keep() {
+            self.shell.lock_is_kept(&record, true);
+        }
         if self.shell.starts_again() {
             return self.restart(&Restart::Asked);
         }
@@ -203,23 +234,43 @@ impl<'r> Device<'r> {
         self.next = now + self.pace.wait(now, is_busy);
     }
 
+    /// The updater has the display since this moment, and its bar goes by the time.
+    fn update(&mut self, since: u32, updater: Updater) {
+        let (now, Updater { rest, reader }) = (self.now, updater);
+        let age = now - since;
+        let done = (age * 100 / UPDATES).min(100) as u8;
+        let shows = if age < UPDATES { Shows::Going(rest.further(done)) } else { Shows::Installed };
+        let mut frame = Frame::default();
+        shows.draw(&mut frame, reader, age);
+        let look = Look { picture: Some(frame), turn: reader.turn, lamp: None, is_lit: true, keys: self.closed };
+        self.reel.see(now, look);
+        (self.away, self.next) = (Some(Away::Updates { since, updater }), now + STEP);
+    }
+
+    fn goes_off(&mut self, turn: Turn, updater: Option<Updater>) {
+        let blank = Look { picture: Some(Frame::default()), turn, lamp: None, is_lit: false, keys: self.closed };
+        self.reel.see(self.now, blank);
+        let until = self.now + OFF;
+        (self.away, self.next) = (Some(Away::Off { until, updater }), until);
+    }
+
     /// It is off for a moment, and what is kept in a file is what it comes back with.
     fn restart(&mut self, why: &Restart) {
         let mut kept = String::new();
-        while let Some(line) = self.shell.setting_to_keep(kept.lines().count()) {
-            kept.push_str(line.as_str());
-        }
+        self.shell.each_setting(&mut |group, setting| kept += &format!("{group}.{}: {}\n", setting.key, setting.now));
         let Settings { language, turn, .. } = self.shell.settings;
         let settings = Settings { sound: Some(true), ..Settings::new(language, turn) };
         self.shell = Shell::new(Catalog::default(), settings);
         self.set(&kept);
+        let updater = matches!(why, Restart::Install).then(|| {
+            let asked = self.world.asked();
+            Updater { rest: Rest::read(&asked), reader: Reader::read(&asked) }
+        });
         if let Err(problem) = self.world.restart(why) {
             self.problem = Some(problem);
         }
         (self.contacts, self.pace) = (Contacts::default(), Pace::default());
-        let blank = Look { picture: Some(Frame::default()), turn, lamp: None, is_lit: false, keys: self.closed };
-        self.reel.see(self.now, blank);
-        (self.is_off_until, self.next) = (Some(self.now + OFF), self.now + OFF);
+        self.goes_off(turn, updater);
     }
 
     /// The part of the device that a key is on, whichever way it is held.
@@ -238,7 +289,7 @@ impl Hands for &mut Device<'_> {
     fn down(&mut self, key: Key) {
         self.closed |= self.bit(key);
         // A contact that closes wakes the chip.
-        if self.contacts.is_at_rest() && self.is_off_until.is_none() {
+        if self.contacts.is_at_rest() && self.away.is_none() {
             self.next = self.next.min(self.now);
         }
         let now = self.now;

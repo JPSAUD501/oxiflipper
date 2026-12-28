@@ -10,6 +10,8 @@ use crate::{bench::Bench, log};
 
 #[expect(dead_code, reason = "no job runs yet")]
 pub mod nfc;
+#[expect(dead_code, reason = "no job runs yet")]
+pub mod nfc_card;
 pub mod outside;
 pub mod spi;
 pub mod subghz;

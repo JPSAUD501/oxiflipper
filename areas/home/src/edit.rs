@@ -303,7 +303,7 @@ impl Home {
 
     pub(crate) fn edits(&mut self, what: What, page: Page) {
         if what.tab().is_some_and(|tab| tab.source() != self.tab.source()) {
-            self.rows = Default::default();
+            self.rows.clear();
         }
         if let Some(tab) = what.tab() {
             self.tab = tab;
@@ -714,7 +714,7 @@ impl Home {
                         None => self.fail(Target::Place(Text::of(TABS[4].name)), Why::NotSaved),
                     };
                 }
-                self.rows = Default::default();
+                self.rows.clear();
             }
         }
         self.editor.row = 0;

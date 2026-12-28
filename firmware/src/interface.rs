@@ -6,6 +6,7 @@ use core::{
     future::{Future, pending},
     mem::MaybeUninit,
     pin::pin,
+    sync::atomic::{AtomicBool, Ordering::Relaxed},
 };
 
 use embassy_futures::select::{Either3, select3};
@@ -39,6 +40,14 @@ use crate::{
     trial::Trial,
     turns::Turns,
 };
+
+static TYPED: AtomicBool = AtomicBool::new(false);
+
+/// A key or a letter came from a computer. It counts as use, also when no screen takes it.
+#[expect(dead_code, reason = "no program on a computer types yet")]
+pub fn typed() {
+    TYPED.store(true, Relaxed);
+}
 
 pub struct Wires {
     pub display: display::Wires,
@@ -104,7 +113,8 @@ pub async fn run(wires: Wires) {
         let mut touch = contacts.read(keys.closed());
         match touch {
             Some((key, true)) => {
-                power::used();
+                // The shell does not hear of the key that ends an alarm.
+                power::used(now);
                 if calendar::ringing().is_some() {
                     if key == Key::Back {
                         calendar::snooze()
@@ -123,6 +133,10 @@ pub async fn run(wires: Wires) {
             Some((key, false)) => shell.up(key, millis(now)),
             None => shell.tick(millis(now)),
         }
+        if TYPED.swap(false, Relaxed) {
+            shell.typed(millis(now));
+        }
+        power::used(now.checked_sub(Duration::from_millis(shell.unused_for().into())).unwrap_or(Instant::MIN));
         // Nothing here writes to the flash yet, so the lock says that a wrong passcode could not be counted.
         if let Some(record) = shell.lock_to_keep() {
             shell.lock_is_kept(&record, false);

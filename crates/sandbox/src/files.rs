@@ -2,7 +2,6 @@
 
 use core::{fmt::Write as _, future::Future, ops::ControlFlow};
 
-use oxiflipper_calls::REQUEST;
 use oxiflipper_design::{Line, inside, is_same_name};
 use oxiflipper_kit::{DateTime, Entry, Over, Right, Rights, Space, Trouble, shipped_name};
 use oxiflipper_ports::{Files as Card, Folder, Path, ROOM};
@@ -41,8 +40,8 @@ pub trait Files {
     /// Takes away what a file has after this size.
     fn shorten(&mut self, name: &str, size: u32) -> impl Future<Output = Result<(), Trouble>>;
 
-    /// Makes a file of this size, whatever is in it. A name that is taken is refused.
-    fn make(&mut self, name: &str, size: u32) -> impl Future<Output = Result<(), Trouble>>;
+    /// Does a part of making a file longer, with zeros, up to this size, and says how long it is now.
+    fn lengthen(&mut self, name: &str, size: u32) -> impl Future<Output = Result<u32, Trouble>>;
 
     fn replace(&mut self, name: &str, to: &str) -> impl Future<Output = Result<(), Trouble>>;
 
@@ -128,22 +127,27 @@ impl<'c> Home<'c> {
         Some(self.shipped.as_ref().map(|shipped| (shipped, &mut self.card, name)).ok_or(Trouble::Gone))
     }
 
+    pub(crate) fn may(&self, right: Right) -> bool {
+        self.rights.has(right)
+    }
+
     /// The person chose this file in a list of the whole card. From now on the app may read this one, and not the one from
     /// before.
     pub fn choose(&mut self, file: &Line) {
         self.chosen = Some(file.clone());
     }
 
-    /// Where a name of the app is on the card. There is none for what it has no right to.
-    fn path<'n>(&self, name: &str, right: Right, whole: &'n mut Line) -> Result<Path<'n>, Trouble> {
+    /// Where a name of the app is on the card. There is none for what it has no right to. Without a `right` it is not the
+    /// app that wants to know, but the person who chooses a file.
+    fn path<'n>(&self, name: &str, right: Option<Right>, whole: &'n mut Line) -> Result<Path<'n>, Trouble> {
         *whole = Line::default();
         if name.starts_with('/') {
             let rest = name.strip_prefix(TOP).ok_or(Trouble::BadName)?;
             let inner = if rest.is_empty() { rest } else { rest.strip_prefix('/').ok_or(Trouble::BadName)? };
             whole.write_str(inner).map_err(|_| Trouble::BadName)?;
             let path = Folder::CARD.path(whole.as_str()).map_err(trouble)?;
-            let is_own = self.is_own(path.rest());
-            return if is_own || self.rights.has(right) { Ok(path) } else { Err(Trouble::NotAllowed) };
+            let may = right.is_none_or(|right| self.rights.has(right)) || self.is_own(path.rest());
+            return if may { Ok(path) } else { Err(Trouble::NotAllowed) };
         }
         let between = if name.is_empty() { "" } else { "/" };
         // It has to be a path by itself. Behind the folder, one that starts with a `/` would only look like it.
@@ -165,7 +169,7 @@ impl<'c> Home<'c> {
             whole.write_str(path).map_err(|_| Trouble::BadName)?;
             return Folder::CARD.path(whole.as_str()).map_err(trouble);
         }
-        self.path(name, Right::AllFiles, whole)
+        self.path(name, Some(Right::AllFiles), whole)
     }
 
     /// The same for something that is made, changed or taken away. The folder of the app and the card itself are not.
@@ -173,7 +177,7 @@ impl<'c> Home<'c> {
         if shipped_name(name).is_some() {
             return Err(Trouble::Protected);
         }
-        let path = self.path(name, Right::Write, whole)?;
+        let path = self.path(name, Some(Right::Write), whole)?;
         let is_itself = path.rest().is_empty() || is_same_name(path.rest(), self.folder.as_str());
         if is_itself { Err(Trouble::BadName) } else { Ok(path) }
     }
@@ -215,14 +219,31 @@ impl<'c> Home<'c> {
     }
 }
 
-impl Files for Home<'_> {
-    async fn list(&mut self, folder: &str, from: u32, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
-        if let Some(shipped) = self.shipped(folder) {
-            let (shipped, card, folder) = shipped?;
-            return shipped.list(card, folder, from, each).await;
-        }
+impl Home<'_> {
+    /// The same as [`Files::list`], for the person: what they see to choose from does not depend on what the app may do.
+    pub(crate) async fn look(&mut self, folder: &str, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
+        self.list_for(folder, None, 0, each).await
+    }
+
+    /// Whether there is something with this name of the app.
+    pub(crate) async fn has(&mut self, name: &str) -> Result<bool, Trouble> {
         let mut whole = Line::default();
-        let place = self.path(folder, Right::AllFiles, &mut whole)?;
+        match self.card.stat(self.path(name, None, &mut whole)?).await {
+            Ok(_) => Ok(true),
+            Err(Error::NotFound) => Ok(false),
+            Err(error) => Err(trouble(error)),
+        }
+    }
+
+    async fn list_for(
+        &mut self,
+        folder: &str,
+        right: Option<Right>,
+        from: u32,
+        each: &mut dyn FnMut(Entry<'_>) -> bool,
+    ) -> Result<(), Trouble> {
+        let mut whole = Line::default();
+        let place = self.path(folder, right, &mut whole)?;
         let is_home = is_same_name(place.rest(), self.folder.as_str());
         let found = self.card.list(place, Place::at(from), |listed| {
             let entry = Entry {
@@ -239,6 +260,16 @@ impl Files for Home<'_> {
             Err(Error::NotFound) if is_home => Ok(()),
             found => found.map(drop).map_err(trouble),
         }
+    }
+}
+
+impl Files for Home<'_> {
+    async fn list(&mut self, folder: &str, from: u32, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
+        if let Some(shipped) = self.shipped(folder) {
+            let (shipped, card, folder) = shipped?;
+            return shipped.list(card, folder, from, each).await;
+        }
+        self.list_for(folder, Some(Right::AllFiles), from, each).await
     }
 
     async fn read(&mut self, name: &str, from: u32, into: &mut [u8]) -> Result<usize, Trouble> {
@@ -322,20 +353,20 @@ impl Files for Home<'_> {
         self.card.shorten(&mut file, size.into()).await.map_err(trouble)
     }
 
-    async fn make(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
+    async fn lengthen(&mut self, name: &str, size: u32) -> Result<u32, Trouble> {
+        /// To find the end of a large file takes a while, so that is not done for each part of 8 KB. These take a third
+        /// of a second or so, and others have the card between them.
+        const PARTS: u32 = 32;
         let mut whole = Line::default();
-        let place = self.place_to_change(name, &mut whole)?;
-        self.is_free(place).await?;
-        self.make_way_to(place).await?;
-        let mut saving = self.card.save(place).await.map_err(trouble)?;
-        // The card gives no room without writing in it yet, so a large file takes a while.
-        let (zeros, mut left) = ([0; REQUEST], size);
-        while left > 0 {
-            let count = zeros.len().min(usize::try_from(left).unwrap_or(usize::MAX));
-            saving.write(&zeros[..count]).await.map_err(trouble)?;
-            left -= count as u32;
+        let mut file = self.card.open(self.place_to_change(name, &mut whole)?).await.map_err(trouble)?;
+        let mut length = 0;
+        for _ in 0..PARTS {
+            length = self.card.lengthen(&mut file, size.into()).await.map_err(trouble)?;
+            if length >= size.into() {
+                break;
+            }
         }
-        saving.finish().await.map_err(trouble)
+        Ok(u32::try_from(length).unwrap_or(u32::MAX))
     }
 
     async fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble> {
@@ -359,7 +390,7 @@ impl Files for Home<'_> {
     async fn make_folder(&mut self, name: &str) -> Result<(), Trouble> {
         let mut whole = Line::default();
         // Its own folder may be missing too.
-        let place = self.path(name, Right::Write, &mut whole)?;
+        let place = self.path(name, Some(Right::Write), &mut whole)?;
         if place.rest().is_empty() {
             return Ok(());
         }
@@ -402,7 +433,7 @@ pub(crate) fn trouble(error: Error) -> Trouble {
         Error::NotFound | Error::Changed => Trouble::Gone,
         Error::Protected | Error::Locked | Error::NotEmpty => Trouble::Protected,
         Error::BadName | Error::NotAFolder | Error::IsAFolder | Error::Inside => Trouble::BadName,
-        // What the person reads is that the card did not do what was asked.
-        Error::Damaged | Error::Corrupt | Error::InUse => Trouble::Damaged,
+        Error::Damaged | Error::Corrupt => Trouble::Damaged,
+        Error::InUse | Error::Unfinished => Trouble::InUse,
     }
 }

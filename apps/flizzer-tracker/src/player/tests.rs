@@ -17,7 +17,7 @@ fn a_song_of_momentum_sounds_the_same_and_is_saved_the_same() {
         let (song, saved) = file::read_and_save(&bytes);
         assert_eq!(saved, bytes, "{name}");
 
-        let mut player = Player::default();
+        let mut player = Player::NEW;
         player.play(&song);
         let (mut ticks, mut hash, mut first) = (0, 0x811c_9dc5u32, Vec::new());
         let samples: Vec<u16> = case
