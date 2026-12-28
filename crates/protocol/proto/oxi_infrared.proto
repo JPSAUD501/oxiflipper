@@ -59,13 +59,14 @@ message InfraredSend {
   // In place of `times`: goes on for so long, as when a person holds the button. In milliseconds, and 10000 at most.
   uint32 hold = 5;
   // In place of `protocol`: how long the light is on, off, on and so on, in microseconds, with a space between, as in
-  // "9024 4512 564 564". There is room for about 200. More is answered with TOO_LONG: write it to a file, and send that
-  // with "signal.send".
-  string timings = 6 [(size) = {bytes: 900}];
+  // "9024 4512 564 564". A signal has up to 1024 of them.
+  string timings = 6 [(size) = {bytes: 900, in_file: "timings_file"}];
   // Of the timings, in hertz, from 10000 to 1000000. 0 is 38000, which most remotes have.
   uint32 carrier = 7;
   // Of the timings: how much of each wave is light, in percent. 0 is a third.
   uint32 duty = 8;
+  // In place of `timings`: a text file on the SD card that has them, and nothing else.
+  string timings_file = 9 [(size) = {bytes: 64}];
 }
 
 message InfraredSendResult {
@@ -116,14 +117,15 @@ message InfraredSave {
   string protocol = 3 [(size) = {bytes: 32}];
   uint32 address = 4;
   uint32 command = 5;
-  // There is room for about 130. More is answered with TOO_LONG: write them to a file.
-  string timings = 6 [(size) = {bytes: 600}];
+  string timings = 6 [(size) = {bytes: 600, in_file: "timings_file"}];
   uint32 carrier = 7;
   uint32 duty = 8;
   // Its place among the others, from 1. 0 is after the last one.
   uint32 position = 9;
   // When another button has the name, it gets the next one that is free, such as "Power 2". If not, the answer is EXISTS.
   bool is_numbered = 10;
+  // In place of `timings`: a text file on the SD card that has them, and nothing else.
+  string timings_file = 11 [(size) = {bytes: 64}];
 }
 
 message InfraredSaveResult {
@@ -168,6 +170,8 @@ message InfraredEdit {
   string new_protocol = 8 [(size) = {bytes: 32}];
   uint32 new_address = 9;
   uint32 new_command = 10;
-  string new_timings = 11 [(size) = {bytes: 600}];
+  string new_timings = 11 [(size) = {bytes: 600, in_file: "new_timings_file"}];
   uint32 duty = 12;
+  // In place of `new_timings`: a text file on the SD card that has them, and nothing else.
+  string new_timings_file = 13 [(size) = {bytes: 64}];
 }

@@ -12,7 +12,7 @@
         "type": "integer",
         "minimum": 0,
         "maximum": 4294967295,
-        "description": "For how long to wait for a card. 0 is for as long as the job may take. After it, the answer is NOT_FOUND."
+        "description": "For how long to wait for a card. 0 is for as long as the job may take."
       }
     },
     "additionalProperties": false
@@ -24,10 +24,20 @@
         "type": "string",
         "maxLength": 320,
         "description": "One to a line, with the number that it has there: \"Mifare DESFire 04A17C3D5E2F80\". What another one stands on is not here."
+      },
+      "end": {
+        "type": "string",
+        "enum": [
+          "NONE",
+          "ANSWERED",
+          "NO_CARD_THERE"
+        ],
+        "description": "NONE: It did not come to an end. ANSWERED: `speaks` says how. NO_CARD_THERE: No card came in that time."
       }
     },
     "required": [
-      "speaks"
+      "speaks",
+      "end"
     ]
   }
 }

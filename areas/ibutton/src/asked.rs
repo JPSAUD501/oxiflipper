@@ -8,8 +8,7 @@ use oxiflipper_protocol::oxi::{
     IbuttonKindsResult, IbuttonKindsResultKind, IbuttonSearchResult, JobFound, Operation, ProblemCode, Request,
     TagContentsResult, TagFactsResult, TagReadResult, TagReadTechnology, TagUseResult,
 };
-use oxiflipper_ui::Area as _;
-use oxiflipper_ui::Stays;
+use oxiflipper_ui::{Area as _, Stays, Wrong};
 
 use crate::{
     Began, By, Edit, End, Ibutton, Keep, LINE, New, Piece, Screen, Subject, Then, WINDOW,
@@ -114,19 +113,24 @@ static KINDS: [IbuttonKindsResultKind<'static>; Protocol::ALL.len()] = {
 };
 
 /// The key that a program says, by its kind and its number.
-fn said(kind: &str, number: &[u8], as_typed: bool) -> Result<Key, ProblemCode> {
+fn said(kind: &str, number: &[u8], as_typed: bool) -> Result<Key, Wrong> {
     let kind = kind_of(kind, number).ok_or(ProblemCode::Unsupported)?;
-    make(kind, number, as_typed).ok_or(ProblemCode::Invalid)
+    make(kind, number, as_typed).ok_or(Wrong::value("uid"))
 }
 
-fn path(path: &str) -> Result<Line, ProblemCode> {
-    let path = Line::whole(path).ok_or(ProblemCode::TooLong)?;
+/// The one that nobody saved is in a file of its own, and an empty path means that one.
+fn path_or_draft(at: &str) -> Result<Line, Wrong> {
+    if at.is_empty() { Ok(Line::of(DRAFT)) } else { path(at) }
+}
+
+fn path(path: &str) -> Result<Line, Wrong> {
+    let path = Line::whole(path).ok_or(Wrong::too_long("path"))?;
     // What it is a file of says another area.
-    if Ibutton::CARD.opens(path.as_str()) { Ok(path) } else { Err(ProblemCode::Unsupported) }
+    if Ibutton::CARD.opens(path.as_str()) { Ok(path) } else { Err(ProblemCode::Unsupported.into()) }
 }
 
 /// A saved key by its path, or one that is nowhere by what it is.
-pub(crate) fn subject(at: &str, kind: &str, number: &[u8]) -> Result<Subject, ProblemCode> {
+pub(crate) fn subject(at: &str, kind: &str, number: &[u8]) -> Result<Subject, Wrong> {
     match at {
         // Whoever sends it or writes it somewhere has what they said.
         "" => said(kind, number, true).map(|key| Subject::New(New::Bare(key))),
@@ -135,11 +139,37 @@ pub(crate) fn subject(at: &str, kind: &str, number: &[u8]) -> Result<Subject, Pr
 }
 
 impl Ibutton {
-    pub(crate) fn begin_asked(&mut self, request: &Request<'_>) -> Result<(), ProblemCode> {
+    /// What was read or typed here is in the file of the last one as soon as that is written, so it goes on from there.
+    pub(crate) fn is_about_ours(&self, request: &Request<'_>) -> bool {
+        let is_about_it = match request {
+            Request::TagFacts(request) => request.path.is_empty(),
+            Request::TagContents(request) => request.path.is_empty(),
+            Request::TagSave(request) => request.kind.is_empty() && request.uid.is_empty(),
+            _ => false,
+        };
+        let is_new = match &self.subject {
+            Some(Subject::New(New::Read(_))) => true,
+            Some(Subject::New(New::Bare(_))) => self.is_ours(),
+            Some(subject) => subject.is_draft(),
+            None => false,
+        };
+        is_about_it && is_new
+    }
+
+    pub(crate) fn begin_asked(&mut self, request: &Request<'_>) -> Result<(), Wrong> {
+        if self.is_about_ours(request) {
+            let is_typing = matches!(self.screen, Screen::Naming { .. } | Screen::Bytes { .. });
+            let is_kept = self.is_kept == Some(true) || matches!(self.subject, Some(Subject::Saved { .. }));
+            // Without its file it is only here, and stays.
+            if is_typing || !is_kept {
+                return Err(ProblemCode::Busy.into());
+            }
+            *self = Self::default();
+        }
         match request {
             Request::TagRead(request) if request.technology == TagReadTechnology::Ibutton => {}
             Request::TagFacts(request) => {
-                self.begin_with(Subject::saved(path(request.path)?), Screen::Opening { then: Then::Details });
+                self.begin_with(Subject::saved(path_or_draft(request.path)?), Screen::Opening { then: Then::Details });
             }
             Request::TagSave(request) => {
                 let subject = match (request.kind, request.uid) {
@@ -152,15 +182,16 @@ impl Ibutton {
             }
             Request::TagEdit(request) => {
                 let edit = match (request.uid, request.contents) {
-                    ([], []) => return Err(ProblemCode::Invalid),
+                    ([], []) => return Err(Wrong::value("uid")),
                     ([], contents) => {
-                        Edit::Memory { at: request.from, piece: Piece::new(contents).ok_or(ProblemCode::Invalid)? }
+                        Edit::Memory { at: request.from, piece: Piece::new(contents).ok_or(Wrong::value("contents"))? }
                     }
                     (number, []) => {
-                        let bytes = Piece::new(number).ok_or(ProblemCode::Invalid)?;
+                        let bytes = Piece::new(number).ok_or(Wrong::value("uid"))?;
                         Edit::Number { bytes, as_typed: request.as_typed }
                     }
-                    _ => return Err(ProblemCode::Invalid),
+                    // One thing at a time.
+                    _ => return Err(Wrong::value("contents")),
                 };
                 let subject = Subject::Saved { path: path(request.path)?, key: None, revision: request.revision };
                 self.begin_with(subject, Self::keeping(Keep::Edit { edit, line: None }));
@@ -168,7 +199,7 @@ impl Ibutton {
             Request::TagContents(request) => {
                 let line = request.from as usize / LINE * LINE;
                 let screen = Screen::Data { line, window: None, from: Some(request.from) };
-                self.begin_with(Subject::saved(path(request.path)?), screen);
+                self.begin_with(Subject::saved(path_or_draft(request.path)?), screen);
             }
             Request::TagUse(request) => {
                 let screen = Screen::Using { seconds: request.seconds, is_all: true };
@@ -179,7 +210,7 @@ impl Ibutton {
             Request::IbuttonSearch(request) => {
                 self.begin(Began::Pins, Screen::Search { selected: 0, going: Some(Some(request.seconds)) });
             }
-            _ => return Err(ProblemCode::Unsupported),
+            _ => return Err(ProblemCode::Unsupported.into()),
         }
         self.asked = request.operation();
         Ok(())
@@ -210,6 +241,8 @@ impl Ibutton {
                     from: window.from as u32,
                     contents: window.bytes.get(..count).unwrap_or_default(),
                     total: self.memory() as u32,
+                    parts: "",
+                    next: if window.from + count < self.memory() { (window.from + count) as u32 } else { 0 },
                 })
             }
             Some(Operation::TagCopy) => self.gives_copied(),

@@ -6,7 +6,7 @@ use embassy_futures::{join::join, yield_now};
 use oxiflipper_hash::Sha256;
 
 use crate::file::origin;
-use crate::{Build, HEADER, Listed, Mover, NotAMove, Version};
+use crate::{HEADER, Listed, Manifest, Mover, NotAMove, Version};
 
 /// How much is hashed before everything else gets a turn, in bytes. It is less than a third of a millisecond.
 const PIECE: usize = 512;
@@ -45,8 +45,8 @@ pub enum Refusal<E> {
 ///
 /// `into` has [`Listed::room`] bytes, and `base` is the address of the first of them.
 pub async fn read<B: Bytes>(
+    manifest: &Manifest,
     listed: &Listed,
-    build: Build,
     file: &mut B,
     into: &mut [u8],
     base: u32,
@@ -59,12 +59,12 @@ pub async fn read<B: Bytes>(
     fill(file, &mut header, &mut hash).await?;
     match origin(&header) {
         None => return Err(Refusal::Changed),
-        Some((other, version)) if other != build => return Err(Refusal::OtherBuild(version)),
+        Some((other, version)) if other != manifest.build => return Err(Refusal::OtherBuild(version)),
         Some(_) => {}
     }
 
     fill(file, image, &mut hash).await?;
-    let mut mover = Mover::new(base);
+    let mut mover = Mover::new(base, |number| manifest.lent.get(number as usize).copied());
     let mut is_right = true;
     let mut left = listed.moves as usize;
     let mut piece = [0; 128];

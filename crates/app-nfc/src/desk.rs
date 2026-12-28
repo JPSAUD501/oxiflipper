@@ -86,6 +86,7 @@ pub(crate) enum Mail {
     },
     Say(Say),
     TurnOff(Cycles),
+    Wait(Cycles),
     /// The worker has it.
     Taken,
     Done(Result<(), Refusal>),
@@ -443,7 +444,7 @@ impl Desk {
         self.worker.register(cx.waker());
         let mut state = self.state();
         match state.mail {
-            Mail::Exchange { .. } | Mail::Say(_) | Mail::TurnOff(_) => {
+            Mail::Exchange { .. } | Mail::Say(_) | Mail::TurnOff(_) | Mail::Wait(_) => {
                 Poll::Ready(mem::replace(&mut state.mail, Mail::Taken))
             }
             _ => Poll::Pending,

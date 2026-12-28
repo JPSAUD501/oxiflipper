@@ -125,6 +125,8 @@ pub struct Programs<A: App> {
     wish: Option<Wish>,
     /// A job that begins as soon as somebody asks what to do.
     next: Option<Order<A::Work>>,
+    /// How the last work of a job ended that has another one to come: see [`Shell::is_unfinished`].
+    over: Option<(u32, Ending)>,
     /// The question about the [`Typist`]. It has no number any more once it was answered.
     typed: Option<(Wants, Option<u32>)>,
     /// What the person hears next, when the display has room for it.
@@ -217,6 +219,7 @@ impl<A: App> Programs<A> {
             asking: None,
             wish: None,
             next: None,
+            over: None,
             typed: None,
             news: None,
             told_at: None,
@@ -236,6 +239,7 @@ impl<A: App> Programs<A> {
     ) -> bool {
         link.set_locked(shell.is_locked());
         self.follow(now, link, shell, world);
+        self.finish(now, link, shell);
         self.ask_about_typist(shell, world.typist().asks);
         self.ask(link, shell, world);
         let mut goes_on = false;
@@ -287,6 +291,7 @@ impl<A: App> Programs<A> {
         link: &mut Link<'_, N>,
         shell: &mut Shell<A>,
     ) -> Option<Order<A::Work>> {
+        self.finish(now, link, shell);
         self.next.take().or_else(|| self.led.order(now, link, shell))
     }
 
@@ -305,32 +310,52 @@ impl<A: App> Programs<A> {
         link: &mut Link<'_, N>,
         shell: &mut Shell<A>,
     ) {
-        let ending = match told {
-            Told::Found(_) => {
-                shell.tell(number, told);
-                return;
-            }
+        match told {
+            Told::Found(_) => _ = shell.tell(number, told),
             Told::Progress { done, total } => {
                 shell.tell(number, told);
                 link.progress(number, done, total);
-                None
+                self.led.told(number, None, now, link, shell);
             }
             Told::Over(ending) => {
                 shell.tell(number, told);
-                let end = match ending {
-                    Ending::Done => End::Done,
-                    Ending::Stopped => End::Stopped,
-                    Ending::Failed(code) => End::Failed(code),
-                };
-                let found = match shell.found_by(number) {
-                    JobFound::Unknown => shell.found(),
-                    found => found,
-                };
-                link.end(number, end, found);
-                Some(ending)
+                self.over.take_if(|(over, _)| *over == number);
+                if shell.is_unfinished(number) {
+                    self.over = Some((number, ending));
+                } else {
+                    self.end(number, ending, now, link, shell);
+                }
             }
+        }
+    }
+
+    /// The rest of a job may never come, as when the person left its screen.
+    fn finish<const N: usize>(&mut self, now: u64, link: &mut Link<'_, N>, shell: &mut Shell<A>) {
+        if let Some((number, ending)) = self.over.take_if(|(number, _)| !shell.is_unfinished(*number)) {
+            self.end(number, ending, now, link, shell);
+        }
+    }
+
+    fn end<const N: usize>(
+        &mut self,
+        number: u32,
+        ending: Ending,
+        now: u64,
+        link: &mut Link<'_, N>,
+        shell: &mut Shell<A>,
+    ) {
+        explain(number, link, shell);
+        let end = match ending {
+            Ending::Done => End::Done,
+            Ending::Stopped => End::Stopped,
+            Ending::Failed(code) => End::Failed(code),
         };
-        self.led.told(number, ending, now, link, shell);
+        let found = match shell.found_by(number) {
+            JobFound::Unknown => shell.found(),
+            found => found,
+        };
+        link.end(number, end, found);
+        self.led.told(number, Some(ending), now, link, shell);
     }
 
     /// There is a new picture on the display.
@@ -395,7 +420,10 @@ impl<A: App> Programs<A> {
                 Wanted::Start { job, who, asked } => match begin(job, who, &asked, shell, world.links()) {
                     Ok(Begun::Now(order)) => self.next = Some(order),
                     Ok(Begun::Asks(wish)) => self.wish = Some(wish),
-                    Err(code) => link.end(job, End::Failed(code), JobFound::Unknown),
+                    Err(code) => {
+                        explain(job, link, shell);
+                        link.end(job, End::Failed(code), JobFound::Unknown);
+                    }
                 },
                 Wanted::Stop { job, .. } => self.stop(job, now, link, shell),
                 Wanted::Abandon(ticket) => {
@@ -436,6 +464,9 @@ impl<A: App> Programs<A> {
         }
         // One that goes out whole is not stopped by this, and says itself when it is over.
         shell.stop(job);
+        if let Some((_, ending)) = self.over.as_mut().filter(|(over, _)| *over == job) {
+            *ending = Ending::Stopped;
+        }
         if self.next.take_if(|next| next.number == job && !shell.wants(job)).is_some() {
             self.tell(job, Told::Over(Ending::Stopped), now, link, shell);
         }
@@ -538,7 +569,10 @@ impl<A: App> Programs<A> {
             };
             match result {
                 Ok(order) => self.next = Some(order),
-                Err(code) => link.end(job, End::Failed(code), JobFound::Unknown),
+                Err(code) => {
+                    explain(job, link, shell);
+                    link.end(job, End::Failed(code), JobFound::Unknown);
+                }
             }
         }
         self.let_in(link, world);
@@ -587,7 +621,7 @@ impl<A: App> Programs<A> {
                 leaves = Some(who.program);
                 give(Reply::ConnectionLeave);
             } else if let Err(code) = reply(request, shell, world, give) {
-                give(Reply::Problem(problem(code)));
+                give(Reply::Problem(problem(code).with(shell.take_detail().get())));
             }
         });
         if let Some(program) = leaves {
@@ -614,6 +648,13 @@ impl<A: App> Programs<A> {
         if let Some(condition) = &mut shell.condition {
             condition.programs = marks;
         }
+    }
+}
+
+/// What there is to say of a problem beside its code comes before the end of the job.
+fn explain<A: App, const N: usize>(job: u32, link: &mut Link<'_, N>, shell: &mut Shell<A>) {
+    if let Some(detail) = shell.take_detail().get() {
+        link.explain(job, detail);
     }
 }
 

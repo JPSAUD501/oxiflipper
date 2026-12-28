@@ -4,7 +4,7 @@
 //! format to follow.
 
 use oxiflipper_files::{Data, Error, Fault as Wrong, Header, Kind, Line, header};
-use oxiflipper_kit::{Fault, Files, Over, Trouble, read_lines, save_lines};
+use oxiflipper_kit::{Fault, Files, NotSaved, Over, Seen, Trouble, as_nothing, read_lines, save_lines};
 
 use crate::{
     level::{LEVELS, MOST_CELLS, MOST_FOES},
@@ -40,10 +40,14 @@ struct Told {
 }
 
 /// The game and the steps of all of it. None is that there is none, or that somebody wrote in the file what cannot be.
-pub fn read_game(files: &mut dyn Files) -> Option<(World, u32)> {
+pub fn open_game(files: &mut dyn Files) -> (Option<(World, u32)>, Seen) {
+    Seen::open(GAME, files, read_game)
+}
+
+fn read_game(files: &mut dyn Files) -> Result<Option<(World, u32)>, Trouble> {
     let mut start = Header::new(GAMES);
     let mut told = Told::default();
-    read_lines::<96>(files, GAME, |part| {
+    let result = read_lines::<96>(files, GAME, |part| {
         start.read(&part)?;
         let Some(field) = part.field else { return Ok(()) };
         let value = field.value;
@@ -60,9 +64,8 @@ pub fn read_game(files: &mut dyn Files) -> Option<(World, u32)> {
             _ => {}
         }
         Ok(())
-    })
-    .ok()?;
-    if start.missing().is_some() { None } else { told.world() }
+    });
+    as_nothing(result, if start.missing().is_none() { told.world() } else { None })
 }
 
 impl Told {
@@ -100,7 +103,7 @@ impl Told {
 }
 
 /// `steps` are those of the whole game.
-pub fn keep_game(files: &mut dyn Files, world: &World, steps: u32) -> Result<(), Trouble> {
+pub fn keep_game(files: &mut dyn Files, seen: &mut Seen, world: &World, steps: u32) -> Result<(), NotSaved> {
     let bits = |all: &mut dyn Iterator<Item = bool>| {
         all.enumerate().fold(0, |bits, (at, is_so)| bits | u32::from(is_so) << at)
     };
@@ -122,16 +125,8 @@ pub fn keep_game(files: &mut dyn Files, world: &World, steps: u32) -> Result<(),
         Line::Field("Doors", Data::Number(bits(&mut world.doors.iter().map(|door| door.open > 0)))),
     ];
     let foes = foes.iter().map(|foe| Line::Field("Foe", Data::SignedNumbers(foe)));
-    let seen = world.seen.iter().map(|row| Line::Field("Seen", Data::Number(*row)));
-    save_lines(files, GAME, Over::Itself, start.chain(lines).chain(foes).chain(seen))
-}
-
-/// Whoever got out of the last level has nothing to go on with.
-pub fn drop_game(files: &mut dyn Files) -> Result<(), Trouble> {
-    match files.delete(GAME) {
-        Err(Trouble::Gone) => Ok(()),
-        result => result,
-    }
+    let rows = world.seen.iter().map(|row| Line::Field("Seen", Data::Number(*row)));
+    seen.save_lines(files, start.chain(lines).chain(foes).chain(rows))
 }
 
 pub fn read_best(files: &mut dyn Files) -> Result<Best, Trouble> {

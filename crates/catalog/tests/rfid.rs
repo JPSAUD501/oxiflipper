@@ -14,7 +14,7 @@ use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device as Pretend, Small, Tasks};
 use oxiflipper_protocol::oxi::{
     Effect, JobFound, ProblemCode, Request, RfidAnalyze, RfidKinds, RfidRecord, RfidSend, RfidUnlock, TagCopy,
-    TagCopyPart, TagCopyResultEnd, TagEdit, TagRead, TagReadTechnology, TagReadWay, TagSave, TagUse,
+    TagCopyPart, TagCopyResultEnd, TagEdit, TagFacts, TagRead, TagReadTechnology, TagReadWay, TagSave, TagUse,
 };
 use oxiflipper_rfid::{Card, Encoder, Protocol};
 use oxiflipper_signal::Pulse;
@@ -466,6 +466,17 @@ fn a_program_reads_the_card_on_the_coil() {
     let JobFound::TagRead(result) = port.ask(&request, 6000).expect("it reads") else { panic!("not a read") };
     assert_eq!(result.id, "123456789A");
     assert_eq!(result.kind, "EM4100");
+
+    // It names no card, so it means this one, until somebody saved it.
+    let facts = Request::TagFacts(TagFacts::default());
+    let JobFound::TagFacts(facts) = port.ask(&facts, 1000).expect("it is there") else { panic!("not the facts") };
+    assert_eq!((facts.path, facts.uid), ("", &[0x12, 0x34, 0x56, 0x78, 0x9A][..]));
+    let save = |path| Request::TagSave(TagSave { path, ..TagSave::default() });
+    for (path, is_saved) in [("/ext/lfrfid/Gate.rfid", true), ("/ext/lfrfid/Other.rfid", false)] {
+        assert_eq!(matches!(port.ask(&save(path), 1000), Ok(JobFound::TagSave(_))), is_saved);
+        port.wait(1500);
+    }
+    assert!(port.has("lfrfid/Gate.rfid"));
 }
 
 #[test]
@@ -584,6 +595,33 @@ fn a_locked_t5577_is_unlocked_by_its_password() {
     let JobFound::RfidUnlock(result) = port.ask(&request, 8000).expect("it answers") else { panic!("not an unlock") };
     assert_eq!(result.end, TagCopyResultEnd::Copied, "it opened");
     assert_eq!(result.password, &password, "it says which one opened it");
+}
+
+/// The number that comes back says nothing about a password when the card had it before.
+#[test]
+fn a_password_is_said_to_be_on_a_card_only_when_it_took_it() {
+    use oxiflipper_pretend::{Chip, T5577};
+
+    const OLD: [u8; 4] = [1, 2, 3, 4];
+    const NEW: [u8; 4] = [5, 6, 7, 8];
+    for (said, end, has) in [(&[][..], TagCopyResultEnd::NoChange, OLD), (&OLD, TagCopyResultEnd::Copied, NEW)] {
+        let locked_with = |password| T5577::new(t5577_blocks(&a_card())).with_password(u32::from_be_bytes(password));
+        let mut port = Port::new();
+        port.world.hold_chip(locked_with(OLD));
+        let request = Request::TagCopy(TagCopy {
+            path: "",
+            kind: "EM4100",
+            uid: &NUMBER,
+            part: TagCopyPart::Number,
+            over: &NUMBER,
+            password: said,
+            lock: &NEW,
+        });
+        let JobFound::TagCopy(result) = port.ask(&request, 30_000).expect("it ends") else { panic!("not a copy") };
+        assert_eq!(result.end, end);
+        let Some(Chip::T5577(chip)) = port.world.room.pretend.coil.chip() else { panic!("it is still there") };
+        assert_eq!(chip.blocks(), locked_with(has).blocks());
+    }
 }
 
 #[test]

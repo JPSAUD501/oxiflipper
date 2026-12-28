@@ -11,7 +11,7 @@ use std::task::{Context, Poll};
 
 use common::{Boot, Chip as Flash, Cut, Flipper, ours, package, package_of_another, theirs};
 use oxiflipper_packages::{
-    Agreed, Last, OnCard, Outcome, Place, Ports, RadioStack, Stayed, Weighed, Yes, hand_over, told, untold, weigh,
+    Agreed, Last, OnCard, Outcome, Own, Place, Ports, RadioStack, Stayed, Weighed, Yes, hand_over, told, untold, weigh,
 };
 use oxiflipper_ports::{
     Charge, Desk, Permit, Sheet, Slot,
@@ -86,6 +86,7 @@ impl Room {
                 battery: &self.device.battery,
                 machine: &self.machine,
                 parts: &[],
+                own: Own { store: &self.device.store, chosen: &self.device.store },
             };
             let done = &done;
             tasks.add(async move {

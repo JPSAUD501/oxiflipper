@@ -292,7 +292,22 @@ impl Console {
                     talk.shell.feed(&packet[..count]);
                 }
             }
-            talk.put_in_order().await;
+            talk.end_session();
+            loop {
+                self.show(&talk);
+                let goes_on = async {
+                    match talk.close().await {
+                        Some(at) => reaches(at).await,
+                        None => return false,
+                    }
+                    true
+                };
+                match select(goes_on, self.stopped.wait()).await {
+                    Either::First(true) => {}
+                    Either::First(false) => break,
+                    Either::Second(()) => talk.shell.stop(millis()),
+                }
+            }
             self.show(&talk);
             self.sessions.end().await;
         }
@@ -363,8 +378,7 @@ impl Console {
             };
             let time = async {
                 match wakes_at {
-                    // A tick is no whole part of a millisecond.
-                    Some(at) => Timer::at(Instant::from_millis(at) + Duration::from_ticks(1)).await,
+                    Some(at) => reaches(at).await,
                     None => pending().await,
                 }
             };
@@ -445,20 +459,33 @@ impl Role for Console {
     fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
         let plug = stage.users.look().plug;
         let session = async move |port: &mut Serial<'_>, guest: &Guest<'_>| self.serve(port, guest, plug).await;
-        Placed::new(arena, || usb::command_line(stage, self.own.name(), session))
+        Placed::new(arena, || async move {
+            let known = self.own.on_the_cable();
+            usb::command_line(stage, known.name(), session).await;
+        })
     }
 }
 
 impl Talk {
-    /// Call it again when it was dropped where it waits.
-    async fn put_in_order(&mut self) {
+    fn end_session(&mut self) {
         (self.rest, self.came, self.is_carrying) = (Rest::EMPTY, Rest::EMPTY, false);
         self.shell.session_ended();
-        // A line that was typed before its program left can still turn the device off.
-        self.shell.close(self.commands, millis()).await;
-        self.own.let_go();
-        self.asks = None;
     }
+
+    /// Ends the command line, or says when to call this again: what was typed before its program left can still be done.
+    async fn close(&mut self) -> Option<u64> {
+        let goes_on = self.shell.close(self.commands, millis()).await;
+        if goes_on.is_none() {
+            self.own.let_go();
+            self.asks = None;
+        }
+        goes_on
+    }
+}
+
+async fn reaches(at: u64) {
+    // A tick is no whole part of a millisecond.
+    Timer::at(Instant::from_millis(at) + Duration::from_ticks(1)).await;
 }
 
 fn millis() -> u64 {

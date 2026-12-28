@@ -3,15 +3,16 @@ resolver = "3"
 # A new crate in one of these folders is a member without a change here. Whoever needs a protocol names it by its path.
 # A new app also goes into crates/apps, and a new area into crates/catalog.
 members = [
-    "apps/*", "areas/*", "crates/*", "protocols/*", "firmware", "firmware/apps", "firmware/modules", "firmware/rescue",
-    "tools/budget", "tools/bundle", "tools/dolphin", "tools/libraries", "tools/modules", "tools/oracle/compare",
-    "tools/oracle/live", "tools/oracle/recorder", "tools/oxi",
+    "apps/*", "areas/*", "crates/*", "protocols/*", "firmware", "firmware/apps", "firmware/modules",
+    "firmware/program", "firmware/rescue", "firmware/script", "tools/budget", "tools/bundle", "tools/crash",
+    "tools/dolphin", "tools/libraries", "tools/modules", "tools/oracle/compare", "tools/oracle/live",
+    "tools/oracle/recorder", "tools/oxi", "tools/release", "tools/starter",
 ]
 # The firmware only builds for the Flipper: `cargo firmware`.
 default-members = [
-    "apps/*", "areas/*", "crates/*", "protocols/*", "tools/budget", "tools/bundle", "tools/dolphin", "tools/libraries",
-    "tools/modules",
-    "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder", "tools/oxi",
+    "apps/*", "areas/*", "crates/*", "protocols/*", "tools/budget", "tools/bundle", "tools/crash", "tools/dolphin",
+    "tools/libraries", "tools/modules", "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder",
+    "tools/oxi", "tools/release", "tools/starter",
 ]
 
 [workspace.package]
@@ -65,9 +66,11 @@ oxiflipper-packages = { path = "crates/packages" }
 oxiflipper-packs = { path = "crates/packs" }
 oxiflipper-pack = { path = "tools/modules" }
 oxiflipper-parts = { path = "crates/parts" }
+oxiflipper-pictures = { path = "crates/pictures" }
 oxiflipper-player = { path = "crates/player" }
 oxiflipper-ports = { path = "crates/ports" }
 oxiflipper-pretend = { path = "crates/pretend" }
+oxiflipper-program = { path = "firmware/program" }
 oxiflipper-programs = { path = "crates/programs" }
 oxiflipper-protocol = { path = "crates/protocol" }
 oxiflipper-qr = { path = "crates/qr" }
@@ -146,107 +149,25 @@ opt-level = 0
 [profile.dev.package.oxiflipper-oxi]
 opt-level = 0
 
-# Size decides what fits beside the radio stack.
+# Size decides what fits beside the radio stack: with "s" all of it together is a sixth too large.
 [profile.release]
-opt-level = "s"
+opt-level = "z"
 lto = "fat"
 codegen-units = 1
 debug = 2
-
-# All of the firmware together has to fit, and with "s" it is more than 100 KB larger. What cannot be late is done by the
-# timers and the DMA, and not by the speed of a loop.
-[profile.release.package.oxiflipper-firmware]
-opt-level = "z"
-
-[profile.release.package.oxiflipper-ui]
-opt-level = "z"
-
-[profile.release.package.oxiflipper-design]
-opt-level = "z"
-
-[profile.release.package.oxiflipper-area-home]
-opt-level = "z"
-
-[profile.release.package.oxiflipper-area-settings]
-opt-level = "z"
-
-[profile.release.package.oxiflipper-catalog]
-opt-level = "z"
-
-[profile.release.package.oxiflipper-foreman]
-opt-level = "z"
-
-[profile.release.package.oxiflipper-animations]
-opt-level = "z"
-
-[profile.release.package.oxiflipper-storage]
-opt-level = "z"
-
-[profile.release.package.oxiflipper-card]
-opt-level = "z"
-
-[profile.release.package.oxiflipper-files]
-opt-level = "z"
-
-[profile.release.package.oxiflipper-ports]
-opt-level = "z"
-
-[profile.release.package.oxiflipper-services]
-opt-level = "z"
-
-# Scripts wait for people and for radios, and the engine is one of the largest pieces.
-[profile.release.package.oxiflipper-script]
-opt-level = "z"
-
-# It hears a pulse every few hundred microseconds, and there are more than fifty protocols to come.
-[profile.release.package.oxiflipper-subghz]
-opt-level = "z"
-
-[profile.release.package.oxiflipper-codes]
-opt-level = "z"
-
-[profile.release.package.oxiflipper-weather]
-opt-level = "z"
-
-# It has milliseconds for each decision.
-[profile.release.package.oxiflipper-second-core]
-opt-level = "z"
-
-# It is asked once at the start, and then a few times in an hour.
-[profile.release.package.oxiflipper-kept]
-opt-level = "z"
-
-# They wait for the card and for the pages of the flash, at the start and when a card comes in.
-[profile.release.package.oxiflipper-choices]
-opt-level = "z"
-
-[profile.release.package.oxiflipper-old-settings]
-opt-level = "z"
-
-# It goes through a theme when the person chooses one, and once at the start.
-[profile.release.package.oxiflipper-theme]
-opt-level = "z"
-
-# Its sums are done in pieces, so they may take longer. The library of the curve is smaller and faster this way.
-[profile.release.package.oxiflipper-flipbip]
-opt-level = "z"
-
-[profile.release.package.k256]
-opt-level = "z"
 
 # For the library that `cargo apps` links every package from. All of an app is in memory while it is open, and this way its
 # code takes a sixth less. What is only for a debugger would make the library ten times as large.
 [profile.apps]
 inherits = "release"
 debug = false
-opt-level = "z"
 
-# They wait for the card or for a person, whatever they do.
-[profile.release.package.oxiflipper-sandbox]
-opt-level = "z"
-
-[profile.release.package.oxiflipper-trash]
-opt-level = "z"
+# The program for a computer, as a person downloads it.
+[profile.oxi]
+inherits = "release"
+opt-level = "s"
+debug = false
+strip = true
 
 # Every part is checked while a person waits for its first picture, and most of that wait is this sum.
 [profile.release.package.oxiflipper-hash]
@@ -290,3 +211,10 @@ opt-level = "z"
 [profile.parts]
 inherits = "release"
 opt-level = "z"
+
+# But a reader does not wait when the device is a tag: these two decide what it says, in the 86 µs that it has for that.
+[profile.parts.package.oxiflipper-nfc]
+opt-level = "s"
+
+[profile.parts.package.oxiflipper-ultralight]
+opt-level = "s"

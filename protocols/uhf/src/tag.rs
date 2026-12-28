@@ -178,7 +178,8 @@ impl Lock {
     pub const fn bits(self, target: Target) -> u32 {
         let (mask, action) = match self {
             Self::Off => (0b11, 0b00),
-            Self::OffForever => (0b01, 0b01),
+            // Both bits. With the second alone, what is locked now would be locked for good.
+            Self::OffForever => (0b11, 0b01),
             Self::On => (0b10, 0b10),
             Self::OnForever => (0b11, 0b11),
         };

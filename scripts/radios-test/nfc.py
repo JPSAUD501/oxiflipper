@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 """Runs firmware/examples/nfc_radio_test.rs in the emulator, is the cards and the readers around its ST25R3916, and breaks
-it.
+it. Then it holds a tag to the parts of the area, pulls it away while they read and write it, and reads the one that they
+are. It says how long they took for an answer.
 
-    cargo firmware --example nfc_radio_test
+    cargo modules --example nfc_radio_test
     nfc.py target/thumbv7em-none-eabihf/release/examples/nfc_radio_test EMULATOR
 
 EMULATOR is a folder where scripts/emulator/setup.sh built one. It ends with 0 when all is right, 1 when something is not,
@@ -12,12 +13,15 @@ docs/architecture/emulator.md has all that the chip there can be told and asked.
 """
 
 import sys
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "emulator"))
-from frames import bits, choosing, frame
-from trial import Trial, judge
+SCRIPTS = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(SCRIPTS / "nfc-test"), str(SCRIPTS / "emulator")]
+from frames import bits, choosing, frame  # noqa: E402
+from run import answers, given, made  # noqa: E402
+from trial import PATIENCE, NoEmulator, Trial, judge  # noqa: E402
 
 # What both sides say, as in the example.
 NUMBERS = bytes.fromhex("08123456"), bytes.fromhex("08123C56")
@@ -74,7 +78,15 @@ NO_ANSWER = "the edges on the data line are no answer\n"
 DROPS = 60
 """How many cards the example drops, each a little later than the one before."""
 
-
+TAG, OTHER = bytes.fromhex("04112233445566"), bytes.fromhex("04A1B2C3D4E5F6")
+"""The NTAG215 that is read, and the one that gets what is on it."""
+FREE = range(4, 130)
+"""The pages of one that are for whoever has it."""
+WRITTEN = 20
+"""After how many of them it is pulled away."""
+COMES_AND_GOES = ["field on", "wait 6000", "a 7 26", f"a {bits(bytes([0x93, 0x20]))}", "field off"]
+IN_TIME = 86
+"""In microseconds, the first moment that ISO 14443-3 has for an answer."""
 
 Known = Iterator[tuple[str, object, object] | None]
 
@@ -168,7 +180,97 @@ def others(trial: Trial) -> Known:
     # reader all day has nothing else on.
     yield "how often the oscillator started", states(trial).count("starts"), 2 * len(READERS) + 1
     yield "what the data sheet forbids", trial.look_at("nfc", "misuse"), ""
+    trial.give("nfc", "fault", "none")
+    trial.give("nfc", "cards", "none")
+    yield from a_tag(trial)
+
+
+def until(trial: Trial, what: str) -> Known:
+    while not trial.found(what):
+        yield
+
+
+def with_pages(card: list[str], pages: dict[int, bytes]) -> list[str]:
+    first = next(at for at, line in enumerate(card) if line.startswith("mem"))
+    pages = {first + page: f"mem {data.hex(' ')}" for page, data in pages.items()}
+    return [pages.get(at, line) for at, line in enumerate(card)]
+
+
+def written(trial: Trial) -> dict[int, bytes]:
+    """What the tag took since `talk` was emptied."""
+    lines = [line.split(" ", 2)[2].partition(" > ") for line in trial.look_at("nfc", "talk").splitlines()]
+    frames = [bytes.fromhex(asked.split()[-1]) for asked, _, answer in lines if answer.startswith("4 0A")]
+    return {page: bytes(data[:4]) for command, page, *data in frames if command == 0xA2}
+
+
+def a_tag(trial: Trial) -> Known:
+    data = {page: bytes([page, 0xA5, page ^ 0xFF, 0x5A]) for page in FREE}
+    tag, other = (made("ntag215", uid)[0].splitlines() for uid in (TAG, OTHER))
+    tag = with_pages(tag, data)
+
+    trial.give("nfc", "card", "\n".join(tag))
+    trial.give("nfc", "talk", "none")
     trial.press()
+    yield from until(trial, "a part reads a tag")
+    lines = [line.partition(" @")[0] for line in said(trial)]
+    trial.press()
+    yield from until(trial, "many readings are stopped halfway")
+    yield "and the chip rests", trial.look_at("nfc", "radio"), "idle"
+
+    # From the middle of the same reading on, nothing answers.
+    questions = [line.split(" > ")[0] for line in lines]
+    gone = [f"{question} > -" for question in [*dict.fromkeys(questions), *["a 7 26", "a 7 52"] * 500]]
+    trial.give("nfc", "card", "none")
+    trial.give("nfc", "cards", "\n".join(lines[: len(lines) // 2] + gone))
+    trial.press()
+    yield from until(trial, "it is pulled away while a part reads it")
+    trial.give("nfc", "cards", "none")
+    trial.give("nfc", "card", "\n".join(tag))
+    yield from until(trial, "and is read when it is back")
+
+    trial.give("nfc", "card", "\n".join(other))
+    trial.give("nfc", "talk", "none")
+    trial.press()
+    end = time.monotonic() + PATIENCE
+    while len(written(trial)) < WRITTEN:
+        if time.monotonic() > end:
+            raise NoEmulator("nobody writes to the tag")
+    trial.give("nfc", "card", "none")
+    has = written(trial)
+    yield from until(trial, "it is pulled away while a part writes it")
+    yield f"it has {len(has)} pages of {len(FREE)} by then, which is not all", len(has) < len(FREE), True
+    trial.give("nfc", "card", "\n".join(with_pages(other, has)))
+    yield from until(trial, "a part reads what was written")
+    yield "what the data sheet forbids", trial.look_at("nfc", "misuse"), ""
+
+    trial.give("nfc", "card", "none")
+    trial.give("nfc", "asks", "\n".join(COMES_AND_GOES * 200))
+    trial.press()
+    yield from until(trial, "many tags that a part is are stopped")
+    trial.give("nfc", "asks", "\n".join(["field off", *COMES_AND_GOES]))
+    while trial.look_at("nfc", "asks"):
+        yield
+    record = Path(trial.scratch.name) / "record"
+    trial.give("nfc", "record", str(record))
+    before = trial.look_at("nfc", "tx")
+    trial.give("nfc", "reader", "ntag")
+    while (file := trial.look_at("nfc", "tx")) == before:
+        yield
+    trial.give("nfc", "record", "off")
+    trial.press()
+    wanted = given("ntag", "\n".join(with_pages(other, data))).splitlines()[1:]
+    yield "a reader reads the same of what a part is", read(Path(file)) == wanted, True
+    (slowest, length), question = answers(record.read_text())[0]
+    yield f"{slowest:.1f} us for {length} bytes to {question} at most, which is in time", slowest < IN_TIME, True
+    yield from until(trial, "a part is that tag until OK")
+    yield "and the chip rests", trial.look_at("nfc", "radio"), "idle"
+    yield "what the data sheet forbids", trial.look_at("nfc", "misuse"), ""
+
+
+def read(file: Path) -> list[str]:
+    import fe_nfc
+
+    return fe_nfc.describe(fe_nfc.parse_nfc_text(file.read_text())).splitlines()[1:]
 
 
 if __name__ == "__main__":

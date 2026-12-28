@@ -2,7 +2,7 @@
 
 use core::num::NonZeroU8;
 
-use oxiflipper_design::Line;
+use oxiflipper_design::{Icon, Line};
 use oxiflipper_ports::codes::Strength;
 use oxiflipper_ui::{Stays, settings::Settings};
 
@@ -33,6 +33,11 @@ pub(crate) struct Row {
     marks: Marks,
 }
 
+/// How strong that is, from 0 to 4: from -90 dBm, where the noise ends, to -50 dBm, beside the antenna (Assumed).
+pub(crate) fn bars(strength: Strength) -> u8 {
+    (strength.0.saturating_add(1_000) / 100).clamp(0, 4) as u8
+}
+
 /// How strong it was in the lowest three bits, then which list it is in, and what the person did with it.
 #[derive(Clone, Copy, Debug, Stays)]
 struct Marks(u8);
@@ -59,9 +64,8 @@ impl Marks {
         self.0 & Self::OF == Self::list(of)
     }
 
-    /// From -90 dBm, where the noise ends, to -50 dBm, beside the antenna (Assumed).
     fn hear(&mut self, strength: Strength) {
-        self.0 = self.0 & !Self::STRENGTH | ((strength.0 + 1_000) / 100).clamp(0, 4) as u8;
+        self.0 = self.0 & !Self::STRENGTH | bars(strength);
     }
 }
 
@@ -88,6 +92,19 @@ impl Row {
 
     pub const fn is_saved(&self) -> bool {
         self.marks.has(Marks::SAVED)
+    }
+
+    /// What kind of thing it is: a remote that always says the same, one whose code is another one with each press, a
+    /// signal that nobody knows, or what only tells something.
+    pub const fn icon(&self) -> Icon {
+        match self.gist {
+            Gist::Remote { protocol, .. } if protocol.is_rolling() => Icon::Turn,
+            Gist::Remote { .. } => Icon::Remote,
+            Gist::Unknown { .. } => Icon::Radio,
+            Gist::Weather { .. } => Icon::Air,
+            Gist::Tire { .. } => Icon::Car,
+            Gist::Page { .. } => Icon::Phone,
+        }
     }
 
     pub fn can_be_sent(&self) -> bool {

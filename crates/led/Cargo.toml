@@ -17,6 +17,7 @@ oxiflipper-ui.workspace = true
 oxiflipper-area-home = { path = "../../areas/home" }
 oxiflipper-area-ibutton = { path = "../../areas/ibutton" }
 oxiflipper-area-infrared = { path = "../../areas/infrared" }
+oxiflipper-area-nfc = { path = "../../areas/nfc" }
 oxiflipper-area-subghz = { path = "../../areas/subghz" }
 oxiflipper-catalog = { path = "../catalog", features = ["begun"] }
 oxiflipper-client = { path = "../client" }
@@ -26,6 +27,7 @@ oxiflipper-ports.workspace = true
 oxiflipper-pretend = { path = "../pretend" }
 oxiflipper-storage.workspace = true
 oxiflipper-subghz = { path = "../../protocols/subghz" }
+oxiflipper-ultralight = { path = "../../protocols/ultralight" }
 prost = "0.14"
 
 [lints]

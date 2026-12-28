@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: GPL-3.0-only
+name: Release
+
+# The tag of a version, such as v0.1.0, starts this, and nothing else does. It ends in one draft with the firmware and the
+# program for a computer, which nobody sees until a person looks at it and publishes it.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  firmware:
+    uses: ./.github/workflows/release-firmware.yml
+
+  oxi:
+    uses: ./.github/workflows/release-oxi.yml
+
+  draft:
+    needs: [firmware, oxi]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: firmware-release
+          path: release
+      - run: sha256sum --check SHA256SUMS
+        working-directory: release
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: oxi-*
+          path: release
+          merge-multiple: true
+      - name: One list of sums for all of it
+        working-directory: release
+        run: sha256sum oxi-* >> SHA256SUMS
+      - name: A draft, for a person to publish
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Oxiflipper ${GITHUB_REF_NAME#v}" \
+            --notes-file NOTES.md *

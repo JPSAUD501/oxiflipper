@@ -10,7 +10,13 @@
 // The parts of the firmware that this does not need.
 #![allow(dead_code, unused_macros, unfulfilled_lint_expectations)]
 
-use core::{cell::Cell, fmt, mem::MaybeUninit, ptr::addr_of_mut};
+use core::{
+    cell::Cell,
+    fmt,
+    mem::MaybeUninit,
+    ptr::addr_of_mut,
+    task::{Context, Poll},
+};
 
 use cortex_m::asm;
 use defmt_rtt as _;
@@ -18,9 +24,9 @@ use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals::IPCC};
 use embassy_time::{Instant, Timer};
 use oxiflipper_design::Key;
-use oxiflipper_packages::{Agreed, OnCard, Outcome, RadioStack, Walk, Weighed, Yes};
+use oxiflipper_packages::{Agreed, OnCard, Outcome, Own, RadioStack, Walk, Weighed, Yes};
 use oxiflipper_parts::{identity::Identity, keys::KEYS};
-use oxiflipper_ports::{Permit, Slot};
+use oxiflipper_ports::{Chosen, Permit, Slot};
 use oxiflipper_services::Text;
 use oxiflipper_updating::Reader;
 use panic_probe as _;
@@ -227,7 +233,7 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(machine::run(machine)));
     tasks.spawn(defmt::unwrap!(ending::run(store, keeper, shared)));
     let Desks { front, .. } = platform::card::start(tasks, keeper, &ports::clock::Ticking);
-    tasks.spawn(defmt::unwrap!(walk(Keys::new(keys), machine, arena, front)));
+    tasks.spawn(defmt::unwrap!(walk(Keys::new(keys), machine, store, arena, front)));
 }
 
 /// OK, pressed on the device after it said what speaks against the package.
@@ -238,10 +244,23 @@ impl Permit for Pressed {}
 const NEW: &str = "update/new/update.fuf";
 const OPTIONS: &str = "update/options/update.fuf";
 
+/// Nobody sets anything while this runs, so the store has all of it.
+struct Settled;
+
+impl Chosen for Settled {
+    fn keep_now(&self) {}
+
+    fn poll_kept(&self, _: &mut Context<'_>) -> Poll<()> {
+        Poll::Ready(())
+    }
+
+    fn restored(&self) {}
+}
+
 #[embassy_executor::task]
-async fn walk(keys: Keys, machine: &'static Machine, arena: &'static Arena, front: OwnDesk) {
+async fn walk(keys: Keys, machine: &'static Machine, store: &'static Store, arena: &'static Arena, front: OwnDesk) {
     let (mut front, report) = (front, Report::open());
-    let updates = Updates::new(machine, arena);
+    let updates = Updates::new(machine, Own { store, chosen: &Settled }, arena);
     // SAFETY: it is a static of this program, and always there to read.
     let which = unsafe { (&raw const WHICH).read_volatile() };
     report.say(format_args!("this is {}", str::from_utf8(&which).unwrap_or_default()));

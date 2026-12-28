@@ -2,8 +2,11 @@
 
 //! A device that runs in the test, and the person who holds it.
 
+#![allow(dead_code, reason = "each test uses a part of it")]
+
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
+    process::{Command, Output},
     sync::{Mutex, mpsc::Receiver},
     thread,
     time::Duration,
@@ -11,6 +14,7 @@ use std::{
 
 use oxiflipper_client::{Device, Error, Keys};
 use oxiflipper_oxi::simulate::{Act, Clock, Notice, Simulator};
+use serde_json::Value;
 
 /// Longer than anything here takes, so that what never comes fails and does not hang.
 pub const LONG: Duration = Duration::from_secs(30);
@@ -68,4 +72,26 @@ impl Bench {
             }
         }
     }
+}
+
+/// The program itself, as somebody types it.
+pub fn oxi(bench: &Bench, arguments: &[&str]) -> Output {
+    oxi_in(bench, Path::new("."), arguments)
+}
+
+pub fn oxi_in(bench: &Bench, folder: &Path, arguments: &[&str]) -> Output {
+    program(bench).current_dir(folder).args(arguments).output().expect("it runs")
+}
+
+pub fn program(bench: &Bench) -> Command {
+    let mut program = Command::new(env!("CARGO_BIN_EXE_oxi"));
+    program.env("OXI_HOME", &bench.home).env("OXI_DEVICE", bench.flipper.address().to_string());
+    program
+}
+
+/// The exit code, and what it says to a program.
+pub fn json_of(bench: &Bench, arguments: &[&str]) -> (Option<i32>, Value) {
+    let output = oxi(bench, &[&["--json"], arguments].concat());
+    let said = serde_json::from_slice(&output.stdout);
+    (output.status.code(), said.unwrap_or_else(|error| panic!("{error}: {output:?}")))
 }

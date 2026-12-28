@@ -902,7 +902,8 @@ fn bits(layout: &[u8; 16], from: usize, count: usize) -> u32 {
 fn capacity(layout: &[u8; 16]) -> Option<u32> {
     let bits = |from, count| bits(layout, from, count);
     match bits(126, 2) {
-        0 => (bits(62, 12) + 1).checked_shl(bits(47, 3) + 2 + bits(80, 4))?.checked_shr(9),
+        // In blocks from the start: the bytes of a card of 4 GB are one too many for the number.
+        0 => Some((bits(62, 12) + 1) << (bits(47, 3) + 2 + bits(80, 4).checked_sub(9)?)),
         1 => (bits(48, 22) + 1).checked_mul(1024),
         _ => None,
     }

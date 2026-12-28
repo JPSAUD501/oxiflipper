@@ -16,6 +16,7 @@ use super::{Air, Trouble};
 use crate::{
     card::{Classic, Kind},
     held::{Dump, MESSAGE, ROOM},
+    part::{Cards, Family, only, takes},
     said,
     work::{As, Found, Place},
 };
@@ -43,6 +44,23 @@ pub(super) enum Root {
     F([u8; 8]),
     St25tb([u8; 8]),
 }
+
+impl Root {
+    /// Whose part of the area reads it. Without commands it is most likely a tag.
+    fn family(&self) -> Family {
+        match self {
+            Self::A(card) if card.has_blocks() => Family::Blocks,
+            Self::A(_) => Family::Ultralight,
+            Self::B(_) => Family::Blocks,
+            Self::V(_) => Family::V,
+            Self::F(_) => Family::Felica,
+            Self::St25tb(_) => Family::St25tb,
+        }
+    }
+}
+
+/// How the talk went, and who was there.
+type Looked = (Option<Result<(), Loss>>, Option<Root>);
 
 pub(super) enum End {
     /// All that it gives. The kind is there when the memory does not say it.
@@ -80,6 +98,15 @@ impl Waiting {
     }
 }
 
+/// How it ended to wait for a card.
+pub(super) enum Read {
+    /// It is in the memory, with what it is when that does not say it.
+    Card(Option<Kind>),
+    /// Another part reads such a card.
+    Near(Family),
+    Nobody,
+}
+
 /// The cards that this version only knows by name, by what they answer.
 pub(super) const fn classic(sak: u8) -> Option<Kind> {
     Some(Kind::Classic(match sak {
@@ -99,8 +126,15 @@ pub(super) const fn classic_of(card: &a::Identity) -> Kind {
 }
 
 impl<N: Near> Air<'_, N> {
-    /// Waits for a card and reads it. What was read is in the memory, also when the person stopped it.
-    pub async fn read(&mut self, ways: As, goes_on: bool, dump: &mut Dump) -> Result<Option<Kind>, Trouble> {
+    /// Waits for a card and reads it, until this time when there is one. What was read is in the memory, also when the
+    /// person stopped it.
+    pub async fn read<C: Cards>(
+        &mut self,
+        ways: As,
+        goes_on: bool,
+        until: Option<u64>,
+        dump: &mut Dump,
+    ) -> Result<Read, Trouble> {
         let all: &[Way] = match ways {
             As::Best => &[Way::A, Way::V, Way::B, Way::F, Way::St25tb],
             As::Ultralight | As::Bank | As::Desfire | As::Plus | As::Ntag4xx | As::Type4 | As::A | As::BlocksA => {
@@ -113,8 +147,10 @@ impl<N: Near> Air<'_, N> {
         };
         let mut waiting = Waiting { has_begun: goes_on, ..Waiting::default() };
         if goes_on {
-            if let End::Read(kind) = self.go_on(dump).await? {
-                return Ok(kind);
+            if let End::Read(kind) =
+                only!(takes::<C>(Family::Ultralight), self.go_on(dump)).unwrap_or(Ok(End::NotThis))?
+            {
+                return Ok(Read::Card(kind));
             }
         } else {
             *dump = Dump::Nothing;
@@ -122,53 +158,39 @@ impl<N: Near> Air<'_, N> {
         loop {
             let mut is_there = false;
             for way in all {
-                let root = self.look(*way).await?;
+                let root = self.look::<C>(*way).await?;
                 let Some(root) = root.unwrap_or_else(|()| {
                     is_there = true;
                     None
                 }) else {
                     continue;
                 };
-                match self.read_as(root, ways, dump).await? {
-                    End::Read(kind) => return Ok(kind),
+                let family = root.family();
+                if ways == As::Best && !C::CARDS.has(family) {
+                    return Ok(Read::Near(family));
+                }
+                match self.read_as::<C>(root, ways, dump).await? {
+                    End::Read(kind) => return Ok(Read::Card(kind)),
                     End::NotThis => is_there = true,
                     End::Lost => waiting.has_begun |= !matches!(dump, Dump::Nothing),
                 }
             }
             waiting.hear(is_there, self).await;
+            if until.is_some_and(|until| self.clock.now() >= until) {
+                return Ok(Read::Nobody);
+            }
             self.sleep(50).await?;
         }
     }
 
     /// Who is there. An error is for something that nobody understands.
-    pub(super) async fn look(&mut self, way: Way) -> Result<Result<Option<Root>, ()>, Trouble> {
+    pub(super) async fn look<C: Cards>(&mut self, way: Way) -> Result<Result<Option<Root>, ()>, Trouble> {
         let (result, root) = match way {
-            Way::A => {
-                let mut reader = a::Reader::new(());
-                self.talk(&mut reader).await?;
-                (reader.result(), reader.identity().copied().map(Root::A))
-            }
-            Way::V => {
-                // Without a password it still hears that a hidden tag is there.
-                let mut reader = oxiflipper_slix::Reader::looking_for(Opening::default(), ());
-                self.talk(&mut reader).await?;
-                (reader.result(), reader.identity().map(|card| Root::V(card.tag.uid)))
-            }
-            Way::B => {
-                let mut reader = b::Reader::new(());
-                self.talk(&mut reader).await?;
-                (reader.result(), reader.identity().copied().map(Root::B))
-            }
-            Way::F => {
-                let mut reader = oxiflipper_felica::Reader::new(());
-                self.talk(&mut reader).await?;
-                (reader.result(), reader.identity().map(|card| Root::F(card.idm)))
-            }
-            Way::St25tb => {
-                let mut reader = st25tb::Reader::new(());
-                self.talk(&mut reader).await?;
-                (reader.result(), reader.identity().map(|card| Root::St25tb(card.uid)))
-            }
+            Way::A => only!(C::LOOKS.has(Family::Ultralight), self.look_a()).transpose()?.unwrap_or_default(),
+            Way::V => only!(C::LOOKS.has(Family::V), self.look_v()).transpose()?.unwrap_or_default(),
+            Way::B => only!(C::LOOKS.has(Family::Blocks), self.look_b()).transpose()?.unwrap_or_default(),
+            Way::F => only!(C::LOOKS.has(Family::Felica), self.look_f()).transpose()?.unwrap_or_default(),
+            Way::St25tb => only!(C::LOOKS.has(Family::St25tb), self.look_st25tb()).transpose()?.unwrap_or_default(),
         };
         Ok(match result {
             Some(Ok(())) => Ok(root),
@@ -177,12 +199,45 @@ impl<N: Near> Air<'_, N> {
         })
     }
 
-    async fn read_as(&mut self, root: Root, ways: As, dump: &mut Dump) -> Result<End, Trouble> {
+    async fn look_a(&mut self) -> Result<Looked, Trouble> {
+        let mut reader = a::Reader::new(());
+        self.talk(&mut reader).await?;
+        Ok((reader.result(), reader.identity().copied().map(Root::A)))
+    }
+
+    async fn look_v(&mut self) -> Result<Looked, Trouble> {
+        // Without a password it still hears that a hidden tag is there.
+        let mut reader = oxiflipper_slix::Reader::looking_for(Opening::default(), ());
+        self.talk(&mut reader).await?;
+        Ok((reader.result(), reader.identity().map(|card| Root::V(card.tag.uid))))
+    }
+
+    async fn look_b(&mut self) -> Result<Looked, Trouble> {
+        let mut reader = b::Reader::new(());
+        self.talk(&mut reader).await?;
+        Ok((reader.result(), reader.identity().copied().map(Root::B)))
+    }
+
+    async fn look_f(&mut self) -> Result<Looked, Trouble> {
+        let mut reader = oxiflipper_felica::Reader::new(());
+        self.talk(&mut reader).await?;
+        Ok((reader.result(), reader.identity().map(|card| Root::F(card.idm))))
+    }
+
+    async fn look_st25tb(&mut self) -> Result<Looked, Trouble> {
+        let mut reader = st25tb::Reader::new(());
+        self.talk(&mut reader).await?;
+        Ok((reader.result(), reader.identity().map(|card| Root::St25tb(card.uid))))
+    }
+
+    async fn read_as<C: Cards>(&mut self, root: Root, ways: As, dump: &mut Dump) -> Result<End, Trouble> {
         Ok(match root {
-            Root::A(card) => return self.read_a(card, ways, dump).await,
+            Root::A(card) => return self.read_a::<C>(card, ways, dump).await,
             Root::B(card) => match (ways, card.has_blocks()) {
                 (As::BlocksB, false) => End::NotThis,
-                (As::Best, true) => self.read_calypso(card, dump).await?,
+                (As::Best, true) => {
+                    only!(takes::<C>(Family::Blocks), self.read_calypso(card, dump)).unwrap_or(Ok(End::NotThis))?
+                }
                 (As::BlocksB, true) => {
                     *dump = Dump::BlocksB(CardB(card));
                     End::Read(None)
@@ -194,14 +249,23 @@ impl<N: Near> Air<'_, N> {
             },
             Root::V(uid) => {
                 let is_slix = ways != As::V && oxiflipper_slix::Model::of(uid).is_some();
-                if ways == As::Slix && !is_slix { End::NotThis } else { self.read_v(is_slix, dump).await? }
+                if ways == As::Slix && !is_slix {
+                    End::NotThis
+                } else {
+                    only!(takes::<C>(Family::V), self.read_v(is_slix, dump)).unwrap_or(Ok(End::NotThis))?
+                }
             }
-            Root::F(_) => self.read_felica(dump).await?,
-            Root::St25tb(_) => self.read_st25tb(dump).await?,
+            Root::F(_) => only!(takes::<C>(Family::Felica), self.read_felica(dump)).unwrap_or(Ok(End::NotThis))?,
+            Root::St25tb(_) => only!(takes::<C>(Family::St25tb), self.read_st25tb(dump)).unwrap_or(Ok(End::NotThis))?,
         })
     }
 
-    pub(super) async fn read_a(&mut self, card: a::Identity, ways: As, dump: &mut Dump) -> Result<End, Trouble> {
+    pub(super) async fn read_a<C: Cards>(
+        &mut self,
+        card: a::Identity,
+        ways: As,
+        dump: &mut Dump,
+    ) -> Result<End, Trouble> {
         let is_best = ways == As::Best;
         if ways == As::A {
             *dump = Dump::A(card);
@@ -210,7 +274,7 @@ impl<N: Near> Air<'_, N> {
         if !card.has_blocks() {
             if card.sak == 0 && (is_best || ways == As::Ultralight) {
                 *dump = Dump::Ultralight(oxiflipper_ultralight::Card::new());
-                match self.go_on(dump).await? {
+                match only!(takes::<C>(Family::Ultralight), self.go_on(dump)).unwrap_or(Ok(End::NotThis))? {
                     End::NotThis if is_best => {}
                     end => return Ok(end),
                 }
@@ -227,26 +291,37 @@ impl<N: Near> Air<'_, N> {
                 continue;
             }
             let end = match kind {
-                As::Desfire => self.read_desfire(card, dump).await?,
-                As::Bank => self.read_bank(card, dump).await?,
-                _ => self.read_type_4(dump).await?,
+                As::Desfire => {
+                    only!(takes::<C>(Family::Desfire), self.read_desfire(card, dump)).unwrap_or(Ok(End::NotThis))?
+                }
+                As::Bank => only!(takes::<C>(Family::Bank), self.read_bank(card, dump)).unwrap_or(Ok(End::NotThis))?,
+                As::Type4 => only!(takes::<C>(Family::Type4), self.read_type_4(dump)).unwrap_or(Ok(End::NotThis))?,
+                _ => End::NotThis,
             };
             match end {
                 End::NotThis if is_best => {}
                 end => return Ok(end),
             }
         }
+        only!(takes::<C>(Family::Blocks), self.read_blocks::<C>(card, ways, dump)).unwrap_or_else(|| {
+            *dump = Dump::A(card);
+            Ok(End::Read(None))
+        })
+    }
+
+    /// One that takes commands, and of which nobody knows more than how it says that.
+    async fn read_blocks<C: Cards>(&mut self, card: a::Identity, ways: As, dump: &mut Dump) -> Result<End, Trouble> {
         let mut reader = a::Reader::new(Asking::new(()));
         self.talk(&mut reader).await?;
         let Some(identity) = reader.identity().copied().filter(|_| reader.result() == Some(Ok(()))) else {
             return Ok(End::Lost);
         };
         let ats = reader.dialog().ats().clone();
-        if is_best && tmoney::is_likely(&ats) {
+        if ways == As::Best && tmoney::is_likely(&ats) {
             return self.read_tmoney(CardA { identity, ats }, dump).await;
         }
         *dump = Dump::Blocks(CardA { identity, ats });
-        let is_plus = said::sum(dump).is_some_and(|hand| matches!(hand.kind, Kind::Plus(_)));
+        let is_plus = matches!(said::kind_of::<C>(dump), Kind::Plus(_));
         Ok(match ways {
             As::Best if !is_plus => End::Read(classic(card.sak)),
             As::Plus if !is_plus => End::NotThis,

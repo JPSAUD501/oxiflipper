@@ -31,9 +31,10 @@ pub enum What {
     Tasks,
     /// What is wrong with the device, looked for once.
     Health,
+    /// Those after this number: down to this level, whatever the log keeps by itself, or all that it keeps.
     Log {
         after: u32,
-        level: Level,
+        level: Option<Level>,
     },
     LogPins,
     Power,

@@ -82,16 +82,17 @@ message TasksReadResult {
 message LogRead {
   option (operation) = {effect: READS, is_job: true, longest_ms: 60000, tool: INSPECT, is_planned: true};
   enum Level {
-    // All of them.
+    // All that the device keeps, which the person set.
     ANY = 0;
     ERROR = 1;
     WARNING = 2;
     INFO = 3;
     DEBUG = 4;
+    TRACE = 5;
   }
   // The lines after the one with this number.
   uint32 after = 1;
-  // This one, and what matters more.
+  // This one, and what matters more. While somebody reads down to a level, the device keeps the lines of it too.
   Level level = 2;
   // Waits so long when there is none yet.
   uint32 wait_ms = 3;

@@ -227,6 +227,8 @@ fn jobs(give: &mut dyn FnMut(&'static str, Files)) {
     let to = Task::Move { merges: false, is_copy: false };
     give("move", job(GATE, to, State::BEGINS));
     give("moved", job(GATE, to, State::Done));
+    let across = Task::Move { merges: false, is_copy: true };
+    give("in-both", job("/ext/nfc/Fotos da viagem", across, State::InBoth));
     give("not-moved", job(GATE, to, failed(ProblemCode::Protected)));
     let to_disk = Job { state: failed(ProblemCode::Full), ..Job::new(Task::Copy, Line::of("/ext/Pendrive.img/a")) };
     give("disk-full", about(GATE, false, Screen::Job(to_disk)));

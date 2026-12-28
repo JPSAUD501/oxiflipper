@@ -68,13 +68,17 @@
         "maximum": 4294967295
       },
       "new_timings": {
-        "type": "string",
-        "maxLength": 600
+        "type": "string"
       },
       "duty": {
         "type": "integer",
         "minimum": 0,
         "maximum": 4294967295
+      },
+      "new_timings_file": {
+        "type": "string",
+        "maxLength": 64,
+        "description": "In place of `new_timings`: a text file on the SD card that has them, and nothing else."
       }
     },
     "required": [

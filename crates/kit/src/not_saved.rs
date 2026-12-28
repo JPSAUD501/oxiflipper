@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Action, Detail, Row, Signal};
+use oxiflipper_design::{Action, Detail, Icon, Message, Row, Signal};
 
-use crate::{Both, Change, Language, Trouble};
+use crate::{Both, Change, Language, Trouble, files::message};
 
 /// Why something of an app is not on the card, said in the same way in all of them: with [`NotSaved::row`] among other
 /// things to do, or with [`NotSaved::sentence`] under what it is about. An app that is only there to keep something has
@@ -69,6 +69,18 @@ impl NotSaved {
     /// The same in one line: "Not saved: no SD card".
     pub const fn sentence(self, language: Language) -> &'static str {
         self.why().of(language).sentence
+    }
+
+    /// The same on all of a screen.
+    pub fn message(self, language: Language) -> Message<'static> {
+        const ANOTHER: Both<Message<'_>> = Both {
+            english: message(Icon::SdCard, "Other game there", "It stays on the SD card"),
+            portuguese: message(Icon::SdCard, "Há outro jogo", "Ele fica no cartão SD"),
+        };
+        match self {
+            Self::Card(trouble) => trouble.message(language),
+            Self::Another => *ANOTHER.of(language),
+        }
     }
 
     pub const fn tried_again(is_saved: bool) -> Change {

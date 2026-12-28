@@ -22,10 +22,11 @@ use oxiflipper_services::battery::Notice;
 use oxiflipper_ui::{Begun, Shell};
 
 use crate::{
-    areas::{App, Areas},
+    areas::{App, Areas, waits_for_modules_on},
     calendar,
     card::Keeper,
     display, feedback,
+    header::modules,
     keys::{self, Keys},
     light::{self, Wish},
     platform::{
@@ -92,6 +93,8 @@ pub async fn run(wires: Wires, around: Around) {
     let mut now = Instant::now();
     let mut looked = now;
     shell.start_up(millis(now));
+    // What the light said about the start ends here.
+    light::wish(wish);
     let mut trial = Trial::default();
     let mut has_drawn = false;
     loop {
@@ -169,6 +172,7 @@ pub async fn run(wires: Wires, around: Around) {
             Some((key, true)) => {
                 // The shell does not hear of the key that ends an alarm.
                 power::used(now);
+                light::wake();
                 if calendar::ringing().is_some() {
                     if key == Key::Back {
                         calendar::snooze()
@@ -195,6 +199,7 @@ pub async fn run(wires: Wires, around: Around) {
         if let Some(record) = shell.lock_to_keep() {
             shell.lock_is_kept(&record, false);
         }
+        modules::listen(waits_for_modules_on(shell.app()));
         look_at_the_device(shell);
         let power = power::known();
         let has = (power.is_low, power.empty != Notice::None);
@@ -214,7 +219,7 @@ pub async fn run(wires: Wires, around: Around) {
                 Timer::after_millis(20).await;
             }
             keys.close().await;
-            restart(Mode::Normal);
+            restart(Mode::Normal).await;
         }
     }
 }

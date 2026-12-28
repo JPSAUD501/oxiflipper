@@ -102,6 +102,7 @@ impl<'r, 'a> Reading<'r, 'a> {
             Stage::Length => match data.first_chunk() {
                 Some(length) if is_done => {
                     let length = u16::from_be_bytes(*length);
+                    self.tag.is_length_told = true;
                     if self.tag.length != length {
                         (self.tag.length, self.tag.known) = (length, 0);
                     }

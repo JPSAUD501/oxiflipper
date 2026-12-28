@@ -1,0 +1,42 @@
+modern/iteration: an iterator of ours
+modern/iteration: helpers of iterators
+modern/iteration: Iterator.from
+modern/library: sort keeps the order of what is equal
+modern/library: the ones that make a new list
+modern/library: making lists
+modern/library: holes
+modern/library: pieces of a text
+modern/library: a text in another form
+modern/library: split and replace with texts
+modern/library: texts from numbers, and halves of letters
+modern/library: texts in order
+modern/library: structuredClone
+modern/library: names and lengths of the library
+modern/library: a method on what it is not made for
+modern/ours: the lines of an error have the name of the file
+modern/syntax: with
+types: imports of types
+types: an import whose names are only types
+types: an import of something called type
+types: names that are called type and as
+types: a file that gives types away
+types: export as a whole
+types/ts-blank-space: a.ts
+types/ts-blank-space: asi.ts
+types/ts-blank-space: modules.ts
+types/ts-blank-space: namespaces.ts
+types/ts-blank-space: parenthetised-types.ts
+programs: 02-shopping.js
+programs: 03-cards.js
+programs: 04-first-card.js
+programs: 05-menu.js
+programs: 07-shapes.js
+programs: 10-button.js
+programs: 11-settings.js
+programs: 12-frames.js
+programs: 13-words.js
+programs: 15-parallel.js
+programs: 20-log.js
+programs: 29-frequencies.ts
+programs: 30-dump.ts
+programs: real.ts

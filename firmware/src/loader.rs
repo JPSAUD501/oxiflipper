@@ -17,7 +17,7 @@ use core::{
 
 use cortex_m::asm;
 use oxiflipper_firmware_modules::{Begun, Head, Job, Listed as Part, Works};
-use oxiflipper_modules::{ALIGN, Ground, Listed};
+use oxiflipper_modules::{ALIGN, Bytes, Ground, Listed, Manifest, Refusal, read};
 use oxiflipper_ui::{Area, Door, Ending};
 
 use crate::arena::{Arena, Block};
@@ -171,7 +171,23 @@ impl Future for Doing<'_> {
     }
 }
 
-fn panicked(at: Option<&Location<'_>>) -> ! {
+/// Reads a module into these bytes, which begin at this address, and after it any of it may run.
+#[allow(dead_code, reason = "only the runner of scripts asks, and nobody runs it yet")]
+pub async fn read_code<B: Bytes>(
+    manifest: &Manifest,
+    listed: &Listed,
+    file: &mut B,
+    into: &mut [u8],
+    start: NonNull<u8>,
+) -> Result<(), Refusal<B::Error>> {
+    read(manifest, listed, file, into, start.addr().get() as u32).await?;
+    // What was just written has to be there before the core fetches it as code.
+    asm::dsb();
+    asm::isb();
+    Ok(())
+}
+
+pub fn panicked(at: Option<&Location<'_>>) -> ! {
     match at {
         Some(at) => panic!("a module panicked at {}:{}", at.file(), at.line()),
         None => panic!("a module panicked"),

@@ -193,7 +193,7 @@ async fn load(arena: &'static Arena, what: &'static Listed, file: &mut Stored) -
     let part = made::MANIFEST.find(what.file).ok_or(Refusal::Unknown)?;
     let mut block = arena.block_for(part).ok_or(Refusal::NoRoom)?;
     let (bytes, base) = <&Arena as Ground>::bytes(&mut block);
-    read(part, made::MANIFEST.build, file, bytes, base).await?;
+    read(&made::MANIFEST, part, file, bytes, base).await?;
     Ok(arena.begin(part, block))
 }
 

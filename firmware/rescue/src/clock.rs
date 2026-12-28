@@ -39,10 +39,20 @@ pub fn beats_of(milliseconds: u32) -> u32 {
     milliseconds * 1000 * SPEED.load(Ordering::Relaxed)
 }
 
-/// 16 MHz without a crystal, whatever ran before. The flash still answers at once at this speed.
-pub fn run_at_16() {
+/// The clock of 16 MHz goes, for whoever takes it.
+pub(crate) fn start_16() {
     RCC.cr().modify(|w| w.set_hsion(true));
     while !RCC.cr().read().hsirdy() {}
+}
+
+/// The clock of 16 MHz is off, as after a reset. The chip does not hear this while it runs from it.
+pub(crate) fn forget() {
+    RCC.cr().modify(|w| w.set_hsion(false));
+}
+
+/// 16 MHz without a crystal, whatever ran before. The flash still answers at once at this speed.
+pub fn run_at_16() {
+    start_16();
     RCC.cfgr().modify(|w| w.set_sw(Sw::Hsi));
     while RCC.cfgr().read().sws() != Sw::Hsi {}
     RCC.cfgr().modify(|w| {

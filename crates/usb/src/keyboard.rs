@@ -47,7 +47,8 @@ pub enum Unsent {
 #[derive(Default)]
 pub struct KeyboardState {
     is_boot: Cell<bool>,
-    lamps: Cell<Lamps>,
+    /// None is that the computer said nothing of them yet. That they are all off is something that it says.
+    lamps: Cell<Option<Lamps>>,
     keys: Cell<oxiflipper_hid::Keyboard>,
     mouse: Cell<Mouse>,
     media: Cell<Slots<Media, 2>>,
@@ -96,13 +97,13 @@ impl<'d, D: Driver<'d>> Keyboard<'d, D> {
         self.send(Report::Keyboard(self.state.keys.get())).await
     }
 
-    /// The lamps of the computer's keyboard, as it last said.
-    pub fn lamps(&self) -> Lamps {
+    /// The lamps of the computer's keyboard, as it last said, if it did.
+    pub fn lamps(&self) -> Option<Lamps> {
         self.state.lamps.get()
     }
 
-    /// Waits for the lamps to be other than these.
-    pub async fn lamps_other_than(&self, known: Lamps) -> Lamps {
+    /// Waits for the computer to say other lamps than these.
+    pub async fn lamps_other_than(&self, known: Option<Lamps>) -> Lamps {
         self.lights().other_than(known).await
     }
 
@@ -133,8 +134,9 @@ impl<'d, D: Driver<'d>> Keyboard<'d, D> {
 }
 
 impl Lights<'_> {
-    pub async fn other_than(&self, known: Lamps) -> Lamps {
-        self.line.until(|| Some(self.state.lamps.get()).filter(|lamps| *lamps != known)).await
+    /// Waits for the computer to say other lamps than these.
+    pub async fn other_than(&self, known: Option<Lamps>) -> Lamps {
+        self.line.until(|| self.state.lamps.get().filter(|lamps| Some(*lamps) != known)).await
     }
 }
 
@@ -161,7 +163,7 @@ impl KeyboardState {
 impl Role for KeyboardState {
     fn reset(&self) {
         self.is_boot.set(false);
-        self.lamps.set(Lamps::default());
+        self.lamps.set(None);
     }
 
     fn told(&self, line: &Line, request: Request, data: &[u8]) -> Option<()> {
@@ -174,7 +176,7 @@ impl Role for KeyboardState {
             (SET_REPORT, (OUTPUT, _)) => {
                 // A setup screen leaves the number of the report out, whatever protocol it chose.
                 let link = if data.len() == 1 { Link::UsbBoot } else { Link::Usb };
-                self.lamps.set(Lamps::read(link, data)?);
+                self.lamps.set(Some(Lamps::read(link, data)?));
                 line.ring();
             }
             _ => return None,

@@ -5,7 +5,7 @@
 
 use core::fmt::Write as _;
 
-use oxiflipper_design::Text;
+use oxiflipper_design::{Line, Text};
 use oxiflipper_known_cards::{Money, calypso};
 use oxiflipper_nfc::blocks::{CardA, CardB};
 use oxiflipper_nfc::{Cycles, Frame, a, b};
@@ -31,6 +31,44 @@ pub struct Held {
     pub(crate) stayed: Stayed,
     /// The card has something that its file did not get, because the SD card was in the way.
     pub(crate) is_unkept: bool,
+    /// The file of the card that the screens have, once it has one.
+    path: Option<Line>,
+    /// A command of the cable has the rest of the memory.
+    is_lent: bool,
+}
+
+impl Held {
+    /// The next card is that of a command. That of the screens has a file, or a command does not begin.
+    pub(crate) fn lend(&mut self) {
+        if !self.is_lent {
+            *self = Self { path: self.path.take(), is_lent: true, ..Self::default() };
+        }
+    }
+
+    /// The screens want their card again. It says whether there was one, which has to be opened once more then.
+    pub(crate) fn give_back(&mut self) -> bool {
+        let has_gone = self.is_lent && self.path.is_some();
+        if self.is_lent {
+            *self = Self::default();
+        }
+        has_gone
+    }
+
+    /// This file goes. It says whether it was that of the card in hand.
+    pub(crate) fn leaves(&mut self, path: &str) -> bool {
+        self.path.take_if(|own| own.as_str() == path).is_some()
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        matches!(self.dump, Dump::Nothing)
+    }
+
+    /// The card in hand is this file now, or none.
+    pub(crate) fn is_in(&mut self, path: Option<&Line>) {
+        if !self.is_lent {
+            self.path = path.cloned();
+        }
+    }
 }
 
 /// A card, as it was read, opened or made.
@@ -185,9 +223,13 @@ impl Log {
         self.bytes[(self.start + offset) % Self::ROOM]
     }
 
-    fn put(&mut self, byte: u8) {
-        self.bytes[(self.start + self.used) % Self::ROOM] = byte;
-        self.used += 1;
+    fn put(&mut self, bytes: &[u8]) {
+        let mut at = (self.start + self.used) % Self::ROOM;
+        for byte in bytes {
+            self.bytes[at] = *byte;
+            at = if at + 1 == Self::ROOM { 0 } else { at + 1 };
+        }
+        self.used += bytes.len();
     }
 
     /// It copies at most a few tens of bytes, because a reader waits for the answer.
@@ -201,9 +243,9 @@ impl Log {
         }
         let side = if side == Side::Card { Self::FROM_CARD } else { 0 };
         let cut = if kept < bytes.len() { Self::IS_CUT } else { 0 };
-        self.put(side | cut | kept as u8);
-        since.0.to_be_bytes().into_iter().for_each(|byte| self.put(byte));
-        bytes[..kept].iter().for_each(|byte| self.put(*byte));
+        let [high, low] = since.0.to_be_bytes();
+        self.put(&[side | cut | kept as u8, high, low]);
+        self.put(&bytes[..kept]);
         self.count += 1;
         self.total += 1;
     }

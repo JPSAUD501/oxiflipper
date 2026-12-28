@@ -13,8 +13,9 @@ use oxiflipper_ui::{Both, Language, Stays};
 use oxiflipper_ultralight::Model;
 
 use crate::{
-    facts::{Style, What},
-    file_name,
+    CHANGES, ENDING,
+    facts::{Fact, Style, What},
+    file_name, is_draft,
     known::Known,
 };
 
@@ -245,11 +246,12 @@ impl Uid {
         &self.bytes[..self.length.into()]
     }
 
-    /// "04 A1…3E", for a line that has room for little.
+    /// "04 A1..3E", for a line that has room for little. "…" is only for what the display itself leaves out: a name cannot
+    /// have it.
     pub fn short(&self) -> Text<16> {
         match self.bytes() {
             [first, second, .., last] if self.length > 4 => {
-                Text::from_format(format_args!("{first:02X} {second:02X}…{last:02X}"))
+                Text::from_format(format_args!("{first:02X} {second:02X}..{last:02X}"))
             }
             bytes => Text::from_format(format_args!("{}", Hex(bytes))),
         }
@@ -291,6 +293,41 @@ pub enum Secrets {
     Passwords,
 }
 
+/// Why a part of a card is not here, when that part cannot be counted or has no room.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Stays)]
+pub enum Lacks {
+    #[default]
+    Nothing,
+    /// The device has no room for it, and reading the card again changes nothing.
+    Room,
+    /// It was not read.
+    Rest,
+}
+
+/// The first parts of a card that nobody could read.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
+pub struct Unread {
+    parts: [u16; Self::MOST],
+    count: u8,
+}
+
+impl Unread {
+    pub const MOST: usize = 8;
+
+    pub fn of(parts: impl Iterator<Item = u16>) -> Self {
+        let mut unread = Self::default();
+        for (place, part) in unread.parts.iter_mut().zip(parts) {
+            *place = part;
+            unread.count += 1;
+        }
+        unread
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = u16> {
+        self.parts.into_iter().take(self.count.into())
+    }
+}
+
 /// What the device has in hand. The memory of the card is with the work, and this is what the screens say of it.
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct InHand {
@@ -301,6 +338,8 @@ pub struct InHand {
     /// How many parts were read, of how many. Both are 0 for a kind with nothing to count.
     pub read: u16,
     pub total: u16,
+    pub lacks: Lacks,
+    pub unread: Unread,
     /// Back ended the reading, so it can go on from there.
     pub was_stopped: bool,
     /// A reader wrote to it, or the person changed its number, and the old one is still there.
@@ -326,6 +365,14 @@ pub enum Second {
     Rest,
 }
 
+/// A row of what was found.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Find {
+    Save,
+    Second(Second),
+    More,
+}
+
 /// What a row of a menu does that only these cards have.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Does {
@@ -341,10 +388,10 @@ const fn row(words: Both, does: Does) -> Extra<Does> {
 }
 
 const USE: Extra<Does> = row(Both("Use", "Usar"), Does::Use);
-const REST: Extra<Does> = row(Both("Get the rest", "Ler o resto"), Does::Rest);
+const REST: Extra<Does> = row(Both("Read all", "Ler o resto"), Does::Rest);
 const COPY: Extra<Does> = row(Both("Copy", "Copiar"), Does::Copy);
-const NUMBERS: Extra<Does> = row(Both("Numbers", "Números"), Does::Numbers);
-const INSIDE: Extra<Does> = row(Both("Inside", "Por dentro"), Does::Inside);
+const NUMBERS: Extra<Does> = row(Both("Edit number", "Mudar número"), Does::Numbers);
+const INSIDE: Extra<Does> = row(Both("Advanced", "Avançado"), Does::Inside);
 
 /// The rows that a card can have in a menu. One that can be copied also has numbers.
 const fn rows(has_use: bool, has_rest: bool, can_copy: bool, has_numbers: bool) -> &'static [Extra<Does>] {
@@ -372,6 +419,8 @@ impl InHand {
             answers: None,
             read: 0,
             total: 0,
+            lacks: Lacks::Nothing,
+            unread: Unread::default(),
             was_stopped: false,
             is_changed: false,
             is_unkept: false,
@@ -389,12 +438,12 @@ impl InHand {
     }
 
     pub const fn is_whole(&self) -> bool {
-        self.read >= self.total
+        self.read >= self.total && matches!(self.lacks, Lacks::Nothing)
     }
 
     pub fn second(&self) -> Second {
         match self.kind.acts() {
-            _ if !self.is_whole() && self.was_stopped => Second::GoOn,
+            _ if !self.is_whole() && self.was_stopped && self.lacks != Lacks::Room => Second::GoOn,
             _ if !self.is_whole() && self.has.is_locked => Second::Rest,
             // What a card says is what a person reads it for, when somebody knows it.
             Acts::Whole | Acts::Number if self.known.name.is_none() => Second::Use,
@@ -402,23 +451,50 @@ impl InHand {
         }
     }
 
-    /// The name of the file, or what the card says.
-    pub fn name(&self, style: Style) -> Line {
-        match &self.path {
-            Some(path) => Line::of(stem(path.as_str())),
-            None => self.title(style),
+    /// The rows of what was found.
+    pub fn finds(&self) -> [Find; 3] {
+        match self.second() {
+            // Such a card is no use to anybody in the device, so to see what it says comes before to keep it.
+            Second::Details => [Find::Second(Second::Details), Find::Save, Find::More],
+            second => [Find::Save, Find::Second(second), Find::More],
         }
     }
 
+    /// The one that is selected at first. It is what the card lacks, for as long as there is a way to it.
+    pub fn first_find(&self) -> usize {
+        usize::from(matches!(self.second(), Second::GoOn | Second::Rest))
+    }
+
+    /// The name of the file, or what the card says.
+    pub fn name(&self, style: Style) -> Line {
+        match &self.path {
+            Some(path) if !is_draft(path) => Line::of(stem(path.as_str())),
+            _ => self.title(style),
+        }
+    }
+
+    /// The same with all of its number.
+    pub fn whole_name(&self, style: Style) -> Line {
+        match &self.path {
+            Some(path) => Line::of(stem(path.as_str())),
+            None => self.titled(style, format_args!("{}", Hex(self.uid.bytes()))),
+        }
+    }
+
+    /// With as much of its number as tells it from another card in the hand.
     pub fn title(&self, style: Style) -> Line {
-        if let Some(title) = self.known.title(style) {
-            return title;
+        self.titled(style, format_args!("{}", self.uid.short().as_str()))
+    }
+
+    fn titled(&self, style: Style, number: fmt::Arguments<'_>) -> Line {
+        if let Some(title) = self.known.title() {
+            return title.clone();
         }
         let kind = self.kind.name(style.language);
         // The number of a bank card is private, and what it says before is made up each time.
         match self.kind {
             Kind::Bank => Line::of(kind.as_str()),
-            _ => Line::from_format(format_args!("{} {}", kind.as_str(), Hex(self.uid.bytes()))),
+            _ => Line::from_format(format_args!("{} {number}", kind.as_str())),
         }
     }
 
@@ -436,7 +512,8 @@ impl InHand {
             // Where many cards share a number there are many names, and one of them is enough here.
             Some(name) => {
                 let name = name.of(language);
-                Text::of(file_name(name.split_once(" / ").map_or(name, |(first, _)| first)).as_str())
+                let end = name.as_bytes().windows(3).position(|between| between == b" / ").unwrap_or(name.len());
+                Text::of(file_name(&name[..end]).as_str())
             }
             None => self.kind.short(language),
         }
@@ -446,26 +523,32 @@ impl InHand {
     pub fn details(&self, style: Style) -> Facts {
         let language = style.language;
         let mut facts = Facts::default();
-        let add_known = |facts: &mut Facts| {
-            for fact in self.known.facts() {
-                facts.push(fact.what.words(), format_args!("{}", fact.value.say(style)));
+        // What is left on it is what the person came for.
+        let is_urgent = |what| matches!(what, What::Balance | What::TripsLeft | What::LastUse);
+        let add_known = |facts: &mut Facts, urgent| {
+            for Fact { what, value } in self.known.facts().filter(|fact| is_urgent(fact.what) == urgent) {
+                facts.push(what.words(), format_args!("{}", value.say(style)));
             }
         };
-        if let Some(name) = &self.known.name {
-            facts.push(CARD, format_args!("{}", name.of(language)));
-            add_known(&mut facts);
+        add_known(&mut facts, true);
+        if let Some(name) = self.known.name.as_ref().map(|name| name.of(language)) {
+            // The title may say it already.
+            if !self.name(style).as_str().starts_with(name) {
+                facts.push(CARD, format_args!("{name}"));
+            }
+            add_known(&mut facts, false);
         }
         facts.push(TYPE, format_args!("{}", self.kind.name(language).as_str()));
         if self.known.name.is_none() {
-            add_known(&mut facts);
+            add_known(&mut facts, false);
         }
         if self.is_changed {
             facts.push(CHANGED, format_args!("{}", YES.of(language)));
         }
-        if self.total > 0 {
+        if !self.is_whole() && self.total > 0 {
             match language {
-                Language::English => facts.push(READ, format_args!("{} of {}", self.read, self.total)),
-                Language::Portuguese => facts.push(READ, format_args!("{} de {}", self.read, self.total)),
+                Language::English => facts.push(READ, format_args!("{} of {} parts", self.read, self.total)),
+                Language::Portuguese => facts.push(READ, format_args!("{} de {} partes", self.read, self.total)),
             }
         }
         if let Some(maker) = self.maker() {
@@ -478,28 +561,40 @@ impl InHand {
         facts
     }
 
-    /// Who made the chip, by its number.
-    pub(crate) fn maker(&self) -> Option<&'static str> {
-        let code = match (self.kind, self.uid.bytes()) {
-            (Kind::V | Kind::Slix(_), [_, maker, ..]) => *maker,
-            (Kind::St25tb(_), _) => 0x02,
-            (Kind::Felica(_), _) => return Some("Sony"),
-            // A number of four bytes says nothing.
-            (Kind::B { .. } | Kind::Bank, _) => return None,
-            (_, [maker, _, _, _, _, ..]) => *maker,
-            _ => return None,
-        };
-        Some(match code {
-            0x02 => "ST",
-            0x04 => "NXP",
-            0x05 => "Infineon",
-            0x07 => "TI",
-            0x08 => "Fujitsu",
-            0x16 => "EM",
-            0x1D => "Shanghai Fudan",
-            _ => return None,
-        })
+    /// The number of who made the chip, when the card says it.
+    pub(crate) fn maker_code(&self) -> Option<u8> {
+        match (self.kind, self.uid.bytes()) {
+            (Kind::V | Kind::Slix(_), [_, maker, ..]) => Some(*maker),
+            (Kind::St25tb(_), _) => Some(0x02),
+            // A number of four bytes says nothing, and that of FeliCa is not one of these.
+            (Kind::Felica(_) | Kind::B { .. } | Kind::Bank, _) => None,
+            (_, [maker, _, _, _, _, ..]) => Some(*maker),
+            _ => None,
+        }
     }
+
+    /// Who made the chip. The others have their name in a list on the SD card, and so in what is [`Known`].
+    pub(crate) fn maker(&self) -> Option<&str> {
+        match (self.kind, self.maker_code()) {
+            (Kind::Felica(_), _) => Some("Sony"),
+            (_, Some(code)) => common_maker(code).or(self.known.maker.as_ref().map(Text::as_str)),
+            _ => None,
+        }
+    }
+}
+
+/// Those that made nearly all cards that people have, each with its short name.
+pub(crate) const fn common_maker(code: u8) -> Option<&'static str> {
+    Some(match code {
+        0x02 => "ST",
+        0x04 => "NXP",
+        0x05 => "Infineon",
+        0x07 => "TI",
+        0x08 => "Fujitsu",
+        0x16 => "EM",
+        0x1D => "Shanghai Fudan",
+        _ => return None,
+    })
 }
 
 impl Tag for InHand {
@@ -538,7 +633,13 @@ impl Tag for InHand {
 /// The name of a file without its folder and its ending.
 pub(crate) fn stem(path: &str) -> &str {
     let name = path.rsplit_once('/').map_or(path, |(_, name)| name);
-    [".nfc", ".shd"].iter().find_map(|end| name.strip_suffix(end)).unwrap_or(name)
+    [ENDING, CHANGES].iter().find_map(|end| without(name, end)).unwrap_or(name)
+}
+
+/// What is before this ending. `Casa.NFC` ends with ".nfc" too, as for whoever opens it.
+pub(crate) fn without<'a>(path: &'a str, end: &str) -> Option<&'a str> {
+    let (stem, last) = path.split_at_checked(path.len().checked_sub(end.len())?)?;
+    last.eq_ignore_ascii_case(end).then_some(stem)
 }
 
 pub(crate) fn folder(path: &str) -> &str {

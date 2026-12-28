@@ -39,6 +39,14 @@
 
 [`air_test`](../../firmware/examples/air_test.rs) runs such an app from a card, and [`run.py`](../../scripts/air-test/run.py) compares what was in the air of the emulator with what the app gave.
 
+## A copy for an oscilloscope
+
+In debug mode a person can have "Signals" on pins. Then [`scope`](../../firmware/src/header/scope.rs) puts what the antenna of 125 kHz hears on pin 2, and what a played NFC card answers on pin 5. The pins are taken for as long as the antenna hears or the card is played, and whoever wants one meanwhile hears that "Debug" has it. When a pin is taken already, there is no copy, and the antenna works as always.
+
+- **The chip makes both, so a copy is as exact as the signal.** The first comparator hears the antenna and reaches no pin of the header. The second one does (A7, alternate function 12), and it can look at the input of the first (`WINMODE`, **Read** in RM0434). The edges of a played card come from DMA, which writes the whole port B, and B3 is on it.
+- **Upstream shows its decoder at work on A6, and here there is nothing to show:** no edge has an interrupt.
+- **Assumed until somebody looks at the pins:** that the second comparator with the same reference changes its mind where the first one does. It has a hysteresis of its own.
+
 ## What the capture rests on
 
 **Nobody has seen this on a chip.** Upstream has an interrupt for every edge, and the [emulator](emulator.md#what-our-patches-assume) does what our own patch tells it, which rests on the same lines. If one of them is not as we understand it, no radio hears anything.

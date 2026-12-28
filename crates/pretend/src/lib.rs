@@ -25,6 +25,7 @@
 use critical_section as _;
 
 mod air;
+mod bench;
 mod cable;
 mod card;
 mod chip;
@@ -35,10 +36,12 @@ mod contacts;
 mod disk;
 mod gps;
 mod header;
+mod key_chip;
 mod keyboard;
 mod links;
 mod machine;
 mod memory;
+mod mods;
 mod near;
 mod packets;
 mod parts;
@@ -48,6 +51,7 @@ mod theme;
 mod things;
 
 pub use air::{Ear, Emitter, Play};
+pub use bench::{Bench, Did};
 pub use cable::Cable;
 pub use card::Card;
 pub use chip::{Chip, Em4305, T5577};
@@ -58,10 +62,12 @@ pub use contacts::{AtPins, Contacts, HeldKey};
 pub use disk::{Disk, Files};
 pub use gps::Gps;
 pub use header::{Bridge, DoorReader, Header, Modules, Pins, Power, SerialEar, Wires};
+pub use key_chip::KeyChip;
 pub use keyboard::Keyboard;
 pub use links::Links;
 pub use machine::Machine;
 pub use memory::{Heap, Small};
+pub use mods::Mods;
 pub use near::Near;
 pub use parts::Parts;
 pub use radio::Radio;
@@ -96,11 +102,13 @@ pub struct Device {
     pub backlight: Backlight,
     pub speaker: Speaker,
     pub links: Links,
+    pub bench: Bench,
 }
 
 impl Device {
     pub fn new() -> Self {
         let (clock, card, ear, store) = (Clock::new(), Card::new(), Ear::new(), Store::new());
+        let random = Random::new();
         Self {
             parts: Parts::new(card.clone()),
             card,
@@ -110,10 +118,10 @@ impl Device {
             coil: Coil::new(clock.clone()),
             computer: Computer::new(clock.clone()),
             keyboard: Keyboard::new(clock.clone()),
-            near: Near::new(clock.clone()),
+            near: Near::new(clock.clone(), random.clone()),
             radio: Radio::new(clock.clone()),
             gps: Gps::default(),
-            random: Random::new(),
+            random,
             person: Person::new(),
             battery: Battery::new(),
             disk: Disk::new(),
@@ -125,6 +133,7 @@ impl Device {
             backlight: Backlight::new(),
             speaker: Speaker::new(),
             links: Links::new(),
+            bench: Bench::new(clock.clone()),
             clock,
         }
     }

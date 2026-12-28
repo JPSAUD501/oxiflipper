@@ -14,7 +14,7 @@ mod words;
 
 use oxiflipper_design::{Action, Canvas, Content, Detail, Key, Line, List, Row, Touch, View, step, within};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Group, Language, License, NotSaved, OldFile, Origin, Scene, Step, Trouble, With,
+    About, App, Both, Card, Change, Group, Language, License, NotSaved, OldFile, Origin, Scene, Seen, Step, With,
 };
 
 use draw::{Side, draw};
@@ -31,6 +31,7 @@ pub struct Reversi {
     game: Game,
     /// The game as the card has it.
     kept: Game,
+    seen: Seen,
     level: Level,
     kept_level: Level,
     state: State,
@@ -42,7 +43,7 @@ pub struct Reversi {
     /// The list is over the board, with this row selected.
     menu: Option<usize>,
     /// Why the card does not have it.
-    trouble: Option<Trouble>,
+    trouble: Option<NotSaved>,
 }
 
 /// What the game waits for.
@@ -69,7 +70,7 @@ enum Entry {
     GoOn,
     NewGame,
     Level,
-    NotSaved(Trouble),
+    NotSaved(NotSaved),
 }
 
 impl Reversi {
@@ -109,7 +110,7 @@ impl Reversi {
     fn keep(&mut self, with: &mut With<'_>) {
         self.trouble = None;
         if self.game != self.kept {
-            match save::write(with.files, &self.game) {
+            match save::write(with.files, &mut self.seen, &self.game) {
                 Ok(()) => self.kept = self.game.clone(),
                 Err(trouble) => self.trouble = Some(trouble),
             }
@@ -117,7 +118,7 @@ impl Reversi {
         if self.level != self.kept_level {
             match save::write_level(with.files, self.level) {
                 Ok(()) => self.kept_level = self.level,
-                Err(trouble) => self.trouble = Some(trouble),
+                Err(trouble) => self.trouble = Some(trouble.into()),
             }
         }
     }
@@ -260,7 +261,7 @@ impl Reversi {
                 };
                 show(Row::new(words.level, Action::press(words.change)).detail(Detail::Choice(level.into())));
             }
-            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
+            Some(Entry::NotSaved(trouble)) => show(trouble.row(language)),
             None => {}
         };
         let title = if matches!(self.state, State::Over { .. }) { words.over } else { words.paused };
@@ -301,9 +302,11 @@ impl App for Reversi {
     ];
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        let (game, level) = (save::read(with.files), save::read_level(with.files));
+        let (game, seen) = save::open(with.files);
+        let (game, level) = (game.unwrap_or_else(Game::new), save::read_level(with.files));
         let mut app = Self {
             kept: game.clone(),
+            seen,
             level,
             kept_level: level,
             state: State::Person,

@@ -28,10 +28,10 @@ mod usb;
 mod work;
 
 use oxiflipper_design::{Icon, Text, Touch};
-use oxiflipper_ports::bench::{Refused, Wrong};
+use oxiflipper_ports::bench::{self, Refused};
 use oxiflipper_protocol::oxi::{Operation, ProblemCode, Request};
 use oxiflipper_ui::{
-    Area, Around, Both, Card, Change, Door, Entry, Lead, Shown, Sight, Stays, Step, To, options,
+    Area, Around, Both, Card, Change, Door, Entry, Lead, Shown, Sight, Stays, Step, To, Wrong, options,
     options::{Choice, Number},
 };
 
@@ -179,7 +179,7 @@ macro_rules! places {
                 request: &Request<'_>,
                 around: &Around<'_, '_, Options>,
                 screen: &mut Screen,
-            ) -> Result<(Place, Option<u32>), ProblemCode> {
+            ) -> Result<(Place, Option<u32>), Wrong> {
                 $ask(request, around, screen)
             }
         })*
@@ -400,7 +400,7 @@ impl Area for Diagnostics {
             let is_over = problem.is_some();
             give(words, Self { place, root: place, screen, limit: None, is_over, refused: None, problem });
         };
-        let wrong = Wrong { what: Text::of("CC1101 SYNC1"), measured: 0xFF, expected: 0xD3 };
+        let wrong = bench::Wrong { what: Text::of("CC1101 SYNC1"), measured: 0xFF, expected: 0xD3 };
         let problems = [
             ("", ProblemCode::Failed, None),
             ("in-use", ProblemCode::Busy, None),

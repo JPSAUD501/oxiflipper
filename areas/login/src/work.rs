@@ -5,7 +5,7 @@
 use oxiflipper_design::Text;
 use oxiflipper_ports::User;
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
-use oxiflipper_u2f::{Question, Site};
+use oxiflipper_u2f::{Question, Site, Start};
 use oxiflipper_ui::{Needs, Stays};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
@@ -17,11 +17,8 @@ pub enum Work {
         /// Takes the cable from whoever uses it. The person said so on the screen that names them.
         insists: bool,
     },
-    /// Makes the key.
-    Make {
-        /// In the place of the one that is on the card, which gets another name.
-        instead: bool,
-    },
+    /// Makes the key, or what it needs to go on. What it takes the place of gets another name.
+    Make { start: Start },
 }
 
 impl oxiflipper_ui::Work for Work {
@@ -82,6 +79,8 @@ pub enum Found {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Broken {
     Damaged,
+    /// Only the file with its count does not open, and its logins can go on.
+    Count,
     /// Another device closed it, and it works there.
     OtherDevice,
     /// Its counter is at the end.

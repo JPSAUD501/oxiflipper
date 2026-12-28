@@ -32,6 +32,12 @@ impl Card {
         Self::with_blocks(Self::COUNT)
     }
 
+    /// An empty one that has room for so many bytes, as a few files in a folder.
+    pub fn with_room_for(bytes: usize) -> Self {
+        let twice = u32::try_from(bytes / BLOCK).unwrap_or(u32::MAX).saturating_mul(2);
+        Self::with_blocks(twice.max(Self::COUNT))
+    }
+
     /// One of another size, with a file system and no files.
     ///
     /// # Panics
@@ -52,6 +58,10 @@ impl Card {
 
     pub fn pull_out(&self) {
         self.0.borrow_mut().is_out = true;
+    }
+
+    pub fn is_in(&self) -> bool {
+        !self.0.borrow().is_out
     }
 
     /// The same card, with what it had.

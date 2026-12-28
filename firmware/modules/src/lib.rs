@@ -13,6 +13,9 @@ mod entry;
 mod panic;
 mod ports;
 
+// Nothing names it, and the linker needs its critical section.
+#[cfg(feature = "code")]
+use cortex_m as _;
 use oxiflipper_area_badusb::{self as badusb, Badusb};
 use oxiflipper_area_computer::Computer;
 use oxiflipper_area_diagnostics::{Diagnostics, job as diagnostics};
@@ -23,6 +26,7 @@ use oxiflipper_area_infrared::Infrared;
 use oxiflipper_area_login::Login;
 use oxiflipper_area_look::{self as look, Look};
 use oxiflipper_area_mods::Mods;
+use oxiflipper_area_nfc::{self as nfc, Nfc};
 use oxiflipper_area_pins::{self as pins, Pins};
 use oxiflipper_area_subghz::{self as subghz, Subghz};
 use oxiflipper_area_update::{self as update, Update};
@@ -34,7 +38,7 @@ use oxiflipper_update::Workspace;
 
 pub use entry::{Begun, Head, Job, Panicked, Part, Works, ended};
 pub use list::Listed;
-pub use ports::{BadusbPorts, DiagnosticsPorts, FilesPorts, PinsPorts};
+pub use ports::{Antenna, BadusbPorts, DiagnosticsPorts, FilesPorts, NfcPorts, PinsPorts};
 
 parts! {
     // An area, and what its works are done with. Below it is a line for each of its parts: the number that `Area::code`
@@ -93,6 +97,42 @@ parts! {
     }
     Login {
         0, "login.mod";
+    }
+    Nfc, for<'p> NfcPorts<'p> {
+        0, "nfc.mod", |job| simple(nfc::parts::reads_tags(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        1, "nfc-read-blocks.mod", |job| simple(nfc::parts::reads_blocks(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        2, "nfc-read-other.mod", |job| simple(nfc::parts::reads_others(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        3, "nfc-begin.mod", |job| simple(nfc::parts::begins(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        4, "nfc-open.mod", |job| simple(nfc::parts::opens(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        5, "nfc-tag.mod", |job| simple(nfc::parts::knows_tags(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        6, "nfc-ticket.mod", |job| simple(nfc::parts::knows_tickets(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        7, "nfc-desfire.mod", |job| simple(nfc::parts::knows_desfire(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        8, "nfc-felica.mod", |job| simple(nfc::parts::knows_felica(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        9, "nfc-tag-more.mod", |job| simple(nfc::parts::tells_tags(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        10, "nfc-ticket-more.mod", |job| simple(nfc::parts::tells_tickets(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        11, "nfc-desfire-more.mod", |job| simple(nfc::parts::tells_desfire(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        12, "nfc-felica-more.mod", |job| simple(nfc::parts::tells_felica(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        13, "nfc-tag-facts.mod", |job| simple(nfc::parts::facts_of_tags(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        14, "nfc-ticket-facts.mod", |job| simple(nfc::parts::facts_of_tickets(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        15, "nfc-desfire-facts.mod", |job| simple(nfc::parts::facts_of_desfire(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        16, "nfc-felica-facts.mod", |job| simple(nfc::parts::facts_of_felica(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        17, "nfc-tag-memory.mod", |job| simple(nfc::parts::shows_tags(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        18, "nfc-memory.mod", |job| simple(nfc::parts::shows_others(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        19, "nfc-draft.mod", |job| simple(nfc::parts::drafts_tags(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        20, "nfc-draft-other.mod", |job| simple(nfc::parts::drafts_others(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        21, "nfc-save.mod", |job| simple(nfc::parts::saves_tags(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        22, "nfc-save-other.mod", |job| simple(nfc::parts::saves_others(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        23, "nfc-change.mod", |job| simple(nfc::parts::changes_tags(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        24, "nfc-change-other.mod", |job| simple(nfc::parts::changes_others(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        25, "nfc-act.mod", |job| simple(nfc::parts::acts_as_tag(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        26, "nfc-act-other.mod", |job| simple(nfc::parts::acts_as_other(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        27, "nfc-act-number.mod", |job| simple(nfc::parts::acts_as_number(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        28, "nfc-copy.mod", |job| simple(nfc::parts::copies(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        29, "nfc-unlock.mod", |job| simple(nfc::parts::unlocks_tags(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        30, "nfc-unlock-slix.mod", |job| simple(nfc::parts::unlocks_slix(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        31, "nfc-unlock-felica.mod", |job| simple(nfc::parts::unlocks_felica(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        32, "nfc-scan.mod", |job| simple(nfc::parts::scans(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
+        33, "nfc-talk.mod", |job| simple(nfc::parts::talks(job.work, job.permit, job.ports.near(), job.held, job.stop, &job.tell));
     }
     Pins, for<'p> PinsPorts<'p> {
         0, "pins.mod", |job| simple(pins::perform(job.work, job.ports.plain(), job.permit.map(|permit| permit as &dyn Permit), job.stop, &job.tell));

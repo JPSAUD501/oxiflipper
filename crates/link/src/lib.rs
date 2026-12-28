@@ -14,7 +14,7 @@
 #![forbid(unsafe_code)]
 
 use oxiflipper_protocol::{
-    Broken, Envelope, Frame, Full, Inbox, Kept,
+    Broken, Detail, Envelope, Frame, Full, Inbox, Kept,
     app::{AppState, AppStateResponse, DataExchangeRequest},
     gui::{InputKey, InputType, ScreenFrame, SendInputEventRequest},
     oxi::{
@@ -701,6 +701,11 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
         self.state.jobs.lacks(job, u32::try_from(bytes.div_ceil(1000)).unwrap_or(u32::MAX));
     }
 
+    /// More about why this job goes wrong than its code says. It is said before its end, which is [`End::Failed`].
+    pub fn explain(&mut self, job: u32, detail: Detail<'_>) {
+        self.state.jobs.explain(job, detail);
+    }
+
     /// A job ended, with what it found until then.
     pub fn end(&mut self, job: u32, end: End, found: JobFound<'_>) {
         if self.state.jobs.end(job, end, found) {
@@ -1279,7 +1284,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
     }
 
     /// What a program hears when it may not do something.
-    fn why_not(&mut self, index: usize, code: ProblemCode) -> Problem {
+    fn why_not(&mut self, index: usize, code: ProblemCode) -> Problem<'static> {
         let place = self.place(index);
         if code == ProblemCode::StoppedByPerson {
             self.stops.refused(place, self.sessions[index].speaks_ours, self.now);
@@ -1737,6 +1742,13 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
             | Request::BadusbLayouts
             | Request::BadusbAssign(_)
             | Request::BadusbShuffle
+            | Request::ScriptRun(_)
+            | Request::ScriptTry(_)
+            | Request::ScriptGoOn(_)
+            | Request::ScriptEnd
+            | Request::ScriptList(_)
+            | Request::ScriptCheck(_)
+            | Request::ScriptOutput
             | Request::RegistersRead(_)
             | Request::MemoryRead
             | Request::TasksRead(_)
@@ -2039,7 +2051,7 @@ fn name(program: &str) -> Option<Program> {
 }
 
 /// Why something was not done, with whether it is worth asking again.
-pub const fn problem(code: ProblemCode) -> Problem {
+pub const fn problem(code: ProblemCode) -> Problem<'static> {
     let retry = match code {
         ProblemCode::None
         | ProblemCode::Unsupported
@@ -2072,5 +2084,5 @@ pub const fn problem(code: ProblemCode) -> Problem {
         | ProblemCode::Damaged
         | ProblemCode::Silent => ProblemRetry::AfterChange,
     };
-    Problem { code, retry, job: 0, again_after_ms: 0, missing_kb: 0 }
+    Problem::new(code, retry)
 }

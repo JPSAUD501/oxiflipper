@@ -485,7 +485,7 @@ impl<G: Ground, E> Store<G, E> {
         let file = files.part(part).await.map_err(unread)?;
         let file = &mut Wanted { file, is_unwanted: &self.is_unwanted };
         let (bytes, base) = G::bytes(&mut block);
-        read(part, self.manifest.build, file, bytes, base).await?;
+        read(self.manifest, part, file, bytes, base).await?;
         Ok(self.ground.begin(part, block))
     }
 

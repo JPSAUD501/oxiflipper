@@ -78,6 +78,8 @@ mod gauge;
 mod header;
 #[path = "../src/held.rs"]
 mod held;
+#[path = "trial/in_flash.rs"]
+mod in_flash;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
 #[path = "../src/keys.rs"]
@@ -142,18 +144,13 @@ mod usb;
 #[path = "../src/watch.rs"]
 mod watch;
 
-mod made {
-    #![allow(dead_code, reason = "nothing here opens a part")]
-    include!(concat!(env!("OUT_DIR"), "/modules.rs"));
-}
-
 use arena::Arena;
 use board::Board;
 use header::{Loose, owner::Ask};
+use in_flash::InFlash;
 use keys::Keys;
 use platform::region::Country;
 use ports::{clock::Ticking, files::OwnDesk, radio_desk::Desk};
-use rooms::{Rooms, Shelves};
 use shared::Shared;
 
 oxiflipper_ui::areas! {
@@ -169,7 +166,7 @@ struct Todo {
     permit: Option<Permit>,
 }
 
-type Device = Shell<System<Rooms>>;
+type Device = Shell<System<InFlash>>;
 type Jobs = Runner<Todo, subghz::Found, 4>;
 
 /// How much text of a screen there is room for.
@@ -312,7 +309,7 @@ fn place<T>(arena: &Arena) -> &'static mut MaybeUninit<T> {
 fn shell(arena: &'static Arena) -> &'static mut Device {
     let mut settings = Settings::new(Language::English, Turn::Landscape);
     settings.lock.after = LockAfter::Never;
-    Shell::new_in(place(arena), || System::new(Rooms(Shelves::start(arena, &made::MANIFEST))), settings)
+    Shell::new_in(place(arena), || System::new(InFlash::new(arena)), settings)
 }
 
 #[inline(never)]
@@ -377,7 +374,7 @@ async fn read_region(desk: &mut OwnDesk, country: &Country) {
 }
 
 /// What the works of the area keep, which the shell gets back when the job is over.
-type Lent = RefCell<Option<(Place, Held<Rooms>)>>;
+type Lent = RefCell<Option<(Place, Held<InFlash>)>>;
 
 /// The task that does the work of the area.
 struct Works<'r> {

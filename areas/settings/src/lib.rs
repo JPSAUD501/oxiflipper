@@ -50,7 +50,8 @@ type Around<'a, 'b> = oxiflipper_ui::Around<'a, 'b, NoOptions>;
 pub struct Settings {
     screen: Screen,
     known: Known,
-    /// As the device has them, which this page alone changes.
+    /// As the display has them. A program changes those of the device too, and one that rings may turn itself off, so
+    /// [`Settings::follow_alarms`] comes before anything is done with them.
     alarms: Alarms,
     /// The one that is open.
     alarm: usize,
@@ -126,8 +127,9 @@ enum Screen {
 #[derive(Clone, Copy, Stays)]
 enum What {
     Clock,
-    /// Without a place it is a new one.
-    Alarm(Option<usize>),
+    /// The one that is open.
+    Alarm,
+    NewAlarm,
 }
 
 /// What is asked before it is done.
@@ -279,8 +281,8 @@ impl Settings {
                 page => (Page::Index, Item::Open(*page)),
             },
             Screen::Time { what: What::Clock, .. } => (clock, Item::Time),
-            Screen::Time { what: What::Alarm(None), .. } => (Page::Alarms, Item::NewAlarm),
-            Screen::Time { what: What::Alarm(Some(_)), .. } => (Page::Alarm, Item::AlarmTime),
+            Screen::Time { what: What::NewAlarm, .. } => (Page::Alarms, Item::NewAlarm),
+            Screen::Time { what: What::Alarm, .. } => (Page::Alarm, Item::AlarmTime),
             Screen::Points(_) => (Page::Dolphin, Item::Points),
             Screen::Typing(_) => (Page::Name, Item::TypeName),
             Screen::Battery(_) => (Page::Battery, Item::Charge),
@@ -333,16 +335,44 @@ impl Settings {
         }
     }
 
-    fn keep_alarm(&mut self, at: Option<usize>, alarm: Alarm, settings: &mut Device) -> Option<usize> {
-        settings.alarms.put(at, alarm);
-        self.alarms.put(at, alarm)
+    /// Takes the alarms as they are now, and finds the one that is open among them by its time and its days. When it is not
+    /// there any more, whatever was about it gives way to the list. Then this says yes.
+    fn follow_alarms(&mut self, settings: &Device) -> bool {
+        let before = core::mem::replace(&mut self.alarms, settings.alarms);
+        let is_about_it = matches!(
+            self.screen,
+            Screen::List(Page::Alarm | Page::Days, _)
+                | Screen::Asks(Asks::DeleteAlarm, _)
+                | Screen::Time { what: What::Alarm, .. }
+        );
+        let Some(open) = before.get(self.alarm).filter(|_| is_about_it) else { return false };
+        let of = |alarm: Alarm| (alarm.hour(), alarm.minute(), alarm.days);
+        if self.alarms.get(self.alarm).is_some_and(|alarm| of(alarm) == of(open)) {
+            return false;
+        }
+        if let Some(at) = self.alarms.iter().position(|alarm| of(alarm) == of(open)) {
+            self.alarm = at;
+            return false;
+        }
+        self.go_to_alarms();
+        true
+    }
+
+    /// The list, on the one that took the place of the one that was open, or on the last one.
+    fn go_to_alarms(&mut self) {
+        let at = self.alarm.min(self.alarms.count().saturating_sub(1));
+        self.go(Screen::List(Page::Alarms, Item::Alarm(at as u8)));
     }
 
     /// Changes the alarm that is open.
     fn change_alarm(&mut self, settings: &mut Device, change: impl FnOnce(&mut Alarm)) -> Step {
-        if let Some(mut alarm) = self.alarms.get(self.alarm) {
+        if self.follow_alarms(settings) {
+            return Change::Returned.into();
+        }
+        if let Some(mut alarm) = settings.alarms.get(self.alarm) {
             change(&mut alarm);
-            self.keep_alarm(Some(self.alarm), alarm, settings);
+            settings.alarms.put(Some(self.alarm), alarm);
+            self.alarms = settings.alarms;
         }
         Change::Moved.into()
     }
@@ -495,10 +525,11 @@ impl Settings {
                 return self.open_page(Page::Alarm, around.settings());
             }
             Item::NewAlarm | Item::AlarmTime => {
-                let at = (item == Item::AlarmTime).then_some(self.alarm);
-                let alarm = at.and_then(|at| self.alarms.get(at)).unwrap_or(Alarm::FIRST);
+                let what = if item == Item::AlarmTime { What::Alarm } else { What::NewAlarm };
+                let open = self.alarms.get(self.alarm).filter(|_| item == Item::AlarmTime);
+                let alarm = open.unwrap_or(Alarm::FIRST);
                 let dial = show::dial(alarm.hour(), alarm.minute(), around.settings());
-                return self.show_next(Screen::Time { dial, began: None, what: What::Alarm(at) });
+                return self.show_next(Screen::Time { dial, began: None, what });
             }
             Item::Repeats => return self.open_page(Page::Days, around.settings()),
             Item::DeleteAlarm => return self.show_next(Screen::Asks(Asks::DeleteAlarm, 0)),
@@ -563,11 +594,11 @@ impl Settings {
         let settings = around.change_device();
         match asks {
             Asks::DeleteAlarm => {
-                settings.alarms.remove(self.alarm);
-                self.alarms.remove(self.alarm);
-                // The one that took its place, or the last one.
-                let at = self.alarm.min(self.alarms.count().saturating_sub(1));
-                self.go(Screen::List(Page::Alarms, Item::Alarm(at as u8)));
+                if !self.follow_alarms(settings) {
+                    settings.alarms.remove(self.alarm);
+                    self.alarms = settings.alarms;
+                    self.go_to_alarms();
+                }
                 Change::Returned.into()
             }
             Asks::Format => {
@@ -625,14 +656,19 @@ impl Settings {
                 self.doing = Some(Work::SetTime { hour, minute });
                 step
             }
-            What::Alarm(place) => {
-                let old = place.and_then(|place| self.alarms.get(place)).unwrap_or(Alarm::FIRST);
-                let place = self.keep_alarm(place, old.moved_to(at), settings);
-                if let (What::Alarm(None), Some(new)) = (what, place) {
-                    self.go(Screen::List(Page::Alarms, Item::Alarm(new as u8)));
+            What::Alarm => {
+                if self.follow_alarms(settings) {
                     return Change::Returned.into();
                 }
+                self.change_alarm(settings, |alarm| *alarm = alarm.moved_to(at));
                 self.back(settings)
+            }
+            What::NewAlarm => {
+                let new = settings.alarms.put(None, Alarm::FIRST.moved_to(at));
+                self.alarms = settings.alarms;
+                let Some(new) = new else { return self.back(settings) };
+                self.go(Screen::List(Page::Alarms, Item::Alarm(new as u8)));
+                Change::Returned.into()
             }
         }
     }
@@ -745,7 +781,8 @@ impl Settings {
     /// What the page looks at while it is on.
     fn watches(&self) -> Option<Work> {
         Some(match &self.screen {
-            Screen::List(Page::Clock | Page::FirstClock | Page::Date, _) => Work::Watch(Topic::Now, None),
+            Screen::List(Page::Clock | Page::FirstClock | Page::Date | Page::Alarms | Page::Alarm | Page::Days, _)
+            | Screen::Asks(Asks::DeleteAlarm, _) => Work::Watch(Topic::Now, None),
             Screen::List(Page::Battery | Page::Off, _) | Screen::Battery(_) => Work::Watch(Topic::Power, None),
             Screen::List(Page::Card, _)
             | Screen::Card(_)
@@ -765,7 +802,9 @@ impl Settings {
             Found::Now(now) => {
                 self.known.now = Some(now);
                 // The page may be open while a program changes them.
-                self.alarms = around.settings().alarms;
+                if self.follow_alarms(around.settings()) {
+                    return Change::Returned.into();
+                }
             }
             Found::Power(power) => self.known.power = Some(power),
             Found::Facts(facts) => self.known.facts = Some(facts),
@@ -1060,7 +1099,8 @@ impl Area for Settings {
             // The card may not be empty any more.
             self.go(Screen::List(Page::Card, Item::FreeSpace));
         }
-        (self.rests, self.alarms) = (false, around.settings().alarms);
+        self.rests = false;
+        self.follow_alarms(around.settings());
         self.note = match with {
             Returned::NotOpened(ProblemCode::TooManyOpen) => Some(const { GO_BACK_FIRST.both() }.into()),
             Returned::NotOpened(_) => Some(const { FAILED.both() }.into()),
@@ -1139,7 +1179,7 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("last", with_alarms(on(Page::Alarms, Item::NewAlarm)));
     give("", with_alarms(list(Page::Alarm)));
     give("repeats", with_alarms(on(Page::Alarm, Item::Repeats)));
-    give("", at(7, 0, What::Alarm(None)));
+    give("", at(7, 0, What::NewAlarm));
     give("", with_alarms(list(Page::Days)));
     give("", with_alarms(asks(Asks::DeleteAlarm)));
 

@@ -20,6 +20,8 @@ mod tar;
 mod trash;
 
 pub use archive::{archive_end, unpacked_size};
-pub use copy::{Between, End, Watch, copy, has_something, merge, move_to, pack, unpack};
-pub use folders::{Measured, Seen, Walk, clear, family, find_free, is_taken, join, make_way, measure, split};
+pub use copy::{Between, End, Over, Watch, copy, has_something, merge, move_to, pack, unpack};
+pub use folders::{
+    Measured, Seen, Walk, clear, family, find_free, is_in, is_same, is_taken, join, make_way, measure, split,
+};
 pub use trash::{Back, FOLDER, Kept, MOST, Put, Totals, Who, empty, page, put, read, remove, restore, room, totals};

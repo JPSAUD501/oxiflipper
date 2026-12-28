@@ -13,7 +13,7 @@ mod words;
 
 use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Row, Touch, View, step, within};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Group, Language, License, NotSaved, Origin, Scene, Step, Trouble, With,
+    About, App, Both, Card, Change, Group, Language, License, NotSaved, Origin, Scene, Seen, Step, With,
 };
 
 use count::{Count, Counts, Ended};
@@ -27,6 +27,7 @@ pub struct UmpireIndicator {
     counts: Counts,
     /// Those that the card has.
     kept: Counts,
+    seen: Seen,
     /// What the last key ended.
     ended: Option<Ended>,
     /// The list is over the count, with this row selected.
@@ -34,14 +35,14 @@ pub struct UmpireIndicator {
     /// When to save.
     next: Option<u32>,
     /// Why the card does not have it.
-    trouble: Option<Trouble>,
+    trouble: Option<NotSaved>,
 }
 
 #[derive(Clone, Copy)]
 enum Entry {
     GoOn,
     Clear,
-    NotSaved(Trouble),
+    NotSaved(NotSaved),
 }
 
 impl UmpireIndicator {
@@ -49,7 +50,7 @@ impl UmpireIndicator {
         self.next = None;
         // Who took back what the card did not get has nothing to save any more.
         let is_kept = self.counts == self.kept;
-        self.trouble = if is_kept { None } else { save::write(with.files, &self.counts).err() };
+        self.trouble = if is_kept { None } else { save::write(with.files, &mut self.seen, &self.counts).err() };
         if !is_kept && self.trouble.is_none() {
             self.kept = self.counts.clone();
         }
@@ -114,7 +115,7 @@ impl UmpireIndicator {
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match self.entries().nth(at) {
             Some(Entry::GoOn) => show(Row::of(Action::press(words.go_on))),
             Some(Entry::Clear) => show(Row::of(Action::press(words.clear))),
-            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
+            Some(Entry::NotSaved(trouble)) => show(trouble.row(language)),
             None => {}
         };
         let list = List { count: self.entries().count(), selected, row: &row, empty: None };
@@ -156,8 +157,9 @@ impl App for UmpireIndicator {
     ];
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        let counts = save::read(with.files);
-        Self { kept: counts.clone(), counts, ended: None, menu: None, next: None, trouble: None }
+        let (counts, seen) = save::open(with.files);
+        let counts = counts.unwrap_or(Counts::new());
+        Self { kept: counts.clone(), counts, seen, ended: None, menu: None, next: None, trouble: None }
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {

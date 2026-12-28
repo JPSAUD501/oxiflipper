@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Heard, Hears, List, Next, Page, Wrong};
+use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Ends, Heard, Hears, List, Next, Page, Wrong};
 
 const CTRL_C: u8 = 0x03;
 /// How often it looks if the person answered.
@@ -304,6 +304,14 @@ impl<S: Secrets> Commands for SecretCommands<S> {
             Run::Has(_) => Hears::Stop,
             Run::Cipher { .. } => Hears::All,
             Run::Store { .. } => Hears::OnlyStop,
+        }
+    }
+
+    fn ends(run: &Run) -> Ends {
+        match run {
+            // It waits for the answer on the display, and whoever writes the key does not wait for this.
+            Run::Store { .. } => Ends::WithPort,
+            _ => Ends::of(Self::effect(run), Self::hears(run)),
         }
     }
 

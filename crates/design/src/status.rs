@@ -22,6 +22,8 @@ pub struct Status<'a> {
     pub battery: Battery,
     /// The ones that matter most come first.
     pub marks: &'a [Mark],
+    /// How strong what a radio hears is right now, from 0 to 4. It is at the end of the line, and stays as the battery does.
+    pub strength: Option<u8>,
     pub ground: Ground,
 }
 
@@ -151,6 +153,14 @@ const CABLE: Drawing<'static> = drawing!(".#.#." ".#.#." "#####" "#####" ".###."
 const MODULE: Drawing<'static> = drawing!("#.#.#" "#####" "#...#" "#...#" "#...#" "#####" "#.#.#");
 const WATCHED: Drawing<'static> =
     drawing!("........." "..#####.." ".#.....#." "#..###..#" ".#.###.#." "..#####.." ".........");
+/// From nothing to beside the antenna, with the bars that a row of a list has.
+const STRENGTHS: [Drawing<'static>; 5] = [
+    drawing!("......." "......." "......." "......." "......." "......." "#.#.#.#"),
+    drawing!("......." "......." "......." "......." "......." "#......" "#.#.#.#"),
+    drawing!("......." "......." "......." "......." "..#...." "#.#...." "#.#.#.#"),
+    drawing!("......." "......." "....#.." "....#.." "..#.#.." "#.#.#.." "#.#.#.#"),
+    drawing!("......#" "......#" "....#.#" "....#.#" "..#.#.#" "#.#.#.#" "#.#.#.#"),
+];
 /// It is this small so that the title keeps its room.
 const SILENT: Drawing<'static> = drawing!("...#...." "..##...." "####.#.#" "####..#." "####.#.#" "..##...." "...#....");
 /// It has a clear edge of its own, and the charge shows on both sides of it.
@@ -172,13 +182,18 @@ impl Status<'_> {
         if let Ground::Plain = self.ground { 0 } else { 3 }
     }
 
+    const fn strength_width(&self) -> i32 {
+        if self.strength.is_some() { STRENGTHS[0].width() + GAP } else { 0 }
+    }
+
     fn width_of(&self, shown: Shown) -> i32 {
         let time = if shown.has_time { Weight::Regular.width(self.time) + GAP } else { 0 };
         let marks = self.marks[..shown.marks].iter().map(|mark| mark.drawing().width() + GAP).sum::<i32>();
-        if !shown.has_time && shown.marks == 0 && self.battery.width() == 0 {
+        let end = self.strength_width() + self.battery.width();
+        if !shown.has_time && shown.marks == 0 && end == 0 {
             return 0;
         }
-        1 + self.battery.width() + time + if shown.marks > 0 { marks + 1 } else { 0 } + 2 * self.edge()
+        1 + end + time + if shown.marks > 0 { marks + 1 } else { 0 } + 2 * self.edge()
     }
 
     fn fitted(&self, room: i32) -> Shown {
@@ -211,6 +226,11 @@ impl Status<'_> {
         let portrait = canvas.is_portrait();
         let shown = self.fitted(canvas.width());
         let mut right = canvas.width() - 1 - self.edge();
+        if let Some(strength) = self.strength {
+            let bars = &STRENGTHS[usize::from(strength).min(STRENGTHS.len() - 1)];
+            canvas.draw(bars, right - bars.width(), 1);
+            right -= bars.width() + GAP;
+        }
         self.battery.draw(canvas, right);
         right -= self.battery.width() + if self.battery.width() > 0 { GAP } else { 0 };
         if shown.has_time && portrait {

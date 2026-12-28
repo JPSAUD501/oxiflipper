@@ -4,8 +4,6 @@
 //! pretend ones that note what was done with them, and all else is what runs on the device.
 
 use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
-use std::fmt;
 use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
@@ -15,14 +13,11 @@ use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Line, Text, Turn};
 use oxiflipper_infrared::{Encoder, Message, Protocol};
 use oxiflipper_ports::{
-    self as ports, Desk, Slot,
-    bench::{
-        self, Bluetooth, Charging, Field, Look, Panel, Path, Pattern, Plug, Refused, Rgb, Role, Sample, Says, Subghz,
-        Wave, Wrong,
-    },
+    Desk, Slot,
+    bench::{Bluetooth, Field, Holder, Panel, Path, Pattern, Plug, Refused, Role, Says, Subghz, Wave, Wrong},
     serve,
 };
-use oxiflipper_pretend::Tasks;
+use oxiflipper_pretend::{Did, Tasks};
 use oxiflipper_protocol::oxi::{
     CardFollow, DisplayTest, DisplayTestBias, FieldSet, FieldSetResult, InfraredTestResult, JobFound, KeysFollow,
     LightSet, ProblemCode, RadioListen, RadioListenResult, RadioSend, RadioSendResult, RadioSendSays, RadioUsed,
@@ -36,278 +31,28 @@ use crate::device;
 
 use device::{Device, System};
 
-/// What was done with a part.
-#[derive(Clone, PartialEq, Debug)]
-enum Did {
-    Light(Rgb),
-    Motor(bool),
-    Tone(Option<(u16, u8)>),
-    Panel(Panel),
-    Listen(Wave),
-    Send(Wave),
-    Field(Field),
-    Plug(Plug),
-    Insert,
-    Answer(Vec<u8>),
-    /// It is as it was before.
-    Rest,
-}
-
-/// Every part of the bench at once, and its clones are the same ones.
+/// All that the works of the tests use.
 #[derive(Clone)]
 struct Bench(Rc<Parts>);
 
 struct Parts {
     device: oxiflipper_pretend::Device,
     desks: [Desk; 2],
-    did: RefCell<Vec<Did>>,
-    refuses: RefCell<Option<Refused>>,
-    /// What goes wrong while a test is on.
-    breaks: RefCell<Option<Refused>>,
-    /// What the computer is about to ask of the smart card.
-    commands: RefCell<VecDeque<Vec<u8>>>,
-    asked: ports::WakerSlot,
-    plug: Cell<Option<Plug>>,
-    /// The program that is on the cable.
-    user: RefCell<Option<bench::Holder>>,
-    /// What was written to the log.
-    log: RefCell<Vec<String>>,
 }
 
 impl Bench {
     fn new() -> Self {
-        Self(Rc::new(Parts {
-            device: oxiflipper_pretend::Device::new(),
-            desks: [Desk::new(), Desk::new()],
-            did: RefCell::default(),
-            refuses: RefCell::default(),
-            breaks: RefCell::default(),
-            commands: RefCell::default(),
-            asked: ports::WakerSlot::new(),
-            plug: Cell::new(None),
-            user: RefCell::default(),
-            log: RefCell::default(),
-        }))
-    }
-
-    fn note(&self, did: Did) {
-        self.0.did.borrow_mut().push(did);
+        Self(Rc::new(Parts { device: oxiflipper_pretend::Device::new(), desks: [Desk::new(), Desk::new()] }))
     }
 
     /// What was done since the last time that somebody asked.
     fn did(&self) -> Vec<Did> {
-        self.0.did.take()
+        self.0.device.bench.did()
     }
 
-    fn command(&self, command: &[u8]) {
-        self.0.commands.borrow_mut().push_back(command.to_vec());
-        self.0.asked.wake();
-    }
-
-    fn may(&self, did: Did) -> Result<(), Refused> {
-        self.0.refuses.borrow().clone().map_or(Ok(()), Err)?;
-        self.note(did);
-        Ok(())
-    }
-
-    fn tuned(&self, wave: &Wave, did: Did) -> Result<u32, Refused> {
-        self.may(did)?;
-        // The radio has steps, and none of them is just there.
-        Ok(match wave {
-            Wave::Subghz { kilohertz, .. } => kilohertz - 1,
-            Wave::Bluetooth { channel, .. } => 2_402_000 + 2000 * u32::from(*channel),
-        })
-    }
-}
-
-impl bench::Inside for Bench {
-    fn memory(&self) -> bench::Memory {
-        bench::Memory::default()
-    }
-
-    fn piece(&self, _: usize) -> Option<bench::Piece> {
-        None
-    }
-
-    fn task(&self, _: usize) -> Option<bench::Task> {
-        None
-    }
-
-    fn crystal_runs(&self) -> bool {
-        true
-    }
-
-    fn idle(&self) -> u16 {
-        1000
-    }
-
-    fn log(&self, _: u32) -> Option<bench::LogLine> {
-        None
-    }
-
-    fn note(&self, line: fmt::Arguments<'_>) {
-        self.0.log.borrow_mut().push(line.to_string());
-    }
-
-    fn microseconds(&self) -> u32 {
-        self.0.device.clock.time() as u32 * 1000
-    }
-
-    fn log_pins_user(&self) -> Option<bench::Holder> {
-        None
-    }
-
-    fn power(&self) -> Result<bench::Power, Refused> {
-        let (battery_millivolts, input_millivolts, limit_millivolts) = (3900, 0, 4208);
-        let (percent, state, milliamps, is_limited) = (80, Charging::Drains, 60, false);
-        Ok(bench::Power {
-            percent,
-            state,
-            milliamps,
-            battery_millivolts,
-            input_millivolts,
-            limit_millivolts,
-            is_limited,
-        })
-    }
-
-    fn register(&self, _: usize) -> Option<bench::Register> {
-        None
-    }
-
-    fn pictures(&self) -> u32 {
-        32
-    }
-
-    fn stack(&self) -> bench::Stack {
-        bench::Stack { is_full: true, version: [1, 20, 0] }
-    }
-
-    fn connected(&self) -> Option<bench::Holder> {
-        None
-    }
-}
-
-impl bench::Body for Bench {
-    fn light(&mut self, light: Rgb) {
-        self.note(Did::Light(light));
-    }
-
-    fn blink(&mut self, light: Rgb) {
-        self.note(Did::Light(light));
-    }
-
-    fn display(&mut self, _: u8) {}
-
-    fn motor(&mut self, is_on: bool) {
-        self.note(Did::Motor(is_on));
-    }
-
-    fn tone(&mut self, tone: Option<(u16, u8)>) {
-        self.note(Did::Tone(tone));
-    }
-
-    fn panel(&mut self, panel: Panel) {
-        self.note(Did::Panel(panel));
-    }
-
-    fn check(&mut self) -> Result<(), Refused> {
-        self.0.breaks.borrow().clone().map_or(Ok(()), Err)
-    }
-
-    fn rest(&mut self) {
-        self.note(Did::Rest);
-    }
-}
-
-impl bench::Air for Bench {
-    fn listen(&mut self, wave: &Wave) -> Result<u32, Refused> {
-        self.tuned(wave, Did::Listen(*wave))
-    }
-
-    fn send(&mut self, wave: &Wave, _: &dyn ports::Permit) -> Result<u32, Refused> {
-        self.tuned(wave, Did::Send(*wave))
-    }
-
-    fn poll_end(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Refused>> {
-        self.0.breaks.borrow().clone().map_or(Poll::Pending, |why| Poll::Ready(Err(why)))
-    }
-
-    fn sample(&mut self) -> Sample {
-        Sample { dbm: -70, packets: None }
-    }
-
-    fn poll_count(&mut self, _: &mut Context<'_>) -> Poll<u32> {
-        Poll::Ready(12)
-    }
-
-    fn rest(&mut self) {
-        self.note(Did::Rest);
-    }
-}
-
-impl bench::Coil for Bench {
-    fn field(&mut self, field: Field, _: &dyn ports::Permit) -> Result<(), Refused> {
-        self.may(Did::Field(field))
-    }
-
-    fn poll_lost(&mut self, _: &mut Context<'_>) -> Poll<Refused> {
-        self.0.breaks.borrow().clone().map_or(Poll::Pending, Poll::Ready)
-    }
-
-    fn rest(&mut self) {
-        self.note(Did::Rest);
-    }
-}
-
-impl bench::Cable for Bench {
-    fn look(&self) -> Look {
-        let plug = self.0.plug.get();
-        let (role, is_connected) = plug.map_or((Role::OnePort, true), |plug| (plug.role, plug.is_connected));
-        Look {
-            role: Some(role),
-            has_cable: true,
-            is_connected,
-            is_seen: is_connected,
-            user: self.0.user.borrow().clone(),
-        }
-    }
-
-    fn set(&mut self, plug: Plug) -> Result<(), Refused> {
-        self.0.plug.set(Some(plug));
-        self.may(Did::Plug(plug))
-    }
-
-    fn check(&self) -> Result<(), Refused> {
-        self.0.breaks.borrow().clone().map_or(Ok(()), Err)
-    }
-
-    fn rest(&mut self) {
-        self.0.plug.set(None);
-        self.note(Did::Rest);
-    }
-}
-
-impl bench::Reader for Bench {
-    fn insert(&mut self, _: &'static [u8], _: &dyn ports::Permit) -> Result<(), Refused> {
-        self.may(Did::Insert)
-    }
-
-    fn poll_command(&mut self, cx: &mut Context<'_>, into: &mut [u8]) -> Poll<usize> {
-        let Some(command) = self.0.commands.borrow_mut().pop_front() else {
-            self.0.asked.register(cx.waker());
-            return Poll::Pending;
-        };
-        into.iter_mut().zip(&command).for_each(|(byte, asked)| *byte = *asked);
-        Poll::Ready(command.len())
-    }
-
-    fn answer(&mut self, answer: &[u8]) {
-        self.note(Did::Answer(answer.to_vec()));
-    }
-
-    fn rest(&mut self) {
-        self.note(Did::Rest);
+    /// What was written to the log since then.
+    fn said(&self) -> Vec<String> {
+        self.0.device.bench.said()
     }
 }
 
@@ -320,18 +65,18 @@ async fn work(jobs: Rc<Jobs>, bench: Bench, result: Rc<Cell<Option<Result<(), Pr
     loop {
         let (running, (work, permit, part)) = jobs.next().await;
         let device = &bench.0.device;
-        let [mut body, mut air, mut coil, mut cable, mut reader] = [(); 5].map(|()| bench.clone());
+        let [mut body, mut air, mut coil, mut cable, mut reader] = [(); 5].map(|()| device.bench.clone());
         let (mut ear, mut pin) = (device.ear.clone(), device.emitter.clone());
         let tell = running.tell();
         let (clock, card, stop) = (&device.clock, &bench.0.desks[0], running.stop());
         let done = if part == 0 {
-            let ports = job::Ports { clock, inside: &bench, body: &mut body, card };
+            let ports = job::Ports { clock, inside: &device.bench, body: &mut body, card };
             let later = || running.changes().take().map(|(work, ..)| work);
             running.run(clock, || job::run(&work, &later, permit.as_ref(), ports, stop, &tell)).await
         } else {
             let ports = job::ReachPorts {
                 clock,
-                inside: &bench,
+                inside: &device.bench,
                 air: &mut air,
                 coil: &mut coil,
                 cable: &mut cable,
@@ -525,7 +270,7 @@ fn senders() -> [(&'static str, &'static [Key], Did, u32); 5] {
 #[test]
 fn every_key_of_the_test_is_a_line_in_the_log() {
     let mut desktop = Desktop::at("diagnostics.keys");
-    let written = |desktop: &Desktop| desktop.world.bench.0.log.take();
+    let written = |desktop: &Desktop| desktop.world.bench.said();
     desktop.press(&[Key::Up, Key::Ok]);
     assert_eq!(written(&desktop), ["keys: Up pressed", "keys: Ok down", "keys: Ok up"]);
     // The first Back is for the program that opened it, and the next one is a key as any other.
@@ -614,7 +359,7 @@ fn what_the_radio_may_not_send_says_why() {
     ];
     for (why, keys, screen, words, code) in ways {
         let mut desktop = Desktop::at("diagnostics.subghz");
-        desktop.world.bench.0.refuses.replace(Some(why));
+        desktop.world.bench.0.device.bench.refuse(Some(why));
         desktop.press(keys);
         assert_eq!(desktop.device.screen(), format!("diagnostics.subghz.{screen}"));
         assert_eq!(desktop.world.ended, [Ending::Failed(code)]);
@@ -630,7 +375,7 @@ fn what_the_radio_may_not_send_says_why() {
 fn a_part_that_does_not_do_it_says_who_has_it_or_what_it_measured() {
     let wrong = Refused::Wrong(Wrong { what: Text::of("VERSION"), measured: 0, expected: 0x14 });
     let ways = [
-        (Refused::Busy(bench::Holder::of("Infrared")), "Infrared is using it", ProblemCode::Busy),
+        (Refused::Busy(Holder::of("Infrared")), "Infrared is using it", ProblemCode::Busy),
         (wrong, "VERSION is 00, not 14", ProblemCode::Failed),
         (Refused::Failed, "It does not answer", ProblemCode::Failed),
     ];
@@ -643,9 +388,11 @@ fn a_part_that_does_not_do_it_says_who_has_it_or_what_it_measured() {
                 continue;
             }
             let mut desktop = Desktop::at(name);
-            let parts = &desktop.world.bench.0;
-            let how = if is_at_once { &parts.refuses } else { &parts.breaks };
-            how.replace(Some(why.clone()));
+            let bench = &desktop.world.bench.0.device.bench;
+            match is_at_once {
+                true => bench.refuse(Some(why.clone())),
+                false => bench.breaks(why.clone()),
+            }
             desktop.press(keys);
             desktop.wait(500);
             assert_eq!(desktop.world.ended.last(), Some(&Ending::Failed(*code)), "{name}");
@@ -743,7 +490,7 @@ fn a_program_learns_where_the_mistake_in_its_tune_is() {
     let found = JobFound::SoundPlay(SoundPlayResult { lasts_ms: 0, wrong_at: 9, wrong: "x" });
     assert_eq!((desktop.did(), &desktop.world.gave), (vec![Did::Rest], &vec![format!("{found:?}")]));
     assert_eq!(desktop.device.screen(), "diagnostics.sound.tune");
-    assert_eq!(desktop.world.bench.0.log.take(), ["sound: a mistake at letter 9: x"]);
+    assert_eq!(desktop.world.bench.said(), ["sound: a mistake at letter 9: x"]);
     // The next one is not kept from playing by it.
     assert_eq!(desktop.ask(&Request::SoundPlay(SoundPlay { hertz: 440, ..SoundPlay::default() })), Ok(()));
 }
@@ -850,7 +597,7 @@ fn the_smart_card_answers_as_the_one_of_momentum() {
 #[test]
 fn the_card_takes_the_cable_from_a_program_only_after_a_yes() {
     let mut desktop = Desktop::at("diagnostics.usb.card");
-    desktop.world.bench.0.user.replace(Some(bench::Holder::of("Flipper Lab")));
+    desktop.world.bench.0.device.bench.has_user(Some("Flipper Lab"));
     desktop.press(&[Key::Ok]);
     assert_eq!((desktop.did(), desktop.device.screen().as_str()), (vec![], "diagnostics.usb.card.taken"));
     // The program keeps it.
@@ -865,10 +612,10 @@ fn what_a_computer_asks_of_the_card_is_on_the_screen_and_for_a_program() {
     let mut desktop = Desktop::new();
     assert_eq!(desktop.ask(&Request::CardFollow(CardFollow::default())), Ok(()));
     desktop.wait(100);
-    desktop.world.bench.command(&[1, 2, 0, 0, 2]);
+    desktop.world.bench.0.device.bench.command(&[1, 2, 0, 0, 2]);
     desktop.wait(100);
     // One that is longer than there is room for gets an answer too.
-    desktop.world.bench.command(&[1; 300]);
+    desktop.world.bench.0.device.bench.command(&[1; 300]);
     desktop.wait(100);
     assert_eq!(desktop.did(), [Did::Insert, Did::Answer(vec![0x62, 0x63, 0x90, 0]), Did::Answer(vec![0x6F, 0])]);
     assert_eq!(desktop.rows(), ["01 02", "01 01"]);
@@ -901,7 +648,7 @@ fn a_signal_of_no_known_remote_can_be_recognized() {
     assert!(read.contains("3000 900 480 1520 510 490 505"), "{read}");
 
     // All of it is in the log, whether it is known or not.
-    let log = desktop.world.bench.0.log.take();
+    let log = desktop.world.bench.said();
     let first = [log[0].starts_with("infrared: 7 timings "), log[1] == "3000 900 480 1520 510 490 505 "];
     assert_eq!((first, log.len()), ([true; 2], 6), "{log:?}");
     let mut desktop = Desktop::at("diagnostics.infrared");
@@ -909,5 +656,5 @@ fn a_signal_of_no_known_remote_can_be_recognized() {
     desktop.world.bench.0.device.ear.give(Encoder::new(&message, false).take(68));
     desktop.world.bench.0.device.ear.give_silence();
     desktop.wait(100);
-    assert_eq!(desktop.world.bench.0.log.take(), ["infrared: NEC 04 08"]);
+    assert_eq!(desktop.world.bench.said(), ["infrared: NEC 04 08"]);
 }

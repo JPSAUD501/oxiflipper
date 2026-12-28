@@ -52,6 +52,7 @@ pub async fn work(work: &Work, ports: Ports<'_>, stop: &Stop, tell: &Tell<'_, Fo
         Work::Edit { path, revision, number, as_typed } => {
             stop.race(|| files_group::edit(path.as_str(), *revision, number, *as_typed, files, tell)).await
         }
+        Work::Tell => Ok(Ok(())),
         Work::Listen { way } => stop.race(|| hearing::listen(*way, coil, clock, tell)).await,
         Work::Use { what, seconds } => {
             stop.race(|| sending::use_card(what, *seconds, coil, clock, files, permit, tell)).await
@@ -100,7 +101,9 @@ pub async fn work_tools(work: &Work, ports: Ports<'_>, stop: &Stop, tell: &Tell<
         Work::Record { stem, seconds, ways } => {
             Ok(hearing::record(stem, *seconds, *ways, coil, clock, files, stop, tell).await)
         }
+        Work::Follow { way, path } => Ok(hearing::follow(*way, path.as_str(), coil, clock, files, stop, tell).await),
         Work::Analyze { recording } => stop.race(|| hearing::analyze(recording, files, tell)).await,
+        Work::Waves { path } => stop.race(|| hearing::waves(path.as_str(), files, tell)).await,
         Work::Send { path, seconds } => {
             Ok(sending::send(path.as_str(), *seconds, coil, clock, files, permit, stop, tell).await)
         }

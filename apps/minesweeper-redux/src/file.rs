@@ -4,7 +4,7 @@
 //! nor a game that is not over, so those are in files of ours.
 
 use oxiflipper_files::{Data, Error, Field as Entry, Header, Kind, Line, header};
-use oxiflipper_kit::{Fault, Files, Over, Trouble, read_lines, save_lines};
+use oxiflipper_kit::{Fault, Files, NotSaved, Over, Seen, Trouble, read_lines, save_lines};
 
 use crate::{
     field::{Field, Plan},
@@ -194,7 +194,11 @@ pub fn keep_times(files: &mut dyn Files, times: &mut Times) -> Result<(), Troubl
 }
 
 /// None is that there is none, or none that can go on.
-pub fn read_game(files: &mut dyn Files) -> Result<Option<Game>, Trouble> {
+pub fn open_game(files: &mut dyn Files) -> (Option<Game>, Seen) {
+    Seen::open(GAME, files, read_game)
+}
+
+fn read_game(files: &mut dyn Files) -> Result<Option<Game>, Trouble> {
     let mut about = None;
     let mut at = At::default();
     let mut tiles = [None; 3];
@@ -233,7 +237,7 @@ pub fn read_game(files: &mut dyn Files) -> Result<Option<Game>, Trouble> {
     Ok((is_inside && field.has_begun() && !field.is_over()).then_some(Game { field, at, no_guess, seconds }))
 }
 
-pub fn save_game(files: &mut dyn Files, game: &Game) -> Result<(), Trouble> {
+pub fn save_game(files: &mut dyn Files, seen: &mut Seen, game: &Game) -> Result<(), NotSaved> {
     let Game { field: Field { plan, mines, open, flags }, at, no_guess, seconds } = game;
     let about = row(Time { plan: *plan, no_guess: *no_guess, seconds: *seconds });
     let at = [at.x.into(), at.y.into()];
@@ -244,13 +248,5 @@ pub fn save_game(files: &mut dyn Files, game: &Game) -> Result<(), Trouble> {
         Line::Field("Open", Data::Numbers(&open.0)),
         Line::Field("Flags", Data::Numbers(&flags.0)),
     ];
-    save_lines(files, GAME, Over::Itself, header(GAME_KINDS[0].name, 1).into_iter().chain(lines))
-}
-
-/// The game is over, so it cannot go on.
-pub fn forget_game(files: &mut dyn Files) -> Result<(), Trouble> {
-    match files.delete(GAME) {
-        Err(Trouble::Gone) => Ok(()),
-        result => result,
-    }
+    seen.save_lines(files, header(GAME_KINDS[0].name, 1).into_iter().chain(lines))
 }

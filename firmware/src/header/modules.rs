@@ -37,9 +37,9 @@ use crate::{
     turns::{Turn, Turns},
 };
 
-/// What the person chose. Nobody reads the file about modules yet, so they are where a new Flipper has them: on TX and RX.
-/// Where the log goes is kept with the date, and `main` says it.
-#[derive(Clone, Copy)]
+/// What the person chose: where to look for modules, as whoever has the screens says, and where the log goes, which is kept
+/// with the date and `main` says. Until then modules are where a new Flipper has them, on TX and RX.
+#[derive(Clone, Copy, PartialEq)]
 struct Settings {
     modules: Option<Which>,
     log: Option<(Which, Line)>,
@@ -57,10 +57,15 @@ fn tell_all() {
     }
 }
 
-/// Where to look for modules, or nowhere. One that is connected elsewhere is let go.
+/// Where to look for modules, or nowhere. One that is connected elsewhere is let go. The same place again changes nothing.
 pub fn listen(port: Option<Which>) {
-    SETTINGS.lock(|all| all.set(Settings { modules: port, ..all.get() }));
-    tell_all();
+    let is_new = SETTINGS.lock(|all| {
+        let new = Settings { modules: port, ..all.get() };
+        all.replace(new) != new
+    });
+    if is_new {
+        tell_all();
+    }
 }
 
 /// Where the log goes, or nowhere. A line that the port cannot do changes nothing.

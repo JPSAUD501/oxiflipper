@@ -388,9 +388,10 @@ impl Door<Files> for Errands {
 
     fn ask(&self, area: &mut Files, request: &Request<'_>, around: &mut Us<'_, '_>) -> Result<(), ProblemCode> {
         let (path, task) = match request {
-            Request::FileDelete(request) => {
-                (on_card(request.path)?, if request.for_good { Task::Delete } else { Task::ToTrash })
-            }
+            Request::FileDelete(request) => (
+                on_card("path", request.path).map_err(|wrong| around.refuses(wrong))?,
+                if request.for_good { Task::Delete } else { Task::ToTrash },
+            ),
             Request::TrashEmpty(request) => {
                 let task = if request.number == 0 { Task::Empty } else { Task::Remove(request.number) };
                 (Line::of(CARD), task)
@@ -451,7 +452,7 @@ impl Door<Files> for Errands {
         area.end_job()
     }
 
-    fn stop(&self, area: &mut Files, _: &mut Us<'_, '_>) -> Step {
+    fn stop(&self, area: &mut Files, around: &mut Us<'_, '_>) -> Step {
         match &mut area.screen {
             Screen::List(list) if list.was_there => {
                 list.seek = None;
@@ -461,7 +462,7 @@ impl Door<Files> for Errands {
                 *is_saving = false;
                 Change::Moved.into()
             }
-            Screen::Job(_) => area.stop_job(),
+            Screen::Job(_) => area.stop_job(around),
             Screen::Weighing => area.back_to_menu(),
             _ => Step::Leave,
         }

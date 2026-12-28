@@ -559,7 +559,7 @@ fn width_within(text: &str, room: i32, width_of: impl Fn(char) -> i32) -> Option
 }
 
 /// What each letter takes in a text whose letters are all as wide: the widest one and its gap.
-pub(crate) const CELL: i32 = 6;
+pub const CELL: i32 = 6;
 
 /// Where the next letter goes in such a text, counted in letters. What a computer writes after each line has no place.
 const fn column_after(letter: char, column: i32) -> i32 {
@@ -950,7 +950,7 @@ pub(crate) fn more(weight: Weight) -> i32 {
 }
 
 /// As much of the beginning as fits, with dots after it.
-pub(crate) fn started(text: &str, room: i32, weight: Weight) -> Line {
+pub fn started(text: &str, room: i32, weight: Weight) -> Line {
     Line::from_format(format_args!("{}{MORE}", start_of(text, room - more(weight), weight)))
 }
 
@@ -1213,8 +1213,8 @@ impl Canvas<'_> {
         }
     }
 
-    /// A line that [`cut_even`] found.
-    pub(crate) fn write_even(&mut self, line: &str, x: i32, y: i32) {
+    /// One line in which each letter has [`CELL`] dots, so that what is in columns stays in them.
+    pub fn write_even(&mut self, line: &str, x: i32, y: i32) {
         let mut column = 0;
         for letter in line.chars() {
             if !matches!(letter, ' ' | '\t' | '\r') {

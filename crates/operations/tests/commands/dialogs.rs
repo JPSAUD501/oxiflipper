@@ -9,7 +9,7 @@ use crate::{
     buzzer::what_sounded,
     contacts,
     infrared::{hears_a_remote, what_went_out},
-    pins, rfid, subghz,
+    nfc, pins, rfid, subghz,
 };
 
 /// Where we chose another answer, and why.
@@ -80,6 +80,10 @@ const WE_CHOSE: &[(&str, &str, &str, &str)] = &[
     ("a file that cannot be sent", "subghz tx_from_file /ext/preset.sub 1 0\r", PRESET_THERE, PRESET_HERE),
     // The number is only for whoever has the source.
     ("a file that cannot be sent", "subghz tx_from_file /ext/no_key.sub 1 0\r", " -10\r\n", "\r\n"),
+    // Each has a line of its own.
+    ("all that an Ultralight card says", "mfu info\r", "grantedAccess write", "granted\r\nAccess write"),
+    // This chip does not say it.
+    ("all that an Ultralight card says", "mfu info\r", "\r\nTearing [2]: [BD] (ok)", ""),
     // There the first wave comes once more at the end of a file.
     ("pulses of a tag are looked at", "rfid raw_analyze /ext/none.ask.raw\r", NONE_THERE, NONE_HERE),
 ];
@@ -170,6 +174,7 @@ const CASES: &[&str] = &[
     "a pin with a wrong mode",
     "pins that can break something",
     "chips on the bus",
+    "all that an Ultralight card says",
     "sounds",
     "a note that is not there",
     "a library with a repeat and a signal that is none",
@@ -213,6 +218,7 @@ fn play(case: &Case, differ: &mut Vec<String>) {
         rfid::is_near(&mut bench, &line);
         contacts::is_near(&bench, &line);
         subghz::is_near(&mut bench, &line);
+        nfc::is_near(&bench, &line);
         pins::is_near(&mut bench, &line);
         if line.starts_with("storage ") || line.starts_with("sysctl ") {
             continue;

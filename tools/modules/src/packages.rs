@@ -10,11 +10,9 @@
 
 use std::{
     collections::BTreeMap,
-    env,
     error::Error,
     fs,
     path::{Path, PathBuf},
-    process::Command,
     thread,
 };
 
@@ -32,6 +30,8 @@ use crate::{
 };
 
 const PACKAGE: &str = "oxiflipper-firmware-apps";
+/// How an app is linked. It goes with this program, so an app outside of this repository needs no copy.
+const SCRIPT: &str = include_str!("../../../firmware/program/app.x");
 /// How the name of the first instruction of an app ends, and that of nothing else in a library.
 const END: &str = ".app";
 /// Where the code and the data are linked. The two are far apart, because how far they are in memory depends on how large
@@ -86,6 +86,19 @@ pub struct Package {
     pub memory: u32,
     /// Of the file on the card.
     pub file: u32,
+    /// There is a text beside it, which has to go wherever the app goes.
+    pub has_notice: bool,
+}
+
+/// What cargo makes a static library of.
+struct Library<'a> {
+    package: &'a str,
+    profile: &'a str,
+    /// It is this example of the package, and not its library.
+    example: Option<&'a str>,
+    part: &'a [&'a str],
+    /// Only these of its apps, when there is one.
+    only: &'a [String],
 }
 
 impl Workspace {
@@ -99,9 +112,22 @@ impl Workspace {
         self.packages_folder().join("at-0").join(name)
     }
 
-    /// Makes the packages of all apps.
-    pub fn packages(&self) -> Result<Vec<Package>, Box<dyn Error>> {
-        self.packages_of(&["--lib", "--features", "every", "--crate-type", "staticlib"], &self.packages_folder())
+    /// Makes the packages of these apps, or of all when none is named.
+    pub fn packages(&self, only: &[String]) -> Result<Vec<Package>, Box<dyn Error>> {
+        let (part, folder) = (["--features", "every"], self.packages_folder());
+        self.packages_of(&Library { package: PACKAGE, profile: "apps", example: None, part: &part, only }, &folder)
+    }
+
+    /// Makes the package of an app of somebody else, which is the library of this package.
+    pub fn package_of(&self, package: &str, folder: &Path) -> Result<Package, Box<dyn Error>> {
+        let library = Library { package, profile: "release", example: None, part: &[], only: &[] };
+        let made: [Package; 1] =
+            self.packages_of(&library, folder)?.try_into().map_err(|_| "its library has to have one `app!`")?;
+        let [made] = made;
+        if made.id != package {
+            return Err(format!("it says that it is {}", made.id).into());
+        }
+        Ok(made)
     }
 
     /// Makes a folder with only the packages that this example of the firmware opens. Each example has a folder of its own, so
@@ -111,7 +137,8 @@ impl Workspace {
         let trial = trial.ok_or_else(|| format!("no packages are listed for the example {example}"))?;
         let (all, folder) = (self.packages_folder(), self.packages_folder().join("trial").join(example));
         for name in trial.own {
-            self.packages_of(&["--example", name], &folder)?;
+            let own = Library { package: PACKAGE, profile: "apps", example: Some(name), part: &[], only: &[] };
+            self.packages_of(&own, &folder)?;
         }
         for file in trial.others.iter().map(|id| format!("{id}.oxi")) {
             write(&folder.join(&file), &fs::read(all.join(&file))?)?;
@@ -121,21 +148,29 @@ impl Workspace {
 
     /// Makes those that this part of the package has. What is the same as the last time is not written again, so whoever
     /// needs it is not built again.
-    fn packages_of(&self, part: &[&str], folder: &Path) -> Result<Vec<Package>, Box<dyn Error>> {
-        let build = self.packages_folder().join("build");
-        let mut cargo = Command::new(env::var_os("CARGO").unwrap_or("cargo".into()));
-        cargo.current_dir(&self.root).args(["rustc", "--locked", "--profile", "apps", "--target", TARGET]);
-        cargo.args(["--package", PACKAGE, "--target-dir"]).arg(&build).args(part);
+    fn packages_of(&self, library: &Library<'_>, folder: &Path) -> Result<Vec<Package>, Box<dyn Error>> {
+        let Library { package, profile, example, part, only } = library;
+        let build = if self.is_ours { self.packages_folder() } else { folder.to_owned() }.join("build");
+        let mut cargo = self.cargo();
+        cargo.args(["rustc", "--profile", profile, "--target", TARGET, "--package", package]);
+        if self.is_ours {
+            cargo.arg("--locked");
+        }
+        match example {
+            Some(name) => cargo.args(["--example", name]),
+            None => cargo.args(["--lib", "--crate-type", "staticlib"]),
+        };
+        cargo.arg("--target-dir").arg(&build).args(*part);
         // These take the place of the ones in .cargo/config.toml, which are for the firmware.
         let flags = SMALL.map(|name| format!("--cfg={name}")).join("\x1f");
         run(cargo.env("CARGO_ENCODED_RUSTFLAGS", flags))?;
 
-        let build = build.join(TARGET).join("apps");
-        let library = match part {
-            ["--example", name] => build.join(format!("examples/lib{name}.a")),
-            _ => build.join(format!("lib{}.a", PACKAGE.replace('-', "_"))),
+        let build = build.join(TARGET).join(profile);
+        let library = match example {
+            Some(name) => build.join(format!("examples/lib{name}.a")),
+            None => build.join(format!("lib{}.a", package.replace('-', "_"))),
         };
-        let linker = Linker::find(self, "firmware/apps/app.x")?;
+        let linker = Linker::find(self, SCRIPT)?;
         let mut packages = Vec::new();
         let pack = |name: &String| {
             let files = LINKED.map(|at| (at, folder.join(format!("at-{:x}", at[0])).join(name)));
@@ -148,9 +183,15 @@ impl Workspace {
             });
             made.map_err(|why| format!("{name}: {why}"))
         };
+        let mut names = names(&fs::read(&library)?, END)?;
+        let is_one = |name: &str, id: &str| name.trim_start_matches("oxiflipper_") == id;
+        if let Some(id) = only.iter().find(|id| !names.iter().any(|name| is_one(name, id))) {
+            return Err(format!("there is no app {id}").into());
+        }
+        names.retain(|name| only.is_empty() || only.iter().any(|id| is_one(name, id)));
         // As many at a time as this computer can work on.
         let many = thread::available_parallelism()?.get();
-        for some in names(&fs::read(&library)?, END)?.chunks(many) {
+        for some in names.chunks(many) {
             let made: Result<Vec<_>, String> = thread::scope(|scope| {
                 let threads: Vec<_> = some.iter().map(|name| scope.spawn(|| pack(name))).collect();
                 let ends = threads.into_iter().map(|thread| thread.join().map_err(|_| "it was not made to its end")?);
@@ -260,6 +301,7 @@ fn pack(root: &Path, [file, other]: [&Path; 2], folder: &Path) -> Result<Package
         stack: places.stack.len() as u32,
         memory: memory.size() as u32,
         file: package.len() as u32,
+        has_notice: !notice.is_empty(),
     })
 }
 

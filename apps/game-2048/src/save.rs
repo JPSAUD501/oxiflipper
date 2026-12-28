@@ -3,7 +3,7 @@
 //! The game that goes on and the best one, in the file of Momentum's app. It is the memory of its game as it was, so
 //! some of the bytes say nothing here.
 
-use oxiflipper_kit::{Files, Over, Trouble};
+use oxiflipper_kit::{Files, NotSaved, Seen, Trouble};
 
 use crate::game::{Game, MOST, PLACES};
 
@@ -22,23 +22,19 @@ const GOES_ON: u8 = 1;
 const ENDED: u8 = 2;
 
 /// None when there is no game, or none that makes sense.
-pub fn read(files: &mut dyn Files) -> Option<Game> {
-    let mut bytes = [0; SIZE];
-    match files.read(FILE, 0, &mut bytes) {
-        Ok(SIZE) => from_bytes(&bytes),
-        _ => None,
-    }
+pub fn open(files: &mut dyn Files) -> (Option<Game>, Seen) {
+    Seen::open(FILE, files, |files| {
+        let mut bytes = [0; SIZE];
+        match files.read(FILE, 0, &mut bytes) {
+            Ok(SIZE) => Ok(from_bytes(&bytes)),
+            Ok(_) | Err(Trouble::Gone) => Ok(None),
+            Err(trouble) => Err(trouble),
+        }
+    })
 }
 
-pub fn write(files: &mut dyn Files, game: &Game) -> Result<(), Trouble> {
-    let bytes = to_bytes(game);
-    let mut rest = &bytes[..];
-    files.save(FILE, Over::Itself, &mut |piece| {
-        let (now, later) = rest.split_at(piece.len().min(rest.len()));
-        piece[..now.len()].copy_from_slice(now);
-        rest = later;
-        now.len()
-    })
+pub fn write(files: &mut dyn Files, seen: &mut Seen, game: &Game) -> Result<(), NotSaved> {
+    seen.save_bytes(files, &to_bytes(game))
 }
 
 fn from_bytes(bytes: &[u8; SIZE]) -> Option<Game> {

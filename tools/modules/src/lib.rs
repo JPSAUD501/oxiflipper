@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Takes a linked program apart, so that it can go anywhere in memory: what is in it, and every address of itself that it
-//! has. `cargo modules` and `cargo apps` are made of it.
+//! has. `cargo modules`, `cargo apps` and `oxi app build` are made of it.
 //!
 //! Both link each program twice, at different addresses. Without the addresses that this found the two have to be the same,
 //! byte for byte. So nobody has to trust that it found every one.
 
 pub mod built;
+mod engine;
 mod linker;
 pub mod packages;
 mod parts;
 pub mod stack;
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     env,
     error::Error,
     fs,
@@ -34,6 +35,9 @@ pub use parts::{Part, Parts};
 
 pub const TARGET: &str = "thumbv7em-none-eabihf";
 
+/// How firmware/script/src/lent.rs marks what the firmware has.
+const LENT: &str = "lent.";
+
 /// A linked program, without the addresses that the linker gave it.
 #[derive(PartialEq)]
 pub struct Program {
@@ -41,6 +45,8 @@ pub struct Program {
     pub pieces: Vec<Piece>,
     /// By the piece that they are in, and where.
     addresses: BTreeMap<(usize, u32), Address>,
+    /// Where it wants the number of a function that the firmware lends, and the name of that. No app has any.
+    lent: BTreeMap<(usize, u32), String>,
 }
 
 #[derive(Default, PartialEq)]
@@ -86,7 +92,11 @@ impl Program {
                 starts.iter().rposition(|start| u64::from(*start) <= address).ok_or("it is before the start")?;
             Ok::<_, String>((piece, (address - u64::from(starts[piece])) as u32))
         };
-        let mut read = Self { pieces: starts.iter().map(|_| Piece::default()).collect(), addresses: BTreeMap::new() };
+        let mut read = Self {
+            pieces: starts.iter().map(|_| Piece::default()).collect(),
+            addresses: BTreeMap::new(),
+            lent: BTreeMap::new(),
+        };
         let mut places = BTreeMap::new();
         for section in file.sections() {
             let name = section.name().map_err(|why| why.to_string())?;
@@ -129,6 +139,10 @@ impl Program {
                 let symbol = file.symbol_by_index(symbol).map_err(|why| why.to_string())?;
                 let name = symbol.name().unwrap_or("something");
                 if symbol.section_index().is_none() && r_type != R_ARM_NONE {
+                    if let Some(name) = name.strip_prefix(LENT).filter(|_| r_type == R_ARM_ABS32) {
+                        read.lent.insert(piece_of(place)?, name.to_owned());
+                        continue;
+                    }
                     return Err(format!("{name}, at {place:#x}, is not in the program"));
                 }
                 let (target, _) = piece_of(symbol.address())?;
@@ -191,6 +205,20 @@ impl Program {
         Ok(())
     }
 
+    /// The names of what the firmware has to lend for it.
+    pub fn lent(&self) -> impl Iterator<Item = &str> {
+        self.lent.values().map(String::as_str)
+    }
+
+    /// Writes down which of these it wants. Before this it is not whole.
+    pub fn number(&mut self, all: &BTreeSet<String>) -> Result<(), String> {
+        for (place, name) in self.lent.clone() {
+            let number = all.iter().position(|other| *other == name).ok_or("nobody lends what it wants")?;
+            *self.word(place)? = (number as u32).to_le_bytes();
+        }
+        Ok(())
+    }
+
     fn word(&mut self, (piece, at): (usize, u32)) -> Result<&mut [u8; 4], String> {
         let piece = &mut self.pieces[piece];
         let at = at.checked_sub(piece.room).and_then(|at| piece.bytes.get_mut(at as usize..)?.first_chunk_mut());
@@ -205,7 +233,8 @@ impl Program {
             placed.image.resize((start + piece.room) as usize, 0);
             placed.image.extend_from_slice(&piece.bytes);
         }
-        let mut last = 0;
+        let lent = self.lent.keys().map(|(piece, at)| (starts[*piece] + at, Moves::Lent));
+        let mut all: BTreeMap<u32, Moves> = lent.collect();
         for (&(piece, at), address) in &self.addresses {
             let place = starts[piece] + at;
             let value = base.wrapping_add(starts[address.piece]).wrapping_add(address.at);
@@ -216,6 +245,10 @@ impl Program {
                 Form::Low => Moves::Low,
                 Form::High => Moves::High { low: value as u16 },
             };
+            all.insert(place, moves);
+        }
+        let mut last = 0;
+        for (place, moves) in all {
             moves.write(place - last, |word| placed.moves.extend(word.to_le_bytes()));
             last = place;
         }
@@ -224,10 +257,10 @@ impl Program {
 }
 
 impl Placed {
-    /// The image as the loader leaves it at this address.
+    /// The image as the loader leaves it at this address, but for the functions of the firmware, whose numbers stay.
     pub fn moved(&self, base: u32) -> Result<Vec<u8>, String> {
         let mut image = self.image.clone();
-        let mut mover = Mover::new(base);
+        let mut mover = Mover::new(base, Some);
         for word in self.moves.as_chunks().0 {
             mover
                 .feed(u16::from_le_bytes(*word), &mut image)
@@ -262,29 +295,76 @@ fn half(bytes: &[u8; 4]) -> (u16, u16) {
     (second >> 8 & 0xF, half)
 }
 
-/// The programs of a package of this workspace.
+/// The programs of a package that cargo builds.
 pub struct Workspace {
     pub root: PathBuf,
+    /// It is ours. Any other one has its own version of cargo, and nobody locked it before its first build.
+    is_ours: bool,
 }
 
 impl Workspace {
     pub fn find() -> Result<Self, Box<dyn Error>> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).ok_or("it is not in tools/modules")?;
-        Ok(Self { root: root.to_owned() })
+        Ok(Self { root: root.to_owned(), is_ours: true })
+    }
+
+    /// The one of somebody else, in this folder.
+    pub fn of(root: &Path) -> Self {
+        Self { root: root.to_owned(), is_ours: false }
+    }
+
+    pub fn cargo(&self) -> Command {
+        let mut cargo = if self.is_ours {
+            Command::new(env::var_os("CARGO").unwrap_or("cargo".into()))
+        } else {
+            let mut cargo = Command::new("cargo");
+            cargo.env_remove("RUSTUP_TOOLCHAIN");
+            cargo
+        };
+        cargo.current_dir(&self.root);
+        cargo
+    }
+
+    fn rustc(&self) -> Command {
+        let mut rustc = if self.is_ours {
+            Command::new(env::var_os("RUSTC").unwrap_or("rustc".into()))
+        } else {
+            let mut rustc = Command::new("rustc");
+            rustc.env_remove("RUSTUP_TOOLCHAIN");
+            rustc
+        };
+        rustc.current_dir(&self.root);
+        rustc
     }
 
     pub fn build(&self, package: &str) -> Command {
-        let mut cargo = Command::new(env::var_os("CARGO").unwrap_or("cargo".into()));
-        cargo.current_dir(&self.root).args([
-            "build",
-            "--locked",
-            "--release",
-            "--target",
-            TARGET,
-            "--package",
-            package,
-        ]);
+        let mut cargo = self.cargo();
+        cargo.args(["build", "--release", "--target", TARGET, "--package", package]);
+        if self.is_ours {
+            cargo.arg("--locked");
+        }
         cargo
+    }
+
+    /// Links all programs of this package by a script that names its starts like `starts` does, and says where they are.
+    pub fn link(
+        &self,
+        package: &str,
+        script: &Path,
+        into: &Path,
+        starts: &[(&str, u32)],
+        more: &[&str],
+    ) -> Result<PathBuf, Box<dyn Error>> {
+        let target = into.join(format!("at-{:x}", starts[0].1));
+        // These take the place of the ones in .cargo/config.toml, which are for the firmware.
+        let script = format!("-T{}", self.root.join(script).display());
+        let starts = starts.iter().map(|(name, start)| format!("--defsym={name}={start}"));
+        let flags = [script, "--emit-relocs".to_owned()].into_iter().chain(starts);
+        let flags = flags.map(|flag| format!("-Clink-arg={flag}")).chain(SMALL.map(|name| format!("--cfg={name}")));
+        let flags = flags.collect::<Vec<_>>().join("\x1f");
+        let mut build = self.build(package);
+        run(build.env("CARGO_ENCODED_RUSTFLAGS", flags).arg("--target-dir").arg(&target).args(more))?;
+        Ok(target.join(TARGET).join("release"))
     }
 }
 

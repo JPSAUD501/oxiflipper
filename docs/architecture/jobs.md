@@ -26,7 +26,7 @@ Nothing here ran on a device yet. Which driver is behind which port is said in o
 
 ## The end of the device
 
-**There is one way to turn off, to start again and to erase, whoever asks:** the person, an empty battery, nobody at the keys, an update. [`Ending`](../../crates/whole/src/ending.rs) has the order and the limits, and [`ending.rs`](../../firmware/src/platform/ending.rs) of the firmware the parts. Each step begins when the one before it is over, or took too long. So what hangs costs its limit and nothing else, and the device is off after 11 seconds at the latest, or after 68 when something critical hangs.
+**There is one way to turn off, to start again and to erase, whoever asks:** the person, an empty battery, nobody at the keys, an update. [`Ending`](../../crates/whole/src/ending.rs) has the order and the limits, and [`ending.rs`](../../firmware/src/platform/ending.rs) of the firmware the parts. Each step begins when the one before it is over, or took too long. So what hangs costs its limit and nothing else, and the device is off after 11 seconds at the latest, or after 68 when something critical hangs. A restart also waits until OK and Left are up, for ten seconds at most, because they choose how the device starts.
 
 | Step | At most |
 | --- | ---: |
@@ -66,7 +66,7 @@ Nothing here ran on a device yet. Which driver is behind which port is said in o
 
 **Nothing in that interrupt waits for a port.** Random numbers come the other way: the task that waits asks the port for the next one before the card needs it, and it is in a queue when a reader chooses the card or its field goes. A card that is chosen more often than that goes on from the last one until the next is there.
 
-What a card does keeps the drivers waiting too, for as long as [measured](hardware.md#the-nfc-chip). So it answers from memory, and leaves the log, the picture and the file to the task.
+What a card does keeps the drivers waiting too, for as long as [measured](hardware.md#the-nfc-chip). So it answers from memory and notes there what was said, byte for byte. The lines of the log, the picture and the file are left to the task.
 
 **A link can last longer than a job.** With [`Computer`](../../crates/ports/src/computer.rs) there is a new job for nearly every key of the person, and a computer needs seconds to accept a keyboard. So this port does not rest at once when what holds it is dropped. What is down comes up after 50 ms, which leaves time for the next job to keep it down, and the cable and the radio are given back after 5 seconds. Both times are starting points. A job that ends lets go of what it pressed itself. What the person holds on purpose, such as Shift or a drag, comes up with those 50 ms when no other job asks for it.
 

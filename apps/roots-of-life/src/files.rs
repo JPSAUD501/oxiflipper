@@ -4,7 +4,7 @@
 //! follow.
 
 use oxiflipper_files::{Data, Error, Fault as Wrong, Header, Kind, Line, Part, header};
-use oxiflipper_kit::{Fault, Files, Over, Trouble, read_lines, save_lines};
+use oxiflipper_kit::{Fault, Files, NotSaved, Over, Seen, Trouble, as_nothing, read_lines, save_lines};
 
 use crate::game::{Cell, DOWN, Field, Game, LARGEST, LEFT, MOST_WATER, Piece, RIGHT, UP};
 
@@ -46,7 +46,7 @@ pub fn keep_best(files: &mut dyn Files, score: u32) -> Result<u32, Trouble> {
     Ok(score)
 }
 
-pub fn save_game(files: &mut dyn Files, game: &Game) -> Result<(), Trouble> {
+pub fn save_game(files: &mut dyn Files, seen: &mut Seen, game: &Game) -> Result<(), NotSaved> {
     let (columns, rows) = game.field.size();
     let size = [columns, rows].map(u32::from);
     let piece = [game.piece.x, game.piece.y, game.piece.width, game.piece.height].map(u32::from);
@@ -66,11 +66,15 @@ pub fn save_game(files: &mut dyn Files, game: &Game) -> Result<(), Trouble> {
     ];
     let field = game.cells[..usize::from(rows)].iter();
     let field = field.map(|row| Line::Field("Row", Data::Bytes(&row[..usize::from(columns)])));
-    save_lines(files, GAME_FILE, Over::Itself, header(GAME[0].name, 1).into_iter().chain(lines).chain(field))
+    seen.save_lines(files, header(GAME[0].name, 1).into_iter().chain(lines).chain(field))
 }
 
 /// None when there is no game, or when what the file says is not one.
-pub fn read_game(files: &mut dyn Files) -> Option<Game> {
+pub fn open_game(files: &mut dyn Files) -> (Option<Game>, Seen) {
+    Seen::open(GAME_FILE, files, read_game)
+}
+
+fn read_game(files: &mut dyn Files) -> Result<Option<Game>, Trouble> {
     let mut start = Header::new(GAME);
     let mut read = Read {
         field: None,
@@ -86,12 +90,7 @@ pub fn read_game(files: &mut dyn Files) -> Option<Game> {
         start.read(&part)?;
         read.line(&part)
     });
-    if result.is_err() || start.missing().is_some() { None } else { read.finish() }
-}
-
-pub fn forget_game(files: &mut dyn Files) {
-    // There may be none. One that stays is an old game to go on with, and nothing worse.
-    _ = files.delete(GAME_FILE);
+    as_nothing(result, if start.missing().is_none() { read.finish() } else { None })
 }
 
 struct Read {

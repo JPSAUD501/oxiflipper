@@ -10,7 +10,7 @@ use crate::{
     frame::{Ink, digest},
     glide::{Kept, Part, SLIDES, short_of},
     keys::{Key, Touch},
-    letters::{Align, LINE, Label, Rule, Weight},
+    letters::{Align, LINE, Label, Name, Rule, Weight},
     message::Message,
 };
 
@@ -96,6 +96,8 @@ pub struct Row<'a> {
     /// What a held OK does: see [`Self::held`].
     pub held: Option<Action<'a>>,
     pub detail: Detail<'a>,
+    /// A line is over it: see [`Self::apart`].
+    is_apart: bool,
     /// The name is the action itself, so only the mark goes beside it.
     is_action: bool,
     /// Nothing else on the screen says what OK does with it.
@@ -125,8 +127,8 @@ impl<'a> Row<'a> {
         let detail = Detail::Text(value.into());
         let (name, action, icon, held) = (name.into(), None, None, None);
         let (picture, animation) = (None, None);
-        let (is_action, is_alone, is_coming) = (false, false, false);
-        Self { name, action, icon, picture, animation, held, detail, is_action, is_alone, is_coming }
+        let (is_apart, is_action, is_alone, is_coming) = (false, false, false, false);
+        Self { name, action, icon, picture, animation, held, detail, is_apart, is_action, is_alone, is_coming }
     }
 
     /// One of a list that is read as the person goes through it, and that is not here yet. A program can only go to it.
@@ -146,6 +148,11 @@ impl<'a> Row<'a> {
     /// Whether it is [`Row::of`] an action.
     pub const fn is_action(&self) -> bool {
         self.is_action
+    }
+
+    /// It is the first one of another group than the row before it, and a line says so.
+    pub const fn apart(self) -> Self {
+        Self { is_apart: true, ..self }
     }
 
     pub const fn icon(self, icon: Icon) -> Self {
@@ -300,6 +307,9 @@ impl<'a> Row<'a> {
         }
         let detail = (!is_under).then(|| self.detail_beside(portrait, is_selected));
         if !is_selected {
+            if self.is_apart {
+                canvas.rule(0);
+            }
             if let Some(detail) = detail {
                 detail.draw(canvas, false, None, false);
             }
@@ -312,7 +322,9 @@ impl<'a> Row<'a> {
             if is_hidden && portrait && Weight::Regular.width_or_more(self.name.text) + HIDDEN + 4 <= place.width {
                 place.take_right(HIDDEN + 4);
             }
-            let taken = canvas.write_lines(self.name, place, Align::Left, Weight::Regular);
+            // Our own words are cut only there. They are whole as soon as the list goes on.
+            let label = if has_room { self.name } else { Name(self.name.text).into() };
+            let taken = canvas.write_lines(label, place, Align::Left, Weight::Regular);
             if is_hidden && place.right() < width - 1 {
                 canvas.write("…", width - 1, 2, Align::Right, Weight::Regular);
             }
@@ -890,7 +902,7 @@ pub(crate) fn scroll_bar(canvas: &mut Canvas<'_>, first: i32, shown: i32, count:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Content, Fit, Frame, Moment, Name, Turn, View};
+    use crate::{Content, Fit, Frame, Moment, Turn, View};
 
     #[test]
     fn a_leap_begins_at_the_row_that_is_drawn_as_selected() {

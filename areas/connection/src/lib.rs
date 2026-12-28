@@ -235,9 +235,9 @@ impl Area for Connection {
         false
     }
 
-    fn ask(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<(), ProblemCode> {
+    fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, NoOptions>) -> Result<(), ProblemCode> {
         let Request::ConnectionForget(request) = request else { return Err(ProblemCode::Unsupported) };
-        self.0 = Screen::Forget(Forget::new(request)?);
+        self.0 = Screen::Forget(Forget::new(request).map_err(|wrong| around.refuses(wrong))?);
         Ok(())
     }
 

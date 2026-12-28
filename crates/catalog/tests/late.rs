@@ -16,8 +16,8 @@ use device::{Device, System};
 
 /// Long enough to see that it opens, and short enough for what a tap sends.
 const LATE: u32 = 400;
-/// What only says that something is done is gone by then.
-const SEEN: u32 = 4_000;
+/// What only says that something is done is gone by then, also when it came late, and a key counts again.
+const SEEN: u32 = 5_000;
 
 struct Stage {
     device: Device,

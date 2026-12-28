@@ -12,8 +12,8 @@ use core::fmt;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_felica::{Kind, LiteBlock};
 use oxiflipper_known_cards::{
-    Date, Known as Card, Memory, Moment, Time,
-    calypso::{Calypso, navigo, opus, ravkav},
+    Date, Known as Card, Moment, Time,
+    calypso::{Calypso, Network, navigo, opus, ravkav},
     desfire::{clipper, opal, systems::systems},
     felica::japan,
     lists::{List, Lookup},
@@ -25,8 +25,11 @@ use oxiflipper_type4::Tag;
 use oxiflipper_ui::{Both, Language, Stays};
 
 use crate::{
+    card::Lacks,
     facts::{Fact, Style, Value, What, Word},
     held::Dump,
+    part::{Cards, Family, takes},
+    said::lacks,
 };
 
 /// The part of a card that a fact is about.
@@ -77,7 +80,11 @@ impl Called {
 pub struct Known {
     /// None for a card that is only its kind and its number.
     pub name: Option<Called>,
+    /// What a person looks for, as it is written: "Clipper USD 12.50". None as well when it has no name.
+    title: Option<Line>,
     facts: [Option<Fact>; Self::MOST],
+    /// Who made the chip, when that is somebody whom only the list knows.
+    pub maker: Option<Text<48>>,
     /// The lists that the SD card should have and has not.
     pub missing: Missing,
     /// Whether it says more than its first facts.
@@ -143,23 +150,36 @@ impl Known {
         self.facts.iter().flatten()
     }
 
-    /// What a person looks for: "Clipper USD 12.50". Only the money and the trips that are left are ever here, because
-    /// this is also on the screens that others see.
-    pub fn title(&self, style: Style) -> Option<Line> {
-        let name = self.name.as_ref()?.of(style.language);
-        let left = self.facts().find_map(|Fact { what, value }| match (what, value, style.language) {
-            (What::Balance, value, _) => Some(Text::<24>::from_format(format_args!(" {}", value.say(style)))),
-            (What::TripsLeft, Value::Count(1), Language::English) => Some(Text::of(" 1 trip")),
-            (What::TripsLeft, Value::Count(1), Language::Portuguese) => Some(Text::of(" 1 viagem")),
+    pub fn title(&self) -> Option<&Line> {
+        self.title.as_ref()
+    }
+
+    /// Writes the title when the facts are there. What writes a fact is then only in the parts that know cards.
+    pub fn write_title(&mut self, style: Style) {
+        self.title = self.name.as_ref().map(|name| {
+            let name = name.of(style.language);
+            match self.left(style) {
+                Some(left) => Line::from_format(format_args!("{name} {}", left.as_str())),
+                None => Line::of(name),
+            }
+        });
+    }
+
+    /// The money and the trips that are left: "USD 12.50". Nothing else is ever here, because this is also on the screens
+    /// that others see.
+    pub fn left(&self, style: Style) -> Option<Text<24>> {
+        self.facts().find_map(|Fact { what, value }| match (what, value, style.language) {
+            (What::Balance, value, _) => Some(Text::from_format(format_args!("{}", value.say(style)))),
+            (What::TripsLeft, Value::Count(1), Language::English) => Some(Text::of("1 trip")),
+            (What::TripsLeft, Value::Count(1), Language::Portuguese) => Some(Text::of("1 viagem")),
             (What::TripsLeft, value, Language::English) => {
-                Some(Text::from_format(format_args!(" {} trips", value.say(style))))
+                Some(Text::from_format(format_args!("{} trips", value.say(style))))
             }
             (What::TripsLeft, value, Language::Portuguese) => {
-                Some(Text::from_format(format_args!(" {} viagens", value.say(style))))
+                Some(Text::from_format(format_args!("{} viagens", value.say(style))))
             }
             _ => None,
-        });
-        Some(Line::from_format(format_args!("{name}{}", left.unwrap_or_default().as_str())))
+        })
     }
 }
 
@@ -173,55 +193,62 @@ fn name_of(card: &Card<'_>) -> Called {
 }
 
 /// Does something with the card, when somebody knows it.
-fn look<T>(dump: &mut Dump, then: impl FnOnce(&Card<'_>) -> T) -> Option<T> {
+fn look<C: Cards, T>(dump: &mut Dump, then: impl FnOnce(&Card<'_>) -> T) -> Option<T> {
     let card = match dump {
-        Dump::Ultralight(card) => Card::new(Memory::Ultralight(card)),
-        Dump::Desfire { used, memory, .. } => {
+        Dump::Ultralight(card) if const { takes::<C>(Family::Ultralight) } => Card::of_ultralight(card),
+        Dump::Desfire { used, memory, .. } if const { takes::<C>(Family::Desfire) } => {
             let memory = oxiflipper_desfire::Memory::kept(memory, *used);
-            return Card::new(Memory::Desfire(&memory)).map(|card| then(&card));
+            return Card::of_desfire(&memory).map(|card| then(&card));
         }
-        Dump::Felica(card) => Card::new(Memory::Felica(card)),
-        Dump::St25tb(card) => Card::new(Memory::St25tb(card)),
-        Dump::Calypso { memory, .. } => Card::new(Memory::Calypso(memory)),
-        Dump::Blocks(card) => Card::new(Memory::Type4(&card.ats)),
-        Dump::TMoney { .. } => Some(Card::TMoney),
+        Dump::Felica(card) if const { takes::<C>(Family::Felica) } => Card::of_felica(card),
+        Dump::St25tb(card) if const { takes::<C>(Family::St25tb) } => Card::of_st25tb(card),
+        Dump::Calypso { memory, .. } if const { takes::<C>(Family::Blocks) } => Card::of_calypso(memory),
+        Dump::Blocks(card) if const { takes::<C>(Family::Blocks) } => Card::of_type_4(&card.ats),
+        Dump::TMoney { .. } if const { takes::<C>(Family::Blocks) } => Some(Card::TMoney),
         _ => None,
     };
     card.map(|card| then(&card))
 }
 
 /// What people call the card in hand, and None when nobody knows it.
-pub(crate) fn name(dump: &mut Dump) -> Option<Called> {
-    look(dump, name_of)
+pub(crate) fn name<C: Cards>(dump: &mut Dump) -> Option<Called> {
+    look::<C, _>(dump, name_of)
 }
 
 /// Every fact, with those of one ticket or one use next to each other. The first fact of such a one is what it is called.
-pub(crate) fn each(dump: &mut Dump, now: Moment, give: &mut dyn FnMut(Said)) {
+pub(crate) fn each<C: Cards>(dump: &mut Dump, now: Moment, give: &mut dyn FnMut(Said)) {
     let mut teller = Teller { about: About::Card, give };
-    let is_known = look(dump, |card| teller.card(card, now)).is_some();
+    match lacks::<C>(dump) {
+        Lacks::Nothing => {}
+        Lacks::Room => teller.first(What::Rest, Some(Word::NoRoom)),
+        Lacks::Rest => teller.first(What::Rest, Some(Word::NotRead)),
+    }
+    let is_known = look::<C, _>(dump, |card| teller.card::<C>(card, now)).is_some();
     match dump {
         // More than one can have the number of the application, and only the person knows which one theirs is.
-        Dump::Desfire { used, memory, .. } => {
+        Dump::Desfire { used, memory, .. } if const { takes::<C>(Family::Desfire) } => {
             let memory = oxiflipper_desfire::Memory::kept(memory, *used);
-            if let Some(Card::System(system)) = Card::new(Memory::Desfire(&memory)) {
+            if let Some(Card::System(system)) = Card::of_desfire(&memory) {
                 for other in systems(&memory).filter(|other| *other != system) {
                     teller.more(What::OrElse, Some(other.name));
                 }
             }
         }
-        Dump::TMoney { balance, .. } => teller.first(What::Balance, Some(*balance)),
-        Dump::Bank { data, .. } => teller.bank(data),
-        Dump::Ultralight(card) => {
+        Dump::TMoney { balance, .. } if const { takes::<C>(Family::Blocks) } => {
+            teller.first(What::Balance, Some(*balance))
+        }
+        Dump::Bank { data, .. } if const { takes::<C>(Family::Bank) } => teller.bank(data),
+        Dump::Ultralight(card) if const { takes::<C>(Family::Ultralight) } => {
             let pages = |at: usize| card.page((at / 4) as u16).map(|page| page[at % 4]);
             teller.records(Area::type_2(&pages), !is_known);
         }
-        Dump::Type4 { rest, memory } => {
+        Dump::Type4 { rest, memory } if const { takes::<C>(Family::Type4) } => {
             let tag = Tag::with(memory, rest.clone());
             let message = tag.message();
             let bytes = |at: usize| message.get(at).copied();
             teller.records(Some(Area::type_4(&bytes, message.len())), !is_known);
         }
-        Dump::V { card, .. } => {
+        Dump::V { card, .. } if const { takes::<C>(Family::V) } => {
             let size = usize::from(card.size()).max(1);
             let blocks = |at: usize| {
                 let block = card.block((at / size) as u16).filter(|block| block.is_read)?;
@@ -229,7 +256,7 @@ pub(crate) fn each(dump: &mut Dump, now: Moment, give: &mut dyn FnMut(Said)) {
             };
             teller.records(Area::type_5(&blocks), !is_known);
         }
-        Dump::Felica(card) if card.kind() == Kind::Lite => {
+        Dump::Felica(card) if const { takes::<C>(Family::Felica) } && card.kind() == Kind::Lite => {
             let blocks = |at: usize| {
                 let block = LiteBlock::at(at / 16).filter(|block| matches!(block, LiteBlock::Pad(_)))?;
                 card.block(block)?.data.get(at % 16).copied()
@@ -273,9 +300,9 @@ impl Teller<'_> {
         }
     }
 
-    fn card(&mut self, card: &Card<'_>, now: Moment) {
+    fn card<C: Cards>(&mut self, card: &Card<'_>, now: Moment) {
         match card {
-            Card::AllInOne(ticket) => {
+            Card::AllInOne(ticket) if const { takes::<C>(Family::Ultralight) } => {
                 self.first(What::TripsLeft, ticket.rides_left);
                 self.first(What::Number, Some(ticket.number));
                 self.more(
@@ -288,7 +315,7 @@ impl Teller<'_> {
                     }),
                 );
             }
-            Card::Sonicare(head) => {
+            Card::Sonicare(head) if const { takes::<C>(Family::Ultralight) } => {
                 self.first(What::TimeUsed, Some(Value::Seconds(head.seconds.into())));
                 self.first(
                     What::Color,
@@ -298,31 +325,33 @@ impl Teller<'_> {
                     }),
                 );
             }
-            Card::Trt(ticket) => {
+            Card::Trt(ticket) if const { takes::<C>(Family::Ultralight) } => {
                 self.first(What::Balance, Some(ticket.balance));
                 self.first(What::Sold, Some(ticket.sold));
             }
-            Card::Ventra(ticket) => self.ventra(ticket, now),
-            Card::Clipper(card) => self.clipper(card),
-            Card::Itso(card) => {
+            Card::Ventra(ticket) if const { takes::<C>(Family::Ultralight) } => self.ventra(ticket, now),
+            Card::Clipper(card) if const { takes::<C>(Family::Desfire) } => self.clipper(card),
+            Card::Itso(card) if const { takes::<C>(Family::Desfire) } => {
                 self.first(What::Number, Some(card.number));
                 self.first(What::ValidUntil, Some(card.expires));
             }
-            Card::Myki(card) => self.first(What::Number, Some(card.number)),
-            Card::Nol(card) => self.first(What::Number, Some(card.number)),
-            Card::TMobilitat(card) => self.first(What::Number, Some(card.number)),
-            Card::Opal(card) => self.opal(card),
-            Card::System(system) => {
+            Card::Myki(card) if const { takes::<C>(Family::Desfire) } => self.first(What::Number, Some(card.number)),
+            Card::Nol(card) if const { takes::<C>(Family::Desfire) } => self.first(What::Number, Some(card.number)),
+            Card::TMobilitat(card) if const { takes::<C>(Family::Blocks) } => {
+                self.first(What::Number, Some(card.number))
+            }
+            Card::Opal(card) if const { takes::<C>(Family::Desfire) } => self.opal(card),
+            Card::System(system) if const { takes::<C>(Family::Desfire) } => {
                 self.first(What::Operator, Some(system.company).filter(|company| !company.is_empty()));
                 self.first(What::Rest, system.is_locked.then_some(Word::NeedsKey));
             }
-            Card::Arcade(card) => {
+            Card::Arcade(card) if const { takes::<C>(Family::Felica) } => {
                 let serial = card.access_code.and_then(|code| code.serial);
                 self.first(What::AccessCode, card.access_code.map(|code| code.number));
                 self.mark(true, What::LooksWrong, serial.is_some_and(|serial| !serial.is_right));
                 self.more(What::Serial, serial.map(|serial| serial.number));
             }
-            Card::Japan(card) => {
+            Card::Japan(card) if const { takes::<C>(Family::Felica) } => {
                 let mut history = card.history();
                 let last = history.next();
                 self.first(What::Balance, last.map(|last| last.balance));
@@ -332,13 +361,13 @@ impl Teller<'_> {
                     self.in_japan(&entry);
                 }
             }
-            Card::Octopus(card) => {
+            Card::Octopus(card) if const { takes::<C>(Family::Felica) } => {
                 self.first(What::BalanceOfNew, Some(card.balance_since_2017));
                 self.first(What::BalanceOfOld, Some(card.balance_before_2017));
             }
-            Card::Intertic(ticket) => self.intertic(ticket),
-            Card::MyKey(MyKey::Broken) => self.mark(true, What::Damaged, true),
-            Card::MyKey(MyKey::Works(key)) => {
+            Card::Intertic(ticket) if const { takes::<C>(Family::St25tb) } => self.intertic(ticket),
+            Card::MyKey(MyKey::Broken) if const { takes::<C>(Family::St25tb) } => self.mark(true, What::Damaged, true),
+            Card::MyKey(MyKey::Works(key)) if const { takes::<C>(Family::St25tb) } => {
                 self.first(What::Balance, key.credit());
                 self.mark(true, What::Blank, key.is_blank);
                 self.first(What::Locked, key.may_be_locked.then_some(Word::Maybe));
@@ -351,17 +380,16 @@ impl Teller<'_> {
                     self.more(What::At, entry.date);
                 }
             }
-            Card::Calypso(Calypso::Navigo(card)) => self.navigo(card),
-            Card::Calypso(Calypso::Opus(card)) => self.opus(card),
-            Card::Calypso(Calypso::RavKav(card)) => self.ravkav(card),
-            Card::Calypso(Calypso::Other(network)) => {
-                if let oxiflipper_known_cards::calypso::Network::Other { country, network } = network {
-                    self.tell(true, What::Country, Some(*country), Some(Lookup::country(decimal(*country))));
-                    self.first(What::Network, Some(*network));
-                }
+            Card::Calypso(Calypso::Navigo(card)) if const { takes::<C>(Family::Blocks) } => self.navigo(card),
+            Card::Calypso(Calypso::Opus(card)) if const { takes::<C>(Family::Blocks) } => self.opus(card),
+            Card::Calypso(Calypso::RavKav(card)) if const { takes::<C>(Family::Blocks) } => self.ravkav(card),
+            Card::Calypso(Calypso::Other(Network::Other { country, network })) if const { takes::<C>(Family::Blocks) } =>
+            {
+                self.tell(true, What::Country, Some(*country), Some(Lookup::country(decimal(*country))));
+                self.first(What::Network, Some(*network));
             }
-            // Its balance is not in the memory that the parser gets.
-            Card::TMoney => {}
+            // The balance of a T-money is not in the memory that the parser gets, and a card of another family is not here.
+            _ => {}
         }
     }
 

@@ -47,6 +47,8 @@ pub enum Seek {
 pub struct List {
     pub kind: Kind,
     pub rows: Rows,
+    /// Those that still come would leave a gap.
+    pub is_full: bool,
     /// Which one of all the first of the rows is.
     pub first: usize,
     pub total: usize,
@@ -88,6 +90,7 @@ impl List {
         Self {
             kind,
             rows: Rows::default(),
+            is_full: false,
             first: 0,
             total: 0,
             selected: 0,
@@ -146,15 +149,28 @@ impl List {
         }
     }
 
+    /// The paths in the trash can be too long for all of a part of it. The one that was looked for is there in any case.
+    fn keep(&mut self, row: Row<'_>) {
+        // What a search finds has no places, so nothing is a gap there.
+        while !self.is_full && !self.rows.push(row) && self.kind != Kind::Results {
+            if self.rows.count() == 0 || self.first + self.rows.count() > self.at {
+                self.is_full = true;
+            } else {
+                self.rows.remove(0);
+                self.first += 1;
+            }
+        }
+    }
+
     /// Says whether something is on the selected row now that was not.
     pub fn hear(&mut self, found: Found) -> bool {
         match found {
             Found::Window { first, total, at } => {
                 self.rows.clear();
-                (self.first, self.total, self.at) = (first, total, at);
+                (self.is_full, self.first, self.total, self.at) = (false, first, total, at);
             }
             Found::Row { name, is_folder, id } => {
-                self.rows.push(Row { name: name.as_str(), is_folder, id });
+                self.keep(Row { name: name.as_str(), is_folder, id });
                 if self.kind == Kind::Results {
                     self.total = self.rows.count();
                     return self.total == 1;

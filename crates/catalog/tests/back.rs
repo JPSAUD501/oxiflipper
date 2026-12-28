@@ -9,7 +9,7 @@
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
-    env, fmt,
+    env, fmt, mem,
     ops::Range,
     panic,
     rc::Rc,
@@ -246,6 +246,7 @@ fn listen() -> infrared::Work {
         most: None,
         learned: None,
         path: Line::default(),
+        language: Language::English,
     }
 }
 
@@ -604,9 +605,7 @@ impl<'a> Play<'a> {
         let meant = self.shell.settings.turn.key(key);
         self.says(format_args!("{meant:?} goes down"));
         self.down[key as usize] = true;
-        if let Some(going) = self.going.as_mut().filter(|_| key != Key::Back) {
-            going.is_touched |= going.order.permit.is_none();
-        }
+        self.uses(key);
         let going = self.of_program();
         // A real switch turns with the arrows as well.
         self.is_turned |= matches!(meant, Key::Ok | Key::Left | Key::Right) && self.sends();
@@ -628,9 +627,17 @@ impl<'a> Play<'a> {
         self.run(0);
     }
 
+    /// The person uses the screen. A row opens as OK goes up, and the job may have begun while the key was down.
+    fn uses(&mut self, key: Key) {
+        if let Some(going) = self.going.as_mut().filter(|_| key != Key::Back) {
+            going.is_touched |= going.order.permit.is_none();
+        }
+    }
+
     fn up(&mut self, key: Key) {
         self.says(format_args!("{:?} comes up", self.shell.settings.turn.key(key)));
         self.down[key as usize] = false;
+        self.uses(key);
         self.shell.up(key, self.now);
         self.run(0);
     }
@@ -840,6 +847,21 @@ impl<'a> Play<'a> {
         })
     }
 
+    /// The same, once it was there for a while, because a key is not for what came by itself just before it. Some never
+    /// stay the same, such as one that counts.
+    fn read_settled(&mut self) -> String {
+        const MOST: usize = 4;
+        let mut seen = self.read();
+        for _ in 0..MOST {
+            self.wait_by(Self::SLOW_TICK, 1_000);
+            let before = mem::replace(&mut seen, self.read());
+            if before == seen {
+                break;
+            }
+        }
+        seen
+    }
+
     /// The key is named as the person sees it.
     fn press(&mut self, key: Key, time: u32) {
         let key = self.shell.settings.turn.pressed(key);
@@ -887,6 +909,8 @@ impl<'a> Play<'a> {
         self.is_ending = false;
         self.worker = Worker::IsAway(0);
         self.rest();
+        // It may be on its way to turning off.
+        self.wait(CLOSING);
         self.shell.settings.lock.after = LockAfter::Never;
         if self.shell.is_off() {
             return self.is_quiet();
@@ -898,7 +922,7 @@ impl<'a> Play<'a> {
         for at in 0..MOST {
             self.unlock();
             self.finish();
-            let before = self.read();
+            let before = self.read_settled();
             // The device starts again.
             if self.shell.app().nature().says == Says::Critical {
                 return;
@@ -907,6 +931,7 @@ impl<'a> Play<'a> {
             if before.starts_with("home.dolphin") {
                 return self.is_quiet();
             }
+            assert!(at < MOST, "{MOST} times Back, and it is still on {before}");
             let picture = self.shell.draw();
             self.press(Key::Back, 50);
             self.rest();
@@ -1019,7 +1044,10 @@ impl Walk {
 
     fn fault(&self, first: System, scene: System) -> Option<Fault> {
         let done = RefCell::default();
-        panic::catch_unwind(panic::AssertUnwindSafe(|| self.go(first, scene, &done))).err()?;
+        IS_WALKING.set(true);
+        let end = panic::catch_unwind(panic::AssertUnwindSafe(|| self.go(first, scene, &done)));
+        IS_WALKING.set(false);
+        end.err()?;
         Some(Fault { says: SAID.take(), done: done.into_inner() })
     }
 
@@ -1050,6 +1078,8 @@ impl Walk {
 thread_local! {
     /// What the last walk that failed on this thread said.
     static SAID: RefCell<String> = RefCell::default();
+    /// Whether what panics on this thread is a walk. The other tests are in the same program, and speak for themselves.
+    static IS_WALKING: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Every scene, in the same order each time. All of them are made at once, because one alone takes as long.
@@ -1072,7 +1102,8 @@ fn seeds() -> Range<u32> {
 
 #[test]
 fn back_stops_a_program_and_leads_out_whatever_goes_on() {
-    panic::set_hook(Box::new(|info| SAID.set(info.to_string())));
+    let usual = panic::take_hook();
+    panic::set_hook(Box::new(move |info| if IS_WALKING.get() { SAID.set(info.to_string()) } else { usual(info) }));
     let next = Mutex::new(seeds());
     // The first walk that had each fault, and how many did.
     let faults = Mutex::new(BTreeMap::<String, (Walk, u32)>::new());
@@ -1100,6 +1131,5 @@ fn back_stops_a_program_and_leads_out_whatever_goes_on() {
         let Walk { seed, scene, .. } = walk;
         report += &format!("\n{says}\n{count} times, first from seed {seed} on scene {scene}:\n{}\n", done.join("\n"));
     }
-    _ = panic::take_hook();
     assert!(faults.is_empty(), "{} faults\n{report}", faults.len());
 }

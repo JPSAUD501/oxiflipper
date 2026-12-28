@@ -12,7 +12,7 @@ use oxiflipper_protocol::oxi::{
     SerialOpenLines, SerialOpenPort, SerialOpenResult, SerialReadResult, SerialWriteDirection, SerialWriteResult,
     SfpReadResult,
 };
-use oxiflipper_ui::Decimal;
+use oxiflipper_ui::{Decimal, Wrong};
 
 use crate::{
     Current,
@@ -56,7 +56,7 @@ impl Tools for Wired {
         }
     }
 
-    fn ask(request: &Request<'_>, options: &Options, _: bool, tool: &mut Current) -> Result<Until, ProblemCode> {
+    fn ask(request: &Request<'_>, options: &Options, _: bool, tool: &mut Current) -> Result<Until, Wrong> {
         Ok(match request {
             Request::SerialOpen(open) => {
                 *tool = Current::Serial(Serial::with(adapter(open, options)?));
@@ -68,7 +68,7 @@ impl Tools for Wired {
             }
             Request::ChipsRead(ChipsRead { address, register, register_bytes, count }) => {
                 let count =
-                    u16::try_from(*count).ok().filter(|count| *count <= 256).ok_or(ProblemCode::Invalid)?.max(1);
+                    u16::try_from(*count).ok().filter(|count| *count <= 256).ok_or(Wrong::value("count"))?.max(1);
                 let from = self::register(*register, *register_bytes)?;
                 let part = ChipPart { address: self::address(*address)?, from, count };
                 *tool = Current::Chips(Chips::reading(part));
@@ -76,7 +76,7 @@ impl Tools for Wired {
             }
             Request::ChipsWrite(ChipsWrite { address, register, register_bytes, data }) => {
                 if data.is_empty() || data.len() > 256 {
-                    return Err(ProblemCode::Invalid);
+                    return Err(Wrong::value("data"));
                 }
                 let at = self::register(*register, *register_bytes)?;
                 *tool = Current::Chips(Chips::writing(self::address(*address)?, at, data));
@@ -87,17 +87,20 @@ impl Tools for Wired {
                 Until::Once
             }
             Request::DoorRead(DoorRead { count }) => {
-                let count = u8::try_from(*count).ok().filter(|count| *count <= 16).ok_or(ProblemCode::Invalid)?;
+                let count = u8::try_from(*count).ok().filter(|count| *count <= 16).ok_or(Wrong::value("count"))?;
                 *tool = Current::Door(Door::new());
                 Until::Found(count.max(1))
             }
             Request::SerialWrite(write) => {
                 let (says, count) = Many::new(write.data);
-                let steps = steps(write.steps).ok_or(ProblemCode::Invalid)?;
+                let steps = steps(write.steps).ok_or(Wrong::value("steps"))?;
                 let lines = lines(write.lines, port(write.port))?;
                 // Nobody would see what the lines do when they go nowhere.
-                if count != write.data.len() || lines == Lines::None && !write.steps.is_empty() {
-                    return Err(ProblemCode::Invalid);
+                if lines == Lines::None && !write.steps.is_empty() {
+                    return Err(Wrong::value("lines"));
+                }
+                if count != write.data.len() {
+                    return Err(Wrong::value("data"));
                 }
                 let sends_high = match write.direction {
                     SerialWriteDirection::None => None,
@@ -108,7 +111,7 @@ impl Tools for Wired {
                 let line = SerialLine { sends_high, lines: lines.pins(), inverts: write.is_inverted, ..line };
                 let talk = Talk { line, steps, says, waits: Some(write.for_ms), quiet: some(write.quiet_ms) };
                 if !talk.is_sending() {
-                    return Err(ProblemCode::Invalid);
+                    return Err(ProblemCode::Invalid.into());
                 }
                 *tool = Current::Monitor(Monitor::talking(&talk));
                 Until::Stopped
@@ -121,7 +124,7 @@ impl Tools for Wired {
                 *tool = Current::Monitor(Monitor::talking(&talk));
                 Until::Stopped
             }
-            _ => return Err(ProblemCode::Unsupported),
+            _ => return Err(ProblemCode::Unsupported.into()),
         })
     }
 
@@ -230,9 +233,9 @@ fn some(milliseconds: u32) -> Option<u32> {
     (milliseconds != 0).then_some(milliseconds)
 }
 
-fn speed(speed: u32) -> Result<Speed, ProblemCode> {
+fn speed(speed: u32) -> Result<Speed, Wrong> {
     let speed = i32::try_from(speed).ok().filter(|speed| (100..=4_000_000).contains(speed));
-    speed.map(Speed::near).ok_or(ProblemCode::Invalid)
+    speed.map(Speed::near).ok_or(Wrong::value("speed"))
 }
 
 const fn port(port: SerialOpenPort) -> Port {
@@ -255,26 +258,21 @@ const fn format(format: SerialOpenFormat) -> Format {
 }
 
 /// What the program leaves out is as the person has it in the serial monitor.
-fn line(
-    port: SerialOpenPort,
-    speed: u32,
-    format: SerialOpenFormat,
-    options: &Options,
-) -> Result<SerialLine, ProblemCode> {
+fn line(port: SerialOpenPort, speed: u32, format: SerialOpenFormat, options: &Options) -> Result<SerialLine, Wrong> {
     let theirs = options.line();
     let format = self::format(format).bytes().unwrap_or(theirs.format);
     let speed = if speed == 0 { theirs.speed } else { self::speed(speed)?.get().unsigned_abs() };
     Ok(SerialLine { uart: self::port(port).into(), speed, format, ..theirs })
 }
 
-fn lines(lines: SerialOpenLines, port: Port) -> Result<Lines, ProblemCode> {
+fn lines(lines: SerialOpenLines, port: Port) -> Result<Lines, Wrong> {
     let lines = match lines {
         SerialOpenLines::None => Lines::None,
         SerialOpenLines::Pins23 => Lines::A7A6,
         SerialOpenLines::Pins67 => Lines::B2C3,
         SerialOpenLines::Pins1615 => Lines::C0C1,
     };
-    (lines.beside(port) == lines).then_some(lines).ok_or(ProblemCode::Invalid)
+    (lines.beside(port) == lines).then_some(lines).ok_or(Wrong::value("lines"))
 }
 
 /// `R100 D50 -0`.
@@ -297,7 +295,7 @@ fn steps(words: &str) -> Option<[Option<Raised>; Talk::STEPS]> {
 }
 
 /// What the program leaves out is as the person has it.
-fn adapter(open: &SerialOpen, options: &Options) -> Result<Options, ProblemCode> {
+fn adapter(open: &SerialOpen, options: &Options) -> Result<Options, Wrong> {
     let mut options = options.clone();
     options.serial_follows = open.speed == 0;
     if open.speed != 0 {
@@ -310,16 +308,16 @@ fn adapter(open: &SerialOpen, options: &Options) -> Result<Options, ProblemCode>
 }
 
 /// The others are kept for what is no chip.
-fn address(address: u32) -> Result<u8, ProblemCode> {
-    u8::try_from(address).ok().filter(|address| ADDRESSES.contains(address)).ok_or(ProblemCode::Invalid)
+fn address(address: u32) -> Result<u8, Wrong> {
+    u8::try_from(address).ok().filter(|address| ADDRESSES.contains(address)).ok_or(Wrong::value("address"))
 }
 
-fn register(number: u32, bytes: u32) -> Result<Register, ProblemCode> {
+fn register(number: u32, bytes: u32) -> Result<Register, Wrong> {
     match bytes {
         0 => Some(Register::None),
         1 => u8::try_from(number).ok().map(Register::Byte),
         2 => u16::try_from(number).ok().map(Register::Word),
-        _ => None,
+        _ => return Err(Wrong::value("register_bytes")),
     }
-    .ok_or(ProblemCode::Invalid)
+    .ok_or(Wrong::value("register"))
 }

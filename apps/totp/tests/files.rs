@@ -160,6 +160,16 @@ fn a_file_that_only_momentum_can_open_stays_as_it_is() {
 }
 
 #[test]
+fn locked_secrets_without_their_mark_are_not_locked_once_more() {
+    let [head, first, second] = two(&golden());
+    let head: String = head.replace("\nCrypto: ", "\nCrypt0: ");
+    let old = head + &first + &second;
+    let mut stage = open(slot(&old));
+    press(&mut stage, &[Key::Ok, Key::Down, Key::Ok, Key::Ok]);
+    assert_eq!((text(&stage), backups(&stage).len()), (old.as_str(), 0));
+}
+
+#[test]
 fn a_device_without_the_keys_of_momentum_locks_with_its_own() {
     let mut stage = open_on(Body::default(), Slot::new(Card::In(&[])));
     press(&mut stage, &[Key::Ok, Key::Ok, Key::Ok]);

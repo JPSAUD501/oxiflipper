@@ -9,7 +9,7 @@ use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{End, Job, Needs, News, Runner, Why};
 use oxiflipper_area_pins::{self as pins, Parts, WiredParts, keep_five_volts, perform, perform_wired};
-use oxiflipper_catalog::{Found, Work};
+use oxiflipper_catalog::{Found, Work, waits_for_modules_on};
 use oxiflipper_design::{Fit, Key, Turn};
 use oxiflipper_ports::{
     self as ports, BridgeNews, Broken, Clock as _, Computer, Connected, Desk, DoorCode, Drives, Fault, Files, Holder,
@@ -647,6 +647,19 @@ fn a_reader_of_doors_has_power_only_while_somebody_listens() {
     stage.wait(100);
     assert!(!header.power.is_on());
     stage.shows("pins.door", &["216611E"]);
+}
+
+#[test]
+fn a_module_is_looked_for_where_the_person_says() {
+    let room = Room::new();
+    let mut stage = Stage::at(&room, "pins.modules");
+    stage.press(&[Key::Down]);
+    let mut places = vec![waits_for_modules_on(stage.device.shell.app())];
+    for _ in 0..3 {
+        stage.press(&[Key::Right]);
+        places.push(waits_for_modules_on(stage.device.shell.app()));
+    }
+    assert_eq!(places, [Some(ports::Uart::First), Some(ports::Uart::Second), None, Some(ports::Uart::First)]);
 }
 
 #[test]

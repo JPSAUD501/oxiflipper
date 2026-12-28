@@ -7,6 +7,7 @@ use oxiflipper_protocol::oxi::{
     JobFound, Operation, ProblemCode, Request, RfidAnalyzeResult, RfidRecordResult, RfidSendResult, TagReadWay,
 };
 use oxiflipper_rfid::Card as Badge;
+use oxiflipper_ui::Wrong;
 
 use crate::{
     Done, Half, Recording, Rfid, Stem, Ways, Work, kinds,
@@ -14,7 +15,7 @@ use crate::{
 };
 
 impl Rfid {
-    pub(super) fn ask_tools(&mut self, request: &Request<'_>) -> Result<(), ProblemCode> {
+    pub(super) fn ask_tools(&mut self, request: &Request<'_>) -> Result<(), Wrong> {
         match request {
             Request::RfidRecord(record) => {
                 let stem = recording_stem(record.path)?.map_or(Stem::New(self.names), Stem::Given);
@@ -39,7 +40,7 @@ impl Rfid {
                 self.run(work);
             }
             Request::RfidKinds(kinds) => self.screen = Screen::Kinds { from: kinds.from, is_over: false },
-            _ => return Err(ProblemCode::Unsupported),
+            _ => return Err(ProblemCode::Unsupported.into()),
         }
         Ok(())
     }
@@ -87,7 +88,7 @@ impl Rfid {
 
 /// The stem of a recording that a program names, with its folder, or none for a new one. A file of another area
 /// is UNSUPPORTED.
-fn recording_stem(path: &str) -> Result<Option<Line>, ProblemCode> {
+fn recording_stem(path: &str) -> Result<Option<Line>, Wrong> {
     if path.is_empty() {
         return Ok(None);
     }
@@ -97,12 +98,12 @@ fn recording_stem(path: &str) -> Result<Option<Line>, ProblemCode> {
 
 /// The file a program names and the recording of its half, which is the one that is there. A path that is not a
 /// recording of this area is UNSUPPORTED.
-fn recording_file(path: &str) -> Result<(Line, Recording), ProblemCode> {
+fn recording_file(path: &str) -> Result<(Line, Recording), Wrong> {
     if !Half::ALL.iter().any(|half| path.ends_with(half.end())) {
-        return Err(ProblemCode::Unsupported);
+        return Err(ProblemCode::Unsupported.into());
     }
-    let file = Line::whole(path).ok_or(ProblemCode::TooLong)?;
-    let mut recording = Recording::of(path).ok_or(ProblemCode::TooLong)?;
+    let file = Line::whole(path).ok_or(Wrong::too_long("path"))?;
+    let mut recording = Recording::of(path).ok_or(Wrong::too_long("path"))?;
     for (index, half) in Half::ALL.into_iter().enumerate() {
         recording.has[index] = path.ends_with(half.end());
     }

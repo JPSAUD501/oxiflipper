@@ -127,6 +127,16 @@ impl Inside for Within {
         tasks::idle()
     }
 
+    fn follow_log(&self, level: Level) {
+        log::follow(match level {
+            Level::Error => Matters::Error,
+            Level::Warning => Matters::Warning,
+            Level::Info => Matters::Info,
+            Level::Debug => Matters::Debug,
+            Level::Trace => Matters::Trace,
+        });
+    }
+
     fn log(&self, after: u32) -> Option<LogLine> {
         let (mut reader, mut room) = (log::reader_after(after), [0; LONGEST]);
         loop {

@@ -37,11 +37,12 @@ use oxiflipper_bluetooth::{Address, Name, information};
 use oxiflipper_card::State;
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_device::Move;
+use oxiflipper_packages::Own as Chosens;
 use oxiflipper_parts::{
     identity::{Identity, Panel},
     keys::{BOUNCE, Contacts},
 };
-use oxiflipper_ports::{Answer, Ask, Card, Desk, Images, Links, Path, Permit};
+use oxiflipper_ports::{Answer, Ask, Card, Chosen, Desk, Images, Links, Path, Permit};
 use oxiflipper_second_core::{About, Me, Shelf};
 use oxiflipper_services::log::Level;
 use oxiflipper_storage::{Error, Stamp};
@@ -111,6 +112,7 @@ mod platform {
     pub mod console;
     pub mod ending;
     pub mod factory_keys;
+    pub mod guise;
     pub mod link;
     pub mod plug;
     pub mod roles;
@@ -322,6 +324,19 @@ fn take_apart() -> Parts {
     Parts { shared, identity, keeper, display: board.display, keys: board.keys, mailbox: board.mailbox }
 }
 
+/// Nobody sets anything while this runs, so the store has all of it.
+struct Settled;
+
+impl Chosen for Settled {
+    fn keep_now(&self) {}
+
+    fn poll_kept(&self, _: &mut Context<'_>) -> Poll<()> {
+        Poll::Ready(())
+    }
+
+    fn restored(&self) {}
+}
+
 /// The first task, which starts the others: what they share is only made for one executor.
 #[embassy_executor::task]
 async fn begin(parts: Parts) {
@@ -346,8 +361,8 @@ async fn begin(parts: Parts) {
         : Machine = Machine::new(*identity, store, keeper, shared.bluetooth, arena, shared)
     ));
     tasks.spawn(defmt::unwrap!(machine::run(machine)));
-    let updating: &Updating =
-        defmt::unwrap!(cortex_m::singleton!(: Updating = Updating::new(Updates::new(machine, arena), arena)));
+    let updating: &Updating = defmt::unwrap!(cortex_m::singleton!(: Updating = Updating::new(
+            Updates::new(machine, Chosens { store, chosen: &Settled }, arena), arena)));
     tasks.spawn(defmt::unwrap!(updating::run(updating, asked)));
 
     let own: &Own = defmt::unwrap!(cortex_m::singleton!(: Own = Own::new(shared, identity, arena)));

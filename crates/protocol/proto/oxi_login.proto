@@ -51,6 +51,9 @@ message LoginResult {
     CARD_FULL = 7;
     // Nothing can be saved on the card.
     CARD_LOCKED = 8;
+    // The file with the count of the logins does not open. The key is good, and the person can go on with it on the
+    // Flipper.
+    COUNT = 9;
   }
   enum Wants {
     NOTHING = 0;

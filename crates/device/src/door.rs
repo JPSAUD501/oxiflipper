@@ -2,6 +2,7 @@
 
 use core::ops::DerefMut;
 
+use oxiflipper_design::Text;
 use oxiflipper_protocol::gui::{InputKey, InputType};
 use oxiflipper_storage::{Blocks, Error, Storage, sd};
 
@@ -31,7 +32,7 @@ pub trait Card {
     async fn identity(&mut self) -> Option<sd::Identity>;
 
     /// The name of the device, which is what the old internal memory is called.
-    fn device_name(&self) -> Option<&str>;
+    fn device_name(&self) -> Option<Text<8>>;
 
     /// Deletes everything on the card, and makes it ready for files. It is refused while somebody holds a file.
     async fn start_format(&mut self) -> Result<Self::Format, Error>;
@@ -116,7 +117,7 @@ pub trait Device {
 }
 
 /// Who the device is, and how it is set.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Facts<'a> {
     /// The number that ST gave to the chip.
     pub chip: [u8; 8],
@@ -132,7 +133,7 @@ pub struct Facts<'a> {
     pub region: u8,
     /// The country that the person set, in letters.
     pub country: &'a str,
-    pub name: Option<&'a str>,
+    pub name: Option<Text<8>>,
     pub firmware: Firmware<'a>,
     /// None while the second core does not answer.
     pub radio: Option<Radio>,

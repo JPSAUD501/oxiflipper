@@ -371,9 +371,10 @@ impl Rfid {
         self.hand.card().is_some_and(|hand| hand.path.is_none())
     }
 
-    /// Whether the card would be lost. What a program said itself, it still has. A card that it had read may not come again.
+    /// Whether the card would be lost. What a program said itself, it still has. A card that it had read may not come again,
+    /// and that one has a screen to go back to.
     fn is_only_here(&self) -> bool {
-        self.waits() && matches!(self.asked, None | Some(Operation::TagRead))
+        self.waits() && (matches!(self.asked, None | Some(Operation::TagRead)) || !self.way.is_empty())
     }
 
     /// The rows of the first screen, with the one for a card that waits when there is one.
@@ -414,6 +415,7 @@ impl Rfid {
                 let felt = if let Done::Used { felt } = self.done { felt } else { 0 };
                 self.done = Done::Used { felt: felt + 1 };
             }
+            (Work::Tell, Told::Over(_)) => return self.turn(Place::Details),
             _ => {}
         }
         self.goes_on(told)
@@ -495,7 +497,7 @@ impl Area for Rfid {
     const CARD: Card = Card {
         name: "rfid",
         title: Both("125 kHz", "125 kHz"),
-        icon: Icon::Card,
+        icon: Icon::Badge,
         is_in_menu: true,
         entries: &[
             Entry { name: "read", words: Both("Read a card", "Ler cartão") },
@@ -701,6 +703,11 @@ impl Area for Rfid {
                 self.turn(Place::Recording(0))
             }
             Screen::Use { .. } => self.back(),
+            // It was read here, and has a file now.
+            Screen::Running { work: Work::Save { .. }, .. } if !self.way.is_empty() && self.is_saved() => {
+                self.way.cut(Place::is_of_thing);
+                self.turn(Place::Ready)
+            }
             // A program's work is over and its result has been read, so the screen it opened over goes.
             Screen::Running { .. } | Screen::Kinds { .. } => self.back(),
             _ => Change::Stay.into(),
@@ -756,7 +763,7 @@ impl Area for Rfid {
         }
     }
 
-    fn heard(&mut self, work: &Work, told: Told<Found>, _: &mut Around<'_, '_, Options>) -> Step {
+    fn heard(&mut self, work: &Work, told: Told<Found>, around: &mut Around<'_, '_, Options>) -> Step {
         if let Some(step) = self.hear_trouble(work, &told) {
             return step;
         }
@@ -808,7 +815,11 @@ impl Area for Rfid {
                 Change::Stay.into()
             }
             (Work::Save { .. }, Told::Found(Found::Taken(free))) => {
-                let Screen::Naming { naming, saving, .. } = &mut self.screen else { return Change::Stay.into() };
+                let Screen::Naming { naming, saving, .. } = &mut self.screen else {
+                    let name = free.as_str().rsplit('/').next().unwrap_or_default();
+                    around.is_free(Line::from_format(format_args!("{name}.rfid")).as_str());
+                    return Change::Stay.into();
+                };
                 *saving = None;
                 naming.is_taken(&free).into()
             }
@@ -830,7 +841,7 @@ impl Area for Rfid {
     fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, Options>) -> Step {
         // Another area was over it, so what was being saved may not have been. The person says it again.
         match &mut self.screen {
-            Screen::Naming { saving, .. } => *saving = None,
+            Screen::Naming { is_known, .. } => *is_known = true,
             Screen::Numbers { is_saving, .. } => *is_saving = false,
             _ => {}
         }
@@ -898,9 +909,16 @@ impl Area for Rfid {
         self.is_only_here() || matches!(self.screen, Screen::Naming { .. })
     }
 
+    fn is_meant(&self, request: &Request<'_>) -> bool {
+        self.is_about_hand(request)
+    }
+
     fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
+        if self.is_about_hand(request) {
+            return self.go_on_with(request).map_err(|wrong| around.refuses(wrong));
+        }
         (self.asked, self.names) = (request.operation(), NewNames::of(around.settings()));
-        self.ask_reading(request)
+        self.ask_reading(request).map_err(|wrong| around.refuses(wrong))
     }
 
     fn found(&self) -> JobFound<'_> {

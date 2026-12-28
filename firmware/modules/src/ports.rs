@@ -6,13 +6,17 @@ use oxiflipper_app::Tell;
 use oxiflipper_area_badusb as badusb;
 use oxiflipper_area_diagnostics::job as diagnostics;
 use oxiflipper_area_files as files;
+use oxiflipper_area_nfc as nfc;
 use oxiflipper_area_pins::{self as pins, Work};
+use oxiflipper_nfc as radio;
 use oxiflipper_ports::{
-    Card, Clock, DoorReader, Ear, Emitter, Files, Images, Keyboard, Modules, Pins, Power, Random, SerialBridge,
-    SerialEar, Slot, Stop, Wires,
+    Card, Clock, DoorReader, Ear, Emitter, Files, Guise, Images, Keyboard, Modules, Near, NearFault, Permit, Pins,
+    Power, Random, SerialBridge, SerialEar, Slot, Stop, Ticks, Wires,
     bench::{Air, Body, Cable, Coil, Inside, Reader},
 };
 use oxiflipper_update::Workspace;
+
+use crate::Begun;
 
 pub struct FilesPorts<'p> {
     pub card: &'p dyn Card,
@@ -63,6 +67,47 @@ pub struct BadusbPorts<'p> {
 impl<'p> BadusbPorts<'p> {
     pub(crate) fn script(self) -> badusb::Ports<'p> {
         badusb::Ports { files: self.files, keyboard: self.keyboard, clock: self.clock }
+    }
+}
+
+/// The antenna for cards. [`Near`] is one long wait with the driver in it, so here the firmware begins that wait in memory
+/// of its own, and a part only asks whether it is over. Whoever gets one waits for it or drops it.
+pub trait Antenna {
+    fn talk<'t>(&'t mut self, reader: &'t mut dyn radio::Reader) -> Begun<'t, Result<(), NearFault>>;
+
+    fn act<'t>(
+        &'t mut self,
+        permit: &'t dyn Permit,
+        guise: &'t Guise,
+        card: &'t mut (dyn radio::Card + Send),
+    ) -> Begun<'t, NearFault>;
+}
+
+struct Lent<'p>(&'p mut dyn Antenna);
+
+impl Near for Lent<'_> {
+    async fn talk(&mut self, reader: &mut dyn radio::Reader) -> Result<(), NearFault> {
+        self.0.talk(reader).await
+    }
+
+    async fn act(&mut self, permit: &impl Permit, guise: &Guise, card: &mut (dyn radio::Card + Send)) -> NearFault {
+        self.0.act(permit, guise, card).await
+    }
+}
+
+pub struct NfcPorts<'p> {
+    pub files: Files<'p>,
+    pub antenna: &'p mut dyn Antenna,
+    pub clock: &'p dyn Clock,
+    /// The time of that clock, for the card that the device is.
+    pub ticks: &'p dyn Ticks,
+    pub random: &'p dyn Random,
+}
+
+impl<'p> NfcPorts<'p> {
+    pub(crate) fn near(self) -> nfc::Ports<'p, impl Near> {
+        let Self { files, antenna, clock, ticks, random } = self;
+        nfc::Ports { files, near: Lent(antenna), clock, ticks, random }
     }
 }
 

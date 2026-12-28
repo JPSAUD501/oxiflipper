@@ -4,8 +4,9 @@
 //! nothing about other tags: `momentum.rs` is for that.
 
 use oxiflipper_nfc::air::{Harm, meet};
-use oxiflipper_nfc::{Card as Chip, Frame, Technology, Trouble, a};
-use oxiflipper_ultralight::{Card, Counters, Emulated, Login, Model, Reading, Secret, Writing};
+use oxiflipper_nfc::file::{load, save};
+use oxiflipper_nfc::{Card as Chip, Checksum, Frame, Protocol, Reply, Technology, Trouble, a};
+use oxiflipper_ultralight::{Card, Counters, Emulated, Loading, Login, Model, Reading, Secret, Writing};
 use proptest::prelude::*;
 
 const PASSWORD: [u8; 4] = [1, 2, 3, 4];
@@ -81,9 +82,31 @@ fn assert_same(read: &Card, tag: &Card) -> Result<(), TestCaseError> {
     Ok(())
 }
 
+fn harm() -> impl Strategy<Value = Harm> {
+    prop_oneof![Just(Harm::Lose), Just(Harm::Break), (0..2100_usize).prop_map(Harm::Flip)]
+}
+
 fn harms() -> impl Strategy<Value = Vec<Harm>> {
-    let harm = prop_oneof![Just(Harm::Lose), Just(Harm::Break), (0..2100_usize).prop_map(Harm::Flip)];
-    prop::collection::vec(prop_oneof![4 => Just(Harm::None), 1 => harm], 0..300)
+    prop::collection::vec(prop_oneof![4 => Just(Harm::None), 1 => harm()], 0..300)
+}
+
+fn text(card: &Card) -> String {
+    let mut writer = save(card);
+    let mut text = Vec::new();
+    let mut piece = [0; 64];
+    loop {
+        match writer.fill(&mut piece) {
+            0 => return String::from_utf8(text).expect("a file is text"),
+            count => text.extend_from_slice(&piece[..count]),
+        }
+    }
+}
+
+/// The card after it was saved and opened.
+fn reopened(card: &Card) -> Card {
+    let mut again = Card::new();
+    load(text(card).as_bytes(), Protocol::Ultralight, &mut Loading::new(&mut again)).expect("it is ours");
+    again
 }
 
 proptest! {
@@ -140,6 +163,37 @@ proptest! {
             }
         }
         prop_assert!(card.is_whole());
+    }
+
+    /// What it says it read is all of it, and the file says the same. The harms are fewer than the times that a question is
+    /// asked: nobody can tell a tag that is silent from one of which every answer is lost.
+    #[test]
+    fn a_loss_is_no_answer(
+        model in model(),
+        seed in 1..=255_u8,
+        harms in prop::collection::vec((0..200_usize, harm()), 0..5),
+        leaves in prop::option::of(0..200_usize),
+    ) {
+        let mut original = tag(model, seed, None);
+        let secret = secret(&original);
+        let mut card = Card::new();
+        let mut at = 0;
+        let ending = read(&mut card, &mut original, secret, |_| {
+            at += 1;
+            if leaves.is_some_and(|leaves| at > leaves) {
+                return Harm::Lose;
+            }
+            harms.iter().find(|(place, _)| *place == at).map_or(Harm::None, |(_, harm)| *harm)
+        });
+        if ending.result == Ok(()) && ending.login != Login::Unheard {
+            assert_same(&card, &original)?;
+        }
+        if !card.is_empty() {
+            prop_assert_eq!(card.model(), model);
+            let again = reopened(&card);
+            prop_assert_eq!(text(&again), text(&card));
+            prop_assert!(again.missing().eq(card.missing()));
+        }
     }
 
     #[test]
@@ -221,6 +275,109 @@ fn a_locked_tag_says_which_pages_stayed() {
     assert_eq!(reader.result(), Some(Ok(())));
     assert_eq!(reader.dialog().stayed().collect::<Vec<_>>(), [5, 14, 20, 21]);
     assert_eq!(reader.dialog().written(), 32);
+}
+
+/// Harms so many of the answers to this command, one after the other.
+fn harming(command: u8, harms: &[Harm]) -> impl FnMut(&Frame) -> Harm {
+    let (mut is_next, mut harms) = (false, harms.iter());
+    move |frame| {
+        let is_answer = core::mem::replace(&mut is_next, frame.bytes().first() == Some(&command));
+        if is_answer { harms.next().copied().unwrap_or(Harm::None) } else { Harm::None }
+    }
+}
+
+#[test]
+fn noise_and_then_silence_is_no_answer() {
+    let mut original = tag(Model::Ntag213, 1, None);
+    let mut card = Card::new();
+    let harms = [Harm::Break, Harm::Lose, Harm::Lose, Harm::Lose, Harm::Lose];
+    let ending = read(&mut card, &mut original, None, harming(0x60, &harms));
+    assert_eq!((ending.result, card.is_empty()), (Err(Trouble::Damaged), true));
+    let ending = read(&mut card, &mut original, None, harming(0x3C, &harms));
+    assert_eq!((ending.result, card.known()), (Err(Trouble::Damaged), 0));
+}
+
+#[test]
+fn what_a_tag_has_is_asked_as_often_as_its_model() {
+    let mut original = tag(Model::Ultralight11, 1, None);
+    for command in [0x60, 0x3C, 0x39, 0x3E] {
+        let mut card = Card::new();
+        let ending = read(&mut card, &mut original, None, harming(command, &[Harm::Lose; 4]));
+        assert_eq!(ending.result, Ok(()));
+        let theirs = (original.signature, original.counters, original.tearing);
+        assert_eq!((card.signature, card.counters, card.tearing), theirs, "{command:02X}");
+    }
+}
+
+/// A tag that gives a page too many at once.
+struct Generous<'a> {
+    chip: a::Chip<Emulated<'a>>,
+    answer: Frame,
+}
+
+impl Chip for Generous<'_> {
+    fn heard(&mut self, frame: &Frame) -> Reply<'_> {
+        let is_read = frame.bytes().first() == Some(&0x30);
+        match self.chip.heard(frame) {
+            Reply::Send { frame, after, is_last } if is_read && frame.bytes().len() == 18 => {
+                self.answer.clear();
+                self.answer.extend(&[7; 20]);
+                self.answer.push_checksum(Checksum::A);
+                Reply::Send { frame: &self.answer, after, is_last }
+            }
+            reply => reply,
+        }
+    }
+
+    fn field_lost(&mut self) {
+        self.chip.field_lost();
+    }
+}
+
+#[test]
+fn an_answer_that_is_too_long_is_not_a_password() {
+    let mut original = tag(Model::Ultralight, 1, None);
+    let mut card = Card::new();
+    let chip = a::Chip::new(original.identity, Emulated::new(&mut original, 99));
+    let mut chip = Generous { chip, answer: Frame::new() };
+    let mut reader = a::Reader::new(Reading::new(&mut card));
+    assert!(meet(&mut reader, &mut [(Technology::A, &mut chip)], |_| Harm::None, 20_000));
+    assert_eq!((reader.result(), card.known()), (Some(Err(Trouble::Unexpected)), 0));
+}
+
+#[test]
+fn a_counter_that_nobody_read_is_not_zero_in_the_file() {
+    for (model, command) in [(Model::Ultralight11, 0x39), (Model::Ultralight11, 0x3E), (Model::Ntag213, 0x39)] {
+        let mut original = tag(model, 1, None);
+        let mut card = Card::new();
+        read(&mut card, &mut original, None, harming(command, &[Harm::Break; 5]));
+        let again = reopened(&card);
+        assert_eq!(again.counters[2], card.counters[2]);
+        if model == Model::Ultralight11 {
+            assert_eq!(again.tearing, card.tearing);
+        }
+        assert_eq!(text(&again), text(&card));
+    }
+}
+
+#[test]
+fn a_hole_is_where_it_was_after_it_was_saved() {
+    let mut original = tag(Model::NtagI2cPlus2k, 1, Some((8, true)));
+    let mut card = Card::new();
+    assert_eq!(read(&mut card, &mut original, None, |_| Harm::None).result, Ok(()));
+    let (first, last) = (card.missing().next().expect("a hole"), card.missing().last().expect("another"));
+    assert!(first.end < last.start && last.end == card.total());
+    assert_eq!(reopened(&card).missing().collect::<Vec<_>>(), card.missing().collect::<Vec<_>>());
+}
+
+#[test]
+fn a_yes_with_a_wrong_bit_is_no_refusal() {
+    let mut original = tag(Model::NtagI2c1k, 1, None);
+    for bit in 0..4 {
+        let mut card = Card::new();
+        let ending = read(&mut card, &mut original, None, harming(0xC2, &[Harm::Lose, Harm::Flip(bit)]));
+        assert_eq!((ending.result, card.is_whole()), (Ok(()), true), "{bit}");
+    }
 }
 
 #[test]

@@ -10,7 +10,7 @@ use std::{
 };
 
 use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
-use oxiflipper_client::{Device, Error, Save, Wait};
+use oxiflipper_client::{Device, Error, Save};
 use oxiflipper_findmy::{Contents, FOLDER, Pair, PrivateKey, PublicKey};
 use p224::elliptic_curve::point::AffineCoordinates as _;
 use serde_json::{Value, json};
@@ -73,7 +73,7 @@ pub fn make(typed: &ArgMatches, device: impl FnOnce() -> Result<Device, Error>) 
     // Whether there is one is known before anything is written.
     let device = typed.get_flag("to-flipper").then(device).transpose()?;
     if let Some(device) = &device {
-        make_folder(device)?;
+        device.make_folder(FOLDER)?;
     }
     fs::create_dir_all(KEYS).map_err(|why| Error::Here { path: KEYS.into(), why })?;
 
@@ -112,18 +112,6 @@ pub fn make(typed: &ArgMatches, device: impl FnOnce() -> Result<Device, Error>) 
         made.push(json!({ "public": there, "private": private }));
     }
     Ok((json!({ "keys": made }), lines.join("\n")))
-}
-
-/// The folder of the app, and the one that it is in.
-fn make_folder(device: &Device) -> Result<(), Error> {
-    let above = FOLDER.rsplit_once('/').map(|(above, _)| above);
-    for folder in above.into_iter().chain([FOLDER]) {
-        match device.run("files.folder", json!({ "path": folder }), &mut Wait::for_the_end()) {
-            Err(error) if error.code() != "EXISTS" => return Err(error),
-            _ => {}
-        }
-    }
-    Ok(())
 }
 
 fn text(pairs: &[Pair], contents: Contents) -> String {

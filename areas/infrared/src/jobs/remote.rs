@@ -58,7 +58,7 @@ async fn send(
             return go_out(unlit, &signal, how, is_toggled, stop, tell).await;
         }
         What::Given(signal) => {
-            let signal = given(signal, held).ok_or(Reason::Gone)?;
+            let signal = given(files, signal, held).await?;
             return go_out(unlit, &signal, how, is_toggled, stop, tell).await;
         }
         What::Saved { path, place } => {

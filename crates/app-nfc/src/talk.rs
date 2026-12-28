@@ -319,6 +319,7 @@ impl Reader for Single {
                 Step::Send(Send { technology: *technology, frame, gap: *gap, listen: *listen })
             }
             Mail::TurnOff(time) => Step::Reset(*time),
+            Mail::Wait(time) => Step::Wait(*time),
             _ => Step::Over,
         }
     }

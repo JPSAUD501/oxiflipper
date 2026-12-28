@@ -7,7 +7,6 @@
 use core::alloc::Layout;
 use core::cell::Cell;
 use core::future::Future;
-use core::marker::PhantomData;
 use core::mem;
 use core::panic::Location;
 use core::pin::Pin;
@@ -52,8 +51,8 @@ pub fn ended(done: Result<(), ProblemCode>) -> Ending {
     }
 }
 
-type Doing<'j> = dyn Future<Output = Ending> + 'j;
-type Begin<A> = unsafe fn(NonNull<u8>, Job<'static, A>) -> NonNull<Doing<'static>>;
+type Doing = dyn Future<Output = Ending>;
+type Begin<A> = unsafe fn(NonNull<u8>, Job<'static, A>) -> NonNull<Doing>;
 
 /// The start of a part, which is the start of its image too. It does not say of which area it is: the firmware knows that
 /// from the name of the file.
@@ -152,30 +151,35 @@ impl Head {
         let job = unsafe { mem::transmute::<Job<'j, A>, Job<'static, A>>(job) };
         // SAFETY: `new` made it from this type, as the caller promises.
         let begin = unsafe { mem::transmute::<*const (), Begin<A>>(self.begin) };
-        // SAFETY: as the caller promises.
-        Begun { doing: unsafe { begin(place, job) }, _job: PhantomData }
+        // SAFETY: as the caller promises, and nobody else gets it.
+        unsafe { Begun::new(begin(place, job)) }
     }
 }
 
-/// A work that goes on in a place that is not its own. What it had is given back when this is dropped.
-pub struct Begun<'j> {
-    doing: NonNull<Doing<'static>>,
-    _job: PhantomData<&'j mut ()>,
-}
+/// Something that goes on in a place that is not its own, such as a work. What it had is given back when this is dropped.
+pub struct Begun<'j, T = Ending>(NonNull<dyn Future<Output = T> + 'j>);
 
-impl Future for Begun<'_> {
-    type Output = Ending;
-
-    fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Ending> {
-        // SAFETY: `put` wrote it, nothing else leads to it, and it stays where it is until `drop`.
-        unsafe { Pin::new_unchecked(self.doing.as_mut()) }.poll(context)
+impl<'j, T> Begun<'j, T> {
+    /// # Safety
+    /// Nothing else leads to it, and it stays where it is until this is dropped, which drops it too.
+    pub unsafe fn new(doing: NonNull<dyn Future<Output = T> + 'j>) -> Self {
+        Self(doing)
     }
 }
 
-impl Drop for Begun<'_> {
+impl<T> Future for Begun<'_, T> {
+    type Output = T;
+
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<T> {
+        // SAFETY: as whoever made this promised.
+        unsafe { Pin::new_unchecked(self.0.as_mut()) }.poll(context)
+    }
+}
+
+impl<T> Drop for Begun<'_, T> {
     fn drop(&mut self) {
-        // SAFETY: `put` wrote it, and this is the only time that it is dropped.
-        unsafe { self.doing.drop_in_place() };
+        // SAFETY: the same, and this is the only time that it is dropped.
+        unsafe { self.0.drop_in_place() };
     }
 }
 
@@ -183,10 +187,7 @@ fn door<A: Area, const NUMBER: u8>() -> &'static dyn Door<A> {
     A::code(NUMBER)
 }
 
-unsafe fn begin<A: Part<NUMBER>, const NUMBER: u8>(
-    place: NonNull<u8>,
-    job: Job<'static, A>,
-) -> NonNull<Doing<'static>> {
+unsafe fn begin<A: Part<NUMBER>, const NUMBER: u8>(place: NonNull<u8>, job: Job<'static, A>) -> NonNull<Doing> {
     // SAFETY: the same promise, and `Head::new` asked for the size of the same function.
     unsafe { put(place, job, <A as Part<NUMBER>>::perform) }
 }
@@ -195,7 +196,7 @@ unsafe fn put<A: Works, F: Future<Output = Ending> + 'static>(
     place: NonNull<u8>,
     job: Job<'static, A>,
     perform: fn(Job<'static, A>) -> F,
-) -> NonNull<Doing<'static>> {
+) -> NonNull<Doing> {
     let place = place.cast::<F>();
     // SAFETY: the place is wide enough and nobody else's.
     unsafe { place.write(perform(job)) };

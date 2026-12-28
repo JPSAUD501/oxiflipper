@@ -147,6 +147,9 @@ pub struct About {
     /// Its file says that it sends: by radio, by infrared, over Bluetooth, or as a card in front of a reader. One whose
     /// file does not say so is let send nothing.
     pub transmits: bool,
+    /// Its file says that it is a game or that it plays something, whatever folder it is in. The dolphin has points for a
+    /// mod that works, and none for the time that one passes with this.
+    pub is_for_fun: bool,
     /// The version of Oxiflipper that it is for, and the one that is here.
     pub made_for: Text<16>,
     pub here: Text<16>,

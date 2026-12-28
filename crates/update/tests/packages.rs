@@ -10,7 +10,7 @@ use common::{Flipper, made_up, ours, package, package_of_another, theirs};
 use oxiflipper_bundle::{archive, dfu, gzip};
 use oxiflipper_pretend::run as finish;
 use oxiflipper_rescue::{Crc, PAGE, PackageReader, Page};
-use oxiflipper_storage::Storage;
+use oxiflipper_storage::{Blocks as _, Storage};
 use oxiflipper_update::{
     Checked, Device, PICTURES, Part, Problem, Reason, Step, UNTOLD, Unpacker, Workspace, check, check_files,
 };
@@ -139,16 +139,26 @@ fn a_file_that_is_no_firmware_for_this_chip_is_refused() {
     }
 }
 
-#[test]
-fn a_radio_stack_in_a_package_is_checked_and_left_alone() {
-    let stack = vec![0x5a; 9000];
-    let mut files = with("radio.bin", stack.clone());
-    let sum = Crc::of(&stack).to_le_bytes().map(|byte| format!("{byte:02X}")).join(" ");
+/// Its sum, as a description has it.
+fn sum_of(stack: &[u8]) -> String {
+    Crc::of(stack).to_le_bytes().map(|byte| format!("{byte:02X}")).join(" ")
+}
+
+/// Without the sum of it.
+fn with_radio(stack: &[u8]) -> Files {
+    let mut files = with("radio.bin", stack.to_vec());
     for line in ["Radio: radio.bin", "Radio address: 00 70 0D 08", "Radio version: 01 14 00 00 02 03"] {
         change_line(&mut files, line);
     }
+    files
+}
+
+#[test]
+fn a_radio_stack_in_a_package_is_checked_and_left_alone() {
+    let stack = vec![0x5a; 9000];
+    let mut files = with_radio(&stack);
     assert_eq!(why(&files), (Step::Check, Reason::Damaged, Some(Part::Radio)));
-    change_line(&mut files, &format!("Radio CRC: {sum}"));
+    change_line(&mut files, &format!("Radio CRC: {}", sum_of(&stack)));
     let radio = checked(&files, &DEVICE).expect("a package").package.radio;
     assert_eq!((radio.address, radio.version), (0x080d_7000, [1, 20, 0, 0, 2, 3]));
     for (there, is_other) in [(None, false), (Some([1, 20, 0, 0, 2, 3]), false), (Some([1, 20, 0, 0, 2, 1]), true)] {
@@ -163,6 +173,42 @@ fn a_radio_stack_in_a_package_is_checked_and_left_alone() {
     let before = flipper.chip.bytes[stack..].to_vec();
     flipper.update().expect("an update");
     assert!(flipper.chip.bytes[stack..] == before);
+}
+
+#[test]
+fn a_card_that_cannot_be_read_says_which_file_it_was_about() {
+    let radio = made_up(8, Page::START, 9000);
+    let mut files = with_radio(&radio);
+    change_line(&mut files, &format!("Radio CRC: {}", sum_of(&radio)));
+    for (name, part) in [
+        ("updater.bin", Part::Loader),
+        ("firmware.dfu", Part::Firmware),
+        ("radio.bin", Part::Radio),
+        ("resources.tar.gz", Part::Resources),
+    ] {
+        let mut flipper = Flipper::new(&ours(2, PAGE));
+        flipper.put("it", &files);
+        flipper.ask("it");
+        // One block, as near to the middle as there is one.
+        let file = &files[name];
+        let piece = &file[file.len() / 2 / 512 * 512..];
+        let is_it = |block: &[u8; 512]| block.iter().zip(piece).all(|(there, wanted)| there == wanted);
+        let block = finish(async {
+            let mut card = flipper.card.clone();
+            let mut block = [[0; 512]];
+            for at in 0..card.count() {
+                card.read(at, &mut block).await.expect("a card");
+                if is_it(&block[0]) {
+                    return at;
+                }
+            }
+            panic!("{name} is on the card")
+        });
+        flipper.card.damage(block);
+        let problem = flipper.update().expect_err("it cannot be read");
+        assert_eq!((problem.step, problem.reason, problem.part), (Step::Check, Reason::CardRead, Some(part)));
+        assert_eq!(flipper.chip.power.writes, 0, "{name}");
+    }
 }
 
 #[test]
@@ -216,6 +262,36 @@ fn a_piece_outside_of_our_part_of_the_flash_is_refused() {
     huge[11 + 274 + 4..][..4].copy_from_slice(&u32::MAX.to_le_bytes());
     huge.truncate(huge.len() - 16);
     assert_eq!(why(&with("firmware.dfu", close(huge))).1, Reason::Outside);
+}
+
+/// Nobody makes one like this, and the format has it.
+#[test]
+fn a_firmware_in_two_targets_is_written_whole() {
+    let whole = theirs(4, 12 * PAGE + 100);
+    let one = dfu(Page::START, &whole);
+    let pieces: Vec<_> = whole.chunks(PAGE).collect();
+    let target = |pages: std::ops::Range<usize>| {
+        let mut target = one[11..11 + 274].to_vec();
+        target[270..].copy_from_slice(&(pages.len() as u32).to_le_bytes());
+        for page in pages {
+            target.extend((Page::START + (page * PAGE) as u32).to_le_bytes());
+            target.extend((pieces[page].len() as u32).to_le_bytes());
+            target.extend(pieces[page]);
+        }
+        let size = target.len() as u32 - 274;
+        target[266..270].copy_from_slice(&size.to_le_bytes());
+        target
+    };
+    // The one that comes later goes to the start.
+    let mut file = [one[..11].to_vec(), target(7..13), target(0..7)].concat();
+    file[10] = 2;
+    let mut files = package_of_another(&whole).files();
+    files.insert("firmware.dfu".to_owned(), close(file));
+    let mut flipper = Flipper::new(&ours(2, PAGE));
+    flipper.put("it", &files);
+    flipper.ask("it");
+    flipper.update().expect("an update");
+    assert!(flipper.chip.has(&whole));
 }
 
 #[test]
@@ -359,6 +435,8 @@ fn a_package_that_momentum_made_is_read() {
         (options.reference[..4].to_vec(), options.compared[..4].to_vec()),
         (vec![0xaa, 0x79, 0x8f, 0x0d], vec![0xff, 0x7f, 0x8f, 0x0f])
     );
+    // Those that Momentum would write. No page has the address of an option byte, so they are only read.
+    assert_eq!(options.corrected[..4], [0x00, 0x7e, 0x8f, 0x0f]);
     // This device has others, and that is told and refuses nothing.
     assert!(checked.has_other_options);
 }
