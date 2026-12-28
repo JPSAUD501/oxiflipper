@@ -428,7 +428,7 @@ class Walk:
         self.new, self.old = written(blank, package), written(blank, older)
         self.end = max(at + len(piece) for at, piece in package)
         self.card, self.used = scratch / "card", scratch / "used"
-        make_card(self.card, 64, {"new": self.bundle}, "new")
+        make_card(self.card, 256, {"new": self.bundle}, "new")
         self.takes = 1.0
         """How long an update takes here, in seconds. A busy computer needs longer."""
 
