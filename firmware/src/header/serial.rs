@@ -26,6 +26,7 @@ use embassy_stm32::{
 use embassy_sync::{blocking_mutex::CriticalSectionMutex, waitqueue::AtomicWaker};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_header::{Ear, Heard, Line, Pin, Registers, Unfit, Wrong};
+use oxiflipper_ports::Uart;
 
 use super::{
     Claim, Header, Loose, Parts, Refusal, Wire,
@@ -45,6 +46,15 @@ pub enum Which {
     Usart,
     /// C1 sends and C0 hears.
     Lpuart,
+}
+
+impl From<Uart> for Which {
+    fn from(uart: Uart) -> Self {
+        match uart {
+            Uart::First => Self::Usart,
+            Uart::Second => Self::Lpuart,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

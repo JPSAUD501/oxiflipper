@@ -11,7 +11,7 @@ use core::{
 
 use embassy_futures::select::{Either3, select3};
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_catalog::System;
+use oxiflipper_catalog::{System, waits_for_modules_on};
 use oxiflipper_design::{Key, Signal};
 use oxiflipper_parts::{
     identity::Panel,
@@ -30,6 +30,7 @@ use crate::{
     calendar,
     display::{self, Display},
     feedback,
+    header::{modules, serial::Which},
     keys::{self, Keys},
     light::{self, Wish},
     platform::condition,
@@ -139,6 +140,7 @@ pub async fn run(wires: Wires) {
         if let Some(order) = shell.order(|_| Some(0)) {
             shell.tell(order.number, Told::Over(Ending::Failed(ProblemCode::Unsupported)));
         }
+        modules::listen(waits_for_modules_on(shell.app()).map(Which::from));
         look_at_the_device(shell);
         let power = power::known();
         let has = (power.is_low, power.empty != Notice::None);

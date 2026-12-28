@@ -2,7 +2,7 @@
 
 use oxiflipper_ports as ports;
 use oxiflipper_ui::{
-    Both, Choice, Stays, options,
+    Both, Choice, NoOptions, Stays, options,
     options::{Number, Rgb},
 };
 
@@ -241,6 +241,29 @@ impl From<Port> for ports::Uart {
         match port {
             Port::First => Self::First,
             Port::Second => Self::Second,
+        }
+    }
+}
+
+/// Also where this area is not shown yet, so that whoever has the pins asks the same way in both.
+pub trait ForModules {
+    /// Where the device waits for a module to call. It does not when the person turned that off.
+    fn waits_on(&self) -> Option<ports::Uart>;
+}
+
+/// Nobody could choose anything, so it is as on a new Flipper.
+impl ForModules for NoOptions {
+    fn waits_on(&self) -> Option<ports::Uart> {
+        Some(ports::Uart::First)
+    }
+}
+
+impl ForModules for Options {
+    fn waits_on(&self) -> Option<ports::Uart> {
+        match self.modules_listen {
+            Listen::First => Some(ports::Uart::First),
+            Listen::Second => Some(ports::Uart::Second),
+            Listen::Off => None,
         }
     }
 }

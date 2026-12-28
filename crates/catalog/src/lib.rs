@@ -33,8 +33,14 @@ oxiflipper_ui::areas! {
 }
 
 pub use oxiflipper_area_pins::TvColors;
+use oxiflipper_ports::Uart;
 
 /// The colors that go out with each picture of the display, for the TV of a Video Game Module.
 pub fn tv_colors<M: oxiflipper_ui::Memory>(system: &System<M>, look: &oxiflipper_ui::settings::Look) -> TvColors {
     oxiflipper_area_pins::ForTv::tv_colors(&system.options.pins, look)
+}
+
+/// Where the device waits for a module to call. It does not when the person turned that off.
+pub fn waits_for_modules_on<M: oxiflipper_ui::Memory>(system: &System<M>) -> Option<Uart> {
+    oxiflipper_area_pins::ForModules::waits_on(&system.options.pins)
 }

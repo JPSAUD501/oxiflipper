@@ -33,6 +33,7 @@ oxiflipper-area-scripts = { path = "../../areas/scripts" }
 oxiflipper-area-settings = { path = "../../areas/settings" }
 oxiflipper-area-subghz = { path = "../../areas/subghz" }
 oxiflipper-area-update = { path = "../../areas/update" }
+oxiflipper-ports.workspace = true
 oxiflipper-ui.workspace = true
 
 [dev-dependencies]
@@ -60,7 +61,6 @@ oxiflipper-modules.workspace = true
 oxiflipper-nfc = { path = "../../protocols/nfc" }
 oxiflipper-packages.workspace = true
 oxiflipper-packs = { path = "../packs" }
-oxiflipper-ports.workspace = true
 oxiflipper-pretend.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-rescue.workspace = true

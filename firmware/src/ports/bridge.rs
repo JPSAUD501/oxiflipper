@@ -21,14 +21,14 @@ use oxiflipper_usb::{By, Gone, LAST_WORDS, Raised, State, User};
 
 use super::{
     pins::wired,
-    serial_ear::{TURNS, level, which},
+    serial_ear::{TURNS, level},
 };
 use crate::{
     arena::Arena,
     header::{
         Header, Loose,
         owner::{Ask, Loan, Wish},
-        serial::{self, AWAY, Closed, Port},
+        serial::{self, AWAY, Closed, Port, Which},
     },
     placed::Placed,
     platform::cable::{Claim, Guest, Role, Stage, Users},
@@ -193,7 +193,7 @@ struct Lines<'h> {
 
 impl<'h> Pins<'h> {
     fn open(header: &Header<'h>, how: &Bridge) -> Result<Self, Closed> {
-        let mut port = Port::new(header, which(how.uart), START)?;
+        let mut port = Port::new(header, Which::from(how.uart), START)?;
         if let Some(sends_high) = how.sends_high {
             port.speaks.take_turns(header.pin(TURNS)?, level(sends_high));
         }
@@ -216,7 +216,7 @@ impl Lines<'_> {
 
 /// The port, and pin 4 when it says who talks.
 fn needs(how: &Bridge) -> Parts {
-    let port = which(how.uart).parts();
+    let port = Which::from(how.uart).parts();
     if how.sends_high.is_some() { port.and(Parts::pin(TURNS)) } else { port }
 }
 
