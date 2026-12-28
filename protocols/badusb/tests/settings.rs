@@ -24,11 +24,9 @@ fn written(settings: &Settings) -> String {
     String::from_utf8_lossy(&file[..length]).into_owned()
 }
 
-#[test]
-fn the_file_is_read_and_written_as_momentum_does() {
-    let golden = open("old-settings/badusb");
-    let file = |name: &str| golden.cases().iter().find(|case| case.name() == name).map(|case| case.quoted("file"));
-    let changed = Settings {
+/// What "all is changed" says.
+fn changed() -> Settings {
+    Settings {
         layout: Name::new("/ext/badusb/assets/layouts/pt-BR.kl"),
         is_bluetooth: true,
         remembers: false,
@@ -38,7 +36,40 @@ fn the_file_is_read_and_written_as_momentum_does() {
         maker: Name::new("Acme"),
         product: Name::new("Keyboard 104"),
         numbers: [1133, 50475],
-    };
+    }
+}
+
+#[test]
+fn a_line_that_is_missing_changes_only_its_own_option() {
+    let golden = open("old-settings/badusb");
+    let case = golden.cases().iter().find(|case| case.name() == "all is changed").expect("it was recorded");
+    let file = String::from_utf8(case.quoted("file")).expect("it is a text");
+    let first = Settings::default();
+    let [vendor, product] = first.numbers;
+    let without = [
+        ("layout", Settings { layout: first.layout, ..changed() }),
+        ("interface", Settings { is_bluetooth: first.is_bluetooth, ..changed() }),
+        ("ble_bonding", Settings { remembers: first.remembers, ..changed() }),
+        ("ble_pairing", Settings { pairing: first.pairing, ..changed() }),
+        ("ble_name", Settings { name: first.name, ..changed() }),
+        ("ble_mac", Settings { address: first.address, ..changed() }),
+        ("usb_manuf", Settings { maker: first.maker, ..changed() }),
+        ("usb_product", Settings { product: first.product, ..changed() }),
+        ("usb_vid", Settings { numbers: [vendor, changed().numbers[1]], ..changed() }),
+        ("usb_pid", Settings { numbers: [changed().numbers[0], product], ..changed() }),
+    ];
+    for (key, settings) in without {
+        let rest: String = file.split_inclusive('\n').filter(|line| !line.starts_with(&format!("{key}:"))).collect();
+        assert!(rest.len() < file.len(), "{key} is in the file");
+        assert_eq!(read(rest.as_bytes(), 512), (Ok(settings), Vec::new()), "without {key}");
+    }
+}
+
+#[test]
+fn the_file_is_read_and_written_as_momentum_does() {
+    let golden = open("old-settings/badusb");
+    let file = |name: &str| golden.cases().iter().find(|case| case.name() == name).map(|case| case.quoted("file"));
+    let changed = changed();
     assert_eq!(read(&file("all is changed").expect("it was recorded"), 512), (Ok(changed), Vec::new()));
 
     for case in golden.cases() {

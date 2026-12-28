@@ -37,7 +37,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/rust
-      - run: cargo test --locked
+      - run: cargo test --locked --no-fail-fast
 
   firmware:
     runs-on: ubuntu-24.04

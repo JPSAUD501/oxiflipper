@@ -219,3 +219,10 @@ opt-level = "z"
 # The reader of scripts is there once for each language, so it is compiled where it is used, and that is here.
 [profile.release.package.oxiflipper-firmware-script]
 opt-level = "z"
+
+# But a reader does not wait when the device is a tag: these two decide what it says, in the 86 µs that it has for that.
+[profile.parts.package.oxiflipper-nfc]
+opt-level = "s"
+
+[profile.parts.package.oxiflipper-ultralight]
+opt-level = "s"

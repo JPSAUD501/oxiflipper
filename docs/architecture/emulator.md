@@ -118,7 +118,7 @@ A test drives both chips over the monitor of the emulator, and is all that is ar
 | --- | --- | --- |
 | CC1101 | [`subghz_radio_test.rs`](../../firmware/examples/subghz_radio_test.rs) | [`subghz.py`](../../scripts/radios-test/subghz.py) |
 | The same, as a job of the firmware has it | [`subghz_test.rs`](../../firmware/examples/subghz_test.rs) | [`run.py`](../../scripts/subghz-test/run.py) |
-| ST25R3916 | [`nfc_radio_test.rs`](../../firmware/examples/nfc_radio_test.rs) | [`nfc.py`](../../scripts/radios-test/nfc.py) |
+| ST25R3916, and then the [parts](modules.md) that read a tag, write one and are one | [`nfc_radio_test.rs`](../../firmware/examples/nfc_radio_test.rs), which `cargo modules --example` builds | [`nfc.py`](../../scripts/radios-test/nfc.py) |
 | The same, with cards of each family | [`nfc_test.rs`](../../firmware/examples/nfc_test.rs) | [`cards.py`](../../scripts/radios-test/cards.py) |
 | The same, as a person and a program have it | [`nfc_area_test.rs`](../../firmware/examples/nfc_area_test.rs) | [`run.py`](../../scripts/nfc-area-test/run.py) |
 

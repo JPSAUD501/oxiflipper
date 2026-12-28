@@ -182,10 +182,13 @@ pub fn kind_of(path: &str) -> Option<Kind> {
 /// The ends of the names of all files of the same thing: see [`Thing`](oxiflipper_ui::Thing).
 pub fn parts_of(path: &str) -> Kinds {
     const CARD: &[&str] = &[".nfc", ".shd"];
+    const BADGE: &[&str] = &[".rfid", ".shd"];
     const RECORDING: &[&str] = &[".ask.raw", ".psk.raw"];
     const LOGIN: &[&str] = &["key.u2f", "cnt.u2f"];
     Kinds::of(if ends_with(path, ".nfc") {
         CARD
+    } else if ends_with(path, ".rfid") {
+        BADGE
     } else if RECORDING.iter().any(|end| ends_with(path, end)) {
         RECORDING
     } else if is_login(path) {

@@ -23,8 +23,8 @@ use super::{
     read::classic_of,
 };
 use crate::{
-    DRAFT, FOLDER,
-    card::{InHand, Kind},
+    CHANGES, DRAFT, ENDING, FOLDER,
+    card::{InHand, Kind, without},
     held::{BLOCKS, Dump, Held, Log, MESSAGE, ROOM},
     part::{Cards, Every, Family, takes},
     said,
@@ -33,8 +33,6 @@ use crate::{
 
 /// Made when it is missing. Whatever is somewhere else has a folder already.
 const CARDS: Folder = Folder::new("nfc");
-const ENDING: &str = ".nfc";
-const CHANGES: &str = ".shd";
 
 pub(super) fn place(path: &str) -> Result<Path<'_>, Error> {
     let path = path.strip_prefix("/ext/").ok_or(Error::NotFound)?;
@@ -50,7 +48,13 @@ pub(super) fn path_of(name: &str) -> Line {
 
 /// Where the changes of a card are. None for a file that is one itself, and for the draft, which is always the last one.
 fn changes_of(path: &str) -> Option<Line> {
-    path.strip_suffix(ENDING).filter(|_| path != DRAFT).map(|path| Line::from_format(format_args!("{path}{CHANGES}")))
+    without(path, ENDING).filter(|_| path != DRAFT).map(|name| Line::from_format(format_args!("{name}{CHANGES}")))
+}
+
+/// The other file of the same card: its changes, or what they are the changes of.
+fn beside(path: &str) -> Option<Line> {
+    let card = || without(path, CHANGES).map(|name| Line::from_format(format_args!("{name}{ENDING}")));
+    changes_of(path).or_else(card)
 }
 
 pub(super) async fn is_there(files: &mut Files<'_>, path: &str) -> Result<bool, Trouble> {
@@ -61,9 +65,21 @@ pub(super) async fn is_there(files: &mut Files<'_>, path: &str) -> Result<bool, 
     }
 }
 
+/// Whether something has this name. What was changed of a card has it too when that card is gone, or the next one with the
+/// name would open as the old one.
+pub(super) async fn is_taken(files: &mut Files<'_>, path: &str) -> Result<bool, Trouble> {
+    if is_there(files, path).await? {
+        return Ok(true);
+    }
+    match beside(path) {
+        Some(other) => is_there(files, other.as_str()).await,
+        None => Ok(false),
+    }
+}
+
 /// Whether a file can get this name. The folder of the cards is made when it is missing.
 pub(super) async fn room(files: &mut Files<'_>, path: &str) -> Result<Room, Trouble> {
-    if is_there(files, path).await? {
+    if is_taken(files, path).await? {
         return Ok(Room::Taken);
     }
     let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
@@ -73,13 +89,13 @@ pub(super) async fn room(files: &mut Files<'_>, path: &str) -> Result<Room, Trou
 
 /// This name of a card, or the next one that no card has.
 pub(super) async fn free_name(files: &mut Files<'_>, name: &str) -> Result<Line, Trouble> {
-    let free = first_free(name, async |name| is_there(files, path_of(name).as_str()).await).await?;
+    let free = first_free(name, async |name| is_taken(files, path_of(name).as_str()).await).await?;
     free.ok_or(Trouble::Card(Error::Exists))
 }
 
 /// The same for a path with its ending.
 pub(super) async fn free_path(files: &mut Files<'_>, path: &str) -> Result<Line, Trouble> {
-    first_free(path, async |path| is_there(files, path).await).await?.ok_or(Trouble::Card(Error::Exists))
+    first_free(path, async |path| is_taken(files, path).await).await?.ok_or(Trouble::Card(Error::Exists))
 }
 
 /// Reads a card into the memory, with what was changed of it.
@@ -319,7 +335,10 @@ pub(super) async fn write<C: Cards>(files: &mut Files<'_>, path: &str, dump: &mu
 /// Keeps what is in the memory next to the file, which stays as it is.
 pub(super) async fn write_change<C: Cards>(files: &mut Files<'_>, path: &Line, dump: &mut Dump) -> Result<(), Trouble> {
     let changes = changes_of(path.as_str());
-    write::<C>(files, changes.as_ref().unwrap_or(path).as_str(), dump).await
+    let is_last = path.as_str() == DRAFT || without(path.as_str(), CHANGES).is_some();
+    // Whatever else it is, nobody could undo what is written over it.
+    let path = changes.as_ref().or(is_last.then_some(path)).ok_or(Trouble::Code(ProblemCode::Unsupported))?;
+    write::<C>(files, path.as_str(), dump).await
 }
 
 /// The same for what is in hand, which goes on being unkept when the SD card does not take it.

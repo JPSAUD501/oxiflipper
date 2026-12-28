@@ -3495,6 +3495,7 @@ dependencies = [
  "oxiflipper-area-home",
  "oxiflipper-area-ibutton",
  "oxiflipper-area-infrared",
+ "oxiflipper-area-nfc",
  "oxiflipper-area-subghz",
  "oxiflipper-catalog",
  "oxiflipper-client",
@@ -3508,6 +3509,7 @@ dependencies = [
  "oxiflipper-storage",
  "oxiflipper-subghz",
  "oxiflipper-ui",
+ "oxiflipper-ultralight",
  "prost",
 ]
 

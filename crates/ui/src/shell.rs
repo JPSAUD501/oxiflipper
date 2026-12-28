@@ -9,7 +9,7 @@ use core::{cell::RefCell, mem::MaybeUninit};
 use oxiflipper_design::{
     Action, Begins, Canvas, Color, Content, Cue, Detail, Fit, Frame, Icon, Key, Line, List, Meaning, Message, Moment,
     Motion, NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Touch, Trail, Turn, View, leap,
-    system::{self, CLOSING, COMMAND, START},
+    system::{self, ASKING, CLOSING, COMMAND, START},
     theme::Theme,
 };
 use oxiflipper_protocol::{
@@ -451,6 +451,7 @@ impl<A: App> Shell<A> {
         // To forget it opens the device, and half of it is erased.
         if self.settings.code.is_some() && !self.keeper.is_erasing() {
             (self.now, self.scene, self.is_stale) = (now, Some((Scene::Forgot, now)), true);
+            (self.saying, self.started) = (Some((ASKING, now)), Some(ASKING));
             self.fingers.guards.wait(Key::Ok, ASKED, now);
         }
     }
@@ -463,7 +464,7 @@ impl<A: App> Shell<A> {
         } else if !matches!(touch, Touch::Press(Key::Back) | Touch::Hold(Key::Back)) {
             return;
         }
-        self.scene = Some((Scene::Start, self.now));
+        (self.scene, self.saying) = (Some((Scene::Start, self.now)), None);
     }
 
     /// The first start goes on where the person left it, and after that this is where they hear of an update. Whoever
@@ -977,7 +978,7 @@ impl<A: App> Shell<A> {
     ///
     /// `begin` gives the job its number. When it cannot begin yet, because another job still ends, it gives none, and
     /// what is to be done waits for as long as its screen says that it is done. The next work of a job that a program asked
-    /// for has the number of that job, and not this one: see [`Shell::is_unfinished`].
+    /// for has the number of that job, and `begin` is not asked: see [`Shell::is_unfinished`].
     ///
     /// A work that sends or changes anything only comes from a touch whose picture said so: an [`Action::sends`], a key
     /// whose arrow does the same, or an [`Action::commits`]. What is given for one touch of a remote is one command,
@@ -1008,7 +1009,8 @@ impl<A: App> Shell<A> {
                 Pending { work, by, is_command: false, is_asked_for: false }
             }
         };
-        match begin(&next.work) {
+        let of_program = self.rest_of(&next).and_then(|rest| rest.number());
+        match of_program.or_else(|| begin(&next.work)) {
             Some(number) => Some(self.give(number, next)),
             None => {
                 self.pending = Some(Pending { is_asked_for: true, ..next });
@@ -1017,7 +1019,13 @@ impl<A: App> Shell<A> {
         }
     }
 
+    /// What this goes on with, when it is not the first work of its job.
+    fn rest_of(&self, next: &Pending<A::Work>) -> Option<job::Rest> {
+        self.rest_with(&next.work).filter(|rest| !next.is_command && rest.by() == next.by)
+    }
+
     fn give(&mut self, number: u32, pending: Pending<A::Work>) -> Order<A::Work> {
+        let rest = self.rest_of(&pending);
         let Pending { work, by, is_command, .. } = pending;
         debug_assert!(by == By::Person || self.refused.is_none(), "the person stopped the program that this is for");
         self.detail = KeptDetail::default();
@@ -1025,17 +1033,14 @@ impl<A: App> Shell<A> {
         self.app.begins(&work);
         self.is_stale = true;
         let place = self.app.place();
-        let rest = self.rest_with(&work).filter(|rest| !is_command && rest.by() == by);
         self.rest = None;
-        let of_program = rest.and_then(|rest| rest.number());
-        let number = of_program.unwrap_or(number);
         let given = Given {
             number,
             work: work.clone(),
             place,
             by,
             is_command,
-            is_by_name: of_program.is_some(),
+            is_by_name: rest.is_some_and(|rest| rest.number().is_some()),
             lets: rest.map_or(work.effect(), |rest| rest.lets),
             done: 0,
             is_wanted: true,
@@ -1216,6 +1221,11 @@ impl<A: App> Shell<A> {
 
     pub fn is_locked(&self) -> bool {
         self.locked.is_some()
+    }
+
+    /// Whether a computer finds the command line on the cable. A locked device has none, unless the person chose that.
+    pub fn is_open_to_the_cable(&self) -> bool {
+        !self.is_locked() || self.settings.lock.usb
     }
 
     fn is_covered(&self) -> bool {

@@ -403,7 +403,7 @@ impl<'a, N: Near, C: Cards> Doing<'a, N, C> {
         let first = wanted.first(self.clock);
         self.say(Found::Free(first.clone())).await;
         let files = &mut self.files;
-        let free = wanted.free(first.clone(), async |name| file::is_there(files, file::path_of(name).as_str()).await);
+        let free = wanted.free(first.clone(), async |name| file::is_taken(files, file::path_of(name).as_str()).await);
         let free = free.await?;
         if free != first {
             self.say(Found::Free(free)).await;
@@ -414,7 +414,7 @@ impl<'a, N: Near, C: Cards> Doing<'a, N, C> {
     async fn save(&mut self, name: &str) -> Result<(), Trouble> {
         self.permit()?;
         let path = file::path_of(name);
-        if file::is_there(&mut self.files, path.as_str()).await? {
+        if file::is_taken(&mut self.files, path.as_str()).await? {
             let free = file::free_name(&mut self.files, name).await?;
             self.say(Found::Taken(free)).await;
             return Ok(());
