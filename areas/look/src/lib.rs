@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! How the device looks: the theme from the card, the menu, the animations, and the color of a light that a person put in
-//! the place of the one of the display. All of it is a setting of the device, and a theme is one that is prepared first.
-//!
-//! It is begun and not finished, so the device does not show it yet: nothing draws with a theme, and no driver has the
-//! light.
+//! the place of the one of the display. All of it is a setting of the device, and a theme is one that is prepared first and
+//! that the screens have before the setting says so.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -16,6 +14,7 @@ use oxiflipper_design::{
     Picture, Progress, Row, Scroll, Signal, Text, Touch, Typing, View, leap, step,
 };
 use oxiflipper_protocol::oxi::{JobFound, LookCheckResultLeft, LookUseResult, Operation, ProblemCode, Request};
+use oxiflipper_theme::{Summary, ThemeName};
 use oxiflipper_ui::{
     Area, Around, At, Both, Card, CardTrouble, Change, Choice as _, Ending, Entry, Language, Nature, NoOptions, Says,
     SdCard, Shown, Sight, Spot, Stays, Step, Title, To, Told,
@@ -29,21 +28,21 @@ mod kept;
 mod light;
 mod prepare;
 mod rows;
-mod theme;
+mod why;
 mod words;
 mod work;
 
 use kept::{Page as Asked, Parts, Themes};
 pub use light::light;
-pub use prepare::{Bench, move_old};
+pub use prepare::Bench;
 use rows::{Item, Page, Which};
-pub use theme::{Block, Header, Kind, PREPARED, Summary, Why};
+pub use why::Why;
 use words::{
-    ADD, CODE, COLOR, COLORS, DIFFERENT, FROM_TO, GETTING_READY, GONE, GOT_IT, HUNDRED, ICONS, IN_FOLDER, IS_IT_THERE,
-    LETTERS, LIGHT, LOOKING, MENU, MORE_LEFT, NO_ROOM, NOT_ALL, NOT_READ, NOT_USED, NOTHING, ORIGINAL, OTHER, PUT_IT,
-    READING, STRENGTH, TAKES_PIN, THEME, THEMES_ON_IT, TURN_ON, UNUSED,
+    ADD, CARD_IN_USE, CODE, COLOR, COLORS, DAMAGED, DIFFERENT, FROM_TO, GETTING_READY, GONE, GOT_IT, HUNDRED, ICONS,
+    IN_FOLDER, IS_IT_THERE, LETTERS, LIGHT, LOOKING, MENU, MORE_LEFT, NO_ROOM, NOT_ALL, NOT_KEPT, NOT_READ, NOT_USED,
+    NOTHING, ORIGINAL, OTHER, PUT_IT, READING, STRENGTH, TAKES_PIN, THEME, THEMES_ON_IT, TURN_ON, UNUSED,
 };
-pub use work::{Found, ThemeName, Tools, Work, work};
+pub use work::{Found, Tools, Work, work};
 
 #[derive(Stays)]
 pub struct Look {
@@ -218,7 +217,15 @@ impl Look {
     /// How many themes there are, and how many rows the list has.
     fn counts(&self) -> (usize, usize) {
         let themes = self.names().map_or(0, Themes::count);
-        (themes, BEFORE_THEMES + themes + usize::from(self.names().is_some_and(Themes::is_cut)))
+        (themes, BEFORE_THEMES + themes + usize::from(self.last_row().is_some()))
+    }
+
+    /// Why there can be more themes than those that it shows.
+    fn last_row(&self) -> Option<Both> {
+        match &self.screen {
+            Screen::Themes(Listing::Ready { problem: Some(ProblemCode::Busy), .. }) => Some(CARD_IN_USE),
+            _ => self.names().is_some_and(Themes::is_cut).then_some(common::NOT_ALL),
+        }
     }
 
     fn row_of(&self, theme: &str) -> usize {
@@ -356,16 +363,12 @@ impl Look {
         Change::Opened.into()
     }
 
-    /// The work with a theme came to its end. A used one is the setting from here on.
-    fn finish(&mut self, theme: &ThemeName, is_use: bool, look: &mut settings::Look) -> Step {
+    /// The work with a theme came to its end.
+    fn finish(&mut self, is_use: bool, look: &settings::Look) -> Step {
         let Kept::Report(report) = &mut self.kept else { return self.back(look) };
         report.told = report.parts.told();
-        report.before = look.theme.clone();
         // One that was prepared before is there at once, and its files were told then.
         let is_new = report.parts.count() > 0;
-        if is_use {
-            look.theme = theme.clone();
-        }
         self.screen = match is_use {
             true if is_new => Screen::NotAll,
             true => Self::themes(Wanted::InUse),
@@ -449,7 +452,7 @@ impl Look {
                     let is_in_use = theme == look.theme.as_str();
                     Row::new(Name(theme), uses).detail(Detail::Chosen(is_in_use))
                 }
-                (_, None) => Row::fact(sight.say(common::NOT_ALL), ""),
+                (_, None) => Row::fact(self.last_row().map_or("", |words| sight.say(words)), ""),
             });
         };
         let list = List { count, selected, row: &row, empty: None };
@@ -498,8 +501,11 @@ impl Look {
 
     fn show_failed(job: &Job, why: ProblemCode, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let body = match why {
-            ProblemCode::Failed => sight.say(NOTHING),
+            ProblemCode::Invalid => sight.say(NOTHING),
             ProblemCode::NotFound => sight.say(GONE),
+            ProblemCode::Damaged => sight.say(DAMAGED),
+            ProblemCode::Failed => sight.say(NOT_KEPT),
+            ProblemCode::Busy => sight.say(CARD_IN_USE),
             _ => "",
         };
         let again = Action::press(sight.say(common::TRY_AGAIN));
@@ -754,6 +760,9 @@ impl Area for Look {
                     (Kept::Themes(themes, _), Found::Theme { name, prepared }) => themes.push(name.as_str(), prepared),
                     (Kept::Report(report), Found::LeftOut { file, why }) => report.parts.push(file.as_str(), why),
                     (Kept::Report(report), Found::Ready(summary)) => report.summary = summary,
+                    (Kept::Report(report), Found::Worn) => {
+                        report.before = mem::replace(&mut around.change_device().look.theme, report.theme.clone());
+                    }
                     _ => {}
                 }
                 return Change::Stay.into();
@@ -781,7 +790,7 @@ impl Area for Look {
         };
         match ending {
             Ending::Failed(why) => self.fail(Job { theme: theme.clone(), is_use }, why),
-            Ending::Done | Ending::Stopped => self.finish(theme, is_use, &mut around.change_device().look),
+            Ending::Done | Ending::Stopped => self.finish(is_use, &around.settings().look),
         }
     }
 
@@ -795,8 +804,9 @@ impl Area for Look {
     /// The themes are those of this card.
     fn sd_card(&mut self, card: SdCard, _: &mut Around<'_, '_, NoOptions>) -> Step {
         match (&self.screen, card) {
-            (Screen::Themes(Listing::Ready { selected, .. }), SdCard::Ready { .. }) => {
-                self.screen = Self::themes(Wanted::Row(*selected));
+            (Screen::Themes(Listing::Ready { selected, problem }), SdCard::Ready { .. }) => {
+                // What could not be read had no row to stay on.
+                self.screen = Self::themes(if problem.is_some() { Wanted::InUse } else { Wanted::Row(*selected) });
                 Change::Opened.into()
             }
             _ => Change::Stay.into(),
@@ -881,6 +891,7 @@ impl Area for Look {
             "gone",
             Self { made_up: Some(MadeUp::Theme), ..Self::new(ready(ORIGINAL_ROW, Some(ProblemCode::NoCard))) },
         );
+        give("card-in-use", Self::new(ready(ORIGINAL_ROW, Some(ProblemCode::Busy))));
         give("too-many", listed(&mut core::iter::repeat_n("A theme", 101), 102));
         give("", Self::new(Screen::Add));
 
@@ -906,8 +917,11 @@ impl Area for Look {
         give("", Self { kept: report(true, &LEFT[..3], 3, 34), ..Self::new(Screen::NotAll) });
         give("one", Self { kept: report(true, &LEFT[..1], 1, 0), ..Self::new(Screen::NotAll) });
         let failed = |is_use, why| Self::new(Screen::Failed { job: job(is_use), why });
-        give("", failed(true, ProblemCode::Failed));
+        give("", failed(true, ProblemCode::Invalid));
         give("gone", failed(true, ProblemCode::NotFound));
+        give("damaged", failed(true, ProblemCode::Damaged));
+        give("not-kept", failed(true, ProblemCode::Failed));
+        give("card-in-use", failed(true, ProblemCode::Busy));
         give("check", failed(false, ProblemCode::NotFound));
         give("", parts(report(false, &LEFT, 6, 34)));
         give("too-many", parts(report(false, &[LEFT[2]; Parts::MOST + 1], 300, 1)));

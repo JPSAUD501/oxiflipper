@@ -31,7 +31,7 @@ use heapless::{String, Vec};
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_home as home;
 use oxiflipper_area_login as login;
-use oxiflipper_card::State;
+use oxiflipper_card::{Seen, Step};
 use oxiflipper_design::Key;
 use oxiflipper_parts::{
     charger::{self, ADDRESS, Change, STATE},
@@ -75,6 +75,7 @@ mod clock;
 #[path = "../src/curve/mod.rs"]
 mod curve;
 #[path = "../src/display.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod display;
 #[path = "../src/feedback.rs"]
 #[allow(dead_code, reason = "it makes no sound here")]
@@ -434,16 +435,16 @@ async fn interface(bench: &'static Bench, keeper: &'static card::Keeper, console
     let mut display = defmt::unwrap!(Display::start(display, bus, panel).await);
     let keys = Keys::new(keys);
     let mut contacts = Contacts::default();
-    let mut cards = defmt::unwrap!(keeper.changes());
+    let mut cards = defmt::unwrap!(keeper.listen());
     let shell = shell(&bench.arena);
     shell.start_up(millis());
-    shell.sd_card(sd_card(keeper.state()));
+    shell.sd_card(SdCard::Reading);
     let mut number = 0;
     let mut somebody = None;
     loop {
         Timer::after_millis(LOOKS).await;
-        if let Some(state) = cards.try_changed() {
-            shell.sd_card(sd_card(state));
+        if let Poll::Ready(seen) = pin!(cards.next()).poll(&mut Context::from_waker(Waker::noop())) {
+            shell.sd_card(sd_card(seen));
         }
         let is_key = bench.is_key.get() && bench.jobs.front().is_some();
         match contacts.read(keys.closed()) {
@@ -510,14 +511,16 @@ fn go_on(bench: &Bench, shell: &mut Shell<System>, last: &mut u32) {
     if let Some(order) = next {
         let number = order.number;
         let Some(order) = shell.whole(order) else {
-            return shell.tell(number, Told::Over(Ending::Stopped));
+            shell.tell(number, Told::Over(Ending::Stopped));
+            return;
         };
         // It looks for its rows each time that it is on, and has none here.
         if let Work::Home(work) = &order.work {
             let is_first_start = matches!(work, home::Work::Things);
             let found = if is_first_start { home::Found::Things(false) } else { home::Found::Count(0) };
             shell.tell(number, Told::Found(Found::Home(found)));
-            return shell.tell(number, Told::Over(Ending::Done));
+            shell.tell(number, Told::Over(Ending::Done));
+            return;
         }
         bench.is_key.set(matches!(order.work, Work::Login(_)));
         if bench.is_key.get() {
@@ -530,17 +533,22 @@ fn go_on(bench: &Bench, shell: &mut Shell<System>, last: &mut u32) {
 }
 
 #[inline(never)]
+#[expect(clippy::mut_from_ref, reason = "it is in a place of its own")]
 fn shell(arena: &'static Arena) -> &'static mut Shell<System> {
     let place = defmt::unwrap!(singleton!(: MaybeUninit<Shell<System>> = MaybeUninit::uninit()));
     Shell::new_in(place, || System::new(Rooms(arena)), Settings::default())
 }
 
-fn sd_card(state: State) -> SdCard {
-    match state {
-        State::Ready { identity, .. } => SdCard::Ready { serial: identity.serial(), has_trash: false },
-        State::Starting => SdCard::Reading,
-        State::Unread { .. } => SdCard::Bad(BadCard::Read),
-        State::Empty | State::Released => SdCard::Missing,
+fn sd_card(seen: Seen) -> SdCard {
+    match seen {
+        Seen::Missing => SdCard::Missing,
+        Seen::Reading => SdCard::Reading,
+        Seen::Ready { serial } => SdCard::Ready { serial, has_trash: false },
+        Seen::Bad(step) => SdCard::Bad(match step {
+            Step::Start => BadCard::Start,
+            Step::Read => BadCard::Read,
+            Step::FileSystem => BadCard::FileSystem,
+        }),
     }
 }
 

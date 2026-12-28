@@ -17,8 +17,8 @@ use crate::{
     worn::{self, HEAD, Part, Pour},
 };
 
-/// How many dots an icon in the prepared file has at most, each way.
-const SIDE: u8 = 16;
+/// How many dots an icon in the prepared file has at most, each way. What a theme has around that is cut.
+pub const SIDE: u8 = 16;
 
 /// The prepared file of a theme, with nothing wrong in any part of it that is of use here. Reading it again gives the same,
 /// because a file that changed is an error.
@@ -290,6 +290,24 @@ impl Prepared {
         }
         Ok(pour.end(pages).await?)
     }
+}
+
+/// Whether at least one letter of this file stands in a line of ours, so that a theme can use it for this.
+pub fn has_room(letters: Letters, font: &[u8]) -> bool {
+    let Ok(start) = FontStart::new(font) else { return false };
+    let each = |see: &mut dyn FnMut(u8, &Glyph<'_>)| {
+        let mut rest = font.get(FontStart::BYTES..).unwrap_or_default();
+        while let Ok(Some((code, glyph, length))) = start.letter(rest) {
+            see(code, &glyph);
+            rest = rest.get(length..).unwrap_or_default();
+        }
+    };
+    let mut search = Search::new(letters::face(letters));
+    each(&mut |code, glyph| search.see(code, glyph));
+    let Some(fit) = search.best() else { return false };
+    let mut has_room = false;
+    each(&mut |code, glyph| has_room |= fit.columns(code, glyph).is_some());
+    has_room
 }
 
 impl Shape {

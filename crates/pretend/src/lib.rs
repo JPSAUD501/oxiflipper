@@ -44,6 +44,7 @@ mod packets;
 mod parts;
 mod radio;
 mod tasks;
+mod theme;
 mod things;
 
 pub use air::{Ear, Emitter, Play};
@@ -65,6 +66,7 @@ pub use near::Near;
 pub use parts::Parts;
 pub use radio::Radio;
 pub use tasks::{Pause, Tasks, run};
+pub use theme::{ThemePages, ThemeShop};
 pub use things::{Backlight, Battery, Beacons, Person, Random, Said, Speaker, Store};
 
 /// All the parts of a device, with a card that has a file system and no files.
@@ -94,6 +96,7 @@ pub struct Device {
     pub backlight: Backlight,
     pub speaker: Speaker,
     pub links: Links,
+    pub theme_pages: ThemePages,
 }
 
 impl Device {
@@ -127,6 +130,7 @@ impl Device {
             backlight: Backlight::new(),
             speaker: Speaker::new(),
             links: Links::new(),
+            theme_pages: ThemePages::new(),
             clock,
         }
     }

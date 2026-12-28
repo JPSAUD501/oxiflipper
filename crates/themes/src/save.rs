@@ -21,7 +21,7 @@ const FOLDER: &str = "asset_packs";
 /// In that folder: a line for each theme that this made, with a digest of its files.
 const RECORD: &str = ".oxi-packed";
 /// What the systems of computers and the device put in a folder that is not theirs.
-const NOT_THEIRS: [&str; 4] = [oxiflipper_area_look::PREPARED, ".DS_Store", "Thumbs.db", "desktop.ini"];
+const NOT_THEIRS: [&str; 4] = [oxiflipper_theme::PREPARED, ".DS_Store", "Thumbs.db", "desktop.ini"];
 
 /// What is about to be written.
 #[derive(Debug)]

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What is done with the themes on the card: to list them, to look at all the files of one, and to write the
-//! [prepared file](crate::Header) beside it. Each of these can be dropped at any time, and then nothing has changed.
+//! [prepared file](Header) beside it. Each of these can be dropped at any time, and then nothing has changed.
 
 use core::{array, ops::ControlFlow};
 
@@ -12,24 +12,14 @@ use oxiflipper_packs::{
     AnimationReader, BUILT_IN, Entry, Font, Frame, Letters, ManifestReader, Moving, Picture, PictureReader, Size,
     Spelling, icon_names, is_name,
 };
-use oxiflipper_ports::{Files, Folder, Path};
+use oxiflipper_ports::{Files, Path};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::{Error, File, Info, Place, Stamp};
+use oxiflipper_theme::{Block, Header, Kind, PREPARED, SIDE, Summary, THEMES, ThemeName, has_room};
 use oxiflipper_trash::{Seen, Walk, join};
 use oxiflipper_ui::{Permit, card_code};
 
-use crate::{
-    Found, ThemeName,
-    theme::{Block, Header, Kind, PREPARED, Summary, Why},
-};
-
-pub(crate) const THEMES: Folder = Folder::new("asset_packs");
-const OLD_THEMES: Folder = Folder::new("dolphin_custom");
-
-/// How tall letters may be, in dots: a line of a screen has 10, and the large digits stand alone (Assumed, until a screen
-/// draws with them).
-const TALLEST: u8 = 10;
-const TALLEST_DIGITS: u8 = 24;
+use crate::{Found, Why};
 
 /// The memory that a theme is looked at with. It is for one work, and there is nothing in it for the next one.
 pub struct Bench {
@@ -67,13 +57,11 @@ pub(crate) struct Kept {
 }
 
 impl Kept {
-    /// How much of a picture is kept, in dots each way. What is around that is cut, since our icons have 9.
-    pub(crate) const SIDE: u8 = 16;
-    const BYTES: usize = Self::SIDE as usize * Self::SIDE as usize / 8;
+    const BYTES: usize = SIDE as usize * SIDE as usize / 8;
 
     /// The middle of the picture.
     fn new(name: &'static str, picture: &Picture<'_>) -> Self {
-        let (width, height) = (picture.size.width().min(Self::SIDE), picture.size.height().min(Self::SIDE));
+        let (width, height) = (picture.size.width().min(SIDE), picture.size.height().min(SIDE));
         let left = i32::from((picture.size.width() - width) / 2);
         let top = i32::from((picture.size.height() - height) / 2);
         let stride = usize::from(width.div_ceil(8));
@@ -266,23 +254,6 @@ async fn prepared(files: &mut Files<'_>, theme: &ThemeName) -> Result<Option<Hea
     }
 }
 
-/// Whether the blocks of a prepared file end where the file does. It is written whole or not at all, so only somebody else
-/// can have left it otherwise.
-async fn is_whole(files: &mut Files<'_>, theme: &ThemeName) -> Result<bool, Error> {
-    let path = Text::<{ Path::LONGEST }>::from_format(format_args!("{}/{PREPARED}", theme.as_str()));
-    let path = THEMES.path(path.as_str())?;
-    let size = files.stat(path).await?.size;
-    let mut file = files.open(path).await?;
-    let mut at = Header::BYTES as u64;
-    while at < size {
-        let mut start = [0; Block::BYTES];
-        let count = files.read(&mut file, at, &mut start).await?;
-        let Some(block) = Block::read(&start[..count]) else { return Ok(false) };
-        at += Block::BYTES as u64 + u64::from(block.name) + u64::from(block.bytes);
-    }
-    Ok(at == size)
-}
-
 /// Looks at every file of a theme. It gives what is wrong as [`Found::LeftOut`], and at its end [`Found::Ready`].
 pub async fn check(
     files: &mut Files<'_>,
@@ -297,36 +268,45 @@ pub async fn check(
     Ok(())
 }
 
-/// The same, and then writes the prepared file, unless the one that is there is of these same files. A theme with nothing
-/// for us is [`ProblemCode::Failed`], and nothing else is.
-pub async fn prepare(
+/// Whether the prepared file is of now.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Made {
+    Now,
+    /// It was there, of these same files. Only its start was read.
+    Before,
+}
+
+/// The same, and then writes the prepared file. `may_be_old` is whether the one that is there will do when it is of these
+/// same files. A theme with nothing for us is [`ProblemCode::Invalid`], and nothing else is.
+pub(crate) async fn prepare(
     files: &mut Files<'_>,
     bench: &mut Bench,
     theme: &ThemeName,
+    may_be_old: bool,
     _: &Permit,
     tell: &Tell<'_, Found>,
-) -> Result<(), ProblemCode> {
+) -> Result<Made, ProblemCode> {
     if theme.as_str().is_empty() {
         tell.fact(Found::Ready(Summary::default())).await;
-        return Ok(());
+        return Ok(Made::Before);
     }
     let (total, digest) = Tour::new(theme).survey(files).await.map_err(card_code)?;
-    if let Some(header) = prepared(files, theme).await.map_err(card_code)?
+    if may_be_old
+        && let Some(header) = prepared(files, theme).await.map_err(card_code)?
         && header.digest == digest
-        && is_whole(files, theme).await.map_err(card_code)?
     {
         tell.fact(Found::Ready(header.summary)).await;
-        return Ok(());
+        return Ok(Made::Before);
     }
     let mut looking = Looking::new(files, bench, tell);
     looking.look(theme, total).await.map_err(card_code)?;
     let (summary, letters) = (looking.summary, looking.letters);
     if summary.is_empty() {
-        return Err(ProblemCode::Failed);
+        return Err(ProblemCode::Invalid);
     }
     save(files, theme, Header { summary, digest }, letters, &bench.icons).await.map_err(card_code)?;
     tell.fact(Found::Ready(summary)).await;
-    Ok(())
+    Ok(Made::Now)
 }
 
 /// The letters of a theme that can be used, each with the length of its file.
@@ -443,10 +423,9 @@ impl<'a, 'p, 't> Looking<'a, 'p, 't> {
             return Ok(());
         };
         let count = self.files.read(&mut file, 0, room).await?;
-        let tallest = if letters == Letters::Numerals { TALLEST_DIGITS } else { TALLEST };
         let wrong = match Font::new(&room[..count]) {
-            Ok(font) if font.above() + font.below() > tallest => Some(Why::TooBig),
-            Ok(_) => None,
+            Ok(_) if has_room(letters, &room[..count]) => None,
+            Ok(_) => Some(Why::TooBig),
             Err(oxiflipper_packs::Flaw::OtherKind) => Some(Why::NotAFont),
             Err(flaw) => Some(flaw.into()),
         };
@@ -636,38 +615,4 @@ impl<'a, 'p, 't> Looking<'a, 'p, 't> {
         }
         Ok(())
     }
-}
-
-/// Themes were in another folder in the first versions of Momentum. Each comes to where they are now, unless there is one
-/// with that name. Whoever starts the card calls this, and the card has nothing half done if it is dropped.
-pub async fn move_old(files: &mut Files<'_>) -> Result<(), ProblemCode> {
-    let mut from = Some(Place::START);
-    while let Some(place) = from {
-        let mut name: Option<ThemeName> = None;
-        let listing = files.list(OLD_THEMES.itself(), place, |listed| {
-            if name.is_some() {
-                return ControlFlow::Break(());
-            }
-            if listed.info.is_folder && !listed.is_cut && is_name(listed.name) {
-                name = Text::whole(listed.name);
-            }
-            ControlFlow::Continue(())
-        });
-        from = match listing.await {
-            Ok(next) => next,
-            Err(Error::NotFound) => return Ok(()),
-            Err(error) => return Err(card_code(error)),
-        };
-        let Some(name) = name else { continue };
-        match files.make_folder(THEMES.itself()).await {
-            Ok(()) | Err(Error::Exists) => {}
-            Err(error) => return Err(card_code(error)),
-        }
-        let moving = async { files.rename(OLD_THEMES.path(name.as_str())?, THEMES.path(name.as_str())?).await };
-        match moving.await {
-            Ok(()) | Err(Error::Exists) => {}
-            Err(error) => return Err(card_code(error)),
-        }
-    }
-    Ok(())
 }
