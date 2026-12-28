@@ -15,7 +15,7 @@ use oxiflipper_area_ibutton::{Bench, Shelf};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key as Button, Turn};
 use oxiflipper_ibutton::{Cyfral, Decoder, Key, Rom};
-use oxiflipper_ports::{Desk, Files, Slot, Stop, serve};
+use oxiflipper_ports::{Desk, Files, ImageSlot, Slot, Stop, serve};
 use oxiflipper_pretend::{HeldKey, Tasks};
 use oxiflipper_protocol::oxi::{
     Effect, IbuttonSearch, JobFound, ProblemCode, Request, ScreenContent, TagContents, TagCopy, TagCopyPart,
@@ -24,7 +24,6 @@ use oxiflipper_protocol::oxi::{
 use oxiflipper_signal::{Decoder as _, Encoder as _};
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Language, Order, Place, Ticket, Told};
-use oxiflipper_update::Workspace;
 
 use crate::device;
 
@@ -60,8 +59,7 @@ impl Room {
         }
     }
 
-    /// This part of the area wants it, and its code does it.
-    async fn work(&self, part: u8, order: Order<Work>, kept: Option<Kept>, stop: Rc<Stop>) {
+    async fn work(&self, order: Order<Work>, kept: Option<Kept>, stop: Rc<Stop>) {
         let Order { number, work, permit, place, .. } = order;
         let tell = |told| self.news.borrow_mut().push_back((number, told));
         let work = match work {
@@ -72,12 +70,12 @@ impl Room {
                 runner.start(job).expect("nothing else goes on");
                 let Some(Kept::Files(mut held)) = kept else { panic!("it has a screen") };
                 let held = &mut held;
-                let (clock, ending) = (&self.device.clock, Cell::new(None));
-                let mut space = Box::new(Workspace::new());
+                let (clock, images, ending) = (&self.device.clock, &ImageSlot::new(), Cell::new(None));
                 let does = async {
                     let (running, ()) = runner.next().await;
-                    let worker = Worker { card: &self.desks[0], clock, stop: &stop, tell: &running.tell() };
-                    ending.set(running.run(clock, || worker.run(&work, held, permit.as_ref(), &mut space)).await);
+                    let worker = Worker { card: &self.desks[0], images, clock, stop: &stop, tell: &running.tell() };
+                    // The files are only here for what a key asks of them.
+                    ending.set(running.run(clock, || worker.run_errand(&work, held, permit.as_ref())).await);
                 };
                 let hears = async {
                     loop {
@@ -106,10 +104,7 @@ impl Room {
         let files = Files::new(&self.desks[0]);
         let mut bench = Bench { contact: &mut contact, files, clock: &self.device.clock, shelf: &mut shelf };
         let mut say = |told: Told<_>| tell(told.of(|found| Some(Found::Ibutton(found))).expect("all of them"));
-        let ending = match part {
-            0 => bench.run(&work, place.opening, permit.as_ref(), &stop, &mut say).await,
-            _ => bench.run_copying(&work, place.opening, permit.as_ref(), &stop, &mut say).await,
-        };
+        let ending = bench.run(&work, place.opening, permit.as_ref(), &stop, &mut say).await;
         say(Told::Over(ending));
         self.shelf.set(Some(shelf));
     }
@@ -160,7 +155,7 @@ impl World<'_> {
         self.going = Some((order.number, stop.clone()));
         // Only the list of the files has anything of this kind.
         let kept = matches!(order.work, Work::Files(_)).then(|| device.shell.lend(order.place)).flatten();
-        self.tasks.add(self.room.work(device.part, order, kept, stop));
+        self.tasks.add(self.room.work(order, kept, stop));
     }
 }
 
@@ -174,7 +169,13 @@ impl<'r> Port<'r> {
         let mut tasks = Tasks::new();
         tasks.add(async {
             let storage = RefCell::new(Storage::new(room.device.card.clone()));
-            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.device.clock).await
+            serve(
+                async || storage.borrow_mut(),
+                &[&room.desks[0], &room.desks[1]],
+                Box::leak(Box::default()),
+                &room.device.clock,
+            )
+            .await
         });
         tasks.add(async { Slot::new(&room.desks[1]).mount().await.expect("a card") });
         tasks.settle();
@@ -546,7 +547,7 @@ fn a_program_changes_only_what_it_read() {
     assert_eq!(port.screen(), "ibutton.not-saved");
     assert_eq!(port.file(ON_CARD), large_file(&large));
 
-    let contents = Request::TagContents(TagContents { path: PATH, from: 100 });
+    let contents = Request::TagContents(TagContents { path: PATH, from: 100, part: "" });
     let Ok(JobFound::TagContents(part)) = port.ask(&contents, 300) else { panic!("it is read") };
     assert_eq!((part.from, part.total, part.contents), (100, 128, &large.1[100..]));
 

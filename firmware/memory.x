@@ -15,16 +15,19 @@ MEMORY
   FLASH : ORIGIN = 0x08000000, LENGTH = 784K
   THEME : ORIGIN = 0x080CC000, LENGTH = 20K
   STORE : ORIGIN = 0x080D1000, LENGTH = 24K
-  RAM   : ORIGIN = 0x20000000, LENGTH = 80K
-  ARENA : ORIGIN = 0x20014000, LENGTH = 112K
-  /* What both cores see. The second one looks for its first word, and keeps what comes after this, how much depends on
-     the radio stack. second_core.rs checks that before it touches it. */
-  SHARED : ORIGIN = 0x20030000, LENGTH = 10K
+  RAM   : ORIGIN = 0x20000000, LENGTH = 56K
+  ARENA : ORIGIN = 0x2000E000, LENGTH = 136K
+  /* What both cores see, in two halves. The second one looks for its first word. The radio stack that comes on the Flipper
+     keeps what comes after this in each half, and others keep more: see beside.rs. */
+  SHARED : ORIGIN = 0x20030000, LENGTH = 18K
+  BEYOND : ORIGIN = 0x20038000, LENGTH = 11K
 }
 
 SECTIONS
 {
   .shared (NOLOAD) : ALIGN(4) { *(.shared) } > SHARED
+  .beside (NOLOAD) : ALIGN(8) { *(.beside) } > SHARED
+  .beyond (NOLOAD) : ALIGN(8) { *(.beyond) } > BEYOND
 }
 INSERT BEFORE .vector_table;
 

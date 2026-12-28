@@ -5,9 +5,11 @@
 
 use std::cell::{Cell, RefCell};
 use std::pin::pin;
+use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
+use oxiflipper_area_files::{self as files, Worker};
 use oxiflipper_area_nfc::{self as nfc, Ports};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
@@ -16,15 +18,17 @@ use oxiflipper_known_cards::{calypso, lists::List};
 use oxiflipper_nfc::blocks::{Answering, Application, Ats, Message, Work as Answer};
 use oxiflipper_nfc::file::{HeadReader, Load as _};
 use oxiflipper_nfc::{Technology, a, b};
-use oxiflipper_ports::{Desk, Files, Near as _, Slot, serve};
-use oxiflipper_pretend::{self as pretend, Tasks};
+use oxiflipper_ports::{Desk, Files, ImageSlot, Near as _, Slot, serve};
+use oxiflipper_pretend::{self as pretend, Small, Tasks};
 use oxiflipper_protocol::oxi::{
-    JobFound, NfcEdit, NfcEditAnyPassword, NfcListen, NfcOpen, NfcOpenMethod, NfcOpenResultEnd, NfcScan, NfcSend,
-    NfcSendHow, NfcSendResultStop, NfcUndo, PageRead, PageResultEnd, PageResultWhy, PageWrite, ProblemCode, Reply,
-    Request, ScreenContent, TagContents, TagCopy, TagCopyPart, TagCopyResultEnd, TagCopyResultWhy, TagEdit, TagFacts,
-    TagRead, TagReadTechnology, TagSave, TagUse,
+    JobFound, NfcEdit, NfcEditAnyPassword, NfcListen, NfcOpen, NfcOpenMethod, NfcOpenResultEnd, NfcScan,
+    NfcScanResultEnd, NfcSend, NfcSendHow, NfcSendResultStop, NfcUndo, PageRead, PageResultEnd, PageResultWhy,
+    PageWrite, ProblemCode, Reply, Request, ScreenContent, TagContents, TagCopy, TagCopyPart, TagCopyResultEnd,
+    TagCopyResultWhy, TagEdit, TagFacts, TagRead, TagReadResultMissing, TagReadResultMissingWhy, TagReadTechnology,
+    TagSave, TagUse,
 };
-use oxiflipper_storage::Storage;
+use oxiflipper_storage::{Fault, Storage};
+use oxiflipper_type4::Tag;
 use oxiflipper_ui::{Ending, Language, Order, Place, SdCard, Ticket, Told, Work as _};
 use oxiflipper_ultralight::{Card, Emulated, Loading, Model, Reading, Secret, Writing, password};
 
@@ -33,23 +37,49 @@ use crate::device;
 use device::{Device, Held, System};
 
 const FOX: &str = "/ext/nfc/Fox.nfc";
+/// Where a card that was read waits for its name.
+const DRAFT: &str = "nfc/.draft.nfc";
+
+/// What the works find out.
+#[allow(clippy::large_enum_variant, reason = "each of them is in a place of the runner")]
+enum Fact {
+    Nfc(nfc::Found),
+    Files(files::Found),
+}
+
+impl From<nfc::Found> for Fact {
+    fn from(found: nfc::Found) -> Self {
+        Self::Nfc(found)
+    }
+}
+
+impl From<files::Found> for Fact {
+    fn from(found: files::Found) -> Self {
+        Self::Files(found)
+    }
+}
 
 /// What lives in a `static` of the firmware.
 struct Room {
     device: pretend::Device,
-    jobs: Runner<Order<Work>, nfc::Found, 2>,
+    jobs: Runner<Order<Work>, Fact, 2>,
+    /// The part of the area that does the next work.
+    part: Cell<u8>,
     desks: [Desk; 2],
     /// Of the last job that came to its end.
     result: Cell<Option<Ending>>,
     /// The memory of the card, which the shell lends to the job, and where it is from.
     held: RefCell<Option<(Place, Held)>>,
+    /// What a command of the cable does before the next job.
+    typed: Cell<Option<nfc::Work>>,
 }
 
 impl Room {
     fn new() -> Self {
         let device = pretend::Device::new();
         let desks = [Desk::new(), Desk::new()];
-        Self { device, jobs: Runner::new(), desks, result: Cell::new(None), held: RefCell::new(None) }
+        let (result, held, typed) = (Cell::new(None), RefCell::new(None), Cell::new(None));
+        Self { device, jobs: Runner::new(), part: Cell::new(0), desks, result, held, typed }
     }
 
     fn put(&self, tag: Card) {
@@ -101,14 +131,32 @@ fn pages(card: &Card) -> Vec<Option<[u8; 4]>> {
 async fn works(room: &Room) {
     loop {
         let (running, Order { work, permit, .. }) = room.jobs.next().await;
-        let Work::Nfc(work) = work else { panic!("nothing else has any work") };
-        let (stop, tell, permit) = (running.stop(), running.tell(), permit);
+        let stop = running.stop();
         let pretend::Device { clock, random, near, .. } = &room.device;
         let mut near = near.clone();
-        let ports = Ports { files: Files::new(&room.desks[0]), near: &mut near, clock, ticks: clock.ticks(), random };
         let mut lent = room.held.take().expect("the shell lends it");
+        // The list that a card is chosen from.
+        if let (Work::Files(work), Held::Files(held)) = (&work, &mut lent.1) {
+            let worker = Worker { card: &room.desks[0], images: &ImageSlot::new(), clock, stop, tell: &running.tell() };
+            let ended = running.run(clock, || worker.run_errand(work, held, permit.as_ref())).await;
+            room.held.replace(Some(lent));
+            room.result.set(ended);
+            continue;
+        }
+        let Work::Nfc(work) = work else { panic!("nothing else has any work") };
         let Held::Nfc(held) = &mut lent.1 else { panic!("it is of another area") };
-        let ended = running.run(clock, || nfc::work(&work, permit.as_ref(), ports, held, stop, &tell)).await;
+        if let Some(work) = room.typed.take() {
+            let files = Files::new(&room.desks[0]);
+            let ports = Ports { files, near: &mut near, clock, ticks: clock.ticks(), random };
+            let nobody = Runner::<(), nfc::Found, 9>::new();
+            nobody.start(Job { number: 1, effect: work.effect(), needs: Needs::NOTHING, work: () }).expect("it is new");
+            let (typing, ()) = nobody.next().await;
+            assert_eq!(nfc::typed(&work, None, ports, held, stop, &typing.tell()).await, Ending::Done);
+        }
+        let ports = Ports { files: Files::new(&room.desks[0]), near: &mut near, clock, ticks: clock.ticks(), random };
+        let tell = running.tell();
+        let ended =
+            running.run(clock, || nfc::work(room.part.get(), &work, permit.as_ref(), ports, held, stop, &tell)).await;
         room.held.replace(Some(lent));
         room.result.set(ended);
     }
@@ -123,15 +171,25 @@ struct Stage<'r> {
 
 impl<'r> Stage<'r> {
     fn new(room: &'r Room, at: &str, about: Option<&str>) -> Self {
+        Self::with(Small::default(), room, at, about)
+    }
+
+    fn with(memory: Small, room: &'r Room, at: &str, about: Option<&str>) -> Self {
         let mut tasks = Tasks::new();
         tasks.add(async {
             let storage = RefCell::new(Storage::new(room.device.card.clone()));
-            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.device.clock).await
+            serve(
+                async || storage.borrow_mut(),
+                &[&room.desks[0], &room.desks[1]],
+                Box::leak(Box::default()),
+                &room.device.clock,
+            )
+            .await
         });
         tasks.add(async { Slot::new(&room.desks[1]).mount().await.expect("there is a card") });
         tasks.add(works(room));
         tasks.settle();
-        let device = Device::new(System::default(), Turn::Landscape, Language::English);
+        let device = Device::new(System::new(memory), Turn::Landscape, Language::English);
         let mut stage = Self { room, tasks, device, jobs: 0 };
         stage.device.shell.open(at, about).expect("there is such a screen");
         stage
@@ -179,7 +237,8 @@ impl<'r> Stage<'r> {
             }
             self.press(Key::Down);
         }
-        panic!("{} has no row {words}", self.device.screen());
+        let there = self.device.shell.look(0).lend(|screen| format!("{:?}", screen.content));
+        panic!("{} has no row {words}: {there}", self.device.screen());
     }
 
     /// A paired program asks for it, and waits.
@@ -199,13 +258,16 @@ impl<'r> Stage<'r> {
     /// Every fact of a card, page by page, and the lists that were missing.
     #[track_caller]
     fn facts(&mut self, path: &str) -> (String, Vec<String>, String) {
-        let (mut facts, mut from) = (Vec::new(), 0);
+        let (mut facts, mut missing, mut from) = (Vec::new(), String::new(), 0);
         loop {
             let found = self.ask(&Request::TagFacts(TagFacts { path, from }), 3000);
             let Ok(JobFound::TagFacts(found)) = found else { panic!("it opens: {:?}", self.device.shell.look(0)) };
             facts.extend(found.facts.lines().map(str::to_owned));
+            if !missing.contains(found.missing_lists) {
+                missing += found.missing_lists;
+            }
             if found.next == 0 {
-                return (found.name.to_owned(), facts, found.missing_lists.to_owned());
+                return (found.name.to_owned(), facts, missing);
             }
             assert!(found.next > from, "it goes on");
             from = found.next;
@@ -244,6 +306,7 @@ fn begin(room: &Room, device: &mut Device, order: Order<Work>) {
     give_back(room, device);
     let held = device.shell.lend(order.place).expect("nobody else has it");
     room.held.replace(Some((order.place, held)));
+    room.part.set(device.part);
     let (number, effect) = (order.number, order.work.effect());
     room.jobs.start(Job { number, effect, needs: Needs::NOTHING, work: order }).expect("nothing else runs");
 }
@@ -273,7 +336,10 @@ fn turn(room: &Room, tasks: &mut Tasks<'_>, device: &mut Device, jobs: &mut u32)
         tasks.run_for(&room.device.clock, 1);
         while let Poll::Ready((number, news)) = room.jobs.poll_news(&mut Context::from_waker(Waker::noop())) {
             let told = match news {
-                News::Fact(found) => Told::Found(Found::Nfc(found)),
+                News::Fact(found) => Told::Found(match found {
+                    Fact::Nfc(found) => Found::Nfc(found),
+                    Fact::Files(found) => Found::Files(found),
+                }),
                 News::Progress(progress) => Told::Progress { done: progress.done, total: progress.total },
                 News::Ended(end) => Told::Over(match (end.why, room.result.take()) {
                     (None, ending) => ending.expect("it was not dropped where it was"),
@@ -306,14 +372,14 @@ fn a_tag_is_read_saved_and_used_and_what_a_reader_wrote_can_be_undone() {
     room.device.near.take_away();
     stage.press(Key::Ok);
     stage.wait(500);
-    stage.is_on("nfc.use", "NTAG213");
+    stage.is_on("nfc.use", "On");
     assert!(room.device.near.is_acting());
     room.device.near.visit(a::Reader::new(Writing::new(Box::leak(Box::new(tag(9))), None)));
     stage.wait(3000);
     // It is on for the next reader too, also while the person looks at what this one said.
-    stage.is_on("nfc.use", "");
-    for screen in ["nfc.use.log", "nfc.use"] {
-        stage.press(Key::Ok);
+    stage.is_on("nfc.use", "wrote");
+    for (key, screen) in [(Key::Ok, "nfc.use"), (Key::Down, "nfc.use.log"), (Key::Ok, "nfc.use")] {
+        stage.press(key);
         stage.wait(100);
         stage.is_on(screen, "");
         assert!(room.device.near.is_acting());
@@ -332,7 +398,7 @@ fn a_tag_is_read_saved_and_used_and_what_a_reader_wrote_can_be_undone() {
     stage.press(Key::Down);
     stage.is_on("nfc.details", "Changed");
     stage.press(Key::Ok);
-    stage.choose("Inside");
+    stage.choose("Advanced");
     stage.choose("Undo");
     stage.is_on("nfc.undo", "");
     stage.choose("Undo");
@@ -357,7 +423,7 @@ fn a_card_that_was_read_waits_for_the_sd_card() {
     stage.wait(1000);
     // To save writes, so it waits for the person, who still has the card in hand.
     stage.is_on("nfc.name", "");
-    assert!(!room.device.card.names("").contains(&"nfc".to_owned()), "nothing was saved yet");
+    assert_eq!(room.device.card.names("nfc"), [".draft.nfc"], "it has no name yet");
     stage.press(Key::Ok);
     stage.wait(1000);
     let [name] = &room.device.card.names("nfc")[..] else { panic!("one card was saved") };
@@ -388,11 +454,61 @@ fn only_the_tag_that_was_there_at_ok_becomes_the_copy() {
     assert_eq!((copy.identity, pages(&copy)), (tag(5).identity, pages(&tag(3))));
 }
 
+/// A tag that leaves after so many more answers.
+struct Leaving {
+    tag: a::Chip<Emulated<'static>>,
+    answers: Rc<Cell<u32>>,
+}
+
+impl oxiflipper_nfc::Card for Leaving {
+    fn heard(&mut self, frame: &oxiflipper_nfc::Frame) -> oxiflipper_nfc::Reply<'_> {
+        let Some(left) = self.answers.get().checked_sub(1) else { return oxiflipper_nfc::Reply::Silence };
+        self.answers.set(left);
+        self.tag.heard(frame)
+    }
+
+    fn field_lost(&mut self) {
+        self.tag.field_lost();
+    }
+}
+
+#[test]
+fn a_copy_that_was_cut_says_which_pages_are_new() {
+    let room = Room::new();
+    room.put(tag(3));
+    let mut stage = Stage::new(&room, "nfc.read", None);
+    stage.wait(3000);
+    let answers = Rc::new(Cell::new(u32::MAX));
+    room.device.near.put(Technology::A, Leaving { tag: chip(tag(5)), answers: answers.clone() });
+    stage.choose("More");
+    stage.choose("Copy");
+    answers.set(30);
+    stage.press(Key::Ok);
+    stage.wait(3000);
+    stage.is_on("nfc.copy", "Put it back");
+    stage.press(Key::Back);
+    stage.wait(200);
+    answers.set(u32::MAX);
+    let new = pages(&stage.read_back()).iter().zip(pages(&tag(3))).take_while(|(is, new)| **is == *new).count();
+    assert!((1..30).contains(&new), "{new}");
+    stage.is_on("nfc.copy.over", &format!("Pages 4 to {} are new", 3 + new));
+
+    // The next try goes on with it.
+    stage.press(Key::Ok);
+    stage.wait(1000);
+    stage.press(Key::Ok);
+    stage.wait(5000);
+    stage.is_on("nfc.copy.over", "Copied");
+    assert_eq!(pages(&stage.read_back()), pages(&tag(3)));
+}
+
 #[test]
 fn a_card_that_nobody_saved_waits_and_nothing_takes_its_place_without_a_question() {
     let room = Room::new();
     room.put(tag(3));
-    let mut stage = Stage::new(&room, "nfc.read", None);
+    let mut stage = Stage::new(&room, "nfc", None);
+    stage.wait(500);
+    stage.choose("Read a card");
     stage.wait(3000);
     stage.press(Key::Back);
     stage.is_on("nfc.home", "Unsaved");
@@ -413,6 +529,112 @@ fn a_card_that_nobody_saved_waits_and_nothing_takes_its_place_without_a_question
     stage.wait(3000);
     let [name] = &room.device.card.names("nfc")[..] else { panic!("one card was saved") };
     assert_eq!(room.saved(&format!("nfc/{name}")).map(|card| pages(&card)), Some(pages(&tag(3))));
+}
+
+#[test]
+fn after_a_card_is_deleted_the_list_that_it_was_in_is_there_again() {
+    let room = Room::new();
+    for name in ["Ant", "Bee", "Cat"] {
+        room.device.card.put(&format!("nfc/{name}.nfc"), &recorded("nfc/files", "Mifare DESFire"));
+    }
+    let mut stage = Stage::new(&room, "nfc", None);
+    stage.choose("Saved ones");
+    stage.choose("Bee.nfc");
+    // Its details, their menu, and the last row there.
+    for key in [Key::Down, Key::Ok, Key::Up, Key::Ok] {
+        stage.press(key);
+    }
+    stage.is_on("files.delete", "To trash");
+    stage.choose("To trash");
+    stage.wait(2000);
+    assert_eq!(room.device.card.names("nfc"), ["Ant.nfc", "Cat.nfc"]);
+    // On the one that took its place.
+    stage.press(Key::Ok);
+    stage.wait(1000);
+    stage.is_on("nfc.ready", "");
+    let title = stage.device.shell.look(0).lend(|screen| format!("{:?}", screen.title));
+    assert!(title.contains("Cat"), "{title}");
+    stage.press(Key::Back);
+    stage.is_on("nfc.home", "");
+}
+
+#[test]
+fn a_card_that_nobody_saved_is_still_there_after_a_restart() {
+    let room = Room::new();
+    room.put(tag(3));
+    let mut stage = Stage::new(&room, "nfc", None);
+    stage.wait(500);
+    stage.choose("Read a card");
+    stage.wait(3000);
+    stage.is_on("nfc.found", "NTAG213");
+    room.device.near.take_away();
+    assert_eq!(room.saved(DRAFT).map(|card| pages(&card)), Some(pages(&tag(3))));
+
+    let mut stage = Stage::new(&room, "", Some("/ext/nfc/.draft.nfc"));
+    stage.wait(2000);
+    stage.is_on("nfc.found", "NTAG213");
+    stage.choose("Save");
+    stage.is_on("nfc.name", "");
+    stage.press(Key::Ok);
+    stage.wait(3000);
+    stage.is_on("nfc.ready", "");
+    let [name] = &room.device.card.names("nfc")[..] else { panic!("it has one file, with its name") };
+    assert!(!name.starts_with('.'), "{name}");
+    let saved = room.saved(&format!("nfc/{name}")).expect("it opens");
+    assert_eq!((saved.identity, pages(&saved)), (tag(3).identity, pages(&tag(3))));
+}
+
+#[test]
+fn a_card_that_may_go_leaves_nothing_and_the_next_one_takes_its_place() {
+    let room = Room::new();
+    room.put(tag(3));
+    let mut stage = Stage::new(&room, "nfc", None);
+    stage.wait(500);
+    stage.choose("Read a card");
+    stage.wait(3000);
+    room.device.near.take_away();
+    stage.choose("More");
+    stage.choose("Read again");
+    stage.is_on("nfc.losing", "Save");
+    assert!(room.saved(DRAFT).is_some(), "nobody answered yet");
+    stage.press(Key::Down);
+    stage.press(Key::Ok);
+    stage.wait(1000);
+    stage.is_on("nfc.read", "");
+    assert_eq!(room.device.card.names("nfc"), [""; 0]);
+    room.put(tag(5));
+    stage.wait(3000);
+    stage.is_on("nfc.found", "NTAG213");
+    assert_eq!(room.saved(DRAFT).map(|card| pages(&card)), Some(pages(&tag(5))));
+}
+
+#[test]
+fn an_sd_card_that_leaves_in_the_middle_never_has_half_a_card() {
+    let read = |room: &Room, seed: u8, writes: Option<usize>| {
+        room.put(tag(seed));
+        let mut stage = Stage::new(room, "nfc.read", None);
+        if let Some(writes) = writes {
+            room.device.card.fail_after(writes, Fault::Gone);
+        }
+        stage.wait(3000);
+        stage.is_on("nfc.found", "NTAG213");
+    };
+    let [old, new] = [3, 5].map(|seed| pages(&tag(seed)));
+    let mut is_whole = false;
+    for writes in 0..200 {
+        let room = Room::new();
+        read(&room, 3, None);
+        read(&room, 5, Some(writes));
+        room.device.card.heal();
+        // Whatever is there opens, and is one of the two.
+        let there = room.saved(DRAFT).map(|card| pages(&card));
+        is_whole = there.as_ref() == Some(&new);
+        assert!(is_whole || there.is_none() || there.as_ref() == Some(&old), "after {writes}");
+        if is_whole {
+            break;
+        }
+    }
+    assert!(is_whole, "it is written when nothing fails");
 }
 
 #[test]
@@ -455,7 +677,7 @@ fn what_a_password_opens_goes_to_the_file_of_the_card() {
     stage.is_on("nfc.ready", "");
     stage.press(Key::Down);
     stage.press(Key::Ok);
-    stage.choose("Get the rest");
+    stage.choose("Read all");
     stage.choose("Amiibo");
     stage.is_on("nfc.open.ready", "");
     stage.press(Key::Ok);
@@ -526,7 +748,7 @@ fn a_program_makes_a_tag_changes_it_and_puts_it_on_another_one() {
     let Ok(JobFound::TagEdit(edited)) = stage.ask(&edit(first, 18, &[7, 8, 9]), 300) else { panic!("it is saved") };
     let second = edited.revision;
     assert_ne!(second, first);
-    let contents = Request::TagContents(TagContents { path: FOX, from: 16 });
+    let contents = Request::TagContents(TagContents { path: FOX, from: 16, part: "" });
     let Ok(JobFound::TagContents(part)) = stage.ask(&contents, 300) else { panic!("it is read") };
     assert_eq!((part.from, part.total, &part.contents[..6]), (16, 180, &[1, 3, 7, 8, 9, 3][..]));
     // Somebody else changed it since, and nobody may write over its number.
@@ -574,6 +796,42 @@ fn a_program_is_a_card_for_as_long_as_it_says() {
     assert!(!room.device.near.is_acting(), "it ends by itself");
 }
 
+/// The code that opens the file and the code that is the card come one after the other, with room for only one.
+#[test]
+fn a_saved_card_is_used_by_code_that_comes_late() {
+    let (room, memory) = (Room::new(), Small::default());
+    let mut stage = Stage::with(memory.clone(), &room, "nfc", None);
+    let uid = [4, 1, 2, 3, 4, 5, 6];
+    let save = TagSave { path: FOX, kind: "NTAG213", uid: &uid, as_typed: false, is_numbered: false };
+    let Ok(JobFound::TagSave(_)) = stage.ask(&Request::TagSave(save), 300) else { panic!("it is saved") };
+    let be = Request::TagUse(TagUse { path: FOX, seconds: 2, ..TagUse::default() });
+    memory.waits();
+    // The SD card is gone when one of the two is to come, or it stays.
+    for gone_at in [Some(0), Some(1), None] {
+        memory.forget();
+        assert!(matches!(stage.ask(&be, 0), Err(ProblemCode::Busy)), "the code for the request is on its way");
+        stage.device.shell.arrived(memory.ends());
+        stage.ask(&be, 300).expect("its code is there");
+        let number = stage.jobs;
+        for at in 0..=gone_at.unwrap_or(1) {
+            assert!(stage.device.shell.is_unfinished(number) && !room.device.near.is_acting());
+            memory.has_card(gone_at != Some(at));
+            stage.device.shell.arrived(memory.ends());
+            stage.wait(300);
+        }
+        assert_eq!(room.device.near.is_acting(), gone_at.is_none());
+        stage.wait(2500);
+        if gone_at.is_none() {
+            // It is not a card any more, and the screen that tells about the card comes back.
+            stage.device.shell.arrived(memory.ends());
+            stage.wait(300);
+        }
+        assert!(!stage.device.shell.is_unfinished(number) && !room.device.near.is_acting());
+        assert_eq!(matches!(stage.device.shell.found(), JobFound::TagUse(_)), gone_at.is_none());
+        memory.has_card(true);
+    }
+}
+
 #[test]
 fn a_program_reads_what_a_reader_asked_while_it_is_a_card() {
     let room = Room::new();
@@ -589,7 +847,8 @@ fn a_program_reads_what_a_reader_asked_while_it_is_a_card() {
     room.device.near.visit(a::Reader::new(Reading::new(Box::leak(Box::new(Card::new())))));
     let _ = stage.ask(&be, 1500);
     assert!(stage.device.shell.answer(&Request::NfcLog, &mut give));
-    assert!(log.contains("R 0.0 ms 3A 00 1F") && !log.contains(','), "{log}");
+    // The chip lets itself be chosen, and nobody hears of that.
+    assert!(log.starts_with("R 0.0 ms 60 ") && log.contains(" ms 3A 00 1F") && !log.contains(','), "{log}");
 }
 
 #[test]
@@ -716,6 +975,100 @@ fn a_program_changes_what_a_saved_card_answers_and_nothing_that_it_does_not_have
     assert_eq!((identity.atqa, identity.sak, identity.uid.bytes()), ([0x03, 0x44], 0x20, &uid[..]));
 }
 
+/// A program names no file for it, and the person can still save it.
+#[test]
+fn a_program_goes_on_with_the_last_card_that_was_read() {
+    let room = Room::new();
+    room.put(tag(5));
+    let mut stage = Stage::new(&room, "nfc", None);
+    let read = Request::TagRead(TagRead { technology: TagReadTechnology::Nfc, ..TagRead::default() });
+    assert!(matches!(stage.ask(&read, 3000), Ok(JobFound::TagRead(_))));
+    let (_, facts, _) = stage.facts("");
+    has(&facts, &["technical.sak 00", "technical.memory 180 bytes", "technical.signature No"]);
+    // What needs a screen of its own comes in between.
+    let scan = Request::NfcScan(NfcScan { seconds: 1 });
+    room.device.near.take_away();
+    let Ok(JobFound::NfcScan(found)) = stage.ask(&scan, 3000) else { panic!("it is over") };
+    assert_eq!((found.end, found.speaks), (NfcScanResultEnd::NoCardThere, ""));
+    let contents = Request::TagContents(TagContents { from: 16, ..TagContents::default() });
+    let Ok(JobFound::TagContents(part)) = stage.ask(&contents, 300) else { panic!("it is read") };
+    assert_eq!((part.total, &part.contents[..4]), (180, &[5, 4, 7, 1][..]));
+
+    let save = |path| Request::TagSave(TagSave { path, ..TagSave::default() });
+    assert!(stage.ask(&save("/ext/lfrfid/Fox.rfid"), 300).is_err());
+    let Ok(JobFound::TagSave(saved)) = stage.ask(&save(FOX), 300) else { panic!("it is saved") };
+    assert_eq!((saved.path, saved.uid), (FOX, tag(5).identity.uid.bytes()));
+    assert_eq!(room.saved("nfc/Fox.nfc").map(|card| pages(&card)), Some(pages(&tag(5))));
+    assert_eq!(stage.ask(&save("/ext/nfc/Other.nfc"), 300), Err(ProblemCode::NotFound), "it is saved already");
+    let Ok(JobFound::TagFacts(facts)) = stage.ask(&Request::TagFacts(TagFacts::default()), 300) else {
+        panic!("it is still the last one")
+    };
+    assert_eq!(facts.path, FOX);
+
+    // A command has the memory for a while, and the card is there again after it.
+    room.put(tag(7));
+    let read = nfc::Work::read(nfc::As::Best);
+    room.typed.set(Some(read));
+    let Ok(JobFound::TagContents(part)) = stage.ask(&contents, 3000) else { panic!("it is read") };
+    assert_eq!((room.typed.take(), &part.contents[..4]), (None, &[5, 4, 7, 1][..]));
+}
+
+/// What a tag with a password does not give is named, as its number and with the reason.
+#[test]
+fn a_program_hears_which_pages_are_missing() {
+    let room = Room::new();
+    let tag = figure();
+    let first = tag.settings().expect("it has some").first_guarded;
+    room.put(tag);
+    let mut stage = Stage::new(&room, "nfc", None);
+    let read = Request::TagRead(TagRead { technology: TagReadTechnology::Nfc, ..TagRead::default() });
+    let Ok(JobFound::TagRead(found)) = stage.ask(&read, 3000) else { panic!("it is read") };
+    assert_eq!(found.missing.len(), 8);
+    let first = TagReadResultMissing { part: first.into(), why: TagReadResultMissingWhy::NoKey };
+    assert_eq!(found.missing.first(), Some(&first));
+}
+
+/// Every place of a card with places of its own, from the card itself down to the bytes.
+#[test]
+fn a_program_goes_through_the_places_of_a_card() {
+    let places = |golden, name, parts: &[&str]| {
+        let room = Room::new();
+        room.device.card.put("nfc/Fox.nfc", &recorded(golden, name));
+        let mut stage = Stage::new(&room, "nfc", None);
+        let mut told = Vec::new();
+        for part in parts {
+            let (mut lines, mut from) = (Vec::new(), 0);
+            loop {
+                let request = Request::TagContents(TagContents { path: FOX, from, part });
+                let Ok(JobFound::TagContents(found)) = stage.ask(&request, 300) else { panic!("there is a {part}") };
+                lines.extend(found.parts.lines().map(str::to_owned));
+                if !found.contents.is_empty() {
+                    lines.push(format!("{:02X?}", found.contents));
+                }
+                if found.next == 0 {
+                    break;
+                }
+                assert!(found.next > from, "it goes on");
+                from = found.next;
+            }
+            told.push(lines);
+        }
+        told
+    };
+    let told = places("nfc/files", "Mifare DESFire", &["", "0", "0.1", "0.3", "0.3.1"]);
+    assert_eq!(told[0], ["0 app 010203 files=6 key_type=des keys=2", "1 app F48440 files=0 key_type=des keys=1"]);
+    assert_eq!(told[1].len(), 6);
+    assert_eq!(told[1][0], "0.0 file 1 data 8 bytes ciphered read=anyone write=key0 both=key0 change=key0");
+    // It has nothing to read, so all there is of it is its line.
+    assert_eq!(told[2], [told[1][1].as_str()]);
+    assert!(told[2][0].ends_with(" needs_key"));
+    assert_eq!(told[3], ["0.3.0 record 4 bytes", "0.3.1 record 4 bytes"]);
+    assert_eq!(told[4], ["[05, 06, 07, 08]"]);
+    let told = places("apps/metroflip", "octopus: 0", &["", "0"]);
+    assert_eq!(told[0], ["0 system 8008 services=1"]);
+    assert_eq!(told[1], ["0.0 area 0000", "0.1 service 0117 value 16 bytes"]);
+}
+
 /// The file of a recorded case. Most have only the lines that are not as in the last whole one.
 fn recorded(golden: &str, name: &str) -> Vec<u8> {
     let golden = oxiflipper_golden::open(golden);
@@ -760,7 +1113,7 @@ fn a_card_for_transport_says_its_money_and_its_trips() {
     stage.is_on("nfc.details", "Clipper");
     stage.is_on("nfc.details", "USD 12.34");
     stage.press(Key::Ok);
-    stage.choose("Inside");
+    stage.choose("Advanced");
     stage.choose("History");
     stage.is_on("nfc.contents", "BART");
     stage.choose("BART");
@@ -888,7 +1241,7 @@ fn each_record_and_each_block_is_looked_at_by_itself() {
         stage.wait(3000);
         stage.press(Key::Down);
         stage.press(Key::Ok);
-        stage.choose("Inside");
+        stage.choose("Advanced");
         stage.choose("Contents");
         stage
     };
@@ -989,7 +1342,7 @@ fn a_card_of_paris_is_asked_while_it_is_there_and_its_stations_come_from_the_lis
     stage.wait(3000);
     stage.is_on("nfc.details", "13/02/2027");
     stage.press(Key::Ok);
-    stage.choose("Inside");
+    stage.choose("Advanced");
     stage.choose("History");
     stage.choose("Metro");
     let told = [0, 5, 10].map(|first| stage.device.shell.look(first).lend(|screen| format!("{:?}", screen.content)));
@@ -1029,7 +1382,136 @@ fn a_card_that_only_says_its_balance_keeps_it_in_its_file() {
     let ats = Ats::new(&[0x07, 0x75, 0x77, 0x81, 0x02, 0x04, 0x09]).expect("it is whole");
     room.device.near.put(Technology::A, a::Chip::new(identity, Answering::new(ats, TMoney)));
     let mut stage = Stage::new(&room, "nfc.read", None);
-    let path = read_and_save(&mut stage, "T-money KRW 12,345");
+    let path = read_and_save(&mut stage, "KRW 12,345");
     let (name, facts, _) = stage.facts(&path);
-    assert_eq!((name.as_str(), &facts[..]), ("T-money", &["balance 12345 KRW".to_owned()][..]));
+    assert_eq!((name.as_str(), facts[0].as_str()), ("T-money", "balance 12345 KRW"));
+}
+
+/// The number and the signature are those of a real tag, which Proxmark3 publishes with the key of NXP.
+#[test]
+fn a_tag_says_who_made_it_and_whether_nxp_signed_its_number() {
+    let sample = include_str!("../../../protocols/ultralight/samples/Rickroll.nfc");
+    let signed = "8B 76 05 2E E4 2F 55 67 BE B5 32 38 B3 E3 F9 95 07 07 C0 DC C9 56 B5 C5 EF CF DB 70 9B 2D 82 B3";
+    let with = |uid: &str, signature: &str| {
+        let room = Room::new();
+        let card = sample.replace("04 4F 58 49 46 4C 80", uid).replace(&["00"; 32].join(" "), signature);
+        room.device.card.put("nfc/Fox.nfc", card.as_bytes());
+        room
+    };
+    let signature = |room: &Room| {
+        let (_, facts, _) = Stage::new(room, "nfc", None).facts(FOX);
+        has(&facts, &["link https://youtu.be/dQw4w9WgXcQ"]);
+        facts.into_iter().find_map(|fact| fact.strip_prefix("signature ").map(str::to_owned))
+    };
+    assert_eq!(signature(&with("04 4F 58 49 46 4C 80", &["00"; 32].join(" "))), None);
+    assert_eq!(signature(&with("04 E1 0C DA 99 3C 80", signed)).as_deref(), Some("nxp"));
+    assert_eq!(signature(&with("04 E1 0C DA 99 3C 81", signed)).as_deref(), Some("does_not_match"));
+
+    let room = with("1E 4F 58 49 46 4C 80", signed);
+    // A file that says that it is something else is as good as none.
+    room.device.card.put("nfc/assets/vendors.nfc", b"Filetype: Something else\nVersion: 1\n30: Somebody\n");
+    let mut stage = Stage::new(&room, "", Some(FOX));
+    stage.wait(3000);
+    stage.press(Key::Down);
+    let told =
+        [0, 5].map(|first| stage.device.shell.look(first).lend(|screen| format!("{:?}", screen.content))).concat();
+    assert!(told.contains("vendors.nfc") && !told.contains("Somebody"), "{told}");
+    put_list(&room, List::Makers, "vendors.nfc");
+    let mut stage = Stage::new(&room, "", Some(FOX));
+    stage.wait(3000);
+    stage.press(Key::Down);
+    stage.is_on("nfc.details", "Magellan Techno");
+}
+
+/// A tag of type 4 with a message this long, for as long as the test lives.
+fn type_4(length: usize) -> a::Chip<Answering<oxiflipper_type4::Emulated<'static, 'static>>> {
+    let tag = Box::leak(Box::new(Tag::new(vec![0; 4000].leak())));
+    tag.renew([1, 2, 3, 4, 5, 6]);
+    tag.write_message(|bytes| {
+        bytes[..length].fill(0);
+        length
+    });
+    a::Chip::new(tag.identity, Answering::new(tag.ats.clone(), oxiflipper_type4::Emulated::new(tag)))
+}
+
+#[test]
+fn a_card_that_is_larger_than_its_room_says_so_and_so_does_its_file() {
+    let room = Room::new();
+    room.device.near.put(Technology::A, type_4(3000));
+    let mut stage = Stage::new(&room, "nfc.read", None);
+    let path = read_and_save(&mut stage, "Type 4");
+    let file = room.device.card.file(path.trim_start_matches("/ext/")).expect("it is there");
+    let file = String::from_utf8(file).expect("a file is text");
+    assert!(file.contains("had no room for the rest") && file.contains("message size: 3000"), "{file}");
+    has(&stage.facts(&path).1, &["rest no_room"]);
+
+    let mut stage = Stage::new(&room, "", Some(&path));
+    stage.wait(3000);
+    stage.press(Key::Down);
+    stage.is_on("nfc.details", "No room for it");
+    stage.press(Key::Ok);
+    stage.choose("Copy");
+    stage.is_on("nfc.copy.ready", "No room for all of it");
+    stage.press(Key::Ok);
+    stage.is_on("nfc.copy.ready", "No room for all of it");
+}
+
+/// A DESFire with nothing on it, which counts what it is told to make.
+struct Empty {
+    made: &'static Cell<u32>,
+    /// It says what it is in three parts.
+    parts: u8,
+}
+
+impl Application for Empty {
+    fn chosen(&mut self) {}
+
+    fn command(&mut self, command: &[u8], answer: &mut Message) -> Answer {
+        self.parts = if command.starts_with(&[0x90, 0xAF]) { self.parts + 1 } else { 0 };
+        answer.extend(match command {
+            [0x90, 0xAF, ..] if self.parts == 2 => &[4, 9, 8, 7, 6, 5, 0x80, 1, 2, 3, 4, 5, 0x20, 0x20, 0x91, 0x00][..],
+            [0x90, 0x60 | 0xAF, ..] => &[0x04, 0x01, 0x01, 0x01, 0x00, 0x18, 0x05, 0x91, 0xAF],
+            [0x90, 0x5A, ..] => &[0x91, 0x00],
+            [0x90, 0xCA | 0xCD, ..] => {
+                self.made.set(self.made.get() + 1);
+                &[0x91, 0x00]
+            }
+            _ => &[0x6A, 0x82],
+        });
+        Answer::Done
+    }
+
+    fn resume(&mut self, _: &mut Message) -> Answer {
+        Answer::Silence
+    }
+}
+
+#[test]
+fn an_empty_desfire_is_prepared_only_after_a_yes() {
+    let room = Room::new();
+    room.device.near.put(Technology::A, type_4(20));
+    let mut stage = Stage::new(&room, "nfc.read", None);
+    stage.wait(3000);
+    stage.is_on("nfc.found", "Type 4");
+
+    let made: &'static Cell<u32> = Box::leak(Box::default());
+    let identity = a::Identity { uid: a::Uid::Seven([4, 9, 8, 7, 6, 5, 0x80]), atqa: [0x03, 0x44], sak: 0x20 };
+    let ats = Ats::new(&[0x06, 0x75, 0x77, 0x81, 0x02, 0x80]).expect("it is whole");
+    room.device.near.put(Technology::A, a::Chip::new(identity, Answering::new(ats, Empty { made, parts: 0 })));
+    stage.choose("More");
+    stage.choose("Copy");
+    for answer in ["No", "Prepare"] {
+        stage.wait(1000);
+        stage.is_on("nfc.copy.ready", "");
+        stage.press(Key::Ok);
+        stage.wait(5000);
+        stage.is_on("nfc.copy.over", "It has no place for it");
+        stage.press(Key::Ok);
+        stage.is_on("nfc.copy.prepare", "DESFire");
+        assert_eq!(made.get(), 0);
+        stage.wait(1000);
+        stage.choose(answer);
+    }
+    stage.wait(5000);
+    assert!(made.get() > 0);
 }

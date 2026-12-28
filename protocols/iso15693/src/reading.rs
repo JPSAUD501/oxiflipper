@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_nfc::{Ask, Dialog, Frame, Question, Told, Trouble};
+use oxiflipper_nfc::{Ask, Dialog, Frame, Question, Told};
 
 use crate::command::{
     ADDRESSED, FAST, HAS_APPLICATION, HAS_DSFID, HAS_IC, HAS_LONG_NUMBERS, HAS_MEMORY, INFO, LONG, READ, SECURITY,
     ask_block, extend_uid,
 };
+use crate::losses::{Losses, Next};
 use crate::{ANSWER, Card, Named, answered, ask};
 
-/// How often each thing is asked before the tag is given another chance.
-const TRIES: u8 = 3;
 /// How many blocks a tag can have when their numbers have one byte.
 const MOST_BLOCKS: u16 = 256;
 /// How many blocks to ask the security of at once.
@@ -20,21 +19,13 @@ const SECURITIES: u16 = 32;
 /// Not every tag says how much memory it has. Then all blocks are asked for until there is no more. A block that the tag
 /// does not give is missing, and the reading goes on: [`Card::missing`] says which ones those are, also when the tag left
 /// halfway.
-///
-/// Nothing in the card says that its locks are not known. A tag may never have heard of that question, and then the reading
-/// ends well. For that it has to be there after it said nothing. One that left has no end that is good, and neither has one
-/// whose answer did not come through.
 #[derive(Debug)]
 pub struct Reading<'a> {
     card: &'a mut Card,
     stage: Stage,
-    tries: u8,
-    /// It was turned off and on again since it last said something.
-    has_woken: bool,
-    /// It said something after the last question that it did not answer.
-    is_there: bool,
-    /// It has an answer to what is asked now, and that was damaged.
-    is_damaged: bool,
+    losses: Losses,
+    /// The tag answered the first question about itself, or does not know it.
+    is_info_heard: bool,
     knows_locks: bool,
 }
 
@@ -53,15 +44,7 @@ enum Stage {
 
 impl<'a> Reading<'a> {
     pub fn new(card: &'a mut Card) -> Self {
-        Self {
-            card,
-            stage: Stage::Start,
-            tries: 0,
-            has_woken: false,
-            is_there: false,
-            is_damaged: false,
-            knows_locks: false,
-        }
+        Self { card, stage: Stage::Start, losses: Losses::default(), is_info_heard: false, knows_locks: false }
     }
 
     pub fn card(&self) -> &Card {
@@ -83,12 +66,16 @@ impl<'a> Reading<'a> {
     }
 
     /// Goes on with this block, or with what comes after the last one.
-    fn block(&self, at: u16) -> Stage {
+    fn block(&mut self, at: u16) -> Stage {
         if at < self.card.kept() { Stage::Block(at) } else { self.security(0) }
     }
 
-    fn security(&self, at: u16) -> Stage {
-        if at < self.card.kept() { Stage::Security(at) } else { Stage::Over }
+    fn security(&mut self, at: u16) -> Stage {
+        if at < self.card.kept() {
+            return Stage::Security(at);
+        }
+        self.card.has_lost_locks = false;
+        Stage::Over
     }
 
     /// Takes what the tag says about itself. It says whether that made sense.
@@ -131,6 +118,8 @@ impl<'a> Reading<'a> {
                 if !self.describe(data, is_long) {
                     return false;
                 }
+                self.is_info_heard = true;
+                self.card.has_lost_info = !is_long && self.card.blocks() == 0;
                 match self.card.blocks() {
                     0 if is_long => Stage::Probe(0),
                     0 => Stage::LongInfo,
@@ -172,16 +161,40 @@ impl<'a> Reading<'a> {
         true
     }
 
-    /// Goes on without what was asked.
-    fn give_up(&mut self) {
-        self.tries = 0;
-        self.is_damaged = false;
+    /// Goes on after a question to which the tag has no answer.
+    fn refuse(&mut self) {
+        self.stage = match self.stage {
+            Stage::Info => {
+                self.is_info_heard = true;
+                Stage::LongInfo
+            }
+            Stage::LongInfo => {
+                self.card.has_lost_info = !self.is_info_heard;
+                Stage::Probe(0)
+            }
+            Stage::Block(at) => self.block(at + 1),
+            Stage::Probe(at) => {
+                self.card.end_at(at);
+                self.security(0)
+            }
+            Stage::Security(_) => {
+                self.card.has_lost_locks = false;
+                Stage::Over
+            }
+            Stage::Start | Stage::Over => Stage::Over,
+        };
+    }
+
+    /// Goes on without the answer, which got lost.
+    fn lose(&mut self) {
         self.stage = match self.stage {
             Stage::Info => Stage::LongInfo,
             Stage::LongInfo => Stage::Probe(0),
             Stage::Block(at) => self.block(at + 1),
+            // The block may be there, and then it is missing. Without the first one not even their size is known.
+            Stage::Probe(at) if at > 0 && at + 1 < self.card.kept() => Stage::Probe(at + 1),
             Stage::Probe(at) => {
-                self.card.end_at(at);
+                self.card.has_lost_info |= at == 0;
                 self.security(0)
             }
             Stage::Start | Stage::Security(_) | Stage::Over => Stage::Over,
@@ -191,16 +204,6 @@ impl<'a> Reading<'a> {
     fn securities(&self, at: u16) -> u16 {
         (self.card.kept() - at).min(SECURITIES)
     }
-
-    /// Whether the tag has to answer this one, so that its silence means that something is wrong.
-    fn needs_answer(&self) -> bool {
-        matches!(self.stage, Stage::Block(_) | Stage::Probe(_)) || self.has_locks()
-    }
-
-    /// Whether the tag can tell its locks, and did not tell these.
-    fn has_locks(&self) -> bool {
-        matches!(self.stage, Stage::Security(at) if at > 0 || self.is_damaged)
-    }
 }
 
 impl<I: Named> Dialog<I> for Reading<'_> {
@@ -208,26 +211,31 @@ impl<I: Named> Dialog<I> for Reading<'_> {
         if self.stage == Stage::Start {
             self.card.clear();
             self.card.uid = card.uid();
+            // Until it says so. It can leave before.
+            self.card.has_lost_info = true;
+            self.card.has_lost_locks = true;
             self.stage = Stage::Info;
         }
-        self.tries = 0;
-        self.is_there = true;
+        self.losses.start();
     }
 
     fn ask(&mut self, question: &mut Frame) -> Ask {
-        if self.tries == TRIES {
-            if self.needs_answer() && !self.has_woken {
-                self.has_woken = true;
-                return Ask::Wake { turns_off: true };
+        // Every tag gives its blocks, so the silence of one says nothing.
+        let is_block = matches!(self.stage, Stage::Block(_));
+        match self.losses.step() {
+            Next::Ask => {}
+            Next::Wake => return Ask::Wake { turns_off: true },
+            silent => {
+                if is_block {
+                    self.losses.go_on()
+                } else {
+                    self.losses.clear()
+                }
+                if silent == Next::Lost { self.lose() } else { self.refuse() }
             }
-            if self.has_locks() {
-                return Ask::Fail(if self.is_damaged { Trouble::Damaged } else { Trouble::Silent });
-            }
-            self.give_up();
         }
         let uid = self.card.uid;
         match self.stage {
-            Stage::Over if !self.is_there => return Ask::Wake { turns_off: false },
             Stage::Start | Stage::Over => return Ask::Over,
             Stage::Info => ask(question, uid, INFO, None),
             Stage::LongInfo => {
@@ -254,13 +262,13 @@ impl<I: Named> Dialog<I> for Reading<'_> {
             Told::Checked(answer) => answered(answer),
             _ => None,
         };
-        self.has_woken &= answer.is_none();
-        self.is_there = answer.is_some();
-        self.is_damaged |= matches!(told, Told::Raw(_) | Told::Broken);
         match answer {
-            Some(Ok(data)) if self.told_data(data) => (self.tries, self.is_damaged) = (0, false),
-            Some(Err(_)) => self.give_up(),
-            _ => self.tries += 1,
+            Some(Ok(data)) if self.told_data(data) => self.losses.clear(),
+            Some(Err(_)) => {
+                self.losses.clear();
+                self.refuse();
+            }
+            _ => self.losses.add(told),
         }
     }
 }

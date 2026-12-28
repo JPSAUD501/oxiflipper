@@ -1063,6 +1063,10 @@ impl Nfc for Antenna {
         self.ended.next(&self.world)
     }
 
+    fn why_late(&self) -> CardTrouble {
+        CardTrouble::Timeout
+    }
+
     async fn stop(&mut self) {
         if self.is_field_on {
             self.world.note("the field is off");
@@ -1084,13 +1088,14 @@ impl Nfc for Antenna {
     }
 
     fn ultralight(&self) -> Option<Ultralight<'_>> {
-        let counter = |count| Counter { count, tearing: 0xbd };
+        let counter = |count| Counter { count, tearing: Some(0xbd) };
         Some(Ultralight {
             name: "NTAG213",
             uid: &UID,
             atqa: [0x44, 0],
             sak: 0,
-            pages: &self.pages,
+            pages: [PAGES[0], PAGES[1], PAGES[2], PAGES[3]],
+            read: self.pages.len() as u16,
             page_count: 45,
             counters: [counter(0), counter(0), counter(5)],
             has_counters: Counters::One,

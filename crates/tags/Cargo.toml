@@ -13,5 +13,6 @@ workspace = true
 [dependencies]
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
+oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-ui.workspace = true

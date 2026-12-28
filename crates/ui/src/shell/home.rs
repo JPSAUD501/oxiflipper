@@ -30,7 +30,7 @@ impl<A: App> Shell<A> {
 
     /// As [`Shell::open`], for a place with what it is about: a folder, a mod.
     pub fn open_spot(&mut self, spot: &Spot) -> Result<(), ProblemCode> {
-        self.begin_for_program(Effect::Listens, None, |app, device| app.open_spot(spot, device))
+        self.begin_for_program(Effect::Listens, self.is_locked(), None, |app, device| app.open_spot(spot, device))
     }
 
     /// Locks the device for a program, with the passcode or only its keys, and may turn it off then. What goes on stops

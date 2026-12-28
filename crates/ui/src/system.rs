@@ -20,6 +20,7 @@ use crate::{
     sdcard::{CardProblem, CardTrouble, Next, SdCard, Stand},
     seat::{Lack, OnLine, Screens, Seat, Whose},
     settings::Settings,
+    shell::LentPicture,
     shown::Shown,
     ticket::{Kept, Ticket},
     words::Both,
@@ -30,6 +31,8 @@ use crate::{
 pub const OPEN: usize = 3;
 /// How many more can be under them, of which only a [`Spot`] is left, or which are on the card.
 const FOLDED: usize = 2;
+/// How many can be over the first screen.
+pub(crate) const DEEPEST_CHAIN: usize = OPEN + FOLDED;
 /// The area where parts of the device that are on the card are put back.
 const REPAIRS: &str = "parts";
 const _: () = assert!(OPEN < Place::MOST, "the shell does not know whose each of them is");
@@ -70,6 +73,7 @@ pub trait Seats<R: Registry, M: Memory>: Sized + 'static {
     fn screens(&self) -> &dyn Screens<R>;
     fn screens_mut(&mut self) -> &mut dyn Screens<R>;
     fn wake(&mut self, memory: &mut M) -> Result<(), Lack>;
+    fn turn_to(&mut self, part: u8, memory: &mut M) -> Result<(), Lack>;
     fn rest(&mut self) -> bool;
     fn had_card_news(&mut self) -> bool;
     fn put_away(self, memory: &mut M) -> Result<Self::Away, Self>;
@@ -159,7 +163,7 @@ pub struct System<R: Registry + OnLine<0>, M: Memory> {
     rooms: [Option<(u32, R::Here<M>)>; OPEN],
     folded: [Option<Left<R, M>>; FOLDED],
     /// The last one is on, and has a room unless something waits: see [`System::last_folded`].
-    chain: [Option<Link>; OPEN + FOLDED],
+    chain: [Option<Link>; DEEPEST_CHAIN],
     /// How many have opened so far.
     openings: u32,
     /// A program opened the last one, and nobody did anything on it since. The next one that a program opens takes its
@@ -243,7 +247,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
             first: R::first(&mut memory),
             rooms: [const { None }; OPEN],
             folded: [const { None }; FOLDED],
-            chain: [None; OPEN + FOLDED],
+            chain: [None; DEEPEST_CHAIN],
             openings: 0,
             is_asked: false,
             loading: None,
@@ -302,6 +306,10 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
     /// Whether what opens waits for a work to give back what it has, and not for the card.
     pub(crate) fn waits_for_held(&self) -> bool {
         self.is_in_use && self.loading.as_ref().is_some_and(Loading::waits)
+    }
+
+    pub const fn memory(&self) -> &M {
+        &self.memory
     }
 
     fn links(&self) -> impl DoubleEndedIterator<Item = Link> {
@@ -475,7 +483,12 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
         }
         let Some(stood) = self.stood_mut() else {
             let step = self.on_top(device, |top, around| top.returned(with, around));
-            return self.follow_here(step, device);
+            // What the person did for it is over, and may lead on: from what was deleted to the list that it was in.
+            return if let Returned::Answer(_) = with {
+                self.follow(step, device)
+            } else {
+                self.follow_here(step, device)
+            };
         };
         match with {
             Returned::NotOpened(code) => {
@@ -653,7 +666,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
         (self.folded[place], self.chain[link]) = (Some(left), Some(Link::Folded(place)));
         if let Some((lowest, _)) = lowest {
             self.chain[lowest..].rotate_left(1);
-            self.chain[OPEN + FOLDED - 1] = None;
+            self.chain[DEEPEST_CHAIN - 1] = None;
         }
         true
     }
@@ -872,7 +885,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
     fn clear(&mut self) {
         self.rooms.fill_with(|| None);
         self.folded.fill_with(|| None);
-        self.chain = [None; OPEN + FOLDED];
+        self.chain = [None; DEEPEST_CHAIN];
         self.is_asked = false;
         *self.first.stood() = None;
         self.loading = None;
@@ -940,12 +953,38 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
                 self.forget_last();
                 return self.unfold(Returned::Left, device);
             }
-            What::GoesOn { came: None, .. } if self.top_mut().0.retreat() => return Change::Returned,
-            What::GoesOn { .. } if has_failed => return self.leave(Returned::Left, device),
+            // The person saw that one before, so it is as if it came from under another. Back does not lead further than
+            // that, because nobody saw what is there now.
+            What::GoesOn { came: None, .. } if self.retreat(device) => {
+                let change = self.returned(Returned::Left, device);
+                // That one is not there either, which would look as if Back did nothing.
+                let is_no_better =
+                    self.loading.as_ref().is_some_and(|loading| !loading.waits() && self.can_leave(loading));
+                return if is_no_better { self.give_up(device) } else { change };
+            }
+            What::GoesOn { .. } if has_failed && !self.top().is_unsaved() => {
+                return self.leave(Returned::Left, device);
+            }
+            What::GoesOn { .. } if has_failed => {}
             What::GoesOn { is_back, .. } => *is_back = true,
         }
         self.loading = Some(loading);
         Change::Stay
+    }
+
+    fn retreat(&mut self, device: &mut Device<'_>) -> bool {
+        let (top, options) = self.top_mut();
+        top.retreat(&mut With { options, device })
+    }
+
+    /// Whether Back leaves the area that waits, and does without what was there. It does not when something in there is
+    /// nowhere else.
+    fn can_leave(&self, loading: &Loading) -> bool {
+        match loading.what {
+            What::ComesBack { .. } => true,
+            What::GoesOn { came: Some(_), .. } => !self.top().is_unsaved(),
+            What::GoesOn { came: None, .. } | What::Opens { .. } | What::Asked => false,
+        }
     }
 
     fn last_left(&self) -> Option<&Left<R, M>> {
@@ -962,6 +1001,56 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
             Some(Lead::Repair) => self.repair(device),
             None => Change::Stay,
         }
+    }
+
+    /// Goes on with what the area that is on has in hand, when that is what is meant. When a program opened that one, and
+    /// nobody did anything on it since, the one under it may have it, and comes on again.
+    fn go_on_with(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Option<(PartId, Result<Change, Lack>)> {
+        let meant = |at: usize| {
+            let here = self.rooms[at].as_ref()?.1.screens();
+            let part = Self::LEADS.operation_in(here.part().area, request)?;
+            here.is_meant(request).then_some(part)
+        };
+        let top = self.links().count().checked_sub(1)?;
+        let Some(Link::Open(at)) = self.chain[top] else { return None };
+        let part = match meant(at) {
+            Some(part) => part,
+            None => {
+                let under = top.checked_sub(1).filter(|_| self.is_asked)?;
+                let Some(Link::Open(below)) = self.chain[under] else { return None };
+                let part = meant(below)?;
+                // Nothing of the person is over the other one: a program put it there. It goes, unless it has something
+                // that it read.
+                self.chain.swap(under, top);
+                if self.rooms[at].as_ref().is_some_and(|(_, here)| !here.screens().is_unsaved()) {
+                    self.rooms[at] = None;
+                    self.chain[under] = self.chain[top].take();
+                }
+                part
+            }
+        };
+        self.is_asked = false;
+        self.stands_no_more();
+        let place = self.place();
+        let ready = loop {
+            let (opening, here) = self.rooms[place.at].as_mut()?;
+            debug_assert!(*opening == place.opening, "it is the one that is on");
+            match here.turn_to(part.part, &mut self.memory) {
+                Err(Lack::Code) if self.rest() || self.make_room(Way::ForProgram) => {}
+                ready => break ready,
+            }
+        };
+        let asked = ready.and_then(|()| {
+            let (top, options) = self.top_mut();
+            top.ask(request, &mut With { options, device }).map_err(Lack::Not)
+        });
+        if let Err(Lack::Not(_)) = asked
+            && let Some((_, here)) = self.rooms[place.at].as_mut()
+        {
+            // The screen is the one that it was. Without its code now, that comes as after any other pause.
+            let _ = here.wake(&mut self.memory);
+        }
+        Some((part, asked.map(|()| Change::Opened)))
     }
 
     /// Whether a program may open something now. What the person waits for comes first, and so does what comes back.
@@ -1016,6 +1105,16 @@ fn parts(screen: &str) -> (&str, &str) {
 impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
     type Work = Ticket;
     type Found = R::Found;
+    type Picture = M::Place<LentPicture>;
+
+    fn has_unsaved(&self, area: &str) -> bool {
+        let is_it = |part: PartId| R::CARDS.get(usize::from(part.area)).is_some_and(|card| card.name == area);
+        self.rooms.iter().flatten().any(|(_, here)| is_it(here.screens().part()) && here.screens().is_unsaved())
+            || self.folded.iter().flatten().any(|left| match left {
+                Left::Away(away) => is_it(R::Here::part_of(away)),
+                Left::Spot(_) => false,
+            })
+    }
 
     fn nature(&self) -> Nature {
         if let Some(loading) = &self.loading {
@@ -1027,7 +1126,8 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
     fn show(&self, to: &mut Shown<'_>, settings: &Settings, favorites: &Favorites) {
         if let Some(loading) = &self.loading {
             let title = R::CARDS.get(usize::from(loading.part.area)).map_or(Both("", ""), |card| card.title);
-            return loading.show(to, title, self.card, self.can_repair(loading), settings.language);
+            let (can_repair, can_leave) = (self.can_repair(loading), self.can_leave(loading));
+            return loading.show(to, title, self.card, can_repair, can_leave, settings.language);
         }
         match self.stand() {
             Some(stand) => stand.show(to, self.top().card(), self.card, R::CARDS, settings.language),
@@ -1254,6 +1354,10 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
         self.done(change, device)
     }
 
+    fn place_for_picture(&mut self) -> Option<M::Place<LentPicture>> {
+        self.memory.place().ok()
+    }
+
     fn ask(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
         let part = Self::LEADS.operation(request)?;
         self.admit_program()?;
@@ -1262,8 +1366,22 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
             self.clear();
             return Ok(self.done(Change::Opened, device));
         }
-        let opened = self.open_with(part, Way::ForProgram, |here, with| here.ask(request, with), device);
+        if let Some((part, opened)) = self.go_on_with(request, device) {
+            return self.opened_for_program(opened, part, device);
+        }
+        let ask = |here: &mut dyn Screens<R>, with: &mut With<'_, '_, R>| {
+            here.ask(request, with)?;
+            // Nobody saw it yet, so there is nothing to undo.
+            here.needs().and(with.device.taken).map(|_| ()).ok_or(ProblemCode::Busy)
+        };
+        let opened = self.open_with(part, Way::ForProgram, ask, device);
         self.opened_for_program(opened, part, device)
+    }
+
+    fn takes(&mut self, request: &Request<'_>) -> Option<Result<(), ProblemCode>> {
+        let taken = self.top_mut().0.takes(request);
+        self.renew();
+        taken
     }
 
     fn open(&mut self, name: &str, file: Option<&str>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
@@ -1638,6 +1756,12 @@ macro_rules! areas {
             fn screens_mut(&mut self) -> &mut dyn $crate::Screens<Areas> {
                 match self {
                     $(Self::$Name(seat) => seat,)*
+                }
+            }
+
+            fn turn_to(&mut self, part: u8, memory: &mut M) -> Result<(), $crate::Lack> {
+                match self {
+                    $(Self::$Name(seat) => seat.turn_to(part, memory),)*
                 }
             }
 

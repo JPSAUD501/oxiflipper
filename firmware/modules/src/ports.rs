@@ -1,99 +1,93 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What the work of an area may ask of the device. Each port is a trait that can be reached from a module, so it waits by
-//! being asked again. The area never sees that: it calls the `async` functions beside each trait.
+//! What the works of an area in several parts are done with. Whoever has the drivers gives all of it, whichever part it is.
 
-use core::future::{Future, poll_fn};
-use core::task::{Context, Poll};
+use oxiflipper_area_badusb as badusb;
+use oxiflipper_area_nfc as nfc;
+use oxiflipper_area_pins::{self as pins, Work};
+use oxiflipper_nfc::{Card, Reader};
+use oxiflipper_ports::{
+    Clock, DoorReader, Files, Guise, Keyboard, Modules, Near, NearFault, Permit, Pins, Power, Random, SerialBridge,
+    SerialEar, Slot, Ticks, Wires,
+};
 
-use oxiflipper_signal::{Carrier, Pulse, Source};
+use crate::Begun;
 
-pub struct Ports<'p> {
-    pub files: &'p mut dyn Files,
-    pub infrared: &'p mut dyn Infrared,
+pub struct BadusbPorts<'p> {
+    pub files: Files<'p>,
+    pub keyboard: &'p mut dyn Keyboard,
+    pub clock: &'p dyn Clock,
+    pub random: &'p dyn Random,
 }
 
-pub trait Files {
-    /// Writes what the file has from this offset on, and says how many bytes. It is none at the end of the file.
-    ///
-    /// Until it is ready it is only asked again for the same, or not at all.
-    fn poll_read(
-        &mut self,
-        path: &str,
-        from: u32,
-        into: &mut [u8],
-        context: &mut Context<'_>,
-    ) -> Poll<Result<usize, Unread>>;
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Unread {
-    NoCard,
-    NoFile,
-}
-
-pub trait Infrared {
-    /// Waits for pulses, listening from the first time it is asked, and says how many there are. It is none when nothing
-    /// came for as long as `oxiflipper_infrared::SILENCE`: most codes are only over then.
-    fn poll_hear(&mut self, into: &mut [Pulse], context: &mut Context<'_>) -> Poll<Result<usize, Lost>>;
-
-    /// Takes the pulses that come next, as many as there is room for, and sends from the first on. Without any it waits
-    /// until all of them are out.
-    fn poll_play(&mut self, carrier: Carrier, pulses: &[Pulse], context: &mut Context<'_>) -> Poll<usize>;
-
-    /// The receiver and the light are off, whatever they were doing.
-    fn rest(&mut self);
-}
-
-/// Pulses came faster than they were taken.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Lost;
-
-impl dyn Files + '_ {
-    pub fn read(&mut self, path: &str, from: u32, into: &mut [u8]) -> impl Future<Output = Result<usize, Unread>> {
-        poll_fn(move |context| self.poll_read(path, from, into, context))
+impl<'p> BadusbPorts<'p> {
+    pub(crate) fn script(self) -> badusb::Ports<'p> {
+        badusb::Ports { files: self.files, keyboard: self.keyboard, clock: self.clock }
     }
 }
 
-impl dyn Infrared + '_ {
-    /// It listens until this is dropped.
-    pub fn listen(&mut self) -> Listening<'_> {
-        Listening(Resting(self))
+/// The antenna for cards. [`Near`] is one long wait with the driver in it, so here the firmware begins that wait in memory
+/// of its own, and a part only asks whether it is over.
+pub trait Antenna {
+    fn talk<'t>(&'t mut self, reader: &'t mut dyn Reader) -> Begun<'t, Result<(), NearFault>>;
+
+    fn act<'t>(
+        &'t mut self,
+        permit: &'t dyn Permit,
+        guise: &'t Guise,
+        card: &'t mut (dyn Card + Send),
+    ) -> Begun<'t, NearFault>;
+}
+
+struct Lent<'p>(&'p mut dyn Antenna);
+
+impl Near for Lent<'_> {
+    async fn talk(&mut self, reader: &mut dyn Reader) -> Result<(), NearFault> {
+        self.0.talk(reader).await
     }
 
-    /// Sends the whole signal. When this is dropped before its end, nothing more goes out.
-    pub async fn play<S: Source>(&mut self, carrier: Carrier, signal: &mut S) -> Result<(), S::Error> {
-        let port = Resting(self);
-        let mut pulses = [Pulse::low(0); 32];
-        loop {
-            let count = signal.fill(&mut pulses).await?;
-            let mut left = &pulses[..count];
-            loop {
-                let taken = poll_fn(|context| port.0.poll_play(carrier, left, context)).await;
-                left = &left[taken..];
-                if left.is_empty() {
-                    break;
-                }
-            }
-            if count == 0 {
-                return Ok(());
-            }
-        }
+    async fn act(&mut self, permit: &impl Permit, guise: &Guise, card: &mut (dyn Card + Send)) -> NearFault {
+        self.0.act(permit, guise, card).await
     }
 }
 
-pub struct Listening<'p>(Resting<'p>);
+pub struct NfcPorts<'p> {
+    pub files: Files<'p>,
+    pub antenna: &'p mut dyn Antenna,
+    pub clock: &'p dyn Clock,
+    /// The time of that clock, for the card that the device is.
+    pub ticks: &'p dyn Ticks,
+    pub random: &'p dyn Random,
+}
 
-impl Listening<'_> {
-    pub fn next(&mut self, into: &mut [Pulse]) -> impl Future<Output = Result<usize, Lost>> {
-        poll_fn(|context| self.0.0.poll_hear(into, context))
+impl<'p> NfcPorts<'p> {
+    pub(crate) fn near(self) -> nfc::Ports<'p, impl Near> {
+        let Self { files, antenna, clock, ticks, random } = self;
+        nfc::Ports { files, near: Lent(antenna), clock, ticks, random }
     }
 }
 
-struct Resting<'p>(&'p mut (dyn Infrared + 'p));
+pub struct PinsPorts<'p> {
+    pub pins: &'p mut dyn Pins,
+    pub power: &'p mut dyn Power,
+    pub modules: &'p dyn Modules,
+    pub slot: Slot<'p>,
+    pub wires: &'p mut dyn Wires,
+    pub bridge: &'p mut dyn SerialBridge,
+    pub ear: &'p mut dyn SerialEar,
+    pub reader: &'p mut dyn DoorReader,
+    pub files: Files<'p>,
+    pub clock: &'p dyn Clock,
+}
 
-impl Drop for Resting<'_> {
-    fn drop(&mut self) {
-        self.0.rest();
+impl<'p> PinsPorts<'p> {
+    pub(crate) fn plain(self) -> pins::Parts<'p> {
+        let Self { pins, power, modules, slot, clock, .. } = self;
+        pins::Parts { pins, power, modules, slot, clock }
+    }
+
+    pub(crate) fn wired(self, change: &'p dyn Fn() -> Option<Work>) -> pins::WiredParts<'p> {
+        let Self { power, wires, bridge, ear, reader, files, clock, .. } = self;
+        pins::WiredParts { power, wires, bridge, ear, reader, files, clock, change }
     }
 }

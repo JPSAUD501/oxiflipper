@@ -6,7 +6,7 @@ use oxiflipper_design::{Dial, Keyboard, Line, Scroll};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_rfid::Card;
 use oxiflipper_tags::{Broken, Copying, Doors, Hearing, Naming, Reader, Ready};
-use oxiflipper_ui::{Stays, Window};
+use oxiflipper_ui::{NewNames, Stays, Window};
 
 use crate::{
     card::{InHand, stem},
@@ -43,6 +43,18 @@ impl Hand {
     }
 }
 
+/// The code that shows a screen, does its work and takes its keys.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+#[repr(u8)]
+pub(crate) enum Part {
+    /// A card is read, saved, used and shown.
+    Reading,
+    /// A copy and an unlock.
+    Copying,
+    /// The lists of tools, the numbers that are typed and the recordings.
+    Tools,
+}
+
 /// A screen that Back can lead to again. What is on it is made anew, but for the row.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum Place {
@@ -68,6 +80,26 @@ pub(crate) enum Place {
 }
 
 impl Place {
+    pub const fn part(self) -> Part {
+        match self {
+            Self::Home(_)
+            | Self::Read
+            | Self::Found(_)
+            | Self::More(_)
+            | Self::Naming
+            | Self::Ready
+            | Self::Details
+            | Self::Edit(_) => Part::Reading,
+            Self::Locks | Self::CopyReady | Self::UnlockReady => Part::Copying,
+            Self::Numbers(_)
+            | Self::Doors(..)
+            | Self::Types(_)
+            | Self::Recordings(_)
+            | Self::RecordReady
+            | Self::Recording(_) => Part::Tools,
+        }
+    }
+
     /// Whether it is about one thing, which may be gone.
     pub const fn is_of_thing(self) -> bool {
         matches!(
@@ -256,6 +288,8 @@ pub(crate) enum Screen {
     Recordings(Recordings),
     /// How much of both halves there is, from 0 to 100.
     Record {
+        /// As they were when it began, because the work is no longer the same with other ones.
+        names: NewNames,
         percent: u8,
     },
     Recorded {
@@ -271,6 +305,8 @@ pub(crate) enum Screen {
     Broken {
         broken: Broken,
         details: Option<Scroll>,
+        /// Where it went wrong.
+        part: Part,
     },
     /// A paired program does one of the writes, sends or reads that have no screen of the person's own. It shows that it
     /// is acting, and Back stops it. `done` is once the work is over, while the program reads the result.
@@ -286,6 +322,47 @@ pub(crate) enum Screen {
 }
 
 impl Screen {
+    /// The parts meet where a person pauses: they pick a row of a menu, or are about to hold another card to the back.
+    pub fn part(&self, hand: &Hand) -> Part {
+        match self {
+            Self::At(place) => place.part(),
+            Self::Broken { part, .. } => *part,
+            Self::Running { work, .. } => match work {
+                Work::Copy { .. } | Work::Unlock { .. } => Part::Copying,
+                Work::Record { .. } | Work::Send { .. } | Work::Analyze { .. } => Part::Tools,
+                _ => Part::Reading,
+            },
+            Self::Opening { then: Then::Open } => match hand {
+                Hand::File(path) if Recording::of(path.as_str()).is_some() => Part::Tools,
+                _ => Part::Reading,
+            },
+            Self::Read { .. }
+            | Self::Ways { .. }
+            | Self::Naming { .. }
+            | Self::Saved { .. }
+            | Self::Use { .. }
+            | Self::Details { .. } => Part::Reading,
+            Self::Opening { then: Then::Copy }
+            | Self::Locks { .. }
+            | Self::Password { .. }
+            | Self::CopyReady { .. }
+            | Self::Copying { .. }
+            | Self::UnlockReady { .. }
+            | Self::Unlocking { .. }
+            | Self::Unlocked(_) => Part::Copying,
+            Self::Numbers { .. }
+            | Self::Dial { .. }
+            | Self::Bytes { .. }
+            | Self::Recordings(_)
+            | Self::Record { .. }
+            | Self::Recorded { .. }
+            | Self::Sending { .. }
+            | Self::Analyzing
+            | Self::NoCard
+            | Self::Kinds { .. } => Part::Tools,
+        }
+    }
+
     /// Where Back leads to when something comes over this. None for what only goes on once.
     pub fn place(&self) -> Option<Place> {
         Some(match self {

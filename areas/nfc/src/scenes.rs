@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Every screen, and each way that it goes wrong, for the pictures and for the tests. Those that send or write are not
-//! here, because only the person gets to them: the shell leaves such a screen when no key opened it.
+//! Every screen, and each way that it goes wrong, for the pictures and for the tests. Those that send or write are here
+//! too, and do neither: nobody does the work of a scene.
 
 use oxiflipper_desfire::Generation;
 use oxiflipper_design::{Alphabet, Keyboard, Line, Scroll, Text};
@@ -9,14 +9,14 @@ use oxiflipper_files::{Error, Fault};
 use oxiflipper_known_cards::{Currency, Date, Moment, Money, Time, lists::List};
 use oxiflipper_ports::NearFault;
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_tags::{Broken, Hearing, Naming};
+use oxiflipper_tags::{Broken, Hearing, Naming, Reader};
 use oxiflipper_ultralight::{Model, Outcome};
 
 use crate::{
-    Answers, Called, Classic, Commands, Copied, Data, Exchange, Fact, Hand, How, InHand, Kind, Level, Lines, LogWindow,
-    Method, Name, Nfc, Note, Numbers, Opens, Paged, Part, Risk, Row, Secret, Style, Talked, Term, There, Uid, Unlocked,
-    Value, Wants, What, Where, Window, Written,
-    card::{Felica, Has, Secrets},
+    Answers, Called, Classic, Commands, Copied, Data, Exchange, Fact, Hand, Home, How, InHand, Kind, Level, Lines,
+    LogWindow, Method, Name, Nfc, Note, Numbers, Opening, Opens, Paged, Part, Risk, Row, Secret, Style, Talked, Term,
+    There, Uid, Unlocked, Value, Wants, What, Where, Window, Word, Written,
+    card::{Felica, Has, Lacks, Secrets},
     screen::{Place, Purpose, Rows, SaveLog, Screen, Then, Undoing},
 };
 
@@ -88,15 +88,17 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     clipper.known.push(Fact { what: What::Balance, value: money(1250) });
     clipper.known.push(Fact { what: What::LastUse, value: day(24, 18, 5).into() });
     clipper.known.push(Fact { what: What::Serial, value: 1_205_516_743_u32.into() });
+    let style = Style::plain(oxiflipper_ui::Language::English);
+    clipper.known.write_title(style);
     let saved_clipper = InHand { path: Some(Line::of("/ext/nfc/Viagem.nfc")), ..clipper.clone() };
 
-    let style = Style::plain(oxiflipper_ui::Language::English);
     let nothing = |screen| Nfc::new(Hand::Nothing, screen, style);
     let of = |card: &InHand, screen| Nfc::new(Hand::Card(card.clone()), screen, style);
     let details = || Screen::Details { scroll: Scroll::default() };
 
-    give("", nothing(Screen::At(Place::Home(0))));
-    give("waiting", of(&tag, Screen::At(Place::Home(4))));
+    give("", nothing(Screen::At(Place::Home(Home::Read))));
+    give("waiting", of(&tag, Screen::At(Place::Home(Home::Waiting))));
+    give("waits", of(&clipper, Screen::At(Place::Home(Home::Read))));
     give("", of(&tag, Screen::At(Place::Losing(Then::ReadAgain, 0))));
     for (words, hearing) in [("", Hearing::Nothing), ("something", Hearing::Something), ("begins", Hearing::Begins)] {
         give(words, nothing(Screen::Read { hearing }));
@@ -116,11 +118,21 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     give("stopped", of(&stopped, Screen::At(Place::Found(1))));
     give("bank", of(&bank, Screen::At(Place::Found(0))));
     give("known", of(&clipper, Screen::At(Place::Found(0))));
+    let mut cut = InHand { lacks: Lacks::Room, ..InHand::new(Kind::Type4, uid) };
+    cut.known.push(Fact { what: What::Rest, value: Word::NoRoom.into() });
+    cut.known.push(Fact { what: What::Link, value: "https://example.com/menu".into() });
+    give("cut", of(&cut, Screen::At(Place::Found(0))));
     let classic = InHand::new(Kind::Classic(Classic::K1), Uid::new(&[0x9A, 0x30, 0x11, 0x52]));
     give("", of(&classic, Screen::NotYet));
     give("", of(&tag, Screen::At(Place::More(0))));
     give("part", of(&part, Screen::At(Place::More(0))));
-    give("", of(&tag, Screen::Naming { naming: Naming::on_row(0), is_known: true, saving: None }));
+    give(
+        "",
+        of(
+            &tag,
+            Screen::Naming { naming: Naming::on_row(0, "NTAG215 25-12-2026 14.32"), is_known: true, saving: None },
+        ),
+    );
     let name = Line::of("Raposa");
     give("", of(&tag, Screen::Saved { name: name.clone(), problem: None }));
     give("", of(&tag, Screen::Saved { name: name.clone(), problem: Some(ProblemCode::Exists) }));
@@ -128,8 +140,23 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     give("", of(&saved_tag, Screen::At(Place::Ready)));
     give("number", of(&number, Screen::At(Place::Ready)));
     give("long", of(&long, Screen::At(Place::Ready)));
+    let log = LogWindow { frames: 7, before: 0, after: 0, text: Text::of(LOG) };
+    let using = |reader, wrote| {
+        let log = log.clone();
+        Screen::Use { reader, wrote, log, shown: None, ends_after: 0, seconds: 0 }
+    };
+    give("", of(&saved_tag, using(Reader::Unknown, false)));
+    give("number", of(&number, using(Reader::Unknown, false)));
+    give("near", of(&saved_tag, using(Reader::Near, false)));
+    give("asked", of(&saved_tag, using(Reader::Asked, false)));
+    give("wrote", of(&saved_tag, using(Reader::Asked, true)));
+    give("long", of(&long, using(Reader::Asked, false)));
+    let shown = Some(Scroll::default());
+    let said = Screen::Use { reader: Reader::Asked, wrote: false, log: log.clone(), shown, ends_after: 0, seconds: 0 };
+    give("", of(&saved_tag, said));
     give("", of(&with_link, details()));
     give("read", of(&part, details()));
+    give("cut", of(&cut, details()));
     give("bank", of(&bank, details()));
     give("known", of(&saved_clipper, details()));
     give("no-list", of(&bank_alone, Screen::Details { scroll: Scroll::down(20) }));
@@ -153,10 +180,15 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
             (Term::Memory, "540 bytes"),
             (Term::Protected, "6"),
             (Term::Version, "00 04 04 02 01 00 11 03"),
+            (Term::Signature, "Right, of NXP"),
+            (Term::SignatureSays, "NXP made a tag with this number"),
+            (Term::SignatureIsSilent, "If this is that tag, or who wrote in it"),
         ],
         None,
     );
+    let signature = Screen::Part { part: Part::Technical, lines: Some(technical.clone()), scroll: Scroll::down(20) };
     give("", of(&tag, part_of(Part::Technical, technical)));
+    give("signature", of(&tag, signature));
     let known = lines(
         &[
             (What::LastUse, "24/12/2026 18:05"),
@@ -241,8 +273,7 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     give("empty", of(&transit, data(false, Some(window(&[], 1, 0)))));
     give("lite", of(&lite, data(false, Some(window(&[0x10, 0x04, 0x01], 16, 448)))));
 
-    let window = Some(LogWindow { frames: 7, before: 0, after: 0, text: Text::of(LOG) });
-    give("", of(&saved_tag, Screen::Log { window, scroll: Scroll::default() }));
+    give("", of(&saved_tag, Screen::Log { window: Some(log), scroll: Scroll::default() }));
     give("", of(&saved_tag, Screen::SaveLog(SaveLog::Asked)));
     give("done", of(&saved_tag, Screen::SaveLog(SaveLog::Done)));
     give("failed", of(&saved_tag, Screen::SaveLog(SaveLog::Failed(ProblemCode::Exists))));
@@ -263,9 +294,25 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     let copy_ready = |there| Screen::CopyReady { there, is_looking: true };
     let there = |fits| Some(There { uid: Uid::new(&[0x04, 0xC2, 0x19, 0x7A, 0x33, 0x61, 0x3E]), fits });
     give("", of(&saved_tag, copy_ready(None)));
+    let empty = InHand { kind: Kind::Ultralight { model: Model::NtagI2cPlus1k, is_large: false }, ..saved_tag.clone() };
+    give("empty", of(&empty, copy_ready(None)));
     give("one", of(&saved_tag, copy_ready(there(true))));
     give("another", of(&saved_tag, copy_ready(there(false))));
     give("missing", of(&part, Screen::CopyReady { there: None, is_looking: false }));
+    give("cut", of(&cut, Screen::CopyReady { there: None, is_looking: false }));
+    let empty = Uid::new(&[0x04, 0xC2, 0x19, 0x7A, 0x33, 0x61, 0x3E]);
+    give("", of(&with_link, Screen::At(Place::Prepare(empty, 0))));
+    let to = There { uid, fits: true };
+    let copying =
+        |place| Screen::Copying { to, place, done: 40, total: 135, over: None, prepares: false, is_asked: false };
+    for (words, place) in [("", Where::Here), ("away", Where::Away), ("another", Where::Another)] {
+        give(words, of(&saved_tag, copying(place)));
+    }
+    give("long", of(&long, copying(Where::Away)));
+    let nobody = There { uid: Uid::default(), fits: true };
+    let place = Where::Here;
+    let waits = Screen::Copying { to: nobody, place, done: 0, total: 0, over: None, prepares: false, is_asked: false };
+    give("wait", of(&saved_tag, waits));
     for (words, copied) in [
         ("", Copied::Done),
         ("partly", Copied::Partly(3)),
@@ -273,17 +320,23 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
         ("password", Copied::Password),
         ("locked", Copied::Locked),
         ("not-taken", Copied::NotTaken),
+        ("no-place", Copied::NoPlace),
+        ("cut", Copied::Cut(Some(57))),
+        ("cut-message", Copied::Cut(None)),
         ("another", Copied::Another),
         ("nobody", Copied::Nobody),
     ] {
-        let to = There { uid, fits: true };
-        let over =
-            Screen::Copying { to, place: Where::Here, done: 135, total: 135, over: Some(copied), is_asked: false };
+        let (place, over) = (Where::Here, Some(copied));
+        let over = Screen::Copying { to, place, done: 135, total: 135, over, prepares: false, is_asked: false };
         give(words, of(&saved_tag, over));
     }
 
     give("", nothing(Screen::At(Place::Unlocks(0))));
     give("", of(&part, Screen::At(Place::Open(0))));
+    let filter = Kind::Ultralight { model: Model::Ntag213, is_large: false };
+    give("filter", of(&InHand { kind: filter, ..part.clone() }, Screen::At(Place::Open(0))));
+    let other = Kind::Ultralight { model: Model::Ultralight11, is_large: false };
+    give("other", of(&InHand { kind: other, ..part.clone() }, Screen::At(Place::Open(0))));
     give("ntag", Nfc { wants: Wants::Ntag, ..nothing(Screen::At(Place::Open(0))) });
     give("slix", Nfc { wants: Wants::SlixL, ..nothing(Screen::At(Place::Open(0))) });
     give("", of(&part, Screen::Password { keyboard: hex(8, "3C5A"), purpose: Purpose::Open }));
@@ -294,6 +347,15 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     let typed = Nfc { method: Method::Typed(secret), ..of(&part, ready(Some((secret, Risk::LocksAfter(7))))) };
     give("locks", typed);
     give("unknown", of(&part, ready(Some((secret, Risk::Unknown)))));
+    for (words, says_nothing) in [("", false), ("nothing", true)] {
+        give(words, of(&part, Screen::Listening { says_nothing, seconds: 0 }));
+    }
+    for (words, is_here) in [("", true), ("wait", false)] {
+        let with = Opening::Ready(secret, Risk::NoLimit);
+        give(words, of(&part, Screen::Unlocking { with, is_here }));
+    }
+    let long_part = InHand { path: long.path.clone(), ..part.clone() };
+    give("long", of(&long_part, Screen::Unlocking { with: Opening::Ready(secret, Risk::NoLimit), is_here: true }));
     for (words, unlocked) in [
         ("", Unlocked::All { read: 135, total: 135 }),
         ("part", Unlocked::Some { read: 133, total: 135 }),
@@ -315,8 +377,10 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     ];
     let speaks = lines(&speaks, None);
     give("", nothing(Screen::Speaks { lines: speaks, scroll: Scroll::default() }));
+    give("", nothing(Screen::NoTag));
     if let Some(commands) = Commands::new("60 30A0 3000") {
-        let exchange = Exchange { how: How::FramesA, commands, within: 50, has_checksum: true };
+        let exchange = Exchange { how: Some(How::FramesA), commands, within: 50, has_checksum: true };
+        give("", nothing(Screen::Talking { exchange: exchange.clone(), over: None }));
         for (words, count, talked) in [
             ("", 3, Talked::All),
             ("nobody", 0, Talked::Nobody),
@@ -332,6 +396,8 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     }
     let bytes = [0x04, 0xA1, 0x7C, 0x51];
     let written = Written { bytes, password: None, for_good: false, over: None };
+    give("", nothing(Screen::Page { page: 41, write: None, over: None }));
+    give("write", nothing(Screen::Page { page: 41, write: Some(written), over: None }));
     for (words, write, paged) in [
         ("", None, Paged::Over(Outcome::Read(bytes))),
         ("hidden", None, Paged::Over(Outcome::Hidden)),

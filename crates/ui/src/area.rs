@@ -437,7 +437,7 @@ pub enum Step {
     /// It cannot be what it was opened for after all, and whoever opened it hears [`Returned::NotOpened`].
     NotOpened(ProblemCode),
     /// Another area comes over this one, which hears with [`Area::returned`] what came of it. Nothing may go on here.
-    /// It only comes of a touch, because nothing opens over what the person sees by itself.
+    /// It only comes of a touch or of an [`Answer`], because nothing opens over what the person sees by itself.
     Go(Route),
     /// The card is in the way of what goes on here. A screen that is the same for all areas says so, over this one, until
     /// the card is there again or the person leaves. See [`CardTrouble::of`].
@@ -534,14 +534,20 @@ pub trait Area: Default + Stays + Sized {
     /// Back, while the code of the screen that is on is on its way or does not come: puts the screen back that led to it,
     /// and says whether there is one. So the person is where they were, and nothing in here is lost. Like [`Area::part`] it
     /// is asked without that code, and is only for an area that is in parts. When it says no, Back waits for the code, and
-    /// leaves the area when that does not come.
-    fn retreat(&mut self) -> bool {
+    /// leaves the area when that does not come and nothing in here [is unsaved](Area::is_unsaved).
+    fn retreat(&mut self, _: &mut Around<'_, '_, Self::Options>) -> bool {
         false
     }
 
     /// The code of a part, where all of it is in the program. An area that is not cut has only one, and says nothing here.
     fn code(_part: u8) -> &'static dyn Door<Self> {
         &Whole
+    }
+
+    /// The code of all parts as one, for a program that has it in flash. What more than one part needs is there once then,
+    /// and with [`Area::code`] of each it is in there as often as there are parts. An area with none is taken by its parts.
+    fn whole_code() -> Option<&'static dyn Door<Self>> {
+        None
     }
 
     /// Opens in its own room, or gives nothing when it does not have this, as when a file is not what its name says. It is
@@ -628,7 +634,8 @@ pub trait Area: Default + Stays + Sized {
     }
 
     /// Whether something in here would be lost with it, and does not come again when somebody asks for it: a remote that
-    /// was learned, a card that was read, a text that was typed. No program closes the area then.
+    /// was learned, a card that was read, a text that was typed. No program closes the area then, and neither does Back
+    /// where the code does not come. A part is asked for it also about a scene of another one that it led to.
     fn is_unsaved(&self) -> bool;
 
     /// Where to begin this again so that the person finds it as it is now, or nothing when something would be lost by that.
@@ -642,6 +649,13 @@ pub trait Area: Default + Stays + Sized {
     /// had gone there, and in the same way as with [`Area::open`].
     fn ask(&mut self, _: &Request<'_>, _: &mut Around<'_, '_, Self::Options>) -> Result<(), ProblemCode> {
         Err(ProblemCode::Unsupported)
+    }
+
+    /// Whether this request, which names no card, key or file, means the one that is in hand here: the last one that was read.
+    /// The part that does the operation is asked for it then with [`Area::ask`], in the room as it is, and goes on with that
+    /// one. Like [`Area::part`] this is asked without the code.
+    fn is_meant(&self, _: &Request<'_>) -> bool {
+        false
     }
 
     /// The work for an operation of its card that has no screen: whatever is open stays open. Without one the operation
@@ -659,6 +673,12 @@ pub trait Area: Default + Stays + Sized {
     /// What to tell the person of this find of a [`Beside`] that [lasts](Beside::lasts), when the area is not open: that it
     /// went off by itself, and why.
     fn unheard(_: &Self::Found) -> Option<Arrival> {
+        None
+    }
+
+    /// Takes what a program brings for the work that it asked for and that goes on, such as bytes for the port that is
+    /// open. [`Area::work`] has it from then on. There is no answer when this work has no use for the request.
+    fn takes(&mut self, _: &Request<'_>) -> Option<Result<(), ProblemCode>> {
         None
     }
 

@@ -2,6 +2,9 @@
 
 //! What the [`Shell`](crate::Shell) and the screens in it tell each other.
 
+use core::ops::DerefMut;
+
+use oxiflipper_app::Needs;
 use oxiflipper_design::{Pattern, Signal, Touch, system::ASKING};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 
@@ -16,6 +19,7 @@ use crate::{
     options::{Groups, NoOptions},
     sdcard::SdCard,
     settings::Settings,
+    shell::LentPicture,
     shown::Shown,
     work::{Place, Told, Work},
 };
@@ -34,6 +38,8 @@ pub struct Device<'a> {
     /// What somebody turns on or off that lasts.
     pub(crate) turns: &'a mut Option<(Beside, bool)>,
     pub(crate) goes: Goes,
+    /// What goes on beside the screen uses and does not give to a program.
+    pub(crate) taken: Needs,
 }
 
 impl Device<'_> {
@@ -64,6 +70,8 @@ pub trait App {
     type Work: Work;
     /// What a work finds.
     type Found;
+    /// The place of a program's picture, which is free again when this is dropped.
+    type Picture: DerefMut<Target = LentPicture>;
 
     /// What the screen that is on is like. It is asked again whenever something changes.
     fn nature(&self) -> Nature;
@@ -105,6 +113,11 @@ pub trait App {
 
     /// Somebody keeps what [`App::work`] is now, until it begins or a touch takes it back.
     fn keeps(&mut self) {}
+
+    /// Whether the area of this name has something that nothing but the person may close, because it is saved nowhere.
+    fn has_unsaved(&self, _area: &str) -> bool {
+        false
+    }
 
     /// See [`Area::begins`](crate::Area::begins).
     fn begins(&mut self, _: &Self::Work) {}
@@ -187,6 +200,11 @@ pub trait App {
         Err(ProblemCode::Unsupported)
     }
 
+    /// For a program that gets the display. None when there is no room for it now.
+    fn place_for_picture(&mut self) -> Option<Self::Picture> {
+        None
+    }
+
     /// Opens a screen by its name, such as "infrared.learn", or the one for a file.
     fn open(&mut self, _: &str, _: Option<&str>, _: &mut Device<'_>) -> Result<Change, ProblemCode> {
         Err(ProblemCode::Unsupported)
@@ -257,6 +275,11 @@ pub trait App {
         false
     }
 
+    /// Takes what a program brings for the work that it asked for and that goes on. [`App::work`] has it from then on.
+    fn takes(&mut self, _: &Request<'_>) -> Option<Result<(), ProblemCode>> {
+        None
+    }
+
     /// What the last work gave, for the program that asked for it. Whoever answers it asks as soon as the work is over,
     /// because the screen may be gone after that.
     fn found(&self) -> JobFound<'_> {
@@ -280,11 +303,16 @@ pub struct Nature {
     pub is_awaited: bool,
     /// What OK, Left and Right do right now is for the person alone, because it would let a program do more than they let
     /// it: the switch of a right, the row that takes away a pairing. A program that presses them is refused, and can still
-    /// go to another row. A question of [`Says::Asking`] is that anyway.
+    /// go to another row, but not to another answer of a question. A question of [`Says::Asking`] is that anyway. Back
+    /// is a no, and that is for everyone.
     pub is_only_for_person: bool,
     /// The person leaves this open and does something else, such as to log in at a computer, so the device does not lock
     /// by itself. Unlike work that is awaited, it keeps no light on.
     pub stays_open: bool,
+    /// The works that it wants one after the other are of one job, until the last of them is over: a file is opened, and
+    /// then the device is what is in it. What the touch or the program let the first one do holds for the others too, so
+    /// this is only for a screen that wants nothing but what was asked for.
+    pub is_one_job: bool,
     /// It came by itself and may be there for nobody. Without a key for so long, in milliseconds, the device turns off,
     /// also when it locked before that.
     pub off_after: Option<u32>,
@@ -304,6 +332,7 @@ impl Nature {
         is_awaited: false,
         is_only_for_person: false,
         stays_open: false,
+        is_one_job: false,
         off_after: None,
         keeps: None,
         keeps_notices: false,

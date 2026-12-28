@@ -237,7 +237,7 @@ fn at_desks<T>(bench: &Bench, work: impl AsyncFnOnce([Files<'_>; 2]) -> T) -> T 
     bench.run(async {
         match select(
             work(all.map(|desk| Files::new(desk))),
-            serve(async || bench.keeper.files().await, &all, &bench.world),
+            serve(async || bench.keeper.files().await, &all, Box::leak(Box::default()), &bench.world),
         )
         .await
         {

@@ -16,9 +16,8 @@ use oxiflipper_design::{
 use oxiflipper_ibutton::{Dallas, Key, Model, Protocol, Rom};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request, TagReadTechnology};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Card, CardTrouble, Change, Choice as _, Door, Ending, Entry, Errand, Kinds, Language,
-    Lead, Nature, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Target, Thing, Title, To, Told, Whole,
-    options,
+    Answer, Area, Around, At, Card, CardTrouble, Change, Choice as _, Ending, Entry, Errand, Kinds, Language, Lead,
+    Nature, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Target, Thing, Title, To, Told, options,
 };
 
 mod asked;
@@ -32,7 +31,6 @@ mod words;
 mod work;
 
 use asked::{Copied, Devices, id_of};
-use copying::Copying;
 pub use doing::{Bench, Shelf};
 pub use subject::Kind;
 use subject::{DRAFT, Subject, bytes_of, make, number_only, path_of};
@@ -733,7 +731,6 @@ impl Ibutton {
             | Screen::Ready
             | Screen::Using { .. }
             | Screen::Broken { .. }
-            // The rest is in the other part.
             | Screen::CopyReady { .. }
             | Screen::Copying
             | Screen::Filling { .. }
@@ -941,10 +938,8 @@ impl Area for Ibutton {
         ],
         guests: &[],
     };
-    const PARTS: u8 = 2;
     const LEADS: &'static [(Lead, u8)] = &[
         (Lead::Tag(TagReadTechnology::Ibutton), 0),
-        (Lead::Operation(Operation::TagCopy), 1),
         (Lead::Kind(Protocol::Dallas(Model::Ds1990).name()), 0),
         (Lead::Kind(Protocol::Dallas(Model::Ds1992).name()), 0),
         (Lead::Kind(Protocol::Dallas(Model::Ds1996).name()), 0),
@@ -960,31 +955,6 @@ impl Area for Ibutton {
     type Found = Found;
     /// What a key keeps is too large for one room for each area: see [`Shelf`].
     type Held = ();
-
-    fn part(&self) -> u8 {
-        let is_copying = matches!(
-            self.screen,
-            Screen::CopyReady { .. }
-                | Screen::Copying
-                | Screen::Filling { .. }
-                | Screen::Stopped { .. }
-                | Screen::Ended { .. }
-        );
-        u8::from(is_copying)
-    }
-
-    fn retreat(&mut self) -> bool {
-        let has_menu = self.part() == 1 && self.asked.is_none();
-        if has_menu {
-            self.leave_copy();
-        }
-        has_menu
-    }
-
-    /// The methods below are of the first part.
-    fn code(part: u8) -> &'static dyn Door<Self> {
-        if part == 0 { &Whole } else { &Copying }
-    }
 
     fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
         match to {
@@ -1007,13 +977,21 @@ impl Area for Ibutton {
 
     fn nature(&self) -> Nature {
         let says = match &self.screen {
-            Screen::Read { .. } | Screen::Search { going: Some(_), .. } | Screen::Keeping { .. } => {
-                Says::Signal(Signal::Working)
-            }
+            Screen::Read { .. }
+            | Screen::Search { going: Some(_), .. }
+            | Screen::Keeping { .. }
+            | Screen::Copying
+            | Screen::Filling { .. } => Says::Signal(Signal::Working),
             Screen::Using { .. } => Says::Signal(Signal::Sending),
             Screen::Found { .. } if matches!(self.began, Began::Add | Began::Draft) => Says::Nothing,
             Screen::Found { .. } | Screen::Saved { .. } => Says::Signal(Signal::Done),
-            Screen::Unsure { .. } | Screen::NotSaved { .. } | Screen::Broken { .. } => Says::Signal(Signal::Failed),
+            Screen::Ended { end: End::Copied(_) | End::MemoryCopied, .. } => Says::Signal(Signal::Done),
+            Screen::Ended { end: End::NoChange | End::Same, .. } | Screen::CopyReady { was_other: true, .. } => {
+                Says::Signal(Signal::Attention)
+            }
+            Screen::Unsure { .. } | Screen::NotSaved { .. } | Screen::Broken { .. } | Screen::Ended { .. } => {
+                Says::Signal(Signal::Failed)
+            }
             _ => Says::Nothing,
         };
         let end = match self.screen {
@@ -1021,9 +999,10 @@ impl Area for Ibutton {
             Screen::Ready | Screen::Found { .. } if self.asked == Some(Operation::TagUse) => {
                 Some(oxiflipper_ui::End::Screen(1000))
             }
+            Screen::CopyReady { was_other: true, .. } => Some(oxiflipper_ui::End::Screen(2000)),
             _ => None,
         };
-        let is_awaited = matches!(self.screen, Screen::Keeping { .. });
+        let is_awaited = matches!(self.screen, Screen::Keeping { .. } | Screen::Copying | Screen::Filling { .. });
         Nature { says, end, is_awaited, ..Nature::STILL }
     }
 
@@ -1032,6 +1011,9 @@ impl Area for Ibutton {
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
+        if self.is_copying() {
+            return self.touch_copying(touch, is_ok);
+        }
         let is_back = touch == Touch::Press(Button::Back);
         if !is_back {
             self.asked = None;
@@ -1051,7 +1033,11 @@ impl Area for Ibutton {
     }
 
     fn end(&mut self, around: &mut Around<'_, '_, Options>) -> Step {
-        match self.screen {
+        match &mut self.screen {
+            Screen::CopyReady { was_other, .. } => {
+                *was_other = false;
+                Change::Corrected.into()
+            }
             Screen::Saved { .. } | Screen::Ready | Screen::Found { .. } => self.back(around.settings().language),
             _ => Change::Stay.into(),
         }
@@ -1063,6 +1049,13 @@ impl Area for Ibutton {
             Screen::Search { going: going @ Some(_), .. } => {
                 *going = None;
                 Change::Returned.into()
+            }
+            Screen::Filling { done, total, .. } => {
+                self.screen = Screen::Stopped { done: *done, total: *total };
+                Change::Opened.into()
+            }
+            Screen::CopyReady { .. } | Screen::Copying | Screen::Stopped { .. } | Screen::Ended { .. } => {
+                self.leave_copy()
             }
             _ => self.back(around.settings().language),
         }
@@ -1094,6 +1087,9 @@ impl Area for Ibutton {
                 (Keep::Edit { edit: Edit::Number { .. }, .. }, Subject::New(_)) => return None,
             },
             Screen::Opening { .. } => Work::Open { path: self.subject.as_ref()?.file()?.clone() },
+            Screen::CopyReady { .. } => Work::Look,
+            Screen::Copying => Work::Copy { what: self.what()?, over: self.copied.over },
+            Screen::Filling { .. } => Work::CopyMemory { what: self.what()?, over: self.copied.over },
             Screen::Using { seconds, .. } => Work::Use { what: self.what()?, seconds: *seconds },
             Screen::Data { line, window, from } => {
                 let from = self.wanted(*line, *from);
@@ -1112,11 +1108,15 @@ impl Area for Ibutton {
             (Work::Read(_), Screen::Read { seen, .. }) => *seen = Seen::Nothing,
             (Work::Search { .. }, _) => self.devices.nobody_is_there(),
             (Work::Use { .. }, _) => self.served = 0,
+            (Work::Copy { over, .. } | Work::CopyMemory { over, .. }, _) => self.copied = Copied::over(*over),
             _ => {}
         }
     }
 
     fn heard(&mut self, work: &Work, told: Told<Found>, around: &mut Around<'_, '_, Options>) -> Step {
+        if self.is_copying() {
+            return self.heard_copying(work, told);
+        }
         let language = around.settings().language;
         let ending = match told {
             Told::Found(found) => return self.hear(found),
@@ -1189,6 +1189,8 @@ impl Area for Ibutton {
                 | Screen::Data { .. }
                 | Screen::Broken { .. }
                 | Screen::Saved { .. }
+                | Screen::CopyReady { .. }
+                | Screen::Ended { .. }
         );
         self.spot().filter(|_| is_whole)
     }
@@ -1196,6 +1198,10 @@ impl Area for Ibutton {
     /// What somebody types is nowhere else either.
     fn is_unsaved(&self) -> bool {
         self.has_new() || matches!(self.screen, Screen::Naming { .. } | Screen::Bytes { .. })
+    }
+
+    fn is_meant(&self, request: &Request<'_>) -> bool {
+        self.is_about_ours(request)
     }
 
     fn ask(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {

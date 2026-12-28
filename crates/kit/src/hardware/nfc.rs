@@ -61,7 +61,8 @@ pub trait Nfc {
     /// never shorter than the step says, and often some milliseconds longer, which no card minds.
     ///
     /// A step that takes longer than [`Came::LONGEST_STEP`] is [`Refusal::NotPossible`], and so is a frame that
-    /// [is cut](nfc::Frame::is_cut).
+    /// [is cut](nfc::Frame::is_cut). [`Step::Wait`](nfc::Step::Wait) is, too: the field stays on between two steps, so an
+    /// app waits by itself, with [`App::wakes`](crate::App::wakes).
     fn step(&mut self, step: nfc::Step<'_>, into: &mut nfc::Frame) -> Result<Came, Refusal>;
 
     /// Lets a reader go on for a few frames, and says whether it is over. Until then the app returns
@@ -128,6 +129,7 @@ impl Came {
         match step {
             nfc::Step::Send(send) => send.gap.plus(send.listen.within) <= Self::LONGEST_STEP && !send.frame.is_cut(),
             nfc::Step::Reset(time) => *time <= Self::LONGEST_STEP,
+            nfc::Step::Wait(_) => false,
             nfc::Step::Over => true,
         }
     }

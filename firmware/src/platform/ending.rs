@@ -47,7 +47,6 @@ pub fn begin(kind: Kind) -> Option<Working> {
 }
 
 /// Waits until the device is told to end.
-#[expect(dead_code, reason = "no job and no app runs yet")]
 pub async fn begun() {
     ENDING.begun().await;
 }

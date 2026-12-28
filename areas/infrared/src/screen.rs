@@ -206,8 +206,6 @@ pub enum Goal {
     Kinds,
     Learn,
     Learned,
-    /// More buttons for the remote.
-    More,
     /// The remote itself: its pad, its climates or all of its buttons.
     Remote,
     Keys(usize),

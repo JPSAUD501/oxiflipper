@@ -99,7 +99,9 @@ impl<A: App> Shell<A> {
             || self.is_beside_acting()
             || self.opens_for_program()
             || self.pending.as_ref().is_some_and(|pending| pending.by == By::Agent)
-            || !self.is_covered() && self.asker() == Some(By::Agent) && self.goes_on_by_itself()
+            || (!self.is_covered() || self.works_locked())
+                && self.asker() == Some(By::Agent)
+                && self.goes_on_by_itself()
             || self
                 .given
                 .as_ref()
@@ -116,7 +118,8 @@ impl<A: App> Shell<A> {
             return true;
         }
         // What breaks when it stops halfway goes on, but not what still waits for the job before it.
-        if !self.is_covered() && self.app.nature().says == Says::Critical && self.pending.is_none() {
+        let works = !self.is_covered() || self.works_locked();
+        if works && self.app.nature().says == Says::Critical && self.pending.is_none() {
             return false;
         }
         let (was_acting, was_here, before) = (self.is_acting(), self.is_acting_here(), self.before());
@@ -132,7 +135,7 @@ impl<A: App> Shell<A> {
         let is_same = self.app.place() == before.place && self.app.work() == before.work;
         // An app with a screen of its own sends without a work.
         let is_at_it = before.work.is_some() || self.app.nature().is_sending();
-        if was_here && is_same && is_at_it && !self.is_covered() {
+        if was_here && is_same && is_at_it && works {
             self.answered = None;
             self.stop_here();
         }
@@ -151,6 +154,7 @@ impl<A: App> Shell<A> {
             self.gives_up(ProblemCode::StoppedByPerson);
         }
         self.askers.forget_program();
+        self.rest = self.rest.filter(|rest| rest.by() != By::Agent);
         if let Some(given) = self.given.as_mut().filter(|given| given.by == By::Agent) {
             given.is_wanted = false;
         }

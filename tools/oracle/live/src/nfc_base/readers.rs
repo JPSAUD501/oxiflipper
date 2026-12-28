@@ -158,6 +158,7 @@ fn play(commands: &[Vec<u8>], answers: &[Vec<u8>]) -> Played {
         assert!(sent.len() < ENDLESS, "a reader that never ends");
         match reader.next() {
             Step::Over => break,
+            Step::Wait(_) => continue,
             Step::Reset(_) => {
                 sent.push("off".into());
                 continue;
@@ -256,6 +257,7 @@ pub fn ours_with_their_card(oracle: &mut Oracle, chance: &mut Chance, count: usi
             assert!(step < ENDLESS, "a reader that never ends");
             let question = match reader.next() {
                 Step::Over => break,
+                Step::Wait(_) => continue,
                 Step::Reset(_) => {
                     chip.field_lost();
                     talked.clear();

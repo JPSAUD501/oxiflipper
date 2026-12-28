@@ -121,7 +121,9 @@ fn with_shelf(device: &Device, work: impl AsyncFnOnce(&mut Shelf<'_>, &mut Sheet
     let is_done = Cell::new(false);
     let storage = RefCell::new(Storage::new(device.card.clone()));
     let mut tasks = Tasks::new();
-    tasks.add(async { serve(async || storage.borrow_mut(), &[&desks[0], &desks[1]], &device.clock).await });
+    tasks.add(async {
+        serve(async || storage.borrow_mut(), &[&desks[0], &desks[1]], Box::leak(Box::default()), &device.clock).await
+    });
     tasks.add(async {
         Slot::new(&desks[1]).mount().await.expect("a card");
         work(&mut Shelf::new(&device.store, &desks[0]), &mut [0; Pairings::LONGEST]).await;

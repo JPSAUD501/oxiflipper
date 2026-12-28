@@ -3,29 +3,27 @@
 //! What a program that knows cards asks of one directly: in which ways it answers, one page of it, or bytes just as they are.
 
 use oxiflipper_design::Text;
-use oxiflipper_nfc::blocks::{Asking, Introduced, Message, Next, Talk};
-use oxiflipper_nfc::{
-    Ask, Choosing, Cycles, Dialog, Frame, Protocol, Question, Receive, Scan, Session, Told, Trouble as Loss, a, b,
-};
+use oxiflipper_nfc::{Cycles, Heard, Protocol, Reader, Scan, Step, Trouble as Loss, a};
 use oxiflipper_ports::Near;
-use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ultralight::{OnePage, Secret, Write};
 
 use super::{
     Air, Trouble,
     copy::Only,
+    line::{Chosen, Script, Turn},
     read::{End, Root, Way, classic},
 };
 use crate::{
     card::{Hex, Kind, Uid},
     held::Dump,
+    part::Every,
     said,
     terms::Term,
     work::{Answers, As, Exchange, How, Lines, Paged, Talked, Written},
 };
 
-/// How long a person has to put the card there, in milliseconds.
-pub(super) const PATIENCE: u64 = 30_000;
+/// How long a person has to put the card there, in seconds.
+pub(crate) const PATIENCE: u32 = 30;
 /// It can be the air, but it is not that again and again.
 const TRIES: u8 = 3;
 
@@ -33,12 +31,12 @@ const TRIES: u8 = 3;
 type Roots = [Option<(Protocol, Uid)>; 5];
 
 /// Tries every protocol once, in the order that [`Scan`] knows. A card has to come within so many seconds, or whenever it
-/// does with 0.
+/// does with 0. None is when none came.
 pub(super) async fn scan<N: Near>(
     air: &mut Air<'_, N>,
     seconds: u32,
     dump: &mut Dump,
-) -> Result<(Text<320>, Lines), Trouble> {
+) -> Result<Option<(Text<320>, Lines, Scan)>, Trouble> {
     let until = (seconds > 0).then(|| air.clock.now() + u64::from(seconds) * 1000);
     let (mut scan, mut roots) = (Scan::new(), Roots::default());
     let (mut card, mut has_blocks_b) = (None, false);
@@ -53,7 +51,7 @@ pub(super) async fn scan<N: Near>(
         };
         let is_there = match way {
             Some(way) => {
-                let root = air.look(way).await?.ok().flatten();
+                let root = air.look::<Every>(way).await?.ok().flatten();
                 let uid = root.as_ref().map(|root| match root {
                     Root::A(identity) => Uid::new(identity.uid.bytes()),
                     Root::B(identity) => Uid::new(&identity.uid),
@@ -81,7 +79,7 @@ pub(super) async fn scan<N: Near>(
         scan.tried(is_there);
         if roots == Roots::default() {
             if until.is_some_and(|until| air.clock.now() >= until) {
-                return Err(Trouble::Code(ProblemCode::NotFound));
+                return Ok(None);
             }
             air.sleep(20).await?;
         }
@@ -100,7 +98,25 @@ pub(super) async fn scan<N: Near>(
             let _ = core::fmt::Write::write_fmt(&mut text, format_args!("{byte:02X}"));
         }
     }
-    Ok((text, lines))
+    Ok(Some((text, lines, scan)))
+}
+
+/// It has nothing to say, and keeps the field on.
+struct Quiet;
+
+impl Reader for Quiet {
+    fn next(&mut self) -> Step<'_> {
+        Step::Wait(Cycles::millis(500))
+    }
+
+    fn heard(&mut self, _: Heard<'_>) {}
+}
+
+/// Only the field, until it is stopped.
+pub(super) async fn field<N: Near>(air: &mut Air<'_, N>) -> Result<(), Trouble> {
+    loop {
+        air.talk(&mut Quiet).await?;
+    }
 }
 
 /// As the list of the kinds says it, which fits however the device is held.
@@ -149,20 +165,21 @@ impl<N: Near> Air<'_, N> {
             | Protocol::Slix
             | Protocol::St25tb => return Ok(false),
         };
-        let is_read = matches!(self.read_a(card, ways, dump).await?, End::Read(_));
-        let is_it = is_read
-            && (protocol != Protocol::Ntag4xx
-                || said::sum(dump).is_some_and(|hand| matches!(hand.kind, Kind::Ntag4xx(_))));
+        let is_read = matches!(self.read_a::<Every>(card, ways, dump).await?, End::Read(_));
+        let is_it =
+            is_read && (protocol != Protocol::Ntag4xx || matches!(said::kind_of::<Every>(dump), Kind::Ntag4xx(_)));
         *dump = Dump::Nothing;
         Ok(is_it)
     }
 }
 
-/// One page of the first tag that comes, or of the one that is named.
+/// One page of the first tag that comes, or of the one that is named. It has to come within so many seconds, or whenever it
+/// does with 0.
 pub(super) async fn page<N: Near>(
     air: &mut Air<'_, N>,
     page: u16,
     written: Option<Written>,
+    seconds: u32,
 ) -> Result<(Uid, Paged), Trouble> {
     let mut one = match written {
         None => OnePage::read(page),
@@ -171,7 +188,7 @@ pub(super) async fn page<N: Near>(
         }
     };
     let mut to = written.and_then(|written| written.over);
-    let until = air.clock.now() + PATIENCE;
+    let until = (seconds > 0).then(|| air.clock.now() + u64::from(seconds) * 1000);
     let mut tries = 0;
     loop {
         let mut reader = a::Reader::new(Only { uid: to, is_other: false, dialog: &mut one });
@@ -183,7 +200,9 @@ pub(super) async fn page<N: Near>(
             Some(Ok(())) => {}
             Some(Err(Loss::OtherCard)) => return Ok((uid, Paged::Another)),
             Some(Err(Loss::OtherKind)) => return Ok((uid, Paged::OtherKind)),
-            None | Some(Err(Loss::Gone)) if air.clock.now() >= until => return Ok((uid, Paged::Nobody)),
+            None | Some(Err(Loss::Gone)) if until.is_some_and(|until| air.clock.now() >= until) => {
+                return Ok((uid, Paged::Nobody));
+            }
             None | Some(Err(Loss::Gone)) => {}
             Some(Err(_)) => tries += 1,
         }
@@ -205,68 +224,22 @@ struct Course<'a> {
     loss: Option<Loss>,
 }
 
-impl Course<'_> {
-    fn command(&self) -> Option<&[u8]> {
-        self.exchange.commands.get(self.answers.count.into())
+impl Script for Course<'_> {
+    fn ask(&mut self, command: &mut dyn FnMut(&[u8])) -> Turn {
+        if let Some(loss) = self.loss {
+            return Turn::Fail(loss);
+        }
+        let Some(bytes) = self.exchange.commands.get(self.answers.count.into()) else { return Turn::Over };
+        command(bytes);
+        Turn::Say { within: Cycles::millis(self.exchange.within.into()), has_checksum: self.exchange.has_checksum }
     }
 
-    fn hear(&mut self, answer: Result<&[u8], Loss>) {
+    fn hear(&mut self, answer: Result<(&[u8], bool), Loss>) {
         self.loss = match answer {
-            Ok(bytes) if self.answers.push(bytes) => None,
+            Ok((bytes, _)) if self.answers.push(bytes) => None,
             Ok(_) => Some(Loss::TooLong),
             Err(loss) => Some(loss),
         };
-    }
-}
-
-/// Each command is a frame.
-struct Frames<'a>(Course<'a>);
-
-impl<I> Dialog<I> for Frames<'_> {
-    fn chosen(&mut self, _: &I) {}
-
-    fn ask(&mut self, question: &mut Frame) -> Ask {
-        if let Some(loss) = self.0.loss {
-            return Ask::Fail(loss);
-        }
-        let Some(command) = self.0.command() else { return Ask::Over };
-        question.extend(command);
-        let within = Cycles::millis(self.0.exchange.within.into());
-        Ask::Send(match self.0.exchange.has_checksum {
-            true => Question::new(within),
-            false => Question::raw(within, Receive::Checked),
-        })
-    }
-
-    fn told(&mut self, told: Told<'_>) {
-        self.0.hear(match told {
-            Told::Checked(bytes) => Ok(bytes),
-            Told::Raw(frame) => Ok(frame.bytes()),
-            Told::Broken => Err(Loss::Damaged),
-            Told::Silence => Err(Loss::Silent),
-        });
-    }
-}
-
-/// Each command goes in as many blocks as it needs.
-struct Messages<'a>(Course<'a>);
-
-impl Talk for Messages<'_> {
-    fn chosen(&mut self, _: Introduced<'_>) {}
-
-    fn ask(&mut self, command: &mut Message) -> Next {
-        match (self.0.loss, self.0.command()) {
-            (Some(loss), _) => Next::Fail(loss),
-            (None, Some(bytes)) => {
-                command.extend(bytes);
-                Next::Send
-            }
-            (None, None) => Next::Over,
-        }
-    }
-
-    fn told(&mut self, answer: Result<&[u8], Loss>) {
-        self.0.hear(answer);
     }
 }
 
@@ -276,61 +249,32 @@ pub(super) async fn talk<N: Near>(
     exchange: &Exchange,
 ) -> Result<(Uid, Answers, Talked), Trouble> {
     let mut answers = Answers::default();
-    let until = air.clock.now() + PATIENCE;
+    let until = air.clock.now() + u64::from(PATIENCE) * 1000;
     loop {
         let course = Course { exchange, answers: &mut answers, loss: None };
-        let (uid, result) = match exchange.how {
-            How::FramesA => air.ask_all::<a::Choosing, _>(Frames(course), |card| Uid::new(card.uid.bytes())).await?,
-            How::FramesB => air.ask_all::<b::Choosing, _>(Frames(course), |card| Uid::new(&card.uid)).await?,
-            How::FramesV => {
-                air.ask_all::<oxiflipper_iso15693::Choosing, _>(Frames(course), |card| Uid::new(&card.uid)).await?
-            }
-            How::FramesF => {
-                air.ask_all::<oxiflipper_felica::Choosing, _>(Frames(course), |card| Uid::new(&card.idm)).await?
-            }
-            How::Blocks => match (air.look(Way::A).await?, air.look(Way::B).await?) {
-                (Ok(Some(Root::A(card))), _) if card.has_blocks() => air.ask_a(course).await?,
-                (_, Ok(Some(Root::B(card)))) if card.has_blocks() => air.ask_b(course).await?,
-                (Ok(Some(Root::A(card))), _) => (Uid::new(card.uid.bytes()), Err(Loss::OtherKind)),
-                (_, Ok(Some(Root::B(card)))) => (Uid::new(&card.uid), Err(Loss::OtherKind)),
-                _ => (Uid::default(), Err(Loss::Gone)),
+        let (card, result) = match exchange.how {
+            Some(how) => air.say_all(how, true, course).await?,
+            None => match (air.look::<Every>(Way::A).await?, air.look::<Every>(Way::B).await?) {
+                (Ok(Some(Root::A(card))), _) if card.has_blocks() => air.say_all(How::BlocksA, true, course).await?,
+                (_, Ok(Some(Root::B(card)))) if card.has_blocks() => air.say_all(How::BlocksB, true, course).await?,
+                (Ok(Some(Root::A(card))), _) => (Some(card.into()), Err(Loss::OtherKind)),
+                (_, Ok(Some(Root::B(card)))) => (Some(card.into()), Err(Loss::OtherKind)),
+                _ => (None, Err(Loss::Gone)),
             },
-            How::BlocksA => air.ask_a(course).await?,
-            How::BlocksB => air.ask_b(course).await?,
         };
         let talked = match result {
             Ok(()) => Talked::All,
             Err(Loss::OtherKind) => Talked::OtherKind,
             Err(Loss::TooLong) => Talked::TooLong,
             // Nothing was said to it yet, so the next one that comes does as well.
-            Err(Loss::Gone) if uid.bytes().is_empty() && air.clock.now() < until => {
+            Err(Loss::Gone) if card.is_none() && air.clock.now() < until => {
                 air.sleep(50).await?;
                 continue;
             }
-            Err(Loss::Gone) if uid.bytes().is_empty() => Talked::Nobody,
+            Err(Loss::Gone) if card.is_none() => Talked::Nobody,
             Err(Loss::Gone | Loss::Silent | Loss::OtherCard) => Talked::Silence,
             Err(Loss::Damaged | Loss::Unexpected) => Talked::Damaged,
         };
-        return Ok((uid, answers, talked));
-    }
-}
-
-impl<N: Near> Air<'_, N> {
-    async fn ask_all<C: Choosing, D: Dialog<C::Identity>>(
-        &mut self,
-        dialog: D,
-        number: impl Fn(&C::Identity) -> Uid,
-    ) -> Result<(Uid, Result<(), Loss>), Trouble> {
-        let mut reader = Session::<C, D>::new(dialog);
-        self.talk(&mut reader).await?;
-        Ok((reader.identity().map(number).unwrap_or_default(), reader.result().unwrap_or(Err(Loss::Gone))))
-    }
-
-    async fn ask_a(&mut self, course: Course<'_>) -> Result<(Uid, Result<(), Loss>), Trouble> {
-        self.ask_all::<a::Choosing, _>(Asking::new(Messages(course)), |card| Uid::new(card.uid.bytes())).await
-    }
-
-    async fn ask_b(&mut self, course: Course<'_>) -> Result<(Uid, Result<(), Loss>), Trouble> {
-        self.ask_all::<b::Choosing, _>(Asking::new(Messages(course)), |card| Uid::new(&card.uid)).await
+        return Ok((card.map(|card: Chosen| card.uid()).unwrap_or_default(), answers, talked));
     }
 }

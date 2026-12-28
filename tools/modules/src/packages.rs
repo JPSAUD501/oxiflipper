@@ -75,11 +75,6 @@ impl Workspace {
         self.root.join("target/apps")
     }
 
-    /// The program that a package was made of.
-    pub fn program_of(&self, name: &str) -> PathBuf {
-        self.packages_folder().join("at-0").join(name)
-    }
-
     /// Makes the packages of all apps.
     pub fn packages(&self) -> Result<Vec<Package>, Box<dyn Error>> {
         self.packages_of(&["--lib", "--features", "every", "--crate-type", "staticlib"], &self.packages_folder())
@@ -116,7 +111,7 @@ impl Workspace {
         let pack = |name: &String| {
             let files = LINKED.map(|at| (at, folder.join(format!("at-{:x}", at[0])).join(name)));
             let link = |([code, data], into): &([u32; 2], PathBuf)| {
-                linker.link(name, &library, &[("_code", *code), ("_data", *data)], into)
+                linker.link(name, &library, &[("_code", *code), ("_data", *data)], into, &[])
             };
             let made = files.iter().try_for_each(link).and_then(|()| {
                 let files = files.each_ref().map(|(_, file)| &**file);

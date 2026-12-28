@@ -66,7 +66,13 @@ impl Card {
             let mut tasks = Tasks::new();
             tasks.add(async {
                 let storage = RefCell::new(Storage::new(self.chip.card.clone()));
-                serve(async || storage.borrow_mut(), &[&self.desks[0], &self.desks[1]], &self.chip.clock).await
+                serve(
+                    async || storage.borrow_mut(),
+                    &[&self.desks[0], &self.desks[1]],
+                    Box::leak(Box::default()),
+                    &self.chip.clock,
+                )
+                .await
             });
             tasks.add(async {
                 Slot::new(&self.desks[1]).mount().await.expect("a card");

@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::{cell::Cell, ops::ControlFlow};
 
 use md5::{Digest as _, Md5};
-use oxiflipper_ports::{Desk, Files, Folder, Path, Slot, serve};
+use oxiflipper_ports::{DeskOf, Files, Folder, Path, Sheet, Slot, serve};
 use oxiflipper_pretend::{Card as Chip, Clock, Tasks};
 use oxiflipper_protocol::pb::CommandStatus as Status;
 use oxiflipper_storage::{Error, Info, Place, Storage};
@@ -52,14 +52,15 @@ impl Card {
         self.at_desk(async |desk| work(&mut Files::new(desk)).await)
     }
 
-    fn at_desk<T>(&mut self, work: impl AsyncFnOnce(&Desk) -> T) -> T {
-        let desk = Desk::new();
+    fn at_desk<T>(&mut self, work: impl AsyncFnOnce(&DeskOf<'_>) -> T) -> T {
+        let sheet = Sheet::new();
+        let desk = DeskOf::new();
         let done = Cell::new(None);
         {
             let mut tasks = Tasks::new();
             tasks.add(async {
                 let storage = RefCell::new(Storage::new(self.chip.clone()));
-                serve(async || storage.borrow_mut(), &[&desk], &self.clock).await
+                serve(async || storage.borrow_mut(), &[&desk], &sheet, &self.clock).await
             });
             tasks.add(async {
                 // Without a card every question after this one says that there is none.

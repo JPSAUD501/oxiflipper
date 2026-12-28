@@ -661,6 +661,7 @@ impl Work for Sending {
 impl App for Flows {
     type Work = Sending;
     type Found = NoWork;
+    type Picture = &'static mut oxiflipper_ui::LentPicture;
 
     fn work(&self) -> Option<Sending> {
         Some(Sending)

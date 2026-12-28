@@ -19,7 +19,7 @@ use oxiflipper_header::{Line, Unfit};
 use oxiflipper_ports::{Connected, ModuleEnd, Taken};
 use oxiflipper_services::{
     Text,
-    log::{LONGEST, Read, Reader},
+    log::{LONGEST, Level, Read, Reader},
 };
 
 use super::{
@@ -30,7 +30,9 @@ use super::{
     serial::{Came, Closed, Port, Which},
 };
 use crate::{
+    arena::Arena,
     log,
+    placed::Placed,
     shared::{Shared, Supply},
     turns::{Turn, Turns},
 };
@@ -129,7 +131,7 @@ pub async fn run(port: Which, shared: &'static Shared) {
     let news = &NEWS[port as usize];
     let parts = port.parts().and(Parts::line(if port == Which::Usart { 7 } else { 0 }));
     // From the oldest line on, for who chooses a port only now.
-    let mut reader = log::reader();
+    let mut reader = log::reader_of_this_run();
     loop {
         let now = SETTINGS.lock(|cell| cell.get());
         let listens = now.modules == Some(port);
@@ -202,6 +204,7 @@ impl Drop for Served {
     }
 }
 
+/// What takes more than to wait is in the arena, and only while it goes on.
 async fn work(
     header: &Loan,
     supply: &'static Turns<Supply>,
@@ -218,6 +221,48 @@ async fn work(
         }
     }
 
+    let mut was_told = false;
+    loop {
+        let line = listen_on(header, port).await?;
+        loop {
+            if let Some(line) = log {
+                send_log(header, port, line, reader).await?;
+            }
+            if let Either::First(()) = select(CALLED.wait(), more(log, reader)).await {
+                break;
+            }
+        }
+        let session = Arena::shared()
+            .and_then(|arena| Placed::new(arena, || serve_module(header, supply, port, line, log, &mut *reader)));
+        match session {
+            Some(session) => session.await?,
+            // It calls again and again, and nobody has to read that each time.
+            None if was_told => {}
+            None => {
+                log::say!(Level::Warning, "modules", "no memory is left for the module that calls");
+                was_told = true;
+            }
+        }
+    }
+}
+
+/// Waits for a line of the log, if it goes out here.
+async fn more(log: Option<Line>, reader: &Reader) {
+    if log.is_none() {
+        pending::<()>().await;
+    }
+    log::more(reader).await;
+}
+
+/// From the call of a module until it is gone, with all that it had.
+async fn serve_module(
+    header: &Loan,
+    supply: &'static Turns<Supply>,
+    port: Which,
+    line: Listens<'_>,
+    log: Option<Line>,
+    reader: &mut Reader,
+) -> Result<(), Closed> {
     let mut served = Served { port, feed: None, supply: None };
     let mut speed = 0;
     let place = match port {
@@ -225,7 +270,10 @@ async fn work(
         Which::Lpuart => ModulePort::Lpuart,
     };
     let mut host = Host::new(Some(place));
-    let mut now = Now::Rests;
+    // It says to listen, which the port did until now.
+    host.next(millis());
+    host.called(millis());
+    let mut now = Now::Listens(line);
     let mut bytes = [0; 64];
     // The ones that came and that the host did not take yet: it says when it has to do something first.
     let mut waiting = 0..0;
@@ -284,7 +332,11 @@ async fn work(
             continue;
         }
 
-        let time = until(host.wakes_at());
+        let wakes_at = host.wakes_at();
+        if wakes_at.is_none() && matches!(now, Now::Listens(_)) {
+            return Ok(());
+        }
+        let time = until(wakes_at);
         let next = async {
             Ok::<_, Closed>(match &mut now {
                 Now::Rests => {
@@ -299,13 +351,7 @@ async fn work(
                     if let Some(line) = log {
                         send_log(header, port, line, reader).await?;
                     }
-                    let more = async {
-                        if log.is_none() {
-                            pending::<()>().await;
-                        }
-                        log::more(reader).await;
-                    };
-                    match select3(CALLED.wait(), time, more).await {
+                    match select3(CALLED.wait(), time, more(log, reader)).await {
                         Either3::First(()) => Event::Called,
                         Either3::Second(()) => Event::Time,
                         Either3::Third(()) => Event::Log,
@@ -335,6 +381,23 @@ async fn work(
 
 /// Sends the lines that are new. The port is on only meanwhile, so the chip can sleep between them.
 async fn send_log(header: &Header<'_>, port: Which, line: Line, reader: &mut Reader) -> Result<(), Closed> {
+    /// Until there is memory again. The lines wait in the log.
+    const LATER: Duration = Duration::from_secs(1);
+
+    if !log::has_more(reader) {
+        return Ok(());
+    }
+    loop {
+        let sends =
+            Arena::shared().and_then(|arena| Placed::new(arena, || send_lines(header, port, line, &mut *reader)));
+        match sends {
+            Some(sends) => return sends.await,
+            None => Timer::after(LATER).await,
+        }
+    }
+}
+
+async fn send_lines(header: &Header<'_>, port: Which, line: Line, reader: &mut Reader) -> Result<(), Closed> {
     let mut room = [0; LONGEST];
     let mut open = None;
     while let Some(read) = log::read(reader, &mut room) {

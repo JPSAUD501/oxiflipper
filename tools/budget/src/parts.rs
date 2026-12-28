@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The parts of the firmware that come from the card, and how large each may be. A part is a group of screens with their
-//! work, and one program in `firmware/modules`.
+//! work, and one line in `firmware/modules`.
 //!
 //! With a program connected, the session takes 16,794 bytes of the arena, the room of Home 5,148, the room of the area that
 //! is open 9,216, and its job 10,240. Some more stay free for the gaps between them. What is left is for the code of one
@@ -36,6 +36,7 @@ impl Kind {
 /// otherwise changes its line. A program that is not here is held to what any part may take.
 pub const PLANNED: &[(&str, Kind)] = &[
     ("badusb", Kind::Any),
+    ("badusb-script", Kind::Any),
     ("computer", Kind::Any),
     ("diagnostics", Kind::Any),
     ("files", Kind::Any),
@@ -47,11 +48,42 @@ pub const PLANNED: &[(&str, Kind)] = &[
     ("login", Kind::Any),
     ("look", Kind::Any),
     ("mods", Kind::Any),
-    ("nfc-card", Kind::Any),
+    ("nfc", Kind::Any),
+    ("nfc-act", Kind::Any),
+    ("nfc-act-number", Kind::Any),
+    ("nfc-act-other", Kind::Any),
+    ("nfc-begin", Kind::Any),
+    ("nfc-change", Kind::Any),
+    ("nfc-change-other", Kind::Any),
     ("nfc-copy", Kind::Any),
-    ("nfc-read", Kind::Any),
-    ("nfc-saved", Kind::Any),
+    ("nfc-desfire", Kind::Any),
+    ("nfc-desfire-facts", Kind::Any),
+    ("nfc-desfire-more", Kind::Any),
+    ("nfc-draft", Kind::Any),
+    ("nfc-draft-other", Kind::Any),
+    ("nfc-felica", Kind::Any),
+    ("nfc-felica-facts", Kind::Any),
+    ("nfc-felica-more", Kind::Any),
+    ("nfc-memory", Kind::Any),
+    ("nfc-open", Kind::Any),
+    ("nfc-read-blocks", Kind::Any),
+    ("nfc-read-other", Kind::Any),
+    ("nfc-save", Kind::Any),
+    ("nfc-save-other", Kind::Any),
+    ("nfc-scan", Kind::Any),
+    ("nfc-tag", Kind::Any),
+    ("nfc-tag-facts", Kind::Any),
+    ("nfc-tag-memory", Kind::Any),
+    ("nfc-tag-more", Kind::Any),
+    ("nfc-talk", Kind::Any),
+    ("nfc-ticket", Kind::Any),
+    ("nfc-ticket-facts", Kind::Any),
+    ("nfc-ticket-more", Kind::Any),
+    ("nfc-unlock", Kind::Any),
+    ("nfc-unlock-felica", Kind::Any),
+    ("nfc-unlock-slix", Kind::Any),
     ("pins", Kind::Any),
+    ("pins-wired", Kind::Any),
     ("rfid-read", Kind::Hears125),
     ("rfid-write", Kind::Hears125),
     ("scripts", Kind::Any),

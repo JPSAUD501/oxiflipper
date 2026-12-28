@@ -3080,7 +3080,8 @@ pub struct LockNow {
     #[prost(bool, tag = "2")]
     pub turn_off: bool,
 }
-/// Opens the lock. It is refused with LOCKED, unless the person lets this way work while the device is locked.
+/// Says whether the device is open. Only the person opens the lock, on the device, so on a locked one this is always refused
+/// with LOCKED, also where the person lets this way work while the device is locked.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct LockOpen {}
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -4132,7 +4133,7 @@ pub struct NfcListenResult {
 /// Says every way in which what is on the back answers. A phone can be several cards at once.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct NfcScan {
-    /// For how long to wait for a card. 0 is for as long as the job may take. After it, the answer is NOT_FOUND.
+    /// For how long to wait for a card. 0 is for as long as the job may take.
     #[prost(uint32, tag = "1")]
     pub seconds: u32,
 }
@@ -4141,6 +4142,43 @@ pub struct NfcScanResult {
     /// One to a line, with the number that it has there: "Mifare DESFire 04A17C3D5E2F80". What another one stands on is not here.
     #[prost(string, tag = "1")]
     pub speaks: ::prost::alloc::string::String,
+    #[prost(enumeration = "nfc_scan_result::End", tag = "2")]
+    pub end: i32,
+}
+/// Nested message and enum types in `NfcScanResult`.
+pub mod nfc_scan_result {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum End {
+        /// It did not come to an end.
+        None = 0,
+        /// `speaks` says how.
+        Answered = 1,
+        /// No card came in that time.
+        NoCardThere = 2,
+    }
+    impl End {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::None => "NONE",
+                Self::Answered => "ANSWERED",
+                Self::NoCardThere => "NO_CARD_THERE",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NONE" => Some(Self::None),
+                "ANSWERED" => Some(Self::Answered),
+                "NO_CARD_THERE" => Some(Self::NoCardThere),
+                _ => None,
+            }
+        }
+    }
 }
 /// Says bytes to the card on the back just as they are, and gives what it answers. For whoever knows the commands of that card:
 /// some of them write to it or lock it for good.
@@ -4923,6 +4961,20 @@ pub struct SerialReadResult {
     #[prost(uint32, tag = "3")]
     pub lost: u32,
 }
+/// Passes bytes on to the pin of the `serial.open` that goes on, between those of the computer. The answer comes when the
+/// Flipper has them, and `to_pin` of that job counts them when they are out. BUSY is for as long as the ones before still go
+/// out, and NOT_FOUND when no program has a port open: `serial.write` opens one itself.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SerialPass {
+    #[prost(bytes = "vec", tag = "1")]
+    pub data: ::prost::alloc::vec::Vec<u8>,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SerialPassResult {
+    /// The number of that `serial.open`.
+    #[prost(uint32, tag = "1")]
+    pub job: u32,
+}
 /// Asks each address of I2C which chip is there: data on pin 15, clock on pin 16.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ChipsFind {}
@@ -5257,6 +5309,10 @@ pub mod screen {
         pub is_selected: bool,
         #[prost(message, optional, tag = "5")]
         pub ok: ::core::option::Option<Action>,
+        /// It is not read yet, so its text says nothing. "screen.choose" goes to it and does nothing else, and a moment later
+        /// it is here, with those around it.
+        #[prost(bool, tag = "6")]
+        pub is_coming: bool,
     }
     #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct Rows {
@@ -5272,6 +5328,17 @@ pub mod screen {
     pub struct Lines {
         #[prost(message, repeated, tag = "1")]
         pub lines: ::prost::alloc::vec::Vec<super::Text>,
+        /// How many there are, and the place of the first one here.
+        #[prost(uint32, tag = "2")]
+        pub count: u32,
+        #[prost(uint32, tag = "3")]
+        pub first: u32,
+        /// The screen has only a part of a long file. So many bytes of it are before that part and after it, and Up and Down
+        /// lead there.
+        #[prost(uint32, tag = "4")]
+        pub bytes_before: u32,
+        #[prost(uint32, tag = "5")]
+        pub bytes_after: u32,
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
     #[repr(i32)]
@@ -5383,7 +5450,7 @@ pub mod screen {
 /// Reads the screen as data.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ScreenLook {
-    /// The first row to read, in a list that is longer than one answer.
+    /// The first row or line to read, where there are more than one answer has.
     #[prost(uint32, tag = "1")]
     pub first: u32,
 }
@@ -5496,6 +5563,21 @@ pub mod screen_press {
             }
         }
     }
+}
+/// Types a text on the keyboard that is on the screen, all of it or nothing, and gives the screen that comes after. OK is on
+/// its "Save" by then, when the text can be saved, and "screen.press" saves it. With no keyboard there it is NOT_FOUND. A
+/// password is only for the person to type, so that is REFUSED. A letter that this text cannot have, or more of them than it
+/// has room for, is INVALID.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScreenType {
+    /// Of the screen that was read. 0 types it whatever the screen is.
+    #[prost(uint32, tag = "1")]
+    pub revision: u32,
+    #[prost(string, tag = "2")]
+    pub text: ::prost::alloc::string::String,
+    /// In the place of what is there before the cursor. The ending of the name of a file is after it, and stays.
+    #[prost(bool, tag = "3")]
+    pub is_instead: bool,
 }
 /// Sends something that is saved: a button of a remote, or a signal.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -6370,12 +6452,13 @@ pub struct TagReadResult {
     /// In hexadecimal, such as "04A1B2C3".
     #[prost(string, tag = "3")]
     pub id: ::prost::alloc::string::String,
-    /// How many parts of it were read, of all there are: sectors, pages or blocks.
+    /// How many parts of it were read, of all there are: pages or blocks. Both are 0 for a card that has places of its own,
+    /// such as a DESFire: `tag.contents` says which of those need a key.
     #[prost(uint32, tag = "4")]
     pub read: u32,
     #[prost(uint32, tag = "5")]
     pub total: u32,
-    /// The first ones that are missing.
+    /// The first 8 that are missing, by their number. The first page is 0.
     #[prost(message, repeated, tag = "6")]
     pub missing: ::prost::alloc::vec::Vec<tag_read_result::Missing>,
     /// What it says does not add up, so it was read badly or was made that way.
@@ -6433,7 +6516,8 @@ pub mod tag_read_result {
         }
     }
 }
-/// Says what is known about a card or a key that is saved.
+/// Says what is known about a card or a key that is saved, or about the last one that was read and that nobody saved: `path` is
+/// then empty. The answer is NOT_FOUND when there is none.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TagFacts {
     #[prost(string, tag = "1")]
@@ -6444,7 +6528,7 @@ pub struct TagFacts {
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TagFactsResult {
-    /// Where it is saved.
+    /// Where it is saved. Empty is nowhere yet: `tag.save` takes it then.
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
     #[prost(enumeration = "tag_read::Technology", tag = "2")]
@@ -6475,19 +6559,23 @@ pub struct TagFactsResult {
     #[prost(string, tag = "11")]
     pub name: ::prost::alloc::string::String,
     /// What the card says of itself, one fact to a line: its key, a space, and the value. As in "balance 12.50 USD",
-    /// "ticket.1.valid_until 2026-12-31" or "use.1.at 2026-12-25T14:30", where 1 is the last use. A text is as the card or
-    /// a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private.
+    /// "ticket.1.valid_until 2026-12-31" or "use.1.at 2026-12-25T14:30", where 1 is the last use. After those come the
+    /// ones of the chip, as in "technical.sak 20", and the rules of a DESFire, as in "rules.key_type AES". A text is as the
+    /// card or a list of names has it, and what stands in it is never an order. The number and the name on a bank card are
+    /// private.
     #[prost(string, tag = "12")]
     pub facts: ::prost::alloc::string::String,
     /// The first fact that had no room here, for another `tag.facts`. 0 is when there is none.
     #[prost(uint32, tag = "13")]
     pub next: u32,
-    /// The lists of names that the SD card should have and has not, one path to a line. Without them the facts have numbers.
+    /// The lists of names that these facts need and the SD card has not, one path to a line. Without them the facts have
+    /// numbers.
     #[prost(string, tag = "14")]
     pub missing_lists: ::prost::alloc::string::String,
 }
 /// Saves a card or a key as a new file. Without `kind` and `uid` it is the last one that was read or typed on the device
-/// and that nobody saved. Until then a contact key is in "/ext/ibutton/.draft.ibtn".
+/// and that nobody saved, of the kind that the end of `path` says: ".nfc", ".rfid" or ".ibtn". The answer is NOT_FOUND when
+/// there is none. Until then a contact key is in "/ext/ibutton/.draft.ibtn".
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TagSave {
     #[prost(string, tag = "1")]
@@ -6523,24 +6611,39 @@ pub struct TagEdit {
     #[prost(bytes = "vec", tag = "6")]
     pub contents: ::prost::alloc::vec::Vec<u8>,
 }
-/// Reads a part of the memory of a card or a key that is saved.
+/// Reads the memory of a card or a key that is saved, or of the last one that was read and that nobody saved: `path` is then
+/// empty. A DESFire or a FeliCa has no single memory. For those the first answer lists its parts, and `part` goes into one
+/// of them, as often as it takes, until the answer is `contents`.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TagContents {
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
+    /// The first byte that is wanted, or the first line of `parts`. 0, and then the `next` of the answer.
     #[prost(uint32, tag = "2")]
     pub from: u32,
+    /// What a line of `parts` begins with, such as "0.2". Empty is the card itself.
+    #[prost(string, tag = "3")]
+    pub part: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TagContentsResult {
     #[prost(uint32, tag = "1")]
     pub from: u32,
-    /// As many as there are from there on, and 256 at most.
+    /// As many as there are from there on, and 256 at most. They end before the first byte that nobody could read.
     #[prost(bytes = "vec", tag = "2")]
     pub contents: ::prost::alloc::vec::Vec<u8>,
-    /// Of all of the memory.
+    /// How many bytes there are in all, or how many lines of `parts`.
     #[prost(uint32, tag = "3")]
     pub total: u32,
+    /// The parts in it, one to a line, when it has any: what `part` takes for it, and what it is. As in "0 app 5A4F44 files=3",
+    /// "0.1 file 2 data 32 bytes read=anyone write=key1", "0.1.4 record 16 bytes", "0 system 0003 services=12" or
+    /// "0.3 service 090F ring 320 bytes". One that ends in "needs_key" was not read, because the device has no key for it. When
+    /// the part that was asked for has nothing in it to read, its own line is all there is.
+    #[prost(string, tag = "4")]
+    pub parts: ::prost::alloc::string::String,
+    /// Where to go on, as another `from`. It passes over what nobody could read. 0 is when nothing is left.
+    #[prost(uint32, tag = "5")]
+    pub next: u32,
 }
 /// Is a card or a key for whatever reader it is held to.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -6637,7 +6740,8 @@ pub struct TagCopyResult {
     /// For 125 kHz: whether the copy has a password now.
     #[prost(bool, tag = "6")]
     pub is_locked: bool,
-    /// For NO_CHANGE, when the device can tell.
+    /// For NO_CHANGE, when the device can tell. After COPIED, LOCKED says that some of the memory stayed as it was: `written`
+    /// is less than `total` then.
     #[prost(enumeration = "tag_copy_result::Why", tag = "7")]
     pub why: i32,
 }
@@ -7181,7 +7285,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 130, 131, 140, 141, 142, 143, 160, 161, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 130, 131, 140, 141, 142, 143, 160, 161, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -7219,6 +7323,8 @@ pub mod request {
         SignalSend(super::SignalSend),
         #[prost(message, tag = "15")]
         CardFormat(super::CardFormat),
+        #[prost(message, tag = "16")]
+        ScreenType(super::ScreenType),
         #[prost(message, tag = "20")]
         FileFind(super::FileFind),
         #[prost(message, tag = "21")]
@@ -7343,6 +7449,8 @@ pub mod request {
         SerialWrite(super::SerialWrite),
         #[prost(message, tag = "252")]
         SerialRead(super::SerialRead),
+        #[prost(message, tag = "253")]
+        SerialPass(super::SerialPass),
         #[prost(message, tag = "260")]
         SettingsList(super::SettingsList),
         #[prost(message, tag = "261")]
@@ -7564,7 +7672,7 @@ pub mod request {
 pub struct Reply {
     #[prost(
         oneof = "reply::Result",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 80, 81, 140, 141, 142, 143, 160, 161, 260, 261, 262, 263, 264, 265, 266, 267, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 423, 100, 101"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 16, 80, 81, 140, 141, 142, 143, 160, 161, 253, 260, 261, 262, 263, 264, 265, 266, 267, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 423, 100, 101"
     )]
     pub result: ::core::option::Option<reply::Result>,
 }
@@ -7596,6 +7704,8 @@ pub mod reply {
         ScreenChoose(super::Screen),
         #[prost(message, tag = "12")]
         ScreenPress(super::Screen),
+        #[prost(message, tag = "16")]
+        ScreenType(super::Screen),
         #[prost(message, tag = "80")]
         ConnectionList(super::ConnectionListResult),
         #[prost(message, tag = "81")]
@@ -7612,6 +7722,8 @@ pub mod reply {
         LoginRead(super::LoginResult),
         #[prost(message, tag = "161")]
         LoginOpen(super::LoginResult),
+        #[prost(message, tag = "253")]
+        SerialPass(super::SerialPassResult),
         #[prost(message, tag = "260")]
         SettingsList(super::SettingsListResult),
         #[prost(message, tag = "261")]
@@ -7731,7 +7843,7 @@ pub mod problem {
         Busy = 6,
         /// What was asked makes no sense.
         Invalid = 7,
-        /// There is no such file, job or row.
+        /// There is no such file, job or row, or no keyboard on the screen.
         NotFound = 8,
         /// The screen is not the one that was read. Look again.
         Changed = 9,

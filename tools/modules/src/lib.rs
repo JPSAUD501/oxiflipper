@@ -9,6 +9,7 @@
 pub mod built;
 mod linker;
 pub mod packages;
+mod parts;
 pub mod stack;
 
 use std::{
@@ -28,6 +29,8 @@ use object::elf::{
 use object::read::elf::ElfFile32;
 use object::{Object, ObjectSection, ObjectSymbol, RelocationFlags, RelocationTarget, SectionFlags, SectionKind};
 use oxiflipper_modules::{ALIGN, Mover, Moves};
+
+pub use parts::{Part, Parts};
 
 pub const TARGET: &str = "thumbv7em-none-eabihf";
 
@@ -282,27 +285,6 @@ impl Workspace {
             package,
         ]);
         cargo
-    }
-
-    /// Links all programs of this package by a script that names its starts like `starts` does, and says where they are.
-    pub fn link(
-        &self,
-        package: &str,
-        script: &str,
-        into: &Path,
-        starts: &[(&str, u32)],
-        more: &[&str],
-    ) -> Result<PathBuf, Box<dyn Error>> {
-        let target = into.join(format!("at-{:x}", starts[0].1));
-        // These take the place of the ones in .cargo/config.toml, which are for the firmware.
-        let script = format!("-T{}", self.root.join(script).display());
-        let starts = starts.iter().map(|(name, start)| format!("--defsym={name}={start}"));
-        let flags = [script, "--emit-relocs".to_owned()].into_iter().chain(starts);
-        let flags = flags.map(|flag| format!("-Clink-arg={flag}")).chain(SMALL.map(|name| format!("--cfg={name}")));
-        let flags = flags.collect::<Vec<_>>().join("\x1f");
-        let mut build = self.build(package);
-        run(build.env("CARGO_ENCODED_RUSTFLAGS", flags).arg("--target-dir").arg(&target).args(more))?;
-        Ok(target.join(TARGET).join("release"))
     }
 }
 

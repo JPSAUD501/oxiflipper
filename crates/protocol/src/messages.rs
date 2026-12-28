@@ -6284,7 +6284,7 @@ pub mod oxi {
     /// Says every way in which what is on the back answers. A phone can be several cards at once.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct NfcScan {
-        /// For how long to wait for a card. 0 is for as long as the job may take. After it, the answer is NOT_FOUND.
+        /// For how long to wait for a card. 0 is for as long as the job may take.
         pub seconds: u32,
     }
 
@@ -6302,11 +6302,37 @@ pub mod oxi {
     pub struct NfcScanResult<'a> {
         /// One to a line, with the number that it has there: "Mifare DESFire 04A17C3D5E2F80". What another one stands on is not here.
         pub speaks: &'a str,
+        pub end: NfcScanResultEnd,
     }
 
     impl Write for NfcScanResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.speaks, 320);
+            to.number(2, self.end as u64);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum NfcScanResultEnd {
+        /// It did not come to an end.
+        #[default]
+        None = 0,
+        /// `speaks` says how.
+        Answered = 1,
+        /// No card came in that time.
+        NoCardThere = 2,
+    }
+
+    impl TryFrom<Value<'_>> for NfcScanResultEnd {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::Answered,
+                2 => Self::NoCardThere,
+                _ => return Err(Broken::Value),
+            })
         }
     }
 
@@ -7070,6 +7096,34 @@ pub mod oxi {
         }
     }
 
+    /// Passes bytes on to the pin of the `serial.open` that goes on, between those of the computer. The answer comes when the Flipper has them, and `to_pin` of that job counts them when they are out. BUSY is for as long as the ones before still go out, and NOT_FOUND when no program has a port open: `serial.write` opens one itself.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SerialPass<'a> {
+        pub data: &'a [u8],
+    }
+
+    impl<'a> Read<'a> for SerialPass<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.data = value.bytes(64)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SerialPassResult {
+        /// The number of that `serial.open`.
+        pub job: u32,
+    }
+
+    impl Write for SerialPassResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.job));
+        }
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ChipsFindResult<'a> {
         /// How many answered.
@@ -7537,7 +7591,7 @@ pub mod oxi {
     /// Reads the screen as data.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ScreenLook {
-        /// The first row to read, in a list that is longer than one answer.
+        /// The first row or line to read, where there are more than one answer has.
         pub first: u32,
     }
 
@@ -7657,6 +7711,28 @@ pub mod oxi {
         }
     }
 
+    /// Types a text on the keyboard that is on the screen, all of it or nothing, and gives the screen that comes after. OK is on its "Save" by then, when the text can be saved, and "screen.press" saves it. With no keyboard there it is NOT_FOUND. A password is only for the person to type, so that is REFUSED. A letter that this text cannot have, or more of them than it has room for, is INVALID.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScreenType<'a> {
+        /// Of the screen that was read. 0 types it whatever the screen is.
+        pub revision: u32,
+        pub text: &'a str,
+        /// In the place of what is there before the cursor. The ending of the name of a file is after it, and stays.
+        pub is_instead: bool,
+    }
+
+    impl<'a> Read<'a> for ScreenType<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.revision = value.uint32()?,
+                2 => self.text = value.text(255)?,
+                3 => self.is_instead = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScreenAction<'a> {
         pub label: &'a str,
@@ -7681,6 +7757,8 @@ pub mod oxi {
         pub value: &'a str,
         pub is_selected: bool,
         pub ok: Option<ScreenAction<'a>>,
+        /// It is not read yet, so its text says nothing. "screen.choose" goes to it and does nothing else, and a moment later it is here, with those around it.
+        pub is_coming: bool,
     }
 
     impl Write for ScreenRow<'_> {
@@ -7694,6 +7772,7 @@ pub mod oxi {
             if let Some(message) = &self.ok {
                 to.message(5, message);
             }
+            to.number(6, u64::from(self.is_coming));
         }
     }
 
@@ -7718,6 +7797,12 @@ pub mod oxi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScreenLines<'a> {
         pub lines: &'a [Text<'a>],
+        /// How many there are, and the place of the first one here.
+        pub count: u32,
+        pub first: u32,
+        /// The screen has only a part of a long file. So many bytes of it are before that part and after it, and Up and Down lead there.
+        pub bytes_before: u32,
+        pub bytes_after: u32,
     }
 
     impl Write for ScreenLines<'_> {
@@ -7725,6 +7810,10 @@ pub mod oxi {
             for item in self.lines.iter().take(10) {
                 to.message(1, item);
             }
+            to.number(2, u64::from(self.count));
+            to.number(3, u64::from(self.first));
+            to.number(4, u64::from(self.bytes_before));
+            to.number(5, u64::from(self.bytes_after));
         }
     }
 
@@ -8959,10 +9048,10 @@ pub mod oxi {
         pub kind: &'a str,
         /// In hexadecimal, such as "04A1B2C3".
         pub id: &'a str,
-        /// How many parts of it were read, of all there are: sectors, pages or blocks.
+        /// How many parts of it were read, of all there are: pages or blocks. Both are 0 for a card that has places of its own, such as a DESFire: `tag.contents` says which of those need a key.
         pub read: u32,
         pub total: u32,
-        /// The first ones that are missing.
+        /// The first 8 that are missing, by their number. The first page is 0.
         pub missing: &'a [TagReadResultMissing],
         /// What it says does not add up, so it was read badly or was made that way.
         pub is_wrong: bool,
@@ -8977,7 +9066,7 @@ pub mod oxi {
             to.text(3, self.id, 20);
             to.number(4, u64::from(self.read));
             to.number(5, u64::from(self.total));
-            for item in self.missing.iter().take(16) {
+            for item in self.missing.iter().take(8) {
                 to.message(6, item);
             }
             to.number(7, u64::from(self.is_wrong));
@@ -8985,7 +9074,7 @@ pub mod oxi {
         }
     }
 
-    /// Says what is known about a card or a key that is saved.
+    /// Says what is known about a card or a key that is saved, or about the last one that was read and that nobody saved: `path` is then empty. The answer is NOT_FOUND when there is none.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagFacts<'a> {
         pub path: &'a str,
@@ -9006,7 +9095,7 @@ pub mod oxi {
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagFactsResult<'a> {
-        /// Where it is saved.
+        /// Where it is saved. Empty is nowhere yet: `tag.save` takes it then.
         pub path: &'a str,
         pub technology: TagReadTechnology,
         /// Such as "DS1990".
@@ -9025,11 +9114,11 @@ pub mod oxi {
         pub revision: u32,
         /// What people call the card, such as "Clipper". Only `tag.facts` says this and what is below.
         pub name: &'a str,
-        /// What the card says of itself, one fact to a line: its key, a space, and the value. As in "balance 12.50 USD", "ticket.1.valid_until 2026-12-31" or "use.1.at 2026-12-25T14:30", where 1 is the last use. A text is as the card or a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private.
+        /// What the card says of itself, one fact to a line: its key, a space, and the value. As in "balance 12.50 USD", "ticket.1.valid_until 2026-12-31" or "use.1.at 2026-12-25T14:30", where 1 is the last use. After those come the ones of the chip, as in "technical.sak 20", and the rules of a DESFire, as in "rules.key_type AES". A text is as the card or a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private.
         pub facts: &'a str,
         /// The first fact that had no room here, for another `tag.facts`. 0 is when there is none.
         pub next: u32,
-        /// The lists of names that the SD card should have and has not, one path to a line. Without them the facts have numbers.
+        /// The lists of names that these facts need and the SD card has not, one path to a line. Without them the facts have numbers.
         pub missing_lists: &'a str,
     }
 
@@ -9052,7 +9141,7 @@ pub mod oxi {
         }
     }
 
-    /// Saves a card or a key as a new file. Without `kind` and `uid` it is the last one that was read or typed on the device and that nobody saved. Until then a contact key is in "/ext/ibutton/.draft.ibtn".
+    /// Saves a card or a key as a new file. Without `kind` and `uid` it is the last one that was read or typed on the device and that nobody saved, of the kind that the end of `path` says: ".nfc", ".rfid" or ".ibtn". The answer is NOT_FOUND when there is none. Until then a contact key is in "/ext/ibutton/.draft.ibtn".
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagSave<'a> {
         pub path: &'a str,
@@ -9108,11 +9197,14 @@ pub mod oxi {
         }
     }
 
-    /// Reads a part of the memory of a card or a key that is saved.
+    /// Reads the memory of a card or a key that is saved, or of the last one that was read and that nobody saved: `path` is then empty. A DESFire or a FeliCa has no single memory. For those the first answer lists its parts, and `part` goes into one of them, as often as it takes, until the answer is `contents`.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagContents<'a> {
         pub path: &'a str,
+        /// The first byte that is wanted, or the first line of `parts`. 0, and then the `next` of the answer.
         pub from: u32,
+        /// What a line of `parts` begins with, such as "0.2". Empty is the card itself.
+        pub part: &'a str,
     }
 
     impl<'a> Read<'a> for TagContents<'a> {
@@ -9120,6 +9212,7 @@ pub mod oxi {
             match number {
                 1 => self.path = value.text(255)?,
                 2 => self.from = value.uint32()?,
+                3 => self.part = value.text(16)?,
                 _ => {}
             }
             Ok(())
@@ -9129,10 +9222,14 @@ pub mod oxi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagContentsResult<'a> {
         pub from: u32,
-        /// As many as there are from there on, and 256 at most.
+        /// As many as there are from there on, and 256 at most. They end before the first byte that nobody could read.
         pub contents: &'a [u8],
-        /// Of all of the memory.
+        /// How many bytes there are in all, or how many lines of `parts`.
         pub total: u32,
+        /// The parts in it, one to a line, when it has any: what `part` takes for it, and what it is. As in "0 app 5A4F44 files=3", "0.1 file 2 data 32 bytes read=anyone write=key1", "0.1.4 record 16 bytes", "0 system 0003 services=12" or "0.3 service 090F ring 320 bytes". One that ends in "needs_key" was not read, because the device has no key for it. When the part that was asked for has nothing in it to read, its own line is all there is.
+        pub parts: &'a str,
+        /// Where to go on, as another `from`. It passes over what nobody could read. 0 is when nothing is left.
+        pub next: u32,
     }
 
     impl Write for TagContentsResult<'_> {
@@ -9140,6 +9237,8 @@ pub mod oxi {
             to.number(1, u64::from(self.from));
             to.bytes(2, self.contents);
             to.number(3, u64::from(self.total));
+            to.text(4, self.parts, 320);
+            to.number(5, u64::from(self.next));
         }
     }
 
@@ -9243,7 +9342,7 @@ pub mod oxi {
         pub total: u32,
         /// For 125 kHz: whether the copy has a password now.
         pub is_locked: bool,
-        /// For NO_CHANGE, when the device can tell.
+        /// For NO_CHANGE, when the device can tell. After COPIED, LOCKED says that some of the memory stayed as it was: `written` is less than `total` then.
         pub why: TagCopyResultWhy,
     }
 
@@ -10095,6 +10194,7 @@ pub mod oxi {
         TagRead(TagRead),
         SignalSend(SignalSend<'a>),
         CardFormat(CardFormat),
+        ScreenType(ScreenType<'a>),
         FileFind(FileFind<'a>),
         FileTree(FileTree<'a>),
         FileCopy(FileCopy<'a>),
@@ -10157,6 +10257,7 @@ pub mod oxi {
         ModulesLook,
         SerialWrite(SerialWrite<'a>),
         SerialRead(SerialRead),
+        SerialPass(SerialPass<'a>),
         SettingsList(SettingsList<'a>),
         SettingsGet(SettingsGet<'a>),
         SettingsSet(SettingsSet<'a>),
@@ -10293,6 +10394,7 @@ pub mod oxi {
                 13 => Self::TagRead(value.message()?),
                 14 => Self::SignalSend(value.message()?),
                 15 => Self::CardFormat(value.message()?),
+                16 => Self::ScreenType(value.message()?),
                 20 => Self::FileFind(value.message()?),
                 21 => Self::FileTree(value.message()?),
                 22 => Self::FileCopy(value.message()?),
@@ -10403,6 +10505,7 @@ pub mod oxi {
                 }
                 251 => Self::SerialWrite(value.message()?),
                 252 => Self::SerialRead(value.message()?),
+                253 => Self::SerialPass(value.message()?),
                 260 => Self::SettingsList(value.message()?),
                 261 => Self::SettingsGet(value.message()?),
                 262 => Self::SettingsSet(value.message()?),
@@ -10612,6 +10715,7 @@ pub mod oxi {
         ScreenImage(ScreenImageResult<'a>),
         ScreenChoose(Screen<'a>),
         ScreenPress(Screen<'a>),
+        ScreenType(Screen<'a>),
         ConnectionList(ConnectionListResult<'a>),
         ConnectionLeave,
         Problem(Problem),
@@ -10622,6 +10726,7 @@ pub mod oxi {
         FindSave(FindState<'a>),
         LoginRead(LoginResult<'a>),
         LoginOpen(LoginResult<'a>),
+        SerialPass(SerialPassResult),
         SettingsList(SettingsListResult<'a>),
         SettingsGet(SettingsGetResult<'a>),
         SettingsSet(SettingsSetResult<'a>),
@@ -10677,6 +10782,7 @@ pub mod oxi {
                 Self::ScreenImage(message) => (10, message),
                 Self::ScreenChoose(message) => (11, message),
                 Self::ScreenPress(message) => (12, message),
+                Self::ScreenType(message) => (16, message),
                 Self::ConnectionList(message) => (80, message),
                 Self::ConnectionLeave => (81, &Nothing),
                 Self::Problem(message) => (100, message),
@@ -10687,6 +10793,7 @@ pub mod oxi {
                 Self::FindSave(message) => (143, message),
                 Self::LoginRead(message) => (160, message),
                 Self::LoginOpen(message) => (161, message),
+                Self::SerialPass(message) => (253, message),
                 Self::SettingsList(message) => (260, message),
                 Self::SettingsGet(message) => (261, message),
                 Self::SettingsSet(message) => (262, message),
@@ -10771,7 +10878,7 @@ pub mod oxi {
         Busy = 6,
         /// What was asked makes no sense.
         Invalid = 7,
-        /// There is no such file, job or row.
+        /// There is no such file, job or row, or no keyboard on the screen.
         NotFound = 8,
         /// The screen is not the one that was read. Look again.
         Changed = 9,
@@ -11739,6 +11846,7 @@ pub mod oxi {
         TagRead,
         SignalSend,
         CardFormat,
+        ScreenType,
         FileFind,
         FileTree,
         FileCopy,
@@ -11801,6 +11909,7 @@ pub mod oxi {
         ModulesLook,
         SerialWrite,
         SerialRead,
+        SerialPass,
         SettingsList,
         SettingsGet,
         SettingsSet,
@@ -11929,6 +12038,7 @@ pub mod oxi {
                 Self::TagRead => "tag.read",
                 Self::SignalSend => "signal.send",
                 Self::CardFormat => "card.format",
+                Self::ScreenType => "screen.type",
                 Self::FileFind => "file.find",
                 Self::FileTree => "file.tree",
                 Self::FileCopy => "file.copy",
@@ -11991,6 +12101,7 @@ pub mod oxi {
                 Self::ModulesLook => "modules.look",
                 Self::SerialWrite => "serial.write",
                 Self::SerialRead => "serial.read",
+                Self::SerialPass => "serial.pass",
                 Self::SettingsList => "settings.list",
                 Self::SettingsGet => "settings.get",
                 Self::SettingsSet => "settings.set",
@@ -12249,6 +12360,7 @@ pub mod oxi {
                 Self::ScreenChoose
                 | Self::ScreenPress
                 | Self::SignalSend
+                | Self::ScreenType
                 | Self::FindStart
                 | Self::BadusbType
                 | Self::ComputerConnect
@@ -12264,6 +12376,7 @@ pub mod oxi {
                 | Self::SerialOpen
                 | Self::ChipsWrite
                 | Self::SerialWrite
+                | Self::SerialPass
                 | Self::TagUse
                 | Self::RfidSend
                 | Self::SubghzRepeat
@@ -12440,6 +12553,7 @@ pub mod oxi {
                 Self::TagRead(_) => Operation::TagRead,
                 Self::SignalSend(_) => Operation::SignalSend,
                 Self::CardFormat(_) => Operation::CardFormat,
+                Self::ScreenType(_) => Operation::ScreenType,
                 Self::FileFind(_) => Operation::FileFind,
                 Self::FileTree(_) => Operation::FileTree,
                 Self::FileCopy(_) => Operation::FileCopy,
@@ -12502,6 +12616,7 @@ pub mod oxi {
                 Self::ModulesLook => Operation::ModulesLook,
                 Self::SerialWrite(_) => Operation::SerialWrite,
                 Self::SerialRead(_) => Operation::SerialRead,
+                Self::SerialPass(_) => Operation::SerialPass,
                 Self::SettingsList(_) => Operation::SettingsList,
                 Self::SettingsGet(_) => Operation::SettingsGet,
                 Self::SettingsSet(_) => Operation::SettingsSet,

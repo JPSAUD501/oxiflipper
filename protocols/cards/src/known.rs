@@ -59,33 +59,52 @@ pub enum Known<'a> {
 }
 
 impl<'a> Known<'a> {
-    /// None is a card that nobody here knows. What a bank card says is in `oxiflipper-emv`.
+    /// None is a card that nobody here knows. What a bank card says is in `oxiflipper-emv`. Whoever only has cards of one
+    /// kind asks for that one, and gets nothing of the others.
     pub fn new(memory: Memory<'a>) -> Option<Self> {
         match memory {
-            Memory::Ultralight(card) => None
-                .or_else(|| Ventra::new(card).map(Self::Ventra))
-                .or_else(|| AllInOne::new(card).map(Self::AllInOne))
-                .or_else(|| Sonicare::new(card).map(Self::Sonicare))
-                .or_else(|| Trt::new(card).map(Self::Trt)),
-            Memory::Desfire(memory) => None
-                .or_else(|| Clipper::new(memory).map(Self::Clipper))
-                .or_else(|| Itso::new(memory).map(Self::Itso))
-                .or_else(|| Myki::new(memory).map(Self::Myki))
-                .or_else(|| Nol::new(memory).map(Self::Nol))
-                .or_else(|| Opal::new(memory).map(Self::Opal))
-                .or_else(|| systems(memory).next().map(Self::System)),
-            Memory::Felica(card) => None
-                .or_else(|| Arcade::new(card).map(Self::Arcade))
-                .or_else(|| JapanTransit::new(card).map(Self::Japan))
-                .or_else(|| Octopus::new(card).map(Self::Octopus)),
-            Memory::St25tb(memory) => None
-                .or_else(|| MyKey::new(memory).map(Self::MyKey))
-                .or_else(|| Intertic::new(memory).map(Self::Intertic)),
-            Memory::Calypso(memory) => Calypso::new(memory).map(Self::Calypso),
-            Memory::Type4(ats) => None
-                .or_else(|| TMobilitat::new(ats).map(Self::TMobilitat))
-                .or_else(|| tmoney::is_likely(ats).then_some(Self::TMoney)),
+            Memory::Ultralight(card) => Self::of_ultralight(card),
+            Memory::Desfire(memory) => Self::of_desfire(memory),
+            Memory::Felica(card) => Self::of_felica(card),
+            Memory::St25tb(memory) => Self::of_st25tb(memory),
+            Memory::Calypso(memory) => Self::of_calypso(memory),
+            Memory::Type4(ats) => Self::of_type_4(ats),
         }
+    }
+
+    pub fn of_ultralight(card: &'a oxiflipper_ultralight::Card) -> Option<Self> {
+        None.or_else(|| Ventra::new(card).map(Self::Ventra))
+            .or_else(|| AllInOne::new(card).map(Self::AllInOne))
+            .or_else(|| Sonicare::new(card).map(Self::Sonicare))
+            .or_else(|| Trt::new(card).map(Self::Trt))
+    }
+
+    pub fn of_desfire(memory: &'a oxiflipper_desfire::Memory<'a>) -> Option<Self> {
+        None.or_else(|| Clipper::new(memory).map(Self::Clipper))
+            .or_else(|| Itso::new(memory).map(Self::Itso))
+            .or_else(|| Myki::new(memory).map(Self::Myki))
+            .or_else(|| Nol::new(memory).map(Self::Nol))
+            .or_else(|| Opal::new(memory).map(Self::Opal))
+            .or_else(|| systems(memory).next().map(Self::System))
+    }
+
+    pub fn of_felica(card: &'a oxiflipper_felica::Card) -> Option<Self> {
+        None.or_else(|| Arcade::new(card).map(Self::Arcade))
+            .or_else(|| JapanTransit::new(card).map(Self::Japan))
+            .or_else(|| Octopus::new(card).map(Self::Octopus))
+    }
+
+    pub fn of_st25tb(memory: &'a oxiflipper_st25tb::Memory) -> Option<Self> {
+        None.or_else(|| MyKey::new(memory).map(Self::MyKey)).or_else(|| Intertic::new(memory).map(Self::Intertic))
+    }
+
+    pub fn of_calypso(memory: &'a calypso::Memory) -> Option<Self> {
+        Calypso::new(memory).map(Self::Calypso)
+    }
+
+    pub fn of_type_4(ats: &'a Ats) -> Option<Self> {
+        None.or_else(|| TMobilitat::new(ats).map(Self::TMobilitat))
+            .or_else(|| tmoney::is_likely(ats).then_some(Self::TMoney))
     }
 
     /// What people call it. Some have no such name: the cards that are the same for many cities, and the unknown networks

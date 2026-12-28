@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The part that saves: what was learned, also some time ago, or what worked of a library, gets a name and is a remote.
+
+use oxiflipper_design::{Touch, step};
+use oxiflipper_protocol::oxi::{ProblemCode, Request};
+use oxiflipper_ui::{Around, At, Change, Language, Shown, Step};
+
+use crate::{
+    Found, Infrared, Options,
+    ask::Result,
+    keys::{Keys, Learned},
+    part::Scenes,
+    screen::{Goal, Naming, Screen, Source, Write},
+    show::{See, see_typing},
+    work::{To, Work},
+};
+
+pub(crate) struct Saving;
+
+impl Scenes for Saving {
+    const PART: u8 = 4;
+
+    fn open(area: &mut Infrared, at: At<'_>, _: &Options) -> Option<()> {
+        let At { entry: "learned", .. } = at else { return None };
+        area.screen = Screen::Opening { then: Goal::Learned };
+        Some(())
+    }
+
+    fn ask(_: &mut Infrared, _: &Request<'_>) -> Result<()> {
+        Err(ProblemCode::Unsupported)
+    }
+
+    fn see(area: &Infrared, to: &mut Shown<'_>, sight: &See<'_>) {
+        match &area.screen {
+            Screen::Learned { selected } => area.see_learned(*selected, to, sight),
+            Screen::Names { source, selected, taken, is_ready } => {
+                area.see_names(*source, *selected, *taken, *is_ready, to, sight);
+            }
+            Screen::Typing { what, keyboard } => see_typing(*what, keyboard, to, sight),
+            _ => area.see_any(to, sight),
+        }
+    }
+
+    fn arrow(area: &mut Infrared, touch: Touch, _: &mut Around<'_, '_, Options>) -> Step {
+        match &mut area.screen {
+            Screen::Learned { selected } => *selected = step(*selected, 3, touch),
+            Screen::Names { selected, taken, .. } => *selected = step(*selected, Infrared::name_rows(*taken), touch),
+            _ => return area.arrow_any(touch),
+        }
+        Change::Moved.into()
+    }
+
+    fn ok(area: &mut Infrared, around: &mut Around<'_, '_, Options>) -> Step {
+        match &area.screen {
+            Screen::Learned { .. } => area.ok_learned(),
+            Screen::Names { .. } => area.takes_name(around.settings().language),
+            _ => area.ok_any(),
+        }
+    }
+
+    fn types(area: &mut Infrared, touch: Touch, is_ok: bool, around: &Around<'_, '_, Options>) -> Option<Step> {
+        area.type_in(touch, is_ok, around, |area, what, name| match what {
+            Naming::Remote(source) => area.named(source, name),
+            Naming::New(_) | Naming::Key(_) => Change::Stay.into(),
+        })
+    }
+
+    fn wants(area: &Infrared) -> Option<Work> {
+        let learned = |to| match &area.keys {
+            Keys::Learned(learned) => Some(Work::Save { to, learned: learned.clone() }),
+            _ => None,
+        };
+        match &area.screen {
+            Screen::Opening { .. } => Some(Work::Draft { session: area.session }),
+            Screen::Names { is_ready: false, .. } => Some(Work::Remotes),
+            Screen::Writing(Write::New(Source::Learned), name) => learned(To::New(Infrared::new_path(name))),
+            Screen::Writing(Write::Learned, _) => learned(To::Path(area.path.clone())),
+            Screen::Writing(Write::New(Source::Library { at, number }), name) => {
+                let to = Infrared::new_path(name);
+                Some(Work::Collect { path: area.path.clone(), name: area.keys.name(*at), number: *number, to })
+            }
+            _ => None,
+        }
+    }
+
+    fn finds(area: &mut Infrared, found: Found, language: Language) -> Step {
+        match (found, &mut area.screen, &mut area.keys) {
+            (Found::Kind(kind), Screen::Opening { .. }, Keys::Learned(learned)) => *learned = Learned::new(kind),
+            (Found::For(path), Screen::Opening { .. }, Keys::Learned(learned)) => {
+                learned.add();
+                area.path = path;
+            }
+            (Found::Has(name), Screen::Opening { .. }, Keys::Learned(learned)) => learned.is_there(name.as_str()),
+            (Found::Kept { name, heard }, Screen::Opening { .. }, Keys::Learned(learned)) => {
+                learned.take(name.as_str(), heard);
+            }
+            (Found::Remote(name), ..) => area.is_taken(&name, language),
+            (Found::Free(name), ..) => return area.is_free(&name),
+            (found, ..) => return area.finds_any(found),
+        }
+        Change::Stay.into()
+    }
+}

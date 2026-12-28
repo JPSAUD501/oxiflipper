@@ -63,7 +63,7 @@ impl Shelf for NoMods {
 
 /// Programs that can be connected at once.
 pub const SESSIONS: usize = 2;
-const MANNERS: Manners = Manners { asks: true, works_locked: false };
+const WAY: ActorWay = ActorWay::Simulator;
 /// As upstream cuts a file and a list.
 const PART: usize = 512;
 const FILES: usize = 8;
@@ -154,7 +154,7 @@ pub struct Flipper {
     answers: VecDeque<(Ticket, Answer)>,
     /// The file that a program is sending.
     writing: Option<(Ticket, String, Vec<u8>)>,
-    job: Option<Job>,
+    jobs: Vec<Job>,
     asks: Option<Asks>,
     held: Option<(Key, u64)>,
     picture: Picture,
@@ -245,7 +245,7 @@ impl Flipper {
             question: None,
             answers: VecDeque::new(),
             writing: None,
-            job: None,
+            jobs: Vec::new(),
             asks: None,
             held: None,
             picture: Picture::default(),
@@ -329,7 +329,11 @@ impl Flipper {
     }
 
     pub fn connect(&mut self) -> Option<SessionId> {
-        if self.is_off() { None } else { self.link.open(ActorWay::Simulator, MANNERS) }
+        if self.is_off() {
+            None
+        } else {
+            self.link.open(WAY, Manners { asks: true, works_locked: self.shell.settings.lock.lets(WAY) })
+        }
     }
 
     /// Any key turns it on again.
@@ -397,7 +401,7 @@ impl Flipper {
                 self.link.card_changed(self.card.is_there());
             }
             Act::FillCard => self.card.fill(),
-            Act::Unplug => self.link.ask_again(ActorWay::Simulator),
+            Act::Unplug => self.link.ask_again(WAY),
         }
     }
 
@@ -450,6 +454,7 @@ impl Flipper {
         }
         self.serve_home();
         self.follow_settings();
+        self.link.lets_work_locked(WAY, self.shell.settings.lock.lets(WAY));
         self.work();
         self.hear();
         let over = self.obey();
@@ -561,13 +566,13 @@ impl Flipper {
                     };
                     let operation = asked.operation().map_or("", |operation| operation.name());
                     self.notices.push(Notice::Started { job, operation });
-                    self.job = Some(Job { number: job, kind, began: self.now, told: 0, parts });
+                    self.jobs.push(Job { number: job, kind, began: self.now, told: 0, parts });
                 }
-                Order::Stop { .. } => {
-                    self.end_job(End::Stopped);
-                    if let Some(asks) = self.asks.take() {
+                Order::Stop { job, .. } => {
+                    self.end_jobs(End::Stopped, |other| other.number == job);
+                    if let Some(asks) = self.asks.take_if(|asks| asks.job == job) {
                         self.shell.withdraw(asks.guest);
-                        self.has_asked(asks.job, End::Stopped);
+                        self.has_asked(job, End::Stopped);
                     }
                 }
                 Order::Abandon(ticket) => {
@@ -662,36 +667,36 @@ impl Flipper {
         }
     }
 
-    /// Goes on with a job that is only made up.
+    /// Goes on with the jobs, which are only made up.
     fn work(&mut self) {
-        let Some(job) = &mut self.job else { return };
-        let done = u32::try_from((self.now - job.began) / PART_TAKES).unwrap_or(u32::MAX).min(job.parts);
-        if done > job.told {
-            job.told = done;
-            self.link.progress(job.number, done, job.parts);
+        for job in &mut self.jobs {
+            let done = u32::try_from((self.now - job.began) / PART_TAKES).unwrap_or(u32::MAX).min(job.parts);
+            if done > job.told {
+                job.told = done;
+                self.link.progress(job.number, done, job.parts);
+            }
         }
-        if done == job.parts {
-            self.end_job(End::Done);
-        }
+        self.end_jobs(End::Done, |job| job.told == job.parts);
     }
 
-    fn end_job(&mut self, end: End) {
-        let Some(job) = self.job.take() else { return };
-        let found = match job.kind {
-            Kind::Tag => JobFound::TagRead(TagReadResult {
-                technology: TagReadTechnology::Nfc,
-                kind: "mifare_classic_1k",
-                id: "04A1B2C3",
-                read: job.told,
-                total: job.parts,
-                missing: &[],
-                is_wrong: false,
-                count: 1,
-            }),
-            Kind::Signal => JobFound::SignalSend(SignalSendResult { sent: job.told }),
-        };
-        self.link.end(job.number, end, found);
-        self.notices.push(Notice::Ended { job: job.number });
+    fn end_jobs(&mut self, end: End, ends: impl Fn(&Job) -> bool) {
+        for job in self.jobs.extract_if(.., |job| ends(job)) {
+            let found = match job.kind {
+                Kind::Tag => JobFound::TagRead(TagReadResult {
+                    technology: TagReadTechnology::Nfc,
+                    kind: "mifare_classic_1k",
+                    id: "04A1B2C3",
+                    read: job.told,
+                    total: job.parts,
+                    missing: &[],
+                    is_wrong: false,
+                    count: 1,
+                }),
+                Kind::Signal => JobFound::SignalSend(SignalSendResult { sent: job.told }),
+            };
+            self.link.end(job.number, end, found);
+            self.notices.push(Notice::Ended { job: job.number });
+        }
     }
 
     fn look(&mut self) {

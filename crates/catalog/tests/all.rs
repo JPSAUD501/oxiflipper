@@ -20,6 +20,7 @@ mod home;
 mod ibutton;
 mod infrared;
 mod kept;
+mod late;
 mod lent;
 mod lock;
 mod login;

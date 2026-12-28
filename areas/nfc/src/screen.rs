@@ -2,15 +2,17 @@
 
 //! What each screen needs, and the way back from it.
 
-use oxiflipper_design::{Keyboard, Line, Scroll};
+use oxiflipper_design::{Keyboard, Line, Scroll, Text};
 use oxiflipper_ports::NearFault;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_tags::{Broken, Hearing, Naming, Reader};
 use oxiflipper_ui::Stays;
 
 use crate::{
+    Home,
     card::{InHand, New, Number, Uid, stem},
     facts::Style,
+    is_draft,
     work::{
         Answers, Copied, Data, Edit, Entry, Exchange, Level, Lines, LogWindow, Opening, Opens, Paged, Part,
         Place as Where, Risk, Secret, Talked, There, Unlocked, Wants, Window, Written,
@@ -47,6 +49,8 @@ impl Hand {
     pub fn name(&self, style: Style) -> Line {
         match self {
             Self::Nothing => Line::default(),
+            // Nobody knows yet what is in it.
+            Self::File(path) if is_draft(path) => Line::default(),
             Self::File(path) => Line::of(stem(path.as_str())),
             Self::Card(card) => card.name(style),
         }
@@ -57,7 +61,7 @@ impl Hand {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum Then {
     /// This row of the first screen.
-    Home(usize),
+    Home(Home),
     ReadAgain,
     /// The same card as another kind, by its row.
     OtherKind(usize),
@@ -68,7 +72,7 @@ pub(crate) enum Then {
 /// A screen that Back can lead to again. What is on it is made anew, but for the row.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum Place {
-    Home(usize),
+    Home(Home),
     Read,
     /// How to read: any card, or the one in hand once more.
     Kinds {
@@ -94,6 +98,8 @@ pub(crate) enum Place {
     Numbers(usize),
     Add(usize),
     CopyReady,
+    /// Whether this tag gets a place for a message, which cannot be taken away here.
+    Prepare(Uid, usize),
     /// The tags that can be unlocked, which other areas have too.
     Unlocks(usize),
     Open(usize),
@@ -132,7 +138,7 @@ impl Way {
     /// From a card down to a file in one of its applications there are eight.
     const MOST: usize = 9;
 
-    pub const START: Self = Self { places: [Place::Home(0); Self::MOST], count: 0 };
+    pub const START: Self = Self { places: [Place::Home(Home::Read); Self::MOST], count: 0 };
 
     pub fn push(&mut self, place: Place) {
         if self.count == Self::MOST {
@@ -222,6 +228,8 @@ pub(crate) enum SaveLog {
 pub(crate) enum Undoing {
     /// With the number of the card that it is about, or 0 for any.
     Going(u32),
+    /// The card is read once more, as it was before.
+    Opening,
     Done,
     Failed(ProblemCode),
 }
@@ -260,9 +268,14 @@ pub(crate) enum Screen {
     /// A program makes a file.
     Storing {
         path: Line,
-        new: New,
-        uid: Uid,
+        /// None is the card in hand.
+        new: Option<(New, Uid)>,
         is_numbered: bool,
+    },
+    /// It looks for a place in a card.
+    Finding {
+        part: Text<16>,
+        from: u32,
     },
     /// A program changes one.
     Editing {
@@ -327,6 +340,8 @@ pub(crate) enum Screen {
         done: u32,
         total: u32,
         over: Option<Copied>,
+        /// The person said yes to make a place on the tag.
+        prepares: bool,
         /// A program wants it, and nobody saw which tag is there.
         is_asked: bool,
     },
@@ -354,6 +369,8 @@ pub(crate) enum Screen {
         lines: Lines,
         scroll: Scroll,
     },
+    /// None came for as long as a program waited.
+    NoTag,
     /// A program talks to a card.
     Talking {
         exchange: Exchange,
@@ -397,6 +414,8 @@ impl Screen {
             | Self::Keeping
             | Self::Making(_)
             | Self::Storing { .. }
+            | Self::Finding { .. }
+            | Self::NoTag
             | Self::Editing { .. }
             | Self::NotYet
             | Self::Use { .. }
