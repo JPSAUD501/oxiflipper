@@ -78,9 +78,10 @@ async fn news(
         // One line at a time, because telling it can wait for whoever looks.
         let mut line = None;
         let flow = card.files.read_text(&mut file, from, |part| {
-            let text = core::str::from_utf8(part.raw).unwrap_or_default();
-            line =
-                Some((Text::of(text), Start { offset: part.end(), line: part.place.line + u32::from(part.is_last) }));
+            let (text, taken) = whole_letters(part.raw);
+            let is_last = part.is_last && taken == part.raw.len();
+            let offset = part.place.offset + taken as u32;
+            line = Some((Text::of(text), Start { offset, line: part.place.line + u32::from(is_last) }));
             ControlFlow::Break(())
         });
         let _ = flow.await.map_err(card_code)?;
@@ -88,6 +89,23 @@ async fn news(
         tell.fact(Found::Text(text)).await;
         from = next;
     }
+}
+
+/// The text up to where a letter is cut or damaged, and how many bytes that takes. A cut letter is left for the next time,
+/// and a damaged one is passed over.
+fn whole_letters(bytes: &[u8]) -> (&str, usize) {
+    let error = match core::str::from_utf8(bytes) {
+        Ok(text) => return (text, bytes.len()),
+        Err(error) => error,
+    };
+    let end = error.valid_up_to();
+    let taken = match error.error_len() {
+        Some(length) => end + length,
+        // Nothing comes after it.
+        None if end == 0 => bytes.len(),
+        None => end,
+    };
+    (core::str::from_utf8(&bytes[..end]).unwrap_or_default(), taken)
 }
 
 async fn backups(card: &mut OnCard<'_, '_>, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
@@ -110,4 +128,27 @@ async fn backups(card: &mut OnCard<'_, '_>, tell: &Tell<'_, Found>) -> Result<()
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+
+    use std::{borrow::ToOwned as _, string::String};
+
+    use super::*;
+
+    #[test]
+    fn a_long_line_loses_no_letter_where_it_is_cut() {
+        let line = "a".to_owned() + &"é".repeat(300);
+        let (mut text, mut rest) = (String::new(), line.as_bytes());
+        while !rest.is_empty() {
+            let (piece, taken) = whole_letters(&rest[..rest.len().min(256)]);
+            text.push_str(piece);
+            rest = &rest[taken..];
+        }
+        assert_eq!(text, line);
+        assert_eq!(whole_letters(b"ol\xe1!"), ("ol", 3));
+        assert_eq!(whole_letters(b"\xc3"), ("", 1));
+    }
 }
