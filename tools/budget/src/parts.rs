@@ -52,6 +52,7 @@ pub const PLANNED: &[(&str, Kind)] = &[
     ("ibutton-copy", Kind::Any),
     ("infrared", Kind::Any),
     ("infrared-agent", Kind::Any),
+    ("infrared-collect", Kind::Any),
     ("infrared-edit", Kind::Any),
     ("infrared-learn", Kind::Any),
     ("infrared-save", Kind::Any),
@@ -142,12 +143,4 @@ pub const PLANNED: &[(&str, Kind)] = &[
 
 pub fn kind_of(name: &str) -> Kind {
     PLANNED.iter().find(|(planned, _)| *planned == name).map_or(Kind::Any, |(_, kind)| *kind)
-}
-
-/// The parts that are larger than that and still have to be cut. The loader has no room for one of them, so nobody gives
-/// a person an area that is in here. Whoever cuts one takes its name out.
-const TO_BE_CUT: &[&str] = &["files-errands", "files-jobs"];
-
-pub fn is_to_be_cut(name: &str) -> bool {
-    TO_BE_CUT.contains(&name)
 }

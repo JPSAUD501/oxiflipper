@@ -29,20 +29,11 @@ use measure::{Measure, Programs, Ways};
 use oxiflipper_pack::number;
 use oxiflipper_rescue::{PAGE, Page};
 
-/// What happens when the firmware is larger than its limits.
-const FIRMWARE: Gate = Gate::Fails;
-
 /// Flash for the firmware: from behind the part that starts it to before what it keeps, as in `firmware/memory.x`.
 const FLASH: u64 = (Page::THEME.start - Page::FIRMWARE) as u64 * PAGE as u64;
 /// What has to be left for the stack, whatever the way through the calls says, which knows nothing of the calls through a
 /// pointer. The emulator saw it 11.4 KB deep so far.
 const STACK: u64 = 14 * 1024;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Gate {
-    Warns,
-    Fails,
-}
 
 fn main() -> Result<ExitCode, Box<dyn Error>> {
     let (mut part, mut since, mut keep, mut shows_stack) = (None, None, None, false);
@@ -89,20 +80,17 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
     }
 
     let found = too_large(&now);
-    for (gate, title) in [(Gate::Fails, "Too large"), (Gate::Warns, "Too large, and only a warning for now")] {
-        let lines: Vec<_> = found.iter().filter(|(one, _)| *one == gate).collect();
-        if !lines.is_empty() {
-            println!("\n### {title}\n");
-        }
-        for (_, line) in lines {
-            println!("- {line}");
-        }
+    if found.is_empty() {
+        return Ok(ExitCode::SUCCESS);
     }
-    let has_failed = found.iter().any(|(gate, _)| *gate == Gate::Fails);
-    Ok(if has_failed { ExitCode::FAILURE } else { ExitCode::SUCCESS })
+    println!("\n### Too large\n");
+    for line in found {
+        println!("- {line}");
+    }
+    Ok(ExitCode::FAILURE)
 }
 
-fn too_large(now: &Measure) -> Vec<(Gate, String)> {
+fn too_large(now: &Measure) -> Vec<String> {
     let image = &now.image;
     let always = (image.memory + image.room).saturating_sub(STACK);
     let firmware = [
@@ -110,16 +98,16 @@ fn too_large(now: &Measure) -> Vec<(Gate, String)> {
         ("stack", image.stack.all().bytes, image.room),
         ("memory from the start", image.memory, always),
     ]
-    .map(|(what, takes, most)| (FIRMWARE, format!("The {what} of the firmware"), takes, most));
-    let parts = now.parts.iter().map(|(name, part)| {
-        let gate = if parts::is_to_be_cut(name) { Gate::Warns } else { Gate::Fails };
-        (gate, format!("The part `{name}`"), part.memory, parts::kind_of(name).most(image.arena))
-    });
-    let too_large = firmware.into_iter().chain(parts).filter(|(_, _, takes, most)| takes > most);
+    .map(|(what, takes, most)| (format!("The {what} of the firmware"), takes, most));
+    let parts = now
+        .parts
+        .iter()
+        .map(|(name, part)| (format!("The part `{name}`"), part.memory, parts::kind_of(name).most(image.arena)));
+    let too_large = firmware.into_iter().chain(parts).filter(|(_, takes, most)| takes > most);
     too_large
-        .map(|(gate, what, takes, most)| {
+        .map(|(what, takes, most)| {
             let [takes, most, over] = [takes, most, takes - most].map(number);
-            (gate, format!("{what} takes {takes} bytes. That is {over} more than the {most} that it may take."))
+            format!("{what} takes {takes} bytes. That is {over} more than the {most} that it may take.")
         })
         .collect()
 }

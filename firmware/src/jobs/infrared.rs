@@ -5,7 +5,8 @@ use core::cell::Cell;
 use embassy_futures::select::{Either, select};
 use oxiflipper_app::{Needs, Tell};
 use oxiflipper_area_infrared::{
-    Found, Held, Light, Out, Ports, Work, run, run_agent, run_editing, run_learning, run_saving, run_universal,
+    Found, Held, Light, Out, Ports, Work, run, run_agent, run_collecting, run_editing, run_learning, run_saving,
+    run_universal,
 };
 use oxiflipper_ports::{Files, Sender, Stop};
 use oxiflipper_ui::{Ending, Permit, Work as _, oxi::Effect};
@@ -94,6 +95,7 @@ pub async fn work(
             2 => run_universal(work, ports, held, stop, tell).await,
             3 => run_editing(work, ports, held, stop, tell).await,
             4 => run_saving(work, ports, held, stop, tell).await,
+            6 => run_collecting(work, ports, held, stop, tell).await,
             _ => run_agent(work, ports, held, stop, tell).await,
         }
     };

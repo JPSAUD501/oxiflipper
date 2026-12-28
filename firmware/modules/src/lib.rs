@@ -85,6 +85,7 @@ parts! {
         3, "infrared-edit.mod", |job| infrared::run_editing(job.work, job.ports, job.held, job.stop, &job.tell);
         4, "infrared-save.mod", |job| infrared::run_saving(job.work, job.ports, job.held, job.stop, &job.tell);
         5, "infrared-agent.mod", |job| infrared::run_agent(job.work, job.ports, job.held, job.stop, &job.tell);
+        6, "infrared-collect.mod", |job| infrared::run_collecting(job.work, job.ports, job.held, job.stop, &job.tell);
     }
     Login, for<'p> LoginPorts<'p> {
         0, "login.mod", |job| ports::login::work(job);

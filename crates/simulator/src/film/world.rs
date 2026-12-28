@@ -258,6 +258,7 @@ impl Room {
                     2 => infrared::run_universal(&work, ports, held, stop, &tell).await,
                     3 => infrared::run_editing(&work, ports, held, stop, &tell).await,
                     4 => infrared::run_saving(&work, ports, held, stop, &tell).await,
+                    6 => infrared::run_collecting(&work, ports, held, stop, &tell).await,
                     _ => infrared::run_agent(&work, ports, held, stop, &tell).await,
                 }
             }

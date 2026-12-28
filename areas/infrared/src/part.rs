@@ -23,8 +23,8 @@ use crate::{
     keys::{Keys, Learned, Mark, Names},
     learning::Learning,
     remote::Remote,
-    saving::Saving,
-    screen::{Asked, Goal, Heading, Naming, Pressed, Screen, Sent, Write},
+    saving::{Collecting, Saving},
+    screen::{Asked, Goal, Heading, Naming, Pressed, Screen, Sent, Source, Write},
     universal::Universal,
     words,
     work::How,
@@ -60,7 +60,7 @@ pub(crate) trait Scenes {
 /// The door of a part.
 pub(crate) struct Part<S>(PhantomData<S>);
 
-pub(crate) const COUNT: u8 = 6;
+pub(crate) const COUNT: u8 = 7;
 
 pub(crate) const fn door(part: u8) -> &'static dyn Door<Infrared> {
     match part {
@@ -69,6 +69,7 @@ pub(crate) const fn door(part: u8) -> &'static dyn Door<Infrared> {
         Editing::PART => &Part::<Editing>(PhantomData),
         Saving::PART => &Part::<Saving>(PhantomData),
         Agent::PART => &Part::<Agent>(PhantomData),
+        Collecting::PART => &Part::<Collecting>(PhantomData),
         _ => &Part::<Remote>(PhantomData),
     }
 }
@@ -100,10 +101,12 @@ impl Infrared {
             Screen::Kinds { .. } | Screen::SetIt | Screen::Learn { .. } => Learning::PART,
             // A program gets its answer from the part that heard it. It is for the person from the first key on.
             Screen::Learned { .. } if self.gave.operation.is_some() => self.on,
-            Screen::Learned { .. }
-            | Screen::Names { .. }
+            Screen::Names { source: Source::Library { .. }, .. }
             | Screen::SavedSome
-            | Screen::Writing(Write::New(_) | Write::Learned, _) => Saving::PART,
+            | Screen::Writing(Write::New(Source::Library { .. }), _) => Collecting::PART,
+            Screen::Learned { .. }
+            | Screen::Names { source: Source::Learned, .. }
+            | Screen::Writing(Write::New(Source::Learned) | Write::Learned, _) => Saving::PART,
             Screen::Universal { .. }
             | Screen::Library { .. }
             | Screen::Trying { .. }
@@ -123,7 +126,8 @@ impl Infrared {
             Screen::Naming { what, .. } | Screen::Typing { what, .. } => match what {
                 Naming::New(_) => Learning::PART,
                 Naming::Key(_) => Editing::PART,
-                Naming::Remote(_) => Saving::PART,
+                Naming::Remote(Source::Learned) => Saving::PART,
+                Naming::Remote(Source::Library { .. }) => Collecting::PART,
             },
             Screen::Writing(
                 Write::Rename { .. } | Write::Delete { .. } | Write::Move { .. } | Write::Carrier { .. },
