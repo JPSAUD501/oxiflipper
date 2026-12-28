@@ -322,7 +322,7 @@ static MARKS: [(Word, Word); 15] = [
 ];
 
 fn show_about(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-    const KNOWN: usize = 17;
+    const KNOWN: usize = 18;
     let language = sight.language();
     let settings = sight.settings;
     let written = Written::new(known.power.flatten(), sight);
@@ -346,6 +346,7 @@ fn show_about(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<
     let [commit, radio, hardware, region, case, serial] = texts;
     let (flow, flows) = &written.flow;
     let first = [
+        (DEBUG_MODE, DEBUG_ON.of(language)),
         (NAME, name(settings, known)),
         (VERSION, env!("CARGO_PKG_VERSION")),
         (BATTERY, written.charge.as_str()),
@@ -368,8 +369,10 @@ fn show_about(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<
     for (fact, (name, value)) in facts[KNOWN..].iter_mut().zip(&MARKS) {
         *fact = Fact::new(name.of(language), value.of(language));
     }
+    // Debug mode is told only while it is on, and before all else: it is what makes this device other than it should be.
+    let facts = &facts[usize::from(!settings.system.debug)..];
     let action = sight.has(INTRO).then(|| Action::press(SEE_INTRO.of(language)));
-    let content = Content::Details(Details { facts: &facts, scroll });
+    let content = Content::Details(Details { facts, scroll });
     to.view("about", &View { action, ..View::new(ABOUT.of(language), content) });
 }
 

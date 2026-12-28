@@ -75,6 +75,8 @@ pub enum Error {
     NotEmpty,
     /// It cannot be changed, because it says that it is only for reading.
     Protected,
+    /// Nothing on the card can be changed, because the card says that it is only for reading. All of it can be read.
+    Locked,
     /// A folder cannot go into itself.
     Inside,
     /// Longer than a file can be on this card.

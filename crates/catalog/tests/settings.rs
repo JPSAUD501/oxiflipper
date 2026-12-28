@@ -9,7 +9,7 @@ use std::rc::Rc;
 use oxiflipper_area_home as home;
 use oxiflipper_area_settings as settings;
 use oxiflipper_catalog::{Found, Work};
-use oxiflipper_design::{Fit, HOLD, Key, Turn};
+use oxiflipper_design::{Color, Fit, HOLD, Key, Turn};
 use oxiflipper_ports::{
     Clock as _, Desk, Files, Slot, Stop,
     machine::{CardIs, Deed, Erase, Start, Trouble},
@@ -341,6 +341,32 @@ fn a_program_turns_the_device_off() {
     assert_eq!(port.answer(&Request::DeviceOff).err(), None);
     port.wait(5_000);
     assert!(port.device.shell.is_off());
+}
+
+/// Nobody has to leave the page to know what they chose. What a program changes is for nobody to hear.
+#[test]
+fn what_is_heard_or_felt_shows_itself_as_the_person_changes_it() {
+    let mut port = Port::new();
+    port.open("settings.sound");
+    let shows = |port: &mut Port, words: &str, key: Key| {
+        port.go_to(words);
+        port.device.shell.started();
+        port.press(&[key]);
+        port.device.shell.started().map(|pattern| (pattern.vibration, pattern.tones))
+    };
+    assert_eq!(shows(&mut port, "Volume", Key::Left), Some((&[][..], &[(523, 80)][..])));
+    assert_eq!(shows(&mut port, "Keys vibrate", Key::Right), Some((&[13][..], &[][..])));
+    assert_eq!(shows(&mut port, "Keys vibrate", Key::Right), Some((&[16][..], &[][..])));
+    assert_eq!(shows(&mut port, "Vibration", Key::Ok), None, "it is off now");
+    assert_eq!(shows(&mut port, "Vibration", Key::Ok), Some((&[100][..], &[][..])));
+    port.open("settings.display");
+    port.go_to("Status light");
+    let mut light = None;
+    port.device.press_for(Key::Left, 50, &mut |device| light = light.or(device.shell.light()));
+    assert_eq!(light, Some(Color::White));
+    port.device.shell.started();
+    port.device.shell.change_for_program("speaker.volume", Some("40")).expect("it may");
+    assert_eq!(port.device.shell.started(), None);
 }
 
 #[test]

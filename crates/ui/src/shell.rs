@@ -49,6 +49,7 @@ mod lent;
 mod locked;
 mod meeting;
 mod over;
+mod shows;
 mod side;
 mod terminal;
 mod typing;
@@ -61,6 +62,7 @@ use lent::Lent;
 use locked::Keeper;
 use over::Answered;
 pub use over::Lets;
+use shows::{Felt, NOTE};
 use side::Side;
 use whose::Askers;
 
@@ -72,9 +74,6 @@ const FIRST_START: &str = "home.start";
 const NEWS: &str = "home.news";
 /// The place of the second use of OK in what the keys do.
 const HELD: usize = Key::ALL.len();
-/// How loud it is now.
-const NOTE: Pattern =
-    Pattern { color: Color::White, light: Light::Once(&[]), vibration: &[], tones: &[(523, 80)], insists: false };
 /// The mark of a held action goes away and comes back this often after a tap, in milliseconds.
 const BLINK: u32 = 160;
 /// How long the light of the display stays on after the last key, in milliseconds.
@@ -1553,6 +1552,7 @@ impl<A: App> Shell<A> {
         let is_yes =
             is_ok && commits && !self.is_covered() && !self.guests.is_on() && self.nature().says == Says::Asking;
         let turn = self.settings.turn;
+        let felt = Felt::of(&self.settings);
         (self.is_stale, self.tapped, self.turns) = (true, None, None);
         self.settings.tries.tick(self.now);
         if !matches!(touch, Touch::Release(_)) {
@@ -1652,6 +1652,9 @@ impl<A: App> Shell<A> {
         }
         if let Some(wish) = self.wish.take() {
             self.grant(wish);
+        }
+        if let Some(pattern) = Felt::of(&self.settings).shows(felt).filter(|_| is_person) {
+            self.say_once(Some(pattern));
         }
         self.changes = Some(self.now);
         // Going through the ways there are is not using one of them, and neither is the rest of the key that did it.

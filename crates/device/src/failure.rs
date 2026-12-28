@@ -61,7 +61,7 @@ impl From<Error> for Failure {
             Error::Exists => Self::Exists,
             // Where a file is wanted, upstream does not see a folder, and the other way round.
             Error::NotFound | Error::NotAFolder | Error::IsAFolder => Self::NotFound,
-            Error::Protected | Error::FolderFull => Self::Denied,
+            Error::Protected | Error::Locked | Error::FolderFull => Self::Denied,
             Error::NotEmpty => Self::NotEmpty,
             Error::BadName | Error::Inside => Self::BadName,
             Error::Full => Self::Full,

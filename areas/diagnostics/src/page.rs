@@ -161,9 +161,9 @@ pub(crate) fn decimal(number: u32, digits: u32, language: Language) -> Decimal {
 /// "12.4 KB", and "192 KB".
 pub(crate) fn size(bytes: u32, language: Language) -> Text<16> {
     match bytes {
-        0..1024 => Text::from_format(format_args!("{bytes} B")),
-        102_400.. => Text::from_format(format_args!("{} KB", bytes / 1024)),
-        _ => Text::from_format(format_args!("{} KB", decimal(bytes.saturating_mul(10) / 1024, 1, language))),
+        0..1024 => Text::from_format(format_args!("{bytes}\u{a0}B")),
+        102_400.. => Text::from_format(format_args!("{}\u{a0}KB", bytes / 1024)),
+        _ => Text::from_format(format_args!("{}\u{a0}KB", decimal(bytes.saturating_mul(10) / 1024, 1, language))),
     }
 }
 

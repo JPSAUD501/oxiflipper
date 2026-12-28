@@ -223,7 +223,7 @@ const fn status(error: Error) -> Status {
         Error::BadName | Error::Inside => Status::ErrorStorageInvalidName,
         Error::NotEmpty => Status::ErrorStorageDirNotEmpty,
         Error::NotAFolder | Error::IsAFolder => Status::ErrorStorageInvalidParameter,
-        Error::Protected => Status::ErrorStorageDenied,
+        Error::Protected | Error::Locked => Status::ErrorStorageDenied,
         _ => Status::ErrorStorageInternal,
     }
 }

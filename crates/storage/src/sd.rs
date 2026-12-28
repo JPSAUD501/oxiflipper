@@ -110,6 +110,7 @@ struct Started {
     counts_blocks: bool,
     count: u32,
     pace: Pace,
+    is_locked: bool,
     identity: Identity,
 }
 
@@ -557,7 +558,9 @@ impl<S: Slot> Card<S> {
         }
         let count = capacity(&layout).ok_or(Trouble::said(What::Refused, layout[0]).of(LAYOUT))?;
         let pace = if bits(&layout, SWITCHES, 1) == 1 { self.speed_up().await } else { Pace::Fast };
-        Ok(Started { counts_blocks, count, pace, identity: Identity(identity) })
+        // Bits 13 and 12: for good, or for now (5.3.2, PERM_WRITE_PROTECT and TMP_WRITE_PROTECT).
+        let is_locked = layout[14] & 0x30 != 0;
+        Ok(Started { counts_blocks, count, pace, is_locked, identity: Identity(identity) })
     }
 
     /// Asks the card something about itself.
@@ -858,6 +861,10 @@ impl<S: Slot> Blocks for Card<S> {
 
     fn count(&self) -> u32 {
         self.started.map_or(0, |started| started.count)
+    }
+
+    fn is_locked(&self) -> bool {
+        self.started.is_some_and(|started| started.is_locked)
     }
 
     async fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {

@@ -249,6 +249,9 @@ oxiflipper_ui::words! {
         BLACK = Both("Black", "Preta"),
         WHITE = Both("White", "Branca"),
         CLEAR = Both("Clear", "Incolor"),
+        /// It is what makes this device other than it should be.
+        DEBUG_MODE = Both("Debug mode", "Depuração"),
+        DEBUG_ON = Both("On", "Ligada"),
         VERSION = Both("Version", "Versão"),
         UNOFFICIAL = Both("Unofficial and free, under GPL 3.0", "Não oficial e livre, sob GPL 3.0"),
         MADE_ON = Both("Made on", "Feita em"),

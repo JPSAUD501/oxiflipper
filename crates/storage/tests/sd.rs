@@ -199,6 +199,26 @@ fn a_card_that_comes_back_is_mounted_again() {
     }
 }
 
+#[test]
+fn a_card_that_is_only_for_reading_is_read_and_says_so_when_it_is_changed() {
+    let (socket, card) = started(Kind::Large);
+    let mut files = Storage::new(card);
+    run(files.format("", 1, &mut |_| {})).unwrap();
+    run(files.create("ours")).unwrap();
+    run(files.unmount()).unwrap();
+
+    socket.0.borrow_mut().faults.is_locked = true;
+    let before = socket.0.borrow().blocks.clone();
+    let mut files = Storage::new(Card::new(socket.clone()));
+    run(files.mount()).unwrap();
+    assert!(run(files.stat("ours")).is_ok());
+    assert_eq!(run(files.create("theirs")).err(), Some(Error::Locked));
+    assert_eq!(run(files.delete("ours")).err(), Some(Error::Locked));
+    run(files.unmount()).unwrap();
+    assert_eq!(run(files.format("", 1, &mut |_| {})).err(), Some(Error::Locked));
+    assert!(socket.0.borrow().blocks == before);
+}
+
 /// A block of zeros that is still on its way looks like a card that is busy.
 #[test]
 fn a_dropped_read_of_zeros_is_not_waited_for() {
