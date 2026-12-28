@@ -49,6 +49,9 @@ fn a_script_knows_how_it_ended() {
     assert_eq!((code, &said["files"][0]["name"]), (Some(0), &json!("Television.ir")));
 
     assert_eq!(oxi(&bench, &["files", "list"]).status.code(), Some(2));
+    let unknown = oxi(&bench, &["start"]);
+    let said = String::from_utf8_lossy(&unknown.stderr);
+    assert!(unknown.status.code() == Some(2) && said.contains("unrecognized subcommand 'start'"), "{said}");
     assert_eq!(json_of(&bench, &["--device", "nowhere", "status"]).0, Some(2));
     assert_eq!(json_of(&bench, &["pins", "look"]).0, Some(7));
 

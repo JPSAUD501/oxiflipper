@@ -379,4 +379,23 @@ mod tests {
         assert!(connection.is_over() && connection.is_cut());
         assert_eq!(Arc::strong_count(&port), 1);
     }
+
+    /// A device that is there and never says anything.
+    struct Silent;
+
+    impl Read for Silent {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::TimedOut.into())
+        }
+    }
+
+    #[test]
+    fn a_device_that_does_not_answer_in_time_is_lost_and_nobody_waits_for_it_again() {
+        let connection = Connection::over(Stream { read: Box::new(Silent), write: Box::new(io::sink()) });
+        let ask = |within| connection.ask(request::Operation::JobGet(oxi::JobGet { job: 1 }), within);
+        let answer = ask(Duration::ZERO);
+        assert!(matches!(answer, Err(Error::LinkLost { may_be_done: false })), "{answer:?}");
+        assert!(connection.is_over() && !connection.is_cut());
+        assert!(ask(ANSWERS_WITHIN).is_err());
+    }
 }

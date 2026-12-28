@@ -14,8 +14,9 @@ use std::{
 
 use oxiflipper_app::{Job, Needs, News, Runner};
 use oxiflipper_area_files::{self as area, Found as Fact, Worker};
+use oxiflipper_area_scripts::{Found as OfScript, Uses, Work as InScripts};
 use oxiflipper_catalog::{Found, Work};
-use oxiflipper_design::{Key, Turn};
+use oxiflipper_design::{Key, Text, Turn};
 use oxiflipper_ports::{Desk, Slot, mods::Mods, serve};
 use oxiflipper_pretend::{self as pretend, Device as Hardware, Tasks, run};
 use oxiflipper_protocol::oxi::{
@@ -40,6 +41,8 @@ struct World {
     jobs: u32,
     /// What did not end yet: it waits for a card.
     going: Option<Order<Work>>,
+    /// The scripts that began.
+    scripts: Vec<String>,
 }
 
 impl World {
@@ -84,6 +87,23 @@ impl World {
                 let Poll::Ready(ending) = ended else { panic!("the pretend one answers at once") };
                 return (told, Some(ending));
             }
+            (Work::Scripts(work), _) => {
+                let text = "print(1);";
+                let read = [
+                    OfScript::Script(Uses::default()),
+                    OfScript::Text(Text::of(text)),
+                    OfScript::TextEnds { from: 0, whole: text.len() as u32 },
+                ];
+                let told = match work {
+                    InScripts::Read { .. } => read.map(|found| Told::Found(Found::Scripts(found))).into(),
+                    InScripts::Run(run) => {
+                        self.scripts.push(run.path.as_str().to_owned());
+                        Vec::new()
+                    }
+                    _ => panic!("nothing asks for more of it"),
+                };
+                return (told, Some(Ending::Done));
+            }
             _ => panic!("nothing else has any work"),
         };
         let Hardware { card, clock, .. } = &self.hardware;
@@ -127,7 +147,7 @@ impl Port {
         let hardware = Hardware::new();
         files.iter().for_each(|(path, bytes)| hardware.card.put(path, bytes));
         let mods = pretend::Mods::many(hardware.card.clone());
-        let world = World { hardware, mods, jobs: 0, going: None };
+        let world = World { hardware, mods, jobs: 0, going: None, scripts: Vec::new() };
         let device = Device::new(System::default(), Turn::Landscape, Language::English);
         let mut port = Self { device, world };
         port.device.shell.favorites.fill(std::iter::empty());
@@ -603,6 +623,21 @@ fn a_file_of_a_mod_opens_with_whoever_is_installed() {
     port.press(Key::Back);
     ["subghz", "playlist", "Casa.txt", "Open"].into_iter().for_each(|row| port.choose(row));
     assert_eq!(opened(&port), ["Two with /ext/subghz/playlist/Casa.txt"]);
+}
+
+#[test]
+fn a_script_is_marked_as_one_and_runs_from_where_it_is() {
+    let mut port = Port::new(&[("apps/Tools/lamp.js", b"print(1);")]);
+    ["apps", "Tools", "lamp.js"].into_iter().for_each(|row| port.choose(row));
+    port.choose("Details");
+    let said = port.device.shell.look(0).lend(|screen| format!("{:?}", screen.content));
+    assert!(said.contains("Script"), "{said}");
+    port.press(Key::Back);
+    port.choose("Open");
+    assert_eq!((port.screen().as_str(), port.world.scripts.len()), ("scripts.script", 0));
+    port.wait(1000);
+    port.press(Key::Ok);
+    assert_eq!(port.world.scripts, ["/ext/apps/Tools/lamp.js"]);
 }
 
 #[test]

@@ -4,9 +4,9 @@
 
 mod common;
 
-use std::{fs, thread};
+use std::{fs, process::Stdio, thread};
 
-use common::{Bench, json_of, oxi_in};
+use common::{Bench, json_of, oxi_in, program};
 use oxiflipper_design::Key;
 use oxiflipper_oxi::simulate::{Act, Notice};
 use serde_json::{Value, json};
@@ -50,4 +50,18 @@ fn a_script_is_begun_sent_and_run() {
     // Once more: the one that is paused is itself, and is in nobody's way.
     is_paused(&other);
     assert_eq!(start(&bench, &[&other], ends).1["end"], "DONE");
+}
+
+/// As with Ctrl+C in the terminal.
+#[test]
+fn a_script_stops_when_the_program_that_began_it_is_gone() {
+    let (bench, _) = Bench::paired("gone", true);
+    assert!(oxi_in(&bench, &bench.home, &["script", "new", "Hello"]).status.success());
+    let mut starts = program(&bench);
+    starts.args(["script", "start"]).arg(bench.home.join("Hello")).stdout(Stdio::null()).stderr(Stdio::null());
+    let mut starts = starts.spawn().expect("it runs");
+    let begun = bench.sees(|notice| matches!(notice, Notice::Started { operation: "script.run", .. }));
+    let Notice::Started { job, .. } = begun else { panic!("nothing began") };
+    starts.kill().and_then(|()| starts.wait()).expect("it was there");
+    bench.sees(|notice| *notice == Notice::Ended { job });
 }

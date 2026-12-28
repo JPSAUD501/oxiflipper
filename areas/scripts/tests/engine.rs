@@ -10,7 +10,7 @@ use oxiflipper_design::{Key, Line, Signal, Text};
 use oxiflipper_ports::Sign;
 use oxiflipper_pretend::Said as Told;
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_script::{Fault, Missing};
+use oxiflipper_script::{Fault, Kind, Missing};
 use oxiflipper_ui::{Ending, Language};
 
 use stage::{Room, SCRIPT, Stage, example, outcome, room};
@@ -148,7 +148,8 @@ a.fail();"#;
 #[test]
 fn what_stops_a_script_says_what_it_is_about() {
     let view = "require(\"event_loop\"); require(\"gui\"); ";
-    let cases: [(String, Fault, &str); 14] = [
+    let no_text = Fault::WrongArgument { index: 0, wanted: Kind::Text, given: Kind::Number };
+    let cases: [(String, Fault, &str); 16] = [
         ("let a = ;".into(), Fault::Syntax, ";"),
         ("\nprint(b);".into(), Fault::NotDefined, "b"),
         ("die(\"enough\");".into(), Fault::Died, "enough"),
@@ -157,6 +158,8 @@ fn what_stops_a_script_says_what_it_is_about() {
         ("print(a); let a = 1;".into(), Fault::TooEarly, "a"),
         ("with (Math) {}".into(), Fault::Unsupported(Missing::With), "with"),
         ("require(\"spi\");".into(), Refusal::Later.fault(), "spi"),
+        ("require(5);".into(), no_text, ""),
+        ("require(\"math\").pow(2);".into(), Fault::MissingArgument(1), ""),
         // It is caught, but nobody said yes to it.
         ("try { require(\"bad\" + \"usb\"); } catch (error) {}".into(), Refusal::Unsaid.fault(), "badusb"),
         ("load(\"none.js\");".into(), Refusal::Unopened.fault(), "/ext/apps/Scripts/none.js"),
@@ -176,6 +179,24 @@ fn what_stops_a_script_says_what_it_is_about() {
         assert_eq!(wrong.line, 1 + source.matches('\n').count() as u32, "{source}");
         assert_eq!(wrong.is_early, matches!(why, Fault::Syntax | Fault::Unsupported(_)), "{source}");
     }
+}
+
+/// Where Momentum stops the script, the numbers are the ones of `Math`.
+#[test]
+fn numbers_that_a_function_does_not_take_give_what_they_give_in_all_of_javascript() {
+    let source = br#"let math = require("math");
+print(math.isEqual(0.1 + 0.2, 0.3, math.EPSILON), math.isEqual(1, 2, 0.5), math.log(1), math.log(math.E * math.E));
+print(math.log(-1), math.log(0), math.sqrt(-4), math.acos(2), math.acosh(0.5), math.atanh(2), math.atanh(1), math.sqrt(4, 9));"#;
+    let numbers = "true false 0 2\nNaN -Infinity NaN NaN NaN NaN Infinity 2";
+    assert_eq!(outcome(&[(ON_CARD, source)]), (numbers.into(), None));
+}
+
+#[test]
+fn a_script_knows_its_own_path_and_whether_it_fits() {
+    let source =
+        b"print(__filename, __dirname); print(isSdkCompatible(1, 0), isSdkCompatible(0, 1), isSdkCompatible(9, 0));";
+    let (printed, wrong) = outcome(&[(ON_CARD, source)]);
+    assert_eq!((printed.as_str(), wrong), ("/ext/apps/Scripts/x.js /ext/apps/Scripts\ntrue false false", None));
 }
 
 #[test]
@@ -563,8 +584,8 @@ fn a_script_can_count_on_what_require_gives_and_on_nothing_else() {
     let source =
         br#"print(doesSdkSupport(["baseline", "gui-widget", "gui-textinput-illegalsymbols", "notification-custom"]));
 print(doesSdkSupport(["subghz"]), doesSdkSupport(["storage-virtual"]), doesSdkSupport(["ffi"]));
-print(require("@next-flip/fz-sdk-mntm/math") === require("math"));"#;
-    assert_eq!(outcome(&[(ON_CARD, source)]), ("true\nfalse true false\ntrue".into(), None));
+print(require("@next-flip/fz-sdk-mntm/math") === require("math"), require("oxiflipper/math") === require("math"));"#;
+    assert_eq!(outcome(&[(ON_CARD, source)]), ("true\nfalse true false\ntrue true".into(), None));
 }
 
 #[test]

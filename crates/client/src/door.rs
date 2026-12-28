@@ -153,7 +153,10 @@ pub fn address(named: Option<&str>) -> Result<Address, Error> {
     if let Some(named) = named {
         return named.parse();
     }
-    let mut found = find();
+    only(find())
+}
+
+fn only(mut found: Vec<Found>) -> Result<Address, Error> {
     match found.len() {
         0 => Err(Error::NoDevice),
         1 => Ok(found.remove(0).address),
@@ -178,5 +181,13 @@ mod tests {
         // Windows says who wrote the driver, and not who made the device.
         assert_eq!(name_of(&usb("flip_Amor3a", "Microsoft")).as_deref(), Some("Flipper Amor3a"));
         assert_eq!(name_of(&usb("3957346F3335", "STMicroelectronics")), None);
+    }
+
+    #[test]
+    fn without_a_name_there_has_to_be_just_one() {
+        let one = Found { address: Address::Usb("one".into()), name: "Flipper One".into() };
+        assert!(matches!(only(Vec::new()), Err(Error::NoDevice)));
+        assert_eq!(only(vec![one.clone()]).ok(), Some(one.address.clone()));
+        assert!(matches!(only(vec![one.clone(), one]), Err(Error::Several(found)) if found.len() == 2));
     }
 }

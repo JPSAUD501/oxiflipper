@@ -80,9 +80,13 @@ pub fn oxi(bench: &Bench, arguments: &[&str]) -> Output {
 }
 
 pub fn oxi_in(bench: &Bench, folder: &Path, arguments: &[&str]) -> Output {
+    program(bench).current_dir(folder).args(arguments).output().expect("it runs")
+}
+
+pub fn program(bench: &Bench) -> Command {
     let mut program = Command::new(env!("CARGO_BIN_EXE_oxi"));
     program.env("OXI_HOME", &bench.home).env("OXI_DEVICE", bench.flipper.address().to_string());
-    program.current_dir(folder).args(arguments).output().expect("it runs")
+    program
 }
 
 /// The exit code, and what it says to a program.
