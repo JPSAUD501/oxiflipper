@@ -167,8 +167,10 @@ pub trait Cases: 'static {
     fn lend<A: Area, S: Sort>(value: &mut S::Of<A>) -> Self::Lent<'_>;
     fn open<A: Area, S: Sort>(lent: Self::Lent<'_>) -> Option<&mut S::Of<A>>;
 
-    /// Puts a value in a place for it.
-    fn put<A: Area, S: Sort>(place: Self::Lent<'_>, value: S::Of<A>);
+    /// Puts the first value in a place for it. It is made there, because some take kilobytes.
+    fn begin<A: Area, S: Sort>(place: Self::Lent<'_>)
+    where
+        S::Of<A>: Default;
 
     /// Takes a value out for good, and nobody asks for it again.
     fn take<A: Area, S: Sort>(parcel: Self::Lent<'_>) -> Option<S::Of<A>>;

@@ -51,9 +51,12 @@ impl Cases for Typed {
         }
     }
 
-    fn put<A: Area, S: Sort>(place: Self::Lent<'_>, value: S::Of<A>) {
+    fn begin<A: Area, S: Sort>(place: Self::Lent<'_>)
+    where
+        S::Of<A>: Default,
+    {
         match place {
-            Lent::Place(place) => *place = Rc::new(value),
+            Lent::Place(place) => *place = Rc::new(<S::Of<A>>::default()),
             Lent::Value(_) => panic!("it is no place for another value"),
         }
     }

@@ -107,7 +107,7 @@ impl Slip {
         let Inside { shape, facts, .. } = self.inside();
         let mut is_there = false;
         // SAFETY: the place has room for what the label says. It is free, so nobody has an address of it.
-        Marked::put::<A, sort::Found>(unsafe { Lent::place(self.place(at), shape.each, &mut is_there) }, found);
+        unsafe { Lent::place(self.place(at), shape.each, &mut is_there) }.put::<A, sort::Found>(found);
         is_there.then(|| {
             facts.set(facts.get() | 1 << at);
             Fact { slip: self.clone(), at }

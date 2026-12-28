@@ -23,8 +23,9 @@ pub struct Common {
     fill: Fill,
     fill_words: Fill,
     compare: Compare,
-    /// What it is given and what it gives are in registers that no function of Rust has.
+    /// What these two are given and what they give are in registers that no function of Rust has.
     divide: unsafe extern "C" fn(),
+    divide_signed: unsafe extern "C" fn(),
 }
 
 #[cfg(not(feature = "code"))]
@@ -39,6 +40,7 @@ impl Common {
             fn __aeabi_memset4(to: *mut c_void, count: usize, with: u32);
             fn memcmp(one: *const c_void, other: *const c_void, count: usize) -> i32;
             fn __aeabi_uldivmod();
+            fn __aeabi_ldivmod();
         }
         Self {
             panicked,
@@ -49,6 +51,7 @@ impl Common {
             fill_words: __aeabi_memset4,
             compare: memcmp,
             divide: __aeabi_uldivmod,
+            divide_signed: __aeabi_ldivmod,
         }
     }
 }
@@ -119,19 +122,30 @@ mod code {
         memcmp(one: *const c_void, other: *const c_void, count: usize) -> i32 = compare(one, other, count);
     }
 
-    #[unsafe(no_mangle)]
-    #[unsafe(naked)]
-    unsafe extern "C" fn __aeabi_uldivmod() {
-        // The caller has something in all the others. This one is there for a way like this.
-        naked_asm!(
-            "ldr.w r12, 1f",
-            "ldr.w r12, [r12]",
-            "ldr.w r12, [r12, {divide}]",
-            "bx r12",
-            ".p2align 2",
-            "1: .word {given}",
-            divide = const offset_of!(Common, divide),
-            given = sym GIVEN,
-        )
+    macro_rules! divisions {
+        ($($name:ident = $field:ident;)*) => {
+            $(
+                #[unsafe(no_mangle)]
+                #[unsafe(naked)]
+                unsafe extern "C" fn $name() {
+                    // The caller has something in all the others. This one is there for a way like this.
+                    naked_asm!(
+                        "ldr.w r12, 1f",
+                        "ldr.w r12, [r12]",
+                        "ldr.w r12, [r12, {divide}]",
+                        "bx r12",
+                        ".p2align 2",
+                        "1: .word {given}",
+                        divide = const offset_of!(Common, $field),
+                        given = sym GIVEN,
+                    )
+                }
+            )*
+        };
+    }
+
+    divisions! {
+        __aeabi_uldivmod = divide;
+        __aeabi_ldivmod = divide_signed;
     }
 }

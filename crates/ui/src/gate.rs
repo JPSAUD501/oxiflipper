@@ -281,9 +281,9 @@ impl<'a, 'b, C: Cases> Within<'a, 'b, C> {
 
 impl<A: Area, W: Which<A>, C: Cases> Gate<C> for Gated<A, W> {
     fn fill(&self, room: C::Lent<'_>, held: Option<C::Lent<'_>>) {
-        C::put::<A, sort::Room>(room, A::default());
+        C::begin::<A, sort::Room>(room);
         if let Some(held) = held {
-            C::put::<A, sort::Held>(held, A::Held::default());
+            C::begin::<A, sort::Held>(held);
         }
     }
 

@@ -5,7 +5,7 @@
 
 #![allow(unsafe_code)]
 
-use core::{marker::PhantomData, ptr::NonNull};
+use core::{marker::PhantomData, mem::MaybeUninit, ptr::NonNull};
 
 use oxiflipper_ui::{Area, Cases, Label, Sort};
 
@@ -58,6 +58,19 @@ impl<'a> Lent<'a> {
     pub unsafe fn place(at: NonNull<u8>, label: Label, is_filled: &'a mut bool) -> Self {
         Self { at, label, is_filled: Some(is_filled), _value: PhantomData }
     }
+
+    /// Puts a value of this kind there, when the place is for one. `write` has to do it.
+    fn fill<A: Area, S: Sort>(self, write: impl FnOnce(&mut MaybeUninit<S::Of<A>>)) {
+        let (Some(to), Some(is_filled)) = (typed::<A, S>(self.at, self.label), self.is_filled) else { return };
+        // SAFETY: the place has the size and the alignment of the label, and nobody else has it. What was there before does
+        // not have to be dropped, as it `Stays`.
+        write(unsafe { to.cast().as_mut() });
+        *is_filled = true;
+    }
+
+    pub fn put<A: Area, S: Sort>(self, value: S::Of<A>) {
+        self.fill::<A, S>(|to| _ = to.write(value));
+    }
 }
 
 /// The one place where an address gets a type: it is of this value of this area, or there is none.
@@ -97,12 +110,13 @@ impl Cases for Marked {
         if is_there { Some(unsafe { value.as_mut() }) } else { None }
     }
 
-    fn put<A: Area, S: Sort>(place: Self::Lent<'_>, value: S::Of<A>) {
-        let (Some(to), Some(is_filled)) = (typed::<A, S>(place.at, place.label), place.is_filled) else { return };
-        // SAFETY: the place has the size and the alignment of the label, and nobody else has it. What was there before does
-        // not have to be dropped, as it `Stays`.
-        unsafe { to.write(value) };
-        *is_filled = true;
+    /// Most values are written in place, but some are on the stack for a moment. So each type has a frame of its own.
+    #[inline(never)]
+    fn begin<A: Area, S: Sort>(place: Self::Lent<'_>)
+    where
+        S::Of<A>: Default,
+    {
+        place.fill::<A, S>(|to| _ = to.write(<S::Of<A>>::default()));
     }
 
     fn take<A: Area, S: Sort>(parcel: Self::Lent<'_>) -> Option<S::Of<A>> {
