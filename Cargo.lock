@@ -2964,6 +2964,9 @@ dependencies = [
  "oxiflipper-app-cable",
  "oxiflipper-app-cards",
  "oxiflipper-app-nfc",
+ "oxiflipper-area-connection",
+ "oxiflipper-area-files",
+ "oxiflipper-area-home",
  "oxiflipper-barcode",
  "oxiflipper-bluetooth",
  "oxiflipper-bridge",
@@ -2995,8 +2998,10 @@ dependencies = [
  "oxiflipper-link",
  "oxiflipper-modules",
  "oxiflipper-nfc",
+ "oxiflipper-packages",
  "oxiflipper-parts",
  "oxiflipper-ports",
+ "oxiflipper-programs",
  "oxiflipper-protocol",
  "oxiflipper-qrcode",
  "oxiflipper-rescue",
@@ -3021,6 +3026,7 @@ dependencies = [
  "oxiflipper-ui",
  "oxiflipper-ultralight",
  "oxiflipper-update",
+ "oxiflipper-updating",
  "oxiflipper-usb",
  "oxiflipper-whole",
  "p256",
@@ -3771,10 +3777,12 @@ dependencies = [
 name = "oxiflipper-packages"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-bundle",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-modules",
  "oxiflipper-ports",
+ "oxiflipper-pretend",
  "oxiflipper-rescue",
  "oxiflipper-storage",
  "oxiflipper-ui",
@@ -3926,6 +3934,27 @@ dependencies = [
  "oxiflipper-keypad",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-programs"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-area-connection",
+ "oxiflipper-area-files",
+ "oxiflipper-area-home",
+ "oxiflipper-area-settings",
+ "oxiflipper-client",
+ "oxiflipper-design",
+ "oxiflipper-led",
+ "oxiflipper-link",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-protocol",
+ "oxiflipper-storage",
+ "oxiflipper-ui",
+ "prost",
+ "serde_json",
 ]
 
 [[package]]

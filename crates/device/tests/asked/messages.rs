@@ -2,6 +2,8 @@
 
 //! The old messages, from the bytes of a program to the card and back. The other end is the crate that a computer uses.
 
+use std::cell::RefCell;
+
 use oxiflipper_client::{
     pb::{CommandStatus as Status, Main, main::Content},
     pb_gui as gui, pb_property as property, pb_storage as storage, pb_system as system,
@@ -31,7 +33,7 @@ const AREAS: Areas = Areas::NONE
 const NOBODY_IS_ASKED: Manners = Manners { asks: false, works_locked: false };
 
 pub struct Desk {
-    link: Link<'static, 2>,
+    link: RefCell<Link<'static, 2>>,
     messages: Messages<2>,
     pub device: Fake,
     files: Files,
@@ -42,30 +44,31 @@ pub struct Desk {
 impl Desk {
     pub fn new(files: Files) -> Self {
         let link = Link::new(Box::leak(Box::default()), AREAS, [None; MOST_PAIRINGS], 1);
-        Self { link, messages: Messages::new(), device: Fake::default(), files, polls: None }
+        Self { link: RefCell::new(link), messages: Messages::new(), device: Fake::default(), files, polls: None }
     }
 
     pub fn connect(&mut self) -> SessionId {
-        self.link.open(ActorWay::Usb, NOBODY_IS_ASKED).expect("a free place")
+        self.link.get_mut().open(ActorWay::Usb, NOBODY_IS_ASKED).expect("a free place")
     }
 
     /// Hands over what came, and works for as long as there is something to do and room to say it.
     fn settle(&mut self) {
         for _ in 0..10_000 {
-            while let Some(order) = self.link.next(1_000) {
+            let link = self.link.get_mut();
+            while let Some(order) = link.next(1_000) {
                 match order {
                     Order::Do { ticket, asked: Asked::Old(asked), has_more, .. } => {
-                        let hear = self.messages.hear(ticket, &asked, has_more, &mut self.device, &mut self.files);
-                        assert!(run_within(&mut self.polls, hear).unwrap_or(true), "{asked:?}");
+                        assert!(Messages::<2>::takes(&asked), "{asked:?}");
+                        link.keep(ticket, has_more);
                     }
-                    Order::Abandon(ticket) => self.messages.abandon(ticket),
-                    Order::Close(id) => self.link.close(id),
+                    Order::Abandon(_) => {}
+                    Order::Close(id) => link.close(id),
                     Order::Release(_) => {}
                     other => panic!("{other:?}"),
                 }
             }
-            let work = self.messages.work(&mut self.link, &mut self.device, &mut self.files);
-            if run_within(&mut self.polls, work) == Some(false) {
+            let work = self.messages.work(&self.link, &mut self.device, &mut self.files);
+            if run_within(&mut self.polls, work).is_some_and(|round| !round.goes_on) {
                 return;
             }
         }
@@ -77,7 +80,7 @@ impl Desk {
         let mut said = Vec::new();
         for mut piece in bytes.chunks(64) {
             while !piece.is_empty() {
-                piece = &piece[self.link.feed(id, piece)..];
+                piece = &piece[self.link.get_mut().feed(id, piece)..];
                 said.extend(self.take(id));
             }
         }
@@ -95,7 +98,7 @@ impl Desk {
     fn send(&mut self, id: SessionId, main: &Main) {
         for mut piece in main.encode_length_delimited_to_vec().chunks(64) {
             while !piece.is_empty() {
-                piece = &piece[self.link.feed(id, piece)..];
+                piece = &piece[self.link.get_mut().feed(id, piece)..];
                 self.settle();
             }
         }
@@ -106,7 +109,7 @@ impl Desk {
         let mut packet = [0; 64];
         loop {
             self.settle();
-            match self.link.take(id, &mut packet) {
+            match self.link.get_mut().take(id, &mut packet) {
                 0 => return bytes,
                 length => bytes.extend_from_slice(&packet[..length]),
             }
@@ -211,7 +214,7 @@ fn a_file_is_written_whole_or_not_at_all() {
         let said = desk.ask_with_other(id, stat("/ext/new.bin"));
         assert_eq!(said, [Status::ErrorContinuousCommandInterrupted, Status::Ok]);
         desk.send(id, &write(9, "/ext/new.bin", &part, true));
-        desk.link.close(id);
+        desk.link.get_mut().close(id);
         desk.settle();
         assert_eq!(desk.files.read("new.bin").as_deref(), Some(&b"short"[..]));
         assert_eq!(run(desk.files.get().space()).expect("the space").free, before);

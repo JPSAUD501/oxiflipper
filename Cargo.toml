@@ -66,6 +66,7 @@ oxiflipper-parts = { path = "crates/parts" }
 oxiflipper-player = { path = "crates/player" }
 oxiflipper-ports = { path = "crates/ports" }
 oxiflipper-pretend = { path = "crates/pretend" }
+oxiflipper-programs = { path = "crates/programs" }
 oxiflipper-protocol = { path = "crates/protocol" }
 oxiflipper-qr = { path = "crates/qr" }
 oxiflipper-rescue = { path = "crates/rescue" }
@@ -194,6 +195,25 @@ opt-level = "z"
 opt-level = "z"
 
 [profile.release.package.oxiflipper-trash]
+opt-level = "z"
+
+# A program waits for the cable and for the card, and never for these.
+[profile.release.package.oxiflipper-console]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-device]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-led]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-link]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-programs]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-protocol]
 opt-level = "z"
 
 # For the two programs of `firmware/rescue`: one has six pages of the flash, and the other shares the RAM with its work.

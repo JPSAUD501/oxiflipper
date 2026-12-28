@@ -8,7 +8,7 @@ diff --git a/qemu/hw/arm/flipper/stm32wb55_tim.c b/qemu/hw/arm/flipper/stm32wb55
 index fae3d76..b00a130 100644
 --- a/qemu/hw/arm/flipper/stm32wb55_tim.c
 +++ b/qemu/hw/arm/flipper/stm32wb55_tim.c
-@@ -44,6 +44,7 @@
+@@ -46,6 +46,7 @@
  #include "hw/core/qdev-clock.h"
  #include "hw/core/qdev-properties.h"
  #include "migration/vmstate.h"
@@ -16,19 +16,19 @@ index fae3d76..b00a130 100644
  #include "wb55.h"
  
  #define R_CR1   0x00
-@@ -339,7 +340,10 @@ static void tim_schedule(WB55TimState *s, int64_t now)
+@@ -349,8 +350,10 @@ static void tim_schedule(WB55TimState *s, int64_t now)
      if (next != UINT64_MAX) {
          int64_t when = tim_time_of_tick(s, next - s->cnt_base);
  
--        if (s->batch_dma && tim_event_driven(s) && !(dier & SR_IRQS)) {
 +        /* (where instructions are counted, a batch would come after the
 +         * firmware's own clock said that the last edge was over) */
-+        if (s->batch_dma && tim_event_driven(s) && !(dier & SR_IRQS) &&
-+            !icount_enabled()) {
+         if (s->batch_dma && tim_event_driven(s) && !(dier & SR_IRQS) &&
+-            !tim_preloads(s)) {
++            !tim_preloads(s) && !icount_enabled()) {
              when = MAX(when, now + TIM_BATCH_NS);   /* DMA only: batch */
          }
          timer_mod(s->timer, when);
-@@ -521,7 +525,9 @@ static void tim_run_updates(WB55TimState *s, int64_t now)
+@@ -533,7 +536,9 @@ static void tim_run_updates(WB55TimState *s, int64_t now)
           */
          if (s->wait_since >= 0 && now - s->wait_since >= TIM_DMA_WAIT_NS) {
              /* (as above) */

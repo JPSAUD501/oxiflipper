@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Runs firmware/examples/console_test.rs in the emulator with a card, and plays the computer at the other end of its
+"""Runs firmware/examples/link_test.rs in the emulator with a card, and plays the computer at the other end of its
 cable: a person who types commands, and a program that sends every old message in crates/protocol/tests/old_messages.txt.
 
-    OXIFLIPPER_LARGE_EXAMPLE=1 cargo firmware --example console_test
-    run.py [--package FOLDER] target/thumbv7em-none-eabihf/release/examples/console_test CARD [STEP...]
+    OXIFLIPPER_LARGE_EXAMPLE=1 cargo firmware --example link_test
+    run.py [--package FOLDER] target/thumbv7em-none-eabihf/release/examples/link_test CARD [STEP...]
 
 CARD is an image with a FAT file system and nothing on it, and stays as it is. Without steps it does all.
 --package is what `cargo bundle` made. Then `updates` also has it installed, until the device starts again for the updater.
@@ -18,315 +18,34 @@ import hashlib
 import io
 import os
 import re
-import shutil
-import socket
 import struct
 import subprocess
 import sys
 import tarfile
-import tempfile
 import time
-import traceback
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager, suppress
+from collections.abc import Callable
 from pathlib import Path
-from typing import NamedTuple
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / "scripts/emulator"), str(ROOT / "scripts/usb-test")]
-import boot  # noqa: E402
-from computer import Computer, Refused  # noqa: E402
+from flipper import (
+    INFO,
+    PATIENCE,
+    POWER,
+    PROMPT,
+    Device,
+    Session,
+    asked,
+    boot,
+    dots,
+    field,
+    fields,
+    port,
+    run,
+)
 
 sys.path.insert(0, str(boot.EMULATOR / "scripts"))
 import fe_ble  # noqa: E402
 
-MARK = b"oxi console tes1"
-MESSAGES = ROOT / "crates/protocol/tests/old_messages.txt"
-OUT, BACK = 1, 2
-PROMPT = b">: "
-PATIENCE = 30  # seconds
-WIDTH, HEIGHT = 128, 64
 REFUSED_FOR = 11  # seconds after Back, with one more for a busy computer
-
-
-class Report(NamedTuple):
-    """The one of the firmware, in its order."""
-
-    size: int
-    question: int
-    acting: int
-    presses: int
-    has_card: int
-
-
-class Device(boot.Flipper):
-    def __init__(self, firmware: Path, card: Path, *options: str):
-        with socket.create_server(("127.0.0.1", 0)) as free:
-            self.port = free.getsockname()[1]
-        super().__init__(firmware, card, ["--usbip", str(self.port), *options], PATIENCE)
-
-    def report(self) -> Report:
-        ram = self.ram()
-        at = ram.find(MARK)
-        assert at >= 0, "the firmware is not the one of the test"
-        return Report(*struct.unpack_from("<5I", ram, at + len(MARK)))
-
-    def until(self, is_right: Callable[[Report], bool], patience: float = PATIENCE) -> Report:
-        end = time.monotonic() + patience
-        while not is_right(report := self.report()):
-            self.check()
-            assert time.monotonic() < end, f"it never came: {report}"
-            time.sleep(0.05)
-        return report
-
-    def cable(self, is_in: bool) -> None:
-        """Its data and its power, as `flipperemu usb` does it."""
-        now = "on" if is_in else "off"
-        answer = self.command(f"qom-set /machine/soc/usb attached {now}") + self.command(f"qom-set /machine/charger usb {now}")
-        assert not answer.strip(), answer
-
-    def card(self, is_in: bool) -> None:
-        answer = self.command(f"qom-set /machine sd-card {'on' if is_in else 'off'}").strip()
-        assert not answer, answer
-
-    @contextmanager
-    def somebody_has_the_card(self) -> Iterator[None]:
-        """While a finger is on Up, which is for longer than anybody waits."""
-        self.command("sendkey up 6000")
-        self.until(lambda report: report.has_card == 1)
-        yield
-        assert self.report().has_card, "it took too long to answer"
-        self.until(lambda report: report.has_card == 0)
-
-
-class Port:
-    """The serial port, open."""
-
-    def __init__(self, device: Device):
-        self.computer = Computer(device.port, patience=PATIENCE)
-        self.computer.configure()
-        self.device = device
-        self.came = b""
-        self.reads = list[int]()
-        self.is_open(True)
-
-    def is_open(self, is_open: bool) -> None:
-        self.computer.tell(0x21, 0x22, 3 if is_open else 0, 0)
-
-    def __enter__(self) -> "Port":
-        return self
-
-    def __exit__(self, *_: object) -> None:
-        with suppress(OSError, Refused):
-            self.is_open(False)
-            time.sleep(0.2)
-        self.computer.line.close()
-
-    def write(self, data: bytes) -> None:
-        for at in range(0, len(data), 64):
-            self.computer.write(OUT, data[at : at + 64])
-
-    def more(self) -> None:
-        self.came += self.computer.read(BACK)
-
-    def take(self, length: int) -> bytes:
-        while len(self.came) < length:
-            self.more()
-        taken, self.came = self.came[:length], self.came[length:]
-        return taken
-
-    def until(self, end: bytes) -> str:
-        while end not in self.came:
-            self.more()
-        taken, _, self.came = self.came.partition(end)
-        return taken.decode()
-
-    def greeting(self) -> str:
-        return self.until(PROMPT)
-
-    def answer(self) -> str:
-        """All that a command says, without its line."""
-        return self.until(PROMPT).partition("\r\n")[2].strip()
-
-    def run(self, line: str) -> str:
-        self.write(line.encode() + b"\r")
-        return self.answer()
-
-    def allow(self, kind: int, key: str = "ok", patience: float = PATIENCE) -> None:
-        """The person answers what the display asks."""
-        self.device.until(lambda report: report.question == kind, patience)
-        self.device.press(key, 100)
-
-    def facts(self, line: str) -> dict[str, str]:
-        return dict(re.findall(r"^(\S+) *: (.*?)\r?$", self.run(line), re.M))
-
-
-def port(device: Device) -> Port:
-    opened = Port(device)
-    greeting = opened.greeting()
-    assert "Oxiflipper" in greeting, greeting
-    return opened
-
-
-# The old messages, as far as this needs them.
-
-
-def number(value: int) -> bytes:
-    found = bytearray()
-    while value >= 0x80:
-        found.append(value & 0x7F | 0x80)
-        value >>= 7
-    return bytes([*found, value])
-
-
-def field(at: int, value: int | bytes | str) -> bytes:
-    if isinstance(value, int):
-        return number(at << 3) + number(value)
-    data = value.encode() if isinstance(value, str) else value
-    return number(at << 3 | 2) + number(len(data)) + data
-
-
-Fields = dict[int, list[int | bytes]]
-
-
-def cut_number(data: bytes) -> tuple[int, bytes]:
-    """The one that the data starts with, and what comes after it."""
-    value = 0
-    for at, byte in enumerate(data):
-        value |= (byte & 0x7F) << 7 * at
-        if byte < 0x80:
-            return value, data[at + 1 :]
-    raise ValueError(data.hex())
-
-
-def fields(data: bytes) -> Fields:
-    found: Fields = {}
-    while data:
-        head, data = cut_number(data)
-        value, data = cut_number(data)
-        if head & 7:
-            assert head & 7 == 2, data.hex()
-            value, data = data[:value], data[value:]
-        found.setdefault(head >> 3, []).append(value)
-    return found
-
-
-class Asked(NamedTuple):
-    name: str
-    text: str
-    data: bytes
-
-
-def asked() -> list[Asked]:
-    """What a program sends, of all the messages there are."""
-    lines = [line for line in MESSAGES.read_text().splitlines() if line and not line.startswith("#")]
-    found = []
-    for text, data in zip(lines[::2], lines[1::2], strict=True):
-        content = re.search(r"([a-z0-9_]+) \{", text)
-        assert content
-        name = content.group(1)
-        if name != "empty" and not re.search(r"_response$|^gui_screen_frame$|^desktop_status$", name):
-            found.append(Asked(name, text, bytes.fromhex(data.removeprefix("= "))))
-    return found
-
-
-def statuses() -> dict[int, str]:
-    """By their numbers, as the bytes in that file have them."""
-    found = {0: "OK"}
-    lines = MESSAGES.read_text().splitlines()
-    for text, data in zip(lines, lines[1:]):
-        if status := re.fullmatch(r"command_status: (\w+) empty \{\}", text):
-            found[fields(cut_number(bytes.fromhex(data[2:]))[1]).get(2, [0])[0]] = status.group(1)
-    return found
-
-
-STATUS = statuses()
-PING, INFO, POWER, SCREEN = 5, 32, 44, 22
-"""The numbers of their contents."""
-
-
-class Answer(NamedTuple):
-    status: str
-    contents: list[tuple[int, Fields]]
-
-    def pairs(self) -> dict[str, str]:
-        texts = [(content[1][0], content[2][0]) for _, content in self.contents if 2 in content]
-        return {key.decode(): value.decode() for key, value in texts}
-
-
-class Session:
-    """What a program such as qFlipper does with an open port."""
-
-    def __init__(self, port: Port):
-        self.port = port
-        self.device = port.device
-        self.count = 1000
-        self.pictures = list[Fields]()
-        port.write(b"start_rpc_session\r")
-        line = port.until(b"\n")
-        assert line == "start_rpc_session\r", line
-
-    def message(self) -> Fields:
-        length = self.port.take(1)
-        while length[-1] >= 0x80:
-            length += self.port.take(1)
-        return fields(self.port.take(cut_number(length)[0]))
-
-    def answer(self, wanted: int) -> Answer:
-        contents = []
-        while True:
-            said = self.message()
-            (content,) = [(at, fields(value[0])) for at, value in said.items() if at > 3]
-            if content[0] == SCREEN:
-                self.pictures.append(content[1])
-                continue
-            assert said.get(1, [0])[0] == wanted, f"an answer to another message: {said}"
-            contents.append(content)
-            if not said.get(3, [0])[0]:
-                return Answer(STATUS[said.get(2, [0])[0]], contents)
-
-    def raw(self, data: bytes) -> Answer:
-        """A message of the file, which has its own number or none."""
-        self.port.write(data)
-        return self.answer(fields(cut_number(data)[1]).get(1, [0])[0])
-
-    def send(self, content: int, body: bytes = b"", has_more: bool = False, own: int | None = None) -> int:
-        if own is None:
-            self.count += 1
-        command = own or self.count
-        data = field(1, command) + (field(3, 1) if has_more else b"") + field(content, body)
-        self.port.write(number(len(data)) + data)
-        return command
-
-    def ask(self, content: int, body: bytes = b"") -> Answer:
-        return self.answer(self.send(content, body))
-
-    def save(self, path: str, data: bytes) -> str:
-        own = None
-        for at in range(0, max(len(data), 1), 512):
-            has_more = at + 512 < len(data)
-            own = self.send(11, field(1, path) + field(2, field(4, data[at : at + 512])), has_more, own)
-        assert own
-        return self.answer(own).status
-
-    def read(self, path: str) -> bytes:
-        answer = self.ask(9, field(1, path))
-        assert answer.status == "OK", answer
-        return b"".join(fields(content[1][0]).get(4, [b""])[0] for _, content in answer.contents if 1 in content)
-
-    def picture(self) -> Fields:
-        while not self.pictures:
-            said = self.message()
-            assert SCREEN in said, said
-            self.pictures.append(fields(said[SCREEN][0]))
-        return self.pictures.pop(0)
-
-
-def dots(picture: Fields) -> bytes:
-    """As scripts/emulator/boot.py has them: row by row, 1 for a dark dot."""
-    (data,) = picture[1]
-    assert isinstance(data, bytes) and len(data) == WIDTH * HEIGHT // 8
-    return bytes(data[y // 8 * WIDTH + x] >> y % 8 & 1 for y in range(HEIGHT) for x in range(WIDTH))
 
 
 # What is tried. Each has a device that was just turned on, and the cable in.
@@ -354,8 +73,7 @@ def commands(device: Device) -> None:
         assert "2031-02-03 04:05:" in (said := cable.run("date")), said
         # Once is enough for as long as the cable is in.
         assert cable.run("led r 255") == cable.run("led bl 0") == cable.run("vibro 1") == ""
-        lights = [device.command(f"qom-get /machine/led {what}").strip() for what in ("led", "backlight")]
-        assert lights == ['"ff0000"', "0"], lights
+        device.shows({"led": '"ff0000"', "backlight": "0"})
         assert cable.run("vibro 0") == ""
         # Upstream has it for who tests too.
         cable.run("sysctl debug 1")
@@ -414,12 +132,12 @@ def person(device: Device) -> None:
         assert "not allowed on the Flipper" in (said := cable.answer()), said
         assert device.report().question == 0
     device.cable(False)
-    time.sleep(3)
+    device.rests(3000)
     device.cable(True)
     with port(device) as cable:
         cable.write(b"storage write /ext/half.txt\r")
         cable.allow(1)
-        device.until(lambda report: report.acting == 2)
+        device.until(lambda report: report.acting == 1)
         cable.write(b"some of it")
         device.press("back", 100)
         said = cable.answer()
@@ -446,6 +164,19 @@ ANSWERS = {
     "gui_stop_screen_stream_request": "OK",
     "gui_send_input_event_request": "OK",
     "gui_send_ascii_event_request": "OK",
+    # The example has no area for NFC, and none that a program leads is open.
+    "app_start_request": "ERROR_INVALID_PARAMETERS",
+    "app_lock_status_request": "OK",
+    "app_get_error_request": "OK",
+    "app_exit_request": "ERROR_APP_NOT_RUNNING",
+    "app_load_file_request": "ERROR_APP_NOT_RUNNING",
+    "app_button_press_request": "ERROR_APP_NOT_RUNNING",
+    "app_button_release_request": "ERROR_APP_NOT_RUNNING",
+    "app_button_press_release_request": "ERROR_APP_NOT_RUNNING",
+    "app_data_exchange_request": "ERROR_APP_NOT_RUNNING",
+    # One byte is no picture.
+    "gui_start_virtual_display_request": "ERROR_INVALID_PARAMETERS",
+    "gui_stop_virtual_display_request": "ERROR_VIRTUAL_DISPLAY_NOT_STARTED",
     "storage_list_request": "OK",
     "storage_read_request": "OK",
     "storage_write_request": "OK",
@@ -482,7 +213,8 @@ def messages(device: Device) -> None:
 
         wrong = []
         for name, text, data in asked():
-            if name in ("stop_session", "system_reboot_request") and "UPDATE" not in text:
+            # These end the session, or the device.
+            if name in ("stop_session", "system_reboot_request", "system_factory_reset_request"):
                 continue
             if name == "storage_write_request":
                 session.port.write(data)
@@ -555,9 +287,7 @@ def program(device: Device) -> None:
         assert session.read("/ext/moved.bin") == data, "half of a file took its place"
         names = [fields(entry)[2][0] for _, content in session.ask(7, field(1, "/ext")).contents for entry in content[1]]
         assert b"moved.bin" in names and not [name for name in names if name.startswith(b".oxi")], names
-        end = time.monotonic() + PATIENCE
-        while sum(device.screen()[20 * WIDTH : 36 * WIDTH]) > 6 * 60:
-            assert time.monotonic() < end, "a key stayed down"
+        device.until(lambda report: report.down == 0)
 
 
 def pulled_cable(device: Device) -> None:
@@ -569,7 +299,7 @@ def pulled_cable(device: Device) -> None:
         assert session.answer(first).status == "OK"
         session.send(11, field(1, "/ext/pulled/a") + field(2, field(4, bytes(512))), True)
         device.cable(False)
-    time.sleep(3)
+    device.rests(3000)
     device.cable(True)
     with port(device) as cable:
         session = Session(cable)
@@ -660,7 +390,7 @@ def archives(device: Device) -> None:
         session.send(71, field(1, "/ext/in/many.tar") + field(2, "/ext/many"))
         time.sleep(0.7)
         device.cable(False)
-    time.sleep(3)
+    device.rests(3000)
     device.cable(True)
     with port(device) as cable:
         session = Session(cable)
@@ -710,7 +440,7 @@ def radio(device: Device) -> None:
         is_found()
 
         assert "Transmitting carrier at 7 channel at 0 dB power" in (said := begin("tx_carrier 7 0")), said
-        device.until(lambda report: report.acting == 2)
+        device.until(lambda report: report.acting == 1)
         device.press("back", 100)
         assert "Back" in (said := cable.until(PROMPT)), said
         device.until(lambda report: report.acting == 0)
@@ -791,48 +521,14 @@ OPTIONS = {"radio": ["--radio-stack", "full"]}
 PACKAGE: Path | None = None
 
 
-def main() -> int:
-    global PACKAGE
-    given = sys.argv[1:]
-    if given[:1] == ["--package"] and len(given) > 1:
-        PACKAGE, given = Path(given[1]), given[2:]
-    if len(given) < 2:
-        print(__doc__, file=sys.stderr)
-        return 2
-    firmware, card = Path(given[0]), Path(given[1])
-    held = True
-    for name in given[2:] or STEPS:
-        with tempfile.TemporaryDirectory(prefix="oxiflipper-") as folder:
-            image = Path(folder) / "card.img"
-            shutil.copyfile(card, image)
-            if name == "updates" and PACKAGE:
-                subprocess.run(["mmd", "-i", image, "::update"], check=True)
-                subprocess.run(["mcopy", "-s", "-i", image, PACKAGE, "::update/new"], check=True)
-            device = Device(firmware, image, *OPTIONS.get(name, []))
-            try:
-                device.start()
-                STEPS[name](device)
-                device.check()
-                print(f"  ok  {name}", flush=True)
-            except boot.Failure as failure:
-                print(f"  BAD {name}: {failure}", flush=True)
-                if failure.code != boot.CRASHED:
-                    return failure.code
-                held = False
-            except Exception:
-                held = False
-                print(f"  BAD {name}\n{traceback.format_exc()}", flush=True)
-                try:
-                    device.log()
-                    device.check()
-                    print(f"     {device.report()}", flush=True)
-                except boot.Failure as failure:
-                    print(f"     {failure}", flush=True)
-                    device.tell_fault()
-            finally:
-                device.close()
-    return 0 if held else 1
+def put_package(name: str, image: Path) -> None:
+    if name == "updates" and PACKAGE:
+        subprocess.run(["mmd", "-i", image, "::update"], check=True)
+        subprocess.run(["mcopy", "-s", "-i", image, PACKAGE, "::update/new"], check=True)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    if sys.argv[1:2] == ["--package"] and len(sys.argv) > 2:
+        PACKAGE = Path(sys.argv[2])
+        del sys.argv[1:3]
+    sys.exit(run(STEPS, __doc__, OPTIONS, put_package))

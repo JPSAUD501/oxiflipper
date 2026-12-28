@@ -7,7 +7,7 @@ use oxiflipper_protocol::REFUSED_FOR;
 use oxiflipper_terminal::{Arguments, Keys, trim};
 
 use crate::{
-    Effect,
+    Effect, Operation,
     console::{Console, EVERY, RED, RESET},
     heard::Heard,
     table::{Around, Command, Commands, Hears, List, Next, Wrong},
@@ -67,6 +67,8 @@ pub enum Work {
     /// Ask the person if whoever is at the other end may do this and all that comes after it, and tell the answer with
     /// [`Shell::decide`].
     Ask(Effect),
+    /// The same for this one command. The answer says nothing of any other.
+    AskFor(Operation),
     /// Take the question away.
     AskNoMore,
     /// The bytes are for a session of `oxiflipper-link` from here on, and the first of them are in [`Shell::left`]. If
@@ -110,6 +112,8 @@ pub struct Shell<C: Commands> {
     /// What the command that runs waits for.
     next: Next,
     trust: Trust,
+    /// What they said to [`Work::AskFor`].
+    once: Trust,
     /// Ctrl+C, or Back on the device.
     is_stopping: bool,
     /// It is Back that stops what runs, and whoever sent the command does not know it yet.
@@ -142,6 +146,7 @@ impl<C: Commands> Shell<C> {
             now: Now::Closed,
             next: Next::More,
             trust: Trust::Asks,
+            once: Trust::Asks,
             is_stopping: false,
             is_by_person: false,
             stopped_at: None,
@@ -258,9 +263,12 @@ impl<C: Commands> Shell<C> {
         self.trust
     }
 
-    /// The answer to [`Work::Ask`].
+    /// The answer to [`Work::Ask`] or to [`Work::AskFor`].
     pub fn decide(&mut self, answer: Trust) {
-        self.trust = answer;
+        match &self.now {
+            Now::Asks { run, .. } if C::needs_yes(run).is_some() => self.once = answer,
+            _ => self.trust = answer,
+        }
     }
 
     /// The strongest thing that the command that runs can do, or the one that left something on, for the display to show
@@ -479,7 +487,14 @@ impl<C: Commands> Shell<C> {
         if effect > Effect::Reads && self.stopped_at.is_some_and(|at| now < at + u64::from(REFUSED_FOR)) {
             return self.done_with(STOPPED);
         }
-        match self.trust {
+        let trust = match C::needs_yes(&run) {
+            Some(_) if matches!(self.trust, Trust::Yes | Trust::Asks) => {
+                self.once = Trust::Asks;
+                Trust::Asks
+            }
+            _ => self.trust,
+        };
+        match trust {
             Trust::Yes => self.run(run),
             Trust::Asks => self.now = Now::Asks { run, is_shown: false, until: now + ANSWER_WITHIN },
             Trust::No => self.done_with("not allowed on the Flipper"),
@@ -497,16 +512,19 @@ impl<C: Commands> Shell<C> {
 
     fn go_on_asking(&mut self, now: u64) -> Work {
         let Now::Asks { run, is_shown, until } = mem::replace(&mut self.now, Now::Types) else { return Work::Again };
+        let needs = C::needs_yes(&run);
         if self.is_stopping || now >= until {
             if !self.is_stopping {
-                self.trust = Trust::Silent;
+                if needs.is_none() {
+                    self.trust = Trust::Silent;
+                }
                 self.done_with("nobody answered on the Flipper");
             } else {
                 self.done_early();
             }
             return if is_shown { Work::AskNoMore } else { Work::Again };
         }
-        match self.trust {
+        match if needs.is_some() { self.once } else { self.trust } {
             Trust::Asks if is_shown => {
                 self.now = Now::Asks { run, is_shown, until };
                 Work::Wait(Some(until))
@@ -514,7 +532,7 @@ impl<C: Commands> Shell<C> {
             Trust::Asks => {
                 let effect = C::effect(&run);
                 self.now = Now::Asks { run, is_shown: true, until };
-                Work::Ask(effect)
+                needs.map_or(Work::Ask(effect), Work::AskFor)
             }
             Trust::Yes => {
                 self.run(run);
