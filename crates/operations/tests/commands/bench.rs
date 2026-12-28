@@ -270,7 +270,8 @@ async fn work(room: &Room) {
                     &mut room.device.header.clone();
                 let (files, slot) = (Files::new(&room.desks[0]), Slot::new(&room.desks[1]));
                 let change = &|| None;
-                let parts = pins::Parts { pins, power, wires, bridge, ear, reader, modules, files, slot, clock, change };
+                let parts =
+                    pins::Parts { pins, power, wires, bridge, ear, reader, modules, files, slot, clock, change };
                 doing.run(parts, &mut pins::Held::default(), clock).await;
             }
             Due::Tone(doing) => doing.run(&mut room.device.speaker.clone(), clock).await,

@@ -133,9 +133,14 @@ impl oxiflipper_ui::Work for Work {
             What::Field(Field::Nfc) => Needs::NFC,
             What::Play { .. } => Needs::SPEAKER,
             What::Memory | What::Tasks | What::Health | What::Log { .. } | What::LogPins => Needs::NOTHING,
-            What::Power | What::Registers | What::Cable | What::Stack | What::Pictures | What::Timings(_) | What::Keys(_) | What::Lamp(_) => {
-                Needs::NOTHING
-            }
+            What::Power
+            | What::Registers
+            | What::Cable
+            | What::Stack
+            | What::Pictures
+            | What::Timings(_)
+            | What::Keys(_)
+            | What::Lamp(_) => Needs::NOTHING,
             What::Shake | What::Panel(_) | What::Hop { .. } | What::Card { .. } | What::Usb(_) => Needs::NOTHING,
         }
     }

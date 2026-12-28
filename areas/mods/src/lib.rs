@@ -714,7 +714,8 @@ impl Area for Mods {
         operations: &[Operation::AppGet, Operation::AppInstall, Operation::AppDelete],
         guests: questions::GUESTS,
     };
-    const LEADS: &'static [(Lead, u8)] = &[(Lead::Errand(ErrandKind::PickMod), 0), (Lead::Errand(ErrandKind::DeleteMod), 0)];
+    const LEADS: &'static [(Lead, u8)] =
+        &[(Lead::Errand(ErrandKind::PickMod), 0), (Lead::Errand(ErrandKind::DeleteMod), 0)];
     type Options = NoOptions;
     type Work = Work;
     type Found = Found;
