@@ -146,13 +146,26 @@ static WISH: Wish = Wish { mark: *b"oxi rooms' card\0", is_out: AtomicU32::new(0
 
 /// The areas that are on the card and fit into the arena. The number is the one for which a person does not wait: they see
 /// "Opening" after that.
-const FIT: [&str; 11] =
-    ["infrared", "ibutton", "badusb", "computer", "login", "mods", "find", "look", "diagnostics", "files", LARGE];
+const FIT: [&str; 13] = [
+    "infrared",
+    "ibutton",
+    "badusb",
+    "computer",
+    "login",
+    "mods",
+    "find",
+    "look",
+    "diagnostics",
+    "files",
+    "pins",
+    "subghz",
+    LARGE,
+];
 /// A large one of them that needs nothing of the card once it is open.
-const LARGE: &str = "pins";
+const LARGE: &str = "rfid";
 const SOON: u32 = 150;
 /// These have more code than there is memory.
-const TOO_LARGE: [&str; 2] = ["subghz", "update"];
+const TOO_LARGE: [&str; 1] = ["update"];
 
 /// Whole copies of the parts. The ones that the firmware reads are made from these, and spoiled.
 const SPARE: &str = "spare";
@@ -654,7 +667,7 @@ impl Person {
         for (what, file, screen) in [
             ("a file that is cut", File::Cut, "opening.damaged"),
             ("a file with another byte", File::Changed, "opening.damaged"),
-            ("a file of another build", File::OtherBuild, "opening.damaged"),
+            ("a file of another build", File::OtherBuild, "opening.other-version"),
             ("a file that is not there", File::Missing, "opening.missing"),
         ] {
             self.shelves.0.forget_codes();
@@ -665,9 +678,11 @@ impl Person {
             if matches!(file, File::Cut | File::Missing) {
                 found.keep(&self.shell.draw());
             }
+            // OK is for the repair, which is not here.
+            self.home().await;
             defmt::assert!(self.put(PART, File::Whole).await.is_ok());
-            self.press(Key::Ok).await;
-            found.is("with the right one it opens", self.is_at("find"));
+            let sees = self.goes("find").await.sees.screen;
+            found.is("with the right one it opens", is_in(&sees, "find"));
             self.home().await;
         }
     }
@@ -775,9 +790,11 @@ impl Person {
     /// There is no place on it for what makes room.
     async fn fills_the_card(&mut self, found: &mut Findings) {
         let _others = self.takes_what_is_left().await;
+        defmt::assert!(matches!(self.fill().await, Err(Error::Full)));
+        // The light went out meanwhile, and this turns it on.
+        self.press(Key::Up).await;
         self.goes("ibutton").await;
         let before = self.sees();
-        defmt::assert!(matches!(self.fill().await, Err(Error::Full)));
         let sees = self.goes(LARGE).await.sees.screen;
         found.is(
             Text::<56>::from_format(format_args!("a full card: {}", sees.as_str())).as_str(),
