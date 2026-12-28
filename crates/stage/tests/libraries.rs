@@ -2,9 +2,7 @@
 
 //! An app opens an archive from its folder, with a window that is too large for its state.
 
-mod common;
-#[path = "common/plain.rs"]
-mod plain;
+use crate::plain;
 
 use oxiflipper_archive::{Archive, Event, WINDOW};
 use oxiflipper_design::Key;

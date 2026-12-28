@@ -10,7 +10,7 @@ use oxiflipper_design::{Key, Turn};
 use oxiflipper_pretend::Small;
 use oxiflipper_ui::{App, Ending, Language, Order, Says, Told, Work as _};
 
-mod device;
+use crate::device;
 
 use device::{Device, System};
 

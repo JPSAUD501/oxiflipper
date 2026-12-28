@@ -21,8 +21,8 @@ use oxiflipper_storage::{Stamp, Storage};
 use oxiflipper_subghz::{Code, Engine, Protocol, Secret};
 use oxiflipper_ui::{By, Ending, Language, Order, Target, Told, Waited};
 
-mod device;
-mod shelf;
+use crate::device;
+use crate::shelf;
 
 use device::{Device, Held, System};
 use shelf::Pretend;

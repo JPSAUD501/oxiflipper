@@ -26,7 +26,7 @@ use oxiflipper_subghz::{
 use oxiflipper_ui::{By, Ending, Language, Order, Ticket, Told, Work as _, settings::LockAfter};
 use oxiflipper_weather::{Reading, Sensor};
 
-mod device;
+use crate::device;
 
 use device::{Device, System};
 

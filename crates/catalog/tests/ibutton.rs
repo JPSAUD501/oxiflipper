@@ -25,7 +25,7 @@ use oxiflipper_signal::{Decoder as _, Encoder as _};
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Language, Order, Place, Ticket, Told};
 
-mod device;
+use crate::device;
 
 use device::{Device, Held as Kept, System};
 

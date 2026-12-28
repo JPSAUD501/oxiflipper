@@ -21,7 +21,7 @@ use oxiflipper_protocol::oxi::{
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Ending, Language, Order, Place, SdCard, Ticket, Told, Work as _};
 
-mod device;
+use crate::device;
 
 use device::{Device, Held, System};
 
