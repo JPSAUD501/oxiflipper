@@ -465,7 +465,7 @@ impl Settings {
             Screen::Recovery(scroll) => {
                 let turn = sight.settings.turn;
                 let action = Some(Action::hold(say(RESTART)));
-                let page = Content::Page(Text::new(say(keys::in_the_recovery(turn)), scroll));
+                let page = Content::Page(Text::new(sight.say(keys::in_the_recovery(turn)), scroll));
                 let title = say(if turn == Turn::Portrait { RECOVERY_SHORT } else { RECOVERY });
                 return to.view("recovery", &View { action, ..View::new(title, page) });
             }

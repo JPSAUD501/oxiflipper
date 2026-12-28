@@ -416,8 +416,8 @@ impl Infrared {
         })
     }
 
-    pub const fn names(source: Source) -> Screen {
-        Screen::Names { source, selected: 0, made: Line::new(), taken: 0, is_ready: false }
+    pub fn names(source: Source) -> Screen {
+        Screen::Names { source, selected: 0, made: Line::default(), taken: 0, is_ready: false }
     }
 
     /// The names that nothing has, a row for each: the one that was made for it, and then those of the offers. It is

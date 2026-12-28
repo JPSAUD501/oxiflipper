@@ -8,8 +8,8 @@
 use core::mem::MaybeUninit;
 
 use oxiflipper_design::{
-    Action, Begins, Canvas, Color, Content, Detail, Fit, Frame, Icon, Key, Light, Line, List, Meaning, Message, Moment,
-    NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Text, Touch, Turn, View, leap,
+    Action, Begins, Canvas, Color, Content, Detail, Fit, Frame, Icon, Key, Line, List, Meaning, Message, Moment,
+    NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Touch, Turn, View, leap,
     system::{self, CLOSING, COMMAND, START, Way},
     theme::Theme,
 };

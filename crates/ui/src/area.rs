@@ -179,7 +179,7 @@ pub struct Pick {
     pub folder: Line,
     /// A file that is of one of these kinds and nothing to pick, such as one that the area itself keeps there. Empty for
     /// none.
-    pub without: &'static str,
+    pub without: Line,
     /// What the person can do when there is nothing to pick. Without it the list says which files it looks for.
     pub empty: Option<Words>,
 }
@@ -187,7 +187,7 @@ pub struct Pick {
 impl Pick {
     /// One file, and any of these.
     pub fn new(title: Title, files: Kinds, folder: Line) -> Self {
-        Self { title, files, takes_folder: false, folder, without: "", empty: None }
+        Self { title, files, takes_folder: false, folder, without: Line::default(), empty: None }
     }
 }
 

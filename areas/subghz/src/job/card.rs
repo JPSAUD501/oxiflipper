@@ -11,7 +11,7 @@ use oxiflipper_ports::codes::{
 };
 use oxiflipper_ports::{Clock, Files, Folder, Path, Random, Saving, Stopped};
 use oxiflipper_storage::{Error, File, Place as From, Stamp};
-use oxiflipper_ui::{Both, NewNames, first_free, options::Value as _};
+use oxiflipper_ui::{NewNames, Words, first_free, options::Value as _};
 
 use super::air::go_through;
 use super::{SIGNALS, Trouble, owner, path_of, place, read, report, secret, secret_of_new, update};
@@ -220,8 +220,8 @@ pub async fn open(
             let path = path.unwrap_or_default();
             let when = files.stat(place(path)?).await?.modified;
             let (saved, file) = match read(files, path, &mut bits).await {
-                Err(Trouble::File(error)) if report::may_be(&error) => {
-                    let opened = report::open(path, files, error, when).await?;
+                Err(Trouble::File(fault)) if report::may_be(&fault) => {
+                    let opened = report::open(path, files, fault, when).await?;
                     tell.fact(Found::Opened(opened)).await;
                     return Ok(());
                 }
@@ -255,7 +255,7 @@ pub async fn open(
 }
 
 pub async fn look_for_names(
-    word: Both,
+    word: &Words,
     when: Option<Stamp>,
     names: NewNames,
     files: &mut Files<'_>,

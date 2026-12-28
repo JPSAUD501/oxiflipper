@@ -14,7 +14,7 @@ use oxiflipper_ports::{Antenna, Barred, Limits, Region, SerialPins};
 use oxiflipper_protocol::oxi::{Effect, SubghzFrequency};
 use oxiflipper_signal::Pulse;
 use oxiflipper_storage::Stamp;
-use oxiflipper_ui::{Both, Needs, Stays};
+use oxiflipper_ui::{Needs, Stays, Words};
 
 use crate::{
     Brand, Chosen, Course, Gist, Given, Model, Modulation, Module, Numbers, Options, Repeats, Report, Reports, WhenFull,
@@ -80,7 +80,7 @@ pub enum Work {
     /// Makes a name for something new, and looks which of those that the device proposes are taken, as [`Found::Names`].
     LookForNames {
         /// What it is.
-        word: Both,
+        word: Words,
         /// When it came. None is now.
         when: Option<Stamp>,
     },

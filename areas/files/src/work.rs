@@ -201,6 +201,8 @@ impl oxiflipper_ui::Work for Work {
             | Self::Details { .. }
             | Self::Weigh { .. }
             | Self::MakeFolder { .. }
+            | Self::MakeImage { .. }
+            | Self::Lend { .. }
             | Self::Move { .. }
             | Self::Copy { .. }
             | Self::Unpack { .. }

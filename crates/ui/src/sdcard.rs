@@ -68,6 +68,7 @@ pub const fn card_code(error: Error) -> ProblemCode {
         Error::Exists => ProblemCode::Exists,
         Error::Changed => ProblemCode::Changed,
         Error::Protected => ProblemCode::Protected,
+        Error::Locked => ProblemCode::CardLocked,
         Error::InUse => ProblemCode::FileInUse,
         Error::Unfinished => ProblemCode::Busy,
         Error::NotEmpty | Error::Inside | Error::TooLarge => ProblemCode::Failed,

@@ -439,6 +439,7 @@ async fn autosave(
     let word = match &kept {
         Kept::Code(code) => code.protocol().name(),
         Kept::Bits(_) => "BinRAW",
+        Kept::Report { report, .. } => report.kind(),
     };
     let name = card::free(files, AUTOSAVE, names.name(word, when, clock.now()).as_str()).await?;
     let file = card::file_of(name.as_str());

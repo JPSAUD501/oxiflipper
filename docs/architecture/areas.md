@@ -183,12 +183,13 @@ An area knows no other one. It gives `Step::Go` with what it wants, and hears wi
 | --- | --- |
 | `Pick`: a file or a folder, with a title and the ends of names that count, which a script may bring while it runs | `Path` |
 | `Delete`: a thing, with all its files | `Trashed` with the number to undo it by, `Deleted`, or `NotDone` with the reason |
+| `DeleteMod`: the same for a mod, by the path of its file | the same |
 | `Name`: another name | `Path`, the new one |
 | `Place`: another folder | `Path`, where it is now |
 | `Details` | nothing |
 | `PickMod`: a mod or a script among the mods, for a favorite or an arrow | `Picked`, with what leads to it |
 
-`Returned::Left` is a no to any of them: the person left things as they were. The question, the result and the reason of a failure are screens of the area that does the errand. So whoever asks has none of its own, and only changes its list. `areas/files` does all of them but `PickMod`, which `areas/mods` does. Each area says in its [`LEADS`](#parts) which ones are its own.
+`Returned::Left` is a no to any of them: the person left things as they were. The question, the result and the reason of a failure are screens of the area that does the errand. So whoever asks has none of its own, and only changes its list. `areas/files` does all of them but `PickMod` and `DeleteMod`, which `areas/mods` does. Each area says in its [`LEADS`](#parts) which ones are its own.
 
 **A mod opens in one place.** The menu, the files, an arrow and a favorite all lead to `areas/mods`: with `Route::File` for a file, and with the spot `mods.open` about its id for one that is on the card. Whether the person trusts it, that it transmits and why it does not run are asked and said there, and nobody else has a screen for that. The work of that screen goes on until the mod closes. The mod has the display meanwhile, and the person comes back to where they opened it.
 

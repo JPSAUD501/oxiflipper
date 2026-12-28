@@ -12,7 +12,7 @@ use oxiflipper_protocol::oxi::{DiskLendResult, DiskLendResultState, ProblemCode}
 use oxiflipper_trash::split;
 use oxiflipper_ui::{
     Arrival, Both, By, Ending, Guest, Language, Rank, Says, Shown, Stays, Told,
-    options::{Setting, Unset},
+    options::{Described, Setting, Unset},
     words::{card, common},
 };
 
@@ -47,6 +47,10 @@ impl oxiflipper_ui::Options for Options {
     fn set(&mut self, _: &str, _: Option<&str>, _: By) -> Result<(), Unset> {
         Err(Unset::NotFound)
     }
+}
+
+impl Described for Options {
+    const ALL: &'static [Setting<'static>] = &[];
 }
 
 #[derive(Clone, Stays)]

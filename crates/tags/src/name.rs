@@ -40,7 +40,7 @@ pub struct Wanted {
 const PLACES: usize = 3;
 
 /// The names that are offered, which no other thing has.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Free {
     /// What it is, as the person wants new things to be called.
     made: Line,

@@ -435,7 +435,7 @@ impl Find {
         self.is_typed = false;
         self.screen = Screen::Source { is_typing: false };
         Step::Go(Route::Errand(Errand::Pick(Pick {
-            without: oxiflipper_findmy::PATH,
+            without: Line::of(oxiflipper_findmy::PATH),
             empty: Some(HELP_SAYS_HOW.into()),
             ..Pick::new(Title::Ours(FROM_FILE.into()), files, folder)
         })))
@@ -1013,7 +1013,7 @@ impl Area for Find {
 
     fn scenes_with(give: &mut dyn FnMut(&'static str, Self, Options)) {
         let tag = oxiflipper_findmy::Tag::of_key(&KEY);
-        let standing = Some(Standing { tag: Some(tag), keys: 1, owner: None, silent: None });
+        let standing = Some(Standing { tag: Some(tag), keys: 1, ..Standing::default() });
         let screen = Screen::Rows { selected: Item::Address, turns: None };
         let options = Options { show_address: true, ..Options::default() };
         give("shown-address", Self { standing, ..Self::new(screen) }, options);

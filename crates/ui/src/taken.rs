@@ -3,7 +3,7 @@
 //! Something that the device has one of is taken, and the one question about it. Whoever asks it says which thing it is,
 //! because "In use" alone does not tell a person what they would stop.
 
-use oxiflipper_design::{Action, Content, Icon, Line, Name, Question, View};
+use oxiflipper_design::{Action, Content, Icon, Name, Question, View};
 
 use crate::{
     shown::Shown,

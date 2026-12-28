@@ -115,7 +115,7 @@ pub async fn work<P: Permit>(
             stop.race(|| card::roll(*model, *typed, files, cipher, codes, random, tell)).await
         }
         Work::LookForNames { word, when } => {
-            stop.race(|| card::look_for_names(*word, *when, names, files, clock, tell)).await
+            stop.race(|| card::look_for_names(word, *when, names, files, clock, tell)).await
         }
         Work::Save { what, name } => match stop.race(|| card::check_name(name.as_str(), files, tell)).await {
             Ok(Ok(())) if *what == What::Draft => Ok(card::name_draft(name.as_str(), files).await),

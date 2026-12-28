@@ -251,7 +251,7 @@ enum Note {
 }
 
 /// What did not get read, and is tried again.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Reads {
     /// To ask before it is deleted.
     ForQuestion,
@@ -386,7 +386,7 @@ impl Files {
         };
         let without = match (kind, &self.why) {
             (Kind::Place(_), _) if self.is_folder || is_image(self.path.as_str()) => self.path.clone(),
-            (Kind::Pick, Why::Pick(pick)) => Line::of(pick.without),
+            (Kind::Pick, Why::Pick(pick)) => pick.without.clone(),
             _ => Line::default(),
         };
         Show { order: self.order, hidden: self.hidden, files, without }

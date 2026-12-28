@@ -97,7 +97,7 @@ impl Subghz {
         }
         if about == About::New {
             let kind = self.making().map(|(model, _)| model.recipe().protocol.name()).filter(|_| self.radio.names_kind);
-            return Some(Work::LookForNames { word: kind.map_or(GATE, |kind| Both(kind, kind)), when: None });
+            return Some(Work::LookForNames { word: kind.map_or(GATE, |kind| Both(kind, kind)).into(), when: None });
         }
         let is_there = self.opened_of == Some((about, self.of_heard(about)));
         let opened = self.opened.as_ref().filter(|_| is_there)?;
@@ -109,7 +109,7 @@ impl Subghz {
             Kind::Report(report) => Both(report.kind(), report.kind()),
             Kind::Code { .. } | Kind::Bits { .. } => GATE,
         };
-        Some(Work::LookForNames { word, when: Some(opened.when) })
+        Some(Work::LookForNames { word: word.into(), when: Some(opened.when) })
     }
 
     /// The name that was chosen.

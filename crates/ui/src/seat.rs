@@ -272,7 +272,7 @@ fn begun_beside<'a, W>(beside: Beside, works: &'a Works<W>, extra: Option<&'a Ex
     match beside {
         Beside::Listening | Beside::Lock => works.beside.as_ref(),
         Beside::Gps => extra?.gps.as_ref(),
-        Beside::FiveVolts | Beside::Beacon | Beside::Asked => None,
+        Beside::FiveVolts | Beside::Disk | Beside::Beacon | Beside::Asked => None,
     }
 }
 
@@ -498,7 +498,7 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Screens<R> for Seat<R, LINE,
                 let Some(extra) = extra.get_mut() else { return };
                 &mut extra.gps
             }
-            Beside::FiveVolts | Beside::Beacon | Beside::Asked => return,
+            Beside::FiveVolts | Beside::Disk | Beside::Beacon | Beside::Asked => return,
         };
         let begun = place.insert(Kept { mark, work });
         if is_new {

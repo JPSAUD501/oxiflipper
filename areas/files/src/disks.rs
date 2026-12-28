@@ -135,11 +135,11 @@ impl Worker<'_> {
         on.check_room(size).await?;
         // A computer tells two disks apart by it.
         let mut sum = Md5::new();
-        sum.update(path.as_bytes());
-        sum.update(&self.clock.now().to_le_bytes());
+        sum.add(path.as_bytes());
+        sum.add(&self.clock.now().to_le_bytes());
         let date = self.clock.date();
-        sum.update(&[date.month, date.day, date.hour, date.minute, date.second]);
-        let [a, b, c, d, ..] = sum.finish();
+        sum.add(&[date.month, date.day, date.hour, date.minute, date.second]);
+        let [a, b, c, d, ..] = sum.sum();
         let named = Path::named(path)?;
         let made = self.stop.race(|| files.create_image(named, size, u32::from_le_bytes([a, b, c, d]))).await;
         match made {

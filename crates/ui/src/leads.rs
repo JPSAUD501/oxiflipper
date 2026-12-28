@@ -34,6 +34,7 @@ pub enum Lead {
 pub enum ErrandKind {
     Pick,
     PickMod,
+    DeleteMod,
     Delete,
     Name,
     Place,
@@ -45,6 +46,7 @@ impl Errand {
         match self {
             Self::Pick(_) => ErrandKind::Pick,
             Self::PickMod => ErrandKind::PickMod,
+            Self::DeleteMod(_) => ErrandKind::DeleteMod,
             Self::Delete(_) => ErrandKind::Delete,
             Self::Name(_) => ErrandKind::Name,
             Self::Place(_) => ErrandKind::Place,
