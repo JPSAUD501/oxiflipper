@@ -77,7 +77,8 @@ pub enum NotHere {
     /// once it is clear that it does not come, [`Shell::arrived`](crate::Shell::arrived) says so.
     Waits,
     NoRoom,
-    /// It does not come, and why: no card, a part that is not on it, or one that is damaged.
+    /// It does not come, and why: no card, a part that is not on it, one that is damaged, or one of another firmware, which
+    /// is [`ProblemCode::Unsupported`].
     Not(ProblemCode),
 }
 

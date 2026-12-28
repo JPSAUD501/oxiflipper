@@ -161,6 +161,8 @@ message ComputerReadResult {
     // Something else in the device has the cable or the radio.
     IN_USE = 3;
     NO_BLUETOOTH = 4;
+    // It is on the cable, and sleeps. "computer.connect" asks it to wake up, which not every computer lets a keyboard do.
+    ASLEEP = 5;
   }
   State state = 1;
   // How it is connected, or how it waits.

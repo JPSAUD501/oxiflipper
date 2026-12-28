@@ -14,7 +14,7 @@ use core::{
 
 use embassy_futures::select::{Either, select, select3};
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_bridge::{Came, Hears, Lost, START, Speaks, Tally, Wire};
+use oxiflipper_bridge::{Came, Hears, Lost, Own, START, Speaks, Tally, Wire};
 use oxiflipper_header::{Line, Parts, Pin};
 use oxiflipper_ports::{Bridge, BridgeNews, Computer, Holder, SerialBridge, Taken, WakerSlot};
 use oxiflipper_usb::{By, Gone, LAST_WORDS, Raised, State, User};
@@ -60,6 +60,8 @@ pub struct Adapter<C> {
     /// The role waits for work.
     waits: WakerSlot,
     tally: Tally,
+    /// What a program sends to the pin by the way of the device.
+    own: Own,
 }
 
 /// What a job gives to the role, for as long as it has the pins.
@@ -79,6 +81,7 @@ impl<C> Adapter<C> {
             work: Cell::new(None),
             waits: WakerSlot::new(),
             tally: Tally::new(),
+            own: Own::new(),
         }
     }
 
@@ -109,7 +112,7 @@ impl<C> Adapter<C> {
                             lines.raise(raised);
                         }
                     };
-                    let adapter = oxiflipper_bridge::run(port, &mut wire, raise, &how, &self.tally);
+                    let adapter = oxiflipper_bridge::run(port, &mut wire, raise, &how, &self.tally, &self.own);
                     let over = self.until(|work| work.is_none().then_some(()));
                     match select(over, adapter).await {
                         Either::First(()) => {}
@@ -390,6 +393,10 @@ impl<C: CommandLine> SerialBridge for Wired<C> {
         }
         let passed = self.adapter.tally.passed(cx.waker());
         Poll::Ready(BridgeNews::Passed(ready!(passed.map_or(Poll::Pending, Poll::Ready))))
+    }
+
+    fn poll_send(&mut self, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<usize> {
+        self.adapter.own.poll_put(cx, bytes)
     }
 
     fn rest(&mut self) {

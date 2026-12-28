@@ -44,8 +44,6 @@ enum Page {
     Options {
         selected: usize,
         now: Now,
-        /// The rows of this way, for a picture. A person sees those of the way that they chose.
-        way: Option<Way>,
     },
     Reset {
         selected: usize,
@@ -249,13 +247,13 @@ fn layouts(on_card: &OnCard, language: Language) -> impl Iterator<Item = Layout<
 
 impl Choosing {
     pub const fn options(selected: usize) -> Self {
-        Self { from: From::Elsewhere, page: Page::Options { selected, now: Now::Nothing, way: None } }
+        Self { from: From::Elsewhere, page: Page::Options { selected, now: Now::Nothing } }
     }
 
     /// The options, on the row that gives other numbers, and it does.
     pub fn shuffling(way: Way) -> Self {
         let selected = Setting::Shuffle.row_of(way);
-        Self { from: From::Elsewhere, page: Page::Options { selected, now: Now::Shuffles, way: None } }
+        Self { from: From::Elsewhere, page: Page::Options { selected, now: Now::Shuffles } }
     }
 
     pub fn layouts() -> Self {
@@ -360,7 +358,7 @@ impl Choosing {
 
     /// Back in the options, on the row that this was opened from.
     fn go_back(&mut self, setting: Setting, way: Way) -> Reached {
-        self.page = Page::Options { selected: setting.row_of(way), now: Now::Nothing, way: None };
+        self.page = Page::Options { selected: setting.row_of(way), now: Now::Nothing };
         Reached::Here(Change::Returned)
     }
 
@@ -500,8 +498,8 @@ impl Choosing {
         let close = Some(Action::press(sight.say(CLOSE)));
         let options = sight.options;
         match &self.page {
-            Page::Options { selected, now, way } => {
-                let way = way.unwrap_or(options.by);
+            Page::Options { selected, now } => {
+                let way = options.by;
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
                     show_setting(Setting::at(at, way), way, *now == Now::WasReset, sight, show);
                 };
@@ -583,13 +581,8 @@ impl Choosing {
         }
     }
 
-    pub fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
-        let options =
-            |selected, now, way| Self { from: From::Elsewhere, page: Page::Options { selected, now, way: Some(way) } };
-        give("", options(0, Now::Nothing, Way::Cable));
-        give("connect", options(1, Now::Nothing, Way::Cable));
-        give("numbers", options(4, Now::Nothing, Way::Cable));
-        give("was-reset", options(6, Now::WasReset, Way::Cable));
+    /// The rows of the other way to the computer.
+    pub fn scenes_with(give: &mut dyn FnMut(&'static str, Self, Options)) {
         for (words, setting) in [
             ("bluetooth", Setting::Way),
             ("bluetooth-name", Setting::Text(Field::Name)),
@@ -599,8 +592,18 @@ impl Choosing {
             ("bluetooth-pairings", Setting::Pairings),
             ("bluetooth-reset", Setting::Reset),
         ] {
-            give(words, options(setting.row_of(Way::Bluetooth), Now::Nothing, Way::Bluetooth));
+            let page = Page::Options { selected: setting.row_of(Way::Bluetooth), now: Now::Nothing };
+            let options = Options { by: Way::Bluetooth, ..Options::default() };
+            give(words, Self { from: From::Elsewhere, page }, options);
         }
+    }
+
+    pub fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
+        let options = |selected, now| Self { from: From::Elsewhere, page: Page::Options { selected, now } };
+        give("", options(0, Now::Nothing));
+        give("connect", options(1, Now::Nothing));
+        give("numbers", options(4, Now::Nothing));
+        give("was-reset", options(6, Now::WasReset));
         let page = |page| Self { from: From::Options, page };
         give("", page(Page::Reset { selected: 0 }));
         let on_card = |is_many: bool| {

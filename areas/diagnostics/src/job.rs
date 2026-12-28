@@ -347,6 +347,8 @@ async fn write_down(
                 Touch::Repeat(key) => (key, "again"),
                 Touch::Hold(key) => (key, "down"),
                 Touch::Release(key) => (key, "up"),
+                // No key of the device.
+                Touch::Letter(_) | Touch::Edit(_) => continue,
             };
             inside.note(format_args!("keys: {key:?} {does}"));
         }

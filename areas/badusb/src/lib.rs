@@ -536,6 +536,8 @@ impl Area for Badusb {
             end,
             is_awaited: matches!(self.screen, Screen::Running | Screen::Moving),
             is_only_for_person: matches!(self.screen, Screen::Taken { selected: 1, .. }),
+            is_meeting: matches!(self.screen, Screen::Running)
+                && self.going.as_ref().is_some_and(|going| going.state.doing == Doing::AwaitsComputer),
             ..Nature::STILL
         }
     }
@@ -788,6 +790,12 @@ impl Area for Badusb {
 
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
         show::scenes(give);
+    }
+
+    fn scenes_with(give: &mut dyn FnMut(&'static str, Self, Options)) {
+        Choosing::scenes_with(&mut |words, choosing, options| {
+            give(words, Self { screen: Screen::Choosing(choosing), ..Self::default() }, options);
+        });
     }
 }
 

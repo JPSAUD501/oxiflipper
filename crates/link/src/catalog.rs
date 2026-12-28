@@ -177,9 +177,11 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         Request::ConnectionLeave => Area::Link,
         Request::JobGet(_) | Request::JobStop(_) | Request::EventsFollow(_) | Request::EventsLeave => Area::Link,
         Request::Status => Area::Device,
-        Request::ScreenLook(_) | Request::ScreenImage | Request::ScreenChoose(_) | Request::ScreenPress(_) => {
-            Area::Screen
-        }
+        Request::ScreenLook(_)
+        | Request::ScreenImage
+        | Request::ScreenChoose(_)
+        | Request::ScreenPress(_)
+        | Request::ScreenType(_) => Area::Screen,
         Request::TagRead(_)
         | Request::TagFacts(_)
         | Request::TagSave(_)
@@ -236,6 +238,7 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         Request::PinsLook
         | Request::PinsSet(_)
         | Request::PinsPower(_)
+        | Request::SerialInsert(_)
         | Request::PinsWatch(_)
         | Request::SerialOpen(_)
         | Request::ChipsFind

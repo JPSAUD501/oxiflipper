@@ -159,6 +159,10 @@ pub trait SerialBridge {
     /// Ready when something went through or the computer changed.
     fn poll_news(&mut self, cx: &mut Context<'_>) -> Poll<BridgeNews>;
 
+    /// Takes the bytes that go out to the pin next, at least one, between those of the computer. They count as what went
+    /// there. While the pins rest it takes none.
+    fn poll_send(&mut self, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<usize>;
+
     /// Gives the pins and the cable back.
     fn rest(&mut self);
 }
@@ -193,6 +197,7 @@ pub enum Computer {
 /// Is an adapter until it is dropped.
 pub struct Bridging<'p> {
     bridge: &'p mut dyn SerialBridge,
+    _permit: &'p dyn Permit,
 }
 
 impl<'p> Bridging<'p> {
@@ -200,14 +205,19 @@ impl<'p> Bridging<'p> {
         bridge: &'p mut dyn SerialBridge,
         how: &Bridge,
         takes_over: bool,
-        _permit: &'p dyn Permit,
+        permit: &'p dyn Permit,
     ) -> Result<Self, Taken> {
         bridge.begin(how, takes_over)?;
-        Ok(Self { bridge })
+        Ok(Self { bridge, _permit: permit })
     }
 
-    pub async fn news(&mut self) -> BridgeNews {
-        poll_fn(|cx| self.bridge.poll_news(cx)).await
+    pub fn poll_news(&mut self, cx: &mut Context<'_>) -> Poll<BridgeNews> {
+        self.bridge.poll_news(cx)
+    }
+
+    /// See [`SerialBridge::poll_send`].
+    pub fn poll_send(&mut self, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<usize> {
+        self.bridge.poll_send(cx, bytes)
     }
 }
 

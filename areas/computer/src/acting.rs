@@ -83,13 +83,21 @@ impl Acting {
     pub fn nature(&self) -> Nature {
         match self.waits() {
             true => Nature { end: Some(End::Screen(STAYS)), ..Nature::STILL },
-            false => Nature { says: Says::Signal(Signal::Sending), ..Nature::STILL },
+            false => {
+                let is_meeting = self.does == Does::Connects && !matches!(self.link, Some(Link::Here(_)));
+                Nature { says: Says::Signal(Signal::Sending), is_meeting, ..Nature::STILL }
+            }
         }
     }
 
     pub fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>, known: Option<&Known>) {
         let stop = Some(sight.say(common::STOP));
         if self.does == Does::Connects && !self.is_over {
+            if self.link == Some(Link::Asleep) {
+                return on::asleep(sight, PC_OR_PHONE, true, &mut |view| {
+                    to.view("waking", &View { back: stop, ..*view });
+                });
+            }
             return on::waiting(sight, PC_OR_PHONE, known, self.way, false, &mut |view| {
                 to.view("connecting", &View { back: stop, ..*view });
             });
@@ -123,7 +131,10 @@ impl Acting {
                 Change::Progress.into()
             }
             Told::Found(Found::State(state)) => {
-                self.link = Some(state.link);
+                let slept = self.link.replace(state.link) == Some(Link::Asleep);
+                if !self.is_over && slept != (state.link == Link::Asleep) {
+                    return Change::Opened.into();
+                }
                 let is_there = match state.link {
                     Link::Here(way) | Link::Waits(way) => {
                         let is_other = core::mem::replace(&mut self.way, way) != way;
@@ -132,7 +143,7 @@ impl Acting {
                         }
                         matches!(state.link, Link::Here(_))
                     }
-                    Link::InUse | Link::NoRadio => false,
+                    Link::Asleep | Link::InUse | Link::NoRadio => false,
                 };
                 // Nobody is there for the next thing.
                 if self.waits() && !is_there { Step::Leave } else { Change::Stay.into() }
@@ -187,6 +198,7 @@ pub fn now(Now { state, name, program, system }: &Now) -> JobFound<'_> {
         None => (Is::Nothing, ComputerConnectWay::AsSet),
         Some(Link::Waits(way)) => (Is::Waits, of(way)),
         Some(Link::Here(way)) => (Is::Connected, of(way)),
+        Some(Link::Asleep) => (Is::Asleep, ComputerConnectWay::Cable),
         Some(Link::InUse) => (Is::InUse, ComputerConnectWay::AsSet),
         Some(Link::NoRadio) => (Is::NoBluetooth, ComputerConnectWay::AsSet),
     };

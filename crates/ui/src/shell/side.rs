@@ -3,6 +3,7 @@
 //! What goes on beside the screen, and how the card is. There is one place for each [`Beside`], so nothing can go on there
 //! that the person does not see and that Back or a row of the quick panel does not end.
 
+use oxiflipper_app::Needs;
 use oxiflipper_design::Signal;
 use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request};
 
@@ -13,6 +14,13 @@ use crate::{
     sdcard::SdCard,
     work::{By, Order, Permit, Place, Told, Work, is_same, needs_permit},
 };
+
+/// What a hand did with the card.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Moved {
+    In,
+    Out,
+}
 
 /// The place of one of them.
 pub(super) struct Side<W> {
@@ -222,7 +230,10 @@ impl<A: App> Shell<A> {
 
     /// What there is to know of. The picture of the lock is not that.
     pub(super) fn goes(&self) -> Goes {
-        Goes::of(|beside| beside != Beside::Lock && self.goes_on(beside))
+        let listens_locked = self.works_locked() && self.listens_for_person();
+        Goes::of(|beside| {
+            beside != Beside::Lock && self.goes_on(beside) || beside == Beside::Listening && listens_locked
+        })
     }
 
     /// Turns on again what was on before the restart. Whoever has the files keeps it, from [`Shell::goes_on`]. One that does
@@ -315,14 +326,12 @@ impl<A: App> Shell<A> {
     }
 
     fn begin_beside(&mut self, number: u32, work: A::Work, most: Effect) -> Result<Order<A::Work>, ProblemCode> {
-        if self.refused.is_some() {
-            return Err(ProblemCode::StoppedByPerson);
-        }
-        if self.is_locked() {
-            return Err(ProblemCode::Locked);
-        }
         let is_critical = self.nature().says == Says::Critical;
         if self.scene.is_some() || is_critical || self.sides[Beside::Asked as usize].runs.is_some() {
+            return Err(ProblemCode::Busy);
+        }
+        let in_front = self.given.as_ref().map_or(Needs::NOTHING, |given| given.work.needs());
+        if work.needs().and(in_front.or(self.used_beside(|_, _| true))).is_none() {
             return Err(ProblemCode::Busy);
         }
         let is_quiet = !matches!(work.effect(), Effect::Sends | Effect::Critical);
@@ -335,6 +344,19 @@ impl<A: App> Shell<A> {
         Ok(self.give_beside(Beside::Asked, number, work, Place::default(), By::Agent))
     }
 
+    /// What goes on beside the screen uses and does not give to a program. Only what listens for a screen of a program
+    /// makes room, as that screen is left.
+    pub(super) fn kept_from_program(&self) -> Needs {
+        self.used_beside(|beside, runs| beside == Beside::Asked || runs.by == By::Person || needs_permit(&runs.work))
+    }
+
+    fn used_beside(&self, counts: impl Fn(Beside, &Runs<A::Work>) -> bool) -> Needs {
+        let sides = Beside::ALL.into_iter().zip(&self.sides);
+        let runs = sides.filter_map(|(beside, side)| Some((beside, side.runs.as_ref()?)));
+        let counted = runs.filter(|(beside, runs)| runs.number.is_some() && counts(*beside, runs));
+        counted.fold(Needs::NOTHING, |all, (_, runs)| all.or(runs.work.needs()))
+    }
+
     /// What this job without a screen found. It is there until the next one begins.
     pub fn found_by(&self, number: u32) -> JobFound<'_> {
         let found = self.gave.as_ref().filter(|(of, _)| *of == number);
@@ -344,9 +366,15 @@ impl<A: App> Shell<A> {
     /// How the card is, whenever that changes. Every area that is open hears of it, and a screen that waited for a card goes
     /// on by itself. While something [critical](Says::Critical) goes on they hear it after that.
     pub fn sd_card(&mut self, card: SdCard) {
-        let was_missing = self.card == Some(SdCard::Missing);
-        // When the device starts there is a card already, and nobody put it in.
-        self.is_put_in = was_missing || self.is_put_in && self.card == Some(SdCard::Reading);
+        self.card_moved = match (self.card, card) {
+            // When the device starts there is a card already or there is none, and nobody did anything.
+            (None, _) => None,
+            (Some(SdCard::Missing), SdCard::Missing)
+            | (Some(SdCard::Reading), SdCard::Ready { .. } | SdCard::Bad(_)) => self.card_moved,
+            (Some(SdCard::Missing), _) => Some(Moved::In),
+            (Some(_), SdCard::Missing) => Some(Moved::Out),
+            _ => None,
+        };
         (self.card, self.card_news, self.is_stale) = (Some(card), Some(card), true);
         self.tell_of_card();
     }
@@ -359,21 +387,31 @@ impl<A: App> Shell<A> {
             change = app.sd_card(card, device);
             change
         });
-        if core::mem::take(&mut self.is_put_in) && !self.is_locked() && self.scene.is_none() {
-            let signal = match card {
-                SdCard::Ready { .. } => Some(Signal::Done),
-                // The screen that came says so already.
-                SdCard::Bad(_) if change == Change::Stay => Some(Signal::Failed),
-                SdCard::Reading => {
-                    self.is_put_in = true;
-                    None
-                }
-                SdCard::Bad(_) | SdCard::Missing => None,
-            };
-            if signal.is_some() {
-                self.say_once(signal.map(Signal::pattern));
-            }
+        if self.is_locked() || self.scene.is_some() {
+            self.card_moved = None;
         }
+        let signal = match (self.card_moved.take(), card) {
+            (Some(Moved::In), SdCard::Ready { .. }) => Some(Signal::Done),
+            // The screen that came says so already.
+            (Some(Moved::In), SdCard::Bad(_)) if change == Change::Stay => Some(Signal::Failed),
+            (moved @ Some(Moved::In), SdCard::Reading) => {
+                self.card_moved = moved;
+                None
+            }
+            (Some(Moved::Out), SdCard::Missing) if !self.says_of_card() => Some(Signal::Attention),
+            _ => None,
+        };
+        if signal.is_some() {
+            self.say_once(signal.map(Signal::pattern));
+        }
+    }
+
+    /// Whether the person hears without this that the card is out: from the screen that is on, or from a work that has
+    /// something to do with the card, which fails now or let go of it.
+    fn says_of_card(&self) -> bool {
+        let is_news = matches!(self.nature().says, Says::Signal(signal) if !signal.pattern().lasts() || signal == Signal::Attention);
+        let is_at_work = |work: &A::Work| matches!(work.effect(), Effect::Changes | Effect::Replaces);
+        is_news || self.given.as_ref().is_some_and(|given| given.is_wanted && is_at_work(&given.work))
     }
 
     /// So many bytes more are needed for what this job saves. Whoever does it says so before its end, which is

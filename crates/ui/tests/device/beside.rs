@@ -2,8 +2,8 @@
 
 //! What goes on beside a screen, what changes while it goes on, and a card that is not as the work needs it.
 
-use oxiflipper_design::Key;
-use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, SignalSendResult, TagRead};
+use oxiflipper_design::{Key, Signal};
+use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, SignalSend, SignalSendResult, TagRead};
 use oxiflipper_ui::{Beside, By, Ending, Order, SdCard, Ticket, Told};
 
 use super::stand_in::{
@@ -238,6 +238,69 @@ fn what_the_card_refuses_waits_for_the_person() {
     }
 }
 
+/// Sending ends with the lock, and so does what listens where no screen says that it goes on.
+#[test]
+fn what_was_left_listening_is_heard_behind_the_lock() {
+    let mut desk = Desk::radio("Sweep");
+    let jobs = desk.begins();
+    let (sweep, _) = *jobs.iter().find(|(_, work)| matches!(work, Does::Sweep { .. })).expect("it began");
+    desk.device.shell.lock();
+    desk.device.wait(1000);
+    assert!(desk.device.shell.is_locked() && desk.device.shell.wants(sweep));
+    desk.device.shell.started();
+    desk.tell(sweep, Told::Found(7));
+    assert_eq!(desk.device.shell.started(), Some(Signal::Done.pattern()));
+
+    desk.device.hold(Key::Back);
+    assert!(!desk.device.shell.is_locked() && desk.device.shell.wants(sweep));
+    assert_eq!(desk.screen(), "radio.sweep");
+}
+
+/// Nobody has to look at the display for it. A screen that says it has its own signal, which is the same one.
+#[test]
+fn a_card_that_comes_out_calls_the_person_once() {
+    let mut desk = Desk::new();
+    desk.device.shell.started();
+    desk.device.shell.sd_card(SdCard::Missing);
+    assert_eq!(desk.device.shell.started(), Some(Signal::Attention.pattern()));
+    desk.device.shell.sd_card(SdCard::Missing);
+    assert_eq!(desk.device.shell.started(), None);
+
+    let mut empty = Device::new();
+    empty.shell.started();
+    empty.shell.sd_card(SdCard::Missing);
+    assert_eq!(empty.shell.started(), None, "it was never there");
+}
+
+/// A program opens the same area over a trouble with the card, and has one there too.
+#[test]
+fn a_trouble_with_the_card_is_still_said_after_another_one() {
+    let two = || {
+        let mut desk = saves(ProblemCode::CardLocked);
+        assert_eq!(desk.device.shell.open("radio", None), Ok(()));
+        desk.device.wait(1500);
+        desk.row("Save");
+        let jobs = desk.begins();
+        let (save, _) = *jobs.iter().find(|(_, work)| *work == Does::Save).expect("it began");
+        desk.tell(save, Told::Over(Ending::Failed(ProblemCode::Full)));
+        assert_eq!(desk.screen(), "sdcard.full");
+        desk
+    };
+    let mut desk = two();
+    desk.device.press(Key::Back);
+    desk.device.press(Key::Back);
+    assert_eq!(desk.screen(), "sdcard.locked");
+
+    // The card that comes back meanwhile is in the way of neither.
+    let mut desk = two();
+    desk.device.shell.sd_card(SdCard::Missing);
+    desk.device.shell.sd_card(READY);
+    assert_eq!(desk.screen(), "radio");
+    desk.device.press(Key::Back);
+    assert_eq!(desk.screen(), "radio");
+    assert!(desk.begins().iter().all(|(_, work)| *work != Does::Save));
+}
+
 #[test]
 fn the_card_can_be_in_the_way_of_two_areas_at_once() {
     let mut desk = saves(ProblemCode::InTheWay);
@@ -277,4 +340,27 @@ fn an_operation_without_a_screen_leaves_what_is_open() {
     desk.device.press(Key::Back);
     assert!(!desk.device.shell.wants(3), "Back stops a program");
     assert_eq!((desk.screen().as_str(), desk.device.row()), ("front.left", Some(1)));
+}
+
+/// Two go on together only where they share no part of the device, whoever was first.
+#[test]
+fn a_program_takes_no_radio_from_what_goes_on() {
+    let ask =
+        |desk: &mut Desk, number, request| desk.device.shell.ask(number, &request, None).map(|order| order.beside);
+    let mut desk = Desk::radio("Sweep");
+    assert!(!desk.begins().is_empty());
+    assert_eq!(ask(&mut desk, 1, LOOK), Err(ProblemCode::Busy));
+    let mut desk = Desk::radio("Save");
+    assert!(!desk.begins().is_empty());
+    assert_eq!(ask(&mut desk, 1, LOOK), Ok(Some(Beside::Asked)), "a file needs no radio");
+
+    let mut desk = Desk::new();
+    desk.device.wait(3000);
+    let send = Request::SignalSend(SignalSend { path: "/ext/subghz/Gate.sub", button: "", times: 0, is_held: false });
+    assert!(ask(&mut desk, 1, LOOK).is_ok());
+    let before = desk.screen();
+    assert_eq!(ask(&mut desk, 2, send), Err(ProblemCode::Busy));
+    assert_eq!(desk.screen(), before);
+    desk.tell(1, Told::Over(Ending::Done));
+    assert_eq!(ask(&mut desk, 3, send), Ok(None));
 }

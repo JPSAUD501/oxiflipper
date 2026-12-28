@@ -9,12 +9,12 @@ use core::{
 use embassy_futures::{
     join::join,
     poll_once,
-    select::{Either3, select3},
+    select::{Either, Either3, select, select3},
 };
 use embassy_time::{Duration, Timer};
 use oxiflipper_usb::{Driver, Gone, Reader, Signals};
 
-use crate::{Speaks, Tally};
+use crate::{Own, Speaks, Tally};
 
 /// This many bytes leave without a pause between them, when they come together. A message of Modbus has no more.
 pub const MOST: usize = 256;
@@ -28,6 +28,7 @@ const FOLLOWS: Duration = Duration::from_millis(2);
 
 pub(crate) struct ToPin<'t> {
     tally: &'t Tally,
+    own: &'t Own,
     /// One is on its way out, while the other gets what comes meanwhile.
     batches: [Batch; 2],
 }
@@ -41,8 +42,9 @@ struct Batch {
 }
 
 impl<'t> ToPin<'t> {
-    pub const fn new(tally: &'t Tally) -> Self {
-        Self { tally, batches: [Batch::new(), Batch::new()] }
+    pub fn new(tally: &'t Tally, own: &'t Own) -> Self {
+        own.is_on(true);
+        Self { tally, own, batches: [Batch::new(), Batch::new()] }
     }
 
     /// Ends once the computer `changed` the line, when all that it had said before that is on the wire.
@@ -53,7 +55,7 @@ impl<'t> ToPin<'t> {
         signals: &Signals<'d>,
         changed: impl AsyncFn(),
     ) {
-        let tally = self.tally;
+        let (tally, own) = (self.tally, self.own);
         let [now, next] = &mut self.batches;
         let (mut now, mut next) = (now, next);
         loop {
@@ -63,7 +65,7 @@ impl<'t> ToPin<'t> {
                 is_said.set(true);
             };
             // They are asked in this order, so the second sees at once when the first is done.
-            let ((), is_last) = join(say, next.gather(reader, signals, tally, &is_said, &changed)).await;
+            let ((), is_last) = join(say, next.gather(reader, signals, tally, own, &is_said, &changed)).await;
             core::mem::swap(&mut now, &mut next);
             if is_last {
                 now.say(speaks, tally).await;
@@ -93,10 +95,14 @@ impl Batch {
         reader: &mut Reader<'d, D>,
         signals: &Signals<'d>,
         tally: &Tally,
+        own: &Own,
         is_said: &Cell<bool>,
         changed: &impl AsyncFn(),
     ) -> bool {
         loop {
+            if self.count == 0 {
+                (self.count, self.is_cut) = (own.take(&mut self.bytes), false);
+            }
             let (is_empty, is_full) = (self.count == 0, self.count > MOST - PACKET);
             let is_cut = self.is_cut && !is_full;
             let goes = async {
@@ -112,7 +118,14 @@ impl Batch {
                 if is_full {
                     pending::<()>().await;
                 }
-                self.read(reader, signals).await
+                let read = self.read(reader, signals);
+                if !is_empty {
+                    return Some(read.await);
+                }
+                match select(read, own.arrive()).await {
+                    Either::First(count) => Some(count),
+                    Either::Second(()) => None,
+                }
             };
             match select3(changed(), more, goes).await {
                 Either3::First(()) => {
@@ -123,7 +136,7 @@ impl Batch {
                     }
                     return true;
                 }
-                Either3::Second(count) => self.took(count, tally),
+                Either3::Second(count) => count.into_iter().for_each(|count| self.took(count, tally)),
                 Either3::Third(()) => return false,
             }
         }
@@ -152,6 +165,6 @@ impl Drop for ToPin<'_> {
     /// Some of what was on its way may be on the wire. Nobody knows how much, so all of it counts.
     fn drop(&mut self) {
         let left: usize = self.batches.iter().map(|batch| batch.count).sum();
-        self.tally.lost_to_pin(left as u32);
+        self.tally.lost_to_pin((left + self.own.is_on(false)) as u32);
     }
 }

@@ -2567,6 +2567,8 @@ pub mod oxi {
         /// Something else in the device has the cable or the radio.
         InUse = 3,
         NoBluetooth = 4,
+        /// It is on the cable, and sleeps. "computer.connect" asks it to wake up, which not every computer lets a keyboard do.
+        Asleep = 5,
     }
 
     impl TryFrom<Value<'_>> for ComputerReadResultState {
@@ -2579,6 +2581,7 @@ pub mod oxi {
                 2 => Self::Connected,
                 3 => Self::InUse,
                 4 => Self::NoBluetooth,
+                5 => Self::Asleep,
                 _ => return Err(Broken::Value),
             })
         }
@@ -7070,6 +7073,34 @@ pub mod oxi {
         }
     }
 
+    /// Sends bytes to the pin of the `serial.open` that goes on, between those of the computer. The answer comes when the Flipper has them, and `to_pin` of that job counts them when they are out. BUSY is for as long as the ones before still go out, and NOT_FOUND when no program has a port open.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SerialInsert<'a> {
+        pub data: &'a [u8],
+    }
+
+    impl<'a> Read<'a> for SerialInsert<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.data = value.bytes(64)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SerialInsertResult {
+        /// The number of that `serial.open`.
+        pub job: u32,
+    }
+
+    impl Write for SerialInsertResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.job));
+        }
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ChipsFindResult<'a> {
         /// How many answered.
@@ -7537,7 +7568,7 @@ pub mod oxi {
     /// Reads the screen as data.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ScreenLook {
-        /// The first row to read, in a list that is longer than one answer.
+        /// The first row or line to read, where there are more than one answer has.
         pub first: u32,
     }
 
@@ -7657,6 +7688,28 @@ pub mod oxi {
         }
     }
 
+    /// Types a text on the keyboard that is on the screen, all of it or nothing, and gives the screen that comes after. OK is on its "Save" by then, when the text can be saved, and "screen.press" saves it. With no keyboard there it is NOT_FOUND. A password is only for the person to type, so that is REFUSED. A letter that this text cannot have, or more of them than it has room for, is INVALID.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScreenType<'a> {
+        /// Of the screen that was read. 0 types it whatever the screen is.
+        pub revision: u32,
+        pub text: &'a str,
+        /// In the place of what is there before the cursor. The ending of the name of a file is after it, and stays.
+        pub is_instead: bool,
+    }
+
+    impl<'a> Read<'a> for ScreenType<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.revision = value.uint32()?,
+                2 => self.text = value.text(255)?,
+                3 => self.is_instead = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScreenAction<'a> {
         pub label: &'a str,
@@ -7681,6 +7734,8 @@ pub mod oxi {
         pub value: &'a str,
         pub is_selected: bool,
         pub ok: Option<ScreenAction<'a>>,
+        /// It is not read yet, so its text says nothing. "screen.choose" goes to it and does nothing else, and a moment later it is here, with those around it.
+        pub is_coming: bool,
     }
 
     impl Write for ScreenRow<'_> {
@@ -7694,6 +7749,7 @@ pub mod oxi {
             if let Some(message) = &self.ok {
                 to.message(5, message);
             }
+            to.number(6, u64::from(self.is_coming));
         }
     }
 
@@ -7718,6 +7774,12 @@ pub mod oxi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScreenLines<'a> {
         pub lines: &'a [Text<'a>],
+        /// How many there are, and the place of the first one here.
+        pub count: u32,
+        pub first: u32,
+        /// The screen has only a part of a long file. So many bytes of it are before that part and after it, and Up and Down lead there.
+        pub bytes_before: u32,
+        pub bytes_after: u32,
     }
 
     impl Write for ScreenLines<'_> {
@@ -7725,6 +7787,10 @@ pub mod oxi {
             for item in self.lines.iter().take(10) {
                 to.message(1, item);
             }
+            to.number(2, u64::from(self.count));
+            to.number(3, u64::from(self.first));
+            to.number(4, u64::from(self.bytes_before));
+            to.number(5, u64::from(self.bytes_after));
         }
     }
 
@@ -10095,6 +10161,7 @@ pub mod oxi {
         TagRead(TagRead),
         SignalSend(SignalSend<'a>),
         CardFormat(CardFormat),
+        ScreenType(ScreenType<'a>),
         FileFind(FileFind<'a>),
         FileTree(FileTree<'a>),
         FileCopy(FileCopy<'a>),
@@ -10157,6 +10224,7 @@ pub mod oxi {
         ModulesLook,
         SerialWrite(SerialWrite<'a>),
         SerialRead(SerialRead),
+        SerialInsert(SerialInsert<'a>),
         SettingsList(SettingsList<'a>),
         SettingsGet(SettingsGet<'a>),
         SettingsSet(SettingsSet<'a>),
@@ -10293,6 +10361,7 @@ pub mod oxi {
                 13 => Self::TagRead(value.message()?),
                 14 => Self::SignalSend(value.message()?),
                 15 => Self::CardFormat(value.message()?),
+                16 => Self::ScreenType(value.message()?),
                 20 => Self::FileFind(value.message()?),
                 21 => Self::FileTree(value.message()?),
                 22 => Self::FileCopy(value.message()?),
@@ -10403,6 +10472,7 @@ pub mod oxi {
                 }
                 251 => Self::SerialWrite(value.message()?),
                 252 => Self::SerialRead(value.message()?),
+                253 => Self::SerialInsert(value.message()?),
                 260 => Self::SettingsList(value.message()?),
                 261 => Self::SettingsGet(value.message()?),
                 262 => Self::SettingsSet(value.message()?),
@@ -10612,6 +10682,7 @@ pub mod oxi {
         ScreenImage(ScreenImageResult<'a>),
         ScreenChoose(Screen<'a>),
         ScreenPress(Screen<'a>),
+        ScreenType(Screen<'a>),
         ConnectionList(ConnectionListResult<'a>),
         ConnectionLeave,
         Problem(Problem),
@@ -10622,6 +10693,7 @@ pub mod oxi {
         FindSave(FindState<'a>),
         LoginRead(LoginResult<'a>),
         LoginOpen(LoginResult<'a>),
+        SerialInsert(SerialInsertResult),
         SettingsList(SettingsListResult<'a>),
         SettingsGet(SettingsGetResult<'a>),
         SettingsSet(SettingsSetResult<'a>),
@@ -10677,6 +10749,7 @@ pub mod oxi {
                 Self::ScreenImage(message) => (10, message),
                 Self::ScreenChoose(message) => (11, message),
                 Self::ScreenPress(message) => (12, message),
+                Self::ScreenType(message) => (16, message),
                 Self::ConnectionList(message) => (80, message),
                 Self::ConnectionLeave => (81, &Nothing),
                 Self::Problem(message) => (100, message),
@@ -10687,6 +10760,7 @@ pub mod oxi {
                 Self::FindSave(message) => (143, message),
                 Self::LoginRead(message) => (160, message),
                 Self::LoginOpen(message) => (161, message),
+                Self::SerialInsert(message) => (253, message),
                 Self::SettingsList(message) => (260, message),
                 Self::SettingsGet(message) => (261, message),
                 Self::SettingsSet(message) => (262, message),
@@ -10771,7 +10845,7 @@ pub mod oxi {
         Busy = 6,
         /// What was asked makes no sense.
         Invalid = 7,
-        /// There is no such file, job or row.
+        /// There is no such file, job or row, or no keyboard on the screen.
         NotFound = 8,
         /// The screen is not the one that was read. Look again.
         Changed = 9,
@@ -11739,6 +11813,7 @@ pub mod oxi {
         TagRead,
         SignalSend,
         CardFormat,
+        ScreenType,
         FileFind,
         FileTree,
         FileCopy,
@@ -11801,6 +11876,7 @@ pub mod oxi {
         ModulesLook,
         SerialWrite,
         SerialRead,
+        SerialInsert,
         SettingsList,
         SettingsGet,
         SettingsSet,
@@ -11929,6 +12005,7 @@ pub mod oxi {
                 Self::TagRead => "tag.read",
                 Self::SignalSend => "signal.send",
                 Self::CardFormat => "card.format",
+                Self::ScreenType => "screen.type",
                 Self::FileFind => "file.find",
                 Self::FileTree => "file.tree",
                 Self::FileCopy => "file.copy",
@@ -11991,6 +12068,7 @@ pub mod oxi {
                 Self::ModulesLook => "modules.look",
                 Self::SerialWrite => "serial.write",
                 Self::SerialRead => "serial.read",
+                Self::SerialInsert => "serial.insert",
                 Self::SettingsList => "settings.list",
                 Self::SettingsGet => "settings.get",
                 Self::SettingsSet => "settings.set",
@@ -12249,6 +12327,7 @@ pub mod oxi {
                 Self::ScreenChoose
                 | Self::ScreenPress
                 | Self::SignalSend
+                | Self::ScreenType
                 | Self::FindStart
                 | Self::BadusbType
                 | Self::ComputerConnect
@@ -12264,6 +12343,7 @@ pub mod oxi {
                 | Self::SerialOpen
                 | Self::ChipsWrite
                 | Self::SerialWrite
+                | Self::SerialInsert
                 | Self::TagUse
                 | Self::RfidSend
                 | Self::SubghzRepeat
@@ -12440,6 +12520,7 @@ pub mod oxi {
                 Self::TagRead(_) => Operation::TagRead,
                 Self::SignalSend(_) => Operation::SignalSend,
                 Self::CardFormat(_) => Operation::CardFormat,
+                Self::ScreenType(_) => Operation::ScreenType,
                 Self::FileFind(_) => Operation::FileFind,
                 Self::FileTree(_) => Operation::FileTree,
                 Self::FileCopy(_) => Operation::FileCopy,
@@ -12502,6 +12583,7 @@ pub mod oxi {
                 Self::ModulesLook => Operation::ModulesLook,
                 Self::SerialWrite(_) => Operation::SerialWrite,
                 Self::SerialRead(_) => Operation::SerialRead,
+                Self::SerialInsert(_) => Operation::SerialInsert,
                 Self::SettingsList(_) => Operation::SettingsList,
                 Self::SettingsGet(_) => Operation::SettingsGet,
                 Self::SettingsSet(_) => Operation::SettingsSet,

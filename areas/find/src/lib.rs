@@ -84,6 +84,12 @@ const HELP_TEXT: Both = Both(
     ),
 );
 
+/// Of the scenes.
+const KEY: PublicKey = PublicKey([
+    0x01, 0x5E, 0x09, 0x77, 0xAB, 0x20, 0x5B, 0x1C, 0x92, 0x44, 0xD0, 0x3E, 0x67, 0xF8, 0x15, 0xA9, 0x3C, 0x70, 0xE2,
+    0x8B, 0x46, 0xBD, 0x31, 0x9F, 0x02, 0xC7, 0x58, 0x6A,
+]);
+
 /// Digits, two for each byte.
 const ADDRESS_DIGITS: usize = 12;
 /// Of Tile, and of the others.
@@ -879,13 +885,17 @@ impl Area for Find {
         self.is_typed && !matches!(self.screen, Screen::Rows { .. } | Screen::Added | Screen::Help(_))
     }
 
+    fn scenes_with(give: &mut dyn FnMut(&'static str, Self, Options)) {
+        let tag = oxiflipper_findmy::Tag::of_key(&KEY);
+        let standing = Some(Standing { tag: Some(tag), keys: 1, owner: None, silent: None });
+        let screen = Screen::Rows { selected: Item::Address, turns: None };
+        let options = Options { show_address: true, ..Options::default() };
+        give("shown-address", Self { standing, ..Self::new(screen) }, options);
+    }
+
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
         const FILE: &str = "/ext/apps_data/findmy/keys_c15e0977ab20.keys";
         const LOG: &str = "/ext/apps_data/findmy/C1-5E-09-77-AB-20_2026-12-25 10_20_30.txt";
-        const KEY: PublicKey = PublicKey([
-            0x01, 0x5E, 0x09, 0x77, 0xAB, 0x20, 0x5B, 0x1C, 0x92, 0x44, 0xD0, 0x3E, 0x67, 0xF8, 0x15, 0xA9, 0x3C, 0x70,
-            0xE2, 0x8B, 0x46, 0xBD, 0x31, 0x9F, 0x02, 0xC7, 0x58, 0x6A,
-        ]);
         let tag = oxiflipper_findmy::Tag::of_key(&KEY);
         let standing = |owner| Standing { tag: Some(tag), keys: 1, owner, silent: None };
         let rows =

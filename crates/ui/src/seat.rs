@@ -4,6 +4,7 @@
 
 use core::mem::needs_drop;
 
+use oxiflipper_app::Needs;
 use oxiflipper_design::Touch;
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Reply, Request};
 use oxiflipper_stays::Stays;
@@ -293,6 +294,7 @@ fn own<'a, R: OnLine<LINE>, const LINE: usize>(
 pub trait Screens<R: Registry> {
     fn open(&mut self, to: To<'_>, with: &mut With<'_, '_, R>) -> Option<()>;
     fn ask(&mut self, request: &Request<'_>, with: &mut With<'_, '_, R>) -> Result<(), ProblemCode>;
+    fn takes(&mut self, request: &Request<'_>) -> Option<Result<(), ProblemCode>>;
     fn card(&self) -> &'static Card;
     /// The one that has the screen that is on.
     fn part(&self) -> PartId;
@@ -316,6 +318,8 @@ pub trait Screens<R: Registry> {
     fn renew(&mut self, last: &mut u32);
     /// What its screen wanted then.
     fn work(&self) -> Option<Ticket>;
+    /// What its screen wants now needs this.
+    fn needs(&self) -> Needs;
     /// Somebody keeps the ticket of what its screen wants now, until that begins.
     fn keeps(&mut self);
     /// This one is given to whoever does it. `is_new` is whether it begins, or goes on with another value.
@@ -340,6 +344,10 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Screens<R> for Seat<R, LINE,
     fn ask(&mut self, request: &Request<'_>, with: &mut With<'_, '_, R>) -> Result<(), ProblemCode> {
         let code = self.code.as_ref().ok_or(ProblemCode::Unsupported)?;
         code.ask(&mut self.room.area, request, &mut with.around(<R as OnLine<LINE>>::options_mut))
+    }
+
+    fn takes(&mut self, request: &Request<'_>) -> Option<Result<(), ProblemCode>> {
+        self.at_work().and_then(|(code, area, _)| code.takes(area, request))
     }
 
     fn card(&self) -> &'static Card {
@@ -430,6 +438,10 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Screens<R> for Seat<R, LINE,
     fn work(&self) -> Option<Ticket> {
         self.there()?;
         self.room.works.now().map(|kept| self.ticket(kept))
+    }
+
+    fn needs(&self) -> Needs {
+        self.there().and_then(|(code, area)| code.work(area)).map_or(Needs::NOTHING, |work| crate::Work::needs(&work))
     }
 
     fn keeps(&mut self) {

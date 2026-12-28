@@ -24,6 +24,8 @@ const PUT_ONE_IN: Both = Both("Put one in to open this", "Coloque um para abrir 
 const PART_MISSING: Both = Both("Part missing", "Falta uma parte");
 const NOT_ON_IT: Both = Both("It is not on the SD card", "Não está no cartão SD");
 const PART_DAMAGED: Both = Both("Part damaged", "Parte com defeito");
+const OTHER_VERSION: Both = Both("Another version", "Outra versão");
+const OF_OTHER_VERSION: Both = Both("Update with this card in it", "Atualize com este cartão nele");
 const FILE_IS_ON_IT: Both = Both("Its file is on the SD card", "O arquivo está no cartão SD");
 const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
 const HAD_PROBLEM: Both = Both("It had a problem", "Teve um problema");
@@ -105,6 +107,8 @@ enum Trouble {
     Reading,
     NotRead,
     Missing,
+    /// The card has the parts of another firmware, as after an update that did not get to its end.
+    OtherVersion,
     Damaged,
     Other,
 }
@@ -144,7 +148,8 @@ impl Loading {
             | (ProblemCode::NoCard, None) => Trouble::NoCard,
             (ProblemCode::NoCard | ProblemCode::CardUnreadable, _) => Trouble::NotRead,
             (ProblemCode::NotFound, _) => Trouble::Missing,
-            (ProblemCode::Damaged | ProblemCode::Changed | ProblemCode::Unsupported, _) => Trouble::Damaged,
+            (ProblemCode::Unsupported, _) => Trouble::OtherVersion,
+            (ProblemCode::Damaged | ProblemCode::Changed, _) => Trouble::Damaged,
             _ => Trouble::Other,
         })
     }
@@ -155,8 +160,8 @@ impl Loading {
             Trouble::Reading => None,
             // It goes on by itself as soon as there is one, when somebody says how the card is.
             Trouble::NoCard => card.is_none().then_some(Lead::Again),
-            Trouble::Missing | Trouble::Damaged if can_repair => Some(Lead::Repair),
-            Trouble::NotRead | Trouble::Missing | Trouble::Damaged | Trouble::Other => Some(Lead::Again),
+            Trouble::Missing | Trouble::OtherVersion | Trouble::Damaged if can_repair => Some(Lead::Repair),
+            _ => Some(Lead::Again),
         }
     }
 
@@ -188,6 +193,7 @@ impl Loading {
             Trouble::NoCard => ("no-card", Icon::SdCard, card::MISSING, PUT_ONE_IN),
             Trouble::NotRead => ("not-read", Icon::SdCard, card::NOT_READ, card::TRY_ANOTHER),
             Trouble::Missing => ("missing", Icon::SdCard, PART_MISSING, NOT_ON_IT),
+            Trouble::OtherVersion => ("other-version", Icon::SdCard, OTHER_VERSION, OF_OTHER_VERSION),
             Trouble::Damaged => ("damaged", Icon::SdCard, PART_DAMAGED, FILE_IS_ON_IT),
             Trouble::Other => ("failed", Icon::Warning, DOES_NOT_OPEN, HAD_PROBLEM),
         };
@@ -211,6 +217,7 @@ impl Loading {
             (Some(ProblemCode::NoCard), SdCard::Reading),
             (Some(ProblemCode::CardUnreadable), READY),
             (Some(ProblemCode::NotFound), READY),
+            (Some(ProblemCode::Unsupported), READY),
             (Some(ProblemCode::Damaged), READY),
             (Some(ProblemCode::Failed), READY),
         ] {

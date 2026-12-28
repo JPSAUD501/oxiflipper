@@ -283,7 +283,7 @@ impl Tamagotchi {
         match touch {
             Touch::Press(key) => self.down |= 1 << key as usize,
             Touch::Release(key) => self.down &= !(1 << key as usize),
-            Touch::Repeat(_) | Touch::Hold(_) => return change,
+            _ => return change,
         }
         self.press();
         change

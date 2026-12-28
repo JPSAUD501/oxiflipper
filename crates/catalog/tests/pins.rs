@@ -18,7 +18,7 @@ use oxiflipper_ports::{
 use oxiflipper_pretend::{Device as Pretend, Tasks};
 use oxiflipper_protocol::oxi::{
     ChipsRead, ChipsWrite, DoorRead, Effect, PinsPower, PinsPowerRail, PinsSet, PinsWatch, ProblemCode, Request,
-    ScreenContent, SerialOpen, SerialOpenPort, SerialRead, SerialWrite,
+    ScreenContent, SerialInsert, SerialOpen, SerialOpenPort, SerialRead, SerialWrite,
 };
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Beside, Ending, Language, Order, Place, SdCard, Told, Work as _};
@@ -62,6 +62,11 @@ impl Room {
             let header = self.device.header.clone();
             let (mut pins, mut power, mut wires) = (header.pins, header.power, header.wires);
             let (mut bridge, mut ear, mut reader) = (header.bridge, header.ear, header.reader);
+            let changes = running.changes();
+            let change = || match changes.take()?.0.work {
+                Work::Pins(work) => Some(work),
+                _ => None,
+            };
             let parts = Parts {
                 pins: &mut pins,
                 power: &mut power,
@@ -73,6 +78,7 @@ impl Room {
                 files: Files::new(&self.desks[lane]),
                 slot: Slot::new(&self.desks[lane]),
                 clock: &self.device.clock,
+                change: &change,
             };
             let permit = permit.as_ref().map(|permit| permit as &dyn ports::Permit);
             let (stop, tell) = (running.stop(), running.tell());
@@ -233,9 +239,13 @@ impl World<'_> {
         self.tasks.run_for(&self.room.device.clock, 10);
         [FRONT, BESIDE].into_iter().for_each(|lane| self.hear(lane, device));
         for (lane, going) in self.going.into_iter().enumerate() {
-            if let Some((number, effect)) = going
-                && !device.shell.wants(number)
+            let Some((number, effect)) = going else { continue };
+            if lane == FRONT
+                && let Some(order) = device.change(number)
             {
+                assert!(self.room.lanes[lane].jobs.change(number, (order, None)));
+            }
+            if !device.shell.wants(number) {
                 let why = if effect == Effect::Sends { Why::LetGo } else { Why::Person };
                 self.room.lanes[lane].jobs.stop(number, why);
             }
@@ -849,6 +859,40 @@ fn a_program_that_asks_for_nonsense_gets_nothing() {
     let open = SerialOpen { port: SerialOpenPort::Pins1516, lines, ..SerialOpen::default() };
     assert_eq!(stage.ask(&Request::SerialOpen(open)), Err(ProblemCode::Invalid));
     assert_eq!(stage.device.screen(), "home.favorites");
+}
+
+/// All of it goes out in its order and once, through the port that a program opened and no other.
+#[test]
+fn a_program_writes_to_the_port_that_it_opened() {
+    let room = Room::new();
+    let bridge = &room.device.header.bridge;
+    let mut stage = Stage::at(&room, "pins.serial");
+    let write =
+        |stage: &mut Stage<'_>, data: &[u8]| stage.device.shell.bring(&Request::SerialInsert(SerialInsert { data }));
+    assert_eq!(write(&mut stage, b"AT"), Err(ProblemCode::NotFound));
+    stage.press(&[Key::Ok]);
+    assert!(bridge.how().is_some());
+    assert_eq!(write(&mut stage, b"AT"), Err(ProblemCode::NotFound), "the person opened this one");
+    stage.press(&[Key::Back, Key::Back]);
+    // What a person stops stays quiet for a while.
+    stage.wait(10_000);
+
+    let open = SerialOpen { speed: 9600, ..SerialOpen::default() };
+    stage.ask(&Request::SerialOpen(open)).expect("it can begin");
+    stage.wait(100);
+    let long = [b'x'; 64];
+    let mut whole = Vec::new();
+    for data in [&b"AT\r\n"[..], b"AT\r\n", &long] {
+        assert_eq!(write(&mut stage, data), Ok(stage.world.asked));
+        assert_eq!(write(&mut stage, b"AT"), Err(ProblemCode::Busy), "the ones before did not go out yet");
+        stage.wait(50);
+        whole.extend(data);
+        assert_eq!(bridge.sent(), whole);
+    }
+    assert_eq!(write(&mut stage, &[b'x'; 65]), Err(ProblemCode::Invalid));
+    assert!(bridge.how().is_some_and(|how| how.speed == Some(9600)), "it is the same job");
+    stage.press(&[Key::Back]);
+    assert_eq!(write(&mut stage, b"AT"), Err(ProblemCode::StoppedByPerson));
 }
 
 /// An adapter that a program opened is as the program wants it, and the settings of the person stay.

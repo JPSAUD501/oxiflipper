@@ -114,6 +114,12 @@ pub trait Guest: Sync {
         false
     }
 
+    /// It brings the computer or the phone that the screen under it may wait for, as the code of a pairing does. So it comes
+    /// over that one at once, whoever asked for what it does.
+    fn pairs(&self) -> bool {
+        false
+    }
+
     /// The operation that it is the question for, when that needs the yes of the person: see [`Operation::needs_yes`].
     fn operation(&self) -> Option<Operation> {
         None
@@ -345,6 +351,16 @@ impl Guests {
         self.tidy();
     }
 
+    /// What it was for came without an answer, so nobody waits for one and there is nothing to say.
+    pub fn is_settled(&mut self) {
+        if let Some(on) = self.on.take()
+            && let Some(slot) = self.slot_mut(on.number)
+        {
+            slot.state = State::Told;
+        }
+        self.tidy();
+    }
+
     fn here(&self) -> Option<(On, &Arrival)> {
         self.here_since().map(|(on, arrival, _)| (on, arrival))
     }
@@ -357,6 +373,11 @@ impl Guests {
 
     pub const fn is_on(&self) -> bool {
         self.on.is_some()
+    }
+
+    /// Whether the one that is on [does](Guest::pairs).
+    pub fn pairs(&self) -> bool {
+        self.here().is_some_and(|(_, arrival)| arrival.guest.pairs())
     }
 
     pub fn rank(&self) -> Option<Rank> {
@@ -374,18 +395,18 @@ impl Guests {
     }
 
     /// The one that comes next, if it may take the place of the one that is on.
-    pub fn next(&self) -> Option<(u32, Rank)> {
-        let of = |slot: &Slot| (slot.number, slot.arrival.guest.rank());
+    pub fn next(&self) -> Option<(u32, &'static dyn Guest)> {
+        let of = |slot: &Slot| (slot.number, slot.arrival.guest);
         // The numbers go up, and `max_by_key` gives the last of several.
-        let next = self.waiting().map(of).max_by_key(|(number, rank)| (*rank, core::cmp::Reverse(*number)))?;
-        self.rank().is_none_or(|on| next.1 > on).then_some(next)
+        let next = self.waiting().map(of).max_by_key(|(number, guest)| (guest.rank(), core::cmp::Reverse(*number)))?;
+        self.rank().is_none_or(|on| next.1.rank() > on).then_some(next)
     }
 
     /// The same, of those that come over a program that has the display.
-    pub fn next_over_lent(&self) -> Option<(u32, Rank)> {
+    pub fn next_over_lent(&self) -> Option<(u32, &'static dyn Guest)> {
         let cannot_wait = self.waiting().filter(|slot| slot.arrival.guest.cannot_wait());
-        let of = |slot: &Slot| (slot.number, slot.arrival.guest.rank());
-        cannot_wait.map(of).max_by_key(|(number, rank)| (*rank, core::cmp::Reverse(*number)))
+        let of = |slot: &Slot| (slot.number, slot.arrival.guest);
+        cannot_wait.map(of).max_by_key(|(number, guest)| (guest.rank(), core::cmp::Reverse(*number)))
     }
 
     /// The lock says so, without what it is.

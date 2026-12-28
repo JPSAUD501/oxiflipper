@@ -2,6 +2,7 @@
 
 //! What the [`Shell`](crate::Shell) and the screens in it tell each other.
 
+use oxiflipper_app::Needs;
 use oxiflipper_design::{Pattern, Signal, Touch, system::ASKING};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 
@@ -34,6 +35,8 @@ pub struct Device<'a> {
     /// What somebody turns on or off that lasts.
     pub(crate) turns: &'a mut Option<(Beside, bool)>,
     pub(crate) goes: Goes,
+    /// What goes on beside the screen uses and does not give to a program.
+    pub(crate) taken: Needs,
 }
 
 impl Device<'_> {
@@ -257,6 +260,11 @@ pub trait App {
         false
     }
 
+    /// Takes what a program brings for the work that it asked for and that goes on. [`App::work`] has it from then on.
+    fn takes(&mut self, _: &Request<'_>) -> Option<Result<(), ProblemCode>> {
+        None
+    }
+
     /// What the last work gave, for the program that asked for it. Whoever answers it asks as soon as the work is over,
     /// because the screen may be gone after that.
     fn found(&self) -> JobFound<'_> {
@@ -280,7 +288,8 @@ pub struct Nature {
     pub is_awaited: bool,
     /// What OK, Left and Right do right now is for the person alone, because it would let a program do more than they let
     /// it: the switch of a right, the row that takes away a pairing. A program that presses them is refused, and can still
-    /// go to another row. A question of [`Says::Asking`] is that anyway.
+    /// go to another row, but not to another answer of a question. A question of [`Says::Asking`] is that anyway. Back
+    /// is a no, and that is for everyone.
     pub is_only_for_person: bool,
     /// The person leaves this open and does something else, such as to log in at a computer, so the device does not lock
     /// by itself. Unlike work that is awaited, it keeps no light on.
@@ -294,6 +303,12 @@ pub struct Nature {
     pub keeps: Option<Signal>,
     /// The screen shows what a notice would say, or has to be seen without a break. Those wait until it is gone.
     pub keeps_notices: bool,
+    /// It waits for a computer or a phone, and sends nothing before that is there. So the code that pairs one comes over it,
+    /// also while it says that it sends, and it goes on waiting behind that: see [`Guest::pairs`](crate::Guest::pairs).
+    pub is_meeting: bool,
+    /// What it hears comes when nobody looks, so it goes on behind the lock when the person locks the device from here. It
+    /// only listens: what sends, reads a card or saves stops there all the same.
+    pub listens_locked: bool,
 }
 
 impl Nature {
@@ -307,6 +322,8 @@ impl Nature {
         off_after: None,
         keeps: None,
         keeps_notices: false,
+        is_meeting: false,
+        listens_locked: false,
     };
 
     pub(crate) fn pattern(self) -> Option<Pattern> {

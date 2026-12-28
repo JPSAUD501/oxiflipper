@@ -53,7 +53,11 @@ pub enum Does {
     },
     Drive(Drive),
     /// The adapter from serial to USB.
-    Bridge(Bridge),
+    Bridge {
+        how: Bridge,
+        /// What a program has to say through it.
+        sends: Option<Outgoing>,
+    },
     /// Listens to a serial output.
     Hear {
         line: SerialLine,
@@ -221,7 +225,7 @@ impl oxiflipper_ui::Work for Work {
             Does::Drive(drive) if !drive.is_driving() => Effect::Listens,
             Does::Hear { echoes: false, .. } | Does::HearDoor { gives_power: false } => Effect::Listens,
             Does::Talk(talk) if !talk.is_sending() => Effect::Listens,
-            Does::Power { .. } | Does::Drive(_) | Does::Bridge(_) | Does::WriteChip { .. } => Effect::Sends,
+            Does::Power { .. } | Does::Drive(_) | Does::Bridge { .. } | Does::WriteChip { .. } => Effect::Sends,
             Does::Hear { .. } | Does::Talk(_) | Does::HearDoor { .. } => Effect::Sends,
             Does::FiveVolts | Does::LowRail { .. } => Effect::Sends,
             Does::Save { .. } => Effect::Changes,
@@ -244,7 +248,7 @@ impl oxiflipper_ui::Work for Work {
                     .chain(waves)
                     .chain(drive.reads.map(|input| heard(input.pin))))
             }
-            Does::Bridge(Bridge { uart, lines, sends_high, .. })
+            Does::Bridge { how: Bridge { uart, lines, sends_high, .. }, .. }
             | Does::Hear { line: SerialLine { uart, lines, sends_high, .. }, .. }
             | Does::Talk(Talk { line: SerialLine { uart, lines, sends_high, .. }, .. }) => {
                 let turns = sends_high.map(|_| Needs::PIN_A4);
@@ -266,7 +270,7 @@ impl oxiflipper_ui::Work for Work {
             Does::FiveVolts => "pins.power.on",
             Does::LowRail { .. } => "pins.power.low",
             Does::Drive(_) => "pins.set",
-            Does::Bridge(_) => "pins.serial",
+            Does::Bridge { .. } => "pins.serial",
             Does::Hear { .. } => "pins.monitor",
             Does::Talk(_) => "pins.monitor.talk",
             Does::FindChips => "pins.chips",
@@ -277,6 +281,16 @@ impl oxiflipper_ui::Work for Work {
             Does::LookForModules => "pins.modules",
             Does::FreeName { .. } => "pins.name",
             Does::Save { .. } => "pins.save",
+        }
+    }
+
+    /// The adapter goes on as it is when there is something to say through it.
+    fn becomes(&self, next: &Self) -> bool {
+        match (&self.does, &next.does) {
+            (Does::Bridge { how, .. }, Does::Bridge { how: next_how, .. }) => {
+                how == next_how && (self.takes_over, self.until) == (next.takes_over, next.until)
+            }
+            _ => false,
         }
     }
 }
@@ -317,9 +331,8 @@ const fn port(uart: Uart) -> Needs {
     }
 }
 
-/// What two of them share is in the first one.
 fn all(needs: impl IntoIterator<Item = Needs>) -> Needs {
-    needs.into_iter().fold(Needs::NOTHING, |all, one| all.and(one).unwrap_or(all))
+    needs.into_iter().fold(Needs::NOTHING, Needs::or)
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
@@ -343,6 +356,8 @@ pub enum Found {
     /// What went through the adapter since the last time.
     Passed(Passed),
     Computer(Computer),
+    /// All of [`Outgoing`] with this number went out to the pin.
+    Sent(u32),
     /// What a serial output said.
     Said(Few),
     /// All that there was to say went out.
@@ -412,6 +427,13 @@ pub struct Reading {
     pub changes: u32,
     /// In hundredths of a volt, where the pin can be measured.
     pub volts: Option<u16>,
+}
+
+/// What goes out on the pin of the adapter, and its number, so that the same bytes twice are two.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+pub struct Outgoing {
+    pub number: u32,
+    pub bytes: Many<64>,
 }
 
 /// Up to so many bytes, in their order.

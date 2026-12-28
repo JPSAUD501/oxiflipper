@@ -7,7 +7,7 @@ use std::{
     collections::VecDeque,
     future::{pending, poll_fn},
     pin::pin,
-    task::{Poll, Waker},
+    task::{Context, Poll, Waker},
 };
 
 use embassy_futures::{
@@ -15,7 +15,7 @@ use embassy_futures::{
     select::{Either3, select3},
 };
 use embassy_time::{Duration, Timer};
-use oxiflipper_bridge::{Came, Hears, Lost, START, Speaks, Tally, Wire};
+use oxiflipper_bridge::{Came, Hears, Lost, Own, START, Speaks, Tally, Wire};
 use oxiflipper_header::Line;
 use oxiflipper_ports::{Bridge, Computer, Uart};
 use oxiflipper_usb::{LineCoding, ParityType, Raised, Room, Serial, StopBits};
@@ -86,12 +86,16 @@ impl Speaks for Side<'_> {
 
 /// The adapter works for as long as the computer does.
 fn with(pins: &Pins, tally: &Tally, raise: impl FnMut(Raised), work: impl AsyncFnOnce(&Cable)) {
+    with_own(pins, tally, &Own::new(), raise, work);
+}
+
+fn with_own(pins: &Pins, tally: &Tally, own: &Own, raise: impl FnMut(Raised), work: impl AsyncFnOnce(&Cable)) {
     run(async {
         let cable = Cable::default();
         let mut room = Room::default();
         let (mut device, [mut port]) = Serial::start(Driver(cable.clone()), &mut room, None);
         let mut wire = Port(Side(pins), Side(pins));
-        let adapter = oxiflipper_bridge::run(&mut port, &mut wire, raise, &HOW, tally);
+        let adapter = oxiflipper_bridge::run(&mut port, &mut wire, raise, &HOW, tally, own);
         let computer = async {
             cable.set_up().await;
             work(&cable).await;
@@ -180,6 +184,35 @@ fn a_message_leaves_in_one_piece() {
     );
     let heard: Vec<_> = pins.heard.borrow().iter().map(|(_, said)| said.clone()).collect();
     assert_eq!(heard, messages);
+}
+
+#[test]
+fn what_the_device_sends_goes_between_the_messages_of_the_computer() {
+    let (pins, tally, own) = (pins(), Tally::default(), Own::new());
+    let mut nobody = Context::from_waker(Waker::noop());
+    assert!(own.poll_put(&mut nobody, b"early").is_pending(), "no adapter would send it");
+    with_own(
+        &pins,
+        &tally,
+        &own,
+        |_| {},
+        async |cable| {
+            cable.write(1, &[1; 64]).await;
+            cable.write(1, &[1; 36]).await;
+            let sent = [2; 80];
+            let mut left = &sent[..];
+            while !left.is_empty() {
+                left = &left[poll_fn(|cx| own.poll_put(cx, left)).await..];
+            }
+            Timer::after_millis(200).await;
+            cable.write(1, &[3; 10]).await;
+            Timer::after_millis(200).await;
+        },
+    );
+    let heard: Vec<_> = pins.heard.borrow().iter().map(|(_, said)| (said[0], said.len())).collect();
+    assert_eq!(heard, [(1, 100), (2, 64), (2, 16), (3, 10)]);
+    assert_eq!(tally.passed(Waker::noop()).map(|passed| (passed.to_pin, passed.lost)), Some((190, 0)));
+    assert!(own.poll_put(&mut nobody, b"late").is_pending());
 }
 
 #[test]

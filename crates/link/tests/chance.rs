@@ -99,8 +99,8 @@ struct World<'r> {
     has_display: bool,
     app: Option<Ticket>,
     files: Vec<Ticket>,
-    /// The job, and whether it was told to stop.
-    job: Option<(u32, bool)>,
+    /// Each job, whether it sends, and whether it was told to stop.
+    jobs: Vec<(u32, bool, bool)>,
     /// Who began it, and where.
     job_of: (usize, Option<SessionId>),
     secrets: u8,
@@ -141,7 +141,7 @@ impl<'r> World<'r> {
             has_display: false,
             app: None,
             files: Vec::new(),
-            job: None,
+            jobs: Vec::new(),
             job_of: (0, None),
             secrets: 0,
             acts: 0,
@@ -203,7 +203,7 @@ impl<'r> World<'r> {
     fn is_stopped(&mut self, index: usize) {
         let program = &self.programs[index];
         let (name, way, is_known) = (program.name, program.way, program.is_known);
-        let is_here = match self.job {
+        let is_here = match self.jobs.last() {
             Some(_) if self.job_of.0 == index => self.job_of.1 == program.session,
             _ => program.acted_in == program.session,
         };
@@ -255,7 +255,7 @@ impl<'r> World<'r> {
     }
 
     fn holds_nothing(&self) -> bool {
-        let runs = matches!(self.job, Some((_, false)));
+        let runs = self.jobs.iter().any(|(_, _, is_told)| !is_told);
         let is_answered = self.waits.iter().all(|(_, what)| *what == What::LetGo);
         self.keys.is_empty() && self.files.is_empty() && is_answered && !self.has_display && self.app.is_none() && !runs
     }
@@ -294,7 +294,9 @@ impl<'r> World<'r> {
             }
             Order::Start { job, who, asked } => {
                 let is_seen = !matches!(asked, Request::TagRead(_));
-                assert_eq!(self.job.replace((job, false)), None);
+                let sends = matches!(asked, Request::SignalSend(_));
+                assert!(!sends || self.jobs.iter().all(|(_, sends, _)| !sends), "two send at once");
+                self.jobs.push((job, sends, false));
                 let index = self.index(&who);
                 self.job_of = (index, self.programs[index].session);
                 self.acts(index);
@@ -302,7 +304,10 @@ impl<'r> World<'r> {
                     self.programs[index].acted_in = self.programs[index].session;
                 }
             }
-            Order::Stop { job, .. } => assert_eq!(self.job.replace((job, true)), Some((job, false))),
+            Order::Stop { job, .. } => {
+                let told = self.jobs.iter_mut().find(|(number, ..)| *number == job).expect("it runs");
+                assert!(!std::mem::replace(&mut told.2, true), "it is told once");
+            }
             Order::Abandon(ticket) => {
                 self.waits.retain(|(own, _)| *own != ticket);
                 self.files.retain(|own| *own != ticket);
@@ -545,7 +550,7 @@ impl<'r> World<'r> {
                 self.link.drawn();
             }
             _ => {
-                if let Some((job, _)) = self.job.take() {
+                if let Some((job, ..)) = self.jobs.pop() {
                     self.link.end(job, End::Stopped, JobFound::Unknown);
                 } else if let Some(ticket) = self.app {
                     let said = self.link.app_is(ticket, AppState::AppStarted);

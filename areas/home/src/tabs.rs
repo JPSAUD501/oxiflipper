@@ -310,7 +310,7 @@ impl Home {
                 show(Row::new(sight.say(words), Action::press(sight.say(OPEN))).icon(icon));
             }
             Some(Leads::To(entry)) => self.show_row(&entry, sight, show),
-            None => show(Row::fact("…", "")),
+            None => show(Row::coming()),
         };
         let nothing = match self.tab {
             Tab::Read => message(Picture::Dolphin, EMPTY, NOTHING_MORE),

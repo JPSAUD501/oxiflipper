@@ -618,6 +618,12 @@ impl Area for Computer {
             give(words, Screen::Problem { heading: heading.into(), why: why.into(), before: Before::Options(0) });
         }
     }
+
+    fn scenes_with(give: &mut dyn FnMut(&'static str, Self, Options)) {
+        let options = Options { awake: settings::Awake::Random, ..Options::default() };
+        let screen = Screen::On(On::new(Remote::Awake, &options).here());
+        give("at-random", Self { screen, ..Self::default() }, options);
+    }
 }
 
 const IS_FULL: Both = Both("It is full", "Está cheio");

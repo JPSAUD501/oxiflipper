@@ -37,6 +37,9 @@ use subject::{DRAFT, Subject, bytes_of, make, number_only, path_of};
 use words as w;
 pub use work::{Edit, End, Flaw, Found, NAMES, New, Piece, Seen, WINDOW, What, Which, Work, Wrong};
 
+/// Where the keys of the person are.
+const CARDS_PAGE: &str = "home.cards";
+
 options! {
     pub struct Options {
         /// What the last key that was typed is.
@@ -1033,10 +1036,19 @@ impl Area for Ibutton {
     }
 
     fn end(&mut self, around: &mut Around<'_, '_, Options>) -> Step {
-        match &mut self.screen {
-            Screen::CopyReady { was_other, .. } => {
-                *was_other = false;
-                Change::Corrected.into()
+        if let Screen::CopyReady { was_other, .. } = &mut self.screen {
+            *was_other = false;
+            return Change::Corrected.into();
+        }
+        match self.screen {
+            // The person sees it where they look for it the next time.
+            Screen::Saved { is_new: true }
+                if self.asked.is_none()
+                    && !self.is_from_list
+                    && around.has(CARDS_PAGE)
+                    && let Some(path) = self.path() =>
+            {
+                Step::Instead(Route::Spot(Spot::new(CARDS_PAGE).about(path.clone())))
             }
             Screen::Saved { .. } | Screen::Ready | Screen::Found { .. } => self.back(around.settings().language),
             _ => Change::Stay.into(),

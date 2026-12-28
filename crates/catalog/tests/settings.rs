@@ -644,6 +644,24 @@ fn a_program_saves_and_deletes_an_alarm() {
 }
 
 #[test]
+fn what_a_computer_types_is_kept_by_enter_and_goes_nowhere_else() {
+    let mut port = Port::new();
+    port.open("settings.name");
+    let types = |port: &mut Port, codes: &[u8]| {
+        let is_taken = |code: &u8| port.device.shell.types(*code, port.device.now);
+        codes.iter().all(is_taken)
+    };
+    // There is a list, where a letter is nothing.
+    assert!(!types(&mut port, b"T"));
+    port.go_to("Type it");
+    port.press(&[Key::Ok]);
+    // All that was there goes. Then: Left twice, a letter, Backspace, another letter, and one that a name cannot have.
+    assert!(types(&mut port, b"\x01Tuano\x14\x14x\x08\x08ac-\r"));
+    assert_eq!(port.device.shell.settings.identity.name.get(), Some("Tuacno"));
+    assert_eq!(port.device.screen(), "settings.name");
+}
+
+#[test]
 fn a_restart_is_told_which_one() {
     let mut port = Port::new();
     port.open("settings.battery");

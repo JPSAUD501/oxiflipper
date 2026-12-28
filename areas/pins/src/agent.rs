@@ -40,6 +40,7 @@ pub(crate) const OPERATIONS: &[Operation] = &[
     Operation::PinsPower,
     Operation::PinsWatch,
     Operation::SerialOpen,
+    Operation::SerialInsert,
     Operation::ChipsFind,
     Operation::ChipsRead,
     Operation::ChipsWrite,

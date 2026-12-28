@@ -16,7 +16,7 @@ An area is one definition, the trait [`Area`](../../crates/ui/src/area.rs), for 
 8. **Say what is to be done, and do not do it.** An area knows no hardware. `work` gives a value with all that whoever does it needs, such as the file and the place of the key in it, and `heard` gets what came of it. Of a list that can be long only the rows around the selected one are asked for: [`Window`](../../crates/ui/src/window.rs) keeps them, and says when others have to come. To stop is to have another `work`, or none: `stop` ends any work that a screen has, also one that its `nature` says nothing of, such as reading a file. A picture has to say that a key begins it: `Action::sends` for what sends, and `commits` for anything else above listening. A build for tests stops where a key wants such a work and the picture did not say so, because nobody would ever do it.
 9. **Answer a program.** `ask` gets one operation of the card and opens the area where its screen shows that. The `work` is the same as for a key, and so is the code that does it. `found` is what it gave. It has to fit in one message, so a long list, such as the tasks, is asked for from a place in it. While a program's work goes on, `nature` has to say so, also on a screen that says nothing for a person: without that, the first Back does nothing. An operation that only reads what the area knows while it is open, such as `login.read`, opens nothing: `answer` gives its reply. One that has nothing to show and takes work, such as reading a setting from a file, is a work [without a screen](#without-a-screen).
 10. **Keep settings with [`options!`](../../crates/ui/src/options.rs).** A field is a `bool`, a `Choice` with a name for each value, a `Number` in a range, a `Text` or a color, and is written with its first value and its words. That is all: the screen, a program and the file read and set it by name, and who says something else hears what it could be. `@person` is for one that no program may change. What more than one area goes by is a [setting of the device](#what-is-of-the-device).
-11. **Give its `scenes`,** one for each screen and for each way that it can go wrong, with made-up things in it. The pictures of `cargo screens` come from there, and so do [the checks](../../crates/catalog/tests/screens.rs) for all areas: the words fit in both languages and both ways to hold the device, also after a child pressed anything, Back leads out, and what an agent is told is what the person sees. A row that is only for the person, by `Nature::is_only_for_person` or on a question, is refused to an agent and still read by it. A scene of something that sends is drawn as it is given, by `Shell::of_scene`: nothing begins with it.
+11. **Give its `scenes`,** one for each screen and for each way that it can go wrong, with made-up things in it. The pictures of `cargo screens` come from there, and so do [the checks](../../crates/catalog/tests/screens.rs) for all areas: the words fit in both languages and both ways to hold the device, also after a child pressed anything, Back leads out, and what an agent is told is what the person sees. A row that is only for the person, by `Nature::is_only_for_person` or on a question, is refused to an agent and still read by it. A scene of something that sends is drawn as it is given, by `Shell::of_scene`: nothing begins with it. A screen that looks different with another setting of the area is in `scenes_with`, which gives the settings along.
 12. **Test what it does,** with a pretend port in the place of the hardware, as [infrared does](../../crates/catalog/tests/infrared.rs): the same thing with keys and as an agent, and with each work that finds things interrupted and [begun again](#a-work-begins-again). `Device` in [`tests/device`](../../crates/catalog/tests/device/mod.rs) has the fingers and the clock for that, and `rows` for a list that an agent only gets in parts.
 13. **Finish.** When what is there is of use to a person, take `begun` away.
 
@@ -35,6 +35,7 @@ Whoever has the hardware asks the shell after every key, every tick and every ev
 - **`Shell::ask`** is the same for what a program asks for by the name of an operation. The link has the number already.
 - **`Shell::order_beside`** is `order` for [what goes on beside the screen](#beside-the-screen). All the others here are for both, by the number.
 - **`Shell::change`** gives another value for a job that goes on, once: see [below](#a-work-that-changes).
+- **`Shell::bring`** is for an operation that adds something to the job of another one, as `serial.insert` does for `serial.open`.
 - **`Shell::wants`** says whether a job is to go on. When it does not, the work ends at once. A command, such as one press of a key of a remote, still goes out whole.
 - **`Shell::stop`** is for whoever ends a job from outside, such as `job.stop`. The screen does what it does for Back.
 - **`Shell::tell`** brings back what was found, how far it is and how it ended. What comes of a job that nobody wants any more goes to nothing. The last thing is always `Told::Over`, also for a job that nobody wants. When its screen still wanted it, the shell stops it there, so no area has to see to it that nothing says "Sending" after the end.
@@ -46,6 +47,8 @@ Whoever has the hardware asks the shell after every key, every tick and every ev
 ## A work that changes
 
 A radio gets another frequency, a script gets an answer, a reader pauses. The area only has another value in `work`, and `Work::becomes` says that the one that goes on can take it. Then the job keeps its number and its `Permit` is for nothing stronger, and whoever does it gets the new value with `Shell::change`. Without `becomes`, or when the new value is stronger, the job ends and another one begins. An answer has a number in it, so that the same answer twice is two.
+
+**What a program brings for a job that goes on** comes to the area with `Area::takes`, from `Shell::bring`, and is in the next value of its work. So bytes for a port that is open go the way of any other change, and no program reaches a port that a person opened. What went out is told like anything else that was found, and until then the next bytes are `BUSY`. `areas/pins` does this for `serial.insert`.
 
 **What Back stops says how much it did.** The work says how far it is with `Told::Progress`, and `stop` leads to a screen with that number when it is worth reading: "Stopped, sent 3 times". What was on its way still goes out, so the area hears the last number with `stopped` once the job is over. `areas/infrared` does this.
 
@@ -63,12 +66,12 @@ What goes on while the person looks at something else is one of a [closed list](
 - **What a switch does is `Area::lasting`,** of one area, from its options and not from its screen, because the area may not be open. `around.is_on` and `sight.is_on` say whether it is on. When it fails it is off, and nothing says otherwise.
 - **What an area draws behind the lock is `Area::backdrop`,** of the first screen, which is always there. It gets a canvas and no keys.
 - **What one finds comes to `heard`** of the area that wanted it, also while that is under another one.
-- **All that a program has there ends with Back and with the lock,** as what it has in front. A switch that the person turned on as well is theirs.
+- **All that a program has there ends with Back,** as what it has in front, and with the lock unless the person [lets programs work there](agents.md#who-may-act). A switch that the person turned on as well is theirs.
 - **The one in front comes first.** When both need the same radio, whoever runs the jobs ends the one beside and says `Shell::gave_way`, not `tell`. It begins again as soon as it can.
 
 ## Without a screen
 
-An operation that has nothing to show gives its work with `Area::does`, and whatever is open stays open, also with a finger on a key. It never sends. `gave` turns what it found into the answer, which `Shell::found_by` has for that number until the next one begins. One runs at a time. The link counts it as [the one job](agents.md) that there is, so for now a program hears `BUSY` while another one goes on in front.
+An operation that has nothing to show gives its work with `Area::does`, and whatever is open stays open, also with a finger on a key. It never sends. `gave` turns what it found into the answer, which `Shell::found_by` has for that number until the next one begins. One runs at a time, and it takes nothing from anybody: where it needs a part of the device that the work in front or another one beside it has, the program hears `BUSY`. The same holds for a screen that a program asks for by name while something goes on beside, and then nothing opens.
 
 ## The SD card
 
@@ -100,7 +103,7 @@ When the quick panel, the lock or something of an agent comes over a screen, wha
 The beacon of [`areas/find`](../../areas/find/src/keeper.rs) goes on behind the lock and after a restart. It is a switch [beside the screen](#beside-the-screen), and the work of that switch has a keeper: a value that the device has one of, and that knows the ports and no screen. It says what goes out, for how long, and what is in the file. The shell says whether it is on and whose it is, and the screen of the area reads how it is with a work of its own, for as long as it is there.
 
 - A `Permit` is for one work, so a keeper makes a [`LastingYes`](../../crates/ports/src/beacon.rs) of it, and the port asks for that. After a restart it comes from what the person left on, which is in a file: whoever has the keeper asks `was_on` and tells the shell.
-- What an agent turned on is over with its link, with the lock and with Back. To make it last takes a key of the device: the switch, turned by the person as well.
+- What an agent turned on is over with its link, with Back, and with the lock when no program may work there. To make it last takes a key of the device: the switch, turned by the person as well.
 - A program turns it on and off without a screen, with `find.start` and `find.stop`. They go through `Shell::turn_for_program`, so the mark, the row and Back are the same as for a key.
 - Whoever has the keeper calls it from time to time. It waits for nothing by itself, so a test moves the clock and asks.
 
@@ -196,6 +199,8 @@ An area knows no other one. It gives `Step::Go` with what it wants, and hears wi
 
 **The first screen is never on top of anything, and is as the person left it.** To go to `home` by name closes what is open, and the tab and the row are still the same. While something there `is_unsaved` a program hears `BUSY` instead, because it does not see what it would throw away. `home.more` opens that tab of it. A row of an area that is not in the build is not shown, so an area that has a row for another one asks `has` of what it was given first.
 
+**After a save an area can lead to another place** with `Step::Instead`, also when no key asked for it: a key that was read and saved leads to the list of the saved ones, with that one selected. The area that gives it closes. When that place is in the first screen and the person came from somewhere else, they go back to where they came from instead. It never sends, and an area does not give it for what a program asked for.
+
 ## What is of the device
 
 Some things belong to no area, because several go by them. They are in [`Settings`](../../crates/ui/src/settings.rs) and [`Favorites`](../../crates/ui/src/favorites.rs), and an area has them in what it gets with each call: `around.settings()` and `around.favorites()`, and `sight` to show them.
@@ -229,7 +234,7 @@ How an erase of everything went is one too. The device started again since, and 
 
 **A work that asks about several things, one after the other,** as a login key does for each site, needs more: the next question may be on its way to the screen as the person answers the one before. It goes by [`Asking`](../../crates/ports/src/asking.rs), which takes an answer only once the screen has the last question. Whoever has the screen says there with `seen` that it told the shell of a question, and while `is_open` it asks `Shell::lets` and gives what comes.
 
-**A screen that the person leaves open to use something else** says `stays_open` in its `Nature`: a login key waits for a site on the computer. The device does not lock by itself there, and the display goes dark as usual.
+**A screen that the person leaves open to use something else** says `stays_open` in its `Nature`: a login key waits for a site on the computer. The device does not lock by itself there, and the display goes dark as usual. One that listens for the person says `listens_locked`, and goes on [behind the lock](../design/shell.md#behind-the-panel-and-the-lock).
 
 **A mod that wants to do something for the first time** does not ask by itself. Whoever runs it lets `oxiflipper_area_mods::question` come, with the name of the mod and what it wants, and goes by the reply. What a mod may always do is written down with a yes. A yes to sending is for that one time.
 

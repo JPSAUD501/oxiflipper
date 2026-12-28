@@ -36,8 +36,8 @@ pub(crate) static FORMATS: Asked = Asked { title: FORMAT_FOR_GOOD, icon: Icon::S
 pub(crate) static RESETS: Asked = Asked { title: RESET_FOR_GOOD, icon: Icon::Warning, no: KEEP, yes: RESET };
 pub(crate) static WIPES: Asked = Asked { title: FOR_GOOD, icon: Icon::Trash, no: KEEP, yes: DELETE_ALL };
 static DELETES_ALARM: Asked = Asked { title: FOR_GOOD, icon: Icon::Trash, no: KEEP, yes: DELETE };
-static OPENS_USB: Asked = Asked { title: SKIP_THE_PASSCODE, icon: Icon::Usb, no: NO, yes: ALLOW };
-static OPENS_BLUETOOTH: Asked = Asked { title: SKIP_THE_PASSCODE, icon: Icon::Bluetooth, no: NO, yes: ALLOW };
+static OPENS_USB: Asked = Asked { title: USE_WHILE_LOCKED, icon: Icon::Usb, no: NO, yes: ALLOW };
+static OPENS_BLUETOOTH: Asked = Asked { title: USE_WHILE_LOCKED, icon: Icon::Bluetooth, no: NO, yes: ALLOW };
 static ERASES_AFTER_TEN: Asked = Asked { title: DELETE_AT_10_WRONG, icon: Icon::Warning, no: NO, yes: TURN_ON };
 
 /// What a question is about, and who wants it when that is a program.

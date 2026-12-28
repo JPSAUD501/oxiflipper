@@ -157,6 +157,12 @@ impl Needs {
         if self.0 & other.0 & !Self::SHARED_IN_A_JOB.0 == 0 { Some(Self(self.0 | other.0)) } else { None }
     }
 
+    /// All that either of them has.
+    #[must_use]
+    pub const fn or(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
     /// What is left without the others.
     pub(crate) const fn without(self, other: Self) -> Self {
         Self(self.0 & !other.0)

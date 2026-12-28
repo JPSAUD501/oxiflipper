@@ -17,6 +17,7 @@
 
 mod from_pin;
 mod line;
+mod own;
 mod tally;
 mod to_pin;
 
@@ -28,6 +29,7 @@ use oxiflipper_usb::{Driver, Raised, Serial, Signals};
 use from_pin::FromPin;
 pub use line::chosen;
 use line::line;
+pub use own::Own;
 pub use tally::{Lost, Tally};
 pub use to_pin::MOST;
 use to_pin::ToPin;
@@ -67,13 +69,15 @@ pub enum Came {
 
 pub const START: Line = Line::at(115_200);
 
-/// Is the adapter until it is dropped. The computer sees `port`, and `raise` puts RTS and DTR where they go.
+/// Is the adapter until it is dropped. The computer sees `port`, and `raise` puts RTS and DTR where they go. What the device
+/// itself sends to the pin comes from `own`.
 pub async fn run<'d, D: Driver<'d>>(
     port: &mut Serial<'d, D>,
     wire: &mut impl Wire,
     mut raise: impl FnMut(Raised),
     how: &Bridge,
     tally: &Tally,
+    own: &Own,
 ) -> ! {
     let Serial { reader, writer, signals } = port;
     let signals = *signals;
@@ -89,7 +93,7 @@ pub async fn run<'d, D: Driver<'d>>(
         }
     };
     let bytes = async {
-        let (mut to_pin, mut from_pin) = (ToPin::new(tally), FromPin::new(tally));
+        let (mut to_pin, mut from_pin) = (ToPin::new(tally, own), FromPin::new(tally));
         let mut asked = Some(START);
         loop {
             let (hears, speaks) = wire.halves();

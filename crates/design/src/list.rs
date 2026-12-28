@@ -90,6 +90,8 @@ pub struct Row<'a> {
     is_action: bool,
     /// Nothing else on the screen says what OK does with it.
     is_alone: bool,
+    /// See [`Self::coming`].
+    pub is_coming: bool,
 }
 
 /// Where the parts of a row go.
@@ -113,7 +115,23 @@ impl<'a> Row<'a> {
         let detail = Detail::Text(value.into());
         let (name, action, icon, held) = (name.into(), None, None, None);
         let (picture, animation) = (None, None);
-        Self { name, action, icon, picture, animation, held, detail, is_action: false, is_alone: false }
+        Self {
+            name,
+            action,
+            icon,
+            picture,
+            animation,
+            held,
+            detail,
+            is_action: false,
+            is_alone: false,
+            is_coming: false,
+        }
+    }
+
+    /// One of a list that is read as the person goes through it, and that is not here yet. A program can only go to it.
+    pub fn coming() -> Self {
+        Self { is_coming: true, ..Self::fact("…", "") }
     }
 
     /// Something to do, such as "Lock", and not a thing to do something with.

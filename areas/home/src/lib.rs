@@ -40,7 +40,7 @@ use edit::{Editor, Page, What};
 use fresh::Fresh;
 use oxiflipper_animations::Picture as NextPicture;
 use record::Record;
-use rows::Rows;
+use rows::{Rows, Source};
 use shared::Shared;
 use start::Start;
 use tabs::Tab;
@@ -79,7 +79,7 @@ pub struct Home {
     /// Where the person is on the pages that put these lists together.
     editor: Editor,
     /// What the person opened from here, until it is known whether it opened. On a screen about one thing it is that one,
-    /// and nothing opens from there.
+    /// and nothing opens from there. While the [rows are sought](Rows::seeks) it is the one to go to.
     about: Option<Target>,
     stage: Stage,
     /// The selected place of the menu, for who does not have the tabs.
@@ -225,6 +225,11 @@ impl Home {
             Screen::Edit(page) => self.edited(page).map_or(0, |(_, row)| row),
             _ => self.selected(),
         }
+    }
+
+    /// The file that the rows are read for, until it is known where it is.
+    fn sought(&self) -> Option<&Target> {
+        self.about.as_ref().filter(|_| self.rows.seeks)
     }
 
     fn put_row(&mut self, index: usize, target: &Target, is_there: bool) -> bool {
@@ -393,7 +398,7 @@ impl Home {
             }
             Touch::Press(key) => (key, false),
             Touch::Hold(key) => (key, true),
-            Touch::Repeat(_) | Touch::Release(_) => return Change::Stay.into(),
+            _ => return Change::Stay.into(),
         };
         self.stage.press();
         // The dolphin says so on the screen.
@@ -582,7 +587,7 @@ impl Area for Home {
     type Held = ();
 
     fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<()> {
-        let To::Screen(At { entry, row, .. }) = to else { return None };
+        let To::Screen(At { entry, about, row }) = to else { return None };
         let from = Under::Tabs;
         let mut tab = Tab::Favorites;
         let mut edits = None;
@@ -610,7 +615,14 @@ impl Area for Home {
                 self.edits(what, Page::Rows);
                 self.editor.row = row.unwrap_or(0);
             }
-            None if matches!(self.screen, Screen::Tabs) => self.selected[tab as usize] = row.unwrap_or(0),
+            None if matches!(self.screen, Screen::Tabs) => {
+                self.selected[tab as usize] = row.unwrap_or(0);
+                // Whoever saved something leads here to it.
+                if let Some(path) = Line::whole(about).filter(|_| !about.is_empty()) {
+                    self.about = Some(Target::Thing(path));
+                    self.rows.seeks = true;
+                }
+            }
             None => {}
         }
         self.begin(around);
@@ -841,6 +853,9 @@ impl Area for Home {
         match &self.screen {
             Screen::Fresh(fresh) => fresh.work(),
             Screen::First | Screen::Tabs => match self.tab.source() {
+                Some(Source::Shelf(shelf)) if let Some(path) = self.sought() => {
+                    Some(Work::Files(Part { shelf, from: 0, edge: Edge::From(path.clone()) }))
+                }
                 Some(source) => self.rows.work(self.shared.rows(), source, self.selected()),
                 None => (!self.waits.is_read).then_some(Work::Waits),
             },
@@ -851,7 +866,7 @@ impl Area for Home {
             Screen::Dolphin => self.stage.work().map(Work::Play),
             Screen::Menu { style } => {
                 let seen = menu::seen(*style, self.on_menu, self.turn);
-                self.rows.work_to_see(self.shared.rows(), rows::Source::List(List::Menu), seen, self.row_near())
+                self.rows.work_to_see(self.shared.rows(), Source::List(List::Menu), seen, self.row_near())
             }
             Screen::Start(start) if start.wants_things() => Some(Work::Things),
             Screen::Record { is_read: false, .. } => Some(Work::Record),
@@ -898,6 +913,9 @@ impl Area for Home {
         let is_of_tabs = matches!(work, Work::Rows { .. } | Work::Files(_));
         match told {
             Told::Found(Found::Row { index, target, is_there }) if is_of_tabs => {
+                if self.sought() == Some(&target) {
+                    self.selected[self.tab as usize] = index;
+                }
                 let is_other = self.put_row(index, &target, is_there);
                 let selected = match &self.screen {
                     Screen::Edit(page) => self.edited(page).map(|(_, row)| row),

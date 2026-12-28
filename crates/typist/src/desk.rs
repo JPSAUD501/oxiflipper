@@ -33,6 +33,7 @@ pub(crate) struct Desk {
     looks_again_at: u64,
     /// Since when a computer listens.
     here: Option<u64>,
+    sleep: Sleep,
     /// When the last one came, because two never came at the same time.
     came: u64,
     lamps: Option<Lamps>,
@@ -44,6 +45,15 @@ pub(crate) struct Desk {
     /// What the computer knows, together with what is in the place.
     down: Down,
     lets_go: bool,
+}
+
+/// Of a computer that listened before.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sleep {
+    Awake,
+    Sleeps,
+    /// Somebody wants it to wake up, and its wire does not know yet.
+    HasToWake,
 }
 
 struct Script {
@@ -86,6 +96,7 @@ impl Desk {
             is_resting: false,
             looks_again_at: 0,
             here: None,
+            sleep: Sleep::Awake,
             came: 0,
             lamps: None,
             place: None,
@@ -359,6 +370,9 @@ impl Desk {
             Some((Owner::Script, _)) => Link::InUse,
             Some((Owner::Remote, _)) if self.standing == Standing::Broken => Link::NoRadio,
             Some((Owner::Remote, what)) if self.here.is_some() => Link::Here(what.way()),
+            Some((Owner::Remote, _)) if self.sleep != Sleep::Awake && self.standing != Standing::NoCable => {
+                Link::Asleep
+            }
             Some((Owner::Remote, what)) => Link::Waits(what.way()),
             None if self.remote.is_some() => Link::InUse,
             // Whoever joined now with an open way would hear the same.
@@ -465,8 +479,30 @@ impl Desk {
         if turn == self.turn {
             self.place = None;
             self.came = now.max(self.came + 1);
-            self.here = Some(self.came);
+            (self.here, self.sleep) = (Some(self.came), Sleep::Awake);
         }
+    }
+
+    /// The computer does not listen any more. It may only sleep.
+    pub fn sleeps(&mut self, turn: u32, is_asleep: bool) {
+        if turn == self.turn {
+            self.sleep = if is_asleep { Sleep::Sleeps } else { Sleep::Awake };
+        }
+    }
+
+    pub fn wake(&mut self) {
+        if self.sleep == Sleep::Sleeps {
+            self.sleep = Sleep::HasToWake;
+        }
+    }
+
+    /// Says it once each time that somebody asked.
+    pub fn has_to_wake(&mut self, turn: u32) -> bool {
+        let has_to = turn == self.turn && self.sleep == Sleep::HasToWake;
+        if has_to {
+            self.sleep = Sleep::Sleeps;
+        }
+        has_to
     }
 
     pub fn departed(&mut self, turn: u32) {
@@ -484,6 +520,7 @@ impl Desk {
     fn forget_the_computer(&mut self) {
         self.is_loss_unheard |= self.here.take().is_some();
         (self.lamps, self.down, self.lets_go) = (None, Down::default(), false);
+        self.sleep = Sleep::Awake;
     }
 }
 

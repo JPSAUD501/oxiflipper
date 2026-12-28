@@ -30,6 +30,7 @@ impl<A: App> Shell<A> {
 
     /// As [`Shell::open`], for a place with what it is about: a folder, a mod.
     pub fn open_spot(&mut self, spot: &Spot) -> Result<(), ProblemCode> {
+        self.admit(0)?;
         self.begin_for_program(Effect::Listens, None, |app, device| app.open_spot(spot, device))
     }
 

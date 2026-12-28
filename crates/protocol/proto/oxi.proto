@@ -12,6 +12,8 @@
 // From 20 on, each area has twenty numbers of its own in the lists of operations, the same in `Request`, `Reply` and
 // `Job`, so that two people can add to two areas at once. This is where each begins. A new area takes the next twenty.
 //
+// The numbers up to 19 are of what no area has for itself: the link, the screen and what was there first.
+//
 //    20 files          120 updates          220 computer
 //    40 look           140 find             240 pins and modules
 //    60 apps           160 login            260 settings
@@ -74,6 +76,7 @@ message Request {
     TagRead tag_read = 13;
     SignalSend signal_send = 14;
     CardFormat card_format = 15;
+    ScreenType screen_type = 16;
     FileFind file_find = 20;
     FileTree file_tree = 21;
     FileCopy file_copy = 22;
@@ -136,6 +139,7 @@ message Request {
     ModulesLook modules_look = 250;
     SerialWrite serial_write = 251;
     SerialRead serial_read = 252;
+    SerialInsert serial_insert = 253;
     SettingsList settings_list = 260;
     SettingsGet settings_get = 261;
     SettingsSet settings_set = 262;
@@ -261,6 +265,7 @@ message Reply {
     ScreenImageResult screen_image = 10;
     Screen screen_choose = 11;
     Screen screen_press = 12;
+    Screen screen_type = 16;
     ConnectionListResult connection_list = 80;
     ConnectionLeaveResult connection_leave = 81;
     FindState find_read = 140;
@@ -269,6 +274,7 @@ message Reply {
     FindState find_save = 143;
     LoginResult login_read = 160;
     LoginResult login_open = 161;
+    SerialInsertResult serial_insert = 253;
     SettingsListResult settings_list = 260;
     SettingsGetResult settings_get = 261;
     SettingsSetResult settings_set = 262;
@@ -331,7 +337,7 @@ message Problem {
     BUSY = 6;
     // What was asked makes no sense.
     INVALID = 7;
-    // There is no such file, job or row.
+    // There is no such file, job or row, or no keyboard on the screen.
     NOT_FOUND = 8;
     // The screen is not the one that was read. Look again.
     CHANGED = 9;

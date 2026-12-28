@@ -439,6 +439,10 @@ pub enum Step {
     /// Another area comes over this one, which hears with [`Area::returned`] what came of it. Nothing may go on here.
     /// It only comes of a touch, because nothing opens over what the person sees by itself.
     Go(Route),
+    /// This area is done, and another one takes its place: after a save, the list that the thing is in now. It may come by
+    /// itself, because the person sees where it leads. Whoever came here from another area goes back to that one when the
+    /// way is to the first screen.
+    Instead(Route),
     /// The card is in the way of what goes on here. A screen that is the same for all areas says so, over this one, until
     /// the card is there again or the person leaves. See [`CardTrouble::of`].
     Card(CardTrouble),
@@ -662,6 +666,12 @@ pub trait Area: Default + Stays + Sized {
         None
     }
 
+    /// Takes what a program brings for the work that it asked for and that goes on, such as bytes for the port that is
+    /// open. [`Area::work`] has it from then on. There is no answer when this work has no use for the request.
+    fn takes(&mut self, _: &Request<'_>) -> Option<Result<(), ProblemCode>> {
+        None
+    }
+
     /// What the last work gave, for the program that asked for it. Whoever answers it asks as soon as the work is over,
     /// because the screen may be gone after that.
     fn found(&self) -> JobFound<'_> {
@@ -677,6 +687,9 @@ pub trait Area: Default + Stays + Sized {
     /// Gives each of its screens with made-up things in it, for the pictures of the documentation and the checks that go
     /// over all of them. The words say what is special about it, such as "empty", or are empty.
     fn scenes(give: &mut dyn FnMut(&'static str, Self));
+
+    /// The same for a screen that looks different when the person chose something else in the settings of the area.
+    fn scenes_with(_: &mut dyn FnMut(&'static str, Self, Self::Options)) {}
 }
 
 /// An area that is not begun. The device shows nothing of it.

@@ -233,6 +233,8 @@ pub struct Rows {
     is_stale: bool,
     /// Where the work that goes on began. It stays the same one while the person goes to other rows.
     asked: Option<usize>,
+    /// Those around one file are read first, wherever it is in the list.
+    pub seeks: bool,
     /// Some that were read had no room for their letters.
     lacks_room: bool,
     /// Why the last work ended, until one goes well.
@@ -303,7 +305,7 @@ impl Rows {
     }
 
     pub fn is_over(&mut self, problem: Option<ProblemCode>) {
-        (self.is_stale, self.asked, self.waits) = (false, None, problem.is_some());
+        (self.is_stale, self.asked, self.seeks, self.waits) = (false, None, false, problem.is_some());
         self.problem = problem.or(self.problem);
     }
 

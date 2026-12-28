@@ -808,7 +808,9 @@ impl Area for Subghz {
             Screen::Allow { .. } => true,
             _ => false,
         };
-        Nature { says, end, is_awaited, is_only_for_person, stays_open: keeps.is_some(), keeps, ..Nature::STILL }
+        let listens_locked = matches!(place.screen, Screen::Listen { is_on: true });
+        let stays_open = keeps.is_some();
+        Nature { says, end, is_awaited, is_only_for_person, stays_open, keeps, listens_locked, ..Nature::STILL }
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
@@ -862,6 +864,7 @@ impl Area for Subghz {
         let is_typing = matches!(self.screen(), Screen::TypeName(_) | Screen::TypeCounter | Screen::TypeNumber(_));
         let step = match touch {
             _ if is_typing => self.type_on(touch, is_ok, around),
+            Touch::Letter(_) | Touch::Edit(_) => return Change::Stay.into(),
             Touch::Release(key) => {
                 let is_it = matches!(self.way.top().sent, Sent::Now(sent) if gate::key_of(sent) == key);
                 if !is_it {

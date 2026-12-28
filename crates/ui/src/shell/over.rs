@@ -2,17 +2,16 @@
 
 //! What comes by itself over the screens, and what a work that goes on asks of the person.
 
-use oxiflipper_design::{Key, Signal, Touch};
+use oxiflipper_design::{Content, Key, Signal, Touch, View};
 use oxiflipper_protocol::oxi::{Effect, Operation, ProblemCode};
 
 use super::{Call, Does, Scene, Shell};
 use crate::{
     app::{App, Change, Nature, Says},
     area::Spot,
-    guards::key_of,
     guests::{Arrival, Next, Rank, Reply},
     settings::ModsSend,
-    shown::{Eye, Shown},
+    shown::{Eye, Seen, Shown},
     work::{By, Permit},
 };
 
@@ -101,9 +100,10 @@ impl<A: App> Shell<A> {
         }
         let is_lent = self.is_lent_in_front();
         let over_lent = self.guests.next_over_lent().filter(|_| is_lent);
-        let Some((number, rank)) = over_lent.or_else(|| self.guests.next()) else { return };
-        let nature = self.app.nature();
-        let is_busy = nature.says == Says::Critical || nature.is_sending() || is_lent;
+        let Some((number, guest)) = over_lent.or_else(|| self.guests.next()) else { return };
+        let (rank, nature) = (guest.rank(), self.app.nature());
+        let is_met = guest.pairs() && nature.is_meeting && !is_lent;
+        let is_busy = nature.says == Says::Critical || nature.is_sending() && !is_met || is_lent;
         let may_come = self.scene.is_none()
             && match rank {
                 Rank::Alarm => nature.says != Says::Critical,
@@ -112,9 +112,9 @@ impl<A: App> Shell<A> {
                     !self.is_covered() && !is_down && !is_busy && nature.says != Says::Asking
                 }
             }
-            && (rank != Rank::Notice || (!self.is_acting() || over_lent.is_some()) && !nature.keeps_notices);
+            && (rank != Rank::Notice || (is_met || !self.is_acting() || over_lent.is_some()) && !nature.keeps_notices);
         if may_come {
-            return self.let_in(number);
+            return self.let_in(number, is_met);
         }
         // Nothing may come over what is critical, and who sleeps has to hear it all the same.
         if rank == Rank::Alarm && self.scene.is_none() {
@@ -136,18 +136,21 @@ impl<A: App> Shell<A> {
         }
     }
 
-    fn let_in(&mut self, number: u32) {
+    /// `is_met` is whether what goes on waits for just this.
+    fn let_in(&mut self, number: u32, is_met: bool) {
         self.catch_up();
         self.panel = None;
-        if self.app.nature().is_sending() {
-            let change = self.with(A::stop);
-            self.follow(change);
+        if !is_met {
+            if self.app.nature().is_sending() {
+                let change = self.with(A::stop);
+                self.follow(change);
+            }
+            (self.allowed, self.pending) = (None, None);
         }
         if self.app.has_mod() {
             // Its sound, its light and its game are for its own screen.
             self.with(A::end);
         }
-        (self.allowed, self.pending) = (None, None);
         self.takes_leave_from_what_opens();
         self.guests.open(number, self.now);
         self.lit = Some(self.now);
@@ -166,7 +169,7 @@ impl<A: App> Shell<A> {
             Next::Opens(spot) => match self.with(|app, device| app.go(&spot, device)) {
                 Ok(change) => {
                     self.guests.opened();
-                    self.awaits(by, does, key_of(touch), false);
+                    self.awaits(by, does, touch, false);
                     self.asked(by, &before, change);
                     self.follow_touch(change, does.sends);
                     self.begin(does, false, false, by);
@@ -194,7 +197,7 @@ impl<A: App> Shell<A> {
         if self.is_covered() {
             // It was over the lock, which has nothing to say of the screens behind it.
             (self.saying, self.is_stale, self.changed) = (None, true, self.now);
-        } else {
+        } else if !self.goes_on_after_the_code() {
             self.follow(change);
         }
         change
@@ -212,6 +215,9 @@ impl<A: App> Shell<A> {
 
     /// What a work says goes to its screen, and the one that is over it stays.
     pub(super) fn go_on_behind(&mut self, change: Change) {
+        if self.ends_the_code() {
+            return;
+        }
         self.has_news |= self.end_what_nobody_asks_for() || change.is_new();
         if self.app.nature().is_sending() && !self.is_let() {
             self.with(A::stop);
@@ -297,7 +303,7 @@ impl<A: App> Shell<A> {
                 // What came behind the panel is still there on the way back.
                 self.is_unseen = false;
                 self.uncover();
-                self.awaits(by, Does::default(), Key::Ok, false);
+                self.awaits(by, Does::default(), Touch::Press(Key::Ok), false);
                 self.asked(by, &before, change);
                 self.follow(change);
             }
@@ -307,7 +313,27 @@ impl<A: App> Shell<A> {
 
     /// Whether this touch is one that only the person may do right now.
     pub(super) fn is_only_for_person(&self, touch: Touch) -> bool {
-        let is_harmless = matches!(touch, Touch::Press(Key::Up | Key::Down | Key::Back) | Touch::Hold(Key::Back));
-        !is_harmless && !self.is_covered() && self.nature().is_only_for_person
+        if self.is_covered() || !self.nature().is_only_for_person {
+            return false;
+        }
+        match touch {
+            Touch::Press(Key::Back) | Touch::Hold(Key::Back) => false,
+            // On a question the row is the answer, and nobody else puts the finger of the person on the yes.
+            Touch::Press(Key::Up | Key::Down) => {
+                let mut asks = Asks(false);
+                self.see(&mut asks);
+                asks.0
+            }
+            _ => true,
+        }
+    }
+}
+
+/// Whether the screen is a question with answers to choose from.
+struct Asks(bool);
+
+impl Eye for Asks {
+    fn see(&mut self, _: &'static str, _: &'static str, seen: Seen<'_>) {
+        self.0 = matches!(seen, Seen::View(View { content: Content::Question(_), .. }));
     }
 }

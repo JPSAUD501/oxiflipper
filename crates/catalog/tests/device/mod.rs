@@ -94,6 +94,7 @@ impl<M: Memory> Device<M> {
     }
 
     /// Another value for a work that goes on.
+    /// What this job is to go on with by now.
     #[allow(dead_code, reason = "see `order`")]
     pub fn change(&mut self, number: u32) -> Option<Order<Work>> {
         let order = self.shell.change(number)?;

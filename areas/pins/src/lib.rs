@@ -58,8 +58,8 @@ use tool::{Place, Tool, Went, is_back, is_move};
 pub use tv::{ForTv, TvColors};
 pub use work::{
     Bridge, Broken, ChipPart, Computer, Connected, Does, Drive, Expansion, Fault, Few, Found, Holder, Input, Keep,
-    Lengths, Look, Many, ModuleEnd, NoModule, Passed, Pin, PinSet, Pull, Raised, Reading, Register, SerialLine, Supply,
-    Taken, Talk, Unread, Until, Use, Wave, Work,
+    Lengths, Look, Many, ModuleEnd, NoModule, Outgoing, Passed, Pin, PinSet, Pull, Raised, Reading, Register,
+    SerialLine, Supply, Taken, Talk, Unread, Until, Use, Wave, Work,
 };
 
 #[derive(Stays)]
@@ -480,6 +480,13 @@ impl Area for Pins {
         }
         (self.is_direct, self.asked) = (true, request.operation().map(Asked::new));
         Ok(())
+    }
+
+    fn takes(&mut self, request: &Request<'_>) -> Option<Result<(), ProblemCode>> {
+        match (request, &mut self.tool) {
+            (Request::SerialInsert(insert), Current::Serial(serial)) => Some(serial.say(insert.data)),
+            _ => None,
+        }
     }
 
     fn found(&self) -> JobFound<'_> {
