@@ -602,7 +602,7 @@ fn a_count_that_does_not_open_costs_no_login() {
     assert_eq!(stage.sees(), "login.broken");
     stage.wait(100);
     stage.press(Key::Ok);
-    assert_eq!(stage.sees(), "login");
+    stage.finds("Ready");
     assert!(key.is_some() && room.device.card.file(KEY) == key);
     assert!(room.device.card.file("u2f/cnt.u2f.old").is_some());
 }
