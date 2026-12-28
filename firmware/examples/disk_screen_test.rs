@@ -38,9 +38,9 @@ use oxiflipper_parts::{
     keys::Contacts,
 };
 use oxiflipper_ports::{Files as OnCard, Folder, Path};
-use oxiflipper_protocol::oxi::{DiskLend, JobFound, Request, ScreenContent};
+use oxiflipper_protocol::oxi::{DiskLend, JobFound, ProblemCode, Request, ScreenContent};
 use oxiflipper_ui::{
-    App as _, BadCard, Ending, OPEN, Order, Permit, Place, Rooms, SdCard, Settings, Shell, Told, Work as _,
+    App as _, BadCard, Ending, Order, Permit, Place, SdCard, Settings, Shell, Ticket, Told, Work as _,
     settings::LockAfter,
 };
 use oxiflipper_usb::{By, Gone, User};
@@ -102,6 +102,8 @@ mod power;
 mod random;
 #[path = "../src/restart.rs"]
 mod restart;
+#[path = "../src/rooms.rs"]
+mod rooms;
 #[path = "../src/second_core.rs"]
 mod second_core;
 #[path = "../src/secrets.rs"]
@@ -120,6 +122,8 @@ mod strip;
 mod time;
 #[path = "../src/turns.rs"]
 mod turns;
+#[path = "../src/urgent.rs"]
+mod urgent;
 #[path = "../src/usb.rs"]
 mod usb;
 #[path = "../src/watch.rs"]
@@ -135,6 +139,7 @@ use platform::{
     condition,
 };
 use ports::{clock::Ticking, disk::DiskRole, files::OwnDesk};
+use rooms::Rooms;
 use shared::Shared;
 use usb::Serial;
 
@@ -143,6 +148,8 @@ oxiflipper_ui::areas! {
     first home: Home = oxiflipper_area_home::Home;
     files: Files = area::Files;
 }
+
+type Screens = Shell<System<Rooms>>;
 
 const NAME: Option<&str> = Some("usbmom-1");
 const FOLDER: Folder = Folder::new("disks");
@@ -199,8 +206,11 @@ static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 struct Task {
     work: area::Work,
     permit: Option<Permit>,
-    place: Place,
+    /// What the area keeps for the one in front, until it is over.
+    held: Option<OfArea>,
 }
+
+type OfArea = (Place, Held<Rooms>);
 
 type Jobs = Runners<Task, Fact, 4, SIDES>;
 
@@ -210,6 +220,8 @@ struct Bench {
     jobs: Jobs,
     /// How the last job of each ended: the one in front, and the one beside it.
     endings: [Cell<Option<Ending>>; 1 + SIDES],
+    /// What the last one in front had of its area, on the way back.
+    held: Cell<Option<OfArea>>,
     /// A program wants the disk, this long from now.
     asks: Signal<NoopRawMutex, Duration>,
     /// What it heard.
@@ -225,7 +237,7 @@ unsafe impl Send for Parts {}
 
 struct Parts {
     arena: &'static Arena,
-    shell: &'static mut Shell<System>,
+    shell: &'static mut Screens,
     shared: &'static Shared,
     keeper: &'static card::Keeper,
     display: display::Wires,
@@ -266,7 +278,7 @@ fn paint() {
 
 /// What this takes of the stack is free again after it, as in the firmware.
 #[inline(never)]
-fn start(arena: &'static Arena, shell: &'static mut Shell<System>) {
+fn start(arena: &'static Arena, shell: &'static mut Screens) {
     let board = Board::take();
     calendar::start(board.services.clock, board.services.saved);
     let shared: &Shared = defmt::unwrap!(singleton!(: Shared = board.shared));
@@ -313,6 +325,7 @@ fn bench(arena: &'static Arena) -> &'static Bench {
         users: Users::new(),
         jobs: Jobs::new(),
         endings: [const { Cell::new(None) }; 1 + SIDES],
+        held: Cell::new(None),
         asks: Signal::new(),
         heard: RefCell::new(String::new()),
     })
@@ -399,27 +412,22 @@ fn kept<T>(arena: &'static Arena) -> &'static mut MaybeUninit<T> {
     unsafe { &mut *place.as_ptr() }
 }
 
-/// What the areas keep and the job in front are too large for the memory of what is always there.
+/// The job in front is too large for the memory of what is always there.
 #[embassy_executor::task]
 async fn work_in_front(bench: &'static Bench, desk: OwnDesk, disk: &'static OwnDisk, arena: &'static Arena) {
-    defmt::unwrap!(Placed::new(arena, || in_front(bench, desk, disk, arena))).await;
+    defmt::unwrap!(Placed::new(arena, || in_front(bench, desk, disk))).await;
 }
 
-/// Not in the job, whose every turn would need the room for it on the stack.
-#[inline(never)]
-fn rooms(arena: &'static Arena) -> &'static mut Rooms<Held, OPEN> {
-    kept(arena).write(Rooms::default())
-}
-
-async fn in_front(bench: &Bench, mut desk: OwnDesk, disk: &OwnDisk, arena: &'static Arena) {
+async fn in_front(bench: &Bench, mut desk: OwnDesk, disk: &OwnDisk) {
     let card = desk.card();
-    let rooms = rooms(arena);
     loop {
         let (running, task) = bench.jobs.next().await;
-        let (tell, held) = (running.tell(), rooms.of(task.place).files());
+        let Some((place, Held::Files(mut held))) = task.held else { defmt::panic!("it is of the files") };
+        let tell = running.tell();
         let worker = Worker { card, clock: &Ticking, stop: running.stop(), tell: &tell, disk };
         let permit = task.permit.as_ref();
-        let ending = running.run(&Ticking, || noted(0, worker.run_without_space(&task.work, held, permit))).await;
+        let ending = running.run(&Ticking, || noted(0, worker.run_without_space(&task.work, &mut held, permit))).await;
+        bench.held.set(Some((place, Held::Files(held))));
         bench.endings[0].set(ending);
     }
 }
@@ -461,7 +469,7 @@ async fn interface(
     keeper: &'static card::Keeper,
     shared: &'static Shared,
     arena: &'static Arena,
-    shell: &'static mut Shell<System>,
+    shell: &'static mut Screens,
     wires: (display::Wires, Panel, keys::Wires),
 ) {
     let (display, panel, keys) = wires;
@@ -494,7 +502,7 @@ async fn interface(
             Some((key, false)) => shell.up(key, now),
             None => shell.tick(now),
         }
-        shell.condition = Some(condition::now());
+        shell.condition = Some(condition::now(&shell.settings.clock));
 
         for number in [bench.jobs.front(), bench.jobs.beside(0)].into_iter().flatten() {
             if !shell.wants(number) {
@@ -534,7 +542,7 @@ struct Wishes {
 impl Wishes {
     // The work is large, and the task would need the room for it on the stack each time that it runs.
     #[inline(never)]
-    fn follow(&mut self, bench: &Bench, shell: &mut Shell<System>) {
+    fn follow(&mut self, bench: &Bench, shell: &mut Screens) {
         if let Some(wait) = bench.asks.try_take() {
             self.asks_at = Some(Instant::now() + wait);
         }
@@ -543,7 +551,7 @@ impl Wishes {
                 self.ask(bench, shell);
             } else if let Some(order) = shell.order(|_| Some(self.jobs + 1)) {
                 self.jobs += 1;
-                defmt::unwrap!(bench.jobs.start(job(order)).ok());
+                in_the_front(bench, shell, order);
             }
         }
         if bench.jobs.beside(0).is_none()
@@ -551,7 +559,8 @@ impl Wishes {
         {
             self.jobs += 1;
             self.beside = Some(self.jobs);
-            defmt::unwrap!(bench.jobs.start_beside(0, job(order)).ok());
+            let order = defmt::unwrap!(shell.whole(order));
+            defmt::unwrap!(bench.jobs.start_beside(0, defmt::unwrap!(job(order, None))).ok());
         }
         if self.program.is_some()
             && let JobFound::DiskLend(found) = shell.app().found()
@@ -561,26 +570,33 @@ impl Wishes {
     }
 
     #[inline(never)]
-    fn ask(&mut self, bench: &Bench, shell: &mut Shell<System>) {
+    fn ask(&mut self, bench: &Bench, shell: &mut Screens) {
         self.jobs += 1;
         (self.asks_at, self.program) = (None, None);
         let request = Request::DiskLend(DiskLend { path: "/ext/disks/Taken.img", read_only: true });
         match shell.ask(self.jobs, &request, None) {
             Ok(order) => {
                 self.program = Some(self.jobs);
-                defmt::unwrap!(bench.jobs.start(job(order)).ok());
+                in_the_front(bench, shell, order);
             }
             Err(code) => hears(bench, format_args!("{code:?}")),
         }
     }
 }
 
-fn tell(bench: &Bench, shell: &mut Shell<System>, number: u32, news: News<Fact>, seat: usize) {
+fn tell(bench: &Bench, shell: &mut Screens, number: u32, news: News<Fact>, seat: usize) {
     let told = match news {
         News::Fact(found) => Told::Found(Found::Files(found)),
         News::Progress(at) => Told::Progress { done: at.done, total: at.total },
         // One that was dropped, or never began, was stopped.
-        News::Ended(_) => Told::Over(bench.endings[seat].take().unwrap_or(Ending::Stopped)),
+        News::Ended(_) => {
+            if seat == 0
+                && let Some((place, held)) = bench.held.take()
+            {
+                shell.give_back(place, held);
+            }
+            Told::Over(bench.endings[seat].take().unwrap_or(Ending::Stopped))
+        }
     };
     shell.tell(number, told);
 }
@@ -591,23 +607,31 @@ fn hears(bench: &Bench, what: core::fmt::Arguments<'_>) {
     let _: core::fmt::Result = heard.write_fmt(what);
 }
 
-fn job(order: Order<Work>) -> Job<Task> {
-    let (number, effect, name) = (order.number, order.work.effect(), order.work.name());
-    let Order { work: Work::Files(work), permit, place, .. } = order else {
-        defmt::panic!("{=str} has no work here", name)
-    };
-    Job { number, effect, needs: Needs::NOTHING, work: Task { work, permit, place } }
+/// What the first screen looks for is not here.
+fn in_the_front(bench: &Bench, shell: &mut Screens, order: Order<Ticket>) {
+    let (number, place) = (order.number, order.place);
+    let held = shell.lend(place).map(|held| (place, held));
+    match shell.whole(order).and_then(|order| job(order, held)) {
+        Some(job) => defmt::unwrap!(bench.jobs.start(job).ok()),
+        None => _ = shell.tell(number, Told::Over(Ending::Failed(ProblemCode::Unsupported))),
+    }
+}
+
+fn job(order: Order<Work>, held: Option<OfArea>) -> Option<Job<Task>> {
+    let (number, effect) = (order.number, order.work.effect());
+    let Order { work: Work::Files(work), permit, .. } = order else { return None };
+    Some(Job { number, effect, needs: Needs::NOTHING, work: Task { work, permit, held } })
 }
 
 #[inline(never)]
-fn shell(arena: &'static Arena) -> &'static mut Shell<System> {
+fn shell(arena: &'static Arena) -> &'static mut Screens {
     let mut settings = Settings::default();
     settings.lock.after = LockAfter::Never;
-    Shell::new_in(kept(arena), System::default, settings)
+    Shell::new_in(kept(arena), || System::new(Rooms(arena)), settings)
 }
 
 #[inline(never)]
-fn open(shell: &mut Shell<System>) {
+fn open(shell: &mut Screens) {
     shell.tick(millis());
     shell.favorites.fill(core::iter::empty());
     defmt::unwrap!(shell.open("files", None).ok());
@@ -618,7 +642,7 @@ fn millis() -> u32 {
 }
 
 /// The name of the screen, what the program heard, the row that is selected, and every line.
-fn write_down(bench: &Bench, shell: &mut Shell<System>, arena: &Arena) {
+fn write_down(bench: &Bench, shell: &mut Screens, arena: &Arena) {
     static AT: AtomicU32 = AtomicU32::new(0);
     // Nobody reads faster.
     if millis().wrapping_sub(AT.load(Relaxed)) < 50 {

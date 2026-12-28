@@ -273,7 +273,7 @@ fn goes_by_a_shelf(rest: &str) {
     device.wait_and(500, &mut |device| card.serve(device));
     assert_eq!(card.jobs, jobs, "what is there is not read again");
     // The remotes that come with it end the tab. Then it goes round, and back the same way.
-    let is_at_the_end = |device: &mut Device| assert_eq!(selected(device, 41), "Universal");
+    let is_at_the_end = |device: &mut Device| assert_eq!(selected(device, 41), "Universal remote");
     is_at_the_end(&mut device);
     card.press(&mut device, &[Key::Down]);
     is_at(&mut device, 0);

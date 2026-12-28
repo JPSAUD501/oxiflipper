@@ -429,7 +429,8 @@ fn what_is_typed_on_a_computer_goes_to_the_keyboard_or_to_the_app() {
     stage.type_on_computer("pão");
     stage.press(Key::Ok);
     stage.type_on_computer("de queijo");
-    // It is on "Save" after what a computer typed.
+    // It is on "Save" after what a computer typed, once the person had the time to see that.
+    stage.wait(500);
     stage.press(Key::Ok);
     let Notes { typed, word } = &stage.app().0;
     assert_eq!((typed.as_str(), word.as_str()), ("pão", "de queij"));

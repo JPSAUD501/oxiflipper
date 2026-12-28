@@ -370,8 +370,9 @@ fn the_person_reads_where_each_damaged_file_is_now() {
         room.says(false);
         let mut places = Vec::new();
         while room.screen() == "settings.card.unreadable" {
+            room.press(&[Key::Down]);
             places.push(room.rows().remove(0).1);
-            room.press(&[Key::Ok]);
+            room.press(&[Key::Back, Key::Ok]);
         }
         // A program gets the middle of a long one shortened, and the display has all of it.
         assert_eq!(places, ["/ext/.int/.noti….settings.old2", "/ext/apps_data/…t_hid.cfg.old1"]);

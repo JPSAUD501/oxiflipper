@@ -718,7 +718,7 @@ fn what_a_computer_types_is_kept_by_enter_and_goes_nowhere_else() {
     };
     // There is a list, where a letter is nothing.
     assert!(!types(&mut port, b"T"));
-    port.go_to("Type it");
+    port.go_to("Another name");
     port.press(&[Key::Ok]);
     // All that was there goes. Then: Left twice, a letter, Backspace, another letter, and one that a name cannot have.
     assert!(types(&mut port, b"\x01Tuano\x14\x14x\x08\x08ac-\r"));

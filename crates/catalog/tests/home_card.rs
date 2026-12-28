@@ -202,14 +202,14 @@ fn a_card_from_momentum_is_at_home_and_what_changes_goes_back_to_it() {
     let mut person = Person::new(&room);
     assert_eq!(person.names(), ["TV", "Login key", "Office", "Gone"]);
     person.press(&[Key::Left]);
-    assert_eq!(person.names(), ["Gate", "TV remote", "Contact key", "Heard"]);
+    assert_eq!(person.names(), ["Card or tag", "Gate", "Remote", "Contact key", "Signals heard"]);
     // It was thrown away meanwhile, so it does not wait any more.
     let heard = Folder::new("subghz").path(".heard").expect("a name");
     let desk = &room.desks[1];
     person.tasks.add(async move { Files::new(desk).delete(heard).await.expect("it is there") });
     // Learning ends at once without a receiver, and the person is back.
-    person.press(&[Key::Down, Key::Ok]);
-    assert_eq!((person.device.screen().as_str(), person.names().len()), ("home.read", 3));
+    person.press(&[Key::Down, Key::Down, Key::Ok]);
+    assert_eq!((person.device.screen().as_str(), person.names().len()), ("home.read", 4));
 
     person.device.shell.open("home.edit.favorites", None).expect("it is there");
     person.wait(500);
