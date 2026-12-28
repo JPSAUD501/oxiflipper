@@ -66,10 +66,10 @@ message Screen {
     // How many there are, and the place of the first one here.
     uint32 count = 1;
     uint32 first = 2;
-    repeated Row rows = 3 [(size) = {items: 5}];
+    repeated Row rows = 3 [(size) = {items: 5, goes_on: true}];
   }
   message Lines {
-    repeated Text lines = 1 [(size) = {items: 10}];
+    repeated Text lines = 1 [(size) = {items: 10, goes_on: true}];
     // How many there are, and the place of the first one here.
     uint32 count = 2;
     uint32 first = 3;

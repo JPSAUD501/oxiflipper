@@ -123,8 +123,11 @@ async fn edited<'f>(
     };
     match edit {
         Edit::Insert { .. } | Edit::Recognize { .. } => recognize(files, path, Some(at), held).await,
-        Edit::Replace { signal, .. } => replace(files, path, at, given(signal, held).ok_or(Reason::Gone)?).await,
-        _ => change(files, path, at, edit, held).await,
+        Edit::Replace { signal, .. } => {
+            let signal = given(files, signal, held).await?;
+            replace(files, path, at, signal).await
+        }
+        _ => change(files, path, at, edit, held, tell).await,
     }
 }
 
@@ -141,7 +144,7 @@ async fn insert<'f>(
     let mut file = match files.open(path_of(path)?).await {
         Err(Error::NotFound) => {
             tell.fact(Found::Added { name: name.clone(), position: 1 }).await;
-            let signal = given(signal, held).ok_or(Reason::Gone)?;
+            let signal = given(files, signal, held).await?;
             let mut saving = files.save(path_of(path)?).await?;
             saving.write_text(header(KINDS[0].name, 1)).await?;
             saving.write_text(signal.lines(name.as_str())).await?;
@@ -154,12 +157,13 @@ async fn insert<'f>(
         if !is_taken(files, path, usize::MAX, free.as_str()).await? {
             break;
         }
-        if !is_numbered {
-            return Err(Reason::Taken.into());
-        }
         free = numbered(name, number);
     }
-    let signal = given(signal, held).ok_or(Reason::Gone)?;
+    if !is_numbered && free != *name {
+        tell.fact(Found::Free(free)).await;
+        return Err(Reason::Taken.into());
+    }
+    let signal = given(files, signal, held).await?;
     let editor = scan(files, &mut file, Change::Insert { at, name: free.as_str(), signal }).await?;
     tell.fact(Found::Added { name: free.clone(), position: at.min(editor.count()) as u32 + 1 }).await;
     let mut pieces = editor.pieces().ok_or(Reason::Gone)?;

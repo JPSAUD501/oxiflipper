@@ -33,6 +33,10 @@ struct State {
     layers: Layers,
     /// What a job says over the screen, since when.
     said: Option<(Pattern, Instant)>,
+    /// The same in a color of its own, up to then.
+    own: Option<(Rgb, Instant)>,
+    /// How a job wants the light of the display, whatever the screen says.
+    display: Option<bool>,
     /// What both of these have shown.
     seen: Seen,
     comfort: Comfort,
@@ -47,6 +51,8 @@ struct State {
 static STATE: CriticalSectionMutex<State> = CriticalSectionMutex::new(State {
     layers: Layers { screen: None, is_display_lit: false, guest: NO_GUEST, battery: None, alarm: None, is_dark: false },
     said: None,
+    own: None,
+    display: None,
     seen: Seen::NOTHING,
     comfort: Comfort::MOST,
     colors: None,
@@ -82,7 +88,29 @@ pub fn lend(guest: Guest) {
 /// Says this over the screen. One that lasts goes on until there is another, or none.
 pub fn say(pattern: Option<Pattern>) {
     let now = Instant::now();
-    change(|state| state.said = pattern.map(|pattern| (pattern, now)));
+    change(|state| {
+        (state.said, state.own) = (pattern.map(|pattern| (pattern, now)), None);
+        // With none, whoever said something is gone.
+        state.display = state.display.filter(|_| pattern.is_some());
+    });
+}
+
+/// The same with one light in this color, for so many milliseconds.
+pub fn shine_in(color: Rgb, milliseconds: u16) {
+    let end = Instant::now() + Duration::from_millis(milliseconds.into());
+    change(|state| (state.said, state.own) = (None, Some((color, end))));
+}
+
+/// The light of the display is on, or off, until [`say`] has nothing more to say.
+pub fn keep_display(is_lit: bool) {
+    change(|state| state.display = Some(is_lit));
+}
+
+/// The person pressed a key, and sees what it does.
+pub fn wake() {
+    if STATE.lock(|state| state.display == Some(false)) {
+        change(|state| state.display = None);
+    }
 }
 
 pub fn battery(does: Option<Use>) {
@@ -162,16 +190,22 @@ pub async fn run(bus: &'static Bus, motor: &'static Turns<Motor>) {
 fn has_more_to_say(now: Instant) -> bool {
     STATE.lock(|state| {
         state.said = state.said.filter(|(pattern, since)| pattern.lasts() || age(now, *since) < pattern.length());
-        state.said.is_some()
+        state.own = state.own.filter(|(_, end)| now < *end);
+        state.said.is_some() || state.own.is_some()
     })
 }
 
 /// What all of them show, and when to look again for a color that has to stay until then.
 fn look(state: &mut State, now: Instant) -> (Shown, Option<Instant>) {
     let said = state.said.filter(|(pattern, since)| pattern.is_lit(age(now, *since)));
-    let wanted = said.map(|(pattern, _)| pattern.color).or(state.layers.screen);
+    let layers = Layers { is_display_lit: state.display.unwrap_or(state.layers.is_display_lit), ..state.layers };
+    if let Some((color, _)) = state.own.filter(|(_, end)| now < *end) {
+        let guest = Guest { color: Some(color), ..layers.guest };
+        return (Layers { screen: None, guest, ..layers }.shown(), None);
+    }
+    let wanted = said.map(|(pattern, _)| pattern.color).or(layers.screen);
     let (screen, again) = state.seen.next(wanted, now.as_millis());
-    (Layers { screen, ..state.layers }.shown(), again.map(Instant::from_millis))
+    (Layers { screen, ..layers }.shown(), again.map(Instant::from_millis))
 }
 
 fn age(now: Instant, since: Instant) -> u32 {

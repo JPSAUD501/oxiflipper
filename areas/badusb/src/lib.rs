@@ -16,7 +16,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_ui::{
     Answer, Area, Around, At, Card, CardTrouble, Change, Door, Ending, Entry, Errand, Kinds, Lead, Nature, Pick,
-    Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Title, To, Told, Whole,
+    Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Title, To, Told, Whole, Wrong as BadAsk,
 };
 
 mod chosen;
@@ -759,10 +759,10 @@ impl Area for Badusb {
         self.paused().is_some() && !matches!(self.screen, Screen::Stopped | Screen::Done | Screen::Lost(_))
     }
 
-    fn does(request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Option<Result<Work, ProblemCode>> {
+    fn does(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Option<Result<Work, ProblemCode>> {
         let Request::BadusbAssign(BadusbAssign { path, layout }) = request else { return None };
         let path = Line::whole(path).filter(|path| is_script(path.as_str())).ok_or(ProblemCode::NotFound);
-        let layout = LayoutName::whole(layout).ok_or(ProblemCode::Invalid);
+        let layout = LayoutName::whole(layout).ok_or_else(|| around.refuses(BadAsk::value("layout")));
         Some(path.and_then(|path| Ok(Work::Assign { path, layout: layout? })))
     }
 

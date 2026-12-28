@@ -7,6 +7,7 @@ use std::{
     cell::{Cell, RefCell},
     convert::Infallible,
     future::Future as _,
+    mem::replace,
     pin::pin,
     rc::Rc,
     task::{Context, Poll, Waker},
@@ -14,10 +15,11 @@ use std::{
 
 use oxiflipper_app::{Job, Needs, News, Runner};
 use oxiflipper_area_files::{self as area, Found as Fact, Worker};
+use oxiflipper_area_scripts::{Found as OfScript, Uses, Work as InScripts};
 use oxiflipper_catalog::{Found, Work};
-use oxiflipper_design::{Key, Line, Turn};
+use oxiflipper_design::{Key, Line, Text, Turn};
 use oxiflipper_ports::{Desk, ImageSlot, Slot, mods::Mods, serve};
-use oxiflipper_pretend::{Card, Clock, Device as Hardware, Small, Tasks, run};
+use oxiflipper_pretend::{self as pretend, Card, Clock, Device as Hardware, Small, Tasks, run};
 use oxiflipper_protocol::oxi::{
     Effect, FileCopy, FileDelete, JobFound, OnTaken, ProblemCode, Request, ScreenContent, ScreenRow,
 };
@@ -26,10 +28,8 @@ use oxiflipper_ui::{App as _, Arrow, Ending, Language, Order, Permit, SdCard, Ta
 use oxiflipper_update::Workspace;
 
 use crate::device;
-use crate::shelf;
 
 use device::{Device, Held, System};
-use shelf::{Item, Pretend, item};
 
 /// How long a part is on its way.
 const LOADS_MS: u32 = 150;
@@ -42,10 +42,12 @@ struct Port {
 
 struct World {
     hardware: Hardware,
-    mods: Pretend,
+    mods: pretend::Mods,
     jobs: u32,
     /// What did not end yet: it waits for a card.
     going: Option<Order<Work>>,
+    /// The scripts that began.
+    scripts: Vec<String>,
 }
 
 /// The one storage engine of the device, for the card and for a disk image in it.
@@ -137,6 +139,23 @@ impl World {
                 let Poll::Ready(ending) = ended else { panic!("the pretend one answers at once") };
                 return (told, Some(ending));
             }
+            (Work::Scripts(work), _) => {
+                let text = "print(1);";
+                let read = [
+                    OfScript::Script(Uses::default()),
+                    OfScript::Text(Text::of(text)),
+                    OfScript::TextEnds { from: 0, whole: text.len() as u32 },
+                ];
+                let told = match work {
+                    InScripts::Read { .. } => read.map(|found| Told::Found(Found::Scripts(found))).into(),
+                    InScripts::Run(run) => {
+                        self.scripts.push(run.path.as_str().to_owned());
+                        Vec::new()
+                    }
+                    _ => panic!("nothing asks for more of it"),
+                };
+                return (told, Some(Ending::Done));
+            }
             _ => panic!("nothing else has any work"),
         };
         let Hardware { card, clock, .. } = &self.hardware;
@@ -177,7 +196,8 @@ impl Port {
     fn new(files: &[(&str, &[u8])]) -> Self {
         let hardware = Hardware::new();
         files.iter().for_each(|(path, bytes)| hardware.card.put(path, bytes));
-        let world = World { hardware, mods: Pretend::new(), jobs: 0, going: None };
+        let mods = pretend::Mods::many(hardware.card.clone());
+        let world = World { hardware, mods, jobs: 0, going: None, scripts: Vec::new() };
         let memory = Small::default();
         memory.most_codes(1);
         memory.takes(LOADS_MS);
@@ -729,19 +749,22 @@ fn copy_with_the_card_out(files: &[(&str, &[u8])], to: &str) -> Port {
 #[test]
 fn a_file_of_a_mod_opens_with_whoever_is_installed() {
     let mut port = Port::new(&[("som.wav", b"RIFF"), ("subghz/playlist/Casa.txt", b"sub: a")]);
-    let opened = |port: &Port| port.world.mods.opened.take();
+    let mut seen = 0;
+    let mut opened = |port: &Port| {
+        let all = port.world.mods.opened();
+        all[replace(&mut seen, all.len())..].to_vec()
+    };
     port.choose("som.wav");
     port.choose("Open");
     let said = port.device.shell.look(0).lend(|screen| format!("{:?}", screen.content));
     assert!(port.screen() == "files.no-mod" && said.contains("WAV Player"), "{said}");
     port.press(Key::Back);
 
-    let player = |name, files| Item { files, ..item("Media", name) };
-    port.world.mods.items.borrow_mut().push(player("One", &[".wav"]));
+    port.world.mods.put_for("Media", "One", &[".wav"]);
     port.choose("Open");
     assert_eq!((opened(&port), port.screen().as_str()), (vec!["One with /ext/som.wav".into()], "files.item"));
 
-    port.world.mods.items.borrow_mut().push(player("Two", &["subghz/playlist/*.txt", ".WAV"]));
+    port.world.mods.put_for("Media", "Two", &["subghz/playlist/*.txt", ".WAV"]);
     port.choose("Open");
     assert_eq!((opened(&port).len(), port.screen().as_str(), port.selected().as_str()), (0, "mods.with", "One"));
     port.choose("Two");
@@ -749,6 +772,21 @@ fn a_file_of_a_mod_opens_with_whoever_is_installed() {
     port.press(Key::Back);
     ["subghz", "playlist", "Casa.txt", "Open"].into_iter().for_each(|row| port.choose(row));
     assert_eq!(opened(&port), ["Two with /ext/subghz/playlist/Casa.txt"]);
+}
+
+#[test]
+fn a_script_is_marked_as_one_and_runs_from_where_it_is() {
+    let mut port = Port::new(&[("apps/Tools/lamp.js", b"print(1);")]);
+    ["apps", "Tools", "lamp.js"].into_iter().for_each(|row| port.choose(row));
+    port.choose("Details");
+    let said = port.device.shell.look(0).lend(|screen| format!("{:?}", screen.content));
+    assert!(said.contains("Script"), "{said}");
+    port.press(Key::Back);
+    port.choose("Open");
+    assert_eq!((port.screen().as_str(), port.world.scripts.len()), ("scripts.script", 0));
+    port.wait(1000);
+    port.press(Key::Ok);
+    assert_eq!(port.world.scripts, ["/ext/apps/Tools/lamp.js"]);
 }
 
 #[test]

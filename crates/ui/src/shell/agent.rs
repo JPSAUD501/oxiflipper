@@ -8,7 +8,10 @@
 //! touches nothing, and what it asks for by name goes on there where the person let it.
 
 use oxiflipper_design::{Content, Key, Keyboard, Signal, Takes, Touch, View};
-use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Reply, Request, ScreenSays};
+use oxiflipper_protocol::{
+    KeptDetail,
+    oxi::{Effect, JobFound, ProblemCode, Reply, Request, ScreenSays},
+};
 
 use super::{Digest, Does, Pending, Shell};
 use crate::{
@@ -172,6 +175,7 @@ impl<A: App> Shell<A> {
     /// One that has no screen begins beside whatever is open, and [`Order::beside`] says so. [`Shell::found_by`] has what it
     /// found.
     pub fn ask(&mut self, number: u32, request: &Request<'_>, yes: Option<Yes>) -> Result<Order<A::Work>, ProblemCode> {
+        self.detail = KeptDetail::default();
         let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
         let yes = self.yes_of(number, yes);
         // A yes from before the lock was for a device that somebody had in their hand.

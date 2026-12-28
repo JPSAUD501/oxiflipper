@@ -816,7 +816,7 @@ impl Ibutton {
         Change::Opened.into()
     }
 
-    fn hear(&mut self, found: Found) -> Step {
+    fn hear(&mut self, found: Found, around: &mut Around<'_, '_, Options>) -> Step {
         let change = match (&mut self.screen, found) {
             (_, Found::Unfed(now)) => {
                 self.is_unfed = now;
@@ -866,6 +866,7 @@ impl Ibutton {
                 Change::Corrected
             }
             (Screen::Keeping { taken, .. }, Found::Taken(free)) => {
+                around.is_free(free.as_str().rsplit('/').next().unwrap_or_default());
                 *taken = Some(free);
                 Change::Stay
             }
@@ -1129,7 +1130,7 @@ impl Area for Ibutton {
         }
         let names = NewNames::of(around.settings());
         let ending = match told {
-            Told::Found(found) => return self.hear(found),
+            Told::Found(found) => return self.hear(found, around),
             Told::Progress { .. } => return Change::Progress.into(),
             Told::Over(ending) => ending,
         };
@@ -1210,8 +1211,8 @@ impl Area for Ibutton {
         self.has_new() || matches!(self.screen, Screen::Naming { .. } | Screen::Bytes { .. })
     }
 
-    fn ask(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
-        self.begin_asked(request)
+    fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
+        self.begin_asked(request).map_err(|wrong| around.refuses(wrong))
     }
 
     fn found(&self) -> JobFound<'_> {

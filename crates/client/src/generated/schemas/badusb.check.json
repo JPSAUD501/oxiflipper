@@ -14,8 +14,7 @@
         "description": "Of the file. Without one it is `text`."
       },
       "text": {
-        "type": "string",
-        "maxLength": 255
+        "type": "string"
       },
       "layout": {
         "type": "string",

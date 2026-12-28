@@ -30,7 +30,7 @@ mod work;
 use oxiflipper_design::{Icon, Touch};
 use oxiflipper_protocol::oxi::{Operation, ProblemCode, Request};
 use oxiflipper_ui::{
-    Area, Around, Both, Card, Change, Door, Entry, Lead, Shown, Sight, Stays, Step, To, options,
+    Area, Around, Both, Card, Change, Door, Entry, Lead, Shown, Sight, Stays, Step, To, Wrong, options,
     options::{Choice, Number},
 };
 
@@ -178,7 +178,7 @@ macro_rules! places {
                 request: &Request<'_>,
                 around: &Around<'_, '_, Options>,
                 screen: &mut Screen,
-            ) -> Result<(Place, Option<u32>), ProblemCode> {
+            ) -> Result<(Place, Option<u32>), Wrong> {
                 $ask(request, around, screen)
             }
         })*

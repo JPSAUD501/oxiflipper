@@ -76,7 +76,7 @@ pub enum Does {
         most_ms: u32,
     },
     Types {
-        text: Line,
+        text: Typed,
         gap_ms: u32,
         /// The one of the settings when it is empty.
         layout: LayoutName,
@@ -90,6 +90,13 @@ pub enum Does {
     },
     /// Waits until the device is no keyboard any more, now that no other work has the link.
     Leaves,
+}
+
+/// A text, or the file that has it.
+#[derive(Clone, PartialEq, Debug, Stays)]
+pub enum Typed {
+    Text(Line),
+    File(Text<64>),
 }
 
 /// What stays down before and after a key.

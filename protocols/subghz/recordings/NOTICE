@@ -1,0 +1,8 @@
+The recordings in the folder Tesla are the work of others. They are free under the GNU General Public License, version 3,
+as the rest of this repository, and are here as they were found, letter by letter.
+
+They ask a Tesla to open the door of its charging port, as the button of a charging cable does. They come from the
+Sub-GHz app of Momentum (https://github.com/Next-Flip/Momentum-Firmware), as it ships with its version 012, in
+applications/main/subghz/resources/subghz/Tesla.
+
+    Copyright the contributors to Momentum, and to the projects that it is made of

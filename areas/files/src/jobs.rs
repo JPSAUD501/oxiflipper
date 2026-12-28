@@ -130,6 +130,7 @@ impl Files {
                 self.type_name(Naming::New(act), split(path.as_str()).1);
                 return Change::Opened.into();
             }
+            Told::Found(Found::Free(path)) => around.is_free(split(path.as_str()).1),
             Told::Found(Found::Trashed(id)) => job.number = id,
             Told::Found(Found::Count(count)) => job.number = count,
             Told::Found(Found::Freed { bytes, left }) => (job.bytes, job.number) = (bytes, left),
@@ -245,6 +246,34 @@ impl Files {
     }
 }
 
+/// What a program asked for, and where it is.
+fn job_of(request: &Request<'_>) -> Result<(Line, Job), Wrong> {
+    Ok(match request {
+        Request::FileCopy(request) => {
+            let job = Job::new(Task::Copy, on_card("to", request.to)?);
+            (on_card("path", request.path)?, Job { on_taken: request.on_taken, ..job })
+        }
+        Request::FileMove(request) => {
+            let (path, to) = (on_card("path", request.path)?, on_card("to", request.to)?);
+            let job = Job::new(Task::between(&path, &to, request.merge), to);
+            (path, Job { on_taken: request.on_taken, ..job })
+        }
+        Request::FileUnpack(request) => {
+            (on_card("path", request.path)?, Job::new(Task::Unpack, on_card("to", request.to)?))
+        }
+        Request::FilePack(request) => {
+            (on_card("path", request.path)?, Job::new(Task::Pack, on_card("to", request.to)?))
+        }
+        Request::TrashRestore(request) => (Line::of(CARD), Job::new(Task::Restore(request.number), Line::default())),
+        Request::DiskMake(DiskMake { megabytes: 0, .. }) => return Err(Wrong::value("megabytes")),
+        Request::DiskMake(request) => {
+            let (path, task) = (disks::path_of(request.path)?, Task::MakeDisk { megabytes: request.megabytes });
+            (path.clone(), Job::new(task, path))
+        }
+        _ => return Err(ProblemCode::Unsupported.into()),
+    })
+}
+
 impl Door<Files> for Jobs {
     /// Nothing leads here from outside but a program, which [asks](Door::ask).
     fn open(&self, _: &mut Files, _: To<'_>, _: &mut Us<'_, '_>) -> Option<()> {
@@ -252,28 +281,7 @@ impl Door<Files> for Jobs {
     }
 
     fn ask(&self, area: &mut Files, request: &Request<'_>, around: &mut Us<'_, '_>) -> Result<(), ProblemCode> {
-        let (path, job) = match request {
-            Request::FileCopy(request) => {
-                let job = Job::new(Task::Copy, on_card(request.to)?);
-                (on_card(request.path)?, Job { on_taken: request.on_taken, ..job })
-            }
-            Request::FileMove(request) => {
-                let (path, to) = (on_card(request.path)?, on_card(request.to)?);
-                let job = Job::new(Task::between(&path, &to, request.merge), to);
-                (path, Job { on_taken: request.on_taken, ..job })
-            }
-            Request::FileUnpack(request) => (on_card(request.path)?, Job::new(Task::Unpack, on_card(request.to)?)),
-            Request::FilePack(request) => (on_card(request.path)?, Job::new(Task::Pack, on_card(request.to)?)),
-            Request::TrashRestore(request) => {
-                (Line::of(CARD), Job::new(Task::Restore(request.number), Line::default()))
-            }
-            Request::DiskMake(DiskMake { megabytes: 0, .. }) => return Err(ProblemCode::Invalid),
-            Request::DiskMake(request) => {
-                let (path, task) = (disks::path_of(request.path)?, Task::MakeDisk { megabytes: request.megabytes });
-                (path.clone(), Job::new(task, path))
-            }
-            _ => return Err(ProblemCode::Unsupported),
-        };
+        let (path, job) = job_of(request).map_err(|wrong| around.refuses(wrong))?;
         area.asked(path.as_str(), job, around)
     }
 

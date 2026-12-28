@@ -1,6 +1,6 @@
 [package]
 name = "oxiflipper-libraries"
-description = "Puts what comes for the SD card in a folder: the universal remotes, each with an index, and the examples"
+description = "Puts what comes for the SD card in a folder: the universal remotes, each with an index, the lists and the examples"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,6 +10,23 @@ publish.workspace = true
 [dependencies]
 oxiflipper-files.workspace = true
 oxiflipper-infrared = { path = "../../protocols/infrared" }
+oxiflipper-known-cards = { path = "../../protocols/cards" }
+
+[dev-dependencies]
+oxiflipper-app.workspace = true
+oxiflipper-area-infrared = { path = "../../areas/infrared" }
+oxiflipper-area-rfid = { path = "../../areas/rfid" }
+oxiflipper-bundle = { path = "../bundle" }
+oxiflipper-catalog = { path = "../../crates/catalog", features = ["begun"] }
+oxiflipper-design.workspace = true
+oxiflipper-ports.workspace = true
+oxiflipper-pretend = { path = "../../crates/pretend" }
+oxiflipper-protocol.workspace = true
+oxiflipper-rescue.workspace = true
+oxiflipper-storage.workspace = true
+oxiflipper-subghz = { path = "../../protocols/subghz" }
+oxiflipper-ui.workspace = true
+oxiflipper-update.workspace = true
 
 [lints]
 workspace = true

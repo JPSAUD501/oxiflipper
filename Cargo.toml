@@ -3,14 +3,16 @@ resolver = "3"
 # A new crate in one of these folders is a member without a change here. Whoever needs a protocol names it by its path.
 # A new app also goes into crates/apps, and a new area into crates/catalog.
 members = [
-    "apps/*", "areas/*", "crates/*", "protocols/*", "firmware", "firmware/apps", "firmware/modules", "firmware/rescue",
-    "tools/budget", "tools/bundle", "tools/libraries", "tools/modules", "tools/oracle/compare", "tools/oracle/live",
-    "tools/oracle/recorder", "tools/oxi",
+    "apps/*", "areas/*", "crates/*", "protocols/*", "firmware", "firmware/apps", "firmware/modules",
+    "firmware/program", "firmware/rescue", "firmware/script",
+    "tools/budget", "tools/bundle", "tools/crash", "tools/libraries", "tools/modules", "tools/oracle/compare",
+    "tools/oracle/live", "tools/oracle/recorder", "tools/oxi", "tools/release", "tools/starter",
 ]
 # The firmware only builds for the Flipper: `cargo firmware`.
 default-members = [
-    "apps/*", "areas/*", "crates/*", "protocols/*", "tools/budget", "tools/bundle", "tools/libraries", "tools/modules",
-    "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder", "tools/oxi",
+    "apps/*", "areas/*", "crates/*", "protocols/*", "tools/budget", "tools/bundle", "tools/crash", "tools/libraries",
+    "tools/modules", "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder", "tools/oxi",
+    "tools/release", "tools/starter",
 ]
 
 [workspace.package]
@@ -59,9 +61,11 @@ oxiflipper-pack = { path = "tools/modules" }
 oxiflipper-packages = { path = "crates/packages" }
 oxiflipper-packs = { path = "crates/packs" }
 oxiflipper-parts = { path = "crates/parts" }
+oxiflipper-pictures = { path = "crates/pictures" }
 oxiflipper-player = { path = "crates/player" }
 oxiflipper-ports = { path = "crates/ports" }
 oxiflipper-pretend = { path = "crates/pretend" }
+oxiflipper-program = { path = "firmware/program" }
 oxiflipper-protocol = { path = "crates/protocol" }
 oxiflipper-qr = { path = "crates/qr" }
 oxiflipper-rescue = { path = "crates/rescue" }
@@ -149,6 +153,10 @@ debug = 2
 [profile.release.package.oxiflipper-script]
 opt-level = "z"
 
+# Only scripts have it, for the curves of `Math`.
+[profile.release.package.libm]
+opt-level = "z"
+
 # It hears a pulse every few hundred microseconds, and there are more than fifty protocols to come.
 [profile.release.package.oxiflipper-subghz]
 opt-level = "z"
@@ -191,6 +199,11 @@ opt-level = "z"
 
 [profile.release.package.oxiflipper-trash]
 opt-level = "z"
+# The program for a computer, as a person downloads it.
+[profile.oxi]
+inherits = "release"
+debug = false
+strip = true
 
 # For the two programs of `firmware/rescue`: one has six pages of the flash, and the other shares the RAM with its work.
 [profile.rescue]
@@ -200,4 +213,8 @@ opt-level = "z"
 # For the parts that are loaded from the card. They share the RAM with all that is open, and wait for a person.
 [profile.parts]
 inherits = "release"
+opt-level = "z"
+
+# The reader of scripts is there once for each language, so it is compiled where it is used, and that is here.
+[profile.release.package.oxiflipper-firmware-script]
 opt-level = "z"

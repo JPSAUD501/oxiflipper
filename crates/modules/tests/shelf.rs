@@ -13,12 +13,14 @@ const SIZE: usize = 100;
 enum Do {
     Take { size: usize, align: u32, is_last: bool },
     GiveBack(prop::sample::Index),
+    Shrink(prop::sample::Index, usize),
 }
 
 fn any_do() -> impl Strategy<Value = Do> {
     prop_oneof![
         (0..40usize, 0..5u32, any::<bool>()).prop_map(|(size, align, is_last)| Do::Take { size, align, is_last }),
         any::<prop::sample::Index>().prop_map(Do::GiveBack),
+        (any::<prop::sample::Index>(), 0..40usize).prop_map(|(index, size)| Do::Shrink(index, size)),
     ]
 }
 
@@ -45,7 +47,21 @@ proptest! {
                     held.extend(place);
                 }
                 Do::GiveBack(index) if !held.is_empty() => shelf.give_back(&held.swap_remove(index.index(held.len()))),
-                Do::GiveBack(_) => {}
+                Do::Shrink(index, size) if !held.is_empty() => {
+                    let index = index.index(held.len());
+                    let old = held[index].clone();
+                    let smaller = (size <= old.len()).then_some(old.start..old.start + size);
+                    prop_assert_eq!(shelf.shrink(&old, size), smaller.clone());
+                    held[index] = smaller.unwrap_or(old);
+                }
+                Do::GiveBack(_) | Do::Shrink(..) => {}
+            }
+            if held.len() < 8 {
+                let widest = shelf.widest(4);
+                prop_assert_eq!(shelf.take(widest + 1, 4), None);
+                let all = shelf.take(widest, 4);
+                prop_assert!(all.is_some());
+                all.iter().for_each(|range| shelf.give_back(range));
             }
             prop_assert_eq!(shelf.free(), SIZE - held.iter().map(Range::len).sum::<usize>());
         }

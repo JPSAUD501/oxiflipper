@@ -17,12 +17,13 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_ui::{
     Area, Around, At, Card, CardProblem, CardTrouble, Change, Ending, Entry, Errand, Kinds, Language, Nature,
-    NoOptions, Returned, Route, Says, SdCard, Shown, Sight, Spot, Stays, Step, Thing, To, Told,
+    NoOptions, Returned, Route, Says, SdCard, Shown, Sight, Spot, Stays, Step, Thing, To, Told, Wrong,
 };
 use oxiflipper_update::{Part, Problem, Reason, Repaired, Step as Stage};
 use oxiflipper_updating::{COPIED, Reader};
 
 mod doing;
+mod guests;
 mod scenes;
 mod show;
 mod words;
@@ -30,6 +31,7 @@ mod work;
 
 use doing::MOST_CHANGED;
 pub use doing::{install, look, repair, restore, work};
+pub use guests::INSTALLS;
 pub use work::{Found, Recovery, Work};
 
 #[derive(Stays)]
@@ -927,7 +929,7 @@ impl Area for Update {
             Operation::SettingsRestore,
             Operation::DeviceRecovery,
         ],
-        guests: &[],
+        guests: &[&INSTALLS],
     };
     type Options = NoOptions;
     type Work = Work;
@@ -1134,7 +1136,9 @@ impl Area for Update {
     }
 
     fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, NoOptions>) -> Result<(), ProblemCode> {
-        let place = |path| place(path).ok_or(ProblemCode::Invalid);
+        let place = |path, around: &mut Around<'_, '_, NoOptions>| {
+            place(path).ok_or_else(|| around.refuses(Wrong::value("path")))
+        };
         self.is_whole = false;
         self.screen = match request {
             Request::UpdateList(asked) => {
@@ -1142,11 +1146,11 @@ impl Area for Update {
                 Screen::Look { for_versions: false }
             }
             Request::UpdateCheck(asked) => {
-                self.is_about(place(asked.path)?);
+                self.is_about(place(asked.path, around)?);
                 Screen::Check { percent: 0 }
             }
             Request::UpdateInstall(asked) => {
-                self.is_about(place(asked.path)?);
+                self.is_about(place(asked.path, around)?);
                 Screen::Copy {
                     percent: 0,
                     may_be_unsigned: asked.may_be_unsigned,
@@ -1156,9 +1160,9 @@ impl Area for Update {
             Request::UpdateRepair(asked) => Screen::repairing(asked.replaces_changed),
             Request::UpdateLast => Screen::Ending { is_new: false },
             Request::SettingsSave(asked) => {
-                Screen::Save { to: if asked.path.is_empty() { None } else { Some(place(asked.path)?) } }
+                Screen::Save { to: if asked.path.is_empty() { None } else { Some(place(asked.path, around)?) } }
             }
-            Request::SettingsRestore(asked) => Screen::Restore { from: place(asked.path)? },
+            Request::SettingsRestore(asked) => Screen::Restore { from: place(asked.path, around)? },
             Request::DeviceRecovery(asked) => {
                 Screen::Recovery(if asked.ours { Recovery::Ours } else { Recovery::Chip })
             }

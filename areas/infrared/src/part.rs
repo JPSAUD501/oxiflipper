@@ -12,7 +12,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_ui::{
     Answer, Around, At, Change, Door, End, Ending, Language, Nature, NewNames, Returned, Says, Shown, Sight, Spot,
-    Step, To as Opens, Told, words::common,
+    Step, To as Opens, Told, Wrong, words::common,
 };
 
 use crate::{
@@ -37,7 +37,7 @@ pub(crate) trait Scenes {
 
     /// Nothing in the area is another than its [`Default`] yet, but what the options say.
     fn open(area: &mut Infrared, at: At<'_>, options: &Options) -> Option<()>;
-    fn ask(area: &mut Infrared, request: &Request<'_>) -> Result<(), ProblemCode>;
+    fn ask(area: &mut Infrared, request: &Request<'_>) -> Result<(), Wrong>;
     fn see(area: &Infrared, to: &mut Shown<'_>, sight: &Sight<'_, Options>);
     /// A key that is neither OK nor Back.
     fn arrow(area: &mut Infrared, touch: Touch, around: &mut Around<'_, '_, Options>) -> Step;
@@ -187,7 +187,7 @@ impl<S: Scenes> Door<Infrared> for Part<S> {
         Self::is_on(area);
         area.goes_by(around.options);
         area.gave.operation = request.operation();
-        S::ask(area, request)
+        S::ask(area, request).map_err(|wrong| around.refuses(wrong))
     }
 
     fn nature(&self, area: &Infrared) -> Nature {
@@ -326,7 +326,14 @@ impl<S: Scenes> Door<Infrared> for Part<S> {
                 area.trouble = Some(trouble);
                 Change::Stay.into()
             }
-            Told::Found(found) => S::finds(area, found, around.settings().language),
+            Told::Found(found) => {
+                match &found {
+                    Found::Free(name) => around.is_free(name.as_str()),
+                    Found::HeldBy(who) => around.is_held_by(who.as_str()),
+                    _ => {}
+                }
+                S::finds(area, found, around.settings().language)
+            }
             Told::Progress { done, .. } => {
                 area.gave.number = done;
                 if let Screen::Trying { sent, .. } = &mut area.screen {

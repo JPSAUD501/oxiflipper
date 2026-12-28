@@ -269,6 +269,7 @@ impl Pins {
         let Some(tool) = T::tool_mut(&mut self.tool) else { return Change::Stay.into() };
         match told {
             Told::Found(Found::Taken(taken)) => {
+                around.is_held_by(taken.by.as_str());
                 self.taken = Some(taken);
                 Change::Stay.into()
             }

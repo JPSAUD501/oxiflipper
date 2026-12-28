@@ -10,6 +10,8 @@ pub use oxiflipper_updating::{reason, step};
 pub const UPDATE: Both = Both("Update", "Atualização");
 pub const LOOKING: Both = Both("Looking for a new version", "Procurando uma versão nova");
 pub const CHECKING: Both = Both("Checking the package", "Conferindo o pacote");
+pub const INSTALL: Both = Both("Install", "Instalar");
+pub const INSTALL_THIS: Both = Both("Install this?", "Instalar esta?");
 pub const MORE: Both = Both("More", "Mais");
 pub const CLOSE: Both = Both("Close", "Fechar");
 

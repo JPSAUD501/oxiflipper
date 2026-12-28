@@ -22,13 +22,13 @@ use oxiflipper_packages::{Asker, Ports};
 use oxiflipper_ports::{self as ports, Charge, Desk, Files, Slot, machine::Deed, serve};
 use oxiflipper_pretend::{Device as Pretend, Tasks};
 use oxiflipper_protocol::oxi::{
-    JobFound, ProblemCode, Request, SettingsRestore, SettingsRestoreResult, SettingsSave, SettingsSaveResult,
-    UpdateCheck, UpdateInstall, UpdateList, UpdateListResult, UpdateRepair, UpdateRepairResult,
+    JobFound, Operation, ProblemCode, Request, SettingsRestore, SettingsRestoreResult, SettingsSave,
+    SettingsSaveResult, UpdateCheck, UpdateInstall, UpdateList, UpdateListResult, UpdateRepair, UpdateRepairResult,
 };
 use oxiflipper_rescue::PAGE;
 use oxiflipper_storage::Storage;
 use oxiflipper_trash::{Who, read, restore};
-use oxiflipper_ui::{Ending, Language, Order, Ticket, Told, Work as _};
+use oxiflipper_ui::{Ending, Language, Order, Reply, Ticket, Told, Work as _, Yes};
 use oxiflipper_update::Workspace;
 
 use crate::common;
@@ -170,12 +170,21 @@ impl<'r> Stage<'r> {
     /// Does what a program asks for, and gives how it ended. What it found is with the shell then.
     fn ask(&mut self, request: &Request<'_>) -> Ending {
         self.number += 1;
-        let order = self.device.ask(self.number, request, None).expect("it is taken");
+        let yes =
+            request.operation().filter(|operation| operation.needs_yes()).map(|operation| self.say_yes(operation));
+        let order = self.device.ask(self.number, request, yes).expect("it is taken");
         start(self.room, order);
         self.ended = None;
         // Longer than it waits for the device to start again.
         self.wait(10_000);
         self.ended.take().expect("it is over")
+    }
+
+    fn say_yes(&mut self, operation: Operation) -> Yes {
+        self.device.shell.come_for(operation, "oxi", "Oxiflipper 0.2").expect("there is a question for it");
+        self.press(&[Key::Down, Key::Ok]);
+        let Some((_, Reply::Yes(yes))) = self.device.shell.reply(|_| true) else { panic!("it was a yes") };
+        yes
     }
 
     fn found(&self) -> JobFound<'_> {

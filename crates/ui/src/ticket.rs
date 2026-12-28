@@ -23,11 +23,20 @@ pub struct Ticket {
     effect: Effect,
     name: Text<32>,
     needs: Needs,
+    has_one_yes: bool,
 }
 
 impl Ticket {
     pub(crate) fn new<W: Work>(part: PartId, (number, version): Mark, work: &W) -> Self {
-        Self { part, number, version, effect: work.effect(), name: Text::of(work.name()), needs: work.needs() }
+        Self {
+            part,
+            number,
+            version,
+            effect: work.effect(),
+            name: Text::of(work.name()),
+            needs: work.needs(),
+            has_one_yes: work.has_one_yes(),
+        }
     }
 
     pub(crate) const fn is_of(&self, (number, _): Mark) -> bool {
@@ -50,6 +59,10 @@ impl Work for Ticket {
 
     fn becomes(&self, next: &Self) -> bool {
         self.part.area == next.part.area && self.number == next.number
+    }
+
+    fn has_one_yes(&self) -> bool {
+        self.has_one_yes
     }
 }
 

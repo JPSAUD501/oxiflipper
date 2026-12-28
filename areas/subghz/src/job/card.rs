@@ -103,9 +103,16 @@ pub async fn finish(ready: Result<Result<Saving<'_>, Trouble>, Stopped>) -> Resu
 }
 
 /// The file of a remote that nobody has yet.
-pub async fn make<'f>(path: &str, radio: &Radio, code: &Code, files: &'f mut Files<'_>) -> Result<Saving<'f>, Trouble> {
-    let to = is_free(path, files).await?;
-    Ok(write(files, to, &Kept::Code(*code), radio).await?)
+pub async fn make<'f>(
+    path: &str,
+    radio: &Radio,
+    code: &Code,
+    files: &'f mut Files<'_>,
+    tell: &Tell<'_, Found>,
+) -> Result<Saving<'f>, Trouble> {
+    let mut path = Line::of(path);
+    number(&mut path, false, files, tell).await?;
+    Ok(write(files, place(path.as_str())?, &Kept::Code(*code), radio).await?)
 }
 
 /// The place for a new file.

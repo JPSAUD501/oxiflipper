@@ -8,9 +8,11 @@ use oxiflipper_design::{
 };
 use oxiflipper_files::Place;
 use oxiflipper_packs::{Bubble, Conditions, Pace, Size, Stay, Stood, Tail};
-use oxiflipper_ui::{Around, Backdrop, Condition, NoOptions, SdCard, Shown, Sight, Stays, settings::NextOne};
+use oxiflipper_ui::{
+    Around, Backdrop, Condition, NoOptions, SdCard, Shown, Sight, Stays, say_level, settings::NextOne,
+};
 
-use crate::{CARD_PAGE, CELEBRATES, say_level, words::*};
+use crate::{CARD_PAGE, CELEBRATES, words::*};
 
 /// The mark and not its name, because the name is another one when the device is held another way.
 const TO_RIGHT: Drawing = drawing!("#..." "##.." "###." "####" "###." "##.." "#...");

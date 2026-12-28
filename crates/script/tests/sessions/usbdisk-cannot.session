@@ -1,0 +1,2 @@
+script modules/usbdisk.js
+answer doesSdkSupport 0 false

@@ -254,17 +254,31 @@ pub const KINDS: [Kind; 5] = [
 
 impl Kind {
     pub fn of(path: &str) -> Option<Self> {
-        let is = |end: &str| {
-            path.len() > end.len() && path.as_bytes()[path.len() - end.len()..].eq_ignore_ascii_case(end.as_bytes())
-        };
-        KINDS.into_iter().find(|kind| is(kind.end))
+        KINDS.into_iter().find(|kind| has_end(path, kind.end))
     }
+}
+
+/// The end of the name and the icon of a script, which is a file to open and not a thing that somebody saved.
+fn script(path: &str) -> Option<(&'static str, Icon)> {
+    let is_typed = path.starts_with("/ext/badusb/");
+    let typed = [(".txt", Icon::Keyboard)].into_iter().filter(|_| is_typed);
+    let mut scripts = typed.chain([(".js", Icon::Program), (".ts", Icon::Program)]);
+    scripts.find(|(end, _)| has_end(path, end))
+}
+
+fn has_end(path: &str, end: &str) -> bool {
+    path.len() > end.len() && path.as_bytes()[path.len() - end.len()..].eq_ignore_ascii_case(end.as_bytes())
+}
+
+/// The end of a name that says what the file is, and the icon that says the same.
+fn said(path: &str) -> Option<(&'static str, Icon)> {
+    Kind::of(path).map(|kind| (kind.end, kind.icon)).or_else(|| script(path))
 }
 
 /// The name of a thing as the person knows it: without the folders, and without the end that says what it is.
 pub fn name_of(path: &str) -> &str {
     let name = path.rsplit('/').next().unwrap_or(path);
-    Kind::of(name).map_or(name, |kind| &name[..name.len() - kind.end.len()])
+    said(path).map_or(name, |(end, _)| &name[..name.len().saturating_sub(end.len())])
 }
 
 /// What a target is called.
@@ -286,7 +300,7 @@ pub fn label(target: &Target, language: Language) -> Label<'_> {
 
 pub fn icon(target: &Target) -> Icon {
     match target {
-        Target::Thing(path) | Target::File(path) => Kind::of(path.as_str()).map_or(Icon::File, |kind| kind.icon),
+        Target::Thing(path) | Target::File(path) => said(path.as_str()).map_or(Icon::File, |(_, icon)| icon),
         Target::Folder(_) => Icon::Folder,
         Target::Mod(_) => Icon::App,
         Target::Place(name) => find(name.as_str()).map_or(Icon::Warning, |place| place.icon),

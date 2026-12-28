@@ -4,10 +4,10 @@
 //! the area while the code changes, and so do the screens under this one.
 
 use oxiflipper_design::{Alphabet, Key, Keyboard, Line, Text, Touch, Typing, step};
-use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request, TagCopyResultEnd};
+use oxiflipper_protocol::oxi::{JobFound, Request, TagCopyResultEnd};
 use oxiflipper_rfid::{Card as Badge, t5577};
 use oxiflipper_tags::{Broken, Copied, Copying as Goes, Tag as _, There};
-use oxiflipper_ui::{Around, At, Change, Ending, Shown, Sight, Step, To, Told};
+use oxiflipper_ui::{Around, At, Change, Ending, Shown, Sight, Step, To, Told, Wrong};
 
 use crate::{
     Done, First, Found, InHand, Options, Rfid, Unlocked, Work, Written, pick_card,
@@ -27,7 +27,7 @@ impl Does for Copying {
         Some(())
     }
 
-    fn asked(&self, area: &mut Rfid, request: &Request<'_>) -> Result<(), ProblemCode> {
+    fn asked(&self, area: &mut Rfid, request: &Request<'_>) -> Result<(), Wrong> {
         area.ask_copying(request)
     }
 

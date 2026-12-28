@@ -979,29 +979,32 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
     fn give_up(&mut self, device: &mut Device<'_>) -> Change {
         let Some(mut loading) = self.loading.take() else { return Change::Stay };
         let has_failed = !loading.waits();
-        match &mut loading.what {
-            What::Opens { .. } | What::Asked => return self.unfold(Returned::Left, device),
+        let change = match &mut loading.what {
+            What::Opens { .. } | What::Asked => self.unfold(Returned::Left, device),
             // What is on the card would be lost, and the person only wanted to go back to it.
-            What::ComesBack { .. } if !has_failed && matches!(self.last_left(), Some(Left::Away(_))) => {}
+            What::ComesBack { .. } if !has_failed && matches!(self.last_left(), Some(Left::Away(_))) => {
+                return self.keep_loading(loading);
+            }
             What::ComesBack { .. } => {
                 self.forget_last();
-                return self.unfold(Returned::Left, device);
+                self.unfold(Returned::Left, device)
             }
             // The person saw that one before, so it is as if it came from under another. Back does not lead further than
             // that, because nobody saw what is there now.
-            What::GoesOn { came: None, .. } if self.retreat(device) => {
-                let change = self.returned(Returned::Left, device);
-                // That one is not there either, which would look as if Back did nothing.
-                let is_no_better =
-                    self.loading.as_ref().is_some_and(|loading| !loading.waits() && self.can_leave(loading));
-                return if is_no_better { self.give_up(device) } else { change };
+            What::GoesOn { came: None, .. } if self.retreat(device) => self.returned(Returned::Left, device),
+            What::GoesOn { .. } if has_failed && !self.top().is_unsaved() => self.leave(Returned::Left, device),
+            What::GoesOn { .. } if has_failed => return self.keep_loading(loading),
+            What::GoesOn { is_back, .. } => {
+                *is_back = true;
+                return self.keep_loading(loading);
             }
-            What::GoesOn { .. } if has_failed && !self.top().is_unsaved() => {
-                return self.leave(Returned::Left, device);
-            }
-            What::GoesOn { .. } if has_failed => {}
-            What::GoesOn { is_back, .. } => *is_back = true,
-        }
+        };
+        // Where Back led to is not there either, which would look as if it did nothing. So it goes on from there.
+        let is_no_better = self.loading.as_ref().is_some_and(|loading| !loading.waits() && self.can_leave(loading));
+        if is_no_better { self.give_up(device) } else { change }
+    }
+
+    fn keep_loading(&mut self, loading: Loading) -> Change {
         self.loading = Some(loading);
         Change::Stay
     }
@@ -1682,6 +1685,12 @@ macro_rules! areas {
                 match (self, next) {
                     $((Self::$Name(work), Self::$Name(next)) => $crate::Work::becomes(work, next),)*
                     _ => false,
+                }
+            }
+
+            fn has_one_yes(&self) -> bool {
+                match self {
+                    $(Self::$Name(work) => $crate::Work::has_one_yes(work),)*
                 }
             }
         }

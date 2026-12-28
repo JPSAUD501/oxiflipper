@@ -253,6 +253,32 @@ fn a_disk_for_reading_cannot_be_written() {
     }
 }
 
+/// With nothing to move, with something for the computer, and with something from it.
+#[test]
+fn a_command_that_no_disk_knows_is_refused_and_the_disk_goes_on() {
+    const UNKNOWN: [u8; 6] = [0xD8, 0, 0, 0, 0, 0];
+    let bench = Bench::new(4);
+    let (mut lender, cable) = (bench.lender(), &bench.cable);
+    run(bench.during(async {
+        let _lending = Lending::begin(&mut lender, &Given, &image(false), false).unwrap();
+        cable.set_up().await;
+        for (sends, wants) in [(0, 0), (0, 36), (100, 0)] {
+            cable.ask_disk(&UNKNOWN, sends, wants).await;
+            for part in vec![9; sends].chunks(64) {
+                cable.write(0x01, part).await;
+            }
+            if wants > 0 {
+                assert!(cable.read(0x82).await.is_empty());
+            }
+            assert_eq!(cable.went().await, FAILED);
+            // It is an illegal request, because there is no such command.
+            let why = cable.disk(&[0x03, 0, 0, 0, 18, 0], &[], 18).await;
+            assert_eq!((why[2], why[12], why[13]), (0x05, 0x20, 0));
+        }
+        assert_eq!(cable.disk(&read(3, 1), &[], 512).await, [3; 512]);
+    }));
+}
+
 #[test]
 fn a_cable_that_is_pulled_out_leaves_what_was_written() {
     let bench = Bench::new(8);

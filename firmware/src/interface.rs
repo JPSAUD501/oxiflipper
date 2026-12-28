@@ -155,6 +155,7 @@ pub async fn run(wires: Wires, around: Around) {
             Some((key, true)) => {
                 // The shell does not hear of the key that ends an alarm.
                 power::used(now);
+                light::wake();
                 if calendar::ringing().is_some() {
                     if key == Key::Back {
                         calendar::snooze()

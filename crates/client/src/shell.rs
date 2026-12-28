@@ -27,7 +27,10 @@ pub(crate) fn start(stream: &mut Stream) -> Result<(), Error> {
 
 fn write(stream: &mut Stream, bytes: &[u8]) -> Result<(), Error> {
     let sent = stream.write.write_all(bytes).and_then(|()| stream.write.flush());
-    sent.map_err(|_| Error::LinkLost { may_be_done: false })
+    sent.map_err(|error| match is_nothing(&error) {
+        true => Error::NotUnderstood("it takes nothing that is sent to it"),
+        false => Error::LinkLost { may_be_done: false },
+    })
 }
 
 fn read_to(stream: &mut Stream, end: &[u8], until: Instant) -> Result<(), Error> {

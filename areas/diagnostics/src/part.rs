@@ -9,7 +9,7 @@ use oxiflipper_design::{Icon, Key, Signal, Touch, View};
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
 use oxiflipper_ui::{
     Around, At, Both, CardTrouble, Change, Door, Ending, Nature, Returned, Says, Shown, Sight, Spot, Step, To, Told,
-    words::common,
+    Wrong, words::common,
 };
 
 use crate::{
@@ -41,7 +41,7 @@ pub(crate) trait Scenes {
         request: &Request<'_>,
         around: &Around<'_, '_, Options>,
         screen: &mut Screen,
-    ) -> Result<(Place, Option<u32>), ProblemCode>;
+    ) -> Result<(Place, Option<u32>), Wrong>;
 }
 
 /// The door of a part.
@@ -152,7 +152,14 @@ impl<S: Scenes> Door<Diagnostics> for Part<S> {
         }
         let change = match told {
             Told::Progress { done, total } => area.act::<S, _>(Change::Stay, |page| page.progress(done, total)),
-            Told::Found(found) => area.act::<S, _>(Change::Stay, |page| page.found(found, around)),
+            Told::Found(found) => {
+                if let Found::Cable(look) = &found
+                    && let Some(who) = &look.user
+                {
+                    around.is_held_by(who.as_str());
+                }
+                area.act::<S, _>(Change::Stay, |page| page.found(found, around))
+            }
             Told::Over(ending) => {
                 let change = area.act::<S, _>(Change::Stay, |page| page.over(ending));
                 area.rest::<S>();
@@ -197,7 +204,7 @@ impl<S: Scenes> Door<Diagnostics> for Part<S> {
         request: &Request<'_>,
         around: &mut Around<'_, '_, Options>,
     ) -> Result<(), ProblemCode> {
-        (area.place, area.limit) = S::ask(request, around, &mut area.screen)?;
+        (area.place, area.limit) = S::ask(request, around, &mut area.screen).map_err(|wrong| around.refuses(wrong))?;
         area.root = area.place;
         Ok(())
     }

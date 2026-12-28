@@ -15,13 +15,14 @@ It runs in the [emulator](emulator.md), and was never tried on a device. The fir
 
 ```sh
 cargo apps                            # makes the packages, in target/apps, and prints what each takes
+cargo apps counter tetris             # only these
 cargo apps --example app_test         # also a firmware with the packages in it, for the trial
 scripts/app-test/run.py target/thumbv7em-none-eabihf/release/examples/app_test EMULATOR
 cargo apps --example mods_test        # opens them from a card, in the real shell, with the light and the speaker
 scripts/mods-test/run.py target/thumbv7em-none-eabihf/release/examples/mods_test EMULATOR
 ```
 
-Every app of the list in [`crates/apps`](../../crates/apps/src/lib.rs) becomes a package. All of them are built once, as one library, and each is linked from there by its name. [`oxiflipper-calls`](../../crates/calls/src/lib.rs) is what crosses, [`oxiflipper-sandbox`](../../crates/sandbox/src/lib.rs) is all that the firmware decides and is tested on a computer, [`cage.rs`](../../firmware/src/cage.rs) is the wall in the chip, and [`app.rs`](../../firmware/src/platform/app.rs) gives an open app its memory, its light and its sound.
+Every app of the list in [`crates/apps`](../../crates/apps/src/lib.rs) becomes a package. All of them are built once, as one library, and each is linked from there by its name. An app [outside of this repository](apps.md#one-of-your-own) is packed the same way. [`oxiflipper-calls`](../../crates/calls/src/lib.rs) is what crosses, [`oxiflipper-sandbox`](../../crates/sandbox/src/lib.rs) is all that the firmware decides and is tested on a computer, [`cage.rs`](../../firmware/src/cage.rs) is the wall in the chip, and [`app.rs`](../../firmware/src/platform/app.rs) gives an open app its memory, its light and its sound.
 
 ## How it is kept in
 

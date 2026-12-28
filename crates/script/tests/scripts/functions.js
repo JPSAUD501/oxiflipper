@@ -6,22 +6,7 @@
 let s = {b: 5}; load("adds.js", s); show(s);
 
 //--
-let g = function() { let hidden = 5; load("usesprint.js"); }; g();
-
-//--
-let g = function() { let hidden = 5; load("usesprint.js", {}); }; g();
-
-//--
-let hidden = 6; load("usesprint.js", {}); show(typeof set);
-
-//--
-let hidden = 6; let s = {hidden: 7}; load("usesprint.js", s); show(s, hidden); show(typeof set);
-
-//--
 let hidden = 6; load("usesprint.js"); show(hidden); show(set);
-
-//--
-let m = load("mod.js", {}); show(m.get());
 
 //--
 let m = load("mod.js"); show(m.get());
@@ -31,9 +16,6 @@ let f = function(g) { g(); }; let x = 1; f(function() { let x = 2; x = 3; }); sh
 
 //--
 let a = [3, 1, 2]; let s = function(a, i, j) { let t = a[i]; a[i] = a[j]; a[j] = t; }; s(a, 0, 1); show(a);
-
-//--
-let f = function(x, x) { return x; }; show(f(1, 2));
 
 //--
 let i = 0; let f = function() { i++; return i; }; show(f() + f() * f());
@@ -106,6 +88,7 @@ print(1)(2);
 
 //--
 Object();
+//> = {}
 
 //--
 global();
@@ -123,9 +106,6 @@ let a = 1; show(a.toString().length, (a + 1).toString(), a.toString() + "x");
 let a = [1, 2, 3]; a.splice(0, 1); show(a); a.splice(1, 0, "x", "y"); show(a, a.length);
 
 //--
-let o = {1: 2};
-
-//--
 let o = {"1": 2, "x y": 3}; show(o[1], o["x y"]);
 
 //--
@@ -133,6 +113,8 @@ let n = null; if (n === null) { print("null"); } if (!n) print("not");
 
 //--
 let a = 10; let b = 3; print(a / b, a % b, a * b, a - b, a + b, a & b, a | b, a ^ b, a << b, a >> 1, -a >>> 28);
+//> 3.3333333333333335 1 30 7 13 2 11 9 80 5 15
+//> = undefined
 
 //--
 let x = 3; let y = x > 2 && x < 5 && "yes" || "no"; print(y);

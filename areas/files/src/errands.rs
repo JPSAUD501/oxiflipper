@@ -388,9 +388,10 @@ impl Door<Files> for Errands {
 
     fn ask(&self, area: &mut Files, request: &Request<'_>, around: &mut Us<'_, '_>) -> Result<(), ProblemCode> {
         let (path, task) = match request {
-            Request::FileDelete(request) => {
-                (on_card(request.path)?, if request.for_good { Task::Delete } else { Task::ToTrash })
-            }
+            Request::FileDelete(request) => (
+                on_card("path", request.path).map_err(|wrong| around.refuses(wrong))?,
+                if request.for_good { Task::Delete } else { Task::ToTrash },
+            ),
             Request::TrashEmpty(request) => {
                 let task = if request.number == 0 { Task::Empty } else { Task::Remove(request.number) };
                 (Line::of(CARD), task)

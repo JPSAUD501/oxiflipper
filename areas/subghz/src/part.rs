@@ -379,7 +379,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
     ) -> Result<(), ProblemCode> {
         area.on = C::NUMBER;
         if const { any::<C>(ASKED) } {
-            area.begin_asked::<C>(request, around.options)
+            area.begin_asked::<C>(request, around.options).map_err(|wrong| around.refuses(wrong))
         } else {
             Err(ProblemCode::Unsupported)
         }
@@ -882,6 +882,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
                 Change::Moved.into()
             }
             Found::NameTaken(name) if const { any::<C>(&[Group::Names, Group::ToMake, Group::ToDecode]) } => {
+                around.is_free(name.as_str().rsplit('/').next().unwrap_or_default());
                 match &mut area.sheet {
                     Sheet::New { free, .. } | Sheet::Plain { free, .. } => {
                         *free = Some(name);

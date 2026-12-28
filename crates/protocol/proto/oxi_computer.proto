@@ -49,11 +49,13 @@ message ComputerPressResult {
 // Types a text on the computer. With a letter that its keyboard does not have, nothing is typed.
 message ComputerType {
   option (operation) = {effect: SENDS, is_job: true, longest_ms: 600000, tool: COMPUTER, is_planned: true};
-  string text = 1 [(size) = {bytes: 255, is_required: true}];
+  string text = 1 [(size) = {bytes: 255, in_file: "text_file"}];
   // Between two letters. 0 is as fast as most programs take it.
   uint32 gap_ms = 2;
   // The keyboard of the computer, such as "pt-BR": see "badusb.layouts". Without one it is the one in the settings.
   string layout = 3 [(size) = {bytes: 48}];
+  // In place of `text`: a file on the SD card that has it, of any length.
+  string text_file = 4 [(size) = {bytes: 64}];
 }
 
 message ComputerTypeResult {

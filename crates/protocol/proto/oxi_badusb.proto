@@ -11,7 +11,7 @@ message BadusbCheck {
   option (operation) = {effect: READS, is_job: true, longest_ms: 60000, tool: FILES_READ, is_planned: true};
   // Of the file. Without one it is `text`.
   string path = 1 [(size) = {bytes: 255, is_target: true}];
-  string text = 2 [(size) = {bytes: 255}];
+  string text = 2 [(size) = {bytes: 255, in_file: "path"}];
   // The keyboard of the computer, such as "pt-BR": see "badusb.layouts". Without one it is the one that is kept for this
   // script, see "badusb.assign", or the one that the script says, or the one in the settings.
   string layout = 3 [(size) = {bytes: 48}];
@@ -81,8 +81,8 @@ message BadusbType {
     CABLE = 1;
     BLUETOOTH = 2;
   }
-  // The script itself, such as "GUI r\nDELAY 500\nSTRINGLN notepad". A longer one is a file, and goes in `path`.
-  string text = 1 [(size) = {bytes: 255}];
+  // The script itself, such as "GUI r\nDELAY 500\nSTRINGLN notepad".
+  string text = 1 [(size) = {bytes: 255, in_file: "path"}];
   // As in "badusb.check".
   string layout = 2 [(size) = {bytes: 48}];
   By by = 3;

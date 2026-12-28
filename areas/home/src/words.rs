@@ -98,8 +98,6 @@ oxiflipper_ui::words! {
         /// Before the mark of the key that does something about what the dolphin says.
         PRESS = Both("Press", "Aperte"),
         MENU = Both("Menu", "Menu"),
-        ON = Both("On", "Sim"),
-        OFF = Both("Off", "Não"),
         INTRO = Both("Intro", "Abertura"),
         OXIFLIPPER = Both("Oxiflipper", "Oxiflipper"),
         HELLO = Both("Hello", "Olá"),

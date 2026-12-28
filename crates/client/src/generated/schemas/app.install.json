@@ -1,6 +1,6 @@
 {
   "name": "app.install",
-  "description": "Puts an app that is in a file on the card where the person finds it. All of the file is checked first, and the version that was there goes to the trash.",
+  "description": "Puts an app that is in a file on the card where the person finds it. The file is moved there, and not copied. All of it is checked first, and the version that was there goes to the trash.",
   "effect": "CHANGES",
   "longestMs": 600000,
   "isPlanned": true,

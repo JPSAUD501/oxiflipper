@@ -66,7 +66,7 @@ message UpdateCheckResult {
 // Checks a package, and then restarts the device to install it. The device is gone while it installs, for about a minute.
 // "update.last" says after that how it went. A radio stack in the package is left out.
 message UpdateInstall {
-  option (operation) = {effect: CRITICAL, is_job: true, longest_ms: 600000, tool: INSTALL, is_planned: true};
+  option (operation) = {effect: CRITICAL, is_job: true, longest_ms: 600000, tool: INSTALL, is_planned: true, needs_yes: true};
   string path = 1 [(size) = {bytes: 100, is_target: true}];
   // Install it also when nobody that the device knows signed it. Without this it is REFUSED then.
   bool may_be_unsigned = 2;

@@ -756,7 +756,7 @@ impl Area for Rfid {
         }
     }
 
-    fn heard(&mut self, work: &Work, told: Told<Found>, _: &mut Around<'_, '_, Options>) -> Step {
+    fn heard(&mut self, work: &Work, told: Told<Found>, around: &mut Around<'_, '_, Options>) -> Step {
         if let Some(step) = self.hear_trouble(work, &told) {
             return step;
         }
@@ -808,7 +808,11 @@ impl Area for Rfid {
                 Change::Stay.into()
             }
             (Work::Save { .. }, Told::Found(Found::Taken(free))) => {
-                let Screen::Naming { naming, saving, .. } = &mut self.screen else { return Change::Stay.into() };
+                let Screen::Naming { naming, saving, .. } = &mut self.screen else {
+                    let name = free.as_str().rsplit('/').next().unwrap_or_default();
+                    around.is_free(Line::from_format(format_args!("{name}.rfid")).as_str());
+                    return Change::Stay.into();
+                };
                 *saving = None;
                 naming.is_taken(&free).into()
             }
@@ -900,7 +904,7 @@ impl Area for Rfid {
 
     fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
         (self.asked, self.names) = (request.operation(), NewNames::of(around.settings()));
-        self.ask_reading(request)
+        self.ask_reading(request).map_err(|wrong| around.refuses(wrong))
     }
 
     fn found(&self) -> JobFound<'_> {

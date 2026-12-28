@@ -6,10 +6,13 @@ use core::ops::DerefMut;
 
 use oxiflipper_app::Needs;
 use oxiflipper_design::{Pattern, Signal, Touch, system::ASKING};
-use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
+use oxiflipper_protocol::{
+    Detail, KeptDetail,
+    oxi::{JobFound, Operation, ProblemCode, Reply, Request},
+};
 
 use crate::{
-    area::{Backdrop, Spot},
+    area::{Backdrop, Spot, Wrong},
     arrows::AtHome,
     beside::{Beside, Goes},
     condition::Condition,
@@ -37,6 +40,7 @@ pub struct Device<'a> {
     pub(crate) lets: &'a mut Option<bool>,
     /// What somebody turns on or off that lasts.
     pub(crate) turns: &'a mut Option<(Beside, bool)>,
+    pub(crate) detail: &'a mut KeptDetail,
     pub(crate) goes: Goes,
     /// What goes on beside the screen uses and does not give to a program.
     pub(crate) taken: Needs,
@@ -45,6 +49,17 @@ pub struct Device<'a> {
 impl Device<'_> {
     pub const fn asks(&mut self, wish: Wish) {
         *self.wish = Some(wish);
+    }
+
+    pub(crate) fn explain(&mut self, detail: Detail<'_>) {
+        *self.detail = KeptDetail::new(detail);
+    }
+
+    pub(crate) fn refuses(&mut self, wrong: Wrong) -> ProblemCode {
+        if let Some(detail) = wrong.detail {
+            self.explain(detail);
+        }
+        wrong.code
     }
 }
 

@@ -23,8 +23,9 @@ use std::path::PathBuf;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use oxiflipper_golden::{Case, Golden};
+use oxiflipper_pretend::KeyChip;
 use oxiflipper_u2f::{Card, File, Hid, LONGEST, Packet, Received, Reply, Start, Token};
-use support::{Software, run, short};
+use support::{run, short};
 
 const PACKET: u32 = 4;
 const ASK_FOR_PACKET: u32 = 5;
@@ -78,7 +79,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let record: Option<PathBuf> = arguments.next().map(Into::into);
     let mut said = Case::new(record.as_ref().and_then(|path| path.file_stem()).unwrap_or_default().to_string_lossy());
 
-    let mut chip = Software::default();
+    let mut chip = KeyChip::default();
     let date = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as u32;
     let opened = run(Token::open(&mut card, &mut chip, Start::AsItIs, date, &mut [0; LONGEST]));
     let opened = opened.map_err(|trouble| format!("{trouble:?}"))?;

@@ -26,6 +26,7 @@ mod files;
 mod generated;
 mod json;
 mod keys;
+mod long;
 mod shell;
 mod words;
 

@@ -23,6 +23,11 @@
         "type": "boolean",
         "description": "Nothing that this device does is real."
       },
+      "battery_percent": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
       "is_charging": {
         "type": "boolean"
       },
@@ -38,22 +43,17 @@
         "minimum": 0,
         "maximum": 4294967295,
         "description": "The job that runs, or 0. It is 0 also when `has_card` does not say it."
-      },
-      "battery_percent": {
-        "type": "integer",
-        "minimum": 0,
-        "maximum": 4294967295
       }
     },
     "required": [
       "firmware",
       "version",
       "is_simulated",
+      "battery_percent",
       "is_charging",
       "has_card",
       "is_locked",
-      "job",
-      "battery_percent"
+      "job"
     ]
   }
 }

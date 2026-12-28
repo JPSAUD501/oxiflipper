@@ -18,7 +18,7 @@ use oxiflipper_design::{
 use oxiflipper_protocol::oxi::{JobFound, LookCheckResultLeft, LookUseResult, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
     Area, Around, At, Both, Card, CardTrouble, Change, Choice as _, Ending, Entry, Language, Nature, NoOptions,
-    Returned, Route, Says, SdCard, Shown, Sight, Spot, Stays, Step, Title, To, Told, Words,
+    Returned, Route, Says, SdCard, Shown, Sight, Spot, Stays, Step, Title, To, Told, Words, Wrong,
     options::{Number, Rgb, Value as _},
     settings,
     settings::{Menu, Rainbow},
@@ -861,12 +861,12 @@ impl Area for Look {
         Some(if self.is_entry { spot } else { spot.about(oxiflipper_design::Line::of("look")) })
     }
 
-    fn ask(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<(), ProblemCode> {
+    fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, NoOptions>) -> Result<(), ProblemCode> {
         let theme = |name: &str| ThemeName::whole(name).ok_or(ProblemCode::NotFound);
         let is_there = |name: &str| oxiflipper_packs::is_name(name) && !name.contains(['/', '\\']);
         self.screen = match request {
             Request::LookThemes(request) => {
-                let after = ThemeName::whole(request.after).ok_or(ProblemCode::Invalid)?;
+                let after = ThemeName::whole(request.after).ok_or_else(|| around.refuses(Wrong::value("after")))?;
                 self.kept = Kept::Themes(Themes::new(), Some(Asked::new(after)));
                 Self::themes(Wanted::InUse)
             }

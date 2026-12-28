@@ -458,6 +458,8 @@ impl oxiflipper_ports::Person for Messages {
         self.0.set(self.0.get() + 1);
     }
 
+    fn own(&self, _: oxiflipper_ports::Sign) {}
+
     fn quiet(&self) {}
 }
 

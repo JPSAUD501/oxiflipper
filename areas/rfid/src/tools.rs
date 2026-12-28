@@ -4,10 +4,10 @@
 //! recorded and sent. A card that is typed goes on in the first part.
 
 use oxiflipper_design::{Dial, Line, Text, Touch, Typing, leap, step};
-use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
+use oxiflipper_protocol::oxi::{JobFound, Request};
 use oxiflipper_rfid::Card as Badge;
 use oxiflipper_tags::{Chosen, Doors, Menu, Menus};
-use oxiflipper_ui::{Around, At, Both, Change, Choice, Ending, Route, Shown, Sight, Spot, Step, To, Told};
+use oxiflipper_ui::{Around, At, Both, Change, Choice, Ending, Route, Shown, Sight, Spot, Step, To, Told, Wrong};
 
 use crate::{
     Done, Found, Half, InHand, Kind, Options, Recording, Rfid, Stem, Ways, Work, bytes_of,
@@ -52,7 +52,7 @@ impl Does for Tools {
         Some(())
     }
 
-    fn asked(&self, area: &mut Rfid, request: &Request<'_>) -> Result<(), ProblemCode> {
+    fn asked(&self, area: &mut Rfid, request: &Request<'_>) -> Result<(), Wrong> {
         area.ask_tools(request)
     }
 
