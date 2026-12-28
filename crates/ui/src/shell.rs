@@ -636,7 +636,7 @@ impl<A: App> Shell<A> {
         // This key was pressed after the one that it ended, for what that one brings. A hold is not: the person has to
         // see what it does before the key goes down.
         if touch.is_some() {
-            self.refresh();
+            self.draw_what_changed();
             if meant == Key::Ok
                 && meaning(&self.shown).is_some_and(|after| after.takes == Takes::Hold && Some(after) != before)
             {
@@ -1532,6 +1532,7 @@ impl<A: App> Shell<A> {
     fn follow_key(&mut self, touch: Touch) {
         // It went down on the screen before.
         if !self.is_covered() && self.nature().says == Says::Critical {
+            self.is_stale = true;
             return;
         }
         // The picture that the person was looking at decides what OK does.
@@ -1546,6 +1547,7 @@ impl<A: App> Shell<A> {
             if commits {
                 self.fingers.guards.wait(key, SETTLE, self.now);
             }
+            self.is_stale = true;
             return;
         }
         let began = self.fingers.guards.began_as(touch);
@@ -1658,6 +1660,7 @@ impl<A: App> Shell<A> {
             let is_sending = self.nature().says == Says::SendingWhileHeld;
             let is_command = sends && (change == Change::Sent || is_sending);
             self.begin(does, is_command, was_there, by);
+            self.is_stale = true;
             // A new screen says what it does.
             if is_command && change != Change::Opened && !matches!(touch, Touch::Release(_)) {
                 self.once = Some((COMMAND, self.now));
@@ -1678,9 +1681,11 @@ impl<A: App> Shell<A> {
         }
         if let Some((beside, is_on)) = self.turns.take() {
             self.turn(beside, is_on, does, by);
+            self.is_stale = true;
         }
         if let Some(wish) = self.wish.take() {
             self.grant(wish);
+            self.is_stale = true;
         }
         if let Some(pattern) = Felt::of(&self.settings).shows(felt).filter(|_| is_person) {
             self.say_once(Some(pattern));
@@ -1721,7 +1726,7 @@ impl<A: App> Shell<A> {
     /// Many people tap twice. The second tap was for the picture that the first one took away, so it sends nothing from
     /// the one that came, answers and types nothing, and does not stop what the first one began.
     fn keep_from_a_second_tap(&mut self, key: Key, time: u32) {
-        self.refresh();
+        self.draw_what_changed();
         let meaning = self.meanings()[key as usize];
         let is_held = meaning.is_some_and(|meaning| meaning.takes == Takes::Hold);
         let matters = meaning.is_some_and(|meaning| meaning.needs != Needs::Nothing)
@@ -1747,7 +1752,7 @@ impl<A: App> Shell<A> {
 
     /// Whether this key does what cannot be taken back.
     fn commits(&mut self, key: Key) -> bool {
-        self.refresh();
+        self.draw_what_changed();
         self.meanings()[key as usize].is_some_and(|meaning| meaning.commits)
     }
 
@@ -1894,6 +1899,13 @@ impl<A: App> Shell<A> {
                 };
             }
             _ => self.panel = Some(leap(selected, self.quick().count(), touch)),
+        }
+    }
+
+    /// What one key does is asked of the picture several times, and to draw it takes most of the time until the answer.
+    fn draw_what_changed(&mut self) {
+        if self.is_old() {
+            self.refresh();
         }
     }
 

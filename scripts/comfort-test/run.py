@@ -49,7 +49,7 @@ def turns(trace: Path) -> list[Turn]:
 def look_at_tones(all_turns: list[Turn]) -> list[tuple[str, bool, str]]:
     """Each tone with its length in milliseconds, in the order in which they were heard. The streams come after them."""
     done = [(988, 70), (1319, 160)]
-    wanted = [(988, 50), (1319, 50), *done, (1319, 25), (988, 20), *done, (440, 100), (880, 100), (1760, 50)]
+    wanted = [(988, 50), (1319, 70), (988, 80), *done, (1319, 25), (988, 20), *done, (440, 100), (880, 100), (1760, 50)]
     heard: list[tuple[int, float]] = []
     end = 0
     for now, after in pairwise(takewhile(lambda turn: turn.repeats == 0, all_turns)):
