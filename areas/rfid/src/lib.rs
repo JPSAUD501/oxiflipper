@@ -663,7 +663,7 @@ impl Area for Rfid {
     const CARD: Card = Card {
         name: "rfid",
         title: Both("125 kHz", "125 kHz"),
-        icon: Icon::Card,
+        icon: Icon::Badge,
         is_in_menu: true,
         entries: &[
             Entry { name: "read", words: Both("Read a card", "Ler cartão") },

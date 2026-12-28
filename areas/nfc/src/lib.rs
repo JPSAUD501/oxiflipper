@@ -1156,7 +1156,7 @@ impl Area for Nfc {
     const CARD: Card = Card {
         name: "nfc",
         title: Both("NFC", "NFC"),
-        icon: Icon::Badge,
+        icon: Icon::Card,
         is_in_menu: true,
         entries: &[
             Entry { name: "read", words: Both("Read a card", "Ler cartão") },
