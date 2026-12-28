@@ -23,12 +23,10 @@ const SUM: usize = 4;
 /// What a sum becomes when it goes over itself too.
 const WHOLE: u32 = 0x2144_df1c;
 
-/// Writes it. `show` gives what the store has now, in one piece or in several, and nothing when nothing was ever set.
-pub async fn write_own<F: Files>(
-    files: &mut F,
-    show: &dyn Fn(&mut dyn FnMut(&[u8])),
-    room: &mut [u8],
-) -> Result<(), Error> {
+/// Gives what the store has now, in one piece or in several, and nothing when nothing was ever set.
+pub type Show<'a> = dyn Fn(&mut dyn FnMut(&[u8])) + 'a;
+
+pub async fn write_own<F: Files>(files: &mut F, show: &Show<'_>, room: &mut [u8]) -> Result<(), Error> {
     match files.make_folder(SETTINGS).await {
         Ok(()) | Err(Error::Exists) => {}
         Err(error) => return Err(error),
@@ -76,14 +74,14 @@ async fn put<F: Files>(files: &mut F, file: &mut File, at: &mut u64, mut bytes: 
     Ok(())
 }
 
-fn sum_of(show: &dyn Fn(&mut dyn FnMut(&[u8]))) -> u32 {
+fn sum_of(show: &Show<'_>) -> u32 {
     let mut sum = Crc::new();
     show(&mut |bytes| sum.add(bytes));
     sum.sum()
 }
 
 /// As many bytes as there is room for, from this one on.
-fn part_of(show: &dyn Fn(&mut dyn FnMut(&[u8])), from: usize, room: &mut [u8]) -> usize {
+fn part_of(show: &Show<'_>, from: usize, room: &mut [u8]) -> usize {
     let (mut at, mut count) = (0, 0);
     show(&mut |bytes| {
         let left = bytes.get((from + count).saturating_sub(at)..).unwrap_or_default();

@@ -45,7 +45,7 @@ pub use extract::{Extraction, Found};
 pub use files::{Repaired, STAGING, put_files, repair_files};
 pub use install::{Act, Install, Way, write};
 pub use list::{LIST, Line, Lines};
-pub use own::{OWN, OwnCheck, write_own};
+pub use own::{OWN, OwnCheck, Show, write_own};
 pub use problem::{Part, Problem, Reason, Step};
 pub use run::{End, LAST, PICTURES, UNTOLD, has_firmware, run};
 pub use settings::{BACKUP, Restored, SETTINGS, restore_settings, save_settings};

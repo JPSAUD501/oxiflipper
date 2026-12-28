@@ -313,10 +313,11 @@ fn a_command_that_is_dropped_leaves_nothing_half_done() {
 #[test]
 fn a_format_that_began_goes_on_to_its_end() {
     // Ctrl+C and Back can still take the place of a yes that was not read yet.
-    let stops: [(usize, &dyn Fn(&mut Terminal)); 3] = [
-        (1, &|terminal| _ = terminal.shell.feed(b"\x03")),
-        (1, &|terminal| terminal.shell.stop(terminal.now)),
-        (0, &|terminal| terminal.close()),
+    type Stop = fn(&mut Terminal);
+    let stops: [(usize, Stop); 3] = [
+        (1, |terminal| _ = terminal.shell.feed(b"\x03")),
+        (1, |terminal| terminal.shell.stop(terminal.now)),
+        (0, Terminal::close),
     ];
     for (from, stop) in stops {
         // Wherever it is by then, and when a piece is dropped.
