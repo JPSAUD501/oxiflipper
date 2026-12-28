@@ -63,6 +63,8 @@ mod kept;
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+mod loader;
 #[path = "../src/log.rs"]
 mod log;
 #[path = "../../crates/foreman/tests/device/made_up.rs"]
@@ -102,6 +104,8 @@ mod speaker;
 mod start;
 #[path = "../src/strip.rs"]
 mod strip;
+#[path = "../src/tasks.rs"]
+mod tasks;
 #[path = "../src/time.rs"]
 mod time;
 #[path = "../src/trial.rs"]
@@ -116,6 +120,10 @@ mod usb;
 mod voice;
 #[path = "../src/watch.rs"]
 mod watch;
+
+mod made {
+    include!(concat!(env!("OUT_DIR"), "/modules.rs"));
+}
 
 /// What run.py finds in the memory, by its mark. The order is the one there.
 #[repr(C)]
@@ -238,7 +246,7 @@ mod areas {
     async fn listen(running: &Running<'_>, bench: &mut Bench, breaks: bool) -> Ending {
         let Some(frequency) = Frequency::new(REMOTE) else { return Ending::Failed(ProblemCode::Unsupported) };
         let radio = inside(wires!(bench).for_subghz(), &mut bench.subghz_select, &mut bench.subghz_antenna);
-        let receiving = radio.tune(&Preset::AM650, frequency).and_then(|tuned| tuned.isolate(true).receive());
+        let receiving = radio.tune(&Preset::AM650, frequency).and_then(|tuned| tuned.isolate().receive());
         let Ok(_receiving) = receiving else { return Ending::Failed(ProblemCode::Failed) };
         go_on(running, breaks).await
     }

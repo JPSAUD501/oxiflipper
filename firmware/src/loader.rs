@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Puts our own code from a file into memory, and lets it go again. `oxiflipper_modules` checks it. Here is how to jump
-//! there.
+//! Runs our own code that came from a file. `oxiflipper_modules` reads and checks it, and says what stays in memory. Here is
+//! how to jump there.
 
 use core::{
     alloc::Layout,
@@ -16,8 +16,8 @@ use core::{
 };
 
 use cortex_m::asm;
-use oxiflipper_firmware_modules::{Begun, Common, Head, Job, Listed, Marked, Works};
-use oxiflipper_modules::{ALIGN, Bytes, Manifest, Refusal, read};
+use oxiflipper_firmware_modules::{Begun, Common, Head, Job, Listed as Part, Marked, Works};
+use oxiflipper_modules::{ALIGN, Bytes, Ground, Listed, Manifest, Refusal, read};
 use oxiflipper_ui::{Area, Ending, Gate};
 
 use crate::arena::{Arena, Block};
@@ -27,22 +27,22 @@ use crate::arena::{Arena, Block};
 ///
 /// Its clones are the same one, so the screens and a work can both have it, and whoever loads can keep it for the next
 /// time. The last one to go gives the memory back.
-pub struct Loaded<'a> {
-    kept: NonNull<Kept<'a>>,
-    _kept: PhantomData<Kept<'a>>,
+pub struct Loaded {
+    kept: NonNull<Kept>,
+    _kept: PhantomData<Kept>,
 }
 
 /// It is behind the part, in the same block.
-struct Kept<'a> {
-    block: Block<'a>,
-    what: &'static Listed,
+struct Kept {
+    block: Block<'static>,
+    part: &'static Listed,
     /// How many have it.
     count: Cell<usize>,
 }
 
 /// The same, for whoever knows of which area it is.
-pub struct Module<'a, A> {
-    loaded: Loaded<'a>,
+pub struct Module<A> {
+    loaded: Loaded,
     _area: PhantomData<fn() -> A>,
 }
 
@@ -50,62 +50,79 @@ pub struct Module<'a, A> {
 pub struct Doing<'j> {
     // They go in this order: what a work has, where that was, and the code that it takes to let go of it.
     begun: Begun<'j>,
-    _place: Block<'j>,
-    _code: Loaded<'j>,
+    _place: Block<'static>,
+    _code: Loaded,
 }
 
 static COMMON: Common = Common::new(panicked);
 
-impl Arena {
-    /// Reads a part of this build. Whatever is wrong with the file, nothing of it runs and the memory is free again.
-    pub async fn load<B: Bytes>(
-        &self,
-        manifest: &Manifest,
-        what: &'static Listed,
-        file: &mut B,
-    ) -> Result<Loaded<'_>, Refusal<B::Error>> {
-        let listed = manifest.find(what.file).ok_or(Refusal::Unknown)?;
-        let layout =
-            Layout::from_size_align(listed.room(), ALIGN).and_then(|part| part.extend(Layout::new::<Kept<'_>>()));
-        let (layout, behind) = layout.map_err(|_| Refusal::NoRoom)?;
-        let mut block = self.block(layout).ok_or(Refusal::NoRoom)?;
-        let start = block.start();
-        read_code(manifest, listed, file, &mut block.bytes()[..behind], start).await?;
+/// Where a part is in its block, which is where it starts, and what is behind it.
+fn layout(part: &Listed) -> Option<(Layout, usize)> {
+    Layout::from_size_align(part.room(), ALIGN).and_then(|part| part.extend(Layout::new::<Kept>())).ok()
+}
+
+/// The memory of the device. What an area knows is at the end of it and code at the start, so that there is one gap
+/// between them and not many.
+impl Ground for &'static Arena {
+    type Block = Block<'static>;
+    type Code = Loaded;
+
+    fn block(&self, layout: Layout) -> Option<Block<'static>> {
+        self.block_beside(layout)
+    }
+
+    fn block_for(&self, part: &'static Listed) -> Option<Block<'static>> {
+        Arena::block(self, layout(part)?.0)
+    }
+
+    fn bytes<'b>(block: &'b mut Block<'static>) -> (&'b mut [u8], u32) {
+        let base = block.start().addr().get() as u32;
+        (block.bytes(), base)
+    }
+
+    fn begin(&self, part: &'static Listed, block: Block<'static>) -> Loaded {
+        // What was just written has to be there before the core fetches it as code.
+        asm::dsb();
+        asm::isb();
+        let (whole, behind) = defmt::unwrap!(layout(part));
+        defmt::assert!(block.fits(whole));
         // SAFETY: the layout has room for it there, and it owns the block from now on.
         let kept = unsafe {
-            let kept = start.add(behind).cast();
-            kept.write(Kept { block, what, count: Cell::new(1) });
+            let kept = block.start().add(behind).cast();
+            kept.write(Kept { block, part, count: Cell::new(1) });
             kept
         };
         let loaded = Loaded { kept, _kept: PhantomData };
         loaded.head().give(&COMMON);
-        Ok(loaded)
+        loaded
+    }
+
+    fn is_used(code: &Loaded) -> bool {
+        code.kept().count.get() > 1
     }
 }
 
-impl<'a> Loaded<'a> {
-    fn kept(&self) -> &Kept<'a> {
+impl Loaded {
+    fn kept(&self) -> &Kept {
         // SAFETY: it is there until the last one goes.
         unsafe { self.kept.as_ref() }
     }
 
     fn head(&self) -> &Head {
-        // SAFETY: only `Arena::load` makes one, so these are the bytes that `cargo modules` made for this firmware from the
-        // same sources, and what it puts first is a `Head`. It stays there for as long as `self`.
+        // SAFETY: only `Ground::begin` makes one, after `oxiflipper_modules` compared all bytes with what `cargo modules`
+        // made for this firmware from the same sources, and what that puts first is a `Head`. It stays there for as long as
+        // `self`.
         unsafe { self.kept().block.start().cast::<Head>().as_ref() }
     }
 
-    pub fn what(&self) -> &'static Listed {
-        self.kept().what
-    }
-
     /// None when it is a part of another area.
-    pub fn of<A: Area>(self) -> Option<Module<'a, A>> {
-        (self.what().area == A::CARD.name).then_some(Module { loaded: self, _area: PhantomData })
+    pub fn of<A: Area>(self) -> Option<Module<A>> {
+        let part = Part::by_file(self.kept().part.name)?;
+        (part.area == A::CARD.name).then_some(Module { loaded: self, _area: PhantomData })
     }
 }
 
-impl Clone for Loaded<'_> {
+impl Clone for Loaded {
     fn clone(&self) -> Self {
         let count = &self.kept().count;
         count.set(count.get() + 1);
@@ -113,7 +130,7 @@ impl Clone for Loaded<'_> {
     }
 }
 
-impl Drop for Loaded<'_> {
+impl Drop for Loaded {
     fn drop(&mut self) {
         let count = self.kept().count.get() - 1;
         self.kept().count.set(count);
@@ -124,26 +141,27 @@ impl Drop for Loaded<'_> {
     }
 }
 
-impl<A: Works> Module<'_, A> {
-    /// Begins a work of this part, or gives nothing when there is no memory for what it has while it goes on.
-    pub fn begin<'j>(&self, job: Job<'j, A>) -> Option<Doing<'j>>
-    where
-        Self: 'j,
-    {
-        let code = self.loaded.clone();
-        let place = code.kept().block.arena().block(code.head().room()?)?;
-        // SAFETY: `Loaded::of` saw that it is of this area. The code stays for as long as the work goes on, and the place is
-        // as large as the head says.
-        let begun = unsafe { code.head().begin(place.start(), job) };
-        Some(Doing { begun, _place: place, _code: code })
+impl<A: Works> Module<A> {
+    /// The memory for one work of this part. There is none when others do its works.
+    pub fn room(&self) -> Option<Layout> {
+        self.loaded.head().room()
+    }
+
+    /// Begins a work of this part in a block of [`Module::room`]. The code stays for as long as that goes on.
+    pub fn begin<'j>(self, place: Block<'static>, job: Job<'j, A>) -> Doing<'j> {
+        defmt::assert!(self.room().is_some_and(|room| place.fits(room)));
+        // SAFETY: `Loaded::of` saw that it is of this area. Both the code and the place stay for as long as the work, and the
+        // place is as large as the head says.
+        let begun = unsafe { self.loaded.head().begin(place.start(), job) };
+        Doing { begun, _place: place, _code: self.loaded }
     }
 }
 
-impl Deref for Loaded<'_> {
+impl Deref for Loaded {
     type Target = dyn Gate<Marked>;
 
     fn deref(&self) -> &Self::Target {
-        self.head().screens()
+        self.head().gate()
     }
 }
 
@@ -156,9 +174,10 @@ impl Future for Doing<'_> {
 }
 
 /// Reads a module into these bytes, which begin at this address, and after it any of it may run.
+#[allow(dead_code, reason = "only the runner of scripts asks, and nobody runs it yet")]
 pub async fn read_code<B: Bytes>(
     manifest: &Manifest,
-    listed: &oxiflipper_modules::Listed,
+    listed: &Listed,
     file: &mut B,
     into: &mut [u8],
     start: NonNull<u8>,

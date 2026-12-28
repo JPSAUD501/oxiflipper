@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "emulator"))
-from boot import BROKEN, CRASH, CRASHED, NO_EMULATOR, OTHER_SCREEN, RAM, Failure, Flipper, write_png
+from boot import BROKEN, CRASHED, NO_EMULATOR, OTHER_SCREEN, RAM, Failure, Flipper, record, write_png
 
 PATIENCE = 30
 """After how many seconds here an emulator that does not stop any more hangs."""
@@ -24,8 +24,10 @@ AT_ONCE = 5
 SHORTEST = 40_000
 """How long a press lasts there at least, in microseconds: `PRESS_MIN_NS` in the emulator's flipper_panel.c."""
 WIRE = 8 * (3 + 128) * 8 // 4
-"""What a picture takes to the display, in microseconds: eight strips with their commands, at 4 Mbit/s. The tasks wait
-for it, and the emulator does not count it."""
+"""What a whole picture takes to the display, in microseconds: eight strips with their commands, at 4 Mbit/s. It goes out
+beside the tasks, and the emulator does not count it."""
+LATE = 10_000
+"""In microseconds. A picture is on the display so long after it was drawn, at most."""
 PAINT = 0xCCCC_CCCC
 """What cortex-m-rt fills the stack with at the start."""
 GUARD = 1024
@@ -66,12 +68,12 @@ class Symbols:
             raise Failure(NO_EMULATOR, f"The firmware has no {name}, and this needs to know where that is.")
         return self.of[name][0]
 
-    def function(self, *path: str) -> int:
-        """The one whose mangled name ends with these, in this order."""
-        wanted = re.compile(".*".join(f"{len(part)}{part}" for part in path) + "$")
-        found = [value for value, _, name in self.functions if wanted.search(name)]
+    def one(self, *path: str) -> int:
+        """The one whose mangled name ends with these, in this order. The compiler puts `.0` behind a part of a value."""
+        wanted = re.compile(".*".join(f"{len(part)}{part}" for part in path) + r"(\.\d+)?$")
+        found = [value for name, (value, _) in self.of.items() if wanted.search(name)]
         if len(found) != 1:
-            raise Failure(NO_EMULATOR, f"The firmware has {len(found)} functions {'::'.join(path)}, and not one.")
+            raise Failure(NO_EMULATOR, f"The firmware has {len(found)} of {'::'.join(path)}, and not one.")
         return found[0]
 
     def at(self, address: int) -> str:
@@ -83,20 +85,40 @@ class Symbols:
         return f"{address:#010x}"
 
     def ends(self, name: str) -> set[int]:
-        """Where this function returns."""
+        """Where this function returns, or the one that it goes on into at its end."""
         value, length = self.of[name]
-        value &= ~1
+        ends, functions = set[int](), {(value & ~1, length)}
+        seen = set[tuple[int, int]]()
+        while functions:
+            seen.add(function := functions.pop())
+            returns, goes_on = self.ways_out(*function)
+            ends |= returns
+            functions |= {(begin, length) for begin, length, _ in self.functions if begin in goes_on} - seen
+        if not ends:
+            raise Failure(NO_EMULATOR, f"{name} never returns, so nobody can say when the tasks end.")
+        return ends
+
+    def ways_out(self, value: int, length: int) -> tuple[set[int], set[int]]:
+        """Where a function returns, and where it jumps to outside of itself."""
         base, code = next((base, data) for base, data in self.loaded if base <= value < base + len(data))
-        at, ends = value, set[int]()
+        at, returns, goes_on = value, set[int](), set[int]()
         while at < value + length:
             first, second = struct.unpack_from("<HH", code, at - base)
             # `bx lr`, a `pop` of the program counter, and the long form of that.
             if first == 0x4770 or first >> 8 == 0xBD or (first == 0xE8BD and second >> 15):
-                ends.add(at)
+                returns.add(at)
+            # `b`, and the long form of that.
+            to = None
+            if first >> 11 == 0b11100:
+                to = at + 4 + 2 * ((first & 0x7FF ^ 0x400) - 0x400)
+            elif first >> 11 == 0b11110 and second & 0xD000 == 0x9000:
+                sign = first >> 10 & 1
+                high = (sign ^ (second >> 13 & 1) ^ 1) << 23 | (sign ^ (second >> 11 & 1) ^ 1) << 22
+                to = at + 4 + (high | (first & 0x3FF) << 12 | (second & 0x7FF) << 1) - (sign << 24)
+            if to is not None and not value <= to < value + length:
+                goes_on.add(to)
             at += 4 if first >> 11 >= 0b11101 else 2
-        if not ends:
-            raise Failure(NO_EMULATOR, f"{name} never returns, so nobody can say when the tasks end.")
-        return ends
+        return returns, goes_on
 
 
 def names_in(mangled: str) -> list[str]:
@@ -149,6 +171,11 @@ class Debugger:
         at, clock = self._ask(f"p{self.PROGRAM_COUNTER:x}", self.CLOCK)
         self.at, self.clock = struct.unpack("<I", bytes.fromhex(at[:8]))[0], int(clock)
 
+    def number(self, address: int) -> int:
+        """The word that is there."""
+        (said,) = self._ask(f"m{address:x},4")
+        return int.from_bytes(bytes.fromhex(said), "little")
+
     def _ask(self, *packets: str) -> list[str]:
         data = b"".join(b"$%s#%02x" % (packet.encode(), sum(packet.encode()) & 0xFF) for packet in packets)
         try:
@@ -178,16 +205,6 @@ class Debugger:
                 return (said or packet).decode("latin-1")
 
 
-class Wait(NamedTuple):
-    """For how long nobody else had a turn, in microseconds."""
-
-    work: int
-    wire: int
-
-    def whole(self) -> int:
-        return self.work + self.wire
-
-
 class Turn(NamedTuple):
     """From when the tasks begin until all of them wait, in microseconds of the emulator."""
 
@@ -205,10 +222,11 @@ class Machine:
         self.symbols = Symbols(firmware)
         self.begin, self.ends = self.symbols["LCD"] & ~1, self.symbols.ends("LCD")
         self.reset = self.symbols["Reset"] & ~1
-        self.draw = self.symbols.function("oxiflipper", "display", "Link", "draw")
+        self.pictures = self.symbols.one("oxiflipper", "display", "PICTURES")
         guard = -(-self.symbols["__sheap"] // GUARD) * GUARD
         self.stack = range(guard + GUARD, self.symbols["_stack_start"], 4)
-        self.longest, self.wires = Wait(0, 0), 0
+        self.longest = self.drawn = 0
+        """For how long nobody else had a turn, in microseconds, and how many pictures there were."""
         self.was_free = self.busy_since = 0
         self.down = dict[str, int]()
         self.debugger: Debugger | None = None
@@ -220,7 +238,7 @@ class Machine:
             self.flipper.connect()
             folder = self.flipper.folder
             self.flipper.command(f'gdbserver "unix:{folder}/gdb.sock,server=on,wait=off"')
-            self.debugger = Debugger(folder / "gdb.sock", {self.reset, self.begin, self.draw, *self.ends})
+            self.debugger = Debugger(folder / "gdb.sock", {self.reset, self.begin, *self.ends})
             self.panel = socket.socket(socket.AF_UNIX)
             self.panel.settimeout(PATIENCE)
             self.panel.connect(str(folder / "panel.sock"))
@@ -250,16 +268,16 @@ class Machine:
     def turn(self) -> Turn:
         """Lets the tasks have their next one."""
         self._until({self.begin})
-        began, draws = self.clock(), False
-        while self._until(self.ends | {self.draw}) == self.draw:
-            draws = True
+        began = self.clock()
+        self._until(self.ends)
         ended = self.clock()
         if began - self.was_free > AT_ONCE:
-            self.busy_since, self.wires = began, 0
-        self.wires += WIRE if draws else 0
-        self.longest = max(self.longest, Wait(ended - self.busy_since, self.wires), key=Wait.whole)
+            self.busy_since = began
+        self.longest = max(self.longest, ended - self.busy_since)
         self.was_free = ended
-        return Turn(began, ended, draws)
+        assert self.debugger
+        before, self.drawn = self.drawn, self.debugger.number(self.pictures)
+        return Turn(began, ended, self.drawn != before)
 
     def _until(self, places: set[int]) -> int:
         assert self.debugger
@@ -273,8 +291,8 @@ class Machine:
     def why(self) -> str:
         """What the firmware left in its memory before it began anew, in crates/services/src/record.rs."""
         ram = self.flipper.ram()
-        at = ram.find(CRASH)
-        if at < 0:
+        at = record(ram)
+        if at is None:
             return "It started again, and left no word of why."
         # The mark and two more words, then the cause, two numbers, 17 registers and the callers.
         words = struct.unpack_from("<96I", ram, at)
@@ -359,7 +377,7 @@ class Machine:
         self.was_free = 0
         # The emulator takes all fingers off the keys when it goes on, so no key may go down before that.
         self.turn()
-        self.longest = Wait(0, 0)
+        self.longest = 0
 
     def forget(self, name: str) -> None:
         self._moment("delvm", name)

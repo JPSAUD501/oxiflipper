@@ -268,6 +268,11 @@ impl Keys {
         self.down.is_some()
     }
 
+    /// No key is down, and none has anything left to say.
+    pub fn is_at_rest(&self) -> bool {
+        self.down.is_none() && self.beside.is_none() && self.next.0.iter().all(Option::is_none)
+    }
+
     /// Call it at least once per frame while a key is down.
     pub fn tick(&mut self, now: u32) -> Option<Touch> {
         if let Some(touch) = self.next.take() {

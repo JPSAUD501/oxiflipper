@@ -34,7 +34,7 @@ pub trait Role {
 const TRIES_AGAIN: Duration = Duration::from_secs(1);
 
 /// The usual role is there whenever nobody claimed the cable for another one.
-#[embassy_executor::task]
+#[embassy_executor::task(name = "cable")]
 pub async fn run(users: &'static Users, wires: &'static Cable, arena: &'static Arena, usual: &'static dyn Role) {
     // For good. The clocks go on only while a role is there, so this turn does not hold them.
     let mut wires = wires.take_asleep().await;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What the contacts of the keys mean, and how often somebody has to look at them.
+//! What the contacts of the keys mean.
 
 use oxiflipper_design::Key;
 
@@ -37,32 +37,8 @@ impl Contacts {
     }
 }
 
-/// How long the chip may sleep before the shell has to go on.
-#[derive(Default)]
-pub struct Pace {
-    /// When there was last something to see, to hear or to press.
-    busy: u32,
-}
-
-impl Pace {
-    /// In the dark nobody sees a step, and a key wakes the chip by itself.
-    const SLOW: u32 = 100;
-    /// Longer than any pause in what the light says, so that a rhythm does not lose its beat in the dark.
-    const CALM: u32 = 2500;
-
-    /// The wait after this moment, in milliseconds, with a clock that may go round.
-    pub fn wait(&mut self, now: u32, is_busy: bool) -> u32 {
-        if is_busy {
-            self.busy = now;
-        }
-        if now.wrapping_sub(self.busy) < Self::CALM { BOUNCE } else { Self::SLOW }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use oxiflipper_design::{Light, Signal};
-
     use super::*;
 
     const UP: Closed = 1 << 0;
@@ -94,13 +70,5 @@ mod tests {
             contacts.is_at_rest()
         });
         assert_eq!(rests, [true, false, false, false, true]);
-    }
-
-    #[test]
-    fn no_rhythm_of_the_light_loses_its_beat() {
-        for signal in Signal::ALL {
-            let (Light::Once(rhythm) | Light::Repeating(rhythm)) = signal.pattern().light else { continue };
-            assert!(rhythm.iter().skip(1).step_by(2).all(|pause| u32::from(*pause) < Pace::CALM), "{signal:?}");
-        }
     }
 }

@@ -64,7 +64,9 @@ pub struct Bench(Rc<Inside>);
 struct Inside {
     clock: Clock,
     did: RefCell<Vec<Did>>,
-    refuses: Cell<Option<Refused>>,
+    refuses: RefCell<Option<Refused>>,
+    /// What goes wrong while something goes on.
+    breaks: RefCell<Option<Refused>>,
     /// What the computer is about to ask of the smart card.
     commands: RefCell<VecDeque<Vec<u8>>>,
     asked: ports::WakerSlot,
@@ -85,7 +87,8 @@ impl Bench {
         Self(Rc::new(Inside {
             clock,
             did: RefCell::default(),
-            refuses: Cell::new(None),
+            refuses: RefCell::default(),
+            breaks: RefCell::default(),
             commands: RefCell::default(),
             asked: ports::WakerSlot::new(),
             plug: Cell::new(None),
@@ -105,7 +108,12 @@ impl Bench {
 
     /// From now on nothing may be sent or heard, for this reason, or all of it may again.
     pub fn refuse(&self, why: Option<Refused>) {
-        self.0.refuses.set(why);
+        self.0.refuses.replace(why);
+    }
+
+    /// From now on this goes wrong in all that goes on.
+    pub fn breaks(&self, why: Refused) {
+        self.0.breaks.replace(Some(why));
     }
 
     /// The computer asks this of the smart card.
@@ -147,12 +155,16 @@ impl Bench {
         log.iter().filter(|line| line.number > read).map(|line| line.text.as_str().to_owned()).collect()
     }
 
+    fn whole(&self) -> Result<(), Refused> {
+        self.0.breaks.borrow().clone().map_or(Ok(()), Err)
+    }
+
     fn note(&self, did: Did) {
         self.0.did.borrow_mut().push(did);
     }
 
     fn may(&self, did: Did) -> Result<(), Refused> {
-        self.0.refuses.get().map_or(Ok(()), Err)?;
+        self.0.refuses.borrow().clone().map_or(Ok(()), Err)?;
         self.note(did);
         Ok(())
     }
@@ -208,8 +220,8 @@ impl bench::Inside for Bench {
         None
     }
 
-    fn power(&self) -> Option<bench::Power> {
-        Some(bench::Power {
+    fn power(&self) -> Result<bench::Power, Refused> {
+        Ok(bench::Power {
             percent: 80,
             state: Charging::Drains,
             milliamps: 60,
@@ -260,6 +272,10 @@ impl bench::Body for Bench {
         self.note(Did::Panel(panel));
     }
 
+    fn check(&mut self) -> Result<(), Refused> {
+        self.whole()
+    }
+
     fn rest(&mut self) {
         self.note(Did::Rest);
     }
@@ -274,8 +290,16 @@ impl bench::Air for Bench {
         self.tuned(wave, Did::Send(*wave))
     }
 
+    fn poll_end(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Refused>> {
+        self.whole().map_or_else(|why| Poll::Ready(Err(why)), |()| Poll::Pending)
+    }
+
     fn sample(&mut self) -> Sample {
-        Sample { dbm: -70, packets: 12, is_over: false }
+        Sample { dbm: -70, packets: None }
+    }
+
+    fn poll_count(&mut self, _: &mut Context<'_>) -> Poll<u32> {
+        Poll::Ready(12)
     }
 
     fn rest(&mut self) {
@@ -286,6 +310,10 @@ impl bench::Air for Bench {
 impl bench::Coil for Bench {
     fn field(&mut self, field: Field, _: &dyn ports::Permit) -> Result<(), Refused> {
         self.may(Did::Field(field))
+    }
+
+    fn poll_lost(&mut self, _: &mut Context<'_>) -> Poll<Refused> {
+        self.whole().map_or_else(Poll::Ready, |()| Poll::Pending)
     }
 
     fn rest(&mut self) {
@@ -309,6 +337,10 @@ impl bench::Cable for Bench {
     fn set(&mut self, plug: Plug) -> Result<(), Refused> {
         self.0.plug.set(Some(plug));
         self.may(Did::Plug(plug))
+    }
+
+    fn check(&self) -> Result<(), Refused> {
+        self.whole()
     }
 
     fn rest(&mut self) {

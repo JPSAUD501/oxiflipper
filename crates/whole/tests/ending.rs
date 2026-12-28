@@ -62,6 +62,10 @@ impl Parts for Pretend {
     async fn rest_radios(&self) {
         self.part("radios").await;
     }
+
+    async fn put_lights_out(&self) {
+        self.part("lights").await;
+    }
 }
 
 async fn run(ending: &Whole, parts: &Pretend, late: &RefCell<Vec<Step>>) {
@@ -93,7 +97,8 @@ fn all_work_ends_before_anything_is_written() {
         ("settings", 25_000),
         ("card", 25_010),
         ("radios", 25_020),
-        ("off", 25_030),
+        ("lights", 25_030),
+        ("off", 25_040),
     ];
     assert_eq!(*parts.done.borrow(), order);
     assert_eq!(*late.borrow(), []);
@@ -110,10 +115,10 @@ fn what_hangs_does_not_keep_the_device_on() {
     tasks.settle();
     ending.ask(End::then(Next::Again));
     tasks.run_for(&parts.clock, 100_000);
-    let order = [("settings", 60_000), ("card", 63_500), ("radios", 66_500), ("again", 67_500)];
+    let order = [("settings", 60_000), ("card", 63_500), ("radios", 66_500), ("lights", 67_500), ("again", 68_500)];
     assert_eq!(*parts.done.borrow(), order);
     let [job, guest, critical] = [Kind::Job, Kind::Guest, Kind::Critical].map(Step::Work);
-    assert_eq!(*late.borrow(), [job, guest, critical, Step::Settings, Step::Card, Step::Radios]);
+    assert_eq!(*late.borrow(), [job, guest, critical, Step::Settings, Step::Card, Step::Radios, Step::Lights]);
 }
 
 /// The battery can be empty in the middle of it.
@@ -132,5 +137,5 @@ fn what_a_person_wants_erased_is_erased_whoever_ends_the_device() {
     ending.ask(End::then(Next::Off));
     tasks.run_for(&parts.clock, 10_000);
     let done: Vec<_> = parts.done.borrow().iter().map(|(what, _)| *what).collect();
-    assert_eq!(done, ["erased, and told", "card", "radios", "off"]);
+    assert_eq!(done, ["erased, and told", "card", "radios", "lights", "off"]);
 }

@@ -10,8 +10,8 @@ use std::{
 
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{
-    Area, Block, BothBlocks as Both, Cases, Front, Gate, Memory, NotHere, OfAll as _, Opened, Packs, PartId, Registry,
-    Row, Shape, Sort, Stays,
+    Area, Block, BothBlocks as Both, Cases, Front, Gate, Library, Memory, NotHere, OfAll as _, Opened, Packs, PartId,
+    Registry, Row, Shape, Sort, Stays,
 };
 
 /// The values of the areas on a computer, which knows the type of each.
@@ -187,7 +187,7 @@ impl Memory for Heap {
     type Found<R: Registry> = R::Found;
     type Parcel<R: Registry> = Parcel;
 
-    const IN_PROGRAM: Option<&'static [&'static str]> = None;
+    const LIBRARY: Library = Library::Parts;
 
     fn place<T: Stays + Default>(&mut self) -> Result<Box<T>, NotHere> {
         Ok(Box::default())
@@ -221,7 +221,12 @@ impl Memory for Heap {
         found.pack(InBox)
     }
 
-    fn code(&mut self, _: PartId, gate: Option<&'static dyn Gate<Typed>>) -> Result<&'static dyn Gate<Typed>, NotHere> {
+    fn code(
+        &mut self,
+        _: &'static str,
+        _: PartId,
+        gate: Option<&'static dyn Gate<Typed>>,
+    ) -> Result<&'static dyn Gate<Typed>, NotHere> {
         gate.ok_or(NotHere::Not(ProblemCode::NotFound))
     }
 
@@ -391,7 +396,7 @@ impl Memory for Small {
     type Found<R: Registry> = R::Found;
     type Parcel<R: Registry> = Parcel;
 
-    const IN_PROGRAM: Option<&'static [&'static str]> = None;
+    const LIBRARY: Library = Library::Parts;
 
     fn place<T: Stays + Default>(&mut self) -> Result<Box<T>, NotHere> {
         Ok(Box::default())
@@ -425,7 +430,7 @@ impl Memory for Small {
         found.pack(InBox)
     }
 
-    fn code(&mut self, part: PartId, gate: Option<&'static dyn Gate<Typed>>) -> Result<Code, NotHere> {
+    fn code(&mut self, _: &'static str, part: PartId, gate: Option<&'static dyn Gate<Typed>>) -> Result<Code, NotHere> {
         let gate = gate.ok_or(NotHere::Not(ProblemCode::NotFound))?;
         self.find(part).map(|is_in_use| Code { gate, _is_in_use: is_in_use })
     }

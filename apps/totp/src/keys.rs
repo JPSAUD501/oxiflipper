@@ -4,7 +4,7 @@
 
 use aes::Aes256;
 use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
-use oxiflipper_kit::{Block, Crypt, Device, Fact, NoKey};
+use oxiflipper_kit::{Block, Crypt, Device, Fact, KeyMark, NoKey};
 use zeroize::Zeroizing;
 
 pub const BLOCK: usize = size_of::<Block>();
@@ -40,6 +40,15 @@ impl Slot {
             Err(NoKey::Empty) => Ok(false),
             done => done.map(|()| true),
         }
+    }
+
+    /// The mark of the key that the app has now, when it is that of the device.
+    pub fn mark(self, device: &mut dyn Device) -> Result<Option<KeyMark>, NoKey> {
+        if self != Self::OWN {
+            return Ok(None);
+        }
+        let key = Zeroizing::new(device.own_key()?);
+        Ok(Some(KeyMark::of(&key)))
     }
 
     /// AES-256 in CBC. The bytes are in the order that AES gives them.

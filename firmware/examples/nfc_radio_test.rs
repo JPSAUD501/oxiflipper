@@ -33,7 +33,6 @@ use oxiflipper_nfc::{Card, Checksum, Cycles, Frame, Heard, Listen, Reader, Recei
 use oxiflipper_parts::{identity::Panel, keys::Contacts};
 use oxiflipper_ports::Pool;
 use oxiflipper_st25r3916::{Fault, Guise};
-use oxiflipper_ui::Permit;
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
@@ -62,6 +61,8 @@ mod gauge;
 mod header;
 #[path = "../src/held.rs"]
 mod held;
+#[path = "trial/in_flash.rs"]
+mod in_flash;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
 #[path = "../src/keys.rs"]
@@ -187,10 +188,10 @@ fn main() -> ! {
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
     arena.share();
     // A shell takes most of the stack while it is made, so this comes before the tasks need it.
-    let permits = parts::permits(arena);
+    let lent = parts::lent(arena);
     interrupt::LCD.set_priority(interrupts::TASKS);
     let tasks = EXECUTOR.start(interrupt::LCD);
-    tasks.spawn(defmt::unwrap!(walk(shared, (arena, permits), board.keys, (board.display, board.identity.panel))));
+    tasks.spawn(defmt::unwrap!(walk(shared, lent, board.keys, (board.display, board.identity.panel))));
     loop {
         asm::wfi();
     }
@@ -245,7 +246,7 @@ async fn timed<T>(job: impl Future<Output = T>) -> T {
 const fn digit(fault: Fault) -> u32 {
     match fault {
         Fault::Bus => 1,
-        Fault::WrongChip => 2,
+        Fault::WrongChip(_) => 2,
         Fault::Oscillator => 3,
         Fault::Stuck => 4,
     }
@@ -350,15 +351,15 @@ fn checked(bytes: &[u8], checksum: Checksum) -> Frame {
     frame
 }
 
-/// A picture every 10 ms, and with each as long without a turn for any task as the display takes on the chip for one, and
-/// 1 ms to draw it. Its bus takes no time in the emulator.
+/// A picture every 10 ms, and with each 3 ms without a turn for any task, which is longer than most take to draw.
 #[embassy_executor::task]
 async fn draw(screen: Screen, bus: &'static Turns<DisplayAndCard>) {
     const A_PICTURE: u32 = 64 * 3000;
     let (wires, panel) = screen;
-    let mut display = defmt::unwrap!(display::Display::start(wires, bus, panel).await);
+    display::start(wires, bus, panel);
     loop {
-        defmt::unwrap!(display.show(bus.take().await, &Picture::new()));
+        display::is_free().await;
+        display::show(&Picture::new()).await;
         asm::delay(A_PICTURE);
         Timer::after_millis(10).await;
     }
@@ -390,8 +391,7 @@ async fn count() {
 static mut RINGS: MaybeUninit<[[AtomicU32; 512]; 2]> = MaybeUninit::uninit();
 
 #[embassy_executor::task]
-async fn walk(shared: &'static Shared, own: (&'static Arena, [Permit; 2]), wires: keys::Wires, screen: Screen) {
-    let (arena, permits) = own;
+async fn walk(shared: &'static Shared, lent: parts::Lent, wires: keys::Wires, screen: Screen) {
     let mut findings = Findings;
     let mut keys = Keys::new(wires);
     // SAFETY: nothing else names it, and there is one of this task, once.
@@ -416,8 +416,8 @@ async fn walk(shared: &'static Shared, own: (&'static Arena, [Permit; 2]), wires
     let random: &Pool = defmt::unwrap!(cortex_m::singleton!(: Pool = Pool::new()));
     tasks.spawn(defmt::unwrap!(ports::random::run(random, &shared.random)));
     let parts = near::Parts { chip: chip!(bench), wires: wires!(bench, rings), urgent: &mut bench.urgent, random };
-    let antenna = defmt::unwrap!(Antenna::new(parts, arena), "there is no memory for the antenna");
-    parts::works((arena, permits), antenna, random, &mut findings, &mut keys).await;
+    let antenna = defmt::unwrap!(Antenna::new(parts, lent.arena), "there is no memory for the antenna");
+    parts::works(lent, antenna, random, &mut findings, &mut keys).await;
     findings.end();
 }
 

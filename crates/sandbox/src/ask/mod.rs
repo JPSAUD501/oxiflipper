@@ -176,6 +176,14 @@ impl Asking {
         }
     }
 
+    /// The person goes back while the card is asked for the name, so nobody needs it any more.
+    pub fn leave(&mut self) {
+        if let Some((_, naming)) = self.naming() {
+            naming.is_asked = false;
+            self.given.get_or_insert(Given::Nothing);
+        }
+    }
+
     /// Nothing changes while the app or the card has to say something about what is there.
     pub fn is_waiting(&self) -> bool {
         self.given.is_some() || matches!(&self.way, Way::Keyboard { kind: Kind::Name(naming), .. } if naming.is_asked)

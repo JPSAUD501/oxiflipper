@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What the device usually is on the cable, and who talks to a program there: a command line for each that opens the port, and in it the messages that
-//! every Flipper knows. The commands and the messages are carried out in `crates/device`, over what `ports/device.rs`
-//! answers. The owner of the cable plays it, as any [`Role`]. Whoever draws the screens asks the person what a program may do, and shows that it acts.
+//! The one who talks to a program on the cable: a command line for each that opens the port, and in it a session, whose
+//! bytes go to a [`Line`](super::link::Line). The commands are carried out in `crates/device`, over what
+//! `ports/device.rs` answers. Whoever has the shell asks the person what whoever types may do, and shows that they act.
 
 use core::{
     cell::Cell,
@@ -11,38 +11,32 @@ use core::{
 };
 
 use embassy_futures::{
-    join::join,
-    select::{Either, Either3, Either4, select, select3, select4},
+    select::{Either, Either3, select, select3},
     yield_now,
 };
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, pipe::Pipe, signal::Signal};
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_card::State;
 use oxiflipper_console::{Effect, Greeting, Shell, Trust, Work};
-use oxiflipper_device::{DeviceCommands, End, FileCommands, Messages};
-use oxiflipper_link::{
-    Area, Areas, Asked as What, Decision, End as JobEnd, Link, MOST_PAIRINGS, Manners, Order, Pairing, Program, Room,
-    SessionId, Ticket, Who,
+use oxiflipper_device::{
+    AboutCommands, DeviceCommands, FileCommands, bluetooth::BluetoothCommands, updates::UpdateCommands,
 };
-use oxiflipper_protocol::{
-    gui::{ScreenFrame, ScreenOrientation},
-    oxi::{ActorWay, JobFound, Problem, ProblemCode, Reply, Request, StatusResult},
-    pb::{CommandStatus, SaidMainContent},
-};
+use oxiflipper_link::Program;
+use oxiflipper_programs::{Typist, Wants};
+use oxiflipper_protocol::oxi::ActorWay;
 use oxiflipper_usb::Plug;
-use oxiflipper_whole::{End as Ending, Next};
 
-use super::{
-    cable::{Guest, Role, Stage},
-    ending,
-};
 use crate::{
     arena::Arena,
-    calendar, display,
     placed::Placed,
-    ports::device::{Asked, Files, NAME, Own, VERSION},
-    power,
-    random::Random,
+    platform::{
+        cable::{Guest, Role, Stage},
+        link::Sessions,
+    },
+    ports::{
+        device::{Asked, Files, Own},
+        tester::Tester,
+        updating::Updating,
+    },
     usb::{self, Serial},
 };
 
@@ -51,43 +45,16 @@ const PACKET: usize = 64;
 const LAST_WORDS: Duration = Duration::from_millis(100);
 const GREETING: Greeting = Greeting { drawing: "", firmware: concat!("Oxiflipper ", env!("CARGO_PKG_VERSION")) };
 
-/// All that is answered here. What is not in it, a program is told that it is not there.
-const AREAS: Areas = Areas::NONE
-    .with(Area::Device)
-    .with(Area::Clock)
-    .with(Area::Power)
-    .with(Area::Alert)
-    .with(Area::Storage)
-    .with(Area::Keys)
-    .with(Area::Mirror);
-
-/// What the person is asked.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Question {
-    /// Whether whoever is at the other end of the cable may do this, and all that comes after it.
-    Command(Effect),
-    /// Whether this program may do what a person does.
-    Program(oxiflipper_link::Question),
-}
-
-/// Someone acts on the device, or did so a moment ago.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Acting {
-    /// None for whoever types commands.
-    pub who: Option<Who>,
-    /// Back stops them. For an old program that never said what it is, Back is a key like the others, and also while
-    /// something goes on that nothing stops, such as a card that is being formatted.
-    pub is_for_back: bool,
-}
-
-type Commands = (FileCommands<&'static Files>, DeviceCommands<Asked>);
+/// All that a person can type. Two that are joined are one again.
+type Commands = (
+    (FileCommands<&'static Files>, DeviceCommands<Asked>),
+    (AboutCommands<Asked, &'static Files>, (BluetoothCommands<Tester>, UpdateCommands<&'static Updating>)),
+);
 
 /// All the buffers of a [`Console`], which are too large for a stack. A new one has nothing in it.
 pub struct Memory {
     shell: MaybeUninit<Shell<Commands>>,
     commands: MaybeUninit<Commands>,
-    link: Room<1>,
-    messages: MaybeUninit<Messages<1>>,
     /// What came from the computer, and what it did not take yet.
     came: Pipe<CriticalSectionRawMutex, 64>,
     said: Pipe<CriticalSectionRawMutex, 256>,
@@ -95,21 +62,23 @@ pub struct Memory {
 
 impl Memory {
     pub const fn new() -> Self {
-        Self {
-            shell: MaybeUninit::uninit(),
-            commands: MaybeUninit::uninit(),
-            link: Room::new(),
-            messages: MaybeUninit::uninit(),
-            came: Pipe::new(),
-            said: Pipe::new(),
-        }
+        Self { shell: MaybeUninit::uninit(), commands: MaybeUninit::uninit(), came: Pipe::new(), said: Pipe::new() }
     }
+}
+
+/// What the commands ask, each with the owner of what it needs.
+pub struct Doors {
+    pub own: &'static Own,
+    pub files: &'static Files,
+    pub tester: Tester,
+    /// It asks the person about a package itself, and [`Console::allow`] is no answer to that.
+    pub updating: &'static Updating,
 }
 
 pub struct Console {
     own: &'static Own,
-    files: &'static Files,
-    random: &'static Random,
+    updating: &'static Updating,
+    sessions: &'static Sessions,
     /// Until [`Console::run`] has it.
     talk: Cell<Option<Talk>>,
     came: &'static Pipe<CriticalSectionRawMutex, 64>,
@@ -119,6 +88,8 @@ pub struct Console {
     is_open: Cell<bool>,
     /// A program opened the port, or left.
     turned: Signal<CriticalSectionRawMutex, ()>,
+    /// It said who it is.
+    called: Signal<CriticalSectionRawMutex, Program>,
     /// Nothing more comes after what is on its way, and then the computer has it.
     last: Signal<CriticalSectionRawMutex, ()>,
     sent: Signal<CriticalSectionRawMutex, ()>,
@@ -127,33 +98,36 @@ pub struct Console {
     /// Which time that the cable went in this is, for the session that is open or was the last one.
     plug: Cell<Option<Plug>>,
     was_unplugged: Cell<bool>,
-    /// What the program of the session calls itself.
-    name: Cell<Program>,
-    named: Signal<CriticalSectionRawMutex, ()>,
-    question: Cell<Option<Question>>,
+    typist: Cell<Typist>,
+    /// Whether the person is asked about a package.
+    offers: Cell<bool>,
+    /// What the person said about them.
     answer: Cell<Option<bool>>,
-    acting: Cell<Option<Acting>>,
+    stopped: Signal<CriticalSectionRawMutex, Stopped>,
+    /// Until somebody says that it is not.
+    is_locked: Cell<bool>,
+    answered: Signal<CriticalSectionRawMutex, ()>,
+}
+
+/// What cuts off whatever they do.
+#[derive(Clone, Copy)]
+enum Stopped {
     /// The person pressed Back.
-    stopped: Signal<CriticalSectionRawMutex, ()>,
-    /// Something changed for the session, and nothing came for it on the cable.
-    news: Signal<CriticalSectionRawMutex, ()>,
-    /// The question or who acts is another one.
-    shown: Signal<CriticalSectionRawMutex, ()>,
+    ByBack,
+    ByLock,
 }
 
 struct Talk {
     shell: &'static mut Shell<Commands>,
     commands: &'static mut Commands,
-    link: Link<'static, 1>,
-    messages: &'static mut Messages<1>,
-    own: Asked,
-    files: &'static Files,
-    session: Option<SessionId>,
-    name: Program,
-    question: Option<Question>,
+    own: &'static Own,
     /// What was typed after the command that starts a session.
     rest: Rest,
-    has_card: bool,
+    /// What came since then. It is not in [`Console::go`], which is dropped when the program leaves.
+    came: Rest<PACKET>,
+    /// What comes is for a session, and no command.
+    is_carrying: bool,
+    asks: Option<Wants>,
 }
 
 /// Bytes on their way, of which some may have gone.
@@ -179,13 +153,6 @@ impl<const SIZE: usize> Rest<SIZE> {
     }
 }
 
-/// How one round of a session went.
-struct Round {
-    /// There is more to do at once.
-    goes_on: bool,
-    wakes_at: Option<u64>,
-}
-
 /// The session is over, wherever it was.
 struct Left<'c>(&'c Console);
 
@@ -199,93 +166,75 @@ impl Drop for Left<'_> {
 }
 
 impl Console {
-    /// `boot` is another number each time that the device starts, and `pairings` are the programs that were accepted before.
-    pub fn new(
-        memory: &'static mut Memory,
-        own: &'static Own,
-        files: &'static Files,
-        random: &'static Random,
-        pairings: [Option<Pairing>; MOST_PAIRINGS],
-        boot: u32,
-    ) -> Self {
+    pub fn new(memory: &'static mut Memory, doors: Doors, sessions: &'static Sessions) -> Self {
+        let Doors { own, files, tester, updating } = doors;
+        let commands = (
+            (FileCommands::new(files), DeviceCommands::new(Asked(own))),
+            (AboutCommands::new(Asked(own), files), (BluetoothCommands::new(tester), UpdateCommands::new(updating))),
+        );
         let talk = Talk {
             shell: memory.shell.write(Shell::new()),
-            commands: memory.commands.write((FileCommands::new(files), DeviceCommands::new(Asked(own)))),
-            link: Link::new(&mut memory.link, AREAS, pairings, boot),
-            messages: memory.messages.write(Messages::new()),
-            own: Asked(own),
-            files,
-            session: None,
-            name: Program::EMPTY,
-            question: None,
+            commands: memory.commands.write(commands),
+            own,
             rest: Rest::EMPTY,
-            has_card: false,
+            came: Rest::EMPTY,
+            is_carrying: false,
+            asks: None,
         };
         Self {
             own,
-            files,
-            random,
+            updating,
+            sessions,
             talk: Cell::new(Some(talk)),
             came: &memory.came,
             said: &memory.said,
             ready: Signal::new(),
             is_open: Cell::new(false),
             turned: Signal::new(),
+            called: Signal::new(),
             last: Signal::new(),
             sent: Signal::new(),
             trust: Cell::new(Trust::Asks),
             plug: Cell::new(None),
             was_unplugged: Cell::new(false),
-            name: Cell::new(Program::EMPTY),
-            named: Signal::new(),
-            question: Cell::new(None),
+            typist: Cell::new(Typist::default()),
+            offers: Cell::new(false),
             answer: Cell::new(None),
-            acting: Cell::new(None),
             stopped: Signal::new(),
-            news: Signal::new(),
-            shown: Signal::new(),
+            is_locked: Cell::new(true),
+            answered: Signal::new(),
         }
     }
 
-    /// What to ask the person now. It goes away when nobody waits for the answer any more.
-    pub fn question(&self) -> Option<Question> {
-        self.question.get()
+    /// Whoever types commands. [`Sessions::changed`] says when this is another one.
+    pub fn typist(&self) -> Typist {
+        self.typist.get()
     }
 
-    /// What the person said to [`Console::question`].
-    pub fn answer(&self, is_yes: bool) {
-        if self.question.get().is_some() {
-            self.answer.set(Some(is_yes));
-            self.news.signal(());
+    /// What the person said about them. It changes nothing when nobody waits for that any more.
+    pub fn allow(&self, is_allowed: bool) {
+        if self.typist.get().asks.is_some() {
+            self.answer.set(Some(is_allowed));
+            self.answered.signal(());
         }
     }
 
-    pub fn acting(&self) -> Option<Acting> {
-        self.acting.get()
-    }
-
-    /// The person pressed Back while [`Console::acting`] said that it is for this.
+    /// The person pressed Back while they act.
     pub fn stop(&self) {
-        self.stopped.signal(());
+        self.stopped.signal(Stopped::ByBack);
     }
 
-    /// Waits until there is another question, or none, or somebody else acts.
-    pub async fn changed(&self) {
-        self.shown.wait().await;
-    }
-
-    /// Answers whoever is on the cable, for as long as the device is on. Only once.
-    pub async fn run(&'static self) {
-        join(self.talk(defmt::unwrap!(self.talk.take())), self.follow_the_card()).await;
-    }
-
-    async fn follow_the_card(&self) {
-        let mut listener = defmt::unwrap!(self.files.keeper().listen());
-        loop {
-            listener.next().await;
-            self.files.touch();
-            self.news.signal(());
+    /// Whether the device is locked.
+    pub fn lock(&self, is_locked: bool) {
+        if !self.is_locked.replace(is_locked) && is_locked {
+            self.stopped.signal(Stopped::ByLock);
         }
+    }
+
+    /// Serves whoever opens the port, for as long as the device is on. The cable plays this as its usual role meanwhile.
+    /// Only once.
+    pub async fn run(&'static self) -> ! {
+        self.talk(defmt::unwrap!(self.talk.take())).await
     }
 
     /// A session only carries the bytes, so that what it began is ended well wherever it is dropped.
@@ -295,7 +244,6 @@ impl Console {
             // Somebody else can be at the other end now.
             self.was_unplugged.set(true);
         }
-        self.named.reset();
         self.is_open.set(true);
         self.turned.signal(());
         let _left = Left(self);
@@ -318,28 +266,28 @@ impl Console {
                 }
             }
         };
-        let name = async {
+        let call = async {
             loop {
-                self.named.wait().await;
-                guest.is_called(self.name.get().as_str());
+                guest.is_called(self.called.wait().await.as_str());
             }
         };
-        select3(hear, say, name).await;
+        select3(hear, say, call).await;
     }
 
-    /// The other end of [`Console::serve`]: one session after the other.
-    async fn talk(&self, mut talk: Talk) {
+    /// The other end of [`Console::serve`]: one program after the other.
+    async fn talk(&self, mut talk: Talk) -> ! {
         loop {
             self.came.clear();
             self.said.clear();
             self.last.reset();
+            self.called.reset();
             self.ready.signal(());
             self.turned.wait().await;
             self.ready.reset();
 
             if self.was_unplugged.take() {
                 self.trust.set(Trust::Asks);
-                talk.link.ask_again(ActorWay::Usb);
+                self.sessions.ask_again(ActorWay::Usb);
             }
             if self.trust.get() == Trust::Silent {
                 // They may have been away.
@@ -352,21 +300,23 @@ impl Console {
                     self.turned.wait().await;
                 }
             };
-            let mut came = Rest::EMPTY;
-            select(left, self.go(&mut talk, &mut came)).await;
-            if talk.session.is_none() {
+            select(left, self.go(&mut talk)).await;
+            talk.shell.set_locked(self.is_locked.get());
+            if !talk.is_carrying {
                 // A script types its last command and leaves.
-                talk.shell.feed(came.left());
+                talk.shell.feed(talk.came.left());
                 let mut packet = [0; PACKET];
                 while let Ok(count) = self.came.try_read(&mut packet) {
                     talk.shell.feed(&packet[..count]);
                 }
             }
-            talk.end_session().await;
+            talk.end_session();
+            // The last command can go on for a while, and Back stops it as any other.
+            let mut acts = || self.tell(Typist { asks: None, acts: true });
             loop {
                 self.show(&talk);
                 let goes_on = async {
-                    match talk.close().await {
+                    match talk.close(&mut acts).await {
                         Some(at) => reaches(at).await,
                         None => return false,
                     }
@@ -375,46 +325,63 @@ impl Console {
                 match select(goes_on, self.stopped.wait()).await {
                     Either::First(true) => {}
                     Either::First(false) => break,
-                    Either::Second(()) => talk.stop(),
+                    Either::Second(stopped) => talk.stop(stopped),
                 }
             }
             self.show(&talk);
-            self.end().await;
+            self.sessions.end().await;
         }
     }
 
-    /// The session, until the device is to turn off or to start again.
-    async fn go(&self, talk: &mut Talk, came: &mut Rest<PACKET>) {
+    /// The command line, until the device is to turn off or to start again.
+    async fn go(&self, talk: &mut Talk) {
         let mut said = Rest::<PACKET>::EMPTY;
         loop {
-            // A session with much to do leaves room for the others.
+            // A command with much to do leaves room for the others.
             yield_now().await;
-            self.hear_the_person(talk).await;
-            let mut has_moved = talk.feed(came);
+            talk.shell.set_locked(self.is_locked.get());
+            if let Some(is_allowed) = self.answer.take() {
+                talk.shell.decide(if is_allowed { Trust::Yes } else { Trust::No });
+                talk.asks = None;
+            }
+            let count = talk.shell.feed(talk.came.left());
+            talk.came.at += count;
+            let mut has_moved = count > 0;
             self.show(talk);
-            let round = match select(talk.work(), self.stopped.wait()).await {
-                Either::First(round) => round,
-                Either::Second(()) => {
-                    talk.stop();
+            let (mut goes_on, mut wakes_at) = (true, None);
+            match select(talk.shell.work(talk.commands, millis()), self.stopped.wait()).await {
+                Either::First(Work::Again) => {}
+                Either::First(Work::Wait(at)) => (goes_on, wakes_at) = (false, at),
+                Either::First(Work::Ask(_)) => talk.asks = Some(Wants::Act),
+                Either::First(Work::AskFor(operation)) => talk.asks = Some(Wants::Once(operation)),
+                Either::First(Work::AskNoMore) => talk.asks = None,
+                Either::First(Work::OpenSession) => {
+                    self.said.write_all(said.left()).await;
+                    said = Rest::EMPTY;
+                    self.show(talk);
+                    self.carry(talk).await;
+                    if self.own.is_ending() {
+                        return self.end_well().await;
+                    }
+                }
+                Either::Second(stopped) => {
+                    talk.stop(stopped);
                     continue;
                 }
-            };
+            }
             self.trust.set(talk.shell.trust());
             self.show(talk);
             if said.is_empty() {
-                said.fill(|room| talk.take(room));
+                said.fill(|room| talk.shell.take(room));
             }
             if let Ok(count) = self.said.try_write(said.left()) {
                 said.at += count;
                 has_moved |= count > 0;
             }
-            if self.own.is_ending() && !round.goes_on && said.is_empty() {
-                self.sent.reset();
-                self.last.signal(());
-                select(self.sent.wait(), Timer::after(LAST_WORDS)).await;
-                return;
+            if self.own.is_ending() && !goes_on && said.is_empty() {
+                return self.end_well().await;
             }
-            if has_moved || round.goes_on && said.is_empty() {
+            if has_moved || goes_on && said.is_empty() {
                 continue;
             }
 
@@ -425,84 +392,90 @@ impl Console {
                 }
             };
             let more = async {
-                match came.is_empty() {
-                    true => self.came.read(&mut came.bytes).await,
+                match talk.came.is_empty() {
+                    true => self.came.read(&mut talk.came.bytes).await,
                     false => pending().await,
                 }
             };
             let time = async {
-                match round.wakes_at {
+                match wakes_at {
                     Some(at) => reaches(at).await,
                     None => pending().await,
                 }
             };
-            let drawn = async {
-                match talk.session {
-                    Some(_) => display::drawn().await,
-                    None => pending().await,
+            // Nothing is dropped now, and what stopped is looked at in the next round.
+            match select3(has_room, more, select3(time, self.answered.wait(), self.stopped.wait())).await {
+                Either3::First(count) => said.at += count,
+                Either3::Second(count) => (talk.came.at, talk.came.end) = (0, count),
+                Either3::Third(Either3::Third(stopped)) => talk.stop(stopped),
+                Either3::Third(_) => {}
+            }
+        }
+    }
+
+    /// The bytes of a session, until its program ends it. When this is dropped, the session is over too.
+    async fn carry(&self, talk: &mut Talk) {
+        let Some(line) = self.sessions.open(ActorWay::Usb) else {
+            talk.shell.refuse_session("the Flipper is locked");
+            return;
+        };
+        talk.is_carrying = true;
+        talk.rest.fill(|room| talk.shell.left(room));
+        let Talk { rest, came, .. } = talk;
+        let hear = async {
+            loop {
+                while !rest.is_empty() {
+                    rest.at += line.feed(rest.left()).await;
                 }
-            };
-            // Back has nothing to drop now, and is looked at in the next round.
-            match select4(has_room, more, select3(time, self.news.wait(), self.stopped.wait()), drawn).await {
-                Either4::First(count) => said.at += count,
-                Either4::Second(count) => (came.at, came.end) = (0, count),
-                Either4::Third(Either3::Third(())) => talk.stop(),
-                Either4::Third(_) => {}
-                Either4::Fourth(()) => talk.link.drawn(),
+                while !came.is_empty() {
+                    came.at += line.feed(came.left()).await;
+                }
+                let count = self.came.read(&mut came.bytes).await;
+                (came.at, came.end) = (0, count);
             }
+        };
+        let say = async {
+            let (mut packet, mut called) = ([0; PACKET], None);
+            while let Some(count) = line.take(&mut packet).await {
+                self.said.write_all(&packet[..count]).await;
+                let program = line.program();
+                if mem::replace(&mut called, program) != program
+                    && let Some(program) = program
+                {
+                    self.called.signal(program);
+                }
+            }
+        };
+        select(hear, say).await;
+        drop(line);
+        self.own.let_go();
+        talk.rest = Rest::EMPTY;
+        if !self.own.is_ending() {
+            talk.is_carrying = false;
+            talk.shell.session_ended();
         }
     }
 
-    /// Takes the answer to the question.
-    async fn hear_the_person(&self, talk: &mut Talk) {
-        let Some(is_yes) = self.answer.take() else { return };
-        match talk.question.take() {
-            Some(Question::Command(_)) => talk.shell.decide(if is_yes { Trust::Yes } else { Trust::No }),
-            Some(Question::Program(question)) => {
-                let decision = if is_yes { self.accept().await } else { Decision::No };
-                talk.link.decide(question.number, decision);
-            }
-            None => {}
-        }
-    }
-
-    async fn accept(&self) -> Decision {
-        let mut token = [0; 16];
-        match self.random.fill(&mut token).await {
-            Ok(()) => Decision::Yes(token),
-            Err(fault) => {
-                // A secret that can be guessed proves nothing.
-                defmt::warn!("no program is accepted without random numbers: {}", fault);
-                Decision::No
-            }
-        }
+    /// Waits until the computer has all that was said.
+    async fn end_well(&self) {
+        self.sent.reset();
+        self.last.signal(());
+        select(self.sent.wait(), Timer::after(LAST_WORDS)).await;
     }
 
     fn show(&self, talk: &Talk) {
-        let acting = talk.acting();
-        if (talk.question, acting) != (self.question.get(), self.acting.get()) {
-            self.question.set(talk.question);
-            self.acting.set(acting);
-            self.shown.signal(());
-        }
-        if talk.question.is_none() {
-            self.answer.set(None);
-        }
-        if self.name.get() != talk.name {
-            self.name.set(talk.name);
-            self.named.signal(());
-        }
+        self.tell(Typist { asks: talk.asks, acts: talk.shell.acts().is_some_and(|effect| effect > Effect::Reads) });
     }
 
-    /// Turns off or starts again, when a program asked for that.
-    async fn end(&self) {
-        let Some(end) = self.own.take_end() else { return };
-        ending::ask(Ending::then(match end {
-            End::Off => Next::Off,
-            End::Dfu => Next::Bootloader,
-            // The last two are refused when they are asked for.
-            End::Restart | End::Update | End::FactoryReset => Next::Again,
-        }));
+    fn tell(&self, typist: Typist) {
+        let offers = self.updating.asks();
+        // The command looks for how it ended again and again, so a package is seen soon.
+        if self.typist.replace(typist) != typist || self.offers.replace(offers) != offers {
+            self.sessions.is_new();
+        }
+        if typist.asks.is_none() {
+            self.answer.set(None);
+        }
     }
 }
 
@@ -518,171 +491,24 @@ impl Role for Console {
 }
 
 impl Talk {
-    /// Gives what came to the shell or to the session. Says whether that did something.
-    fn feed(&mut self, came: &mut Rest<PACKET>) -> bool {
-        let Some(id) = self.session else {
-            let count = self.shell.feed(came.left());
-            came.at += count;
-            return count > 0;
-        };
-        let mut count = self.link.feed(id, self.rest.left());
-        self.rest.at += count;
-        if self.rest.is_empty() {
-            let more = self.link.feed(id, came.left());
-            came.at += more;
-            count += more;
-        }
-        count > 0
-    }
-
-    fn take(&mut self, room: &mut [u8]) -> usize {
-        match self.session {
-            Some(id) => self.link.take(id, room),
-            None => self.shell.take(room),
+    fn stop(&mut self, stopped: Stopped) {
+        match stopped {
+            Stopped::ByBack => self.shell.stop(millis()),
+            Stopped::ByLock => self.shell.set_locked(true),
         }
     }
 
-    /// It can be dropped where it waits, as what it waits for can.
-    async fn work(&mut self) -> Round {
-        if self.session.is_some() {
-            return self.talk().await;
-        }
-        let mut round = Round { goes_on: true, wakes_at: None };
-        match self.shell.work(self.commands, millis()).await {
-            Work::Again => {}
-            Work::Wait(at) => round = Round { goes_on: false, wakes_at: at },
-            Work::Ask(effect) => self.question = Some(Question::Command(effect)),
-            Work::AskNoMore => self.question = None,
-            Work::OpenSession => match self.link.open(ActorWay::Usb, Manners { asks: true, works_locked: false }) {
-                Some(id) => {
-                    self.session = Some(id);
-                    self.rest.fill(|room| self.shell.left(room));
-                }
-                None => self.shell.refuse_session("the Flipper is locked"),
-            },
-        }
-        round
-    }
-
-    async fn talk(&mut self) -> Round {
-        let has_card = matches!(self.files.keeper().state(), State::Ready { .. });
-        if mem::replace(&mut self.has_card, has_card) != has_card {
-            self.link.card_changed(has_card);
-        }
-        let has_ended = self.follow_orders().await;
-        let goes_on = self.messages.work(&mut self.link, &mut self.own, &mut self.files).await;
-        if has_ended {
-            self.shell.session_ended();
-            self.own.0.let_go();
-        } else if self.link.wants_picture() {
-            let is_left_handed = calendar::system().is_left_handed();
-            let orientation =
-                if is_left_handed { ScreenOrientation::HorizontalFlip } else { ScreenOrientation::Horizontal };
-            let picture = display::picture().await;
-            self.link.show_picture(ScreenFrame { data: &*picture, orientation, bg_color: 0, fg_color: 0 });
-        }
-        Round { goes_on: goes_on || has_ended, wakes_at: self.link.wakes_at() }
-    }
-
-    /// Does what the link wants. True when the session is over.
-    async fn follow_orders(&mut self) -> bool {
-        let mut has_ended = false;
-        loop {
-            let Self { link, messages, own, files, question, name, .. } = self;
-            let mut unknown = None;
-            let mut asked_status = None;
-            let mut closed = None;
-            let mut nobody_does = None;
-            match link.next(millis()) {
-                None => return has_ended,
-                Some(Order::Do { ticket, who, asked: What::Old(asked), has_more }) => {
-                    *name = who.program;
-                    if !messages.hear(ticket, &asked, has_more, own, files).await {
-                        unknown = Some(ticket);
-                    }
-                }
-                Some(Order::Do { ticket, who, asked: What::Ours(asked), .. }) => {
-                    *name = who.program;
-                    asked_status = Some((ticket, asked == Request::Status));
-                }
-                Some(Order::Abandon(ticket)) => messages.abandon(ticket),
-                Some(Order::Ask(new)) => *question = Some(Question::Program(new)),
-                Some(Order::AskNoMore) => *question = None,
-                Some(Order::Release(key)) => own.0.release(key),
-                Some(Order::Close(id)) => closed = Some(id),
-                // None of the areas here has jobs, apps or a display of its own.
-                Some(Order::Start { job, .. }) => nobody_does = Some(job),
-                Some(Order::Stop { .. } | Order::LeaveApp | Order::Draw(_) | Order::EndDisplay) => {}
-            }
-            // There is room for the answer, or the link had not given it out. A program that is gone needs none.
-            if let Some(ticket) = unknown {
-                _ = link.say(ticket, CommandStatus::ErrorNotImplemented, SaidMainContent::Empty, false);
-            }
-            if let Some((ticket, is_status)) = asked_status {
-                self.answer(ticket, is_status);
-            }
-            if let Some(job) = nobody_does {
-                self.link.end(job, JobEnd::Failed(ProblemCode::Unsupported), JobFound::default());
-            }
-            if let Some(id) = closed {
-                self.link.close(id);
-                (self.session, self.name) = (None, Program::EMPTY);
-                has_ended = true;
-            }
-        }
-    }
-
-    fn answer(&mut self, ticket: Ticket, is_status: bool) {
-        let battery = power::known().battery;
-        let reply = if is_status {
-            Reply::Status(StatusResult {
-                firmware: NAME,
-                version: VERSION,
-                battery_percent: battery.map_or(0, |(now, _)| now.level.into()),
-                is_charging: battery.is_some_and(|(_, does)| does == oxiflipper_services::battery::Use::Charging),
-                has_card: self.has_card,
-                ..StatusResult::default()
-            })
-        } else {
-            Reply::Problem(Problem { code: ProblemCode::Unsupported, ..Problem::default() })
-        };
-        _ = self.link.reply(ticket, reply);
-    }
-
-    fn acting(&self) -> Option<Acting> {
-        if self.session.is_some() {
-            let who = self.link.acting()?;
-            return Some(Acting { who: Some(who), is_for_back: !who.program.is_empty() });
-        }
-        let acts = self.shell.acts().is_some_and(|effect| effect > Effect::Reads);
-        acts.then_some(Acting { who: None, is_for_back: self.shell.hears_stop() })
-    }
-
-    fn stop(&mut self) {
-        if self.session.is_some() {
-            self.link.stop(millis());
-        } else {
-            self.shell.stop(millis());
-        }
-    }
-
-    async fn end_session(&mut self) {
-        if let Some(id) = self.session {
-            self.link.close(id);
-        }
-        self.follow_orders().await;
-        while self.messages.work(&mut self.link, &mut self.own, &mut self.files).await {}
-        (self.session, self.name) = (None, Program::EMPTY);
-        self.rest = Rest::EMPTY;
+    fn end_session(&mut self) {
+        (self.rest, self.came, self.is_carrying) = (Rest::EMPTY, Rest::EMPTY, false);
         self.shell.session_ended();
     }
 
     /// Ends the command line, or says when to call this again: what was typed before its program left can still be done.
-    async fn close(&mut self) -> Option<u64> {
-        let goes_on = self.shell.close(self.commands, millis()).await;
+    async fn close(&mut self, acts: &mut dyn FnMut()) -> Option<u64> {
+        let goes_on = self.shell.close(self.commands, millis(), acts).await;
         if goes_on.is_none() {
-            self.own.0.let_go();
-            self.question = None;
+            self.own.let_go();
+            self.asks = None;
         }
         goes_on
     }

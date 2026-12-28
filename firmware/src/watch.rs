@@ -43,7 +43,7 @@ fn seen() {
 }
 
 /// Takes a turn like every other task.
-#[embassy_executor::task]
+#[embassy_executor::task(name = "watch")]
 pub async fn run() {
     loop {
         seen();

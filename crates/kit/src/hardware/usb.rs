@@ -4,7 +4,7 @@ use crate::{
     Refusal, Right,
     bluetooth::Name,
     ccid::{Atr, Status},
-    hid::{Report, UsbIdentity},
+    hid::{DiskIdentity, Report, UsbIdentity},
 };
 
 /// What the device is to a computer, by the cable. It is one thing at a time, and the firmware's own port comes back when
@@ -49,7 +49,8 @@ pub enum UsbRole<'a> {
     Serial,
     /// Two of them.
     TwoSerials,
-    /// A disk with what is in this file, which is an image of one. The name is as [`Files`](crate::Files) takes it.
+    /// A disk with what is in this file, which is an image of one. The name is as [`Files`](crate::Files) takes it. With the
+    /// identity that is there by default, the computer tells one file from another by the name.
     /// [`News::Disk`](crate::News::Disk) says how much goes through, and it ends with
     /// [`Ending::Whole`](crate::Ending::Whole) when the person ejects it on the computer.
     Disk { file: &'a str, is_read_only: bool, identity: &'a DiskIdentity },
@@ -70,18 +71,6 @@ pub struct SmartCard {
     pub hello: Atr,
 }
 
-/// What a disk says of itself.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct DiskIdentity {
-    pub usb: UsbIdentity,
-    /// The number of this one. An empty one is that of the device.
-    pub serial: Name<31>,
-    /// These three are what a computer shows as the name of the disk.
-    pub maker: Name<8>,
-    pub model: Name<16>,
-    pub revision: Name<4>,
-}
-
 /// A device of a class of its own: a game controller, a MIDI instrument, a debugger.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct UsbClass<'a> {
@@ -98,7 +87,8 @@ pub struct UsbClass<'a> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct UsbInterface<'a> {
     pub class: [u8; 3],
-    /// The descriptors that the class puts after that of the interface, as they are.
+    /// The descriptors that the class puts after that of the interface, as they are. None of them is one of the standard,
+    /// such as another interface.
     pub extra: &'a [u8],
     /// How the reports of a device for people look (HID). The firmware puts the descriptor of that class before the
     /// endpoints by itself. Empty for every other class.
@@ -121,7 +111,8 @@ pub struct Endpoint<'a> {
     pub kind: EndpointKind,
     /// How many bytes a packet has, up to 64.
     pub size: u8,
-    /// The descriptors that the class puts after that of the endpoint, as MIDI does.
+    /// The descriptors that the class puts after that of the endpoint, as MIDI does. They are of the same kinds as those
+    /// of [`UsbInterface::extra`].
     pub extra: &'a [u8],
 }
 
@@ -152,18 +143,6 @@ pub struct Request {
     pub length: u16,
 }
 
-impl Default for DiskIdentity {
-    fn default() -> Self {
-        Self {
-            usb: UsbIdentity::default(),
-            serial: Name::EMPTY,
-            maker: Name::new("Flipper"),
-            model: Name::new("Mass Storage"),
-            revision: Name::new("1.0"),
-        }
-    }
-}
-
 impl<'a> UsbClass<'a> {
     /// Without a number of its own, and with a class for each interface.
     pub const fn new(identity: UsbIdentity, interfaces: &'a [UsbInterface<'a>]) -> Self {
@@ -185,6 +164,7 @@ impl UsbClass<'_> {
         };
         (1..=Self::INTERFACES).contains(&self.interfaces.len())
             && self.interfaces.iter().enumerate().all(is_joined)
+            && self.interfaces.iter().all(|interface| are_of_a_class(interface.extra))
             && endpoints().all(|one| one.is_possible() && is_alone(one))
     }
 }
@@ -208,8 +188,21 @@ impl Endpoint<'_> {
             EndpointKind::Bulk => matches!(self.size, 8 | 16 | 32 | 64),
             EndpointKind::Interrupt { every } => (1..=64).contains(&self.size) && every > 0,
         };
-        (1..=7).contains(&self.number) && has_size
+        (1..=7).contains(&self.number) && has_size && are_of_a_class(self.extra)
     }
+}
+
+/// Whether these descriptors say nothing of the device that it does not say elsewhere. They get to the computer as they are,
+/// and what an app has to be allowed goes by the rest, so an interface or an endpoint here would be one that nobody saw.
+fn are_of_a_class(mut bytes: &[u8]) -> bool {
+    // Two bits of the kind say whether the standard, a class or a maker has it.
+    const OWNER: u8 = 0x60;
+    while let [length, kind, ..] = *bytes {
+        let rest = bytes.get(usize::from(length)..).filter(|_| length >= 2 && kind & OWNER != 0);
+        let Some(rest) = rest else { return false };
+        bytes = rest;
+    }
+    bytes.is_empty()
 }
 
 impl UsbRole<'_> {
@@ -226,7 +219,10 @@ impl UsbRole<'_> {
         const HID: u8 = 3;
         match self {
             Self::Controls(_) => Right::Keyboard,
-            Self::Class(class) if class.class[0] == HID || class.interfaces.iter().any(|one| one.class[0] == HID) => {
+            Self::Class(class)
+                if class.class[0] == HID
+                    || class.interfaces.iter().any(|one| one.class[0] == HID || !one.report.is_empty()) =>
+            {
                 Right::Keyboard
             }
             Self::Serial | Self::TwoSerials | Self::Disk { .. } | Self::Class(_) | Self::SmartCard(_) => {

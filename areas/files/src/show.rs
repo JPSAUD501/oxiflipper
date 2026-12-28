@@ -290,6 +290,11 @@ impl Files {
                 let content = message(picture(Icon::Warning), sight.say(heading), sight.say(body));
                 ("problem", title, content, close)
             }
+            Note::NobodyOpens => {
+                let heading = sight.say(Both("It does not open", "Não abre"));
+                let why = Both("No mod on the card opens it", "Nenhum mod do cartão abre");
+                ("problem", title, message(picture(Icon::Mod), heading, sight.say(why)), None)
+            }
             Note::NoMod => {
                 let name = names::kind_of(self.path.as_str()).and_then(|kind| kind.of_mod).unwrap_or_default();
                 let heading = sight.say(Both("Its mod is missing", "Falta o mod dele"));

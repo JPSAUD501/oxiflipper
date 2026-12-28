@@ -246,11 +246,14 @@ async fn try_all(shared: &'static Shared, factory: Option<identity::Region>, wir
 
     found.is("it waits with something else there", true);
     press(&mut keys, &[Key::Right]).await;
-    found.is("it is something else", jobs.look().await == Err(Problem::Chip(Trouble::Stranger)));
+    found.is("it is something else", matches!(jobs.look().await, Err(Problem::Chip(Trouble::Stranger { .. }))));
     found.is("no pin is left driven", is_at_rest());
 
     jobs.run(async |radio, problem| {
-        found.is("it does not count", problem == Err(Problem::Chip(Trouble::Stranger)) && !radio.has_module());
+        found.is(
+            "it does not count",
+            matches!(problem, Err(Problem::Chip(Trouble::Stranger { .. }))) && !radio.has_module(),
+        );
         found.is("it waits with the module", true);
         press(&mut keys, &[Key::Right]).await;
         found.is("one that is plugged in later is found", radio.has_module());

@@ -15,7 +15,7 @@ pub async fn has_files<F: Files>(files: &mut F, manifest: &Manifest) -> Result<b
         return Ok(false);
     }
     for part in manifest.modules {
-        let path = Path::of(&[FOLDER, "/", part.name, ".mod"]).ok_or(Reason::CardRead)?;
+        let path = Path::of(&[FOLDER, "/", part.name]).ok_or(Reason::CardRead)?;
         let mut file = match files.open(&path).await {
             Ok(file) => file,
             error => return is_there(error),

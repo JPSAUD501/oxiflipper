@@ -37,8 +37,7 @@ pub trait Memory: Sized + 'static {
     /// The same, on its way to the screen that wants it.
     type Parcel<R: Registry>: Parcel<Self::Cases>;
 
-    /// The areas whose code is in the program, or nothing when all are. The program has nothing of the others.
-    const IN_PROGRAM: Option<&'static [&'static str]>;
+    const LIBRARY: Library;
 
     /// A place as large as this type, with its empty value made in there.
     fn place<T: Stays + Default>(&mut self) -> Result<Self::Place<T>, NotHere>;
@@ -61,8 +60,13 @@ pub trait Memory: Sized + 'static {
     fn parcel<R: Registry>(found: Self::Found<R>) -> Self::Parcel<R>;
 
     /// To ask again for what is on its way changes nothing. What came is kept at least until something else is asked for.
-    /// `gate` is the code itself, when it is in the program.
-    fn code(&mut self, part: PartId, gate: Option<&'static dyn Gate<Self::Cases>>) -> Result<Self::Code, NotHere>;
+    /// `area` is its name, and `gate` is the code itself, when it is in the program.
+    fn code(
+        &mut self,
+        area: &'static str,
+        part: PartId,
+        gate: Option<&'static dyn Gate<Self::Cases>>,
+    ) -> Result<Self::Code, NotHere>;
 
     /// The code of the first screen, which never goes.
     fn always(gate: &'static dyn Gate<Self::Cases>) -> Self::Code;
@@ -100,16 +104,31 @@ pub enum NotHere {
     Not(ProblemCode),
 }
 
-/// Whether an area is one of those whose code is in the program.
-#[doc(hidden)]
-pub const fn is_in_program(areas: Option<&[&str]>, name: &str) -> bool {
-    let Some(areas) = areas else { return true };
-    let mut at = 0;
-    while at < areas.len() {
-        if areas[at].len() == name.len() && crate::system::is_name(areas[at], name) {
-            return true;
+/// Where the code of the areas is, which is known while a program is compiled.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Library {
+    /// All parts of all areas are in the program.
+    Parts,
+    /// Each area is in the program [as one](Area::whole_code), except of the ones with these names: it has nothing of those.
+    Whole { except: &'static [&'static str] },
+}
+
+impl Library {
+    #[doc(hidden)]
+    pub const fn has(self, area: &str) -> bool {
+        let Self::Whole { except } = self else { return true };
+        let mut at = 0;
+        while at < except.len() {
+            if except[at].len() == area.len() && crate::system::is_name(except[at], area) {
+                return false;
+            }
+            at += 1;
         }
-        at += 1;
+        true
     }
-    false
+
+    #[doc(hidden)]
+    pub const fn is_whole(self) -> bool {
+        matches!(self, Self::Whole { .. })
+    }
 }

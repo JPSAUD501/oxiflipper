@@ -45,6 +45,7 @@ mod platform {
     pub mod cable;
 }
 #[path = "../src/ports"]
+#[expect(dead_code, reason = "no app is here to have a card")]
 mod ports {
     pub mod card_reader;
 }
@@ -71,6 +72,7 @@ mod time;
 #[expect(dead_code, reason = "the other drivers use the rest")]
 mod turns;
 #[path = "../src/usb.rs"]
+#[expect(dead_code, reason = "no app is here to be anything")]
 mod usb;
 
 use arena::Arena;

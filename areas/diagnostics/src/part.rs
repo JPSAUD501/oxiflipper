@@ -5,16 +5,17 @@
 
 use core::marker::PhantomData;
 
-use oxiflipper_design::{Icon, Key, Signal, Touch, View};
+use oxiflipper_design::{Icon, Key, Signal, Text, Touch, View};
+use oxiflipper_ports::bench::{self, Refused};
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
 use oxiflipper_ui::{
-    Around, At, Both, CardTrouble, Change, Door, Ending, Nature, Returned, Says, Shown, Sight, Spot, Step, To, Told,
-    Wrong, words::common,
+    Around, At, Both, CardTrouble, Change, Door, Ending, Language, Nature, Returned, Says, Shown, Sight, Spot, Step,
+    To, Told, Wrong, words::common,
 };
 
 use crate::{
-    Diagnostics, Options, Place, Screen, Work,
-    page::{Page, STAY, at_work, icon},
+    Diagnostics, Options, Place, Problem, Screen, Work,
+    page::{Page, STAY, at_work, fill, icon},
     work::Found,
 };
 
@@ -53,8 +54,33 @@ pub(crate) const fn door(part: u8) -> &'static dyn Door<Diagnostics> {
     if part == Reach::PART { &Part::<Reach>(PhantomData) } else { &Part::<Own>(PhantomData) }
 }
 
+const FAILED: Both = Both("It did not work", "Não funcionou");
+const NO_FIVE_VOLTS: Both = Both("The pins have no 5 V", "Os pinos estão sem 5 V");
+const STUCK: Both = Both("It answers, but does not obey", "Responde, mas não obedece");
+const WRONG: Both = Both("{} is {}, not {}", "{} é {}, e não {}");
+const USED_BY: Both = Both("{} is using it", "{} está usando");
+
+/// What happened, and what the part itself said, or what to do about it.
+fn why(problem: &Problem, language: Language) -> (Both, Text<64>) {
+    let said = match &problem.refused {
+        Some(Refused::Busy(who)) if !who.as_str().is_empty() => fill(USED_BY.of(language), &[&who.as_str()]),
+        Some(Refused::Wrong(bench::Wrong { what, measured, expected })) => {
+            let number = |number: &u32| Text::<12>::from_format(format_args!("{number:02X}"));
+            let (measured, expected) = (number(measured), number(expected));
+            fill(WRONG.of(language), &[&what.as_str(), &measured.as_str(), &expected.as_str()])
+        }
+        Some(Refused::NoFiveVolts) => Text::of(NO_FIVE_VOLTS.of(language)),
+        Some(Refused::Stuck) => Text::of(STUCK.of(language)),
+        _ => {
+            let (heading, body) = advice(problem.code);
+            return (heading, Text::of(body.of(language)));
+        }
+    };
+    (FAILED, said)
+}
+
 /// What happened, and what to do about it.
-const fn why(code: ProblemCode) -> (Both, Both) {
+const fn advice(code: ProblemCode) -> (Both, Both) {
     match code {
         ProblemCode::NotFound => {
             (Both("Not in this version", "Não nesta versão"), Both("It comes in a later one", "Vem em uma próxima"))
@@ -93,14 +119,14 @@ impl<S: Scenes> Door<Diagnostics> for Part<S> {
     }
 
     fn show(&self, area: &Diagnostics, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
-        let Some(code) = area.problem else {
+        let Some(problem) = &area.problem else {
             if let Some(page) = S::page(&area.screen) {
                 page.show(to, sight);
             }
             return;
         };
-        let (heading, body) = why(code);
-        let said = icon(Icon::Warning, sight.say(heading), sight.say(body));
+        let (heading, body) = why(problem, sight.language());
+        let said = icon(Icon::Warning, sight.say(heading), body.as_str());
         let action = area.can_try_again().then(|| oxiflipper_design::Action::press(sight.say(common::TRY_AGAIN)));
         let content = oxiflipper_design::Content::Message(said);
         to.view("problem", &View { action, ..View::new(sight.say(area.place.title()), content) });
@@ -153,19 +179,24 @@ impl<S: Scenes> Door<Diagnostics> for Part<S> {
         let change = match told {
             Told::Progress { done, total } => area.act::<S, _>(Change::Stay, |page| page.progress(done, total)),
             Told::Found(found) => {
-                if let Found::Cable(look) = &found
-                    && let Some(who) = &look.user
-                {
-                    around.is_held_by(who.as_str());
+                match &found {
+                    Found::Refused(why) => area.refused = Some(why.clone()),
+                    Found::Cable(look) => {
+                        if let Some(who) = &look.user {
+                            around.is_held_by(who.as_str());
+                        }
+                    }
+                    _ => {}
                 }
                 area.act::<S, _>(Change::Stay, |page| page.found(found, around))
             }
             Told::Over(ending) => {
+                let refused = area.refused.take();
                 let change = area.act::<S, _>(Change::Stay, |page| page.over(ending));
                 area.rest::<S>();
                 match ending {
                     Ending::Failed(code) if change == Change::Stay => {
-                        area.problem = Some(code);
+                        area.problem = Some(Problem { code, refused });
                         Change::Opened
                     }
                     _ => change,
@@ -175,9 +206,13 @@ impl<S: Scenes> Door<Diagnostics> for Part<S> {
         change.into()
     }
 
+    fn stopped(&self, area: &mut Diagnostics, _: &Work, done: u32, _: &mut Around<'_, '_, Options>) -> Step {
+        area.act::<S, _>(Change::Stay, |page| page.stopped(done)).into()
+    }
+
     fn returned(&self, area: &mut Diagnostics, with: Returned<'_>, _: &mut Around<'_, '_, Options>) -> Step {
         if let Returned::NotOpened(code) = with {
-            area.problem = Some(code);
+            area.problem = Some(Problem { code, refused: None });
             // The screen under it is as it was.
             return Change::Opened.into();
         }

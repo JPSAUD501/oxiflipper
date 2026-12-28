@@ -95,6 +95,8 @@ pub struct Guest {
     pub display: Option<u8>,
     /// Nobody else says anything meanwhile, and what the person chose does not count.
     pub is_alone: bool,
+    /// The part blinks the color by itself, while this is alone.
+    pub blinks: bool,
 }
 
 /// A pattern of the light, and when it began, so that the same one can begin again.
@@ -120,6 +122,8 @@ pub enum Glow {
     #[default]
     Dark,
     Still(Rgb),
+    /// Short, about ten times a second.
+    Blinks(Rgb),
     Says(Saying),
 }
 
@@ -142,8 +146,12 @@ impl Layers {
         if self.is_dark {
             return quick;
         }
-        let Guest { color: guest, display, is_alone } = self.guest;
-        let guest = guest.map(|color| if color == Rgb::default() { Glow::Dark } else { Glow::Still(color) });
+        let Guest { color: guest, display, is_alone, blinks } = self.guest;
+        let guest = guest.map(|color| match color {
+            color if color == Rgb::default() => Glow::Dark,
+            color if blinks && is_alone => Glow::Blinks(color),
+            color => Glow::Still(color),
+        });
         if is_alone && self.alarm.is_none() {
             let glow = guest.unwrap_or_default();
             return Shown { glow, display: display.unwrap_or(FULL), is_forced: true, ..quick };

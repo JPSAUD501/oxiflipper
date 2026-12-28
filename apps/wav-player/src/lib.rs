@@ -336,6 +336,8 @@ impl App for WavPlayer {
 
     const FILES: &'static [Shipped] = &SAMPLES;
 
+    const OPENS: &'static [&'static str] = ENDS;
+
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: SONGS, steps: &[] },
         Scene { name: "the sounds", card: SONGS, steps: &[OK] },

@@ -890,6 +890,8 @@ impl App for IconEdit {
     const RIGHTS: Rights = Rights::NONE.with(Right::Keyboard);
     const HAS_LINKS: bool = false;
 
+    const OPENS: &'static [&'static str] = &[".png", ".xbm", ".bmx"];
+
     const SCENES: &'static [Scene] = SCENES;
 
     const CLOSED: Option<Self> = Some(Self {

@@ -13,13 +13,22 @@ path = "src/main.rs"
 test = false
 bench = false
 
+# The areas that it opens are only there with that.
+[[example]]
+name = "rooms_test"
+required-features = ["begun"]
+
+[features]
+# Shows the areas that are begun, whose works nobody does yet. It is for trials, and for how much all of them weigh.
+begun = ["oxiflipper-catalog/begun"]
+
 [dependencies]
 cortex-m = { version = "0.7.10", features = ["critical-section-single-core"] }
 # The stack is painted, so that a crash can say how much of it was never used.
 cortex-m-rt = { version = "0.7.7", features = ["paint-stack"] }
 defmt = "1.2.0"
 defmt-rtt = "1.3.1"
-embassy-executor = { workspace = true, features = ["defmt", "executor-interrupt", "platform-cortex-m", "unsafe-assume-single-core"] }
+embassy-executor = { workspace = true, features = ["defmt", "executor-interrupt", "metadata-name", "platform-cortex-m", "trace", "unsafe-assume-single-core"] }
 embassy-futures.workspace = true
 embassy-stm32 = { workspace = true, features = ["stm32wb55rg", "time", "unstable-pac", "defmt"] }
 embassy-sync = { workspace = true, features = ["defmt"] }
@@ -30,6 +39,12 @@ embassy-time-queue-utils.workspace = true
 embedded-hal = "1.0.0"
 embedded-hal-async = "1.0.0"
 oxiflipper-app.workspace = true
+oxiflipper-app-air.workspace = true
+oxiflipper-app-bluetooth.workspace = true
+oxiflipper-app-cable.workspace = true
+oxiflipper-app-cards.workspace = true
+oxiflipper-app-nfc.workspace = true
+oxiflipper-area-diagnostics = { path = "../areas/diagnostics" }
 oxiflipper-area-nfc = { path = "../areas/nfc" }
 oxiflipper-bluetooth = { path = "../protocols/bluetooth" }
 oxiflipper-bridge.workspace = true
@@ -44,8 +59,8 @@ oxiflipper-device.workspace = true
 oxiflipper-edges.workspace = true
 oxiflipper-expansion.workspace = true
 oxiflipper-files.workspace = true
-oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-foreman.workspace = true
+oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-header.workspace = true
 oxiflipper-hid = { path = "../protocols/hid" }
 oxiflipper-ibutton = { path = "../protocols/ibutton" }
@@ -54,8 +69,10 @@ oxiflipper-kit.workspace = true
 oxiflipper-link.workspace = true
 oxiflipper-modules.workspace = true
 oxiflipper-nfc = { path = "../protocols/nfc" }
+oxiflipper-packages.workspace = true
 oxiflipper-parts.workspace = true
 oxiflipper-ports.workspace = true
+oxiflipper-programs.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-rescue.workspace = true
 oxiflipper-sandbox.workspace = true
@@ -68,11 +85,13 @@ oxiflipper-st25r3916 = { path = "../crates/st25r3916" }
 oxiflipper-storage.workspace = true
 oxiflipper-subghz = { path = "../protocols/subghz" }
 oxiflipper-theme.workspace = true
+oxiflipper-trash.workspace = true
 oxiflipper-turns.workspace = true
 oxiflipper-typist.workspace = true
 oxiflipper-u2f = { path = "../protocols/u2f" }
 oxiflipper-ui.workspace = true
 oxiflipper-update.workspace = true
+oxiflipper-updating.workspace = true
 oxiflipper-usb.workspace = true
 oxiflipper-whole.workspace = true
 
@@ -83,13 +102,17 @@ embedded-hal = "1.0.0"
 heapless = "0.9.4"
 oxiflipper-app.workspace = true
 oxiflipper-area-badusb = { path = "../areas/badusb" }
+oxiflipper-area-connection = { path = "../areas/connection" }
 oxiflipper-area-files = { path = "../areas/files" }
 oxiflipper-area-home = { path = "../areas/home" }
+oxiflipper-area-ibutton = { path = "../areas/ibutton" }
 oxiflipper-area-pins = { path = "../areas/pins" }
 oxiflipper-area-subghz = { path = "../areas/subghz" }
 oxiflipper-badusb = { path = "../protocols/badusb" }
 oxiflipper-barcode = { path = "../apps/barcode" }
 oxiflipper-chat.workspace = true
+oxiflipper-calls.workspace = true
+oxiflipper-console.workspace = true
 oxiflipper-counter = { path = "../apps/counter" }
 oxiflipper-desfire = { path = "../protocols/desfire" }
 oxiflipper-ears.workspace = true
@@ -97,6 +120,8 @@ oxiflipper-felica = { path = "../protocols/felica" }
 oxiflipper-files.workspace = true
 oxiflipper-firmware-script = { path = "script" }
 oxiflipper-hash.workspace = true
+oxiflipper-hid = { path = "../protocols/hid" }
+oxiflipper-ibutton = { path = "../protocols/ibutton" }
 oxiflipper-infrared = { path = "../protocols/infrared" }
 oxiflipper-iso15693 = { path = "../protocols/iso15693" }
 oxiflipper-kit.workspace = true

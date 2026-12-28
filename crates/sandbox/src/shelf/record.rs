@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_calls::Families;
 use oxiflipper_design::Text;
 use oxiflipper_ports::mods::{Dots, Key, ModName, Refusal};
 
@@ -14,6 +15,9 @@ pub(super) struct Record {
     pub purpose: Text<96>,
     /// In `apps_data`. Empty when it has none.
     pub folder: Text<48>,
+    /// The kinds of files that it opens, one in each line.
+    pub opens: Text<96>,
+    pub explains: Families,
     pub icon: Option<Dots>,
     pub bytes: u32,
     pub refused: Option<Refusal>,
@@ -37,7 +41,7 @@ const REFUSALS: [Refusal; 12] = [
 ];
 
 impl Record {
-    pub const LENGTH: usize = 129 + 41 + 33 + 97 + 49 + 19 + 4 + 1 + 1;
+    pub const LENGTH: usize = 129 + 41 + 33 + 97 + 49 + 97 + 2 + 19 + 4 + 1 + 1;
 
     /// The folder of `apps` that it is in, or nothing.
     pub fn group(&self) -> &str {
@@ -68,11 +72,13 @@ impl Record {
             (self.id.as_str(), 32),
             (self.purpose.as_str(), 96),
             (self.folder.as_str(), 48),
+            (self.opens.as_str(), 96),
         ];
         for (text, room) in texts {
             put(&[text.len() as u8], 1);
             put(text.as_bytes(), room);
         }
+        put(&self.explains.bits().to_le_bytes(), 2);
         put(&[self.icon.is_some().into()], 1);
         put(&self.icon.unwrap_or_default(), 18);
         put(&self.bytes.to_le_bytes(), 4);
@@ -95,7 +101,8 @@ impl Record {
             str::from_utf8(next(room)?.get(..length)?).ok()
         };
         let (path, name, id) = (Text::whole(text(128)?)?, Text::whole(text(40)?)?, Text::whole(text(32)?)?);
-        let (purpose, folder) = (Text::whole(text(96)?)?, Text::whole(text(48)?)?);
+        let (purpose, folder, opens) = (Text::whole(text(96)?)?, Text::whole(text(48)?)?, Text::whole(text(96)?)?);
+        let explains = Families::from_bits(u16::from_le_bytes(next(2)?.try_into().ok()?))?;
         let has_icon = next(1)? != [0];
         let icon: Dots = next(18)?.try_into().ok()?;
         let bytes = u32::from_le_bytes(next(4)?.try_into().ok()?);
@@ -105,6 +112,7 @@ impl Record {
             None => None,
         };
         let is_first = next(1)? != [0];
-        Some(Self { path, name, id, purpose, folder, icon: has_icon.then_some(icon), bytes, refused, is_first })
+        let icon = has_icon.then_some(icon);
+        Some(Self { path, name, id, purpose, folder, opens, explains, icon, bytes, refused, is_first })
     }
 }

@@ -34,6 +34,9 @@ fn a_disk_has_a_file_that_the_app_may_have_and_a_key_puts_it_in() {
     let class = |interfaces| UsbClass { version: 1, ..UsbClass::new(UsbIdentity::default(), interfaces) };
     let is_wrong = [UsbInterface::new([0xFF, 0, 0], &[], &twice)];
     let types = [UsbInterface::new([3, 0, 0], &[], &once)];
+    let reports = [UsbInterface { report: &[5, 1, 9, 6], ..UsbInterface::new([0xFF, 0, 0], &[], &once) }];
+    // An interface among the descriptors of another one.
+    let hides = [UsbInterface::new([0xFF, 0, 0], &[9, 4, 1, 0, 1, 3, 1, 1, 0], &once)];
     let send = || Computer::Send { channel: 0, bytes: b"oi" };
     let done = play(
         &Room::new(),
@@ -49,6 +52,8 @@ fn a_disk_has_a_file_that_the_app_may_have_and_a_key_puts_it_in() {
                     be(&UsbRole::Class(&class(&is_wrong)), Err(Refusal::NotPossible)),
                     // It could type, whatever else it says that it is.
                     be(&UsbRole::Class(&class(&types)), no(Ban::Right(Right::Keyboard))),
+                    be(&UsbRole::Class(&class(&reports)), no(Ban::Right(Right::Keyboard))),
+                    be(&UsbRole::Class(&class(&hides)), Err(Refusal::NotPossible)),
                     ask(send(), no(Ban::Key)),
                     be(&disk("disk.img"), Ok(())),
                 ],

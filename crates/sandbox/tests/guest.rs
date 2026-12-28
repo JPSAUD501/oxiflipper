@@ -139,7 +139,7 @@ fn offers(action: Action<'static>) -> Step {
 }
 
 /// The person presses what OK does.
-const OK: Event<'static> = Event::Touch { touch: Touch::Release(Key::Ok), is_ok: true };
+const OK: Event<'static> = Event::Touch { touch: Touch::Press(Key::Ok), is_ok: true };
 
 /// A page with a word, and nothing else that a screen can have.
 fn screen() -> Vec<u8> {
@@ -469,6 +469,41 @@ fn a_right_opens_the_rest_of_the_card() {
     play(Rights::NONE.with(Right::Write), steps);
     assert_eq!(room.device.card.file("subghz/new/Casa.sub"), Some(b"one".to_vec()));
     assert_eq!(room.device.card.file("nfc/old.txt"), Some(b"before".to_vec()));
+}
+
+/// Who has these can say that they are the phone of the person.
+#[test]
+fn no_right_opens_the_pairings() {
+    let room = Room::new();
+    room.device.card.put(".int/.bt.keys", b"keys");
+    room.device.card.put("apps_data/hid_ble/.bt_hid.keys", b"keys");
+    room.device.card.put("apps_data/mine/.bt_serial.keys", b"keys");
+    let screen = Screen::new();
+    let rights = Rights::NONE.with(Right::AllFiles).with(Right::Write);
+    let names = [
+        "/ext/.int/.bt.keys",
+        "/ext/INT~1/BT~1.KEY",
+        "/ext/apps_data/hid_ble/.bt_hid.keys",
+        "/ext/apps_data/hid_ble/BT_HID~1.KEY",
+        "/ext/apps_data/bad_kb/.BT_HID.Keys.bad",
+        ".bt_serial.keys",
+    ];
+    for name in names {
+        let refused = |what, then| hears(what, Err(Trouble::NotAllowed), then);
+        let steps = vec![
+            asks(Request::Read { name, from: 0, most: 16 }),
+            refused("read", asks(Request::Rename { name, to: "mine.txt" })),
+            refused("rename", asks(Request::Rename { name: "old.txt", to: name })),
+            refused("put there", says(Did::Stay, None)),
+        ];
+        let mut home = room.home_with(rights);
+        if name.starts_with('/') {
+            home.choose(&Line::of(name));
+        }
+        let end = room.run(Guest::new(script(steps), home, Mute, Mute, &screen).tell(Event::Wake, NOW, |_| ()));
+        assert_eq!(end, Ok(()), "{name}");
+    }
+    assert_eq!(room.device.card.file(".int/.bt.keys"), Some(b"keys".to_vec()));
 }
 
 #[test]

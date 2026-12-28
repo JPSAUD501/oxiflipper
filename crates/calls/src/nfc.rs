@@ -109,6 +109,11 @@ impl Families {
         self.0
     }
 
+    /// None when one of them has no number yet.
+    pub const fn from_bits(bits: u16) -> Option<Self> {
+        if bits >> FAMILIES.len() == 0 { Some(Self(bits)) } else { None }
+    }
+
     pub const fn has(self, family: Family) -> bool {
         self.0 & 1 << number(family) != 0
     }
@@ -130,8 +135,7 @@ impl Crosses<'_> for Families {
     }
 
     fn read(from: &mut Reader<'_>) -> Result<Self, Bad> {
-        let bits = from.take::<u16>()?;
-        if bits >> FAMILIES.len() == 0 { Ok(Self(bits)) } else { Err(Bad) }
+        Self::from_bits(from.take()?).ok_or(Bad)
     }
 }
 

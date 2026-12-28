@@ -78,14 +78,20 @@ mod gauge;
 mod header;
 #[path = "../src/held.rs"]
 mod held;
+#[path = "trial/in_flash.rs"]
+mod in_flash;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
 #[path = "../src/keys.rs"]
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+mod loader;
 #[path = "../src/log.rs"]
 mod log;
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/platform"]
 mod platform {
     pub mod card;
@@ -101,8 +107,6 @@ mod ports {
     pub mod radio_desk;
     pub mod random;
 }
-#[path = "../src/placed.rs"]
-mod placed;
 #[path = "../src/power.rs"]
 mod power;
 #[path = "../src/radios/mod.rs"]
@@ -143,10 +147,10 @@ mod watch;
 use arena::Arena;
 use board::Board;
 use header::{Loose, owner::Ask};
+use in_flash::{InFlash, in_flash};
 use keys::Keys;
-use platform::region::{self, Country};
+use platform::region::Country;
 use ports::{clock::Ticking, files::OwnDesk, radio_desk::Desk};
-use rooms::Rooms;
 use shared::Shared;
 
 oxiflipper_ui::areas! {
@@ -162,7 +166,7 @@ struct Todo {
     permit: Option<Permit>,
 }
 
-type Device = Shell<System<Rooms>>;
+type Device = Shell<System<InFlash>>;
 type Jobs = Runner<Todo, subghz::Found, 4>;
 
 /// How much text of a screen there is room for.
@@ -278,8 +282,9 @@ async fn begin(parts: Parts) {
     let pool: &Pool = defmt::unwrap!(cortex_m::singleton!(: Pool = Pool::new()));
     tasks.spawn(defmt::unwrap!(ports::random::run(pool, &shared.random)));
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let country = defmt::unwrap!(cortex_m::singleton!(: Country = Country::new(factory)));
     let kept = Kept { shell: shell(arena), radio: radio_desk(arena), pool, front, device };
-    tasks.spawn(defmt::unwrap!(run(shared, keeper, region::start(factory), keys, kept)));
+    tasks.spawn(defmt::unwrap!(run(shared, keeper, country, keys, kept)));
 }
 
 struct Kept {
@@ -304,7 +309,7 @@ fn place<T>(arena: &Arena) -> &'static mut MaybeUninit<T> {
 fn shell(arena: &'static Arena) -> &'static mut Device {
     let mut settings = Settings::new(Language::English, Turn::Landscape);
     settings.lock.after = LockAfter::Never;
-    Shell::new_in(place(arena), || System::new(Rooms(arena)), settings)
+    Shell::new_in(place(arena), || System::new(in_flash(arena)), settings)
 }
 
 #[inline(never)]
@@ -369,7 +374,7 @@ async fn read_region(desk: &mut OwnDesk, country: &Country) {
 }
 
 /// What the works of the area keep, which the shell gets back when the job is over.
-type Lent = RefCell<Option<(Place, Held<Rooms>)>>;
+type Lent = RefCell<Option<(Place, Held<InFlash>)>>;
 
 /// The task that does the work of the area.
 struct Works<'r> {

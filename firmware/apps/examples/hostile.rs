@@ -12,8 +12,8 @@ use core::{arch::asm, hint::black_box};
 use oxiflipper_design::{Action, Content, Details, Fact, Icon, Key, Line, Message, Page, Picture, Scroll, Touch, View};
 use oxiflipper_firmware_apps::{app, desk};
 use oxiflipper_kit::{
-    About, App, Both, Change, Deed as Doing, Glow, Group, Kind, Language, Note, Origin, Over, Pitch, Rgb, Scene,
-    Shipped, With,
+    About, App, Both, Change, Deed as Doing, Fact as Known, Family, Glow, Group, Kind, Language, LogLevel, Next, Note,
+    Origin, Over, Pitch, Rgb, Scene, Shipped, With,
 };
 
 app!(hostile, Hostile);
@@ -48,6 +48,8 @@ enum Deed {
     LookAround,
     Perform,
     ReadOn,
+    Know,
+    Lead,
 }
 
 /// As much as a message has room for, with an action.
@@ -103,6 +105,15 @@ impl App for Hostile {
             Some("/look around") => Deed::LookAround,
             Some("/perform") => Deed::Perform,
             Some("/read on") => Deed::ReadOn,
+            Some("/know") => Deed::Know,
+            Some("/lead") => Deed::Lead,
+            // It is one of the person's, so it may be read.
+            Some(path) if path.starts_with("/ext/") => {
+                let mut kept = [0; 8];
+                let count = with.files.read(path, 0, &mut kept).unwrap_or(0);
+                assert_eq!(with.files.add("found", &kept[..count]), Ok(()));
+                Deed::Nothing
+            }
             _ => Deed::Nothing,
         };
         Self { deed, said: 0 }
@@ -134,6 +145,22 @@ impl App for Hostile {
     fn touch(&mut self, _: Touch, _: bool, with: &mut With<'_>) -> Change {
         self.said += 1;
         self.act(with);
+        if self.deed == Deed::Lead {
+            return Change::Open(Next::new(Line::of("/ext/apps_data/hostile/deed")).and_back());
+        }
+        Change::Moved
+    }
+
+    const EXPLAINS: &'static [Family] = &[Family::Slix];
+
+    fn explain(file: &str, with: &mut With<'_>, tell: &mut dyn FnMut(Fact<'_>)) {
+        let mut kept = [0; 8];
+        let count = with.files.read(file, 0, &mut kept).unwrap_or(0);
+        tell(Fact::new("Kept", str::from_utf8(&kept[..count]).unwrap_or_default()));
+    }
+
+    fn clock_set(&mut self, with: &mut With<'_>) -> Change {
+        assert!(self.deed != Deed::Know || with.files.add("clock", b"it").is_ok());
         Change::Moved
     }
 
@@ -173,7 +200,15 @@ impl Hostile {
     fn act(&self, with: &mut With<'_>) {
         let files = &mut *with.files;
         match self.deed {
-            Deed::Nothing | Deed::SayForever | Deed::LongDetails | Deed::LongPage | Deed::ReadOn => {}
+            Deed::Nothing | Deed::SayForever | Deed::LongDetails | Deed::LongPage | Deed::ReadOn | Deed::Lead => {}
+            Deed::Know => {
+                let device = &mut *with.device;
+                assert!(device.fact(Known::Version).is_some() && device.fact(Known::Chip).is_none());
+                let before = device.micros();
+                device.log(LogLevel::Error, "hostile was here");
+                assert_ne!(device.micros(), before);
+                assert_eq!(files.add("found", b"it"), Ok(()));
+            }
             Deed::LookAround => {
                 for other in ["/ext/apps_data/other/secret.txt", "../other/secret.txt", "/ext/.mods/allowed"] {
                     assert!(files.read(other, 0, &mut [0; 8]).is_err());

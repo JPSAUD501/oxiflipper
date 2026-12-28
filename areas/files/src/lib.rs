@@ -249,6 +249,7 @@ enum Note {
     },
     /// The one that opens it.
     NoMod,
+    NobodyOpens,
     /// One that is on the card, and has more letters than there is room for.
     TooLong,
     /// The file.
@@ -1256,6 +1257,7 @@ impl Area for Files {
                 let of_mod = names::kind_of(self.path.as_str()).and_then(|kind| kind.of_mod);
                 let note = match (code, of_mod) {
                     (ProblemCode::NotFound, Some(_)) if self.chosen == Do::Open => Note::NoMod,
+                    (ProblemCode::NotFound, _) if matches!(self.chosen, Do::Open | Do::OpenWith) => Note::NobodyOpens,
                     _ => Note::DoesNotOpen { is_full: code == ProblemCode::TooManyOpen },
                 };
                 let after = if let Screen::Note(_, after) = screen { *after } else { After::Menu };

@@ -442,6 +442,8 @@ message Actor {
     HEADER = 2;
     // A simulated device. Nothing that it does is real.
     SIMULATOR = 3;
+    // An app on the device that carries the bytes, over a wire or a radio of its own.
+    APP = 4;
   }
   Way way = 1;
   // What the program calls itself, which nothing proves. Empty for one that never said.

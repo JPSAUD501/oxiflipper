@@ -72,12 +72,14 @@ impl Files {
         self.into.borrow().clone()
     }
 
-    pub fn left_to_unpack(&self) -> usize {
-        self.unpacked.borrow().len()
-    }
-
     pub fn has(&self, path: &str) -> bool {
         run(self.get().stat(path)).is_ok()
+    }
+}
+
+impl Files {
+    pub fn is_unpacking(&self) -> bool {
+        !self.unpacked.borrow().is_empty()
     }
 }
 

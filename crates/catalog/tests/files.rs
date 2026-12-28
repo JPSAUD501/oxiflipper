@@ -817,6 +817,24 @@ fn a_file_of_a_mod_opens_with_whoever_is_installed() {
 }
 
 #[test]
+fn a_mod_opens_a_kind_that_nobody_here_knows_and_one_that_has_an_area() {
+    let mut port = Port::new(&[("Casa.odd", b"1"), ("infrared/TV.ir", b"tv")]);
+    port.choose("Casa.odd");
+    port.choose("Open");
+    assert_eq!((port.world.mods.opened().len(), port.screen().as_str()), (0, "files.problem"));
+    port.press(Key::Back);
+
+    port.world.mods.put_for("Media", "Odd", &[".odd", ".ir"]);
+    port.choose("Open");
+    let mut opened = vec!["Odd with /ext/Casa.odd".to_owned()];
+    assert_eq!((port.world.mods.opened(), port.screen().as_str()), (opened.clone(), "files.item"));
+    port.press(Key::Back);
+    ["infrared", "TV.ir", "Open with"].into_iter().for_each(|row| port.choose(row));
+    opened.push("Odd with /ext/infrared/TV.ir".into());
+    assert_eq!((port.world.mods.opened(), port.screen().as_str()), (opened, "files.item"));
+}
+
+#[test]
 fn a_script_is_marked_as_one_and_runs_from_where_it_is() {
     let mut port = Port::new(&[("apps/Tools/lamp.js", b"print(1);")]);
     ["apps", "Tools", "lamp.js"].into_iter().for_each(|row| port.choose(row));

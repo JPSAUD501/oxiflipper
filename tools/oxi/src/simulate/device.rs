@@ -4,7 +4,7 @@
 //! areas, joined as the firmware will join them. Time and bytes come in as values, and the only one who holds its keys is
 //! whoever calls [`Flipper::act`].
 
-use std::collections::VecDeque;
+use std::{cell::RefCell, collections::VecDeque};
 
 use oxiflipper_area_connection as connection;
 use oxiflipper_area_update::INSTALLS;
@@ -134,7 +134,7 @@ impl Kept {
 
 /// From one start to the next.
 pub struct Flipper<'r, 'b> {
-    link: Link<'static, SESSIONS>,
+    link: RefCell<Link<'static, SESSIONS>>,
     /// Of the programs that ask with the messages of every Flipper.
     messages: Messages<SESSIONS>,
     inside: Inside<'r, 'b>,
@@ -231,7 +231,7 @@ impl<'r, 'b> Flipper<'r, 'b> {
         let mut link = Link::new(Box::leak(Box::default()), areas(is_planned), pairings, number());
         let inside = Inside::new(room, &mut link, (settings, options), version, is_planned);
         Self {
-            link,
+            link: RefCell::new(link),
             messages: Messages::new(),
             inside,
             last_update,
@@ -251,7 +251,7 @@ impl<'r, 'b> Flipper<'r, 'b> {
     pub fn take_kept(&mut self) -> Kept {
         let (settings, options) = self.inside.take_settings();
         let (version, last_update) = (std::mem::take(&mut self.inside.version), self.last_update.take());
-        Kept { pairings: *self.link.pairings(), settings, options, version, last_update }
+        Kept { pairings: *self.link.get_mut().pairings(), settings, options, version, last_update }
     }
 
     pub fn connect(&mut self) -> Option<SessionId> {
@@ -259,7 +259,7 @@ impl<'r, 'b> Flipper<'r, 'b> {
             return None;
         }
         let works_locked = self.inside.shell.settings.lock.lets(WAY);
-        self.link.open(WAY, Manners { asks: true, works_locked })
+        self.link.get_mut().open(WAY, Manners { asks: true, works_locked })
     }
 
     /// Any key turns it on again.
@@ -268,17 +268,17 @@ impl<'r, 'b> Flipper<'r, 'b> {
     }
 
     pub fn disconnect(&mut self, session: SessionId) {
-        self.link.close(session);
+        self.link.get_mut().close(session);
         self.inside.shell.program_left();
     }
 
     /// Takes bytes that came, and says how many. The rest comes again after [`Flipper::go_on`].
     pub fn feed(&mut self, session: SessionId, bytes: &[u8]) -> usize {
-        self.link.feed(session, bytes)
+        self.link.get_mut().feed(session, bytes)
     }
 
     pub fn take(&mut self, session: SessionId, room: &mut [u8]) -> usize {
-        self.link.take(session, room)
+        self.link.get_mut().take(session, room)
     }
 
     pub fn notices(&mut self) -> Vec<Notice> {
@@ -316,7 +316,7 @@ impl<'r, 'b> Flipper<'r, 'b> {
                 }
                 let Some(question) = self.question.take() else { return };
                 let decision = if act == Act::Yes { Decision::Yes(token()) } else { Decision::No };
-                self.link.decide(question, decision);
+                self.link.get_mut().decide(question, decision);
             }
             // One press of Back does one thing: it stops a program, or it is a key of the screen. For what a program asks
             // it is a no.
@@ -324,24 +324,24 @@ impl<'r, 'b> Flipper<'r, 'b> {
             Act::Press(key) => self.inside.press(key),
             Act::Hold(key) => {
                 // A display that a program has is taken as the key goes down, and the rest is as for any held key.
-                if key == Key::Back && self.link.acting().is_some() {
+                if key == Key::Back && self.link.get_mut().acting().is_some() {
                     self.stops();
                 }
                 self.inside.hold(key);
             }
             Act::Forget => {
                 let programs: Vec<Program> =
-                    self.link.pairings().iter().flatten().map(|pairing| pairing.program).collect();
-                programs.iter().for_each(|program| self.link.forget(program));
+                    self.link.get_mut().pairings().iter().flatten().map(|pairing| pairing.program).collect();
+                programs.iter().for_each(|program| self.link.get_mut().forget(program));
                 self.inside.shell.program_left();
             }
             Act::Lock => self.inside.shell.lock(),
             Act::TakeCard | Act::PutCard => {
                 self.inside.put_card(act == Act::PutCard);
-                self.link.card_changed(self.inside.has_card());
+                self.link.get_mut().card_changed(self.inside.has_card());
             }
             Act::FillCard => self.inside.fill_card(),
-            Act::Unplug => self.link.ask_again(ActorWay::Simulator),
+            Act::Unplug => self.link.get_mut().ask_again(ActorWay::Simulator),
         }
     }
 
@@ -350,8 +350,8 @@ impl<'r, 'b> Flipper<'r, 'b> {
         if self.inside.shell.is_over_lent() {
             return false;
         }
-        let acting = self.link.acting();
-        let has_stopped = self.link.stop(self.inside.now());
+        let acting = self.link.get_mut().acting();
+        let has_stopped = self.link.get_mut().stop(self.inside.now());
         if has_stopped {
             self.inside.shell.program_left();
         }
@@ -364,7 +364,7 @@ impl<'r, 'b> Flipper<'r, 'b> {
     /// Does all that there is to do by now. `now` is in milliseconds, and only goes up. Gives the sessions that are over.
     pub fn go_on(&mut self, now: u64) -> Vec<SessionId> {
         let (was_off, mut over) = (self.is_off(), Vec::new());
-        self.inside.pass(&mut self.link, now);
+        self.inside.pass(self.link.get_mut(), now);
         if self.is_off() {
             if !was_off {
                 self.inside.notices.push(Notice::TurnedOff);
@@ -372,19 +372,20 @@ impl<'r, 'b> Flipper<'r, 'b> {
             return over;
         }
         loop {
-            self.inside.settle(&mut self.link);
+            self.inside.settle(self.link.get_mut());
             self.make_up();
             self.hear_person();
             let went_on = self.obey(&mut over) | self.say_messages();
             self.answer();
             let Self { link, inside, .. } = self;
+            let link = link.get_mut();
             inside.shell.give_keys(|key, r#type| link.key(key, r#type) != Err(NotSaid::Full));
             if !went_on {
                 break;
             }
         }
         self.look();
-        let acting = self.link.acting().map_or(String::new(), name_of);
+        let acting = self.link.get_mut().acting().map_or(String::new(), name_of);
         if acting != self.acting {
             self.acting = acting;
             self.inside.notices.push(Notice::Acts(self.acting.clone()));
@@ -397,7 +398,8 @@ impl<'r, 'b> Flipper<'r, 'b> {
         let mut went_on = false;
         loop {
             let now = self.inside.now();
-            let Self { link, messages, inside, script, job: running, .. } = self;
+            let Self { link, inside, script, job: running, .. } = self;
+            let link = link.get_mut();
             let Some(order) = link.next(now) else { return went_on };
             went_on = true;
             match order {
@@ -418,9 +420,9 @@ impl<'r, 'b> Flipper<'r, 'b> {
                 Order::EndDisplay => inside.shell.lent_is_over(),
                 Order::Do { ticket, who, asked: Asked::Old(asked), has_more } => {
                     inside.is_asked_by(who.program.as_str());
-                    let is_heard = inside
-                        .with_doors(async |device, card| messages.hear(ticket, &asked, has_more, device, card).await);
-                    if !is_heard {
+                    if Messages::<SESSIONS>::takes(&asked) {
+                        link.keep(ticket, has_more);
+                    } else {
                         self.answers.push_back((ticket, Answer::Old(Status::ErrorNotImplemented)));
                     }
                 }
@@ -444,13 +446,13 @@ impl<'r, 'b> Flipper<'r, 'b> {
                         Some(answer) => answer,
                         None => {
                             let then = inside.answer(&asked);
-                            inside.complete(then, &mut self.link)
+                            inside.complete(then, self.link.get_mut())
                         }
                     };
                     self.answers.push_back((ticket, answer));
                     // First of all, because a program that locked the device is shut out by that.
                     self.answer();
-                    self.inside.settle(&mut self.link);
+                    self.inside.settle(self.link.get_mut());
                 }
                 Order::Start { job, who, asked: Request::ConnectionForget(ConnectionForget { thing, name, all }) } => {
                     let (who, name) = (who.program, name.to_owned());
@@ -514,7 +516,7 @@ impl<'r, 'b> Flipper<'r, 'b> {
                         Request::TagRead(_) => (Kind::Tag, PARTS),
                         _ => {
                             let started = inside.start(job, &asked);
-                            inside.has_started(job, started, &mut self.link);
+                            inside.has_started(job, started, self.link.get_mut());
                             continue;
                         }
                     };
@@ -530,10 +532,8 @@ impl<'r, 'b> Flipper<'r, 'b> {
                         inside.stop(job, code);
                     }
                 }
-                Order::Abandon(ticket) => {
-                    self.answers.retain(|(of, _)| *of != ticket);
-                    messages.abandon(ticket);
-                }
+                // The messages ask the link whether somebody still waits.
+                Order::Abandon(ticket) => self.answers.retain(|(of, _)| *of != ticket),
                 Order::Ask(question) => {
                     self.question = Some(question.number);
                     let program = question.who.program.as_str().into();
@@ -554,16 +554,19 @@ impl<'r, 'b> Flipper<'r, 'b> {
     fn say_messages(&mut self) -> bool {
         let Self { link, messages, inside, .. } = self;
         let mut went_on = false;
-        while inside.with_doors(async |device, card| messages.work(link, device, card).await) {
-            went_on = true;
+        loop {
+            let round = inside.with_doors(async |device, card| messages.work(link, device, card).await);
+            went_on |= round.has_moved;
+            if !round.goes_on {
+                return went_on;
+            }
         }
-        went_on
     }
 
     fn ask(&mut self, job: u32, who: &str, asks: Asks) {
         let operation = Request::ConnectionForget(asks.request()).operation().map_or("", |operation| operation.name());
         self.inside.notices.push(Notice::Started { job, operation });
-        let arrival = connection::question(&asks.request(), who, &People::new(&mut self.link, self.inside.now()));
+        let arrival = connection::question(&asks.request(), who, &People::new(self.link.get_mut(), self.inside.now()));
         match arrival.and_then(|arrival| self.inside.shell.come(arrival)) {
             Ok(guest) => self.asks = Some(Asks { guest, ..asks }),
             Err(code) => self.has_asked(job, End::Failed(code)),
@@ -582,7 +585,7 @@ impl<'r, 'b> Flipper<'r, 'b> {
                         let order = shell.whole(order).expect("the memory of a computer has all of its screens");
                         let permit = order.permit.as_ref().map(|permit| permit as &dyn Permit);
                         let Work::Connection(work) = &order.work else { unreachable!("it asked for that") };
-                        let ending = People::new(&mut self.link, now).work(work, permit);
+                        let ending = People::new(self.link.get_mut(), now).work(work, permit);
                         shell.tell(order.number, Told::Over(ending));
                         match ending {
                             Ending::Done => End::Done,
@@ -603,13 +606,13 @@ impl<'r, 'b> Flipper<'r, 'b> {
     }
 
     fn has_asked(&mut self, job: u32, end: End) {
-        self.link.end(job, end, JobFound::ConnectionForget);
+        self.link.get_mut().end(job, end, JobFound::ConnectionForget);
         self.inside.notices.push(Notice::Ended { job });
     }
 
     fn answer(&mut self) {
         while let Some((ticket, answer)) = self.answers.front() {
-            if answer.say(&mut self.link, *ticket, self.inside.now()) == Err(NotSaid::Full) {
+            if answer.say(self.link.get_mut(), *ticket, self.inside.now()) == Err(NotSaid::Full) {
                 return;
             }
             self.answers.pop_front();
@@ -629,7 +632,7 @@ impl<'r, 'b> Flipper<'r, 'b> {
         let done = u32::try_from((now - job.began) / PART_TAKES).unwrap_or(u32::MAX).min(job.parts);
         if done > job.told {
             job.told = done;
-            self.link.progress(job.number, done, job.parts);
+            self.link.get_mut().progress(job.number, done, job.parts);
         }
         if done == job.parts {
             self.end_job(End::Done);
@@ -676,7 +679,7 @@ impl<'r, 'b> Flipper<'r, 'b> {
                     let Some(job) = self.job.take() else { return };
                     let found =
                         JobFound::UpdateInstall(UpdateInstallResult { problem, ..UpdateInstallResult::default() });
-                    self.link.end(job.number, End::Done, found);
+                    self.link.get_mut().end(job.number, End::Done, found);
                     return self.inside.notices.push(Notice::Ended { job: job.number });
                 }
                 Err(Refused::Failed(code)) => End::Failed(code),
@@ -694,7 +697,7 @@ impl<'r, 'b> Flipper<'r, 'b> {
         let Some(job) = self.job.take() else { return };
         let number = job.number;
         self.inside.notices.push(Notice::Ended { job: number });
-        let (link, inside) = (&mut self.link, &mut self.inside);
+        let (link, inside) = (self.link.get_mut(), &mut self.inside);
         let mut over = |end, found: JobFound<'_>| {
             link.end(number, end, found);
         };
@@ -785,25 +788,25 @@ impl<'r, 'b> Flipper<'r, 'b> {
     }
 
     fn look(&mut self) {
-        self.inside.knows(&self.link);
+        self.inside.knows(self.link.get_mut());
         // It tells the shell what the person sees, by which it knows what a key is for.
         self.inside.shell.picture();
         let picture = self.inside.picture();
         if picture != self.picture {
             self.picture = picture;
-            self.link.drawn();
+            self.link.get_mut().drawn();
         }
         if let Some(revision) = self.inside.new_revision() {
-            self.link.screen_changed(revision);
+            self.link.get_mut().screen_changed(revision);
         }
-        if self.link.wants_picture() {
+        if self.link.get_mut().wants_picture() {
             let orientation = match self.picture.turn {
                 Turn::Landscape => ScreenOrientation::Horizontal,
                 Turn::LeftHanded => ScreenOrientation::HorizontalFlip,
                 Turn::Portrait => ScreenOrientation::Vertical,
             };
             let colors = tv_colors(self.inside.shell.app(), &self.inside.shell.settings.look);
-            self.link.show_picture(ScreenFrame {
+            self.link.get_mut().show_picture(ScreenFrame {
                 data: &self.picture.dots,
                 orientation,
                 bg_color: colors.background,

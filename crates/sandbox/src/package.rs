@@ -254,8 +254,13 @@ impl<'a> Checked<'a> {
     }
 
     /// The person was asked on the device and said yes, to the app and to these of the rights that it asks for.
-    pub fn allow(&self, rights: Rights) -> Allowed {
-        Allowed { hash: self.0.head.hash, rights: rights.and(self.0.card.rights) }
+    ///
+    /// `before` is what they allowed before of the same app: this very file with other rights, or one that they said this
+    /// is a newer version of. Only then does it get the key that the one before had. A name, an id or a folder that is the
+    /// same says nothing, because anybody can write it into a package.
+    pub fn allow(&self, rights: Rights, before: Option<&Allowed>) -> Allowed {
+        let hash = self.0.head.hash;
+        Allowed { hash, first: before.map_or(hash, |before| before.first), rights: rights.and(self.0.card.rights) }
     }
 }
 
@@ -266,27 +271,40 @@ impl<'a> Checked<'a> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Allowed {
     hash: [u8; 32],
+    /// The hash of the first file of this app that they allowed. Its key is made from this.
+    first: [u8; 32],
     rights: Rights,
 }
 
 impl Allowed {
-    pub const LENGTH: usize = 34;
+    pub const LENGTH: usize = 66;
 
     pub fn rights(&self) -> Rights {
         self.rights
     }
 
-    /// As it is kept, so that the person is asked once. Whoever keeps it does so where no app and no program can write.
+    pub(crate) fn first(&self) -> &[u8; 32] {
+        &self.first
+    }
+
+    /// As it is kept, so that the person is asked once. Whoever keeps it does so where no app and no program can write, or
+    /// with a sum that takes [`Secret::list_key`](crate::Secret::list_key).
     pub fn to_bytes(self) -> [u8; Self::LENGTH] {
         let mut bytes = [0; Self::LENGTH];
         bytes[..32].copy_from_slice(&self.hash);
-        bytes[32..].copy_from_slice(&self.rights.bits().to_le_bytes());
+        bytes[32..64].copy_from_slice(&self.first);
+        bytes[64..].copy_from_slice(&self.rights.bits().to_le_bytes());
         bytes
     }
 
     pub fn from_bytes(bytes: &[u8; Self::LENGTH]) -> Option<Self> {
-        let (hash, rights) = bytes.split_first_chunk()?;
-        Some(Self { hash: *hash, rights: Rights::from_bits(u16::from_le_bytes(rights.try_into().ok()?))? })
+        let (hash, rest) = bytes.split_first_chunk()?;
+        let (first, rights) = rest.split_first_chunk()?;
+        Some(Self {
+            hash: *hash,
+            first: *first,
+            rights: Rights::from_bits(u16::from_le_bytes(rights.try_into().ok()?))?,
+        })
     }
 }
 

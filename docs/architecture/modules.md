@@ -2,7 +2,7 @@
 
 A module is a part of our own firmware that lies on the SD card and is put in memory while someone uses it, because not all of our code fits in flash ([why](overview.md#decisions)). This page is about how it gets there and what may cross between it and the firmware.
 
-The module of an area is one of its [parts](areas.md#parts). Loading them runs in the [emulator](emulator.md), and was never tried on a device. The firmware that a person gets loads none yet, because nobody joined the loader and the card in it. Bad USB and Pins are made as modules, each in two parts, NFC in 34, and so are the [pieces of the script engine](#the-script-engine).
+The module of an area is one of its [parts](areas.md#parts). Loading them runs in the [emulator](emulator.md), and was never tried on a device. The firmware loads the parts of every area that is begun from the card ([`list`](../../firmware/modules/src/lib.rs)), and the [pieces of the script engine](#the-script-engine) are made the same way. Home, settings and whatever helps after a failure stay in the flash, so a device without a card always has those.
 
 ## How to use it
 
@@ -10,6 +10,8 @@ The module of an area is one of its [parts](areas.md#parts). Loading them runs i
 cargo modules                                   # makes all of them, and prints what each takes
 cargo modules --example module_test             # also a firmware that can load these, and no others
 scripts/module-test/run.py target/thumbv7em-none-eabihf/release/examples/module_test EMULATOR
+cargo modules --example rooms_test --features oxiflipper-firmware/begun   # the shell, with all of them on a card
+scripts/rooms-test/run.py target/thumbv7em-none-eabihf/release/examples/rooms_test EMULATOR target/modules
 cargo budget badusb                             # which crates one is made of
 cargo bundle                                    # the whole update, with them in the files for the card
 cargo modules --example script_test             # the same for the script engine
@@ -75,7 +77,7 @@ What a person sees then, and how the files come back, is in [Update and recovery
 
 Until every byte is right, nothing of the file runs, and after a refusal its memory is free. The hash is also there to find a mistake of a card. It does not keep out someone who can write to flash.
 
-**While a module loads, everything else goes on.** The loader gives way after each 512 bytes, also when the file never makes it wait. To hash that many takes 50,000 instructions, so other work waits for about a millisecond at most, however large the module is. Back can stop it there, and then its memory is free too.
+**While a module loads, everything else goes on.** The loader gives way after each 512 bytes, also when the file never makes it wait. To hash that many takes 20,000 instructions, so other work waits for well under a millisecond, however large the module is. Back can stop it there, and then its memory is free too.
 
 **A module is not an app.** It is ours, so it is trusted, and runs with every right that the firmware has. An app of anybody runs in the [sandbox](sandbox.md).
 
@@ -163,8 +165,8 @@ What hears weather sensors, tires and pages is behind [`Ears`](../../crates/ears
 ## What it costs
 
 - **In flash:** the loader takes 3.3 KB, and what the firmware knows of a part some 90 bytes. 560 of them are the SHA-256 of `crates/hash`, which others use too. What it lends to the script engine is 31 functions, and 4.9 KB of them are for `f64`, which nothing else in the firmware uses today. The list of their addresses is 124 bytes.
-- **In time:** 100 instructions for each byte, so at least 130 ms on the chip for Bad USB, and then the card, which nobody has measured.
-- **In RAM:** the list of Bad USB takes 69,160 bytes and a script 74,240, the pins alone 60,288 and what is wired to them 85,840. Those of NFC take from 36,088 to 93,968. A work takes at most 4,312 more while it goes on. A part may take 96,000 of the arena, and `cargo budget` stops at one that takes more.
+- **In time:** from OK to the first picture, 17 to 88 ms in the emulator: 44 for the computer, 75 for Bad USB, 88 for Pins, whose file has 99 KB. Two thirds of that is the hash, 38 instructions for each byte, and most of the rest is the way through the file system. An area that is not saved goes to the card first in 13 ms more. The emulator takes 16 ns for each instruction and no time for the card. **Assumed:** a real card adds about 25 ms for 99 KB at 32 MHz, and the chip some more for the wait states of its flash, so Pins would be close to the 150 ms after which the display says "Opening". Nobody has measured that.
+- **In RAM:** the first part of Bad USB takes 70,848 bytes and that of Pins 61,296. Those of NFC take from 36,088 to 93,968. A work takes up to 5,808 more while it goes on. A part may take 96,000. Of Sub-GHz most still take more, and so do two of Files and the update: [`parts.rs`](../../tools/budget/src/parts.rs) lists them, and until they are smaller the device says that there is no room.
 - **On the card:** the 34 parts of NFC take 2.8 MB, because the picture of a screen and the reader of a file are in each. Fewer and larger ones do not fit in memory.
 - **To open it again** nothing is loaded while the part is still there, and its state is not in it but in the room of the area. Once it is gone it comes from the card anew, with nothing of before.
 - **The script engine:** the reader takes 58.8 KB for JavaScript and 70.2 for TypeScript, with 16 more to work in, and the runner 84.8. In an arena of 136 KB a script has 48.5 KB for its files while they are read, or 47.0 if it is in TypeScript. In a script that uses them, regular expressions take 19.6 KB more, the curves 14.6, `Map` and `Set` 8.6, and JSON with what else is there 21.7. For one file that a running script loads, both are loaded, which takes at least 184 ms, and then the card. A part of the library takes 6 ms at most, and then the card. It stays in the block of the script: 3.9 KB for lists, 2.3 for texts, 3.8 for `Object`, 2.7 for iterators, 4.5 for promises, 3.4 more for `async` generators and `for await`, and 5.6 for `RegExp`. What holds the place of the halves takes 1.5 KB of flash.

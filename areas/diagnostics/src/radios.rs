@@ -85,12 +85,24 @@ impl Air {
         self.sample.map(|sample| Text::from_format(format_args!("{} dBm", sample.dbm))).unwrap_or_default()
     }
 
-    fn packets(&self) -> u32 {
-        self.sample.map_or(0, |sample| sample.packets)
+    /// None while nobody knows it.
+    fn packets(&self) -> Option<u32> {
+        self.sample?.packets
+    }
+
+    fn count(&self) -> Text<12> {
+        self.packets().map(|packets| Text::from_format(format_args!("{packets}"))).unwrap_or_default()
+    }
+
+    /// A radio may only know how many there were once the test is over.
+    fn stopped(&mut self, packets: u32) -> Change {
+        let known = self.packets().unwrap_or(0);
+        self.sample.get_or_insert_default().packets = Some(packets.max(known));
+        Change::Progress
     }
 
     fn told(&self, asked: u32) -> JobFound<'_> {
-        let (kilohertz, packets) = (self.kilohertz.unwrap_or(asked), self.packets());
+        let (kilohertz, packets) = (self.kilohertz.unwrap_or(asked), self.packets().unwrap_or(0));
         let under = |dbm: Option<i8>| dbm.map_or(0, |dbm| u32::from(dbm.min(0).unsigned_abs()));
         if self.is_sent {
             return JobFound::RadioSend(RadioSendResult { kilohertz, packets });
@@ -298,9 +310,9 @@ impl Subghz {
         Text::from_format(format_args!("{} MHz", decimal(kilohertz, 3, sight.language())))
     }
 
-    fn show_refused(&self, why: Refused, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+    fn show_refused(&self, why: &Refused, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let (key, heading, body) = match why {
-            Refused::Failed => (
+            Refused::Failed | Refused::NoFiveVolts => (
                 "subghz.radio",
                 Both("No radio on the pins", "Sem rádio nos pinos"),
                 Both("Put it on them, or use the one inside", "Encaixe o rádio, ou use o interno"),
@@ -336,12 +348,12 @@ impl Page for Subghz {
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
-        if let Some(why) = self.refused {
+        if let Some(why) = &self.refused {
             return self.show_refused(why, to, sight);
         }
         let change = Action::press(sight.say(common::CHANGE));
         let signal = self.air.signal();
-        let packets = Text::<12>::from_format(format_args!("{}", self.air.packets()));
+        let packets = self.air.count();
         let code = Text::<12>::from_format(format_args!("{:08X}", self.code));
         let frequency = Text::<12>::from_format(format_args!("{}", decimal(self.kilohertz, 3, sight.language())));
         let misfit: Text<32> = fill(sight.say(Both("for {} MHz", "para {} MHz")), &[&(self.kilohertz / 1000)]);
@@ -466,13 +478,19 @@ impl Page for Subghz {
         match found {
             Found::Refused(why @ (Refused::Region | Refused::NoRegion)) => self.refused = Some(why),
             // The one inside is always there, so when it does not answer it is broken.
-            Found::Refused(why @ Refused::Failed) if self.is_outside => self.refused = Some(why),
+            Found::Refused(why @ (Refused::Failed | Refused::NoFiveVolts)) if self.is_outside => {
+                self.refused = Some(why)
+            }
             _ => {
                 self.air.hear(&found);
                 return Change::Stay;
             }
         }
         Change::Opened
+    }
+
+    fn stopped(&mut self, packets: u32) -> Change {
+        if self.test != Test::Carrier { self.air.stopped(packets) } else { Change::Stay }
     }
 
     fn over(&mut self, ending: Ending) -> Change {
@@ -687,7 +705,7 @@ impl Page for Bluetooth {
         }
         let change = Action::press(sight.say(common::CHANGE));
         let signal = self.air.signal();
-        let packets = Text::<12>::from_format(format_args!("{}", self.air.packets()));
+        let packets = self.air.count();
         let channel = Text::<4>::from_format(format_args!("{}", self.channel));
         let power = Text::<8>::from_format(format_args!("{} dB", POWERS[self.power]));
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
@@ -805,6 +823,10 @@ impl Page for Bluetooth {
         Change::Stay
     }
 
+    fn stopped(&mut self, packets: u32) -> Change {
+        if self.test == BluetoothTest::Packets { self.air.stopped(packets) } else { Change::Stay }
+    }
+
     fn over(&mut self, ending: Ending) -> Change {
         ended(ending, self.does != Does::Nothing, false)
     }
@@ -816,7 +838,7 @@ impl Page for Bluetooth {
 
 pub(crate) fn scenes(give: &mut Give<'_>) {
     let air = Air {
-        sample: Some(Sample { dbm: -87, packets: 212, is_over: false }),
+        sample: Some(Sample { dbm: -87, packets: Some(212) }),
         strongest: Some(-61),
         kilohertz: Some(433_920),
         is_sent: false,

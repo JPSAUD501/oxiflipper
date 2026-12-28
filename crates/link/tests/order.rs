@@ -14,7 +14,7 @@ use oxiflipper_link::{
 use oxiflipper_protocol::{
     app::AppState,
     gui::{InputKey, InputType, ScreenFrame},
-    oxi::{ActorWay, Effect, JobFound, Problem, ProblemCode, Reply, StatusResult, TagReadResult},
+    oxi::{ActorWay, Effect, JobFound, Problem, ProblemCode, Reply, Request, StatusResult, TagReadResult},
     pb::{CommandStatus, SaidMainContent},
 };
 use prost::Message as _;
@@ -942,17 +942,16 @@ fn one_job_that_does_something_at_a_time_and_none_forever() {
 /// What takes the cable or the Bluetooth radio would take the way that a program asks on.
 #[test]
 fn a_test_does_not_cut_off_who_asks_for_it_or_another_program() {
-    let usb = |lasts| ("usb.set", json!({ "role": "KEYBOARD", "lasts_ms": lasts }));
+    let usb = ("usb.set", json!({ "role": "KEYBOARD", "lasts_ms": 1000 }));
     let radio = |operation, longest| (operation, json!({ "radio": "BLUETOOTH", "longest_ms": longest }));
     let card = || ("card.follow", json!({ "longest_ms": 1000 }));
     let subghz = ("radio.listen", json!({ "radio": "SUBGHZ", "kilohertz": 433_920 }));
     let (cable, phone) = (ActorWay::Usb, ActorWay::Bluetooth);
     let asked = [
-        (cable, usb(0), Some("INVALID"), Some("BUSY")),
-        // It comes back and reads what was found.
-        (cable, usb(1000), None, Some("BUSY")),
+        (cable, usb, Some("INVALID"), Some("BUSY")),
         (cable, card(), Some("INVALID"), Some("BUSY")),
         (phone, radio("radio.listen", 0), Some("INVALID"), Some("BUSY")),
+        // It comes back and reads what was found.
         (phone, radio("radio.listen", 1000), None, Some("BUSY")),
         (phone, radio("radio.send", 1000), Some("INVALID"), Some("BUSY")),
         (phone, subghz, None, None),
@@ -980,6 +979,36 @@ fn a_test_does_not_cut_off_who_asks_for_it_or_another_program() {
                 assert_eq!(device.ask(id, 3, operation, arguments.clone()), [Did::Start(1)]);
             }
         }
+    }
+}
+
+#[test]
+fn what_waits_for_its_code_begins_when_that_came_and_not_after_back() {
+    let mut device = Device::new();
+    let id = device.paired();
+    for is_stopped in [false, true] {
+        let request = oxiflipper_client::request("signal.send", send_signal()).expect("a request");
+        let main = old(2, Content::Oxi(Ours { body: Some(Body::Request(request)) }));
+        let bytes = main.encode_length_delimited_to_vec();
+        assert_eq!(device.link.feed(id, &bytes), bytes.len());
+        let Some(Order::Start { job, .. }) = device.link.next(device.now) else { panic!("it does not start") };
+        device.link.put_off();
+        assert_eq!(device.settle(), [], "it is only given once");
+        if is_stopped {
+            assert!(device.back());
+            assert_eq!(device.settle(), [Did::Stop(job)]);
+        }
+        let again = match device.link.again() {
+            Some(Order::Start { job, asked: Request::SignalSend(send), .. }) => {
+                Some((job, send.path == "/ext/subghz/gate.sub"))
+            }
+            None => None,
+            order => panic!("{order:?}"),
+        };
+        assert_eq!(again, (!is_stopped).then_some((job, true)));
+        device.link.end(job, End::Done, JobFound::default());
+        assert!(device.settle().is_empty());
+        device.received(id);
     }
 }
 
@@ -2017,4 +2046,23 @@ fn a_key_is_of_the_program_that_pressed_it_last() {
         device.link.close(second);
         assert_eq!(device.settle(), [Did::Release(InputKey::Ok)]);
     }
+}
+
+#[test]
+fn a_program_that_comes_through_an_app_is_asked_about_each_time() {
+    let mut device = Device::new();
+    let cable = device.paired();
+    for _ in 0..2 {
+        let id = device.link.open(ActorWay::App, ASKS).expect("a free place");
+        // What it learned from the app is worth nothing, though it is the secret of a program that is paired.
+        device.ask(id, 1, "hello", claude());
+        assert_eq!(device.replies(id)[0].1["is_paired"], json!(false));
+        let did = device.send(id, delete(2, "/ext/a"));
+        assert!(matches!(did[..], [Did::Ask(..)]), "{did:?}");
+        device.decide(Decision::Yes([9; 16]));
+        assert!(matches!(device.settle()[..], [Did::Do(_)]));
+        device.link.close(id);
+        device.settle();
+    }
+    device.link.close(cable);
 }

@@ -277,6 +277,7 @@ impl<A: App> Shell<A> {
         }
     }
 
+    #[inline(never)]
     pub(super) fn show_guest(&self, eye: &mut dyn Eye) {
         self.guests.show(
             &|give| self.each_setting(give),

@@ -208,6 +208,8 @@ A name is never taken for another one:
 
 A picture is drawn in one go, and nothing else in the same task gets its turn before it is done. So the goal is 8 ms for the longest texts that an app can send, which are 3,780 bytes on one screen.
 
+What moves fast gets a picture every 33 ms, and a slow scene one every 80 ms. To send one takes 2.2 ms when all of it changed, and the next one can be drawn meanwhile. A minute of motion without a pause takes about 0.02 mAh from a battery of 2,100, and three times that if the chip never gets to rest between two pictures (**Assumed**, from the 53 µA for each MHz in its datasheet). The backlight takes far more.
+
 **A text is laid out once for each picture, and nothing is kept for the next one.** That one pass goes through the whole text, says how long it is, and remembers where some of its lines start. Pages and the lines in sight begin again from the closest of them. To keep it from one picture to the next would not help the first one, which is the one that a person waits for. It would also need a place for it in every text that scrolls, and a way to know that the text is still the same.
 
 [`pictures_test`](../../firmware/examples/pictures_test.rs) counts it for 33 kinds of screen, with 25 texts in up to seven places, in every way to hold the device, in our letters and in those of a theme: `scripts/pictures-test/run.py`. In the emulator, at 16 ns for each instruction and not on a chip, which also waits for its flash:

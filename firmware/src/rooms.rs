@@ -1,32 +1,128 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Where the open areas are: each has a block of the arena, as large as it says. Their code is all in flash, and nothing
-//! of them goes on the card yet.
+//! Where the open areas and their code are: in the arena, for as long as there is room, and else on the card.
+//! `oxiflipper_modules` says what stays and what goes, and here the shell gets what it has no type for.
 
 use core::{
     alloc::Layout,
-    convert::Infallible,
+    future::poll_fn,
     marker::PhantomData,
     mem::{MaybeUninit, needs_drop},
     ops::{Deref, DerefMut},
     ptr::NonNull,
 };
 
-use oxiflipper_firmware_modules::{Lent, Marked, Seen};
+use oxiflipper_firmware_modules::{AREAS, Job, Lent, Listed, Marked, Seen, Works};
+use oxiflipper_modules::{self as modules, Lack, Manifest, Refusal, Trouble};
+use oxiflipper_storage::Error;
 use oxiflipper_ui::{
-    Area, Block as _, BothBlocks, Cases as _, Front, Gate, Label, Memory, NotHere, Opened, Parcel, PartId, Registry,
-    Row, Shape, Stays, oxi::ProblemCode, sort,
+    Area, Block as _, BothBlocks, Cases as _, Front, Gate, Label, Library, Memory, NotHere, Opened, Parcel, PartId,
+    Registry, Row, Shape, Stays, card_code, oxi::ProblemCode, sort,
 };
 
-use crate::arena::{Arena, Block};
+use crate::{
+    arena::{Arena, Block},
+    loader::{Doing, Loaded},
+};
 
-pub struct Rooms(pub &'static Arena);
+type Store = modules::Store<&'static Arena, Error>;
+
+/// Whoever has the card runs its [`Store::run`], and whoever has the shell gives it a [`Rooms`] and all of its news.
+pub struct Shelves(pub Store);
+
+/// The memory of the shell. A trial with all code in its own flash says that nothing `IS_ON_CARD`.
+pub struct Rooms<const IS_ON_CARD: bool = true>(pub &'static Shelves);
 
 /// A value in a block of the arena, which is free again when this is dropped.
 pub struct Room<T> {
     block: Block<'static>,
     _value: PhantomData<T>,
 }
+
+/// Memory of a [`Shape`] with an `H` in front of it, in a block of the arena.
+pub struct Erased<H> {
+    block: Block<'static>,
+    inside: Inside,
+    _front: PhantomData<H>,
+}
+
+/// What is in such a block.
+#[derive(Clone, Copy)]
+struct Inside {
+    shape: &'static Shape,
+    is_filled: bool,
+    /// A bit for each value of the row that is there.
+    row: u8,
+}
+
+/// The two blocks that an area left when it made room, with what is in each.
+pub struct Away {
+    store: &'static Store,
+    /// It is there until they are back.
+    number: Option<modules::Away>,
+    inside: [Inside; 2],
+}
+
+/// The screens of a part, wherever that is.
+pub enum Code {
+    Flash(&'static dyn Gate<Marked>),
+    Card(Loaded),
+}
+
+impl Shelves {
+    /// There is one of them. Apart from who asks, which would keep the room for it on the stack.
+    #[inline(never)]
+    pub fn start(arena: &'static Arena, manifest: &'static Manifest) -> &'static Self {
+        defmt::unwrap!(cortex_m::singleton!(: Shelves = Shelves(Store::new(arena, manifest))))
+    }
+
+    /// For the shell: something came, or does not come, and why.
+    pub async fn news(&self) -> Result<(), ProblemCode> {
+        poll_fn(|context| self.0.poll_news(context)).await.map_err(code)
+    }
+
+    /// Begins a work of a part whose screens are open, and gives nothing when there is no memory for what it has while it
+    /// goes on.
+    #[allow(dead_code, reason = "nobody does the works of the areas yet")]
+    pub fn begin<'j, A: Works>(&self, part: u8, job: Job<'j, A>) -> Option<Doing<'j>> {
+        let part = self.0.find(Listed::of(A::CARD.name, part)?.file)?;
+        let module = self.0.code_here(part)?.of::<A>()?;
+        let place = self.0.block_now(module.room()?)?;
+        Some(module.begin(place, job))
+    }
+}
+
+/// What is said of it to a person or to a program.
+fn code(trouble: Trouble<Error>) -> ProblemCode {
+    match trouble {
+        Trouble::Code(refusal) => match refusal {
+            Refusal::Unknown => ProblemCode::NotFound,
+            Refusal::OtherBuild(_) => ProblemCode::Unsupported,
+            Refusal::Cut => ProblemCode::Damaged,
+            Refusal::Changed => ProblemCode::Changed,
+            Refusal::NoRoom => ProblemCode::Failed,
+            Refusal::Unread(error) => card_code(error),
+        },
+        // It is no part that is missing or damaged, so nothing can be put back.
+        Trouble::Room(Refusal::Unread(error)) => match card_code(error) {
+            ProblemCode::NotFound | ProblemCode::Changed | ProblemCode::Exists => ProblemCode::Failed,
+            code => code,
+        },
+        Trouble::Room(_) => ProblemCode::Failed,
+    }
+}
+
+impl From<Lack> for Missing {
+    fn from(lack: Lack) -> Self {
+        Self(match lack {
+            Lack::Waits => NotHere::Waits,
+            Lack::NoRoom => NotHere::NoRoom,
+        })
+    }
+}
+
+/// Between the two crates that have a word for the same.
+struct Missing(NotHere);
 
 impl<T> Deref for Room<T> {
     type Target = T;
@@ -51,16 +147,6 @@ fn fill<T: Default>(place: &mut MaybeUninit<T>) {
     place.write(T::default());
 }
 
-/// Memory of a [`Shape`] with an `H` in front of it, in a block of the arena.
-pub struct Erased<H> {
-    block: Block<'static>,
-    shape: &'static Shape,
-    is_filled: bool,
-    /// A bit for each value of the row that is there.
-    row: u8,
-    _front: PhantomData<H>,
-}
-
 /// Where the values are behind the `H`, and how much all of it takes. There is none for a shape that is larger than any
 /// memory.
 fn plan<H>(shape: &Shape) -> Option<(Layout, usize, usize)> {
@@ -74,7 +160,7 @@ fn plan<H>(shape: &Shape) -> Option<(Layout, usize, usize)> {
 
 impl<H> Erased<H> {
     fn places(&self) -> (NonNull<u8>, NonNull<u8>) {
-        let (_, first, row) = plan::<H>(self.shape).unwrap_or((Layout::new::<()>(), 0, 0));
+        let (_, first, row) = plan::<H>(self.inside.shape).unwrap_or((Layout::new::<()>(), 0, 0));
         let start = self.block.start();
         (start.map_addr(|start| start.saturating_add(first)), start.map_addr(|start| start.saturating_add(row)))
     }
@@ -133,26 +219,26 @@ impl<H: 'static> oxiflipper_ui::Block<H, Marked> for Erased<H> {
 
     fn first(&self) -> Seen<'_> {
         // SAFETY: the code of the area said that it filled the place, and `self` is borrowed for as long as this is there.
-        unsafe { Seen::new(self.places().0, self.is_filled.then_some(self.shape.first)) }
+        unsafe { Seen::new(self.places().0, self.inside.is_filled.then_some(self.inside.shape.first)) }
     }
 
     fn one(&self, at: usize) -> Option<Seen<'_>> {
-        let Shape { each, count, .. } = *self.shape;
-        let is_there = at < count.into() && self.row & 1 << at != 0;
+        let Shape { each, count, .. } = *self.inside.shape;
+        let is_there = at < count.into() && self.inside.row & 1 << at != 0;
         // SAFETY: the bit is only there with the value, and `self` is borrowed for as long as this is there.
         is_there.then(|| unsafe { Seen::new(place(self.places().1, each, at), Some(each)) })
     }
 
     fn open(&mut self) -> Opened<'_, H, Marked, Values<'_>> {
         let (first, start) = self.places();
-        let Shape { first: label, each, count } = *self.shape;
+        let Shape { first: label, each, count } = *self.inside.shape;
         Opened {
             // SAFETY: `Rooms::block` put it at the start. The three are apart, and `self` is borrowed for as long as they are
             // there.
             front: unsafe { self.block.start().cast().as_mut() },
             // SAFETY: the block has room for what the label says there.
-            first: unsafe { Lent::place(first, label, &mut self.is_filled) },
-            row: Values { start, each, count, is_there: &mut self.row },
+            first: unsafe { Lent::place(first, label, &mut self.inside.is_filled) },
+            row: Values { start, each, count, is_there: &mut self.inside.row },
         }
     }
 }
@@ -170,20 +256,40 @@ impl<R: Registry> Parcel<Marked> for Found<R> {
     }
 }
 
-impl Memory for Rooms {
+impl Deref for Code {
+    type Target = dyn Gate<Marked>;
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Flash(gate) => *gate,
+            Self::Card(loaded) => &**loaded,
+        }
+    }
+}
+
+impl Drop for Away {
+    fn drop(&mut self) {
+        if let Some(away) = self.number.take() {
+            self.store.forget(away);
+        }
+    }
+}
+
+impl<const IS_ON_CARD: bool> Memory for Rooms<IS_ON_CARD> {
     type Cases = Marked;
     type Place<T: Stays> = Room<T>;
     type Block<H: Stays + Default> = Erased<H>;
-    type Away = Infallible;
-    type Code = &'static dyn Gate<Marked>;
+    type Away = Away;
+    type Code = Code;
     type Found<R: Registry> = R::Found;
     type Parcel<R: Registry> = Found<R>;
 
-    const IN_PROGRAM: Option<&'static [&'static str]> = None;
+    const LIBRARY: Library = Library::Whole { except: if IS_ON_CARD { AREAS } else { &[] } };
 
     fn place<T: Stays + Default>(&mut self) -> Result<Room<T>, NotHere> {
         const { assert!(!needs_drop::<T>(), "nothing would drop it") }
-        let block = self.0.block(Layout::new::<T>()).ok_or(NotHere::NoRoom)?;
+        let block = self.0.0.block(Layout::new::<T>()).map_err(|lack| Missing::from(lack).0)?;
+        defmt::assert!(block.fits(Layout::new::<T>()));
         // SAFETY: the block has the size and the alignment of `T`, and nobody else has an address of it.
         fill(unsafe { block.start().cast::<MaybeUninit<T>>().as_mut() });
         Ok(Room { block, _value: PhantomData })
@@ -197,10 +303,11 @@ impl Memory for Rooms {
     fn block<H: Stays + Default>(&mut self, shape: &'static Shape) -> Result<Erased<H>, NotHere> {
         const { assert!(!needs_drop::<H>(), "nothing would drop it") }
         let (layout, ..) = plan::<H>(shape).ok_or(NotHere::NoRoom)?;
-        let block = self.0.block(layout).ok_or(NotHere::NoRoom)?;
+        let block = self.0.0.block(layout).map_err(|lack| Missing::from(lack).0)?;
+        defmt::assert!(block.fits(layout));
         // SAFETY: the `H` is at the start of that layout, and nobody else has an address of it.
         fill(unsafe { block.start().cast::<MaybeUninit<H>>().as_mut() });
-        Ok(Erased { block, shape, is_filled: false, row: 0, _front: PhantomData })
+        Ok(Erased { block, inside: Inside { shape, is_filled: false, row: 0 }, _front: PhantomData })
     }
 
     fn first_block<H: Stays + Default>(&mut self, shape: &'static Shape) -> Erased<H> {
@@ -217,7 +324,7 @@ impl Memory for Rooms {
 
     fn block_of<A: Area>(held: Room<A::Held>) -> Erased<()> {
         let shape = const { &Shape::held::<A>() };
-        Erased { block: held.block, shape, is_filled: true, row: 0, _front: PhantomData }
+        Erased { block: held.block, inside: Inside { shape, is_filled: true, row: 0 }, _front: PhantomData }
     }
 
     fn see_found<R: Registry>(found: &R::Found) -> Seen<'_> {
@@ -228,19 +335,51 @@ impl Memory for Rooms {
         Found(found)
     }
 
-    fn code(&mut self, _: PartId, gate: Option<&'static dyn Gate<Marked>>) -> Result<Self::Code, NotHere> {
-        gate.ok_or(NotHere::Not(ProblemCode::NotFound))
+    fn code(
+        &mut self,
+        area: &'static str,
+        part: PartId,
+        gate: Option<&'static dyn Gate<Marked>>,
+    ) -> Result<Code, NotHere> {
+        if let Some(gate) = gate {
+            return Ok(Code::Flash(gate));
+        }
+        let listed = Listed::of(area, part.part).and_then(|part| self.0.0.find(part.file));
+        let listed = listed.ok_or(NotHere::Not(ProblemCode::NotFound))?;
+        self.0.0.code(listed).map(Code::Card).map_err(|lack| Missing::from(lack).0)
     }
 
-    fn always(gate: &'static dyn Gate<Marked>) -> Self::Code {
-        gate
+    fn always(gate: &'static dyn Gate<Marked>) -> Code {
+        Code::Flash(gate)
     }
 
-    fn put_away(&mut self, room: Erased<Front>, held: Erased<()>) -> Result<Infallible, BothBlocks<Self>> {
-        Err((room, held))
+    fn put_away(&mut self, room: Erased<Front>, held: Erased<()>) -> Result<Away, BothBlocks<Self>> {
+        let inside = [room.inside, held.inside];
+        match self.0.0.put_away([room.block, held.block]) {
+            Ok(away) => Ok(Away { store: &self.0.0, number: Some(away), inside }),
+            Err(blocks) => Err(both(blocks, inside)),
+        }
     }
 
-    fn bring_back(&mut self, away: Infallible) -> Result<BothBlocks<Self>, (Infallible, NotHere)> {
-        match away {}
+    fn bring_back(&mut self, mut away: Away) -> Result<BothBlocks<Self>, (Away, NotHere)> {
+        let [room, held] = away.inside;
+        let layouts = plan::<Front>(room.shape).zip(plan::<()>(held.shape)).map(|(room, held)| [room.0, held.0]);
+        let Some(layouts) = layouts else { return Err((away, NotHere::Not(ProblemCode::Failed))) };
+        let Some(number) = away.number.take() else { return Err((away, NotHere::Not(ProblemCode::Failed))) };
+        match away.store.bring_back(number, layouts) {
+            Ok(blocks) => Ok(both(blocks, away.inside)),
+            Err((number, lack)) => {
+                away.number = Some(number);
+                Err((away, Missing::from(lack).0))
+            }
+        }
     }
+}
+
+/// What was in these blocks is there again, or still.
+fn both([room, held]: [Block<'static>; 2], [of_room, of_held]: [Inside; 2]) -> BothBlocks<Rooms> {
+    (
+        Erased { block: room, inside: of_room, _front: PhantomData },
+        Erased { block: held, inside: of_held, _front: PhantomData },
+    )
 }

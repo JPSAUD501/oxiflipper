@@ -80,6 +80,8 @@ mod interrupts;
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+mod loader;
 #[path = "../src/log.rs"]
 mod log;
 #[path = "../src/placed.rs"]
@@ -129,9 +131,13 @@ mod usb;
 #[path = "../src/watch.rs"]
 mod watch;
 
+mod made {
+    #![allow(dead_code, reason = "nothing here opens a part")]
+    include!(concat!(env!("OUT_DIR"), "/modules.rs"));
+}
+
 use arena::Arena;
 use board::Board;
-use display::Display;
 use keys::Keys;
 use placed::Placed;
 use platform::{
@@ -139,7 +145,7 @@ use platform::{
     condition,
 };
 use ports::{clock::Ticking, disk::DiskRole, files::OwnDesk};
-use rooms::Rooms;
+use rooms::{Rooms, Shelves};
 use shared::Shared;
 use usb::Serial;
 
@@ -485,7 +491,7 @@ async fn interface(
     wires: (display::Wires, Panel, keys::Wires),
 ) {
     let (display, panel, keys) = wires;
-    let mut display = defmt::unwrap!(Display::start(display, &shared.display_and_card, panel).await);
+    display::start(display, &shared.display_and_card, panel);
     let (keys, mut contacts) = (Keys::new(keys), Contacts::default());
     let mut listener = defmt::unwrap!(keeper.listen());
     // It comes from home to the files of this card, so it has to know the card first.
@@ -522,11 +528,10 @@ async fn interface(
             }
         }
         wishes.follow(bench, shell);
-        if shell.is_due() {
-            let turn = shared.display_and_card.take().await;
-            if let Some(picture) = shell.picture() {
-                defmt::unwrap!(display.show(turn, picture));
-            }
+        if shell.is_due()
+            && let Some(picture) = shell.picture()
+        {
+            display::show(picture).await;
         }
         write_down(bench, shell, arena);
     }
@@ -640,7 +645,7 @@ fn job(order: Order<Work>, part: u8, held: Option<OfArea>) -> Option<Job<Task>> 
 fn shell(arena: &'static Arena) -> &'static mut Screens {
     let mut settings = Settings::default();
     settings.lock.after = LockAfter::Never;
-    Shell::new_in(kept(arena), || System::new(Rooms(arena)), settings)
+    Shell::new_in(kept(arena), || System::new(Rooms(Shelves::start(arena, &made::MANIFEST))), settings)
 }
 
 #[inline(never)]

@@ -9,6 +9,7 @@ use core::{
 use embassy_futures::select::{Either, select};
 use embassy_sync::waitqueue::MultiWakerRegistration;
 use embassy_time::{Duration, Instant, Timer};
+use embassy_usb::driver::EndpointError;
 
 use crate::Gone;
 
@@ -16,14 +17,27 @@ use crate::Gone;
 /// comes back as if the cable had been out. Why it needs to is not said there.
 const PATIENCE: Duration = Duration::from_millis(2500);
 
+/// How the computer is, at a glance.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Computer {
+    /// It has not set the device up.
+    Nobody,
+    Here,
+    Asleep,
+}
+
 /// Whether the computer is there. The cable itself only the charger sees: here, one that is out looks like a computer
 /// that sleeps.
 pub struct Line {
     is_set_up: Cell<bool>,
+    /// How many times a computer did that.
+    visit: Cell<u32>,
     is_asleep: Cell<bool>,
     /// The computer lets the device wake it.
     may_wake: Cell<bool>,
     has_to_wake: Cell<bool>,
+    /// The device goes away, and nothing may wait any more.
+    is_over: Cell<bool>,
     /// Since when the computer has not asked what the device is.
     starts_over: Cell<Option<Instant>>,
     bell: RefCell<MultiWakerRegistration<2>>,
@@ -33,9 +47,11 @@ impl Line {
     pub(crate) const fn new() -> Self {
         Self {
             is_set_up: Cell::new(false),
+            visit: Cell::new(0),
             is_asleep: Cell::new(false),
             may_wake: Cell::new(false),
             has_to_wake: Cell::new(false),
+            is_over: Cell::new(false),
             starts_over: Cell::new(None),
             bell: RefCell::new(MultiWakerRegistration::new()),
         }
@@ -46,9 +62,35 @@ impl Line {
         self.is_set_up.get() && !self.is_asleep.get()
     }
 
-    /// The computer set the device up, and sleeps. So it looks too when the cable went out after that.
-    pub fn is_asleep(&self) -> bool {
-        self.is_set_up.get() && self.is_asleep.get()
+    pub const fn computer(&self) -> Computer {
+        match (self.is_set_up.get(), self.is_asleep.get()) {
+            (false, _) => Computer::Nobody,
+            (true, false) => Computer::Here,
+            (true, true) => Computer::Asleep,
+        }
+    }
+
+    /// Which time it is that a computer set the device up. What was for the time before is for nobody any more.
+    pub(crate) const fn visit(&self) -> u32 {
+        self.visit.get()
+    }
+
+    /// Waits for a time after this one.
+    pub(crate) async fn visit_after(&self, last: Option<u32>) -> u32 {
+        self.until(|| Some(self.visit()).filter(|now| self.is_set_up.get() && Some(*now) != last)).await
+    }
+
+    /// Does this for as long as that time lasts, also while the computer sleeps.
+    pub(crate) async fn during<T>(
+        &self,
+        visit: u32,
+        work: impl Future<Output = Result<T, EndpointError>>,
+    ) -> Result<T, Gone> {
+        let is_over = self.until(|| (!self.is_set_up.get() || self.visit() != visit).then_some(()));
+        match select(is_over, work).await {
+            Either::First(()) | Either::Second(Err(_)) => Err(Gone),
+            Either::Second(Ok(done)) => Ok(done),
+        }
     }
 
     pub async fn here(&self) {
@@ -93,6 +135,14 @@ impl Line {
         }
     }
 
+    pub(crate) fn ends(&self) {
+        self.is_over.set(true);
+    }
+
+    pub(crate) const fn is_over(&self) -> bool {
+        self.is_over.get()
+    }
+
     pub(crate) fn ring(&self) {
         self.bell.borrow_mut().wake();
     }
@@ -112,6 +162,9 @@ impl Line {
     }
 
     pub(crate) fn set_up(&self, is_set_up: bool) {
+        if is_set_up {
+            self.visit.set(self.visit.get().wrapping_add(1));
+        }
         self.is_set_up.set(is_set_up);
         self.ring();
     }

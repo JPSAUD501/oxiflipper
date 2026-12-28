@@ -374,6 +374,7 @@ impl<A: App + 'static> App for Crossed<A> {
     const FILES: &'static [Shipped] = A::FILES;
     const COMMAND: Option<Command> = A::COMMAND;
     const IS_LED: bool = A::IS_LED;
+    const OPENS: &'static [&'static str] = A::OPENS;
 
     fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
         let mut app = Self::new();

@@ -2,7 +2,7 @@
 
 //! What the driver writes into the chip and reads out of it. The numbers from upstream name their place in it.
 
-use oxiflipper_header::{Factory, Line, Moment, Parity, Pin, Pulses, Scale, Stop, Unfit};
+use oxiflipper_header::{Duty, Factory, Line, Moment, Parity, Pin, Pulses, Scale, Stop, Unfit};
 use proptest::prelude::*;
 
 const CLOCK: u32 = 64_000_000;
@@ -84,7 +84,8 @@ proptest! {
     fn pulses_come_out_as_asked(
         hertz in prop_oneof![1..=200_000_u32, 1..=Pulses::FASTEST], percent in 0..=100_u8,
     ) {
-        for pulses in [Pulses::on_a7(hertz, percent), Pulses::on_a4(hertz, percent)] {
+        let duty = Duty::percent(percent).expect("not more than all");
+        for pulses in [Pulses::on_a7(hertz, duty), Pulses::on_a4(hertz, duty)] {
             let pulses = pulses.expect("a frequency that it has");
             prop_assert!((2..=1 << 16).contains(&pulses.period) && pulses.high <= pulses.period);
             prop_assert_eq!(pulses.stands_still(), matches!(percent, 0 | 100));

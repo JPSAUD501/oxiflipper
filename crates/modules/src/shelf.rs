@@ -13,11 +13,14 @@ pub struct Shelf<const MOST: usize> {
     /// By their place, the lowest first.
     taken: [Range<usize>; MOST],
     count: usize,
+    /// The least that was ever free.
+    least: usize,
 }
 
 impl<const MOST: usize> Shelf<MOST> {
     pub const fn new(whole: Range<usize>) -> Self {
-        Self { whole, taken: [const { 0..0 }; MOST], count: 0 }
+        let least = whole.end - whole.start;
+        Self { whole, taken: [const { 0..0 }; MOST], count: 0, least }
     }
 
     /// None when no gap is wide enough, or when it already holds `MOST` things. `align` is a power of two.
@@ -51,6 +54,7 @@ impl<const MOST: usize> Shelf<MOST> {
         self.taken.get_mut(at..=self.count)?.rotate_right(1);
         self.taken[at] = range.clone();
         self.count += 1;
+        self.least = self.least.min(self.free());
         Some(range)
     }
 
@@ -83,8 +87,13 @@ impl<const MOST: usize> Shelf<MOST> {
         self.whole.len() - self.taken().iter().map(Range::len).sum::<usize>()
     }
 
-    pub fn size(&self) -> usize {
-        self.whole.len()
+    /// The least that was ever free.
+    pub const fn least(&self) -> usize {
+        self.least
+    }
+
+    pub fn whole(&self) -> Range<usize> {
+        self.whole.clone()
     }
 
     /// Where there is something free, the lowest first.

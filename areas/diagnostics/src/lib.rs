@@ -27,7 +27,8 @@ pub mod tune;
 mod usb;
 mod work;
 
-use oxiflipper_design::{Icon, Touch};
+use oxiflipper_design::{Icon, Text, Touch};
+use oxiflipper_ports::bench::{self, Refused};
 use oxiflipper_protocol::oxi::{Operation, ProblemCode, Request};
 use oxiflipper_ui::{
     Area, Around, Both, Card, Change, Door, Entry, Lead, Shown, Sight, Stays, Step, To, Wrong, options,
@@ -248,14 +249,23 @@ pub struct Diagnostics {
     limit: Option<u32>,
     /// What the screen wants was done, so it is not done again.
     is_over: bool,
+    /// What a part said about why it does not do it, before that is over.
+    refused: Option<Refused>,
     /// Why something did not work, over the screen that wanted it.
-    problem: Option<ProblemCode>,
+    problem: Option<Problem>,
+}
+
+/// With what the part itself said, when it was asked.
+#[derive(Stays)]
+struct Problem {
+    code: ProblemCode,
+    refused: Option<Refused>,
 }
 
 impl Default for Diagnostics {
     fn default() -> Self {
         let (place, screen) = (Place::Start, Screen::Start(start::Start::new(0)));
-        Self { place, root: place, screen, limit: None, is_over: false, problem: None }
+        Self { place, root: place, screen, limit: None, is_over: false, refused: None, problem: None }
     }
 }
 
@@ -308,8 +318,8 @@ impl Diagnostics {
 
     /// Whether OK on a problem looks once more. What a person started is off by then, and only its own key starts it.
     fn can_try_again(&self) -> bool {
-        let is_worth_it = !matches!(self.problem, None | Some(ProblemCode::NotFound | ProblemCode::Unsupported));
-        is_worth_it && self.is_over
+        let code = self.problem.as_ref().map(|problem| problem.code);
+        self.is_over && !matches!(code, None | Some(ProblemCode::NotFound | ProblemCode::Unsupported))
     }
 
     /// Lets the page do something, and begins what it wants after that, when that is another thing. A page of the other part
@@ -386,16 +396,22 @@ impl Area for Diagnostics {
     }
 
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
-        let mut give = |words, place, screen, problem: Option<ProblemCode>| {
-            give(words, Self { place, root: place, screen, limit: None, is_over: problem.is_some(), problem });
+        let mut give = |words, place, screen, problem: Option<Problem>| {
+            let is_over = problem.is_some();
+            give(words, Self { place, root: place, screen, limit: None, is_over, refused: None, problem });
         };
-        for (words, code) in [
-            ("", ProblemCode::Failed),
-            ("in-use", ProblemCode::Busy),
-            ("not-here", ProblemCode::NotFound),
-            ("cannot", ProblemCode::Unsupported),
-        ] {
-            give(words, Place::Battery, Screen::Battery(Battery::new()), Some(code));
+        let wrong = bench::Wrong { what: Text::of("CC1101 SYNC1"), measured: 0xFF, expected: 0xD3 };
+        let problems = [
+            ("", ProblemCode::Failed, None),
+            ("in-use", ProblemCode::Busy, None),
+            ("in-use-by", ProblemCode::Busy, Some(Refused::Busy(Text::of("Infrared")))),
+            ("not-here", ProblemCode::NotFound, None),
+            ("cannot", ProblemCode::Unsupported, None),
+            ("wrong", ProblemCode::Failed, Some(Refused::Wrong(wrong))),
+            ("stuck", ProblemCode::Failed, Some(Refused::Stuck)),
+        ];
+        for (words, code, refused) in problems {
+            give(words, Place::Battery, Screen::Battery(Battery::new()), Some(Problem { code, refused }));
         }
         let mut give = |words, place, screen| give(words, place, screen, None);
         start::scenes(&mut give);

@@ -285,7 +285,7 @@ impl<C: Cage, F: Files, S: Sound, D: Device + Slots, H: Drivers> Guest<'_, C, F,
     }
 
     /// Asks the app for what is typed from this stroke on, as many as there is room for, which is at most [`STROKES`]. Fewer
-    /// are the last ones. Whoever types them wipes each.
+    /// are the last ones. Whoever types them wipes each, and besides those the device keeps none.
     pub async fn strokes<'i>(&mut self, now: Now, from: u32, into: &'i mut [Stroke]) -> Result<&'i [Stroke], End> {
         // One more than it has room for is no answer.
         let most = into.len().min(STROKES) as u8;
@@ -293,6 +293,9 @@ impl<C: Cage, F: Files, S: Sound, D: Device + Slots, H: Drivers> Guest<'_, C, F,
         let mut bytes = [0; LONGEST_STROKES];
         let given = copy(&mut self.cage, &mut bytes, length);
         let strokes = given.and_then(|bytes| read_strokes(bytes, into).map_err(|Bad| End::Nonsense));
+        // It may be a password. The compiler may not say that nobody reads this.
+        core::hint::black_box(&mut bytes).fill(0);
+        core::hint::black_box(&bytes);
         strokes.inspect_err(|end| over(&mut self.screen.0.borrow_mut(), &mut self.device, *end))
     }
 
@@ -335,7 +338,7 @@ impl<C: Cage, F: Files, S: Sound, D: Device + Slots, H: Drivers> Guest<'_, C, F,
 
     /// Asks an app that is not open what is on the card in this file, which it may read for that and which it was told to
     /// [`files`](Self::files) before. It has nothing to do with the hardware meanwhile. After this the app is over.
-    pub async fn explain(mut self, now: Now, file: &str, hear: &mut dyn FnMut(Fact<'_>)) -> Result<(), End> {
+    pub async fn explain(&mut self, now: Now, file: &str, hear: &mut dyn FnMut(Fact<'_>)) -> Result<(), End> {
         self.guard.close();
         let length = self.answer(Event::Explain { file }, None, now).await?;
         let mut bytes = [0; LONGEST_FACTS];
@@ -368,6 +371,12 @@ impl<C: Cage, F: Files, S: Sound, D: Device + Slots, H: Drivers> Guest<'_, C, F,
         }
         // Only a name that is longer than the card can have would not fit.
         let length = to.finish().ok_or(End::Nonsense)?;
+        // What the program presses that leads the app is a key that the person let it press.
+        let is_led = matches!(news, Some(News::Led(Led::Press(_) | Led::Tap(_))));
+        // A key that repeats or comes up is still the same one.
+        if is_led || matches!(event, Event::Touch { touch: Touch::Press(_) | Touch::Hold(_), .. }) {
+            self.guard.pressed();
+        }
         let mut left = self.cage.call(length).await;
         loop {
             left = match called(left)? {
@@ -376,8 +385,6 @@ impl<C: Cage, F: Files, S: Sound, D: Device + Slots, H: Drivers> Guest<'_, C, F,
                     let request = asked(copy(&mut self.cage, &mut self.request, length)?)?;
                     let length = if let Some(asks) = Asks::of(request)? {
                         let screen = self.screen;
-                        // What the program presses that leads the app is a key that the person let it press.
-                        let is_led = matches!(news, Some(News::Led(Led::Press(_) | Led::Tap(_))));
                         let led = || Press { sends: true, commits: false };
                         let press = || if is_led { led() } else { screen.0.borrow().press(event, turn) };
                         let Self { cage, files, drivers, guard, reply, .. } = self;

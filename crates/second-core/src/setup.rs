@@ -6,15 +6,21 @@ use oxiflipper_bluetooth::{
 };
 use oxiflipper_hid::bluetooth as keyboard;
 
-use crate::Packet;
+use crate::{Layout, Packet};
 
 /// Who the device is to others. It is one at a time, and to change it the second core starts over.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Role {
     /// For the phone apps.
     Phone { profile: Profile, about: About, room: u16 },
+    /// The same serial port, for an app. What comes is [`News::Written`](crate::News::Written). Who sends more than there
+    /// is room for loses that and no session, because Momentum's own programs do not look at the room.
+    Serial { profile: Profile, about: About, room: u16 },
     /// For a computer.
     Keyboard { profile: Profile, about: About },
+    /// What an app says that it is, with the services of a [`Layout`]. When the second core has no room for them the role
+    /// ends, and Bluetooth goes on: see [`News::Impossible`](crate::News::Impossible).
+    Own { profile: Profile },
     /// Nobody finds it and nobody connects to it. For a beacon alone, and for the tests of the radio.
     Alone,
 }
@@ -42,6 +48,8 @@ enum Table {
     Battery,
     Serial,
     Keyboard,
+    /// One of the [`Layout`].
+    Own(u8),
 }
 
 /// A characteristic, in whichever service.
@@ -51,6 +59,8 @@ pub(crate) enum Part {
     Battery(battery::Part),
     Serial(serial::Part),
     Keyboard(keyboard::Part),
+    /// By its channel.
+    Own(u8),
 }
 
 /// The numbers that the second core gave to a characteristic and to its service.
@@ -86,12 +96,13 @@ pub(crate) enum Step {
 /// The start of a role, and what the second core answered.
 pub(crate) struct Setup {
     pub role: Role,
+    pub layout: Layout,
     keys: RootKeys,
     chip: u32,
     /// The service that every device has, with its name and its appearance.
     device: [u16; 3],
-    services: [u16; Role::MOST_TABLES],
-    characteristics: [u16; Role::MOST_PARTS],
+    services: [u16; MOST_TABLES],
+    characteristics: [u16; MOST_PARTS],
 }
 
 /// 0 dBm.
@@ -99,45 +110,38 @@ pub(crate) const USUAL_POWER: u8 = 0x19;
 /// The most bytes of a value in one command.
 pub(crate) const PIECE: usize = 243;
 
+const OWN: [Table; Layout::MOST_SERVICES] = [Table::Own(0), Table::Own(1), Table::Own(2), Table::Own(3)];
+
+const MOST_TABLES: usize = OWN.len();
+const MOST_PARTS: usize = {
+    let of_a_computer = battery::SERVICE.parts.len() + information::SERVICE.parts.len() + keyboard::SERVICE.parts.len();
+    if of_a_computer > Layout::MOST_PARTS { of_a_computer } else { Layout::MOST_PARTS }
+};
+
 impl Role {
-    const MOST_TABLES: usize = 3;
-    const MOST_PARTS: usize =
-        battery::SERVICE.parts.len() + information::SERVICE.parts.len() + keyboard::SERVICE.parts.len();
-
-    /// A phone remembers them by their place, so the order is upstream's.
-    const fn tables(&self) -> &'static [Table] {
-        match self {
-            Self::Phone { .. } => &[Table::Information, Table::Battery, Table::Serial],
-            Self::Keyboard { .. } => &[Table::Battery, Table::Information, Table::Keyboard],
-            Self::Alone => &[],
-        }
-    }
-
     pub(crate) const fn profile(&self) -> Option<&Profile> {
         match self {
-            Self::Phone { profile, .. } | Self::Keyboard { profile, .. } => Some(profile),
+            Self::Phone { profile, .. }
+            | Self::Serial { profile, .. }
+            | Self::Keyboard { profile, .. }
+            | Self::Own { profile } => Some(profile),
             Self::Alone => None,
         }
     }
 
     const fn about(&self) -> Option<&About> {
         match self {
-            Self::Phone { about, .. } | Self::Keyboard { about, .. } => Some(about),
-            Self::Alone => None,
+            Self::Phone { about, .. } | Self::Serial { about, .. } | Self::Keyboard { about, .. } => Some(about),
+            Self::Own { .. } | Self::Alone => None,
         }
     }
 
-    fn table(&self, table: usize) -> Option<Table> {
-        self.tables().get(table).copied()
-    }
-
-    fn part(&self, table: usize, part: usize) -> Option<(Part, Characteristic)> {
-        self.table(table)?.part(part)
-    }
-
-    /// The place among all the characteristics.
-    fn place(&self, table: usize, part: usize) -> usize {
-        self.tables().iter().take(table).map(|table| table.length()).sum::<usize>() + part
+    /// How many bytes the other device may send before somebody reads them. None when it has no serial port.
+    pub(crate) const fn room(&self) -> Option<u16> {
+        match self {
+            Self::Phone { room, .. } | Self::Serial { room, .. } => Some(*room),
+            Self::Keyboard { .. } | Self::Own { .. } | Self::Alone => None,
+        }
     }
 
     /// What it is before anybody writes it or it changes.
@@ -155,13 +159,14 @@ impl Role {
             Part::Keyboard(keyboard::Part::ReportMap) => &keyboard::REPORT_MAP,
             Part::Keyboard(keyboard::Part::Information) => &keyboard::INFORMATION,
             // What changes is told as soon as it is known, and the rest is empty until it is used.
-            Part::Keyboard(_) | Part::Battery(_) | Part::Serial(_) => return None,
+            Part::Keyboard(_) | Part::Battery(_) | Part::Serial(_) | Part::Own(_) => return None,
         })
     }
 }
 
 impl Table {
-    const fn service(self) -> (Uuid, u8, usize) {
+    /// Its number, how many places it takes, and how many characteristics it has.
+    fn service(self, layout: &Layout) -> (Uuid, u8, usize) {
         const fn of<P>(service: &Service<P>) -> (Uuid, u8, usize) {
             (service.uuid, service.places(), service.parts.len())
         }
@@ -170,14 +175,15 @@ impl Table {
             Self::Battery => of(&battery::SERVICE),
             Self::Serial => of(&serial::SERVICE),
             Self::Keyboard => of(&keyboard::SERVICE),
+            Self::Own(service) => {
+                let (uuid, channels) = layout.service(service);
+                let parts = channels.clone().filter_map(|channel| layout.part(channel));
+                (uuid, 1 + parts.map(Characteristic::places).sum::<u8>(), channels.len())
+            }
         }
     }
 
-    const fn length(self) -> usize {
-        self.service().2
-    }
-
-    fn part(self, part: usize) -> Option<(Part, Characteristic)> {
+    fn part(self, layout: &Layout, part: usize) -> Option<(Part, Characteristic)> {
         fn of<P: Copy>(service: &Service<P>, part: usize, name: fn(P) -> Part) -> Option<(Part, Characteristic)> {
             service.parts.get(part).map(|(part, characteristic)| (name(*part), *characteristic))
         }
@@ -186,13 +192,17 @@ impl Table {
             Self::Battery => of(&battery::SERVICE, part, Part::Battery),
             Self::Serial => of(&serial::SERVICE, part, Part::Serial),
             Self::Keyboard => of(&keyboard::SERVICE, part, Part::Keyboard),
+            Self::Own(service) => {
+                let channel = layout.service(service).1.nth(part)?;
+                Some((Part::Own(channel), *layout.part(channel)?))
+            }
         }
     }
 }
 
 impl Step {
     /// Without a service, or for a device alone, some of them say nothing. See [`Setup::command`].
-    fn after(self, role: &Role) -> Option<Self> {
+    fn after(self, setup: &Setup) -> Option<Self> {
         Some(match self {
             Self::Address => Self::PassingAddress,
             Self::PassingAddress => Self::IdentityKey,
@@ -206,11 +216,11 @@ impl Step {
             Self::Speeds => Self::Keys,
             Self::Keys => Self::Pairing,
             Self::Pairing => Self::Known,
-            Self::Known => return role.table(0).map(|_| Self::Service(0)),
+            Self::Known => return setup.table(0).map(|_| Self::Service(0)),
             Self::Service(table) => Self::Characteristic(table, 0),
             Self::Characteristic(table, part) => Self::Reference(table, part),
             Self::Reference(table, part) => Self::Value(table, part),
-            Self::Value(table, part) => match (role.part(table, part + 1), role.table(table + 1)) {
+            Self::Value(table, part) => match (setup.part(table, part + 1), setup.table(table + 1)) {
                 (Some(_), _) => Self::Characteristic(table, part + 1),
                 (None, Some(_)) => Self::Service(table + 1),
                 (None, None) => return None,
@@ -230,6 +240,11 @@ impl Step {
                 | Self::Characteristic(..)
                 | Self::Reference(..)
         )
+    }
+
+    /// Whether it is about a service, so that only what an app gave can be wrong with it.
+    pub const fn is_of_a_service(self) -> bool {
+        matches!(self, Self::Service(_) | Self::Characteristic(..) | Self::Reference(..))
     }
 }
 
@@ -256,22 +271,38 @@ fn configure(place: u8, value: &[u8]) -> Packet {
 impl Setup {
     pub const FIRST: Step = Step::Address;
 
-    pub const fn new(role: Role, keys: RootKeys, chip: u32) -> Self {
-        Self {
-            role,
-            keys,
-            chip,
-            device: [0; 3],
-            services: [0; Role::MOST_TABLES],
-            characteristics: [0; Role::MOST_PARTS],
+    pub const fn new(role: Role, layout: Layout, keys: RootKeys, chip: u32) -> Self {
+        Self { role, layout, keys, chip, device: [0; 3], services: [0; MOST_TABLES], characteristics: [0; MOST_PARTS] }
+    }
+
+    /// A phone remembers them by their place, so the order is upstream's.
+    fn tables(&self) -> &'static [Table] {
+        match self.role {
+            Role::Phone { .. } | Role::Serial { .. } => &[Table::Information, Table::Battery, Table::Serial],
+            Role::Keyboard { .. } => &[Table::Battery, Table::Information, Table::Keyboard],
+            Role::Own { .. } => OWN.get(..self.layout.count()).unwrap_or_default(),
+            Role::Alone => &[],
         }
+    }
+
+    fn table(&self, table: usize) -> Option<Table> {
+        self.tables().get(table).copied()
+    }
+
+    fn part(&self, table: usize, part: usize) -> Option<(Part, Characteristic)> {
+        self.table(table)?.part(&self.layout, part)
+    }
+
+    /// The place among all the characteristics.
+    fn place(&self, table: usize, part: usize) -> usize {
+        self.tables().iter().take(table).map(|table| table.service(&self.layout).2).sum::<usize>() + part
     }
 
     /// The next one that has something to say.
     pub fn after(&self, step: Step) -> Option<Step> {
-        let mut step = step.after(&self.role)?;
+        let mut step = step.after(self)?;
         while self.command(step).is_none() {
-            step = step.after(&self.role)?;
+            step = step.after(self)?;
         }
         Some(step)
     }
@@ -330,11 +361,11 @@ impl Setup {
             }
             Step::Service(table) => {
                 const PRIMARY: u8 = 1;
-                let (uuid, places, _) = self.role.table(table)?.service();
+                let (uuid, places, _) = self.table(table)?.service(&self.layout);
                 with_uuid(Packet::new(0xFD02), uuid).byte(PRIMARY).byte(places)
             }
             Step::Characteristic(table, part) => {
-                let (_, characteristic) = self.role.part(table, part)?;
+                let (_, characteristic) = self.part(table, part)?;
                 let is_written = characteristic.properties.can_be_written();
                 let (read, write) = match characteristic.security {
                     Security::Encrypted => (0x04, 0x20),
@@ -352,7 +383,7 @@ impl Setup {
             }
             Step::Reference(table, part) => {
                 const READ_AND_WRITE: u8 = 3;
-                let (_, characteristic) = self.role.part(table, part)?;
+                let (_, characteristic) = self.part(table, part)?;
                 let value = characteristic.report?.bytes();
                 let Handles { service, characteristic } = self.handles_at(table, part);
                 with_uuid(Packet::new(0xFD05).word(service).word(characteristic), Uuid::REPORT_REFERENCE)
@@ -361,7 +392,7 @@ impl Setup {
                     .bytes(&[0, READ_AND_WRITE, 0, LEAST_KEY_BYTES, 0])
             }
             Step::Value(table, part) => {
-                let (name, _) = self.role.part(table, part)?;
+                let (name, _) = self.part(table, part)?;
                 update(self.handles_at(table, part), self.role.first_value(name)?)
             }
         })
@@ -374,7 +405,7 @@ impl Setup {
             Step::Device => &mut self.device[..],
             Step::Service(table) => self.services.get_mut(table..=table).unwrap_or_default(),
             Step::Characteristic(table, part) => {
-                let place = self.role.place(table, part);
+                let place = self.place(table, part);
                 self.characteristics.get_mut(place..=place).unwrap_or_default()
             }
             _ => return,
@@ -383,13 +414,13 @@ impl Setup {
     }
 
     fn handles_at(&self, table: usize, part: usize) -> Handles {
-        let characteristic = self.characteristics.get(self.role.place(table, part)).copied().unwrap_or(0);
+        let characteristic = self.characteristics.get(self.place(table, part)).copied().unwrap_or(0);
         Handles { service: self.services.get(table).copied().unwrap_or(0), characteristic }
     }
 
     fn all(&self) -> impl Iterator<Item = (Part, Handles)> {
-        self.role.tables().iter().enumerate().flat_map(move |(table, name)| {
-            let parts = (0..name.length()).filter_map(move |part| Some((part, name.part(part)?.0)));
+        self.tables().iter().enumerate().flat_map(move |(table, name)| {
+            let parts = (0..).map_while(move |part| Some((part, name.part(&self.layout, part)?.0)));
             parts.map(move |(part, name)| (name, self.handles_at(table, part)))
         })
     }

@@ -61,9 +61,9 @@ pub use gate::{Gate, Gated, Part};
 pub use guests::{Arrival, Everything, Guest, Rank, Reply, Yes};
 pub use leads::{ErrandKind, Lead};
 pub use loading::Loading;
-pub use lock::{Answer as PasscodeAnswer, Code, Erase, Erased, LockRecord, Tries};
+pub use lock::{Answer as PasscodeAnswer, Code, Erase, Erased, LockRecord, Tries, Unreadable};
 pub use look::Look;
-pub use memory::{Both as BothBlocks, Memory, NotHere, PartId};
+pub use memory::{Both as BothBlocks, Library, Memory, NotHere, PartId};
 pub use naming::{NewNames, first_free};
 pub use opening::{Problem, Reason, Said};
 pub use options::{Choice, Groups, NoOptions, Options};
@@ -74,7 +74,7 @@ pub use sdcard::{BadCard, CardProblem, CardTrouble, SdCard, card_code};
 pub use settings::Settings;
 pub use shell::{Has, LENT_PICTURE, LentPicture, Lets, Shell, Unchanged, Waited};
 pub use shown::{Known, Shown};
-pub use system::{OPEN, System};
+pub use system::{Begun, OPEN, System};
 pub use taken::{Shared, Take};
 pub use ticket::Ticket;
 pub use window::Window;
@@ -86,7 +86,6 @@ pub use {
     cases::have_own_marks,
     gate::{Judge, Judges, gate_of},
     leads::{Resident, are_apart, leads_somewhere},
-    memory::is_in_program,
     oxiflipper_protocol::oxi,
     seat::{Front, Seat},
     system::{Make, Registry, Scene, Scenes, With, is_name, shapes},

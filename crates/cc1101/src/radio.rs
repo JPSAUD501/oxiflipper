@@ -24,7 +24,10 @@ pub enum Trouble {
     /// Nothing answers. Or a module lost its power for a moment, and forgot what it was told.
     Absent,
     /// Something answers where a module should be, and it is not this chip, because it does not keep what it is told.
-    Stranger,
+    Stranger {
+        written: u8,
+        read: u8,
+    },
     /// The chip answers, but the pin for the signal does not follow it.
     DataPin,
     /// The processor's side of the bus failed.
@@ -97,7 +100,7 @@ impl<B: Board> Radio<B> {
     /// Wakes the chip and readies it for one preset and one frequency. It is silent and hears nothing yet.
     pub fn tune<M>(self, preset: &Preset<M>, frequency: Frequency) -> Result<Tuned<B, M>, Failed<B>> {
         let (power, shift) = (*preset.power(), preset.shift());
-        let held = Held { chip: self.0, frequency, power, shift, isolated: false };
+        let held = Held { chip: self.0, frequency, power, shift, path: None };
         let held = held.step(|held| held.ready(preset.registers()))?;
         Ok(Tuned { held, mode: PhantomData })
     }
@@ -108,8 +111,9 @@ fn identify<B: Board>(chip: &mut Chip<B>, data: &mut impl DataPin) -> Result<Ide
     let usual = Registers::RESET.get(Register::Sync1);
     for value in [!usual, usual] {
         chip.write(Register::Sync1, value)?;
-        if chip.read(Register::Sync1)? != value {
-            return Err(Trouble::Stranger);
+        let read = chip.read(Register::Sync1)?;
+        if read != value {
+            return Err(Trouble::Stranger { written: value, read });
         }
     }
     for (setting, high) in [(pin::LOW, false), (pin::HIGH, true), (pin::LOW, false)] {
@@ -141,10 +145,16 @@ impl<B: Board, M> Tuned<B, M> {
         Ok(Self { held, ..self })
     }
 
-    /// Whether it listens without the antenna from here on, so that only a sender right next to it is heard. It is how the
+    /// Listens without the antenna from here on, so that only a sender right next to it is heard. It is how the
     /// frequency analyzer finds the remote in the person's hand. A module has no such switch, and hears as always.
-    pub fn isolate(mut self, isolated: bool) -> Self {
-        self.held.isolated = isolated;
+    pub fn isolate(self) -> Self {
+        self.through(Some(Path::Isolated))
+    }
+
+    /// Hears and sends from here on over this path, and not over the one that the frequency has. It is for who tests the
+    /// paths, because over a wrong one very little is heard and goes out.
+    pub fn through(mut self, path: Option<Path>) -> Self {
+        self.held.path = path;
         self
     }
 
@@ -166,7 +176,8 @@ struct Held<B: Board> {
     power: [u8; 8],
     /// How far the preset moves the signal from there.
     shift: i32,
-    isolated: bool,
+    /// None is the one of the frequency.
+    path: Option<Path>,
 }
 
 impl<B: Board> Held<B> {
@@ -229,8 +240,7 @@ impl<B: Board> Held<B> {
     fn listen(&mut self) -> Result<(), Trouble> {
         self.confirm(State::Idle)?;
         self.chip.order(Strobe::FlushReceived)?;
-        let path = if self.isolated { Path::Isolated } else { self.frequency.path() };
-        self.start(Doing::Listening(path), Strobe::Receive)?;
+        self.start(Doing::Listening(self.path()), Strobe::Receive)?;
         self.chip.reach_listening()?;
         self.confirm_tuned()
     }
@@ -252,7 +262,11 @@ impl<B: Board> Held<B> {
 
     /// The time is only here to show that it runs.
     fn transmit(&mut self, _: &OnAir<'_>) -> Result<(), Trouble> {
-        self.start(Doing::Sending(self.frequency.path()), Strobe::Send)
+        self.start(Doing::Sending(self.path()), Strobe::Send)
+    }
+
+    fn path(&self) -> Path {
+        self.path.unwrap_or(self.frequency.path())
     }
 
     /// Only gives the order. How to see that it was followed depends on what it is.
@@ -296,8 +310,9 @@ impl<B: Board, M> Receiving<B, M> {
         self.held.frequency
     }
 
-    pub(crate) const fn is_isolated(&self) -> bool {
-        self.held.isolated
+    /// The one that was chosen for it with [`Tuned::through`].
+    pub(crate) const fn path(&self) -> Option<Path> {
+        self.held.path
     }
 
     /// About one in ten thousand of these is wrong (errata), so nothing should hang on a single one.

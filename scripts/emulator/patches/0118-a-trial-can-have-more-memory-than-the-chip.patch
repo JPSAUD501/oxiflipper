@@ -1,0 +1,93 @@
+A trial can have more memory than the chip.
+
+The whole platform with its screens is larger than the flash, until the code of the areas is on the card, and the work that
+the areas do with files takes more of the stack than the chip has. A trial that needs all of it at once has 2 MB more here,
+right after the flash, for code that is only read, and 64 KB of RAM after the memory of both cores, for its stack. They are
+there when the trial says what is in the first, with `-global stm32wb55-soc.more-memory=FILE`. No chip has them.
+
+diff --git a/qemu/hw/arm/flipper/stm32wb55_soc.c b/qemu/hw/arm/flipper/stm32wb55_soc.c
+--- a/qemu/hw/arm/flipper/stm32wb55_soc.c
++++ b/qemu/hw/arm/flipper/stm32wb55_soc.c
+@@ -21,6 +21,7 @@
+ #include "system/system.h"
+ #include "target/arm/cpu-qom.h"
+ #include "migration/vmstate.h"
++#include "hw/core/loader.h"
+ #include "wb55.h"
+ 
+ static const hwaddr gpio_addr[WB55_NUM_PORTS] = {
+@@ -373,10 +374,23 @@
+     }
+ }
+ 
++static char *wb55_soc_get_more_memory(Object *obj, Error **errp)
++{
++    return g_strdup(WB55_SOC(obj)->more_flash_file);
++}
++
++static void wb55_soc_set_more_memory(Object *obj, const char *file, Error **errp)
++{
++    g_free(WB55_SOC(obj)->more_flash_file);
++    WB55_SOC(obj)->more_flash_file = g_strdup(file);
++}
++
+ static void wb55_soc_init(Object *obj)
+ {
+     WB55SocState *s = WB55_SOC(obj);
+ 
++    object_property_add_str(obj, "more-memory", wb55_soc_get_more_memory,
++                            wb55_soc_set_more_memory);
+     object_initialize_child(obj, "armv7m", &s->armv7m, TYPE_ARMV7M);
+     object_initialize_child(obj, "rcc", &s->rcc, TYPE_WB55_RCC);
+     object_initialize_child(obj, "pwr", &s->pwr, TYPE_WB55_PWR);
+@@ -458,6 +472,25 @@
+     sysbus_connect_irq(SYS_BUS_DEVICE(&s->flash), 0, NULL);
+     memory_region_add_subregion(sysmem, WB55_FLASH_BASE, &s->flash.flash);
+     memory_region_add_subregion(sysmem, WB55_INFO_BASE, &s->flash.info);
++    if (s->more_flash_file) {
++        hwaddr start = WB55_FLASH_BASE + WB55_FLASH_SIZE;
++
++        if (!memory_region_init_rom(&s->more_flash, OBJECT(dev_soc),
++                                    "more-flash", WB55_MORE_FLASH_SIZE,
++                                    errp)) {
++            return;
++        }
++        memory_region_add_subregion(sysmem, start, &s->more_flash);
++        if (load_image_targphys(s->more_flash_file, start,
++                                WB55_MORE_FLASH_SIZE, errp) < 0) {
++            return;
++        }
++        if (!memory_region_init_ram(&s->more_ram, OBJECT(dev_soc), "more-ram",
++                                    WB55_MORE_RAM_SIZE, errp)) {
++            return;
++        }
++        memory_region_add_subregion(sysmem, WB55_MORE_RAM_BASE, &s->more_ram);
++    }
+ 
+     /* ---- SRAM */
+     if (!memory_region_init_ram(&s->sram1, OBJECT(dev_soc), "wb55.sram1",
+diff --git a/qemu/hw/arm/flipper/wb55.h b/qemu/hw/arm/flipper/wb55.h
+--- a/qemu/hw/arm/flipper/wb55.h
++++ b/qemu/hw/arm/flipper/wb55.h
+@@ -26,9 +26,12 @@
+ /* ---------------------------------------------------------------- memory map */
+ #define WB55_FLASH_BASE      0x08000000u
+ #define WB55_FLASH_SIZE      (1024 * 1024)
++#define WB55_MORE_FLASH_SIZE (2 * 1024 * 1024)
+ #define WB55_FLASH_PAGE      4096u
+ #define WB55_SRAM1_BASE      0x20000000u
+ #define WB55_SRAM1_SIZE      (192 * 1024)
++#define WB55_MORE_RAM_BASE   0x20040000u
++#define WB55_MORE_RAM_SIZE   (64 * 1024)
+ #define WB55_SRAM2A_BASE     0x20030000u
+ #define WB55_SRAM2A_SIZE     (32 * 1024)
+ #define WB55_SRAM2B_BASE     0x20038000u
+@@ -1082,6 +1085,8 @@
+     MemoryRegion sram1, sram2a, sram2b;
+     MemoryRegion sram2a_alias, sram2b_alias;
+     MemoryRegion boot_flash, boot_sysmem, boot_sram1;
++    MemoryRegion more_flash, more_ram;    /* what no chip has, for a trial */
++    char *more_flash_file;
+ 
+     qemu_irq *gpio_tap;
+     qemu_irq gpio_out[WB55_PINS];    /* pin levels for board devices */

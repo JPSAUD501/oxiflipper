@@ -200,7 +200,8 @@ impl Lock {
             // The one on a computer has no cable of its own.
             ActorWay::Usb | ActorWay::Simulator => self.usb,
             ActorWay::Bluetooth => self.bluetooth,
-            ActorWay::Header => false,
+            // Whoever comes through an app is let in for what goes on, and by nothing that was said before.
+            ActorWay::Header | ActorWay::App => false,
         }
     }
 }

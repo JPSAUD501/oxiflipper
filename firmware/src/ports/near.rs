@@ -5,16 +5,19 @@ use core::{convert::Infallible, pin::pin};
 use embassy_futures::select::{Either, select};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel};
 use embassy_time::Timer;
-use oxiflipper_nfc::{Card, Frame, Reader, Reply};
-use oxiflipper_ports::{Guise, Near, NearFault, Permit, Random};
-use oxiflipper_st25r3916::{self as chip, Fault};
+use oxiflipper_nfc::{Card, Frame, Reader, Reply, Technology};
+use oxiflipper_ports::{Field, Guise, Near, NearFault, Permit, Random, Reach};
+use oxiflipper_st25r3916::{self as chip, Fault, Reading};
 
 use crate::{
+    bench::Bench,
     header::scope,
     radios::{
-        nfc::{self, Clock, Nfc, nfc},
+        nfc::{self, Clock, Nfc, Rises, nfc},
         nfc_card::{self, Wires},
+        spi::{self, Selected},
     },
+    signals::{Dma, Rings},
     urgent::Urgent,
 };
 
@@ -24,6 +27,32 @@ pub struct Parts<'b> {
     pub wires: nfc_card::Parts<'b>,
     pub urgent: &'b mut Urgent,
     pub random: &'b dyn Random,
+}
+
+impl<'b> Parts<'b> {
+    /// For as long as somebody has the bench.
+    pub fn new(bench: &'b mut Bench, rings: Rings<'b>, random: &'b dyn Random) -> Self {
+        Self {
+            chip: nfc::Parts {
+                wires: spi::Wires {
+                    spi: bench.spi.reborrow(),
+                    clock: bench.spi_clock.reborrow(),
+                    input: bench.spi_in.reborrow(),
+                    output: bench.spi_out.reborrow(),
+                },
+                select: &mut bench.nfc_select,
+                interrupt: bench.nfc_or_rfid.reborrow(),
+                line: bench.line_2.reborrow(),
+                line_interrupt: &mut bench.line_2_interrupt,
+            },
+            wires: nfc_card::Parts {
+                timer: bench.timer_2.reborrow(),
+                dma: Dma { first: bench.dma2_channel_1.reborrow(), second: bench.dma2_channel_2.reborrow(), rings },
+            },
+            urgent: &mut bench.urgent,
+            random,
+        }
+    }
 }
 
 /// The radio of cards, for one job. The next job makes a new one, which sets the chip up for the battery as it is then.
@@ -68,10 +97,47 @@ impl Near for Antenna<'_> {
     }
 }
 
+impl<'b> Reach for Antenna<'b> {
+    type Field<'a>
+        = Lit<'a, 'b>
+    where
+        Self: 'a;
+
+    fn field(&mut self) -> Lit<'_, 'b> {
+        Lit(self.nfc.reading())
+    }
+
+    async fn watch(&mut self, hear: &mut dyn FnMut(bool)) -> NearFault {
+        let watch = async {
+            let mut watching = self.nfc.watch().await?;
+            loop {
+                hear(watching.change().await?);
+            }
+        };
+        let result: Result<Infallible, Fault> = watch.await;
+        match result {
+            Err(fault) => why(fault),
+        }
+    }
+}
+
+/// The field that the chip makes, until this goes.
+pub struct Lit<'a, 'b>(Reading<'a, Selected<'b>, Rises<'b>>);
+
+impl Field for Lit<'_, '_> {
+    async fn on(&mut self, technology: Technology) -> Result<(), NearFault> {
+        self.0.on(technology).await.map_err(why)
+    }
+
+    async fn talk(&mut self, reader: &mut dyn Reader) -> Result<(), NearFault> {
+        self.0.talk(reader).await.map_err(why)
+    }
+}
+
 const fn why(fault: Fault) -> NearFault {
     match fault {
         Fault::Bus => NearFault::Bus,
-        Fault::WrongChip => NearFault::WrongChip,
+        Fault::WrongChip(_) => NearFault::WrongChip,
         Fault::Oscillator => NearFault::Oscillator,
         Fault::Stuck => NearFault::Stuck,
     }

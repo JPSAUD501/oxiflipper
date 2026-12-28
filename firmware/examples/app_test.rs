@@ -53,6 +53,7 @@ use oxiflipper_tetris::Tetris;
 use report::Findings;
 
 #[path = "../src/arena.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod arena;
 #[path = "../src/cage.rs"]
 mod cage;
@@ -405,7 +406,7 @@ async fn open<'a>(
     let checked = defmt::unwrap!(Checked::new(&mut Stored::new(name), &mut room).await.ok());
     let mut block = defmt::unwrap!(arena.block(checked.package().memory()));
     let base = block.start().addr().get() as u32;
-    let allowed = checked.allow(checked.package().card.rights);
+    let allowed = checked.allow(checked.package().card.rights, None);
     let placed = defmt::unwrap!(load(&mut Stored::new(name), &allowed, block.bytes(), base).await.ok());
     // The trial is where it can go wrong, so it says why and does not go on.
     Guest::new(defmt::unwrap!(Cage::new(seat, block, &placed)), files, Mute, Mute, screen)
@@ -419,7 +420,7 @@ async fn refuse(arena: &Arena, found: &mut Findings) {
     let took = before.elapsed().as_micros() as u32;
     found.is("a whole package is known to be whole, in 200 ms at most", took < 200_000);
     let Ok(checked) = checked else { return };
-    let allowed = checked.allow(checked.package().card.rights);
+    let allowed = checked.allow(checked.package().card.rights, None);
     let mut block = defmt::unwrap!(arena.block(checked.package().memory()));
     let base = block.start().addr().get() as u32;
     let changed = &mut Stored { wrong: Some(length / 2), ..Stored::new("tetris") };

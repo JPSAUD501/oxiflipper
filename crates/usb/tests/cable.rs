@@ -6,7 +6,7 @@ use std::{cell::RefCell, pin::Pin, pin::pin};
 
 use embassy_futures::poll_once;
 use embassy_time::{Duration, MockDriver};
-use oxiflipper_usb::{By, State, User, Users, Who};
+use oxiflipper_usb::{By, GOODBYE, State, User, Users, Who};
 
 /// Plays every role, and the computer sees each at once.
 struct Player<'u> {
@@ -127,6 +127,27 @@ fn a_program_takes_the_cable_from_nobody() {
     assert_eq!((disk.state(), keyboard.state()), (State::Lost, State::Waits));
     assert!(!disk.goes_on());
     assert_eq!(users.look().user, job("Keyboard"));
+}
+
+#[test]
+fn a_program_hears_that_it_has_to_go_before_it_is_cut() {
+    let (users, clock) = (Users::new(), MockDriver::get());
+    users.plugged(true);
+    let std::task::Poll::Ready(_part) = poll_once(users.next()) else { panic!("the command line is next") };
+    for is_quick in [true, false] {
+        let guest = users.guest();
+        let (mut hears, mut dismissed) = (Box::pin(guest.recalled()), Box::pin(users.dismissed()));
+        assert!(poll_once(hears.as_mut()).is_pending() && poll_once(dismissed.as_mut()).is_pending());
+        let _keyboard = users.claim("Keyboard", By::Person, ()).unwrap();
+        assert!(poll_once(hears).is_ready());
+        assert!(poll_once(dismissed.as_mut()).is_pending(), "it still has a word to say");
+        if is_quick {
+            drop(guest);
+        } else {
+            clock.advance(GOODBYE);
+        }
+        assert!(poll_once(dismissed.as_mut()).is_ready());
+    }
 }
 
 #[test]

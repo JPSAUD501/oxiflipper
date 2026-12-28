@@ -11,5 +11,9 @@ publish.workspace = true
 embassy-futures.workspace = true
 oxiflipper-rescue.workspace = true
 
+[dev-dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-ui.workspace = true
+
 [lints]
 workspace = true

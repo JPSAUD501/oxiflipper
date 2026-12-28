@@ -586,7 +586,7 @@ impl Store {
         } else {
             let bytes = if info.is_folder { measure(&mut files, path, &mut |_| {}).await?.bytes } else { info.size };
             let space = files.slot().space().await?;
-            let thing = Put { path, parts: &[], who: &who, when: clock.date(), bytes, favorite: None };
+            let thing = Put { path, parts: &[], who: &who, when: clock.date(), bytes, favorite: None, with: None };
             put(&mut files, thing, room(space.total)).await.map_err(|error| match error {
                 Error::TooLarge => Why::TooBigForTrash,
                 error => error.into(),

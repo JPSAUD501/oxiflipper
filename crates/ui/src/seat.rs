@@ -159,7 +159,9 @@ impl<R: Registry, M: Memory> Seat<R, M> {
     }
 
     fn load(part: PartId, memory: &mut M) -> Result<M::Code, Lack> {
-        memory.code(part, R::gate::<M>(part)).map_err(|why| Lack::new(why, Lack::Code))
+        memory
+            .code(R::CARDS[usize::from(part.area)].name, part, R::gate::<M>(part))
+            .map_err(|why| Lack::new(why, Lack::Code))
     }
 
     /// Brings the code of the screen that is on, when it is not there. The code of another part goes first, because there

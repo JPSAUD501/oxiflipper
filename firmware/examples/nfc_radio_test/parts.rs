@@ -16,7 +16,7 @@ use embassy_time::Timer;
 use oxiflipper_app::{Job as AppJob, Needs, News, Runner, Why};
 use oxiflipper_area_nfc::{As, Copied, Found, Held, InHand, Nfc, Source, Uid, Where, Work};
 use oxiflipper_firmware_modules::{Job, Listed, NfcPorts};
-use oxiflipper_modules::Bytes;
+use oxiflipper_modules::{Bytes, Ground, read};
 use oxiflipper_ports::{Answer, Ask, Card, Files, Pool};
 use oxiflipper_storage::Error;
 use oxiflipper_ui::{Ending, Language, Memory as _, Permit, Settings, Shell, Work as _, oxi::Effect};
@@ -24,12 +24,13 @@ use oxiflipper_ui::{Ending, Language, Memory as _, Permit, Settings, Shell, Work
 use crate::{
     DROPS, LATER,
     arena::Arena,
+    in_flash::{InFlash, in_flash},
     keys::Keys,
-    loader::Module,
+    loader::Loaded,
     ok,
     ports::{antenna::Antenna, clock::Ticking},
     report::Findings,
-    rooms::{Room, Rooms},
+    rooms::Room,
 };
 
 mod made {
@@ -95,18 +96,29 @@ mod nobody {
     }
 }
 
-/// For a work that is a tag, and for one that writes one. Only a shell gives them, for something that it was told of.
+/// What the works need from the start on.
+pub struct Lent {
+    pub arena: &'static Arena,
+    /// For a work that is a tag, and for one that writes one. Only a shell gives them, for something that it was told of.
+    permits: [Permit; 2],
+    held: Room<Held>,
+}
+
+/// Only once.
 #[inline(never)]
-pub fn permits(arena: &'static Arena) -> [Permit; 2] {
-    type Place = MaybeUninit<Shell<nobody::System<Rooms>>>;
+pub fn lent(arena: &'static Arena) -> Lent {
+    type Place = MaybeUninit<Shell<nobody::System<InFlash>>>;
     let block = defmt::unwrap!(arena.block(Layout::new::<Place>()));
     // SAFETY: the block is as large as this and nobody else's, and whatever is there is one of these.
     let place = unsafe { block.start().cast::<Place>().as_mut() };
-    let shell = Shell::new_in(place, || nobody::System::new(Rooms(arena)), Settings::default());
-    [Effect::Sends, Effect::WritesTag].map(|effect| {
+    let mut memory = in_flash(arena);
+    let held = defmt::unwrap!(memory.place().ok());
+    let shell = Shell::new_in(place, || nobody::System::new(memory), Settings::default());
+    let permits = [Effect::Sends, Effect::WritesTag].map(|effect| {
         defmt::assert!(shell.terminal(Some(effect)).is_ok());
         defmt::unwrap!(shell.permit_terminal())
-    })
+    });
+    Lent { arena, permits, held }
 }
 
 /// Both tags of scripts/radios-test/nfc.py: the one that is read, and the one that gets what is on it.
@@ -124,23 +136,27 @@ struct Desk<'a> {
 }
 
 impl Desk<'_> {
-    async fn bring(&self, part: u8) -> Module<'static, Nfc> {
+    async fn bring(&self, part: u8) -> Loaded {
         let what = defmt::unwrap!(Listed::of("nfc", part));
         let file = FILES.iter().find(|(name, _)| *name == what.file).map_or(&[][..], |(_, file)| file);
-        let loaded = self.arena.load(&made::MANIFEST, what, &mut Stored(file)).await;
-        defmt::unwrap!(defmt::unwrap!(loaded.ok(), "{} is refused", what.file).of())
+        let part = defmt::unwrap!(made::MANIFEST.find(what.file));
+        let mut block = defmt::unwrap!(self.arena.block_for(part));
+        let (bytes, base) = <&Arena as Ground>::bytes(&mut block);
+        let read = read(&made::MANIFEST, part, &mut Stored(file), bytes, base).await;
+        defmt::assert!(read.is_ok(), "{} is refused", what.file);
+        self.arena.begin(part, block)
     }
 
     /// Does this until it ends or somebody stops it, which is the same to a part, and gives how it ended.
     async fn does(
         &mut self,
-        part: &Module<'static, Nfc>,
+        part: &Loaded,
         work: &Work,
         stop: impl Future<Output = ()>,
         mut hears: impl FnMut(Found),
     ) -> Option<Ending> {
         const NUMBER: u32 = 1;
-        let Self { antenna, held, random, permits, jobs, .. } = self;
+        let Self { arena, antenna, held, random, permits, jobs } = self;
         let job = AppJob { number: NUMBER, effect: work.effect(), needs: Needs::NOTHING, work: () };
         defmt::assert!(jobs.start(job).is_ok());
         let (running, ()) = jobs.next().await;
@@ -157,7 +173,9 @@ impl Desk<'_> {
                 change: &|| None,
                 tell: running.tell(),
             };
-            let begun = defmt::unwrap!(part.begin(job), "there is no memory for the work");
+            let module = defmt::unwrap!(part.clone().of::<Nfc>());
+            let place = module.room().and_then(|room| arena.block(room));
+            let begun = module.begin(defmt::unwrap!(place, "there is no memory for the work"), job);
             running.run(&Ticking, || begun).await
         };
         let told = async {
@@ -194,14 +212,8 @@ impl Desk<'_> {
 /// How many pages an NTAG215 has.
 const PAGES: u32 = 135;
 
-pub async fn works(
-    (arena, permits): (&'static Arena, [Permit; 2]),
-    antenna: Antenna<'_>,
-    random: &'static Pool,
-    findings: &mut Findings,
-    keys: &mut Keys,
-) {
-    let held = defmt::unwrap!(Rooms(arena).place().ok());
+pub async fn works(lent: Lent, antenna: Antenna<'_>, random: &'static Pool, findings: &mut Findings, keys: &mut Keys) {
+    let Lent { arena, permits, held } = lent;
     let mut desk = Desk { arena, antenna, held, random, permits, jobs: Runner::new() };
     let free = arena.free();
     let is_whole = |card: &Option<InHand>, number: [u8; 7]| {

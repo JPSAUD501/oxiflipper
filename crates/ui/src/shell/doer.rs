@@ -191,7 +191,8 @@ impl<A: App> Shell<A> {
 
     /// The person presses a key on the picture that is still there. That comes first, and the program asks again.
     pub(super) fn comes_before_program(&mut self) {
-        let is_unseen = self.app.loading().is_some_and(|loading| loading.is_asked() && loading.is_silent(self.now));
+        let is_unseen =
+            self.app.loading().is_some_and(|loading| loading.is_asked() && loading.silent_for(self.now).is_some());
         if is_unseen && !self.is_covered() {
             self.gives_up(ProblemCode::Busy);
         }
@@ -199,11 +200,16 @@ impl<A: App> Shell<A> {
 
     /// Nobody asked again for what came.
     pub(super) fn forget_what_came(&mut self) {
-        let is_late = |loading: &Loading| self.now.wrapping_sub(loading.since) >= COUNTS_FOR;
-        let is_there = self.asked_for.as_ref().is_some_and(|asked| asked.how == Waited::There);
-        if is_there && self.app.loading().is_some_and(|loading| loading.is_asked() && is_late(loading)) {
+        if self.gives_up_in() == Some(0) {
             self.gives_up(ProblemCode::NotAnswered);
         }
+    }
+
+    /// When that has something to do, in milliseconds.
+    pub(super) fn gives_up_in(&self) -> Option<u32> {
+        self.asked_for.as_ref().filter(|asked| asked.how == Waited::There)?;
+        let loading = self.app.loading().filter(|loading| loading.is_asked())?;
+        Some(COUNTS_FOR.saturating_sub(self.now.wrapping_sub(loading.since)))
     }
 
     /// How it is with what a program asked for with [`Shell::ask`] or [`Shell::open`], when that was

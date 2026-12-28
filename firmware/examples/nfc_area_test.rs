@@ -29,14 +29,11 @@ use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_stm32::{interrupt, interrupt::InterruptExt, pac};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
-use embassy_time::{Instant, Timer};
+use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_app::{Job, News, Runner, Why};
 use oxiflipper_card::Seen;
 use oxiflipper_design::Key;
-use oxiflipper_parts::{
-    identity::Panel,
-    keys::{Contacts, Pace},
-};
+use oxiflipper_parts::{identity::Panel, keys::Contacts};
 use oxiflipper_ports::{
     Files as Card, Pool,
     mods::{Answer, Ask, Mods, Shelf, Trouble},
@@ -75,14 +72,20 @@ mod gauge;
 mod header;
 #[path = "../src/held.rs"]
 mod held;
+#[path = "trial/in_flash.rs"]
+mod in_flash;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
-#[path = "../src/jobs/mod.rs"]
-mod jobs;
+#[path = "../src/jobs"]
+mod jobs {
+    pub mod nfc;
+}
 #[path = "../src/keys.rs"]
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+mod loader;
 #[path = "../src/log.rs"]
 mod log;
 #[path = "../src/placed.rs"]
@@ -138,10 +141,9 @@ mod watch;
 
 use arena::Arena;
 use board::Board;
-use display::Display;
+use in_flash::{InFlash, in_flash};
 use keys::Keys;
 use ports::{clock::Ticking, files::OwnDesk};
-use rooms::Rooms;
 use shared::Shared;
 use signals::Rings;
 
@@ -273,13 +275,13 @@ static ENDING: Signal<CriticalSectionRawMutex, Option<Ending>> = Signal::new();
 static DROP: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// Where the shell is made, because it is too large to be moved there.
-type Room = MaybeUninit<Shell<System<Rooms>>>;
+type Room = MaybeUninit<Shell<System<InFlash>>>;
 /// A work, with the memory of its area.
-type Given = (Order<Work>, Held<Rooms>);
+type Given = (Order<Work>, Held<InFlash>);
 type Jobs = Runner<Given, Found, 2>;
 
 /// What the last work had of its area, on the way back.
-type Over = Cell<Option<(Place, Held<Rooms>)>>;
+type Over = Cell<Option<(Place, Held<InFlash>)>>;
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
@@ -483,8 +485,8 @@ async fn interface(
     keys: keys::Wires,
 ) {
     let (jobs, over) = lent;
-    let mut display = defmt::unwrap!(Display::start(display, &shared.display_and_card, panel).await);
-    let (keys, mut contacts, mut pace) = (Keys::new(keys), Contacts::default(), Pace::default());
+    display::start(display, &shared.display_and_card, panel);
+    let (keys, mut contacts) = (Keys::new(keys), Contacts::default());
     let mut listener = defmt::unwrap!(keeper.listen());
     let shell = shell();
     let mut now = Instant::now();
@@ -492,17 +494,16 @@ async fn interface(
     let mut number = 0;
     let mut waiting = None;
     loop {
-        if shell.is_due() {
-            let turn = shared.display_and_card.take().await;
-            if let Some(picture) = shell.picture() {
-                defmt::unwrap!(display.show(turn, picture));
-                REPORT.pictures.fetch_add(1, Relaxed);
-                // It takes longer than a picture, so nothing else waits for it.
-                write_down(shell);
-            }
+        if shell.is_due()
+            && let Some(picture) = shell.picture()
+        {
+            display::show(picture).await;
+            REPORT.pictures.fetch_add(1, Relaxed);
+            // It takes longer than a picture, so nothing else waits for it.
+            write_down(shell);
         }
         REPORT.millis.store(millis(Instant::now()), Relaxed);
-        let next = Timer::at(now + embassy_time::Duration::from_millis(pace.wait(millis(now), true).into()));
+        let next = Timer::at(now + Duration::from_millis(5));
         let news = match select3(next, jobs.news(), listener.next()).await {
             Either3::First(()) => None,
             Either3::Second(news) => Some(news),
@@ -539,7 +540,7 @@ async fn interface(
 }
 
 /// A program asks for what is in the letter. What it is told beside a job, such as the log, comes at once.
-fn ask(shell: &mut Shell<System<Rooms>>, number: &mut u32) -> Option<Order<Ticket>> {
+fn ask(shell: &mut Shell<System<InFlash>>, number: &mut u32) -> Option<Order<Ticket>> {
     let mut letter = [0; 640];
     letter.iter_mut().zip(&REPORT.letter).for_each(|(byte, from)| *byte = from.load(Relaxed));
     let letter = letter.get(..REPORT.letter_length.load(Relaxed) as usize).unwrap_or_default();
@@ -572,7 +573,7 @@ fn ask(shell: &mut Shell<System<Rooms>>, number: &mut u32) -> Option<Order<Ticke
     order
 }
 
-fn hear(shell: &mut Shell<System<Rooms>>, over: &Over, number: u32, news: News<Found>) {
+fn hear(shell: &mut Shell<System<InFlash>>, over: &Over, number: u32, news: News<Found>) {
     let is_over = matches!(news, News::Ended(_));
     let told = match news {
         News::Fact(found) => Told::Found(found),
@@ -604,7 +605,7 @@ fn hear(shell: &mut Shell<System<Rooms>>, over: &Over, number: u32, news: News<F
 
 /// Begins what the shell orders, and stops what it does not want any more. What a program asked for comes first, and what
 /// went on before it ends for that.
-fn go_on(shell: &mut Shell<System<Rooms>>, jobs: &Jobs, number: &mut u32, waiting: &mut Option<Order<Ticket>>) {
+fn go_on(shell: &mut Shell<System<InFlash>>, jobs: &Jobs, number: &mut u32, waiting: &mut Option<Order<Ticket>>) {
     if let Some(going) = jobs.front() {
         if !shell.wants(going) {
             jobs.stop(going, Why::Person);
@@ -637,20 +638,20 @@ fn go_on(shell: &mut Shell<System<Rooms>>, jobs: &Jobs, number: &mut u32, waitin
 
 /// Made here and not in the task, which would need the room for a second one on the stack each time that it runs.
 #[inline(never)]
-fn shell() -> &'static mut Shell<System<Rooms>> {
+fn shell() -> &'static mut Shell<System<InFlash>> {
     // SAFETY: `main` put it there for good.
     let arena: &'static Arena = unsafe { &*ARENA.load(Relaxed) };
     let block = ManuallyDrop::new(defmt::unwrap!(arena.block(Layout::new::<Room>())));
     // SAFETY: the block has the size and the alignment, and is only for this.
     let place = unsafe { block.start().cast::<Room>().as_mut() };
-    let shell = Shell::new_in(place, || System::new(Rooms(arena)), Settings::default());
+    let shell = Shell::new_in(place, || System::new(in_flash(arena)), Settings::default());
     shell.condition = Some(platform::condition::now(&shell.settings.clock));
     shell.sd_card(SdCard::Reading);
     shell
 }
 
 /// The screen as a program reads it, for whoever presses the keys.
-fn write_down(shell: &mut Shell<System<Rooms>>) {
+fn write_down(shell: &mut Shell<System<InFlash>>) {
     REPORT.stack_left.store(stack_left(), Relaxed);
     REPORT.screen.write(|pen| {
         let mut first = 0;

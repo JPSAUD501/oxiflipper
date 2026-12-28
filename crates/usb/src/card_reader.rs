@@ -14,8 +14,8 @@ use embassy_usb::{
     driver::{Driver, EndpointIn, EndpointOut, EndpointType},
 };
 use oxiflipper_ccid::{
-    ABORT, Atr, CLASS, Commands, DESCRIPTOR, FROM_COMPUTER, Message, NEWS, NEWS_MS, PACKET, Reader, Status, Step,
-    TO_COMPUTER, asked,
+    ABORT, Atr, CLASS, Command, Commands, DESCRIPTOR, FROM_COMPUTER, Message, NEWS, NEWS_MS, PACKET, Reader, Status,
+    Step, TO_COMPUTER, asked,
 };
 use oxiflipper_hid::{Name, UsbIdentity};
 use oxiflipper_ports::{
@@ -72,8 +72,19 @@ struct Table {
     hello: Atr,
     /// The card has the command that the reader has.
     is_told: bool,
+    /// It was turned on, or started over, and does not know it yet.
+    was_turned_on: bool,
     outbox: Outbox,
     role: WakerRegistration,
+}
+
+/// What a card hears of the computer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CardHeard<'a> {
+    /// It got power, or starts over.
+    TurnedOn,
+    /// It has to [answer](Cards::answer_with) this.
+    Asked(Command<'a>),
 }
 
 /// What the computer has to take next.
@@ -115,6 +126,7 @@ impl Cards {
             reader: Reader::new(commands, &mut rooms.command, &mut rooms.answer),
             hello: Atr::SHORTEST,
             is_told: false,
+            was_turned_on: false,
             outbox: Outbox { message: &mut rooms.message, length: 0, sent: None },
             role: WakerRegistration::new(),
         };
@@ -127,6 +139,15 @@ impl Cards {
             table.hello = hello;
             table.reader.insert();
         });
+    }
+
+    /// The same card once more, or none. The computer hears of it.
+    pub fn put(&self, is_in: bool) {
+        if is_in {
+            self.change(|table| table.reader.insert());
+        } else {
+            self.remove();
+        }
     }
 
     /// The command that it had fails.
@@ -153,17 +174,44 @@ impl Cards {
         Poll::Ready(length)
     }
 
+    /// The same for a card that also wants to know when it is turned on. What came with a command is in the room, as much
+    /// as fits.
+    pub fn poll_heard<'b>(&self, cx: &mut Context<'_>, room: &'b mut [u8]) -> Poll<CardHeard<'b>> {
+        let table = &mut *self.table.borrow_mut();
+        if core::mem::take(&mut table.was_turned_on) {
+            return Poll::Ready(CardHeard::TurnedOn);
+        }
+        let Some(command) = table.reader.command().filter(|_| !table.is_told) else {
+            self.card.register(cx.waker());
+            return Poll::Pending;
+        };
+        let length = command.data.len().min(room.len());
+        let (data, _) = room.split_at_mut(length);
+        data.copy_from_slice(&command.data[..length]);
+        table.is_told = true;
+        Poll::Ready(CardHeard::Asked(Command { data, ..command }))
+    }
+
+    /// The computer waits for what the card says to a command that it has.
+    pub fn is_waiting(&self) -> bool {
+        let table = self.table.borrow();
+        table.is_told && table.reader.command().is_some()
+    }
+
     /// The answer to that command, with the two bytes at its end that say how it went. When the computer does not wait for
     /// it any more nothing comes of this.
     pub fn answer(&self, answer: &[u8]) {
+        match answer.split_last_chunk() {
+            Some((data, status)) => self.answer_with(data, Status(u16::from_be_bytes(*status))),
+            None => self.answer_with(&[], Status::BROKEN),
+        }
+    }
+
+    pub fn answer_with(&self, data: &[u8], status: Status) {
         self.change(|Table { reader, outbox, is_told, .. }| {
-            if !*is_told {
-                return;
+            if *is_told {
+                outbox.put(reader.answer(|_, reply| reply.push(data).map_or(Status::BROKEN, |()| status)));
             }
-            outbox.put(reader.answer(|_, reply| match answer.split_last_chunk() {
-                Some((data, status)) if reply.push(data).is_ok() => Status(u16::from_be_bytes(*status)),
-                _ => Status::BROKEN,
-            }));
         });
     }
 
@@ -176,10 +224,13 @@ impl Cards {
     }
 
     fn hear(&self, packet: &[u8]) {
-        self.change(|Table { reader, hello, is_told, outbox, .. }| {
+        self.change(|Table { reader, hello, is_told, was_turned_on, outbox, .. }| {
             let message = match reader.hear(packet) {
                 Step::Nothing => None,
-                Step::Reset => reader.hello(*hello),
+                Step::Reset => {
+                    *was_turned_on = true;
+                    reader.hello(*hello)
+                }
                 Step::Command => {
                     *is_told = false;
                     None
@@ -351,7 +402,7 @@ impl Role for Cards {
         })
     }
 
-    fn asked<'a>(&self, request: Request, room: &'a mut [u8]) -> Option<&'a [u8]> {
+    fn asked<'a>(&'a self, request: Request, room: &'a mut [u8]) -> Option<&'a [u8]> {
         if !hid::is_of_class(request) {
             return None;
         }
@@ -372,7 +423,7 @@ impl<R: Copy> bench::Reader for CardPort<'_, R> {
     /// The person opened this, so the cable is theirs.
     fn insert(&mut self, answer_to_reset: &'static [u8], _: &dyn Permit) -> Result<(), Refused> {
         let hello = Atr::read(answer_to_reset).map_err(|_| Refused::Unsupported)?;
-        let claim = self.users.claim(self.who, By::Person, self.role).map_err(|_| Refused::Busy)?;
+        let claim = self.users.claim(self.who, By::Person, self.role).map_err(|user| Refused::Busy(user.name()))?;
         self.claim = Some(claim);
         self.cards.insert(hello);
         Ok(())

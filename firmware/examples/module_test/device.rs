@@ -9,6 +9,7 @@ use core::{
     task::{Context, Poll},
 };
 
+use embassy_futures::select::{Either, select};
 use embassy_time::{Instant, Timer};
 use oxiflipper_app::{Job as AppJob, Needs, News, Runner, Why};
 use oxiflipper_area_badusb::Badusb;
@@ -17,11 +18,12 @@ use oxiflipper_design::{Frame, Key, Text, Turn};
 use oxiflipper_firmware_modules::{BadusbPorts, Job, Part, PinsPorts};
 use oxiflipper_ports::{Files, Slot};
 use oxiflipper_protocol::oxi::{BadusbType, BadusbTypeBy, ProblemCode, Request};
-use oxiflipper_ui::{Ending, Language, Order, Place, Settings, Shell, Ticket, Told, Work as _};
+use oxiflipper_ui::{Area as _, Ending, Language, Order, Place, Settings, Shell, Ticket, Told, Work as _};
 
 use areas::{Found, Held, System, Work};
 
 use crate::{
+    arena::Arena,
     loader::Loaded,
     outside::{Always, Computer, Header, NoCard, Nothing, Time},
     store::{Lent, Store},
@@ -50,10 +52,11 @@ pub mod areas {
 
 /// What a work is given with: the memory of its area, the number of the part that does it, and the code of that, which is in
 /// flash when there is none.
-type Given = (Order<Work>, Held<Lent>, u8, Option<Loaded<'static>>);
+type Given = (Order<Work>, Held<Lent>, u8, Option<Loaded>);
 
 /// Between the shell and the works.
 pub struct Bench {
+    arena: &'static Arena,
     jobs: Runner<Given, Found, 2>,
     /// What the last work had of its area, on the way back, and how it ended.
     over: Cell<Option<(Place, Held<Lent>, Ending)>>,
@@ -62,8 +65,9 @@ pub struct Bench {
 }
 
 impl Bench {
-    pub fn new() -> Self {
-        Self { jobs: Runner::new(), over: Cell::new(None), computer: Computer::default(), header: Header::default() }
+    pub fn new(arena: &'static Arena) -> Self {
+        let (computer, header) = (Computer::default(), Header::default());
+        Self { arena, jobs: Runner::new(), over: Cell::new(None), computer, header }
     }
 
     /// The task that has the drivers.
@@ -78,7 +82,7 @@ impl Bench {
                     let ports = BadusbPorts { files, keyboard: &mut keyboard, clock: &Time, random: &Always(7) };
                     let job =
                         Job { work, ports, held: &mut **held, permit, stop, change: &|| None, tell: running.tell() };
-                    running.run(&Time, || does::<Badusb>(part, code, job)).await
+                    running.run(&Time, || does::<Badusb>(self.arena, part, code, job)).await
                 }
                 (Work::Pins(work), Held::Pins(held)) => {
                     let mut header = &self.header;
@@ -96,7 +100,7 @@ impl Bench {
                     };
                     let job =
                         Job { work, ports, held: &mut **held, permit, stop, change: &|| None, tell: running.tell() };
-                    running.run(&Time, || does::<Pins>(part, code, job)).await
+                    running.run(&Time, || does::<Pins>(self.arena, part, code, job)).await
                 }
                 _ => defmt::panic!("a work has the memory of another area"),
             };
@@ -105,15 +109,15 @@ impl Bench {
     }
 }
 
-async fn does<A: Part<0> + Part<1>>(part: u8, code: Option<Loaded<'static>>, job: Job<'_, A>) -> Ending {
-    let Some(code) = code else {
+async fn does<A: Part<0> + Part<1>>(arena: &'static Arena, part: u8, code: Option<Loaded>, job: Job<'_, A>) -> Ending {
+    let Some(module) = code.and_then(Loaded::of::<A>) else {
         return match part {
             0 => <A as Part<0>>::perform(job).await,
             _ => <A as Part<1>>::perform(job).await,
         };
     };
-    let begun = code.of::<A>().and_then(|module| module.begin(job));
-    defmt::unwrap!(begun, "there is no memory for the work").await
+    let place = module.room().and_then(|room| arena.block(room));
+    module.begin(defmt::unwrap!(place, "there is no memory for the work"), job).await
 }
 
 /// By then nothing says any more that a program did something. Its mark moves, so no picture with it is as another.
@@ -202,11 +206,9 @@ impl<'s> Device<'s> {
 
     /// Ten milliseconds of the device: the shell says what it wants, and hears what came of it.
     async fn turn(&mut self) {
-        Timer::after_millis(10).await;
+        let news = select(self.store.shelves.news(), Timer::after_millis(10)).await;
         self.shell.tick(now());
-        let part = self.shell.loading().filter(|loading| loading.failed.is_none()).map(|loading| loading.part);
-        if let Some(part) = part {
-            let how = self.store.bring(part).await;
+        if let Either::First(how) = news {
             self.shell.arrived(how);
         }
         let jobs = &self.bench.jobs;
@@ -233,7 +235,13 @@ impl<'s> Device<'s> {
         let number = order.number;
         let held = defmt::unwrap!(self.shell.lend(order.place), "somebody else has it");
         let effect = order.work.effect();
-        let job = AppJob { number, effect, needs: Needs::NOTHING, work: (order, held, part, self.store.code()) };
+        let area = match &order.work {
+            Work::Badusb(_) => Badusb::CARD.name,
+            Work::Pins(_) => Pins::CARD.name,
+            Work::Front(_) => "",
+        };
+        let work = (order, held, part, self.store.code(area, part));
+        let job = AppJob { number, effect, needs: Needs::NOTHING, work };
         defmt::assert!(self.bench.jobs.start(job).is_ok(), "another work goes on");
     }
 

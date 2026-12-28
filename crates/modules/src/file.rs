@@ -2,7 +2,7 @@
 
 use oxiflipper_hash::Sha256;
 
-/// Where the modules are on the card. Each is there by its name, with `.mod` at its end.
+/// Where the modules are on the card. Each is there by its name, which ends with `.mod`.
 pub const FOLDER: &str = "oxiflipper/parts";
 
 /// How a module starts, whatever build it is of.

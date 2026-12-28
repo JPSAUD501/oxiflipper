@@ -231,7 +231,7 @@ impl<'a> On<'a> {
         permit: &Permit,
     ) -> Result<u32, Cut> {
         let InTrash { bytes, room } = self.trash_for(files, path, parts).await?;
-        let thing = Put { path, parts, who: &who(permit), when: self.clock.date(), bytes, favorite };
+        let thing = Put { path, parts, with: None, who: &who(permit), when: self.clock.date(), bytes, favorite };
         Ok(trash::put(files, thing, room).await?)
     }
 

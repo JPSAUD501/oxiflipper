@@ -224,12 +224,14 @@ impl<A: Area, const NUMBER: u8> Which<A> for Part<NUMBER> {
     }
 }
 
-/// Whichever part has this number, for a program that has all of them.
-pub struct Any(u8);
+/// Whichever part has this number, for a program that has the area. With `AS_ONE` it has [all of it once](Area::whole_code)
+/// and not each part by itself.
+pub struct Any<const AS_ONE: bool>(u8);
 
-impl<A: Area> Which<A> for Any {
+impl<A: Area, const AS_ONE: bool> Which<A> for Any<AS_ONE> {
     fn door(&self) -> &'static dyn Door<A> {
-        A::code(self.0)
+        let whole = if AS_ONE { A::whole_code() } else { None };
+        whole.unwrap_or_else(|| A::code(self.0))
     }
 }
 
@@ -246,7 +248,7 @@ impl<A: Area, const NUMBER: u8> Gated<A, Part<NUMBER>> {
     pub const PART: &'static Self = &Self { which: Part, _area: PhantomData };
 }
 
-impl<A: Area> Gated<A, Any> {
+impl<A: Area, const AS_ONE: bool> Gated<A, Any<AS_ONE>> {
     const ALL: &'static [Self; MOST] = &{
         assert!(A::PARTS as usize <= MOST);
         let mut all = [const { Self { which: Any(0), _area: PhantomData } }; MOST];
@@ -266,8 +268,8 @@ impl<A: Area> Gated<A, Any> {
 
 /// The code of a part that is in the program.
 #[doc(hidden)]
-pub fn gate_of<A: Area, C: Cases>(part: u8) -> Option<&'static dyn Gate<C>> {
-    Gated::<A, Any>::of(part).map(|gate| gate as &dyn Gate<C>)
+pub fn gate_of<A: Area, C: Cases, const AS_ONE: bool>(part: u8) -> Option<&'static dyn Gate<C>> {
+    Gated::<A, Any<AS_ONE>>::of(part).map(|gate| gate as &dyn Gate<C>)
 }
 
 impl<'a, 'b, C: Cases> Within<'a, 'b, C> {

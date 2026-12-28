@@ -527,6 +527,9 @@ pub enum Step {
     /// Another area comes over this one, which hears with [`Area::returned`] what came of it. Nothing may go on here.
     /// It only comes of a touch or of an [`Answer`], because nothing opens over what the person sees by itself.
     Go(Route),
+    /// The same for what comes by itself, and only from an area that gave its display away, once whoever had it says where
+    /// the person goes from there. It is their key that ends a mod with another screen after it.
+    Led(Route),
     /// This area is done, and another one takes its place: after a save, the list that the thing is in now. It may come by
     /// itself, because the person sees where it leads. Whoever came here from another area goes back to that one when the
     /// way is to the first screen.
@@ -737,9 +740,9 @@ pub trait Area: Default + Stays + Sized {
     /// where the code does not come. A part is asked for it also about a scene of another one that it led to.
     fn is_unsaved(&self) -> bool;
 
-    /// Where to begin this again so that the person finds it as it is now, or nothing when something would be lost by that.
-    /// There is room for only a few areas. When one more opens, the lowest one makes room, and opens again on the way back.
-    /// One that has nothing to say here, or [is unsaved](Area::is_unsaved), is on the card as it was until then.
+    /// Where to begin this again so that the person finds it as it is now, or nothing when there is no such place. There is
+    /// room for only a few areas. When one more opens, the lowest one makes room, and opens again on the way back. One that
+    /// has nothing to say here, or [is unsaved](Area::is_unsaved), is on the card as it was until then.
     fn fold(&self) -> Option<Spot> {
         None
     }

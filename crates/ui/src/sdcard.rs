@@ -266,6 +266,7 @@ impl Stand {
         Nature { says, ..Nature::STILL }
     }
 
+    #[inline(never)]
     pub fn show(&self, to: &mut Shown<'_>, area: &Card, card: Option<SdCard>, cards: &[&Card], language: Language) {
         let say = |words: Both| words.of(language);
         let to = &mut to.of("sdcard");

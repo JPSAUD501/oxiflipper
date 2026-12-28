@@ -32,6 +32,7 @@ pub fn write(now: &Measure, before: Option<&Measure>) -> String {
             old.map(|old| old.stack.task),
         ),
         deep("on either, the interrupts", image.stack.interrupts, old.map(|old| old.stack.interrupts)),
+        deep("or the part of the start without them", image.stack.alone, old.map(|old| old.stack.alone)),
         deep("on that, a panic", image.stack.panic, old.map(|old| old.stack.panic)),
         row(["Largest future", &cell(image.future, old.map(|old| old.future)), "", ""]),
         String::new(),

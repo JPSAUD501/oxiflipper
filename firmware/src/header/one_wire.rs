@@ -3,19 +3,33 @@
 //! 1-Wire, as far as it is about the pin: when it is low, and what it is at which moment. What that means is for who asks:
 //! a key, a thermometer, or something that pretends to be one.
 
-use core::cell::{Cell, RefCell};
+use core::{cell::UnsafeCell, task::Context};
 
 use cortex_m::peripheral::DWT;
 use embassy_futures::yield_now;
-use embassy_stm32::gpio::{Level, Pull};
-use embassy_sync::blocking_mutex::CriticalSectionMutex;
+use embassy_stm32::{
+    gpio::{Level, Pull},
+    interrupt::typelevel::TIM1_UP_TIM16,
+    pac::{
+        self,
+        exti::regs::Lines,
+        gpio::{Gpio, regs::Bsrr},
+    },
+    peripherals::{PA2, TIM1},
+};
+use embassy_sync::waitqueue::AtomicWaker;
 use embassy_time::Timer;
-use oxiflipper_header::Pin;
+use oxiflipper_edges::Contact;
+use oxiflipper_header::{Parts, Pin};
+use oxiflipper_ibutton::Chip;
 
 use super::{
-    Header, Loose, Refusal,
-    edges::{Edges, Line},
+    Claim, Header, Loose, Refusal,
+    answer::{Alarm, Device},
+    edges::Line,
+    port,
 };
+use crate::{interrupts::Direct, turns::hold};
 
 /// Beats of the core in a microsecond.
 const MICROSECOND: u32 = 64;
@@ -78,75 +92,154 @@ fn wait(start: u32, microseconds: u32) {
     while DWT::cycle_count().wrapping_sub(start) < microseconds * MICROSECOND {}
 }
 
-/// Somebody else asks, and this answers. It runs in the interrupt of the pin, at the edges that the other side makes.
-pub trait Answers: Send {
-    /// The other side pulled the wire low. For how many microseconds to hold it low as well, or `None` to leave it alone.
-    fn fell(&mut self) -> Option<u32>;
-    /// It let go again, after this many microseconds.
-    fn rose(&mut self, low: u32) -> Option<Presence>;
-}
-
-/// How one says that it is there, in microseconds.
-#[derive(Clone, Copy)]
-pub struct Presence {
-    pub after: u32,
-    pub low: u32,
-}
-
-type Answering = RefCell<Option<&'static mut dyn Answers>>;
-
-static ANSWERING: CriticalSectionMutex<Answering> = CriticalSectionMutex::new(RefCell::new(None));
-/// When the wire fell, by the cycle counter.
-static FELL: CriticalSectionMutex<Cell<Option<u32>>> = CriticalSectionMutex::new(Cell::new(None));
-
-/// We answer, on the contact of the iButton, until this is dropped.
+/// The device is a chip on a pin, until this is dropped. Whoever asks there has the pull that holds the wire high.
+///
+/// It takes TIM1, so whoever has the header brings the bench to it.
 pub struct Answerer<'h> {
+    // Nobody asks any more, nothing rings, and then the wire is let go.
     _line: Line<'h>,
+    _alarm: Alarm<'h>,
+    _there: There,
+    _pull: Option<NoPull>,
     _pin: Loose<'h>,
+    _timer: Claim<'h>,
 }
 
 impl<'h> Answerer<'h> {
-    pub fn new(header: &Header<'h>, device: &'static mut dyn Answers) -> Result<Self, Refusal> {
-        let mut pin = header.pin(Pin::OneWire)?;
-        // The other side has the pull.
-        pin.drive_open(Level::High, Pull::None);
-        FELL.lock(|fell| fell.set(None));
-        ANSWERING.lock(|answering| *answering.borrow_mut() = Some(device));
-        let line = Line::new(header, Pin::OneWire, Edges::Both, on_edge)?;
-        Ok(Self { _line: line, _pin: pin })
+    /// TX, A6, B3 and C3 have no line of their own, so they are [`Unable`](Refusal::Unable).
+    pub fn new(header: &Header<'h>, pin: Pin, chip: Chip) -> Result<Self, Refusal> {
+        let contact = OnPin::new(pin).ok_or(Refusal::Unable)?;
+        let claim = header.claim(Parts::TIMER_1)?;
+        let mut wire = header.pin(pin)?;
+        // A wire with nobody on it has to be quiet. Pin 17 has a pull of its own.
+        wire.drive_open(Level::High, if pin == Pin::OneWire { Pull::None } else { Pull::Up });
+        let pull = (pin == Pin::OneWire).then(NoPull::new);
+        let there = There::put(Device::new(chip, contact));
+        // SAFETY: the claim to it is there once.
+        let timer = unsafe { TIM1::steal() };
+        let alarm = Alarm::new(timer, || {
+            Direct::<TIM1_UP_TIM16>::new().run_alone(|| {
+                if Alarm::has_rung() {
+                    There::answer(Device::ring);
+                }
+            })
+        });
+        let line = Line::urgent(header, pin, || There::answer(Device::moved))?;
+        Ok(Self { _line: line, _alarm: alarm, _there: there, _pull: pull, _pin: wire, _timer: claim })
+    }
+
+    /// Nobody asks the chip meanwhile, so this takes only a few microseconds.
+    pub fn with<R>(&mut self, act: impl FnOnce(&mut Chip) -> R) -> Option<R> {
+        There::with(|device| device.as_mut().map(|device| act(device.key())))
+    }
+
+    /// Wakes that one when a master told the chip something.
+    pub fn wake_when_told(&self, cx: &Context<'_>) {
+        TOLD.register(cx.waker());
     }
 }
 
-impl Drop for Answerer<'_> {
+static TOLD: AtomicWaker = AtomicWaker::new();
+
+/// The wire, which already drives. A reader at overdrive speed looks 2 us after it asks, so all is worked out before.
+struct OnPin {
+    line: Lines,
+    port: Gpio,
+    pin: u8,
+}
+
+impl OnPin {
+    fn new(pin: Pin) -> Option<Self> {
+        let (port, number) = port(pin);
+        Some(Self { line: Lines(1 << pin.line()?), port, pin: number })
+    }
+}
+
+impl Contact for OnPin {
+    fn moved(&mut self) -> Option<bool> {
+        let mut is_high = None;
+        // As with the contact of the iButton.
+        while pac::EXTI.pr(0).read().0 & self.line.0 != 0 {
+            pac::EXTI.pr(0).write_value(self.line);
+            is_high = Some(self.port.idr().read().0 & 1 << self.pin != 0);
+        }
+        is_high
+    }
+
+    fn now(&mut self) -> u32 {
+        DWT::cycle_count()
+    }
+
+    fn pull(&mut self) {
+        self.port.bsrr().write_value(Bsrr(1 << 16 << self.pin));
+    }
+
+    fn let_go(&mut self) {
+        self.port.bsrr().write_value(Bsrr(1 << self.pin));
+    }
+}
+
+/// What pulls at the antenna of RFID is off while this is there, because pin 17 is on the same antenna.
+struct NoPull;
+
+impl NoPull {
+    fn new() -> Self {
+        Self::hold(Level::Low);
+        Self
+    }
+
+    fn hold(level: Level) {
+        // SAFETY: it is a part of the bench, which whoever has pin 17 has too.
+        hold(unsafe { PA2::steal() }, level);
+    }
+}
+
+impl Drop for NoPull {
     fn drop(&mut self) {
-        // The line is closed after this, and finds nobody.
-        ANSWERING.lock(|answering| answering.borrow_mut().take());
+        // As the bench has it.
+        Self::hold(Level::High);
     }
 }
 
-/// The answer to a slot has to start within microseconds, so it is made right here. Nothing that is as urgent works at the
-/// same time, because all of that is on the bench too.
-fn on_edge(pin: Pin, is_high: bool) {
-    let now = DWT::cycle_count();
-    let ask = |ask: &dyn Fn(&mut dyn Answers) -> Option<Presence>| {
-        ANSWERING.lock(|answering| answering.borrow_mut().as_mut().and_then(|device| ask(*device)))
-    };
-    let hold = if is_high {
-        FELL.lock(|fell| fell.take())
-            .map(|fell| now.wrapping_sub(fell) / MICROSECOND)
-            .and_then(|low| ask(&|device| device.rose(low)))
-    } else {
-        FELL.lock(|fell| fell.set(Some(now)));
-        ask(&|device| device.fell().map(|low| Presence { after: 0, low }))
-    };
-    let Some(hold) = hold else { return };
-    wait(now, hold.after);
-    super::set(pin, Level::Low);
-    wait(now, hold.after + hold.low);
-    super::set(pin, Level::High);
-    // Those were our own edges. A wire that is still low is the other side's, and its rise is yet to come.
-    super::edges::forget(pin);
-    if is_high || super::edges::is_high(pin) {
-        FELL.lock(|fell| fell.set(None));
+/// The chip that the interrupts answer for.
+struct There;
+
+struct Shared(UnsafeCell<Option<Device<Chip, OnPin>>>);
+
+// SAFETY: only `There` looks at it, and says there why nobody else does at the same time.
+unsafe impl Sync for Shared {}
+
+static DEVICE: Shared = Shared(UnsafeCell::new(None));
+
+impl There {
+    fn put(device: Device<Chip, OnPin>) -> Self {
+        Self::with(|place| *place = Some(device));
+        Self
+    }
+
+    /// For a task.
+    fn with<R>(act: impl FnOnce(&mut Option<Device<Chip, OnPin>>) -> R) -> R {
+        cortex_m::interrupt::free(|_| {
+            // SAFETY: no interrupt comes meanwhile, and none was in the middle of something when a task runs.
+            act(unsafe { &mut *DEVICE.0.get() })
+        })
+    }
+
+    /// For the interrupts of the wire and of the alarm.
+    fn answer(act: impl FnOnce(&mut Device<Chip, OnPin>)) {
+        // SAFETY: both are as urgent as each other, so only one is here at a time, and a task keeps both out.
+        let device = unsafe { (*DEVICE.0.get()).as_mut() };
+        if let Some(device) = device {
+            act(device);
+            if device.key().has_news() {
+                TOLD.wake();
+            }
+        }
+    }
+}
+
+impl Drop for There {
+    fn drop(&mut self) {
+        Self::with(|place| *place = None);
     }
 }

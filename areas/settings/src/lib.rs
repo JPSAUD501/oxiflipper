@@ -34,6 +34,7 @@ pub use guests::{ASKS, Asks as CardAsks, UNREADABLE, not_saved, wiped};
 
 use agent::Wanted;
 pub use agent::answer;
+pub use guests::question;
 pub use news::{Changed, News};
 use passcode::{After, Asking, Given};
 pub use ringer::Ringer;

@@ -9,7 +9,6 @@ mod areas;
 mod arena;
 mod bench;
 mod beside;
-#[expect(dead_code, reason = "no screen and no setting for it yet")]
 mod bluetooth;
 mod board;
 mod bus;
@@ -34,6 +33,7 @@ mod jobs;
 mod kept;
 mod keys;
 mod light;
+mod loader;
 mod log;
 mod placed;
 mod platform;
@@ -42,13 +42,10 @@ mod ports;
 mod power;
 #[expect(dead_code, reason = "no job runs yet")]
 mod radios;
-#[expect(dead_code, reason = "nobody keeps the pairings yet")]
 mod random;
 mod restart;
 mod rooms;
-#[expect(dead_code, reason = "nobody writes the flash or keeps the pairings yet")]
 mod second_core;
-#[expect(dead_code, reason = "nobody opens a file with these keys yet")]
 mod secrets;
 mod semaphore;
 mod shared;
@@ -57,6 +54,8 @@ mod sleep;
 mod speaker;
 mod start;
 mod strip;
+#[expect(dead_code, reason = "no test is opened yet")]
+mod tasks;
 mod time;
 mod trial;
 mod turns;
@@ -65,6 +64,12 @@ mod urgent;
 mod usb;
 mod voice;
 mod watch;
+
+/// What was made with this firmware by `cargo modules` or `cargo bundle`. It knows no part without them.
+mod made {
+    #![allow(dead_code, reason = "only an example has the files themselves")]
+    include!(concat!(env!("OUT_DIR"), "/modules.rs"));
+}
 
 #[cortex_m_rt::entry]
 fn main() -> ! {

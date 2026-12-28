@@ -10,6 +10,8 @@ pub enum Do {
     /// A disk image, to the computer at the cable.
     ToComputer,
     View,
+    /// With a mod, for what an area opens too.
+    OpenWith,
     Unpack,
     Find,
     NewFolder,
@@ -35,6 +37,7 @@ impl Do {
             Self::Open => common::OPEN,
             Self::ToComputer => Both("To the PC", "Usar no PC"),
             Self::View => Both("View", "Ver"),
+            Self::OpenWith => Both("Open with", "Abrir com"),
             Self::Unpack => Both("Unpack", "Extrair"),
             Self::Find => Both("Find", "Procurar"),
             Self::NewFolder => Both("New folder", "Nova pasta"),
@@ -54,10 +57,22 @@ impl Do {
     }
 }
 
+/// Who opens a file.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Opens {
+    Area,
+    /// Files itself, or a mod that comes with the firmware.
+    Known,
+    /// Some mod of the card may, so what always works is before it.
+    Unknown,
+    /// It is in an image, where no other one gets at it.
+    Nobody,
+}
+
 /// What a menu is of.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Of {
-    File { opens: bool, is_archive: bool, is_disk: bool },
+    File { opens: Opens, is_archive: bool, is_disk: bool },
     Folder { is_root: bool, is_in_disk: bool },
     InTrash,
 }
@@ -91,9 +106,15 @@ impl Menu {
                 add(&[Do::Copy, Do::Options]);
             }
             Of::File { opens, is_archive, is_disk } => {
-                add(if opens { &[Do::Open] } else { &[] });
+                let (first, then): (&[Do], &[Do]) = match opens {
+                    Opens::Area => (&[Do::Open], &[Do::View, Do::OpenWith]),
+                    Opens::Known => (&[Do::Open], &[Do::View]),
+                    Opens::Unknown => (&[], &[Do::View, Do::Open]),
+                    Opens::Nobody => (&[], &[Do::View]),
+                };
+                add(first);
                 add(if is_disk { &[Do::ToComputer] } else { &[] });
-                add(&[Do::View]);
+                add(then);
                 add(if is_archive { &[Do::Unpack] } else { &[] });
                 add(&[Do::Copy]);
             }

@@ -1,0 +1,17 @@
+[package]
+name = "oxiflipper-app-bluetooth"
+description = "What an app may do by Bluetooth, and what it hears of it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-hid = { path = "../../protocols/hid" }
+oxiflipper-kit.workspace = true
+oxiflipper-ports.workspace = true
+oxiflipper-second-core.workspace = true
+
+[lints]
+workspace = true

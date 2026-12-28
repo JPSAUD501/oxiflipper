@@ -5,7 +5,7 @@
 
 use oxiflipper_design::{Light, Stroke};
 
-use crate::light::Write;
+use crate::light::{MAP, Write};
 
 /// How many commands an engine has room for.
 const SLOTS: usize = 16;
@@ -30,8 +30,8 @@ pub const READY: Write = [0x01, 0b10_10_10];
 /// All of them begin at once.
 pub const RUN: Write = [0x00, 0b1110_1010];
 /// Red, green and blue go by the first, the second and the third, or by their registers.
-pub const BY_ENGINE: Write = [0x70, 0b00_01_10_11];
-pub const BY_REGISTER: Write = [0x70, 0];
+pub const BY_ENGINE: Write = [MAP, 0b00_01_10_11];
+pub const BY_REGISTER: Write = [MAP, 0];
 
 /// What one engine does.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -81,6 +81,15 @@ impl Program {
         writer.due = milliseconds * TICKS / 1000;
         writer.go(0);
         writer.write(END, 1);
+        writer.end().unwrap_or(Self::DARK)
+    }
+
+    /// On for 10 ms and off for 78, again and again, as upstream does it in `lp5562_execute_blink`.
+    pub fn blink(peak: u8) -> Self {
+        let mut writer = Writer::from(0);
+        for command in [set(peak), pause(false, 20), set(0), pause(true, 5), TO_START] {
+            writer.write(command, 0);
+        }
         writer.end().unwrap_or(Self::DARK)
     }
 

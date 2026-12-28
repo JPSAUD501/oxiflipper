@@ -8,7 +8,7 @@ use embassy_stm32::{
     peripherals::{LPTIM2, TIM1},
     rcc,
 };
-use oxiflipper_header::{Beat, Parts, Pin, Pulses};
+use oxiflipper_header::{Beat, Duty, Parts, Pin, Pulses};
 
 use super::{Claim, Header, Refusal, Wire, wire};
 use crate::{clock, held::Held, sleep};
@@ -18,24 +18,39 @@ pub struct Beats<'h> {
     wire: Wire,
     pin: Pin,
     now: Pulses,
-    _claim: Claim<'h>,
+    _claims: [Claim<'h>; 2],
     _awake: Held,
 }
 
 impl<'h> Beats<'h> {
     /// Up to [`Pulses::FASTEST`]. They start at the end of this, with a whole one.
-    pub fn new(header: &Header<'h>, pin: Pin, hertz: u32, percent: u8) -> Result<Self, Refusal> {
-        let now = pulses(pin, hertz, percent)?;
-        let timer = if pin == Pin::A7 { Parts::TIMER_1 } else { Parts::LOW_POWER_TIMER_2 };
-        let claim = header.claim(Parts::pin(pin).and(timer))?;
-        let mut beats = Self { wire: wire(pin), pin, now, _claim: claim, _awake: sleep::stay_awake() };
+    pub fn new(header: &Header<'h>, pin: Pin, hertz: u32, duty: Duty) -> Result<Self, Refusal> {
+        Self::with_timer(header, header, pin, hertz, duty)
+    }
+
+    /// The same for who has the timer in another loan than the pin.
+    pub fn with_timer(
+        header: &Header<'h>,
+        timer: &Header<'h>,
+        pin: Pin,
+        hertz: u32,
+        duty: Duty,
+    ) -> Result<Self, Refusal> {
+        let now = pulses(pin, hertz, duty)?;
+        let claims = [header.claim(Parts::pin(pin))?, timer.claim(Self::timer(pin))?];
+        let mut beats = Self { wire: wire(pin), pin, now, _claims: claims, _awake: sleep::stay_awake() };
         beats.start();
         Ok(beats)
     }
 
+    /// What makes the pulses of this pin.
+    pub const fn timer(pin: Pin) -> Parts {
+        if matches!(pin, Pin::A7) { Parts::TIMER_1 } else { Parts::LOW_POWER_TIMER_2 }
+    }
+
     /// Others from here on. The one that is on its way is cut short.
-    pub fn change(&mut self, hertz: u32, percent: u8) -> Result<(), Refusal> {
-        self.now = pulses(self.pin, hertz, percent)?;
+    pub fn change(&mut self, hertz: u32, duty: Duty) -> Result<(), Refusal> {
+        self.now = pulses(self.pin, hertz, duty)?;
         self.start();
         Ok(())
     }
@@ -79,10 +94,10 @@ impl Drop for Beats<'_> {
     }
 }
 
-fn pulses(pin: Pin, hertz: u32, percent: u8) -> Result<Pulses, Refusal> {
+fn pulses(pin: Pin, hertz: u32, duty: Duty) -> Result<Pulses, Refusal> {
     match pin {
-        Pin::A7 => Pulses::on_a7(hertz, percent),
-        Pin::A4 => Pulses::on_a4(hertz, percent),
+        Pin::A7 => Pulses::on_a7(hertz, duty),
+        Pin::A4 => Pulses::on_a4(hertz, duty),
         _ => None,
     }
     .ok_or(Refusal::Unable)

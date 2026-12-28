@@ -15,7 +15,7 @@ use crate::{
 const ON_WITHIN: Duration = Duration::from_secs(2);
 const LOOK_EVERY: Duration = Duration::from_millis(20);
 
-#[embassy_executor::task]
+#[embassy_executor::task(name = "cipher")]
 pub async fn run(desk: &'static KeyDesk, secrets: &'static Secrets, core: &'static SecondCore) -> ! {
     loop {
         let mut question = desk.next().await;

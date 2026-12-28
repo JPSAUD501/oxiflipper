@@ -303,7 +303,7 @@ struct Taking {
 impl Taking {
     fn over<'a>(&'a self, parts: &'a [&'a str], who: &'a Who, clock: &dyn Clock) -> Option<Over<'a>> {
         let InTrash { bytes, room } = *self.over.as_ref()?;
-        let old = Put { path: self.to.as_str(), parts, who, when: clock.date(), bytes, favorite: None };
+        let old = Put { path: self.to.as_str(), parts, who, when: clock.date(), bytes, favorite: None, with: None };
         Some(Over { old, room })
     }
 }

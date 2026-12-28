@@ -1,0 +1,136 @@
+iButton: its key or its reader can be on any pin of the header.
+
+"one-wire-pin" of the machine is the number of the header's pin that the model's key or reader is plugged into. It is 17,
+the contact, until somebody sets another one. The firmware can ask a chip and be one on any pin.
+
+It assumes that a wire on another pin behaves as the one on the contact: it is high while nobody pulls, whichever pull the
+firmware has there, and it has no capacity. So a trial with it says nothing about how fast the pull of the chip brings a
+real wire up.
+
+diff --git a/qemu/hw/arm/flipper/flipper_zero.c b/qemu/hw/arm/flipper/flipper_zero.c
+--- a/qemu/hw/arm/flipper/flipper_zero.c
++++ b/qemu/hw/arm/flipper/flipper_zero.c
+@@ -243,6 +243,8 @@
+     bool halt_said;
+     bool powered;                /* the power-on's reset is done */
+     uint8_t hdr_hold[HDR_PINS];  /* what the outside holds on a header pin */
++    int one_wire;                /* the header pin (its index) that has the
++                                  * iButton's key or reader on it */
+     uint16_t hdr_mv[HDR_PINS];   /* ... and at how many mV it holds it */
+     QEMUTimer *hdr_rx_end[2];    /* a start bit on a serial port's RX pin */
+     bool hdr_rx_low[2];
+@@ -2313,23 +2315,49 @@
+ {
+     FlipperZeroState *s = opaque;
+ 
+-    qemu_set_irq(soc_in(s, 'B', 14), level);
+-    flipper_header_look(s, 1);
++    qemu_set_irq(soc_in(s, header[s->one_wire].port, header[s->one_wire].pin),
++                 level);
++    flipper_header_look(s, header[s->one_wire].port - 'A');
+ }
+ 
+ static void flipper_idr_read(void *opaque, int port)
+ {
+     FlipperZeroState *s = opaque;
+ 
+-    if (port == 1) {
+-        flipper_ibutton_idr_read(s->ibutton,
+-                                 s->soc.gpio[1].odr & (1u << 14));
+-    }
+-}
+-
+-static bool flipper_pb14_output(FlipperZeroState *s)
+-{
+-    return ((s->soc.gpio[1].moder >> 28) & 3) == 1;
++    if (port == header[s->one_wire].port - 'A') {
++        flipper_ibutton_idr_read(s->ibutton, s->soc.gpio[port].odr &
++                                             (1u << header[s->one_wire].pin));
++    }
++}
++
++static bool flipper_one_wire_output(FlipperZeroState *s)
++{
++    return extract32(header_port(s, s->one_wire)->moder,
++                     2 * header[s->one_wire].pin, 2) == 1;
++}
++
++static char *flipper_get_one_wire(Object *obj, Error **errp)
++{
++    return g_strdup_printf("%d", header[FLIPPER_ZERO(obj)->one_wire].number);
++}
++
++/* plugs the key or the reader into another pin of the header */
++static void flipper_set_one_wire(Object *obj, const char *value, Error **errp)
++{
++    FlipperZeroState *s = FLIPPER_ZERO(obj);
++    int i = header_find(atoi(value));
++
++    if (i < 0) {
++        error_setg(errp, "one-wire-pin: the header has no signal pin %s", value);
++        return;
++    }
++    if (header[s->one_wire].number != 17) {
++        object_property_set_uint(OBJECT(header_port(s, s->one_wire)),
++                                 "disconnected-pins",
++                                 1u << header[s->one_wire].pin, &error_abort);
++    }
++    s->one_wire = i;
++    flipper_ibutton_pull(s, 0, 1);
+ }
+ 
+ /* PA1 as the MCU has it, for the CC1101 while it sends: a plain output, TIM2
+@@ -2355,7 +2383,7 @@
+                                 uint32_t data)
+ {
+     FlipperZeroState *s = opaque;
+-    const uint32_t bit = 1u << 14, *tim = s->soc.tim1.regs;
++    const uint32_t bit = 1u << header[s->one_wire].pin, *tim = s->soc.tim1.regs;
+ 
+     if (reg == 0x00) {                  /* MODER: a header pin may be an */
+         flipper_header_held(s, port);   /* input again, for what holds it */
+@@ -2388,13 +2416,14 @@
+                               (s->soc.gpio[1].odr & (1u << 5)),
+                       wb55_tim_now(by));
+     }
+-    if (port != 1 || (reg == 0x18 && !(data & (bit | bit << 16))) ||
++    if (port != header[s->one_wire].port - 'A' ||
++        (reg == 0x18 && !(data & (bit | bit << 16))) ||
+         (reg == 0x28 && !(data & bit))) {
+         return;                         /* another pin's BSRR/BRR write */
+     }
+-    flipper_ibutton_fw_write(s->ibutton, flipper_pb14_output(s) &&
+-                                         !(s->soc.gpio[1].odr & bit));
+-    if (reg == 0x00 && !flipper_pb14_output(s)) {
++    flipper_ibutton_fw_write(s->ibutton, flipper_one_wire_output(s) &&
++                                         !(s->soc.gpio[port].odr & bit));
++    if (reg == 0x00 && !flipper_one_wire_output(s)) {
+         flipper_ibutton_released(s->ibutton);
+     }
+     /*
+@@ -2404,11 +2433,11 @@
+      * keeps to the firmware's timeline: a vCPU late to the ISR (a host
+      * thread waking from WFI) would stretch or repeat a level there.
+      */
+-    if (reg != 0x00 && flipper_pb14_output(s) && (tim[0x0C / 4] & 1)) {
++    if (reg != 0x00 && flipper_one_wire_output(s) && (tim[0x0C / 4] & 1)) {
+         uint64_t ticks = (uint64_t)((tim[0x28 / 4] & 0xFFFF) + 1) *
+                          ((tim[0x2C / 4] & 0xFFFF) + 1);
+ 
+-        flipper_ibutton_emulated(s->ibutton, s->soc.gpio[1].odr & bit,
++        flipper_ibutton_emulated(s->ibutton, s->soc.gpio[port].odr & bit,
+                                  muldiv64(ticks, NANOSECONDS_PER_SECOND,
+                                           clock_get_hz(s->soc.rcc.hclk)));
+     }
+@@ -3422,6 +3451,11 @@
+         "the outside holds on them: set PA7=1, PA7=0, PA7=1250mV (a voltage, "
+         "for the ADC) or PA7=z (let go)");
+     object_property_add_str(obj, "header-adc", flipper_get_header_adc, NULL);
++    FLIPPER_ZERO(obj)->one_wire = header_find(17);
++    object_property_add_str(obj, "one-wire-pin", flipper_get_one_wire,
++                            flipper_set_one_wire);
++    object_property_set_description(obj, "one-wire-pin",
++        "The header pin that the iButton's key or reader is on: 17, or another");
+     object_property_set_description(obj, "header-adc",
+         "The ADC as the firmware has it: on or off, its reference in mV, "
+         "how many conversions it made, and the last one: the input's "

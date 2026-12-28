@@ -8,7 +8,7 @@ use core::alloc::Layout;
 use core::future::Future;
 use core::mem;
 use core::pin::Pin;
-use core::ptr::NonNull;
+use core::ptr::{self, NonNull};
 use core::task::{Context, Poll};
 
 use oxiflipper_app::Tell;
@@ -66,8 +66,8 @@ pub struct Head {
     size: usize,
     align: usize,
     common: &'static Given,
-    screens: &'static dyn Gate<Marked>,
-    /// It is a `Begin<A>`.
+    gate: &'static dyn Gate<Marked>,
+    /// It is a `Begin<A>`, or nothing when the works of this part are done by whoever has the driver.
     begin: *const (),
 }
 
@@ -85,8 +85,19 @@ impl Head {
             size: room.size(),
             align: room.align(),
             common: &GIVEN,
-            screens: Gated::<A, oxiflipper_ui::Part<NUMBER>>::PART,
+            gate: Gated::<A, oxiflipper_ui::Part<NUMBER>>::PART,
             begin: begin::<A, NUMBER> as Begin<A> as *const (),
+        }
+    }
+
+    /// Of a part that has only screens.
+    pub const fn screens<A: Area, const NUMBER: u8>() -> Self {
+        Self {
+            size: 0,
+            align: 1,
+            common: &GIVEN,
+            gate: Gated::<A, oxiflipper_ui::Part<NUMBER>>::PART,
+            begin: ptr::null(),
         }
     }
 
@@ -95,21 +106,21 @@ impl Head {
         self.common.set(common);
     }
 
-    /// The memory that a work of this part needs, whichever it is.
+    /// The memory that a work of this part needs, whichever it is. There is none for a part that does no work.
     pub fn room(&self) -> Option<Layout> {
-        Layout::from_size_align(self.size, self.align).ok()
+        if self.begin.is_null() { None } else { Layout::from_size_align(self.size, self.align).ok() }
     }
 
     /// The code of the screens. It leads into that part, so nobody has it when the part goes.
-    pub fn screens(&self) -> &dyn Gate<Marked> {
-        self.screens
+    pub fn gate(&self) -> &(dyn Gate<Marked> + 'static) {
+        self.gate
     }
 
     /// Puts a work where it can go on. Nothing of it is done until somebody asks for it.
     ///
     /// # Safety
-    /// This is the head of a part of `A`, and that stays for as long as what this gives. So does the place, which is as
-    /// large as [`room`](Self::room) says and nobody else's.
+    /// This is the head of a part of `A`, and that stays for as long as what this gives. [`room`](Self::room) gave the size
+    /// of the place, which stays as long too and is nobody else's.
     pub unsafe fn begin<'j, A: Works>(&self, place: NonNull<u8>, job: Job<'j, A>) -> Begun<'j> {
         // SAFETY: only the lifetime is another one, and `Begun` has the right one again.
         let job = unsafe { mem::transmute::<Job<'j, A>, Job<'static, A>>(job) };

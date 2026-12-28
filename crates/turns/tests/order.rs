@@ -43,3 +43,23 @@ fn the_one_who_asked_first_is_next() {
     }
     assert_eq!(*had.borrow(), ["first", "second", "third"]);
 }
+
+#[test]
+fn the_one_who_has_it_hears_that_somebody_waits() {
+    let turns = Turns::<NoopRawMutex, _>::new(Part::default());
+    let turn = turns.try_take().expect("nobody has it");
+    let mut wanted = Box::pin(turns.wanted());
+    assert!(poll_once(&mut wanted).is_pending());
+    {
+        let mut gives_up = Box::pin(turns.take());
+        assert!(poll_once(&mut gives_up).is_pending());
+        assert!(poll_once(turns.wanted()).is_ready());
+    }
+    assert!(poll_once(&mut wanted).is_pending(), "it did not wait for long enough");
+    let mut waits = Box::pin(turns.take());
+    assert!(poll_once(&mut waits).is_pending());
+    assert!(poll_once(wanted).is_ready());
+    drop(turn);
+    assert!(poll_once(&mut waits).is_ready());
+    assert!(poll_once(turns.wanted()).is_pending(), "it has what it waited for");
+}

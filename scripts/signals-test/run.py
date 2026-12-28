@@ -28,6 +28,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/emulator"))
 from pulses import Pulses, golden, joined, unpack, without_ends  # noqa: E402
+from signals import SPEEDS, Reader, Turn, off_round, played, whole_round  # noqa: E402
 from trial import PATIENCE, NoEmulator, Trial  # noqa: E402
 
 MARK = b"oxi signal test2"
@@ -111,40 +112,6 @@ class Report:
     def said(self, since: int) -> str:
         assert self.said_length - since <= SAID, "more was said than there is room for"
         return bytes(self.said_ring[at % SAID] for at in range(since, self.said_length)).decode()
-
-
-class Turn:
-    """What a timer does from one time that it goes around to the next, in beats of the clock or in ticks from outside."""
-
-    def __init__(self, line: str):
-        timer, self.what, at, *registers = line.split()
-        self.timer, self.at = int(timer), int(at)
-        words = [int(word, 16) for word in registers]
-        self.cr1, self.ccmr1, self.ccmr2, self.ccer, self.psc, self.arr, self.rcr, self.rep, *compare, self.bdtr = words
-        self.compare = compare
-
-    @property
-    def is_on(self) -> bool:
-        return bool(self.cr1 & 1)
-
-    @property
-    def wave(self) -> int:
-        return (self.arr + 1) * (self.psc + 1)
-
-    @property
-    def length(self) -> int:
-        return self.wave * (self.rep + 1)
-
-    def carrier(self, channel: int) -> int:
-        """All of it on or off, by the mode of the channel: PWM 2 or forced off."""
-        mode = (self.ccmr2 if channel == 3 else self.ccmr1) >> 4 & 7
-        assert mode in (0b111, 0b100), f"a mode that nobody asked for: {mode}"
-        return self.length if mode == 0b111 else -self.length
-
-    def level(self, channel: int, is_low_at_rest: bool) -> Pulses:
-        rest = min(self.compare[channel - 1], self.arr + 1) * (self.psc + 1)
-        sign = -1 if is_low_at_rest else 1
-        return [sign * rest, -sign * (self.wave - rest)]
 
 
 class Signals(Trial):
@@ -464,51 +431,22 @@ class Signals(Trial):
             line.startswith(wanted) for line in second), *second)
 
     def be_a_key(self) -> None:
-        number = bytes.fromhex("0C 12 34 56 78 9A BC 05") + bytes(at * 7 & 0xFF for at in range(32))
-        wanted = [byte >> bit & 1 for byte in number for bit in range(8)]
-
-        def write(byte: int, one: Pulses, zero: Pulses) -> Pulses:
-            return [part for bit in range(8) for part in (one if byte >> bit & 1 else zero)]
-
+        number = bytes.fromhex("0C 12 34 56 78 9A BC 05")
+        memory = bytes(at * 7 & 0xFF for at in range(32))
         self.ok()
-        # The shortest and the longest that a reader may take: a reset, a one, a zero, and the start of a bit it reads. Then
-        # one at overdrive speed, with the times of upstream's own, which looks at a bit 2 us after it pulled the wire.
-        fast = [100, -480, 480, *write(0x3C, [-6, 64], [-60, 10])]
-        for words, before, reset, rest, one, zero, look, presence in (
-            ("a fast reader", [100], 480, 480, [-1, 60], [-60, 1], 15, 68),
-            ("a slow one", [100], 960, 480, [-15, 55], [-120, 10], 15, 68),
-            ("one at overdrive speed", fast, 70, 49, [-1, 8], [-8, 3], 2, 9),
-        ):
-            line = [*before, -reset, rest]
-            bits = []
+        for words, speed in SPEEDS.items():
             # Its number, and then its memory from the start on.
-            for command, count in (([0x33], 64), ([0xF0, 0, 0], len(wanted) - 64)):
-                for byte in command:
-                    line += write(byte, one, zero)
-                for _ in range(count):
-                    bits.append(len(line))
-                    line += one
+            reader = Reader(speed, ([0x33], 8), ([0xF0, 0, 0], 32))
             start = self.report()
-            self.give("ibutton", "line", ",".join(map(str, line)))
+            self.give("ibutton", "line", reader.signal)
             self.touch_until(lambda: self.look_at("ibutton", "line") != "busy", "the reader", "up")
             said = self.look_at("ibutton", "line")
             self.tell_load(start, self.pass_time(400))
-            moves = [(int(at) / 1000, level == "1") for at, level in (part.split() for part in said.split(",") if part)]
-            pulls = [(moves[at][0], moves[at + 1][0]) for at in range(0, len(moves) - 1, 2)]
-            at_reset = sum(map(abs, before)) + reset
-            here = [pull for pull in pulls if at_reset <= pull[0] < at_reset + rest]
-            self.tell(f"{words} is told that it is there",
-                      len(here) == 1 and here[0][0] <= at_reset + presence < here[0][1],
-                      ", ".join(f"after {low - at_reset:.1f} us, for {high - low:.1f} us" for low, high in here))
-            read, latest, shortest = [], 0.0, 1e9
-            for first in bits:
-                at, low, high = sum(map(abs, line[:first])), line[first], line[first + 1]
-                mine = [pull for pull in pulls if at <= pull[0] < at + abs(low) + high]
-                read.append(0 if any(pull[0] <= at + look < pull[1] for pull in mine) else 1)
-                for pull in mine:
-                    latest, shortest = max(latest, pull[0] - at), min(shortest, pull[1] - at)
-            self.tell(f"{words} reads its number and 32 bytes", read == wanted,
-                      f"it pulls {latest:.1f} us after the reader at the latest, and until {shortest:.1f} us at least")
+            reader.hear(said)
+            self.tell(f"{words} is told that it is there", reader.is_told, reader.presence)
+            self.tell(f"{words} reads its number and 32 bytes", reader.read == number + memory,
+                      f"it pulls {reader.latest:.1f} us after the reader at the latest, and until "
+                      f"{reader.shortest:.1f} us at least")
 
     # ----------------------------------------------------------------- sending
 
@@ -549,18 +487,7 @@ class Signals(Trial):
         self.tell("the timer goes around when it should", off <= 2, f"{off:.1f} ns off, which is what the emulator rounds")
 
     def played(self, timer: int) -> list[Turn]:
-        """The turns while the timer ran. The one that it starts with was put there by hand before."""
-        turns, now, is_on = [], None, False
-        for turn in self.turns(timer):
-            if turn.what == "u":
-                now = turn
-                if turn.is_on:
-                    turns.append(turn)
-            elif turn.is_on and not is_on and now:
-                now.at = turn.at
-                turns.append(now)
-            is_on = turn.is_on
-        return turns
+        return played(self.turns(timer))
 
     def judge_asking(self, said: str, at_hand: int = 0) -> bool:
         """Whether it says that all of it went out. The last low and high may both not count yet for whoever asks, which are
@@ -833,32 +760,6 @@ def with_highest_bit(message: str) -> str:
     if name == "RC5X":
         command = f"0x{int(command, 16) | 0x40:X}"
     return " ".join([name, address, command, *repeat])
-
-
-def whole_round(text: str) -> Pulses:
-    """Of a card, which goes from its end to its start."""
-    round_ = joined(unpack(text))
-    if (round_[0] > 0) == (round_[-1] > 0):
-        round_[0] += round_.pop()
-    return round_
-
-
-def off_round(heard: Pulses, round_: Pulses) -> int | None:
-    """How far the pulses are off at most from a signal that goes round and round, wherever it began."""
-    if len(heard) < 2 * len(round_):
-        return None
-    best = None
-    for start in range(len(round_)):
-        if (heard[0] > 0) != (round_[start] > 0):
-            continue
-        off = 0
-        for at, pulse in enumerate(heard):
-            off = max(off, abs(pulse - round_[(start + at) % len(round_)]))
-            if off > 1:
-                break
-        else:
-            best = off if best is None else min(best, off)
-    return best
 
 
 def main() -> int:

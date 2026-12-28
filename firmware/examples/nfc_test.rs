@@ -114,7 +114,6 @@ mod watch;
 use board::Board;
 use keys::Keys;
 use ports::near::{Antenna, Parts};
-use radios::{nfc, nfc_card, spi::Wires};
 use shared::{DisplayAndCard, Shared};
 use turns::Turns;
 
@@ -220,9 +219,10 @@ fn main() -> ! {
 #[embassy_executor::task]
 async fn draw(wires: display::Wires, panel: Panel, bus: &'static Turns<DisplayAndCard>) {
     const A_PICTURE: u32 = 64 * 3000;
-    let mut display = defmt::unwrap!(display::Display::start(wires, bus, panel).await);
+    display::start(wires, bus, panel);
     loop {
-        defmt::unwrap!(display.show(bus.take().await, &Frame::new()));
+        display::is_free().await;
+        display::show(&Frame::new()).await;
         asm::delay(A_PICTURE);
         REPORT.pictures.fetch_add(1, Relaxed);
         Timer::after_millis(20).await;
@@ -279,31 +279,7 @@ async fn answer(shared: &'static Shared) {
         let key = PRESSED.wait().await;
         // The turn ends with each key, so everything has to rest and to start again.
         let mut turn = shared.bench.take().await;
-        let bench = &mut *turn;
-        let near = Antenna::new(Parts {
-            chip: nfc::Parts {
-                wires: Wires {
-                    spi: bench.spi.reborrow(),
-                    clock: bench.spi_clock.reborrow(),
-                    input: bench.spi_in.reborrow(),
-                    output: bench.spi_out.reborrow(),
-                },
-                select: &mut bench.nfc_select,
-                interrupt: bench.nfc_or_rfid.reborrow(),
-                line: bench.line_2.reborrow(),
-                line_interrupt: &mut bench.line_2_interrupt,
-            },
-            wires: nfc_card::Parts {
-                timer: bench.timer_2.reborrow(),
-                dma: signals::Dma {
-                    first: bench.dma2_channel_1.reborrow(),
-                    second: bench.dma2_channel_2.reborrow(),
-                    rings: rings.reborrow(),
-                },
-            },
-            urgent: &mut bench.urgent,
-            random: pool,
-        });
+        let near = Antenna::new(Parts::new(&mut turn, rings.reborrow(), pool));
         let then = match key {
             Key::Up => Then::Be { quietly: false },
             Key::Left => Then::Be { quietly: true },

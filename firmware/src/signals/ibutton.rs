@@ -31,7 +31,7 @@ use embassy_stm32::{
 };
 use embassy_sync::{blocking_mutex::CriticalSectionMutex, waitqueue::AtomicWaker};
 use embassy_time::Timer;
-use oxiflipper_edges::{Action, Contact, Key, PER_MICRO, Responder, Slot, Tick, Waves, Width};
+use oxiflipper_edges::{Contact, Key, PER_MICRO, Slot, Tick, Waves, Width};
 use oxiflipper_ports::Heard;
 use oxiflipper_signal::{Level, Pulse, Source};
 
@@ -41,7 +41,10 @@ use super::{
     player::{Feed, Registers, play},
     read, write,
 };
-use crate::interrupts::{Direct, Interrupts, Running};
+use crate::{
+    header::answer::{Alarm, Device},
+    interrupts::{Direct, Interrupts, Running},
+};
 
 const TIMER_1: u8 = 1;
 const LINE: usize = 14;
@@ -191,33 +194,22 @@ impl Wire<'_> {
     }
 }
 
-/// Is a key for as long as this runs. It answers in the interrupts of the wire and of an alarm, because a reader looks 15
-/// us after it asks. At overdrive speed that is 2 us, and then it stays in the one of the wire until the reader is done.
+/// Is a key for as long as this runs. How it answers is in [`answer`](crate::header::answer).
 pub async fn be_key<K: Key + Send>(wire: Wire<'_>, key: &mut K) -> ! {
     let Wire { contact, line, edge, timer, alarm, pull } = wire;
     let _pull = Pull::off(pull);
-    let _timer = Clocked::new(timer);
-    pac::TIM1.psc().write_value(PER_MICRO as u16 - 1);
-    pac::TIM1.cr1().write(|w| {
-        w.set_opm(true);
-        // Only the end of the time asks for the interrupt, and not the start.
-        w.set_urs(Urs::CounterOnly);
-    });
-    pac::TIM1.egr().write(|w| w.set_ug(true));
-    pac::TIM1.dier().write(|w| w.set_uie(true));
-
-    let mut device = Device { responder: Responder::new(key), contact: open(contact) };
+    let mut device = Device::new(key, Line(open(contact)));
     let device: NonNull<dyn Answers + '_> = NonNull::from(&mut device);
     // SAFETY: this only says that it lives longer than it does. `_there` takes it away before it ends, also when this is
     // dropped, and whoever forgets this instead leaves it in place for good.
     let _there = There::put(unsafe { core::mem::transmute::<NonNull<dyn Answers + '_>, Place>(device) });
     let _watched = Watched::new(line);
-    let _alarm = alarm.run(|| {
-        if pac::TIM1.sr().read().uif() {
-            pac::TIM1.sr().write(|w| w.0 = !1);
+    let ring = || {
+        if Alarm::has_rung() {
             There::answer(|device| device.ring());
         }
-    });
+    };
+    let _alarm = Alarm::new(timer, || alarm.run(ring));
     let _edge = edge.run(|| {
         // The keys ask for the same interrupt.
         if pac::EXTI.pr(0).read().line(LINE) {
@@ -255,40 +247,25 @@ impl Drop for Watched<'_> {
     }
 }
 
-struct Device<'a, 'b, K> {
-    responder: Responder<&'a mut K>,
-    contact: Flex<'b>,
-}
-
 /// The two interrupts of a device, whatever its key is.
 trait Answers {
     fn moved(&mut self);
     fn ring(&mut self);
 }
 
-impl<K: Key> Answers for Device<'_, '_, K> {
+impl<K: Key> Answers for Device<K, Line<'_>> {
     fn moved(&mut self) {
-        let mut line = Line(&mut self.contact);
-        let Some(is_high) = line.moved() else { return };
-        let mut action = self.responder.moved(is_high, line.now());
-        if self.responder.is_fast() {
-            // What rings from here on is not this timer.
-            pac::TIM1.cr1().modify(|w| w.set_cen(false));
-            pac::TIM1.sr().write(|w| w.0 = !1);
-            action = self.responder.stay(&mut line, action);
-        }
-        self.act(action);
+        Device::moved(self);
     }
 
     fn ring(&mut self) {
-        let action = self.responder.ring();
-        self.act(action);
+        Device::ring(self);
     }
 }
 
-struct Line<'a, 'b>(&'a mut Flex<'b>);
+struct Line<'b>(Flex<'b>);
 
-impl Contact for Line<'_, '_> {
+impl Contact for Line<'_> {
     fn moved(&mut self) -> Option<bool> {
         let mut is_high = None;
         // An edge between the two would count now and ask for another interrupt too, so then it looks again.
@@ -309,25 +286,6 @@ impl Contact for Line<'_, '_> {
 
     fn let_go(&mut self) {
         self.0.set_high();
-    }
-}
-
-impl<K> Device<'_, '_, K> {
-    fn act(&mut self, action: Action) {
-        let time = match action {
-            Action::None => return,
-            Action::LetGo => return self.contact.set_high(),
-            Action::Pull(time) => {
-                self.contact.set_low();
-                time
-            }
-            Action::Wait(time) => time,
-        };
-        let timer = pac::TIM1;
-        timer.cr1().modify(|w| w.set_cen(false));
-        timer.cnt().write(|w| w.set_cnt(0));
-        timer.arr().write(|w| w.set_arr((time as u16).max(2) - 1));
-        timer.cr1().modify(|w| w.set_cen(true));
     }
 }
 

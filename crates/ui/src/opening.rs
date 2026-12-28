@@ -199,6 +199,7 @@ impl Opening {
         }
     }
 
+    #[inline(never)]
     pub fn show(&self, to: &mut dyn Eye, language: Language) {
         let title = Name(self.name.as_str());
         let mut see = |name, view: View<'_>| to.see("", name, Seen::View(&view));

@@ -15,6 +15,56 @@ name = "hostile"
 crate-type = ["staticlib"]
 test = false
 
+# It locks a file, for the trial of the keys.
+[[example]]
+name = "locker"
+crate-type = ["staticlib"]
+test = false
+
+[[example]]
+name = "hostile_cards"
+crate-type = ["staticlib"]
+test = false
+
+# It does each thing with a card, a contact key and a chip, for another one.
+[[example]]
+name = "cards"
+crate-type = ["staticlib"]
+test = false
+
+# The same for the pins: one that uses all of them, and one that asks for what no app may.
+[[example]]
+name = "wires"
+crate-type = ["staticlib"]
+test = false
+
+[[example]]
+name = "greedy"
+crate-type = ["staticlib"]
+test = false
+
+# These use the cards of 13.56 MHz, for the trial of that.
+[[example]]
+name = "nfc_hostile"
+crate-type = ["staticlib"]
+test = false
+
+[[example]]
+name = "nfc_own_reader"
+crate-type = ["staticlib"]
+test = false
+
+[[example]]
+name = "nfc_reads"
+crate-type = ["staticlib"]
+test = false
+
+# It uses the light and the radio, well and badly, for the trial of their drivers.
+[[example]]
+name = "radios"
+crate-type = ["staticlib"]
+test = false
+
 [features]
 # All of our apps, for `cargo apps`.
 every = ["dep:oxiflipper-apps"]
@@ -26,9 +76,12 @@ doctest = false
 
 [dependencies]
 oxiflipper-apps = { workspace = true, optional = true }
+# Only for its feature, which is then on in every app.
+oxiflipper-hash = { workspace = true, features = ["small"] }
 oxiflipper-program.workspace = true
 
 [dev-dependencies]
+oxiflipper-calls.workspace = true
 oxiflipper-design.workspace = true
 oxiflipper-kit.workspace = true
 

@@ -66,7 +66,7 @@ mod table;
 
 pub use console::LONGEST_LINE;
 pub use heard::Heard;
-pub use oxiflipper_protocol::oxi::Effect;
+pub use oxiflipper_protocol::oxi::{Effect, Operation};
 pub use oxiflipper_terminal::Arguments;
 pub use page::Page;
 pub use shell::{Greeting, Shell, Trust, Work};

@@ -15,7 +15,7 @@ use embassy_sync::blocking_mutex::CriticalSectionMutex;
 use oxiflipper_modules::{ALIGN, Shelf};
 
 /// How many things can be there at once. A script has the most: Momentum's own examples load up to 14 modules.
-const MOST: usize = 32;
+pub const MOST: usize = 32;
 
 unsafe extern "C" {
     // memory.x says where they are. Only their addresses mean something.
@@ -96,6 +96,12 @@ impl Arena {
         Some(Block { arena: self, range })
     }
 
+    /// Who has what, as it is now.
+    #[allow(dead_code, reason = "a trial can have no test that asks")]
+    pub fn look<T>(&self, look: impl FnOnce(&Shelf<MOST>) -> T) -> T {
+        self.shelf.lock(|shelf| look(&shelf.borrow()))
+    }
+
     /// The most bytes that a block could have now.
     #[allow(dead_code, reason = "only a script takes all that there is")]
     pub fn widest(&self) -> usize {
@@ -110,7 +116,7 @@ impl Arena {
 
     #[allow(dead_code, reason = "an app does not ask")]
     pub fn size(&self) -> usize {
-        self.shelf.lock(|shelf| shelf.borrow().size())
+        self.shelf.lock(|shelf| shelf.borrow().whole().len())
     }
 
     /// The least that was free since the start, in bytes.
@@ -138,6 +144,12 @@ impl<'a> Block<'a> {
         self.arena
     }
 
+    /// Whether something with this layout can be here.
+    #[allow(dead_code, reason = "only what an area keeps in a room asks")]
+    pub fn fits(&self, layout: Layout) -> bool {
+        self.range.len() >= layout.size() && self.range.start.is_multiple_of(layout.align())
+    }
+
     pub fn start(&self) -> NonNull<u8> {
         let start = self.arena.start;
         // SAFETY: the shelf only gives out what is in the arena.
@@ -156,6 +168,12 @@ impl<'a> Block<'a> {
         // SAFETY: only this has the range. The arena is outside of the program, so what is there before anyone writes it is
         // some number, and never undefined.
         unsafe { NonNull::slice_from_raw_parts(self.start(), self.range.len()).as_mut() }
+    }
+}
+
+impl AsMut<[u8]> for Block<'_> {
+    fn as_mut(&mut self) -> &mut [u8] {
+        self.bytes()
     }
 }
 

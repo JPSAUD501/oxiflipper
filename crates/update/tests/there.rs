@@ -5,7 +5,7 @@ use oxiflipper_pretend::{Device, run};
 use oxiflipper_storage::Storage;
 use oxiflipper_update::has_files;
 
-const PARTS: [Listed; 2] = [part("nfc", 40), part("subghz", 16)];
+const PARTS: [Listed; 2] = [part("nfc.mod", 40), part("subghz.mod", 16)];
 const OURS: Manifest = Manifest { build: Build([7; 16]), lent: &[], modules: &PARTS };
 
 const fn part(name: &'static str, image: u32) -> Listed {
@@ -24,16 +24,16 @@ fn the_files_are_there_with_each_part_of_this_build() {
     };
     let put = |name: &str, build: Build, image: usize| {
         let bytes = [&header(build, [1, 2, 3])[..], &vec![0; image + 4]].concat();
-        card.put(&format!("oxiflipper/parts/{name}.mod"), &bytes);
+        card.put(&format!("oxiflipper/parts/{name}"), &bytes);
     };
     assert_eq!(has_them(), Ok(false));
-    put("nfc", OURS.build, 40);
-    put("subghz", OURS.build, 16);
+    put("nfc.mod", OURS.build, 40);
+    put("subghz.mod", OURS.build, 16);
     assert_eq!(has_them(), Ok(false), "nobody knows which files came with it");
     card.put("Manifest", b"V:0\n");
     assert_eq!(has_them(), Ok(true));
-    put("subghz", Build([8; 16]), 16);
+    put("subghz.mod", Build([8; 16]), 16);
     assert_eq!(has_them(), Ok(false), "it is of another version");
-    put("subghz", OURS.build, 15);
+    put("subghz.mod", OURS.build, 15);
     assert_eq!(has_them(), Ok(false), "it was not copied to its end");
 }

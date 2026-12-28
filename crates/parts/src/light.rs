@@ -83,9 +83,15 @@ pub fn mixed(parts: [u8; 3], strength: u8) -> [Write; 3] {
     [[0x04, red], [0x03, green], [0x02, blue]]
 }
 
+/// Where the color and the display are, for who reads back what the part has.
+pub const COLOR: u8 = 0x02;
+pub const DISPLAY: u8 = 0x0e;
+/// Which light goes by which engine.
+pub const MAP: u8 = 0x70;
+
 /// How bright the display is, from 0 to 255.
 pub const fn display(level: u8) -> Write {
-    [0x0e, level]
+    [DISPLAY, level]
 }
 
 /// How the light of the display gets to another brightness.

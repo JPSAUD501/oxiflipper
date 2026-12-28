@@ -16,7 +16,7 @@ use crate::apart::apart;
 
 const FILE: &str = "/ext/.mods/list";
 const RAW: &str = "/ext/.mods/list.new";
-const MARK: [u8; 8] = *b"OXILST\0\x01";
+const MARK: [u8; 8] = *b"OXILST\0\x03";
 const HEAD: usize = 64;
 /// How many mods the list can have. What is on the card beyond that is not in it.
 const MOST: usize = 512;
@@ -131,8 +131,11 @@ impl Mods {
                     }
                 }
                 Ok(Some(Seen::Left | Seen::TooLong(_))) => {}
-                // The card never had a mod.
-                Ok(None) | Err(Error::NotFound) => return Ok(None),
+                Ok(None) => return Ok(None),
+                // The card never had a mod, or the folder went away meanwhile.
+                Err(Error::NotFound) => {}
+                // One folder that makes no sense takes none of the others with it.
+                Err(Error::Corrupt | Error::Damaged) if !in_apps(self.0.path()).is_empty() => {}
                 Err(error) => return Err(error),
             }
         }
