@@ -20,6 +20,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let folder = env::var("OUT_DIR")?;
     fs::write(Path::new(&folder).join("memory.x"), memory()?)?;
     println!("cargo::rustc-link-search={folder}");
+    // Functions of the same bytes are there once, and so are constants. Then two of them can have one address, which nobody
+    // here counts on: wakers and rows of a table are compared, and two that are the same do the same.
+    println!("cargo::rustc-link-arg=--icf=all");
+    println!("cargo::rustc-link-arg=--ignore-data-address-equality");
 
     fs::write(Path::new(&folder).join("built.rs"), built()?)?;
 
