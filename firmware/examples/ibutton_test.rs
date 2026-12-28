@@ -240,7 +240,8 @@ impl Write for Said {
 
 /// What the works of this area need of the firmware, beside the parts of the chip.
 struct Room {
-    runner: Runner<Order<Work>, area::Found, 4>,
+    /// Each with the part of the area that wants it.
+    runner: Runner<(u8, Order<Work>), area::Found, 4>,
     /// How the last work ended, by itself. There is none for one that was dropped.
     ending: Cell<Option<Ending>>,
 }
@@ -323,7 +324,7 @@ async fn work(arena: &'static Arena, shared: &'static Shared, desk: OwnDesk, roo
     let rings = &mut Rings::new(place(arena).write([const { [const { AtomicU32::new(0) }; 512] }; 2]));
     let shelf = place(arena).write(area::Shelf::new());
     loop {
-        let (running, order) = room.runner.next().await;
+        let (running, (part, order)) = room.runner.next().await;
         let Order { number, work, permit, place, .. } = order;
         let Work::Ibutton(work) = work else { continue };
         DROP.reset();
@@ -357,7 +358,7 @@ async fn work(arena: &'static Arena, shared: &'static Shared, desk: OwnDesk, roo
                 area::Bench { contact: &mut { pins }, files: Files::new(desk.card()), clock: &Ticking, shelf };
             let tell = running.tell();
             let (permit, stop) = (permit.as_ref(), running.stop());
-            let does = running.run(&Ticking, || bench.run(&work, place.opening, permit, stop, &tell));
+            let does = running.run(&Ticking, || bench.run_part(part, &work, place.opening, permit, stop, &tell));
             room.ending.set(match select(does, DROP.wait()).await {
                 Either::First(ending) => ending,
                 Either::Second(()) => {
@@ -526,6 +527,7 @@ async fn run(device: Device, display: display::Wires, keys: keys::Wires, arena: 
         let number = jobs + 1;
         let Some(order) = shell.order(|_| Some(number)) else { continue };
         jobs = number;
+        let part = order.work.part.part;
         let Some(order) = shell.whole(order) else {
             shell.tell(number, Told::Over(Ending::Stopped));
             continue;
@@ -548,7 +550,7 @@ async fn run(device: Device, display: display::Wires, keys: keys::Wires, arena: 
                 let is_at_pins = is_key
                     || matches!(work, W::Read(_) | W::Look | W::Search { .. } | W::Copy { .. } | W::CopyMemory { .. });
                 let effect = order.work.effect();
-                match room.runner.start(Job { number, effect, needs: Needs::IBUTTON, work: order }) {
+                match room.runner.start(Job { number, effect, needs: Needs::IBUTTON, work: (part, order) }) {
                     Ok(()) => going = Some(Going { number, is_at_pins, is_key }),
                     Err(_) => _ = shell.tell(number, Told::Over(Ending::Failed(ProblemCode::Busy))),
                 }

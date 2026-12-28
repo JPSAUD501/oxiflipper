@@ -220,12 +220,7 @@ impl Room {
             (Work::Files(work), Some(Held::Files(held))) => {
                 let tell = running.tell();
                 let worker = files::Worker { card: desk, images: Some(&self.images), clock, stop, tell: &tell };
-                match part {
-                    0 => worker.look(&work, held).await,
-                    1 => worker.run_errand(&work, held, permit.as_ref()).await,
-                    2 => worker.run_job(&work, permit.as_ref()).await,
-                    _ => worker.run_unpacking(&work, permit.as_ref(), &mut memory.window).await,
-                }
+                worker.run(part, &work, held, permit.as_ref(), Some(&mut memory.window)).await
             }
             (Work::Subghz(work), Some(Held::Subghz(held))) => {
                 let changes = running.changes();
@@ -269,14 +264,14 @@ impl Room {
             (Work::Rfid(work), _) => {
                 let (files, coil, tell) = (Files::new(desk), &mut self.device.coil.clone(), running.tell());
                 let ports = rfid::Ports { files, coil, clock, random, permit: permit.as_ref() };
-                ended(rfid::work(&work, ports, stop, &tell).await)
+                ended(rfid::work(part, &work, ports, stop, &tell).await)
             }
             (Work::Ibutton(work), _) => {
                 let mut contact = self.device.contacts.clone();
                 let shelf = &mut memory.shelf;
                 let mut bench = ibutton::Bench { contact: &mut contact, files: Files::new(desk), clock, shelf };
                 let (opening, permit) = (order.place.opening, permit.as_ref());
-                bench.run(&work, opening, permit, stop, &running.tell()).await
+                bench.run_part(part, &work, opening, permit, stop, &running.tell()).await
             }
             (Work::Badusb(work), Some(Held::Badusb(held))) => {
                 let (files, tell) = (Files::new(desk), running.tell());

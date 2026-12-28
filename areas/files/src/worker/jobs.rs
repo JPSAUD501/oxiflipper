@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What takes long, or is only done for a program: copies, moves between the card and a disk image, archives, and the way
-//! back from the trash.
+//! What takes long, or is only done for a program: copies, and moves between the card and a disk image.
 
 use core::{cell::Cell, pin::pin};
 
@@ -44,9 +43,7 @@ impl Worker<'_> {
 
     async fn begin_job(&self, work: &Work, permit: &Permit) -> Done {
         let (from, to) = match work {
-            Work::Copy { from, to, .. } | Work::Move { from, to, .. } | Work::Pack { from, to } => (from, to),
-            Work::MakeImage { path, megabytes } => return self.make_image(path.as_str(), *megabytes).await,
-            Work::Restore { id } => return self.outside().restore(*id).await,
+            Work::Copy { from, to, .. } | Work::Move { from, to, .. } => (from, to),
             _ => return Err(NOT_OURS),
         };
         let images = self.images_of(from, to).await?;
@@ -58,7 +55,7 @@ impl Worker<'_> {
             Work::Move { parts, on_taken, merges, .. } => {
                 pin!(self.move_to(images, paths, &Ends::of(parts), (*on_taken, *merges), permit)).await
             }
-            _ => pin!(self.pack(images, paths.0, paths.1)).await,
+            _ => Err(NOT_OURS),
         })
     }
 
@@ -185,26 +182,6 @@ impl Worker<'_> {
         Ok(())
     }
 
-    async fn pack(&self, images: ImagesOf<'_>, from: &str, to: &str) -> Done {
-        // The head of each thing and what fills its last block, at most.
-        const MORE: u64 = 1024;
-        let (from, to) = (inside(images.from, from), inside(images.to, to));
-        let (from, to) = (from.as_str(), to.as_str());
-        let prepare = async |on: On<'_>, there: On<'_>| {
-            there.refuse_taken(&mut there.files(), to, &[]).await?;
-            let all = on.measure(&mut on.files(), from, &[]).await?;
-            let heads = (u64::from(all.files) + u64::from(all.folders) + 2) * MORE;
-            there.check_room(all.bytes.saturating_add(heads)).await?;
-            Ok::<_, Cut>(all)
-        };
-        let all = pin!(self.with_both(images, prepare)).await?;
-        let pack = async |between: Between<'_, '_>, watch: Watch<'_>| trash::pack(between, from, to, watch).await;
-        pin!(self.through(images, all.bytes, pack)).await?;
-        self.tell.fact(Found::Count(all.files)).await;
-        self.now_in(images.to, to, false).await;
-        Ok(())
-    }
-
     pub(crate) async fn now_in(&self, image: Option<&str>, path: &str, is_folder: bool) {
         let path = known(image, path).unwrap_or_default();
         self.tell.fact(Found::Now { path, is_folder, favorite: None }).await;
@@ -212,12 +189,6 @@ impl Worker<'_> {
 }
 
 impl On<'_> {
-    async fn restore(&self, id: u32) -> Done {
-        let trash::Back { path, is_folder, favorite } = trash::restore(&mut self.files(), id).await?;
-        self.tell.fact(Found::Now { path, is_folder, favorite }).await;
-        Ok(())
-    }
-
     /// The path that something gets when it wants this one.
     async fn place_for(
         &self,

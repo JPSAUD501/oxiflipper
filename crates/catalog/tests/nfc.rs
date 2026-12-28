@@ -138,7 +138,7 @@ async fn works(room: &Room) {
         // The list that a card is chosen from.
         if let (Work::Files(work), Held::Files(held)) = (&work, &mut lent.1) {
             let worker = Worker { card: &room.desks[0], images: None, clock, stop, tell: &running.tell() };
-            let ended = running.run(clock, || worker.run_errand(work, held, permit.as_ref())).await;
+            let ended = running.run(clock, || worker.run(room.part.get(), work, held, permit.as_ref(), None)).await;
             room.held.replace(Some(lent));
             room.result.set(ended);
             continue;

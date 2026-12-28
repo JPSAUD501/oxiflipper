@@ -164,10 +164,7 @@ impl World {
                 let tell = running.tell();
                 let (card, stop) = (&self.desks[0], running.stop());
                 let worker = files::Worker { card, images: None, clock, stop, tell: &tell };
-                let does = async || match part {
-                    0 => worker.look(work, held).await,
-                    _ => worker.run_errand(work, held, order.permit.as_ref()).await,
-                };
+                let does = async || worker.run(part, work, held, order.permit.as_ref(), None).await;
                 ending.set(running.run(clock, does).await);
             });
             tasks.add(async {

@@ -43,6 +43,7 @@ pub struct InfraredLight<'b, 'p> {
     state: State<'b, 'p>,
 }
 
+#[expect(clippy::large_enum_variant, reason = "there is only one, and no heap for it")]
 enum State<'b, 'p> {
     Rests,
     /// Somebody still makes room on the pin.

@@ -108,15 +108,6 @@ impl Files {
             }
             Screen::Lend { lent, how } => lent.show(*how, to, sight.language()),
             Screen::Note(note, _) => self.show_note(*note, to, sight),
-            Screen::Answer { is_over, .. } => {
-                let title = sight.say(FILES);
-                if *is_over {
-                    let heading = sight.say(Both("Files read", "Arquivos lidos"));
-                    return to.view("answer", &View::new(title, message(Picture::Icon(Icon::Check), heading, "")));
-                }
-                let content = Content::Loading(sight.say(Both("Reading files", "Lendo arquivos")));
-                to.view("answer", &View { back: Some(sight.say(common::STOP)), ..View::new(title, content) });
-            }
             _ => {}
         }
     }

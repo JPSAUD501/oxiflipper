@@ -82,7 +82,7 @@ fn the_country_of_an_animal_has_its_name() {
             random: &device.random,
             permit: None,
         };
-        running.run(&device.clock, || rfid::work(&work, ports, stop, &tell)).await
+        running.run(&device.clock, || rfid::keep(&work, ports, stop, &tell)).await
     });
     let mut found = Vec::new();
     loop {

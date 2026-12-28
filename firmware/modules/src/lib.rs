@@ -64,12 +64,16 @@ parts! {
         1, "files-errands.mod", |job| job.ports.worker(job.stop, &job.tell).run_errand(job.work, job.held, job.permit);
         2, "files-jobs.mod", |job| job.ports.worker(job.stop, &job.tell).run_job(job.work, job.permit);
         3, "files-unpack.mod", |job| ports::files::unpack(job);
+        4, "files-delete.mod", |job| job.ports.worker(job.stop, &job.tell).run_deleting(job.work, job.permit);
+        5, "files-make.mod", |job| job.ports.worker(job.stop, &job.tell).run_making(job.work, job.permit);
+        6, "files-answer.mod", |job| job.ports.worker(job.stop, &job.tell).answer(job.work);
     }
     Find, for<'p> FindPorts<'p> {
         0, "find.mod", |job| ports::find::work(job);
     }
     Ibutton, for<'p> IbuttonPorts<'p> {
         0, "ibutton.mod", |job| ports::ibutton::work(job);
+        1, "ibutton-copy.mod", |job| ports::ibutton::copy(job);
     }
     Infrared, for<'p> InfraredPorts<'p> {
         0, "infrared.mod", |job| infrared::run(job.work, job.ports, job.held, job.stop, &job.tell);

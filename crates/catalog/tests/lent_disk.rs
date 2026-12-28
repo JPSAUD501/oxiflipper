@@ -49,9 +49,9 @@ impl Seat {
             let ending = match (&mut held, part) {
                 (None, _) => running.run(clock, || lends.run(work, permit)).await,
                 (Some(_), _) if matches!(work, Do::Lend { .. }) => running.run(clock, || lends.run(work, permit)).await,
-                (Some(Held::Files(held)), 0) => running.run(clock, || worker.look(work, held)).await,
-                (Some(Held::Files(held)), 1) => running.run(clock, || worker.run_errand(work, held, permit)).await,
-                (Some(Held::Files(_)), _) => running.run(clock, || worker.run_job(work, permit)).await,
+                (Some(Held::Files(held)), part) => {
+                    running.run(clock, || worker.run(part, work, held, permit, None)).await
+                }
                 (Some(_), _) => panic!("the screen is of the files"),
             };
             self.back.set(held.map(|held| (order.place, held)));

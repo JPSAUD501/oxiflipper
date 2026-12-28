@@ -433,9 +433,7 @@ async fn in_front(bench: &Bench, mut desk: OwnDesk, disk: &OwnDisk) {
         let does = async {
             match (work, task.part) {
                 (area::Work::Lend { .. }, _) => lends.run(work, permit).await,
-                (_, 0) => worker.look(work, &mut held).await,
-                (_, 1) => worker.run_errand(work, &mut held, permit).await,
-                _ => worker.run_job(work, permit).await,
+                (_, part) => worker.run(part, work, &mut held, permit, None).await,
             }
         };
         let ending = running.run(&Ticking, || noted(0, does)).await;
