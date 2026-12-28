@@ -31,9 +31,8 @@ use oxiflipper_trash::{Who, read, restore};
 use oxiflipper_ui::{Ending, Language, Order, Ticket, Told, Work as _};
 use oxiflipper_update::Workspace;
 
-#[path = "../../update/tests/common/mod.rs"]
-mod common;
-mod device;
+use crate::common;
+use crate::device;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const NEW: &str = "/ext/update/new/update.fuf";

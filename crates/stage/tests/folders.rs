@@ -3,7 +3,7 @@
 //! Folders with all that is in them, new names and the images of disks: what takes more than one call of the card, and
 //! may be stopped, or go wrong, between any two of them.
 
-mod common;
+use crate::common;
 
 use std::{cell::RefCell, collections::BTreeMap};
 

@@ -2,9 +2,7 @@
 
 //! The pins on top: one by one, with a bus, and the 5 V.
 
-mod common;
-#[path = "common/plain.rs"]
-mod plain;
+use crate::plain;
 
 use oxiflipper_design::Key;
 use oxiflipper_kit::{
