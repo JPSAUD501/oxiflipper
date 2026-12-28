@@ -467,13 +467,16 @@ impl oxiflipper_ui::Work for Work {
             | Self::ReadRegion
             | Self::ReadOwn
             | Self::ReadLists => Effect::Reads,
-            // The last one is what was left of the first, and writes what that does.
+            // The last three are what was left of the first, and write what that does. The person was asked when something
+            // would be lost. It is done later, when no key says it any more, so none of them can wait for one.
             Self::Listen(_)
             | Self::Record(_)
             | Self::Find(_)
             | Self::Learn(_)
+            | Self::Follow { from: Stream::Air(_), .. }
             | Self::Settle { .. }
-            | Self::Follow { from: Stream::Air(_), .. } => Effect::Listens,
+            | Self::StartOver
+            | Self::Remove(_) => Effect::Listens,
             Self::Save { .. }
             | Self::Make { .. }
             | Self::Create { .. }
@@ -481,7 +484,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::RecordTo { .. }
             | Self::Keep { .. }
             | Self::ChangeLists(_) => Effect::Changes,
-            Self::Change { .. } | Self::StartOver | Self::Remove(_) => Effect::Replaces,
+            Self::Change { .. } => Effect::Replaces,
             Self::Send(_) | Self::Repeat(_) => Effect::Sends,
         }
     }
