@@ -8,8 +8,10 @@ use oxiflipper_ports::{Desk, Files, Slot, Stop, serve};
 use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_storage::{Error, Fault, Stamp, Storage};
 use oxiflipper_trash::{
-    Back, End, MOST, Measured, Put, Who, clear, copy, empty, measure, merge, page, put, read, restore, totals, unpack,
+    Back, Between, End, MOST, Measured, Put, Watch, Who, clear, copy, empty, measure, merge, pack, page, put, read,
+    restore, totals, unpack, unpacked_size,
 };
+use oxiflipper_update::Workspace;
 
 const NOW: Stamp = Stamp { year: 2026, month: 12, day: 25, hour: 14, minute: 30, second: 0 };
 const ROOM: u64 = 1 << 20;
@@ -188,15 +190,137 @@ fn an_archive_is_there_whole_or_not_at_all() {
     let out = [member("../out.txt", b'0', b"x"), vec![0; 1024]].concat();
     let room = Room::new(&[("a.tar", &tar), ("half.tar", &half), ("out.tar", &out), ("no.tar", b"nothing")]);
     let unpack = |archive: &str, to: &str| {
-        let stop = Stop::new();
-        room.run(async |files| unpack(files, archive, to, &stop, &mut |_| {}).await)
+        let (stop, mut space) = (Stop::new(), Box::new(Workspace::new()));
+        room.run(async |files| {
+            unpack(
+                Between::One(files),
+                archive,
+                to,
+                &mut space,
+                Watch { stop: &stop, each: &mut |_| {}, has_begun: &Cell::new(false) },
+            )
+            .await
+        })
     };
     assert_eq!(unpack("/ext/a.tar", "/ext/new"), Ok((End::Whole, 2)));
     assert_eq!(room.device.card.file("new/a/one.txt").as_deref(), Some(&[7; 600][..]));
     assert_eq!(room.device.card.file(&format!("new/{long}")).as_deref(), Some(&b"two"[..]));
     assert_eq!(unpack("/ext/out.tar", "/ext/out"), Err(Error::BadName));
     assert_eq!(unpack("/ext/no.tar", "/ext/no"), Err(Error::Corrupt));
+    assert_eq!(unpack("/ext/half.tar", "/ext/half"), Err(Error::Corrupt));
     assert_eq!(room.names(""), ["a.tar", "half.tar", "new", "no.tar", "out.tar"]);
+}
+
+/// They were made with the scripts of Momentum: see `make.py` beside them.
+#[test]
+fn the_packed_archives_of_momentum_open_and_damaged_ones_leave_nothing() {
+    const GZIP: &[u8] = include_bytes!("../../update/tests/momentum/package/resources.tar.gz");
+    const HEATSHRINK: &[u8] = include_bytes!("../../update/tests/momentum/resources.ths");
+    let mut wrong = GZIP.to_vec();
+    // Only the sum at the end tells.
+    wrong[GZIP.len() - 8] ^= 1;
+    let files = [("a.TAR.GZ", GZIP), ("a.tgz", GZIP), ("a.ths", HEATSHRINK), ("wrong.tgz", &wrong)];
+    let room = Room::new(&[&files[..], &[("cut.ths", &HEATSHRINK[..5000])]].concat());
+    let mut space = Box::new(Workspace::new());
+    let mut unpack = |archive: &str, to: &str| {
+        let stop = Stop::new();
+        room.run(async |files| {
+            unpack(
+                Between::One(files),
+                archive,
+                to,
+                &mut space,
+                Watch { stop: &stop, each: &mut |_| {}, has_begun: &Cell::new(false) },
+            )
+            .await
+        })
+    };
+    for (at, name) in ["a.TAR.GZ", "a.tgz", "a.ths"].into_iter().enumerate() {
+        assert_eq!(unpack(&format!("/ext/{name}"), &format!("/ext/{at}")), Ok((End::Whole, 5)), "{name}");
+        let file = |path: &str| room.device.card.file(&format!("{at}/{path}")).expect("a file");
+        assert_eq!(file("infrared/assets/tv.ir"), b"Filetype: IR library file\nVersion: 1\n# Model\n".repeat(40));
+        assert_eq!(file("apps/Games/snake.fap"), room.device.card.file("0/apps/Games/snake.fap").expect("a file"));
+    }
+    assert_eq!(unpack("/ext/wrong.tgz", "/ext/new"), Err(Error::Corrupt));
+    assert_eq!(unpack("/ext/cut.ths", "/ext/new"), Err(Error::Corrupt));
+    assert!(!room.names("").contains(&"new".to_owned()));
+    let size = room.run(async |files| unpacked_size(files, "/ext/a.tgz").await).expect("a file");
+    assert!(size > 10_000 && size.is_multiple_of(512));
+}
+
+#[test]
+fn what_was_packed_comes_out_as_it_was() {
+    let long = format!("notes/{}/{}.txt", "folder é".repeat(8), "n".repeat(60));
+    let files = [("notes/one.txt", &[7; 600][..]), ("notes/none.txt", b""), (&*long, b"deep"), (".trash/1/x", b"-")];
+    let room = Room::new(&files);
+    let (stop, mut space) = (Stop::new(), Box::new(Workspace::new()));
+    let pack = |from: &str, to: &str| {
+        room.run(async |files| {
+            pack(Between::One(files), from, to, Watch { stop: &stop, each: &mut |_| {}, has_begun: &Cell::new(false) })
+                .await
+        })
+    };
+    assert_eq!(pack("/ext", "/ext/all.tar"), Ok(End::Whole));
+    assert_eq!(pack("/ext/notes/one.txt", "/ext/one.tar"), Ok(End::Whole));
+    let mut unpack = |archive: &str, to: &str| {
+        room.run(async |files| {
+            unpack(
+                Between::One(files),
+                archive,
+                to,
+                &mut space,
+                Watch { stop: &stop, each: &mut |_| {}, has_begun: &Cell::new(false) },
+            )
+            .await
+        })
+    };
+    assert_eq!(unpack("/ext/all.tar", "/ext/new"), Ok((End::Whole, 3)));
+    assert_eq!(unpack("/ext/one.tar", "/ext/one"), Ok((End::Whole, 1)));
+    for (path, bytes) in &files[..3] {
+        assert_eq!(room.device.card.file(&format!("new/ext/{path}")).as_deref(), Some(*bytes), "{path}");
+    }
+    assert_eq!(room.names("one"), ["one.txt"]);
+}
+
+/// The card goes out after each block that is written, one after the other, and the same one comes back.
+#[test]
+fn a_copy_goes_on_with_the_card_that_it_began_on_and_with_no_other() {
+    for writes in 0.. {
+        let room = Room::new(&[("nfc/a.nfc", &[1; 900]), ("nfc/in/b.nfc", b"2")]);
+        let stop = Stop::new();
+        let has_begun = Cell::new(false);
+        let copy = |breaks: bool| {
+            let watch = Watch { stop: &stop, each: &mut |_| {}, has_begun: &has_begun };
+            room.run(async |files| {
+                if breaks {
+                    room.device.card.fail_after(writes, Fault::Gone);
+                }
+                copy(Between::One(files), "/ext/nfc", "/ext/new", &[], watch).await
+            })
+        };
+        let first = copy(true);
+        room.device.card.heal();
+        if first.is_ok() {
+            assert!(writes > 0);
+            break;
+        }
+        assert_eq!(first, Err(Error::Gone));
+        match copy(false) {
+            Ok(End::Whole) => {
+                assert_eq!(room.device.card.file("new/a.nfc").as_deref(), Some(&[1; 900][..]));
+                assert_eq!(room.device.card.file("new/in/b.nfc").as_deref(), Some(&b"2"[..]));
+            }
+            // It was over, and the card was out before anybody heard of it.
+            end => assert_eq!(end, Err(Error::Exists)),
+        }
+        assert_eq!(room.names("nfc"), ["a.nfc", "in"]);
+    }
+    // Nothing on this one says that it began there.
+    let other = Room::new(&[("nfc/a.nfc", b"1")]);
+    let (stop, has_begun) = (Stop::new(), Cell::new(true));
+    let watch = Watch { stop: &stop, each: &mut |_| {}, has_begun: &has_begun };
+    let end = other.run(async |files| copy(Between::One(files), "/ext/nfc", "/ext/new", &[], watch).await);
+    assert_eq!((end, other.names("")), (Err(Error::Changed), vec!["nfc".to_owned()]));
 }
 
 #[test]
@@ -209,7 +333,16 @@ fn a_copy_that_is_stopped_leaves_nothing() {
                 stop.stop();
             }
         };
-        room.run(async |files| copy(files, "/ext/nfc", "/ext/new", &[], stop, &mut each).await)
+        room.run(async |files| {
+            copy(
+                Between::One(files),
+                "/ext/nfc",
+                "/ext/new",
+                &[],
+                Watch { stop, each: &mut each, has_begun: &Cell::new(false) },
+            )
+            .await
+        })
     };
     assert_eq!(copied(&stop, 20_000), Ok(End::Stopped));
     assert_eq!(room.names(""), ["nfc", "other"]);

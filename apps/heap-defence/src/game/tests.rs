@@ -15,8 +15,8 @@ fn seen(game: &Game, is_hit: bool) -> String {
     };
     let (rows, is_hit) = (game.rows, u8::from(is_hit));
     let mut line = format!("{rows} {is_hit} {column},{row},{way},{leaped},{walked},{leaps} ");
-    for (row, blocks) in game.field.iter().enumerate().skip(TOP) {
-        for block in blocks {
+    for (row, blocks) in game.field.iter().enumerate().take(WIDE.rows).skip(TOP) {
+        for block in &blocks[..WIDE.columns] {
             let Some(Block { falls, look }) = block else {
                 line.push('.');
                 continue;
@@ -24,7 +24,7 @@ fn seen(game: &Game, is_hit: bool) -> String {
             let look = if let Look::Whole(look) = look { look + 1 } else { 0 };
             write!(line, "{look}{}", char::from(b'a' + falls)).expect("there is room");
         }
-        line.push_str(if row == FLOOR { "" } else { "/" });
+        line.push_str(if row == game.floor() { "" } else { "/" });
     }
     line
 }
@@ -37,7 +37,7 @@ fn a_game_goes_as_in_momentum() {
             (digits.next().expect("a column") as usize, digits.next().expect("a kind") as u8 - 1)
         });
         let mut theirs = case.all("seen");
-        let mut game = Game::new();
+        let mut game = Game::new(WIDE);
         let (mut steps, mut is_hit) = (0, false);
         for key in case.get("moves").chars() {
             match key {
@@ -62,7 +62,7 @@ fn a_game_goes_as_in_momentum() {
 
 #[test]
 fn a_key_moves_the_person_for_as_long_as_it_is_down() {
-    let mut game = Game::new();
+    let mut game = Game::new(WIDE);
     let mut random = Random::new(1);
     let mut walk = |game: &mut Game, steps: u8| {
         for _ in 0..steps {
@@ -71,25 +71,25 @@ fn a_key_moves_the_person_for_as_long_as_it_is_down() {
         game.person.column
     };
     game.press_side(Way::Left);
-    assert_eq!(walk(&mut game, 3 * STRIDE), COLUMNS / 2 - 3);
+    assert_eq!(walk(&mut game, 3 * STRIDE), WIDE.columns / 2 - 3);
     // The other one as well, and then the first is still down.
     game.press_side(Way::Right);
-    assert_eq!(walk(&mut game, STRIDE), COLUMNS / 2 - 2);
+    assert_eq!(walk(&mut game, STRIDE), WIDE.columns / 2 - 2);
     game.release_side(Way::Right);
-    assert_eq!(walk(&mut game, 2 * STRIDE), COLUMNS / 2 - 4);
+    assert_eq!(walk(&mut game, 2 * STRIDE), WIDE.columns / 2 - 4);
     game.release_side(Way::Left);
-    assert_eq!(walk(&mut game, 2 * STRIDE), COLUMNS / 2 - 4);
+    assert_eq!(walk(&mut game, 2 * STRIDE), WIDE.columns / 2 - 4);
 }
 
 /// In Momentum the display says when, so there is nothing to compare it with.
 #[test]
 fn what_is_left_of_a_box_goes_away_by_itself() {
-    let mut game = Game::new();
+    let mut game = Game::new(WIDE);
     let mut random = Random::new(1);
-    game.field[FLOOR][0] = Some(Block { falls: 0, look: Look::Broken });
+    game.field[WIDE.rows - 1][0] = Some(Block { falls: 0, look: Look::Broken });
     let steps = (0..100).take_while(|_| {
         game.step(&mut random);
-        game.field[FLOOR][0].is_some()
+        game.field[WIDE.rows - 1][0].is_some()
     });
     assert_eq!(steps.count(), usize::from(DUST) - 1);
 }

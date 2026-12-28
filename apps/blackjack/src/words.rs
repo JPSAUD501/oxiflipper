@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::Line;
-use oxiflipper_kit::Both;
+use oxiflipper_kit::{Both, Language};
 
 use crate::{Notice, round::Outcome};
 
@@ -16,7 +16,6 @@ pub struct Words {
     pub open: &'static str,
     pub money: &'static str,
     pub best: &'static str,
-    pub not_saved: &'static str,
 
     pub starts_with: &'static str,
     pub price: &'static str,
@@ -40,8 +39,6 @@ pub struct Words {
     lost: &'static str,
     busted: &'static str,
     drawn: &'static str,
-    /// Between a number and its part, as the language has it.
-    pub point: char,
 }
 
 pub const WORDS: Both<Words> = Both {
@@ -56,7 +53,6 @@ pub const WORDS: Both<Words> = Both {
         open: "Open",
         money: "Money",
         best: "Best",
-        not_saved: "Not saved",
         starts_with: "Start with",
         price: "Bet",
         card: "Card takes",
@@ -75,7 +71,6 @@ pub const WORDS: Both<Words> = Both {
         lost: "You lose",
         busted: "Over 21",
         drawn: "Draw",
-        point: '.',
     },
     portuguese: Words {
         title: "Blackjack",
@@ -88,7 +83,6 @@ pub const WORDS: Both<Words> = Both {
         open: "Abrir",
         money: "Saldo",
         best: "Recorde",
-        not_saved: "Não salvo",
         starts_with: "Começa com",
         price: "Aposta",
         card: "Carta leva",
@@ -107,7 +101,6 @@ pub const WORDS: Both<Words> = Both {
         lost: "Você perdeu",
         busted: "Passou de 21",
         drawn: "Empate",
-        point: ',',
     },
 };
 
@@ -135,6 +128,6 @@ pub fn dollars(amount: u32) -> Line {
 }
 
 /// "0.8 s"
-pub fn seconds(time: u32, words: &Words) -> Line {
-    Line::from_format(format_args!("{}{}{} s", time / 1000, words.point, time / 100 % 10))
+pub fn seconds(time: u32, language: Language) -> Line {
+    language.number(format_args!("{}.{} s", time / 1000, time / 100 % 10))
 }

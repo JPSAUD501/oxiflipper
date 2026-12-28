@@ -1,0 +1,3 @@
+This is the first version. It is new, and some things may not work yet.
+What is on your card stays as it is.
+Hold Back anywhere to lock, turn or silence the device.

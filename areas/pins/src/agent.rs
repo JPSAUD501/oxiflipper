@@ -66,19 +66,31 @@ enum Lends {
     Listens(ModulesLookResultListens),
 }
 
-/// The screen for it, and when its work is over. Only debug mode has what can break the device.
-pub(crate) fn open(request: &Request<'_>, options: &Options, is_debug: bool) -> Result<(Current, Until), ProblemCode> {
+/// Puts the screen for it in place of this tool, and says when its work is over. Only debug mode has what can break the
+/// device.
+pub(crate) fn open(
+    request: &Request<'_>,
+    options: &Options,
+    is_debug: bool,
+    tool: &mut Current,
+) -> Result<Until, ProblemCode> {
     let lasts = |for_ms| if for_ms == 0 { Until::Stopped } else { Until::After(for_ms) };
     Ok(match request {
-        Request::PinsLook => (Current::Header(Header::first()), Until::Once),
-        Request::PinsSet(set) => (Current::Control(Control::driving(drives(set, is_debug)?)), lasts(set.for_ms)),
+        Request::PinsLook => {
+            *tool = Current::Header(Header::first());
+            Until::Once
+        }
+        Request::PinsSet(set) => {
+            *tool = Current::Control(Control::driving(drives(set, is_debug)?));
+            lasts(set.for_ms)
+        }
         Request::PinsPower(power) => {
-            let tool = match power.rail {
+            *tool = match power.rail {
                 PinsPowerRail::FiveVolts => Current::Home(Home::turning(power.is_on)),
                 PinsPowerRail::ThreeVolts if is_debug => Current::Header(Header::turning(power.is_on)),
                 PinsPowerRail::ThreeVolts => return Err(ProblemCode::Invalid),
             };
-            (tool, Until::Stopped)
+            Until::Stopped
         }
         Request::PinsWatch(PinsWatch { pin, pull, for_ms }) => {
             let pin = numbered(*pin, is_debug).ok_or(ProblemCode::Invalid)?;
@@ -88,29 +100,45 @@ pub(crate) fn open(request: &Request<'_>, options: &Options, is_debug: bool) -> 
                 PinsWatchPull::Down => Pull::Down,
             };
             let until = if *for_ms == 0 { Until::Once } else { Until::After(*for_ms) };
-            (Current::Control(Control::watching(Input { pin, pull, times: *for_ms != 0 })), until)
+            *tool = Current::Control(Control::watching(Input { pin, pull, times: *for_ms != 0 }));
+            until
         }
-        Request::SerialOpen(open) => (Current::Serial(Serial::with(adapter(open, options)?)), lasts(open.for_ms)),
-        Request::ChipsFind => (Current::Chips(Chips::new()), Until::Once),
+        Request::SerialOpen(open) => {
+            *tool = Current::Serial(Serial::with(adapter(open, options)?));
+            lasts(open.for_ms)
+        }
+        Request::ChipsFind => {
+            *tool = Current::Chips(Chips::new());
+            Until::Once
+        }
         Request::ChipsRead(ChipsRead { address, register, register_bytes, count }) => {
             let count = u16::try_from(*count).ok().filter(|count| *count <= 256).ok_or(ProblemCode::Invalid)?.max(1);
             let from = self::register(*register, *register_bytes)?;
             let part = ChipPart { address: self::address(*address)?, from, count };
-            (Current::Chips(Chips::reading(part)), Until::Once)
+            *tool = Current::Chips(Chips::reading(part));
+            Until::Once
         }
         Request::ChipsWrite(ChipsWrite { address, register, register_bytes, data }) => {
             if data.is_empty() || data.len() > 256 {
                 return Err(ProblemCode::Invalid);
             }
             let at = self::register(*register, *register_bytes)?;
-            (Current::Chips(Chips::writing(self::address(*address)?, at, data)), Until::Once)
+            *tool = Current::Chips(Chips::writing(self::address(*address)?, at, data));
+            Until::Once
         }
-        Request::SfpRead => (Current::Sfp(Sfp::new()), Until::Once),
+        Request::SfpRead => {
+            *tool = Current::Sfp(Sfp::new());
+            Until::Once
+        }
         Request::DoorRead(DoorRead { count }) => {
             let count = u8::try_from(*count).ok().filter(|count| *count <= 16).ok_or(ProblemCode::Invalid)?;
-            (Current::Door(Door::new()), Until::Found(count.max(1)))
+            *tool = Current::Door(Door::new());
+            Until::Found(count.max(1))
         }
-        Request::ModulesLook => (Current::Modules(Modules::new()), Until::Once),
+        Request::ModulesLook => {
+            *tool = Current::Modules(Modules::new());
+            Until::Once
+        }
         Request::SerialWrite(write) => {
             let (says, count) = Many::new(write.data);
             let steps = steps(write.steps).ok_or(ProblemCode::Invalid)?;
@@ -130,14 +158,16 @@ pub(crate) fn open(request: &Request<'_>, options: &Options, is_debug: bool) -> 
             if !talk.is_sending() {
                 return Err(ProblemCode::Invalid);
             }
-            (Current::Monitor(Monitor::talking(&talk)), Until::Stopped)
+            *tool = Current::Monitor(Monitor::talking(&talk));
+            Until::Stopped
         }
         Request::SerialRead(read) => {
             let line = line(read.port, read.speed, read.format, options)?;
             let (says, _) = Many::new(&[]);
             let (waits, quiet) = (some(read.for_ms), some(read.quiet_ms));
             let talk = Talk { line, steps: Default::default(), says, waits, quiet };
-            (Current::Monitor(Monitor::talking(&talk)), Until::Stopped)
+            *tool = Current::Monitor(Monitor::talking(&talk));
+            Until::Stopped
         }
         _ => return Err(ProblemCode::Unsupported),
     })

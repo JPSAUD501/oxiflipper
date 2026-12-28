@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Makes the index of a library of infrared signals. See [`Index`] for what is in it.
+//! Makes the index of a library of infrared signals, and takes out what the library has twice. See [`Index`] for what is
+//! in it.
 
 use std::collections::BTreeMap;
 
 use oxiflipper_files::{Header, Place, parts};
 use oxiflipper_infrared::{Code, File, Group, Index, KINDS, Message, Raw, Signal, SignalReader, Spot, model, name};
+
+/// The buttons that a library may have twice with the same signal. Most projectors ask for Power once more before they
+/// turn off.
+const SENT_TWICE: [(&str, &str); 1] = [("projectors.ir", "Power")];
 
 /// Why there is no index: the line, and what is wrong with it.
 #[derive(Debug)]
@@ -28,9 +33,23 @@ impl From<oxiflipper_files::Error> for Flaw {
     }
 }
 
+/// A signal that its library had already, under the same name.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Repeat {
+    pub line: u32,
+    pub name: String,
+    /// The device that it was there for, when the library says that.
+    pub model: Option<String>,
+    /// The line of the first one, which stays.
+    pub first: u32,
+}
+
 struct Entry {
     name: String,
     place: Place,
+    /// Where the signal before it ends, so what is between is said about this one.
+    begin: u32,
+    end: u32,
     model: u32,
     /// All that it says, without its name.
     text: Vec<u8>,
@@ -92,13 +111,53 @@ pub fn index(library: &[u8]) -> Result<Vec<u8>, Flaw> {
     Ok(bytes)
 }
 
+/// The library without its repeats, and what these were. `file` is its name, because [some buttons](SENT_TWICE) keep one.
+pub fn tidy(file: &str, library: &[u8]) -> Result<(Vec<u8>, Vec<Repeat>), Flaw> {
+    let entries = read(library)?;
+    let mut seen = BTreeMap::new();
+    let mut stays = Vec::new();
+    let mut goes = Vec::new();
+    for entry in &entries {
+        let (first, times) =
+            seen.entry((entry.name.to_ascii_lowercase(), &entry.text)).or_insert((entry.place.line, 0));
+        *times += 1;
+        let is_sent_twice =
+            SENT_TWICE.iter().any(|(library, name)| *library == file && name.eq_ignore_ascii_case(&entry.name));
+        if *times <= if is_sent_twice { 2 } else { 1 } {
+            stays.push(entry);
+        } else {
+            goes.push((entry, *first));
+        }
+    }
+
+    let mut tidied = Vec::with_capacity(library.len());
+    let mut from = 0;
+    for (entry, _) in &goes {
+        // The comments before it go too, unless they name a device that still has a signal.
+        let names_device = entry.model >= entry.begin;
+        let is_needed = names_device && stays.iter().any(|other| other.model == entry.model);
+        let to = if is_needed { entry.place.offset } else { entry.begin };
+        tidied.extend(&library[from..to as usize]);
+        from = entry.end as usize;
+    }
+    tidied.extend(&library[from..]);
+
+    let repeats = goes.into_iter().map(|(entry, first)| Repeat {
+        line: entry.place.line,
+        name: entry.name.clone(),
+        model: library[entry.model as usize..].split(|byte| *byte == b'\n').next().and_then(model).map(str::to_owned),
+        first,
+    });
+    Ok((tidied, repeats.collect()))
+}
+
 fn read(library: &[u8]) -> Result<Vec<Entry>, Flaw> {
     let mut header = Header::new(KINDS);
     let mut kind = None;
     let mut lengths = [0; Raw::MOST];
     let mut reader = SignalReader::new(&mut lengths);
     let mut entries: Vec<Entry> = Vec::new();
-    let mut last_model = 0;
+    let (mut last_model, mut end) = (0, 0);
     parts(library, |part| {
         if let Some((found, _)) = header.read(&part)? {
             kind = Some(found);
@@ -112,10 +171,16 @@ fn read(library: &[u8]) -> Result<Vec<Entry>, Flaw> {
         if model(part.raw).is_some() {
             last_model = part.place.offset;
         }
+        let begin = end;
+        if part.field.is_some() {
+            end = part.end();
+        }
         if let Some(name) = name(&part) {
             entries.push(Entry {
                 name: name.to_owned(),
                 place: part.place,
+                begin,
+                end,
                 model: last_model,
                 text: Vec::new(),
                 message: None,
@@ -125,6 +190,7 @@ fn read(library: &[u8]) -> Result<Vec<Entry>, Flaw> {
                 entry.text.extend(part.raw.trim_ascii_end());
                 entry.text.push(b'\n');
             }
+            entry.end = end;
             entry.message = message.or(entry.message);
         }
         Ok::<_, Flaw>(())

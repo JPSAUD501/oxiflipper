@@ -1,0 +1,21 @@
+Sub-GHz frequencies
+
+What is often found where, in MHz.
+
+300     Gates (Linear)
+310     Garage doors (Security+ 2.0), X10
+315     Cars and garage doors in North America
+318     Gates and garage doors (MegaCode)
+390     Garage doors in North America
+430.5   Door readers (ZKTeco)
+433.42  Blinds (Somfy)
+433.92  Gates, cars, alarms and sensors in most of the world
+434.42  Gates (Sommer)
+868.35  Gates and alarms in Europe
+868.8   Gates in Europe (Sommer)
+868.95  Water and heat meters in Europe
+915     Sensors in the Americas
+
+What may be sent, and where, depends on the country. Hearing a signal does not mean that you may send there.
+
+The radio chip is made for 300 to 348, 387 to 464 and 779 to 928. Outside of that, sending may break the radio and reach medical devices.

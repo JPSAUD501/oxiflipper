@@ -2,7 +2,6 @@
   "name": "menu.reset",
   "description": "Gives the menu the rows that it came with.",
   "effect": "REPLACES",
-  "isPlanned": true,
   "tool": "files_replace",
   "inputSchema": {
     "type": "object",

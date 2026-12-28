@@ -23,8 +23,6 @@ struct Words {
     change: &'static str,
     string: &'static str,
     strings: &'static str,
-    /// Between a number and its half.
-    point: char,
 }
 
 const WORDS: Both<Words> = Both {
@@ -37,7 +35,6 @@ const WORDS: Both<Words> = Both {
         change: "Change",
         string: "String",
         strings: "strings",
-        point: '.',
     },
     portuguese: Words {
         title: "Diapasão",
@@ -48,7 +45,6 @@ const WORDS: Both<Words> = Both {
         change: "Mudar",
         string: "Corda",
         strings: "cordas",
-        point: ',',
     },
 };
 
@@ -122,7 +118,7 @@ impl TuningFork {
                     let pitch = if part == 0 {
                         Line::from_format(format_args!("{hertz} Hz"))
                     } else {
-                        Line::from_format(format_args!("{hertz}{}{part} Hz", words.point))
+                        language.number(format_args!("{hertz}.{part} Hz"))
                     };
                     show(Row::new(*tones[at].name.of(language), action).detail(Detail::Text(pitch.as_str().into())));
                 }
@@ -211,8 +207,14 @@ impl App for TuningFork {
             Screen::Tunings => {
                 let tunings = self.instrument().tunings;
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-                    let strings = Line::from_format(format_args!("{} {}", tunings[at].notes.count(), words.strings));
-                    show(Row::new(*tunings[at].name.of(language), open).detail(Detail::Text(strings.as_str().into())));
+                    let (tuning, count) = (&tunings[at], tunings[at].notes.count());
+                    let row = Row::new(*tuning.name.of(language), open);
+                    // As many as the instrument usually has go without saying.
+                    if count == tunings[0].notes.count() {
+                        return show(row);
+                    }
+                    let strings = Line::from_format(format_args!("{count} {}", words.strings));
+                    show(row.detail(Detail::Text(strings.as_str().into())));
                 };
                 let list = List { count: tunings.len(), selected: self.tuning, row: &row, empty: None };
                 show(&View::new(*self.instrument().name.of(language), Content::List(list)));

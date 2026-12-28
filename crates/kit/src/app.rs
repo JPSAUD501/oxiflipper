@@ -14,6 +14,9 @@ pub trait App: Sized {
     const ABOUT: About;
     /// What it asks the person for. An app that only has screens and files of its own asks for nothing.
     const RIGHTS: Rights = Rights::NONE;
+    /// Whether it uses [`Usb`](crate::Usb) or [`Bluetooth`](crate::Bluetooth) itself. An app that only types with
+    /// [`Ask::Type`] does not, and then nothing of them is in its program, their news neither.
+    const HAS_LINKS: bool = true;
     /// Its picture in the list of apps, 9 by 9 dots, drawn as docs/design/app-icons.md says. An app of somebody else may
     /// have none, and then it has that of its [`Group`](crate::Group). Each of ours has one, which `crates/apps` checks.
     const ICON: Option<Drawing<'static>> = None;
@@ -35,8 +38,28 @@ pub trait App: Sized {
     /// that for every other app.
     const IS_LED: bool = false;
 
+    /// What it is before it opens, for an app that keeps more than a few kilobytes, together with [`App::begin`].
+    ///
+    /// Whatever [`App::open`] gives back is on the stack before it is in its place, two or three times over, and that stack
+    /// is a part of the app's memory for as long as it is open. This is in its place from the start.
+    const CLOSED: Option<Self> = None;
+
     /// `file` is one that the person chose elsewhere, to open with this app. Its name starts with `/`.
-    fn open(file: Option<&str>, with: &mut With<'_>) -> Self;
+    ///
+    /// An app has this one, or [`App::CLOSED`] and [`App::begin`].
+    fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
+        const { assert!(is_closed_known::<Self>(), "an app has `open`, or `CLOSED` and `begin`") };
+        let Some(mut app) = Self::CLOSED else { unreachable!() };
+        app.begin(file, with);
+        app
+    }
+
+    /// Opens the app that [`App::CLOSED`] is, with the file of [`App::open`]. It is called once, before anything else.
+    fn begin(&mut self, _file: Option<&str>, _with: &mut With<'_>) {}
+
+    /// Comes once, right after [`App::open`] and before anything is shown, when the state is in its place. What fills a
+    /// large state belongs here: what `open` changes in it before it gives it back is in memory twice.
+    fn opened(&mut self, _file: Option<&str>, _with: &mut With<'_>) {}
 
     /// Gives what is on the screen to `show`, once. It may be asked at any time, so it changes nothing.
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>));
@@ -154,6 +177,14 @@ pub trait App: Sized {
     fn explain(_file: &str, _with: &mut With<'_>, _tell: &mut dyn FnMut(Fact<'_>)) {}
 }
 
+/// Whether the app has an [`App::CLOSED`].
+pub const fn is_closed_known<A: App>() -> bool {
+    let closed = A::CLOSED;
+    let is_known = closed.is_some();
+    core::mem::forget(closed);
+    is_known
+}
+
 /// How many facts [`App::explain`] can give.
 pub const MOST_FACTS: usize = 24;
 
@@ -243,7 +274,8 @@ pub enum Ask {
     /// soon as [`App::answered`] is over. So the app takes what it needs there.
     Secret { title: &'static str, longest: usize },
     /// A name for a file, without `ends`, which every file of the app has: ".txt". The person is offered another when
-    /// it is taken, so a file is never lost to one with the same name. `name` is there to be changed. `own` is the file
+    /// it is taken, so a file is never lost to one with the same name. `name` is there to be taken with one key or to be
+    /// changed, and a new thing gets one from [`With::new_name`]. `own` is the file
     /// on the card that has it now, as [`Answer::File`] gave it, when there is one. The new name is looked for in the
     /// folder of that file, and not taken by it. For a new file outside of the folder of the app `own` is only the
     /// folder there, with a `/` at its end: `/ext/lfrfid/`. [`file_named`](crate::file_named) puts the file together.
@@ -311,10 +343,11 @@ pub struct Bytes {
 
 impl Bytes {
     pub const MOST: usize = LONGEST / 2;
+    pub const EMPTY: Self = Self { bytes: [0; Self::MOST], count: 0 };
 
     /// None is that there are more than [`Bytes::MOST`].
     pub fn new(bytes: &[u8]) -> Option<Self> {
-        let mut new = Self { count: bytes.len(), ..Self::default() };
+        let mut new = Self { count: bytes.len(), ..Self::EMPTY };
         new.bytes.get_mut(..bytes.len())?.copy_from_slice(bytes);
         Some(new)
     }

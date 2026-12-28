@@ -3,20 +3,23 @@
 //! Each screen with made-up things in it.
 
 use oxiflipper_design::{Scroll, Text};
+use oxiflipper_packages::{Asked, Radios};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::Language;
 use oxiflipper_update::{Part, Problem, Reason, Repaired, Step};
+use oxiflipper_updating::Reader;
 
-use crate::{Asked, Backups, Before, BeforeNews, Last, Names, Outcome, Package, Packages, Radios, Screen, Update};
+use crate::{Backups, Before, BeforeNews, Last, Names, Outcome, Package, Packages, Recovery, Screen, Update};
 
-const HERE: &str = "1.3.0";
+pub(crate) const HERE: &str = "1.3.0";
 
 fn package(name: &str, folder: &str) -> Package {
     Package {
         place: Text::from_format(format_args!("update/{folder}/update.fuf")),
         name: Text::of(name),
-        has_news: true,
+        news: Some(Language::English),
         radios: None,
+        has_other_options: false,
         wrong: None,
     }
 }
@@ -26,7 +29,7 @@ fn newer() -> Package {
 }
 
 fn on(screen: Screen) -> Update {
-    Update { here: Text::of(HERE), has_looked: true, ..Update::new(screen, true) }
+    Update { is_made_up: true, has_looked: true, ..Update::new(screen, true) }
 }
 
 fn with(package: Package, screen: Screen) -> Update {
@@ -41,7 +44,12 @@ fn last(result: Outcome, problem: Option<Problem>) -> Last {
         folder: Text::of("update/oxiflipper-1.3.0"),
         thrown: 0,
         news: Some(Text::of("update/oxiflipper-1.3.0/update.fuf")),
-        asked: Some(Asked { from: Text::of("1.2.0"), date: Text::of("2026-12-25 14:30"), by_program: false }),
+        asked: Some(Asked {
+            from: Text::of("1.2.0"),
+            date: Text::of("2026-12-25 14:30"),
+            by_program: false,
+            wants: None,
+        }),
     }
 }
 
@@ -66,14 +74,17 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
 
     let radios = Some(Radios { there: [1, 19, 0, 0, 0, 3], brings: [1, 20, 0, 0, 0, 3] });
     give("", with(newer(), Screen::Unknown { selected: 0 }));
+    let long = package("Momentum 12", "flipper-z-f7-update-mntm-012");
+    give("another", with(long, Screen::Unknown { selected: 0 }));
     give("", with(Package { radios, ..newer() }, Screen::Bluetooth));
+    give("", with(Package { has_other_options: true, ..newer() }, Screen::Options));
     give("", with(newer(), Screen::Battery));
     give("", with(newer(), Screen::Check { percent: 40 }));
-    give("", with(newer(), Screen::Copy { percent: 30, may_be_unsigned: true }));
+    give("", with(newer(), Screen::Copy { percent: 30, may_be_unsigned: true, reader: Reader::default() }));
     give("", with(newer(), Screen::Stopped(None)));
     let not_read = Step::Check.problem(Reason::CardRead).with(Part::Resources);
     give("failed", with(newer(), Screen::Stopped(Some(not_read.into()))));
-    give("", with(newer(), Screen::Install { may_be_unsigned: true }));
+    give("", with(newer(), Screen::Install { may_be_unsigned: true, reader: Reader::default() }));
 
     let description = |reason| Step::Package.problem(reason).with(Part::Description);
     for (words, problem) in [
@@ -157,16 +168,19 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
     names[0] = Some(Text::of("infrared/assets/tv.ir"));
     names[1] = Some(Text::of("subghz/assets/setting_user"));
     names[2] = Some(Text::of("dolphin/manifest.txt"));
-    let done = Repaired { back: 12, changed: 3, parts: 0, parts_missing: 0 };
+    let done = Repaired { back: 12, changed: 3, ..Repaired::default() };
     let going = |replaces| Screen::Repairing { replaces, percent: Some(45), names: Names::default() };
     give("", on(Screen::Repair));
     give("", on(going(false)));
     give("replaces", on(going(true)));
     give("", on(Screen::AskChanged { names: names.clone(), done, selected: 0 }));
     give("", on(Screen::Changed { names, done, selected: 0 }));
-    give("", on(Screen::Repaired { back: 12, left: 0 }));
-    give("nothing", on(Screen::Repaired { back: 0, left: 0 }));
-    give("kept", on(Screen::Repaired { back: 12, left: 3 }));
+    give("", on(Screen::Repaired { done, left: 0 }));
+    give("nothing", on(Screen::Repaired { done: Repaired::default(), left: 0 }));
+    give("kept", on(Screen::Repaired { done, left: 3 }));
+    give("parts", on(Screen::Repaired { done: Repaired { parts: 3, ..done }, left: 0 }));
+    give("", on(Screen::PartsMissing));
+    give("", Update { not_opened: Some(ProblemCode::TooManyOpen), ..on(Screen::Repair) });
     give("", on(Screen::RepairStopped));
     give("no-package", on(Screen::NotRepaired(ProblemCode::NotFound)));
     give("damaged", on(Screen::NotRepaired(ProblemCode::Invalid)));
@@ -174,9 +188,12 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
 
     let sheet = || Screen::Last { scroll: Scroll::default() };
     give("", after(last(Outcome::Done, None), sheet()));
+    give("trash", after(Last { thrown: 3, ..last(Outcome::Done, None) }, sheet()));
     give("failed", after(last(Outcome::Failed, Some(not_equal)), sheet()));
     give("empty", on(sheet()));
     give("", on(Screen::Help { scroll: Scroll::default() }));
-    give("", on(Screen::Computer));
-    give("", on(Screen::NotRestarted));
+    for which in [Recovery::Chip, Recovery::Ours] {
+        give("", on(Screen::Recovery(which)));
+        give("", on(Screen::NotRestarted(which)));
+    }
 }

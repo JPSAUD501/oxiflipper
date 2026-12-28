@@ -59,6 +59,10 @@ impl Card {
         self.0.borrow_mut().is_out = false;
     }
 
+    pub(crate) fn is_out(&self) -> bool {
+        self.0.borrow().is_out
+    }
+
     /// Every block after so many more fails like this, until [`Card::heal`]. One that is [`Fault::Gone`] fails to read
     /// from then on, too.
     pub fn fail_after(&self, writes: usize, fault: Fault) {

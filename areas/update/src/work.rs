@@ -3,11 +3,11 @@
 //! What the screens want done, and what comes of it.
 
 use oxiflipper_design::Text;
+use oxiflipper_packages::{Last, Package, Place};
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_ui::{Language, Needs, Stays};
 use oxiflipper_update::{Problem, Repaired};
-
-use crate::packages::{Package, Place};
+use oxiflipper_updating::Reader;
 
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub enum Work {
@@ -21,7 +21,7 @@ pub enum Work {
     Check { place: Place },
     /// Reads all of a package, and restarts the device to install it. Until [`Found::Installing`] it can be stopped, and
     /// nothing has changed.
-    Install { place: Place, may_be_unsigned: bool },
+    Install { place: Place, may_be_unsigned: bool, reader: Reader },
     /// Reads what is new in a package.
     News { place: Place, language: Language },
     /// Reads how the last update ended.
@@ -34,8 +34,17 @@ pub enum Work {
     Restore { from: Place },
     /// Puts back the files that came with this version.
     Repair { replaces: bool },
-    /// Restarts the device into the bootloader of its chip.
-    Bootloader,
+    /// Restarts the device without its firmware.
+    Recovery(Recovery),
+}
+
+/// Where the device can be without its firmware.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+pub enum Recovery {
+    /// The one of the chip, for a computer with a cable.
+    Chip,
+    /// Ours, with a light and three keys.
+    Ours,
 }
 
 impl oxiflipper_ui::Work for Work {
@@ -51,7 +60,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Save { .. } | Self::Repair { replaces: false } => Effect::Changes,
             // What is critical cannot be stopped, and most of this one can. Its screen says when it cannot any more.
             Self::Install { .. } | Self::Restore { .. } | Self::Repair { replaces: true } => Effect::Replaces,
-            Self::Bootloader => Effect::Critical,
+            Self::Recovery(_) => Effect::Critical,
         }
     }
 
@@ -68,7 +77,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::Save { .. }
             | Self::Restore { .. }
             | Self::Repair { .. }
-            | Self::Bootloader => Needs::NOTHING,
+            | Self::Recovery(_) => Needs::NOTHING,
         }
     }
 
@@ -85,7 +94,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Save { .. } => "settings.save",
             Self::Restore { .. } => "settings.restore",
             Self::Repair { .. } => "update.repair",
-            Self::Bootloader => "device.recovery",
+            Self::Recovery(_) => "device.recovery",
         }
     }
 }
@@ -101,7 +110,6 @@ pub enum Found {
     /// All of the package was read, and it can be installed.
     Fits {
         kilobytes: u32,
-        has_other_options: bool,
     },
     /// The package cannot be installed. Nothing has changed.
     Refused(Problem),
@@ -125,57 +133,4 @@ pub enum Found {
     /// A file of ours that is not as it came.
     Changed(Place),
     Repaired(Repaired),
-}
-
-/// How the last update ended.
-#[derive(Clone, PartialEq, Eq, Debug, Default, Stays)]
-pub struct Last {
-    /// None for a word that this version does not know.
-    pub result: Option<Outcome>,
-    pub problem: Option<Problem>,
-    pub name: Text<40>,
-    pub folder: Text<64>,
-    /// So many files that the person had changed are in the trash.
-    pub thrown: u32,
-    /// The package, when it is still there and says what is new.
-    pub news: Option<Place>,
-    /// Only when it was asked for here.
-    pub asked: Option<Asked>,
-}
-
-/// What is written down as an update is asked for, because nobody knows it after the restart.
-#[derive(Clone, PartialEq, Eq, Debug, Default, Stays)]
-pub struct Asked {
-    pub from: Text<16>,
-    /// "2026-12-25 14:30".
-    pub date: Text<16>,
-    pub by_program: bool,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
-pub enum Outcome {
-    Done,
-    /// The firmware is there, and its files for the card are not.
-    WithoutFiles,
-    /// Another firmware is there, or was until now.
-    AnotherFirmware,
-    Failed,
-}
-
-impl Outcome {
-    const ALL: [Self; 4] = [Self::Done, Self::WithoutFiles, Self::AnotherFirmware, Self::Failed];
-
-    /// As the updater writes it.
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Done => "done",
-            Self::WithoutFiles => "without files",
-            Self::AnotherFirmware => "another firmware",
-            Self::Failed => "failed",
-        }
-    }
-
-    pub fn named(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|outcome| outcome.name() == name)
-    }
 }

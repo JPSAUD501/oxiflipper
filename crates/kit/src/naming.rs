@@ -2,7 +2,7 @@
 
 use oxiflipper_design::{Line, NameWords, NewName};
 
-use crate::{Language, With};
+use crate::{Language, Order, With};
 
 /// How the person wants new files to be called, on the whole device.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -28,12 +28,22 @@ impl Default for Naming {
 
 impl With<'_> {
     /// A name for a new file that nobody typed one for, in the way that the person chose. `word` says what it is, and may
-    /// be empty. It goes into [`Ask::Name`](crate::Ask::Name) to be changed, or with its ending into
+    /// be empty. The date is in the order of the person, and with a clock that nobody set it is words. It goes into
+    /// [`Ask::Name`](crate::Ask::Name) to be changed, or with its ending into
     /// [`free_file`](crate::free_file) when nobody is asked: two of the same minute have the same name.
     pub fn new_name(&mut self, word: &str) -> Line {
+        let ([year, month, day], [hour, minute, _]) = (self.clock.time.date(), self.clock.time.time());
         let new = match self.naming.by {
-            NamedBy::Date => NewName::Date(self.clock.time.date(), self.clock.time.time()),
-            NamedBy::Words => {
+            // Before 2001 nobody set it.
+            NamedBy::Date if year > 2000 => {
+                let date = match self.clock.order {
+                    Order::DayMonthYear => [day, month, year],
+                    Order::MonthDayYear => [month, day, year],
+                    Order::YearMonthDay => [year, month, day],
+                };
+                NewName::Date(date, [hour, minute])
+            }
+            _ => {
                 let words = match self.language {
                     Language::English => &NameWords::ENGLISH,
                     Language::Portuguese => &NameWords::PORTUGUESE,

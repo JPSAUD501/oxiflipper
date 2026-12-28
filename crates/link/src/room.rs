@@ -8,6 +8,7 @@ use crate::{
     Link,
     history::{self, Entry},
     jobs::{self, Job},
+    news::News,
     pairings::{MOST_PAIRINGS, Pairing},
     session::Session,
     stops::{self, Stop},
@@ -24,6 +25,7 @@ pub struct Room<const SESSIONS: usize> {
     pub(crate) stops: [MaybeUninit<Option<Stop>>; stops::PLACES],
     pub(crate) jobs: [MaybeUninit<Option<Job>>; jobs::MOST],
     pub(crate) history: [MaybeUninit<Option<Entry>>; history::MOST],
+    pub(crate) news: MaybeUninit<News>,
 }
 
 /// The rest of a link is given back by value. What is large belongs in the room.
@@ -38,6 +40,7 @@ impl<const SESSIONS: usize> Room<SESSIONS> {
             stops: [const { MaybeUninit::uninit() }; stops::PLACES],
             jobs: [const { MaybeUninit::uninit() }; jobs::MOST],
             history: [const { MaybeUninit::uninit() }; history::MOST],
+            news: MaybeUninit::uninit(),
         }
     }
 }

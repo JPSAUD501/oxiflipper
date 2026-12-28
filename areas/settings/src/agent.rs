@@ -8,10 +8,11 @@ use core::fmt::Write as _;
 use oxiflipper_design::Text;
 use oxiflipper_ports::machine::{CardFacts, CardIs, Charging, Power, Speeds};
 use oxiflipper_protocol::oxi::{
-    self, AlarmListResult, AlarmSave, BatteryReadResult, BatteryReadResultState, CardFormatResult, CardMeasureResult,
-    CardMeasureResultSpeed, CardReadResult, CardReadResultState, CardReleaseResult, CardUseResult, JobFound, Operation,
-    ProblemCode, Reply, Request, SettingCounts, SettingsGetResult, SettingsGetResultKind, SettingsListResult,
-    SettingsListResultListed, SettingsSet, SettingsSetResult,
+    self, AlarmAnswerAnswer, AlarmAnswerResult, AlarmListResult, AlarmSave, BatteryReadResult, BatteryReadResultState,
+    CardFormatResult, CardMeasureResult, CardMeasureResultSpeed, CardReadResult, CardReadResultState,
+    CardReleaseResult, CardUseResult, JobFound, Operation, ProblemCode, Reply, Request, SettingCounts,
+    SettingsGetResult, SettingsGetResultKind, SettingsListResult, SettingsListResultListed, SettingsSet,
+    SettingsSetResult,
 };
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{
@@ -21,9 +22,10 @@ use oxiflipper_ui::{
 };
 
 use crate::{
-    Does, Screen, Settings, Topic, Work,
+    Does, Ringer, Screen, Settings, Topic, Work,
     rows::{Item, Page},
     say,
+    work::Also,
 };
 
 /// What a program wants to know once it is over.
@@ -36,6 +38,7 @@ pub(crate) struct Wanted {
     /// "8.5".
     revision: Text<8>,
     speeds: [CardMeasureResultSpeed; Speeds::BLOCKS.len()],
+    pub also: Also,
 }
 
 impl Wanted {
@@ -94,6 +97,7 @@ impl Settings {
             free_before: None,
             revision: Text::default(),
             speeds: Default::default(),
+            also: Also::default(),
         };
         (self.screen, self.doing) = (screen, Some(work));
         (self.wanted, self.alarms) = (Some(wanted), settings.alarms);
@@ -122,6 +126,10 @@ impl Settings {
                         serial: card.serial,
                         made_in_month: card.month.into(),
                         made_in_year: card.year.into(),
+                        trash_count: wanted.also.trash_things,
+                        trash_kilobytes: short(wanted.also.trash_bytes.div_ceil(1000)),
+                        is_locked: card.is_locked,
+                        is_blocked: wanted.also.is_blocked,
                     },
                     _ => CardReadResult { state, ..CardReadResult::default() },
                 })
@@ -173,15 +181,15 @@ fn battery(power: Power, charge_up_to: u32) -> BatteryReadResult {
 /// How many settings one answer has.
 const LISTED: usize = 6;
 /// Longer than the name of any setting with its group.
-type Key = Text<48>;
+pub(crate) type Key = Text<48>;
 type Value = Text<LONGEST>;
 
-/// Answers what a program asks about the settings and the alarms, whatever screen is on. `give` gets the answer once,
+/// Answers what a program asks about the settings and the alarms, and turns the device off for one, whatever screen is on. `give` gets the answer once,
 /// or nobody gets one and the reason comes back. `now` is for when an alarm rings.
 ///
 /// The settings of every area are in it, because the shell has them all.
 pub fn answer<A: App>(
-    shell: &mut Shell<A>,
+    (shell, ringer): (&mut Shell<A>, &mut Ringer),
     request: &Request<'_>,
     now: Stamp,
     give: &mut dyn FnMut(Reply<'_>),
@@ -220,13 +228,22 @@ pub fn answer<A: App>(
             keep(shell, &alarms)?;
             give(Reply::AlarmDelete(as_message(at, alarm, write_days(alarm.days).as_str(), now)));
         }
+        Request::AlarmAnswer(asked) => {
+            let rings_in = ringer.answer(shell, asked.answer == AlarmAnswerAnswer::Later, now)?;
+            give(Reply::AlarmAnswer(AlarmAnswerResult { rings_in }));
+        }
+        // The answer goes out while the display still says goodbye.
+        Request::DeviceOff => {
+            shell.turn_off_for_program()?;
+            give(Reply::DeviceOff);
+        }
         _ => return Err(ProblemCode::Unsupported),
     }
     Ok(())
 }
 
 /// The alarms have operations of their own, and what they are kept as says nothing to anybody.
-const ALARMS: &str = "alarms";
+pub(crate) const ALARMS: &str = "alarms";
 
 fn page_of(group: &'static str, setting: &Setting<'_>) -> &'static str {
     if setting.page.is_empty() { group } else { setting.page }
@@ -362,10 +379,16 @@ fn keep<A: App>(shell: &mut Shell<A>, alarms: &Alarms) -> Result<(), ProblemCode
         kept
     };
     let before = kept(&shell.settings.alarms);
+    let mut is_changed = false;
     for ((key, after), (_, before)) in kept(alarms).iter().zip(&before) {
         if after != before {
             set(shell, Key::from_format(format_args!("{ALARMS}.{key}")).as_str(), Some(after.as_str()))?;
+            is_changed = true;
         }
+    }
+    if is_changed {
+        // One that only went to another place is still put off.
+        shell.settings.alarms = *alarms;
     }
     Ok(())
 }

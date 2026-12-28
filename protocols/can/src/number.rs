@@ -12,8 +12,9 @@ const ONE: i64 = 10_i64.pow(MOST as u32);
 /// [`Decimal`](oxiflipper_files::Decimal) of the other files has six places, where 1/256 needs eight.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub struct Number {
-    /// Without zeros at the end, when there are places. So two that are the same look the same.
-    digits: i64,
+    /// Without zeros at the end, when there are places. So two that are the same look the same. As bytes they need no gap
+    /// behind the places, and an app keeps hundreds of them.
+    digits: [u8; 8],
     places: u8,
 }
 
@@ -25,12 +26,20 @@ pub struct Amount {
 }
 
 impl Number {
-    pub const ZERO: Self = Self { digits: 0, places: 0 };
-    pub const ONE: Self = Self { digits: 1, places: 0 };
+    pub const ZERO: Self = Self::new(0, 0);
+    pub const ONE: Self = Self::new(1, 0);
+
+    const fn new(digits: i64, places: u8) -> Self {
+        Self { digits: digits.to_le_bytes(), places }
+    }
+
+    const fn digits(self) -> i64 {
+        i64::from_le_bytes(self.digits)
+    }
 
     /// The digits with this many places, rounded.
     const fn at(self, places: u8) -> i128 {
-        let digits = self.digits as i128;
+        let digits = self.digits() as i128;
         if places >= self.places {
             digits * power(places - self.places)
         } else {
@@ -41,14 +50,14 @@ impl Number {
 
 impl From<Number> for Amount {
     fn from(number: Number) -> Self {
-        Self { digits: number.digits.into(), places: number.places }
+        Self { digits: number.digits().into(), places: number.places }
     }
 }
 
 impl Amount {
     /// `whole * factor + offset`. A whole number of 64 bits and a factor always fit.
     pub(crate) fn new(whole: i128, factor: Number, offset: Number) -> Self {
-        let product = whole * i128::from(factor.digits);
+        let product = whole * i128::from(factor.digits());
         let places = factor.places.max(offset.places);
         let exact = product
             .checked_mul(power(places - factor.places))
@@ -109,10 +118,9 @@ impl FromStr for Number {
     type Err = Fault;
 
     fn from_str(text: &str) -> Result<Self, Fault> {
-        let (is_negative, rest) = match text.as_bytes().first() {
-            Some(b'-') => (true, &text[1..]),
-            Some(b'+') => (false, &text[1..]),
-            _ => (false, text),
+        let (is_negative, rest) = match text.strip_prefix('-') {
+            Some(rest) => (true, rest),
+            None => (false, text.strip_prefix('+').unwrap_or(text)),
         };
         let (plain, exponent) = match rest.split_once(['e', 'E']) {
             Some((plain, exponent)) => (plain, exponent.parse::<i32>().map_err(|_| Fault::NotNumber)?),
@@ -166,7 +174,7 @@ impl FromStr for Number {
         if digits == 0 || digits >= ONE {
             return Err(Fault::OutOfRange);
         }
-        Ok(Self { digits: if is_negative { -digits } else { digits }, places: places as u8 })
+        Ok(Self::new(if is_negative { -digits } else { digits }, places as u8))
     }
 }
 
@@ -179,16 +187,19 @@ impl fmt::Display for Number {
 /// Without the zeros that say nothing: `204.5`.
 impl fmt::Display for Amount {
     fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (digits, one) = (self.digits.unsigned_abs(), power(self.places).unsigned_abs());
-        let (mut rest, mut places) = (digits % one, usize::from(self.places));
-        write!(to, "{}{}", if self.digits < 0 { "-" } else { "" }, digits / one)?;
-        if rest == 0 {
-            return Ok(());
-        }
-        while rest.is_multiple_of(10) {
+        // The largest one has 39 digits, and all of them are zeros in front of a small one.
+        let mut letters = [b'0'; 39];
+        let mut rest = self.digits.unsigned_abs();
+        for letter in letters.iter_mut().rev() {
+            *letter += (rest % 10) as u8;
             rest /= 10;
-            places -= 1;
         }
-        write!(to, ".{rest:0places$}")
+        let (whole, part) = letters.split_at(letters.len() - usize::from(self.places));
+        let zeros = whole.iter().take(whole.len() - 1).take_while(|letter| **letter == b'0').count();
+        let kept = part.iter().rposition(|letter| *letter != b'0').map_or(0, |last| last + 1);
+        let sign: &[u8] = if self.digits < 0 { b"-" } else { b"" };
+        let point: &[u8] = if kept > 0 { b"." } else { b"" };
+        let mut texts = [sign, &whole[zeros..], point, &part[..kept]].into_iter().map(str::from_utf8);
+        texts.try_for_each(|text| to.write_str(text.unwrap_or_default()))
     }
 }

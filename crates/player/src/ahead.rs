@@ -24,6 +24,12 @@ impl<const ROOM: usize> Ahead<ROOM> {
         Self { bytes: [0; ROOM], first: 0, count: 0, next: from, end }
     }
 
+    /// Goes on with another file.
+    pub fn open(&mut self, from: u32, end: u32) {
+        self.end = end;
+        self.go_to(from);
+    }
+
     pub fn go_to(&mut self, from: u32) {
         (self.first, self.count, self.next) = (0, 0, from);
     }

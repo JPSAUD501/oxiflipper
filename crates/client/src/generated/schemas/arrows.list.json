@@ -2,7 +2,6 @@
   "name": "arrows.list",
   "description": "Lists what each arrow opens on the screen of the dolphin, pressed and held.",
   "effect": "READS",
-  "isPlanned": true,
   "tool": "home_read",
   "inputSchema": {
     "type": "object",
@@ -46,14 +45,19 @@
             },
             "to": {
               "type": "string",
-              "maxLength": 64
+              "maxLength": 112
+            },
+            "is_cut": {
+              "type": "boolean",
+              "description": "`to` is longer than what fits here, so it is no path to use."
             }
           },
           "required": [
             "key",
             "is_held",
             "kind",
-            "to"
+            "to",
+            "is_cut"
           ]
         }
       }

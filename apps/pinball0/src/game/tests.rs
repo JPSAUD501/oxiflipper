@@ -4,8 +4,8 @@ use oxiflipper_golden::Case;
 use oxiflipper_kit::{Note, Pitch};
 
 use super::*;
-use crate::json::Source;
-use crate::ours::{GAMES, OURS};
+use crate::json::tests::of;
+use crate::ours::{GAMES, TABLES};
 use crate::sounds::notes;
 
 /// The turns that are the same in both. After them a mistake of Momentum's app shows, which is not in ours:
@@ -46,7 +46,7 @@ fn look(game: &Game, events: [Option<Event>; 2]) -> Seen {
 fn play(case: &Case) -> Vec<Seen> {
     let table = String::from_utf8(case.quoted("table")).expect("a text");
     let mut game = Game::new();
-    game.table.read(Source::Ours(&table)).expect("a table");
+    game.table.read(&mut of(table.as_bytes())).expect("a table");
     game.start();
     let mut seen = vec![look(&game, [None; 2])];
     for step in case.get("do").split(", ") {
@@ -219,7 +219,7 @@ fn a_bumper_that_sends_goes_away_until_the_next_game() {
         "bumpers": [{"position": [300, 400], "signal": {"tx": 1}}]
     }"#;
     let mut game = Game::new();
-    game.table.read(Source::Ours(TABLE)).expect("a table");
+    game.table.read(&mut of(TABLE.as_bytes())).expect("a table");
     let see = |game: &Game| {
         let is_lit = game.table.things.iter().any(|thing| matches!(thing, Thing::Rollover { is_lit: true, .. }));
         let is_there = game.table.things.iter().any(|thing| matches!(thing, Thing::Bumper { now, .. } if now.is_solid));
@@ -244,9 +244,9 @@ fn a_bumper_that_sends_goes_away_until_the_next_game() {
 /// A place where a ball can come to rest, away from what a flipper can hit, ends the game without an end.
 #[test]
 fn no_ball_stays_on_our_tables() {
-    for ours in &OURS[..GAMES] {
+    for ours in &TABLES[..GAMES] {
         let mut game = Game::new();
-        game.table.read(Source::Ours(ours.text)).expect("a table");
+        game.table.read(&mut of(ours.bytes)).expect("a table");
         let mut chance = 1_u32;
         for round in 0..200 {
             game.start();
@@ -269,7 +269,7 @@ fn no_ball_stays_on_our_tables() {
                 if game.phase == Phase::Waiting || (at - place).length() > 20.0 {
                     (place, since) = (at, turn);
                 }
-                assert!(turn - since < 300, "{}, round {round}: it stays at {at:?}", ours.id);
+                assert!(turn - since < 300, "{}, round {round}: it stays at {at:?}", ours.name);
             }
         }
     }
