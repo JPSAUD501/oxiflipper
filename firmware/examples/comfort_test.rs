@@ -210,8 +210,7 @@ fn dimmer() -> Comfort {
 async fn see(shared: &Shared, found: &mut Findings) {
     apply(&Comfort::default());
     let green = Pattern { color: Color::Green, light: Light::Steady, vibration: &[], tones: &[], insists: false };
-    let wish = light::Wish { says: Some(glow::Saying::of(&green, 0)), is_display_lit: true, is_calling: false };
-    light::wish(wish);
+    light::wish(light::Wish::of(Some((green, 0)), true));
     Timer::after(SETTLED).await;
     found.is("the light at the start", says(shared, green, 100).await);
     found.check("and the display", display(shared).await, 255);
@@ -247,12 +246,13 @@ async fn see(shared: &Shared, found: &mut Findings) {
 
     // It comes and goes before anybody could see it, and stays long enough all the same.
     Timer::after(SETTLED).await;
-    light::wish(light::Wish { color: Some(Color::Red), is_display_lit: true });
-    light::wish(light::Wish { color: Some(Color::Green), is_display_lit: true });
+    let red = Pattern { color: Color::Red, ..green };
+    light::wish(light::Wish::of(Some((red, 0)), true));
+    light::wish(light::Wish::of(Some((green, 0)), true));
     Timer::after_millis(80).await;
-    found.check("a color that was only there for a moment", number(lights(shared).await), number([102, 0, 0, 127]));
-    Timer::after_millis(40).await;
-    found.check("and the one after it", number(lights(shared).await), number([0, 102, 0, 127]));
+    found.is("a color that was only there for a moment", says(shared, red, 40).await);
+    Timer::after_millis(60).await;
+    found.is("and the one after it", says(shared, green, 40).await);
 
     light::lend(glow::Guest { color: Some([9, 8, 7].into()), display: Some(10), is_alone: true });
     Timer::after(SETTLED).await;

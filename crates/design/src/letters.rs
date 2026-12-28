@@ -321,72 +321,38 @@ const fn is_break(letter: char) -> bool {
     matches!(letter, ' ' | '_' | '-' | '/')
 }
 
+/// What a word is made of. It knows no letter that the display does not have: the table with all that there are would take
+/// 3 KB, and the updater has no room for it.
+const fn is_in_word(letter: char) -> bool {
+    matches!(letter, '0'..='9' | 'A'..='Z' | 'a'..='z' | '%' | '°' | '\u{c0}'..='\u{24f}')
+}
+
+/// Those that have none, one, two, and so on up to five letters, each without anything between them.
+static UNITS_AND_MONTHS: [&[u8]; 6] = [
+    b"",
+    b"%ABVghms\xB0",
+    b"GBHzKBMBcmdBkBmAmmmsmVus\xB0C\xB0F",
+    b"GHzMHzbpmdBmkHzminJanFebMarAprMayJunJulAugSepOctNovDecjanfevmarabrmaijunjulagosetoutnovdez",
+    b"baudbits",
+    b"bytes",
+];
+
 /// Whether a unit or a month in either language comes next, which are one thing with the number before them.
 fn is_unit_or_month(after: impl Iterator<Item = char>) -> bool {
     let (mut word, mut count) = ([0; 5], 0);
-    for letter in after.take_while(|letter| letter.is_alphanumeric() || matches!(letter, '%' | '°')) {
+    for letter in after.take_while(|letter| is_in_word(*letter)) {
         let (Some(place), Ok(letter)) = (word.get_mut(count), u8::try_from(letter)) else { return false };
         *place = letter;
         count += 1;
     }
-    matches!(
-        &word[..count],
-        b"%" | b"A"
-            | b"B"
-            | b"GB"
-            | b"GHz"
-            | b"Hz"
-            | b"KB"
-            | b"MB"
-            | b"MHz"
-            | b"V"
-            | b"baud"
-            | b"bits"
-            | b"bpm"
-            | b"bytes"
-            | b"cm"
-            | b"dB"
-            | b"dBm"
-            | b"g"
-            | b"h"
-            | b"kB"
-            | b"kHz"
-            | b"m"
-            | b"mA"
-            | b"min"
-            | b"mm"
-            | b"ms"
-            | b"mV"
-            | b"s"
-            | b"us"
-            | b"\xB0"
-            | b"\xB0C"
-            | b"\xB0F"
-            | b"Jan"
-            | b"Feb"
-            | b"Mar"
-            | b"Apr"
-            | b"May"
-            | b"Jun"
-            | b"Jul"
-            | b"Aug"
-            | b"Sep"
-            | b"Oct"
-            | b"Nov"
-            | b"Dec"
-            | b"jan"
-            | b"fev"
-            | b"mar"
-            | b"abr"
-            | b"mai"
-            | b"jun"
-            | b"jul"
-            | b"ago"
-            | b"set"
-            | b"out"
-            | b"nov"
-            | b"dez"
-    )
+    let mut alike = UNITS_AND_MONTHS[count];
+    while let Some((one, others)) = alike.split_at_checked(count.max(1)) {
+        if one == &word[..count] {
+            return true;
+        }
+        alike = others;
+    }
+    false
 }
 
 /// Whether this place is inside of something that is read as one: a date, "25/12/2026" or "25 Dec 2026", or a number and
@@ -560,7 +526,9 @@ impl Exactly {
             if with_sign.is_none() {
                 if at > 0 && width > room - SIGN_WIDTH {
                     with_sign = Some(at);
-                } else if is_break(letter) && (letter == ' ' || !is_between(last, letter, || text[at + 1..].chars())) {
+                } else if is_break(letter)
+                    && (letter == ' ' || !is_between(last, letter, || cut(text, at + 1..).chars()))
+                {
                     after_break = Some(at + 1);
                 }
             }
@@ -692,8 +660,14 @@ fn lines_of(text: &str, room: i32, weight: Weight, at: Break) -> impl Iterator<I
         let sign = if at == Break::Words { "" } else { sign_at(rest, end) };
         let (line, after) = (cut(rest, ..end), cut(rest, end..));
         rest = after_spaces(after);
-        Some(Piece { from, line: line.trim_ascii_end().trim_end_matches(JOINED), sign })
+        Some(Piece { from, line: without_end(line), sign })
     })
+}
+
+/// The line without the space that it ends at.
+fn without_end(line: &str) -> &str {
+    let line = line.trim_ascii_end();
+    line.strip_suffix("\u{a0}").unwrap_or(line)
 }
 
 /// The text without the spaces at its start. It is asked of each line, and a text can have thousands of them.
@@ -724,7 +698,7 @@ fn sign_at(text: &str, end: usize) -> &'static str {
         return "";
     }
     let has_space = line.len() + after.len() < text.len();
-    let joins = matches!(line.as_bytes().last(), Some(b'_' | b'-' | b'/' | b'.')) || after.starts_with('.');
+    let joins = matches!(line.as_bytes().last(), Some(b'_' | b'-' | b'/' | b'.')) || after.as_bytes().first() == Some(&b'.');
     match (has_space, joins) {
         (true, true) => SEEN_SPACE,
         (false, false) => SPLIT,
@@ -743,7 +717,7 @@ fn is_joined(text: &str, at: usize) -> bool {
 
 #[inline(never)]
 fn joins(text: &str, at: usize, before: u8) -> bool {
-    is_between(before.into(), text.as_bytes()[at].into(), || text[at + 1..].chars())
+    is_between(before.into(), text.as_bytes()[at].into(), || cut(text, at + 1..).chars())
 }
 
 /// Where the first line of a text ends when it is this wide.
@@ -846,7 +820,7 @@ fn splits(text: &str, room: i32, weight: Weight, has_units: bool) -> bool {
             ' ' if !has_units => true,
             _ => is_break(letter) && !is_joined(text, at),
         };
-        if letter.is_whitespace() {
+        if matches!(letter, ' ' | JOINED) {
             // At the end of a word nobody sees them.
             spaces += weight.width_of(letter) + 1;
         } else {
@@ -911,7 +885,7 @@ fn tell_apart(name: &str, weight: Weight, number: u32) -> Option<Text<MOST_BYTES
         let (own, after) = rest.split_at(plain);
         told.push_all(own);
         let Some(letter) = after.chars().next() else { break };
-        rest = &after[letter.len_utf8()..];
+        rest = cut(after, letter.len_utf8()..);
         if plain > 0 {
             before = '.';
         }
@@ -1146,6 +1120,7 @@ impl Canvas<'_> {
             }
         }
         let is_whole = match rule {
+            _ if !cfg!(feature = "said") => true,
             Rule::Name => true,
             Rule::Identity => count <= most && text.chars().all(|letter| letter == ' ' || weight.has_in_names(letter)),
             Rule::Ours => {
@@ -1201,7 +1176,7 @@ impl Canvas<'_> {
                     write(self, [piece.line, piece.sign, ""]);
                     from = piece.from + piece.line.len();
                 }
-                let end = longest_end(&text[from..], room, most / 2, weight);
+                let end = longest_end(cut(text, from..), room, most / 2, weight);
                 let dots = |at| if at == 0 { MORE } else { "" };
                 wrap(end, room, weight).zip(0..).for_each(|(line, at)| write(self, [dots(at), line, ""]));
                 return most;

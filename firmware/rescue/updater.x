@@ -3,6 +3,6 @@
    that both cores share, as upstream has them: the second core does not run now. */
 MEMORY
 {
-  FLASH : ORIGIN = 0x20000000, LENGTH = 128K - 16
-  RAM   : ORIGIN = 0x20020000, LENGTH = 74K
+  FLASH : ORIGIN = 0x20000000, LENGTH = 140K - 16
+  RAM   : ORIGIN = 0x20023000, LENGTH = 62K
 }

@@ -2689,6 +2689,7 @@ dependencies = [
 name = "oxiflipper-design"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-design",
  "oxiflipper-golden",
  "oxiflipper-stays",
 ]

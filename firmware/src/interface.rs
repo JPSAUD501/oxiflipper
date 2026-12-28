@@ -18,7 +18,7 @@ use oxiflipper_parts::{
     keys::{Contacts, Pace},
 };
 use oxiflipper_rescue::Mode;
-use oxiflipper_services::{battery::Notice, glow::Saying};
+use oxiflipper_services::battery::Notice;
 use oxiflipper_ui::{
     Ending, SdCard, Settings, Shell, Told,
     oxi::ProblemCode,
@@ -74,12 +74,7 @@ pub async fn run(wires: Wires) {
     let mut trial = Trial::default();
     let mut turn = pin!(bus.take());
     loop {
-        let says = shell.says_now();
-        let new = Wish {
-            says: says.map(|(pattern, since)| Saying::of(&pattern, since)),
-            is_display_lit: shell.is_lit(),
-            is_calling: says.is_some_and(|(pattern, _)| pattern.insists),
-        };
+        let new = Wish::of(shell.says_now(), shell.is_lit());
         if new != wish {
             wish = new;
             light::wish(wish);

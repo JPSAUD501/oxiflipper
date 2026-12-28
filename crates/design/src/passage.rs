@@ -33,16 +33,6 @@ struct Place {
 impl Place {
     const ALL: Self = Self { left: 0, top: 0, right: WIDTH as u8, bottom: HEIGHT as u8 };
 
-    fn new(left: i32, top: i32, right: i32, bottom: i32) -> Self {
-        let near = |at: i32, most: usize| at.clamp(0, most as i32) as u8;
-        Self {
-            left: near(left, WIDTH),
-            top: near(top, HEIGHT),
-            right: near(right, WIDTH),
-            bottom: near(bottom, HEIGHT),
-        }
-    }
-
     const fn width(self) -> i32 {
         self.right as i32 - self.left as i32
     }
@@ -172,9 +162,9 @@ impl Stage {
 /// These are for what lays a picture out.
 impl Canvas<'_> {
     fn place(&self, area: Area) -> Place {
-        let [(left, top), (right, bottom)] =
-            [(area.x, area.y), (area.right() - 1, area.bottom() - 1)].map(|(x, y)| self.nearest(x, y));
-        Place::new(left.min(right), top.min(bottom), left.max(right) + 1, top.max(bottom) + 1)
+        let (columns, rows) = self.nearest(area);
+        let [left, top, right, bottom] = [columns.start, rows.start, columns.end, rows.end].map(|edge| edge as u8);
+        Place { left, top, right, bottom }
     }
 
     /// Everything but the title and what the keys do. Say it before that is drawn.
@@ -187,6 +177,9 @@ impl Canvas<'_> {
     /// What is selected is here, and the screen that OK opens comes out of it. The largest one counts, and what
     /// [`Canvas::select`] turns over does so by itself.
     pub fn focus(&mut self, area: Area) {
+        if !cfg!(feature = "said") {
+            return;
+        }
         let place = self.place(area);
         let stage = self.stage();
         let size = |place: Place| place.width() * place.height();

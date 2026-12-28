@@ -8,14 +8,18 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
+# What a picture says beside its dots: whether all of its words have room, and where the thing is that OK opens. Whoever
+# only gives the dots away, such as an app in its cage, does not carry the code for it.
+said = []
 # To draw with the letters and icons of a theme. Whoever has none to give, such as an app in its cage, does not carry the
 # code for it.
-themes = []
+themes = ["said"]
 
 [dependencies]
 oxiflipper-stays.workspace = true
 
 [dev-dependencies]
+oxiflipper-design = { path = ".", features = ["said"] }
 oxiflipper-golden.workspace = true
 
 [lints]

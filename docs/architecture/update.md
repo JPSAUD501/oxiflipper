@@ -24,9 +24,9 @@ How a firmware takes the place of another one, and what the device does when tha
 | The driver and a reader of its own, for FAT12, FAT16, FAT32 and exFAT | 15 KB |
 | The same, with what finds and checks the updater | 18 KB |
 
-So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), and all of it takes 23.6 KB with the journal, the keys, the light and the radios. The updater runs from RAM and has the real crate, because it writes.
+So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), and all of it takes 21.6 KB with the journal, the keys, the light and the radios. The updater runs from RAM and has the real crate, because it writes.
 
-**It has no pictures.** It says what it does with the light, which costs 1 KB and works when the display does not. The letters alone would take 8 KB, and it has less than 2 left.
+**It has no pictures.** It says what it does with the light, which costs 1 KB and works when the display does not. The letters alone would take 8 KB, and it has little more than 2 left.
 
 **First it holds the wires that do something by themselves.** A restart lets go of all pins. So weak pulls of the power controller keep the motor, the speaker, the infrared light and the RFID coil low, and the display out of its reset, until somebody drives them. They outlive a restart (**Read** in upstream), so they also hold in ST's bootloader and under any firmware that this one starts, and nobody else has to set them. It takes 88 bytes.
 
@@ -63,9 +63,9 @@ What this build has no setting for is left out and not asked for again. The two 
 
 ## The updater
 
-It is loaded to the start of the RAM and started there, in the way that Momentum starts its own (**Read** in `targets/f7/src/update.c`). So a Momentum can install Oxiflipper with nothing but a package on the card. It has a place of 128 KB, and one that is larger does not link. Behind it are 41 KB of work and a stack of 33 KB, of which the deepest way through the program takes 18, counted in what the compiler made.
+It is loaded to the start of the RAM and started there, in the way that Momentum starts its own (**Read** in `targets/f7/src/update.c`). So a Momentum can install Oxiflipper with nothing but a package on the card. It has a place of 140 KB, and one that is larger does not link. Behind it are 39 KB of work and a stack of 23 KB, of which the deepest way through the program takes 19, counted in what the compiler made.
 
-**It takes 127.5 KB of them, so what comes new has to make its own room.** The place could be larger for our resident part, but Momentum first takes as much memory from its heap as the file is long, in one piece. That it has 128 KB so early is **Assumed**, and its own updater takes 118. So the program has only one copy of what reads files, packages and compressed data, no formatter for texts, no zeros that lie in it, a table of 64 bytes for the sums of a package, a [copy of memory](../../firmware/rescue/src/memory.rs) that is short and not fast, and nothing of how a card is shared or of themes.
+**It takes 137 KB of them, so what comes new has to make its own room.** Momentum first takes as much memory from its heap as the file is long, in one piece. It does so before its scheduler and any thread of it run, from a heap that is all of its 192 KB of RAM after its own variables (**Read** in `targets/f7/src/main.c` and `stm32wb55xx_flash.ld`). That those variables take less than 45 KB is **Assumed**, and its own updater takes 118. So the program has only one copy of what reads files, packages and compressed data, no formatter for texts, no zeros that lie in it, no table of all the letters that there are, a table of 64 bytes for the sums of a package, a [copy of memory](../../firmware/rescue/src/memory.rs) that is short and not fast, and nothing of how a card is shared, of themes or of what a picture says beside its dots.
 
 **It shows what it does,** because the person has nothing else to look at for minutes. The picture goes on with the one of the firmware, with every line in the same place: a dolphin over a sea that fills up, how long it still takes, and that the device stays on. Which step runs is only said when one fails, because a name for each would look like many things to wait for. The pictures cost about 14 KB, and 3 of them are the letters. [`oxiflipper-updating`](../../crates/updating/src/lib.rs) draws all of it with the pieces of `crates/design`, so `cargo screens` shows it too.
 

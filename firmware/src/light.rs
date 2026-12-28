@@ -33,6 +33,17 @@ pub struct Wish {
     pub is_calling: bool,
 }
 
+impl Wish {
+    /// From what the shell says now, and since when.
+    pub fn of(says: Option<(Pattern, u32)>, is_display_lit: bool) -> Self {
+        Self {
+            says: says.map(|(pattern, since)| Saying::of(&pattern, since)),
+            is_display_lit,
+            is_calling: says.is_some_and(|(pattern, _)| pattern.insists),
+        }
+    }
+}
+
 struct State {
     layers: Layers,
     /// What a job says over the screen, since when.

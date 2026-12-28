@@ -387,7 +387,7 @@ impl<'f> Canvas<'f> {
 
     pub(crate) fn worsen(&mut self, fit: Fit) {
         // What is on its way is cut by an edge, and lies over other things.
-        if !self.is_again {
+        if cfg!(feature = "said") && !self.is_again {
             self.frame.worsen(fit);
         }
     }
@@ -610,12 +610,17 @@ impl<'f> Canvas<'f> {
         Some(self.top.on_display(x as usize, y as usize))
     }
 
-    /// The nearest place on the display, also for what is out of sight.
-    pub(crate) fn nearest(&self, x: i32, y: i32) -> (i32, i32) {
-        let whole = self.top.whole();
-        let at = |at: i32, most: i32| at.clamp(0, most - 1) as usize;
-        let (x, y) = self.top.on_display(at(self.part.x + x, whole.width), at(self.part.y + y, whole.height));
-        (x as i32, y as i32)
+    /// Where this is on the display as it is built, and what is out of sight is at the nearest edge of it.
+    pub(crate) fn nearest(&self, area: Area) -> (Range<usize>, Range<usize>) {
+        let (area, whole) = (self.placed(area), self.top.whole());
+        // `clamp` would bring the words of its panic into every app.
+        let near = |from: i32, to: i32, most: i32| {
+            let from = from.max(0).min(most - 1);
+            (from, to.max(1).min(most) - from)
+        };
+        let (x, width) = near(area.x, area.right(), whole.width);
+        let (y, height) = near(area.y, area.bottom(), whole.height);
+        self.top.ranges(Area { x, y, width, height })
     }
 
     pub(crate) const fn stage(&mut self) -> &mut Stage {
@@ -643,13 +648,7 @@ impl<'f> Canvas<'f> {
         if place.width == 0 || place.height == 0 {
             return None;
         }
-        let [left, top, right, bottom] = [place.x, place.y, place.right(), place.bottom()].map(|edge| edge as usize);
-        Some(match self.top {
-            Toward::Up => (left..right, top..bottom),
-            Toward::Right => (WIDTH - bottom..WIDTH - top, left..right),
-            Toward::Down => (WIDTH - right..WIDTH - left, HEIGHT - bottom..HEIGHT - top),
-            Toward::Left => (top..bottom, HEIGHT - right..HEIGHT - left),
-        })
+        Some(self.top.ranges(place))
     }
 
     /// Turns dark and clear around, leaving the four corner dots. It is what "selected" looks like.

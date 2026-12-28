@@ -183,6 +183,7 @@ impl FlizzerTracker {
         self.selections[self.place as usize] = selected;
     }
 
+    #[inline(never)]
     fn open(&mut self, place: Place, selected: usize) -> Change {
         self.place = place;
         self.select(selected);
@@ -194,16 +195,19 @@ impl FlizzerTracker {
         self.open(Place::Grid, 0)
     }
 
+    #[inline(never)]
     fn tell(&mut self, notice: Notice) -> Change {
         self.over = Some(Cover::Told(notice));
         Change::Opened
     }
 
+    #[inline(never)]
     fn ask(&mut self, doubt: Doubt) -> Change {
         self.over = Some(Cover::Sure { doubt, selected: 0 });
         Change::Opened
     }
 
+    #[inline(never)]
     fn wish(&mut self, wish: Wish, ask: Ask) -> Change {
         self.player.stop();
         self.wish = Some(wish);
@@ -224,13 +228,12 @@ impl FlizzerTracker {
         self.song.at(self.player.position)[self.cursor.channel()]
     }
 
-    fn song_label(&self, words: &Words) -> Line {
-        let name = match &self.file {
+    fn song_label(&self, words: &Words) -> &str {
+        match &self.file {
             Some(file) => name_of(file.as_str(), file::SONG),
             None if self.song.name().is_empty() => words.new_song,
             None => self.song.name(),
-        };
-        line(format_args!("{name}"))
+        }
     }
 
     fn play(&mut self, with: &mut With<'_>) {
@@ -476,14 +479,20 @@ impl FlizzerTracker {
         let words = WORDS.of(language);
         match over {
             Cover::Sure { doubt, selected } => {
-                let rows;
+                let (rows, own);
                 let (title, icon, thing) = match doubt {
                     Doubt::New | Doubt::Example | Doubt::Open(_) => {
                         (words.lose_changes, Icon::Pencil, self.song_label(words))
                     }
-                    Doubt::Clear => (words.empty_it, Icon::Trash, self.pattern_label(words)),
-                    Doubt::Paste => (words.replace_it, Icon::Trash, self.pattern_label(words)),
-                    Doubt::Replace(_) => (words.replace_it, Icon::Sound, self.instrument_label(self.instrument, words)),
+                    Doubt::Clear | Doubt::Paste => {
+                        own = self.pattern_label(words);
+                        let title = if matches!(doubt, Doubt::Clear) { words.empty_it } else { words.replace_it };
+                        (title, Icon::Trash, own.as_str())
+                    }
+                    Doubt::Replace(_) => {
+                        own = self.instrument_label(self.instrument, words);
+                        (words.replace_it, Icon::Sound, own.as_str())
+                    }
                     Doubt::Rows(last) => {
                         let [before, after] = words.cut_rows;
                         rows = line(format_args!("{before}{}{after}", u32::from(*last)));
@@ -491,14 +500,8 @@ impl FlizzerTracker {
                     }
                 };
                 let answers = doubt.answers(words);
-                let question = Question {
-                    icon,
-                    thing: Name(thing.as_str()),
-                    words: "",
-                    by: "",
-                    answers: &answers,
-                    selected: *selected,
-                };
+                let question =
+                    Question { icon, thing: Name(thing), words: "", by: "", answers: &answers, selected: *selected };
                 show(&View::new(title, Content::Question(question)));
             }
             Cover::Told(notice) => {
@@ -535,31 +538,38 @@ impl FlizzerTracker {
             }
         };
         let list = Content::List(List { count: self.count(), selected: self.selected(), row: &row, empty: None });
-        let label = match self.place {
-            Place::Home if self.file.is_some() => self.song_label(words),
-            Place::Home => line(format_args!("{}", words.title)),
-            Place::Position => line(format_args!("{} {}", words.position, u32::from(self.position()) + 1)),
-            Place::Instrument => self.instrument_label(self.instrument, words),
+        let made;
+        let label: Label<'_> = match self.place {
+            Place::Home if self.file.is_some() => Name(self.song_label(words)).into(),
+            Place::Home => words.title.into(),
+            Place::Position => {
+                made = line(format_args!("{} {}", words.position, u32::from(self.position()) + 1));
+                made.as_str().into()
+            }
+            Place::Instrument => {
+                made = self.instrument_label(self.instrument, words);
+                Name(made.as_str()).into()
+            }
             Place::Step => {
                 let step = signs(&[effects::digit(self.step as u8)]);
-                line(format_args!("{} {}", (words.groups)(Group::Program), step.as_str()))
+                made = line(format_args!("{} {}", (words.groups)(Group::Program), step.as_str()));
+                made.as_str().into()
             }
-            Place::Cell => line(format_args!("{}", words.step)),
-            Place::CellEffect | Place::StepEffect => line(format_args!("{}", words.effect)),
-            Place::Order => line(format_args!("{}", words.order)),
-            Place::Instruments => line(format_args!("{}", words.instruments)),
-            Place::Group => line(format_args!("{}", (words.groups)(self.group))),
-            Place::Song | Place::Grid | Place::Help => line(format_args!("{}", words.song)),
+            Place::Cell => words.step.into(),
+            Place::CellEffect | Place::StepEffect => words.effect.into(),
+            Place::Order => words.order.into(),
+            Place::Instruments => words.instruments.into(),
+            Place::Group => (words.groups)(self.group).into(),
+            Place::Song | Place::Grid | Place::Help => words.song.into(),
         };
-        let is_own = self.place == Place::Instrument || self.place == Place::Home && self.file.is_some();
-        show(&View::new(if is_own { Name(label.as_str()).into() } else { Label::from(label.as_str()) }, list));
+        show(&View::new(label, list));
     }
 }
 
 /// A song from elsewhere on the card is saved among the songs of the app, with a name that the person gives.
 fn own(file: Line) -> Option<Line> {
     match file.as_str().strip_prefix(FOLDER) {
-        Some(name) => Some(line(format_args!("{name}"))),
+        Some(name) => Some(Line::of(name)),
         None => Some(file).filter(|file| !file.as_str().starts_with('/')),
     }
 }
@@ -634,23 +644,18 @@ impl App for FlizzerTracker {
                 }
             }
         }
-        let Some(file) = file.map(|file| line(format_args!("{file}"))) else { return };
+        let Some(file) = file.map(|file| Line::of(file)) else { return };
         if name_of(file.as_str(), file::INSTRUMENT) == name_of(file.as_str(), "") {
             self.replace_song(Doubt::Open(file), with);
             return;
         }
         self.over = None;
         // It takes no place of another one.
-        let last = self.song.instruments().len() as u8 - 1;
-        match self.song.add_instrument() {
-            Some(new) => self.instrument = new,
-            None if self.song.instrument(last) == Some(&Instrument::NEW) => self.instrument = last,
-            None => {
-                self.tell(Notice::InstrumentsFull);
-                return;
-            }
-        }
-        self.place = Place::Instrument;
+        let Some(new) = self.song.new_instrument() else {
+            self.tell(Notice::InstrumentsFull);
+            return;
+        };
+        (self.instrument, self.place) = (new, Place::Instrument);
         self.load_instrument(&file, with);
     }
 
@@ -751,7 +756,7 @@ impl App for FlizzerTracker {
             }
             (Wish::SaveInstrument, Answer::Name(name)) => {
                 let Some(own) = self.shown_instrument() else { return Change::Returned };
-                let folder = line(format_args!("{}", file::INSTRUMENTS));
+                let folder = Line::of(file::INSTRUMENTS);
                 let saved = file_named(name, file::INSTRUMENT, Some(&folder))
                     .and_then(|file| file::save_instrument(with.files, file.as_str(), Over::Nothing, own));
                 return self.tell(saved.map_or_else(|trouble| Notice::File(trouble.into()), |()| Notice::Saved));
