@@ -8,8 +8,9 @@ pub struct Words {
     pub open: &'static str,
     pub frequency: &'static str,
     pub modulation: &'static str,
-    /// The keys of a FlipBoard, and the file that they send.
+    /// The keys of a FlipBoard that send it, or none.
     pub keys: &'static str,
+    pub no_keys: &'static str,
     pub change: &'static str,
     pub help: &'static str,
     pub read: &'static str,
@@ -37,12 +38,13 @@ pub const WORDS: Both<Words> = Both {
         open: "Choose",
         frequency: "Frequency",
         modulation: "Modulation",
-        keys: "Save as",
+        keys: "FlipBoard",
+        no_keys: "None",
         change: "Change",
         help: "Help",
         read: "Read",
         which: "Which song?",
-        no_songs: "Put songs in apps_data/music_player",
+        no_songs: "Copy songs to the card",
         converting: "Converting",
         stops: "Stops",
         is_there: "It is there already",
@@ -56,8 +58,8 @@ pub const WORDS: Both<Words> = Both {
         text: "It turns a song, .fmf or .txt, into a signal that is saved in the subghz folder.\n\
             Send it with Sub-GHz. Another Flipper hears it in Read RAW, with the sound on and the same frequency and \
             modulation.\n\
-            Flip1 to Flip15 are the names that the FlipBoard Signal app sends. The numbers after them are the keys to \
-            press on a FlipBoard.",
+            With a FlipBoard, choose the keys that send it. Then its name is the one that the FlipBoard Signal app \
+            looks for, Flip1 to Flip15, and not that of the song.",
     },
     portuguese: Words {
         title: "Música em Sub-GHz",
@@ -65,12 +67,13 @@ pub const WORDS: Both<Words> = Both {
         open: "Escolher",
         frequency: "Frequência",
         modulation: "Modulação",
-        keys: "Salvar em",
+        keys: "FlipBoard",
+        no_keys: "Nenhuma",
         change: "Mudar",
         help: "Ajuda",
         read: "Ler",
         which: "Qual música?",
-        no_songs: "Ponha músicas em apps_data/music_player",
+        no_songs: "Copie músicas para o cartão",
         converting: "Criando",
         stops: "Para",
         is_there: "Já existe",
@@ -84,7 +87,7 @@ pub const WORDS: Both<Words> = Both {
         text: "Transforma uma música, .fmf ou .txt, num sinal salvo na pasta subghz.\n\
             Envie pelo Sub-GHz. Outro Flipper escuta em Ler RAW, com o som ligado e a mesma frequência e \
             modulação.\n\
-            Flip1 a Flip15 são os nomes que o app FlipBoard Signal envia. Os números depois deles são as teclas a \
-            apertar num FlipBoard.",
+            Com um FlipBoard, escolha as teclas que a enviam. Aí o nome é o que o app FlipBoard Signal procura, \
+            Flip1 a Flip15, e não o da música.",
     },
 };

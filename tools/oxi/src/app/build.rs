@@ -4,12 +4,12 @@
 //! this program.
 
 use std::{
-    fs, io,
+    io,
     path::{Path, PathBuf},
 };
 
 use oxiflipper_client::Error;
-use oxiflipper_pack::{Workspace, link_apps, pack};
+use oxiflipper_pack::Workspace;
 use serde_json::{Value, json};
 
 use super::Package;
@@ -31,20 +31,13 @@ struct Project {
 
 pub fn build(folder: &Path) -> Result<Built, Error> {
     let project = Project::find(folder)?;
-    let failed = |why: Box<dyn std::error::Error>| here(folder, why.to_string());
     let into = project.target.join("oxi");
-    let programs = link_apps(&Workspace::of(&project.root), &project.name, &into, &["--bin", &project.name])
-        .map_err(|why| here(folder, format!("it does not build, and cargo says why above ({why})")))?;
-    let files = programs.map(|folder| folder.join(&project.name));
-    let app = pack(&project.name, files.each_ref().map(|file| &**file)).map_err(failed)?;
-
-    let write = |ending: &str, content: &[u8]| {
-        let path = into.join(format!("{}.{ending}", project.name));
-        fs::write(&path, content).map_err(|why| Error::Here { path: path.clone(), why }).map(|()| path)
-    };
-    let path = write("oxi", &app.package)?;
-    let notice = if app.notice.is_empty() { None } else { Some(write("txt", &app.notice)?) };
-    Ok(Built { package: Package::open(&path)?, path, notice })
+    let app = Workspace::of(&project.root)
+        .package_of(&project.name, &into)
+        .map_err(|why| here(folder, format!("it does not build: {why}")))?;
+    let file = |ending: &str| into.join(format!("{}.{ending}", project.name));
+    let path = file("oxi");
+    Ok(Built { package: Package::open(&path)?, path, notice: app.has_notice.then(|| file("txt")) })
 }
 
 impl Project {
@@ -72,12 +65,12 @@ impl Project {
         let name = package.and_then(|package| {
             let name = package["name"].as_str()?;
             let mut targets = package["targets"].as_array()?.iter();
-            targets.any(|target| target["name"] == name && target["kind"] == json!(["bin"])).then_some(name)
+            targets.any(|target| target["name"] == name && target["kind"] == json!(["lib"])).then_some(name)
         });
         let name = name.ok_or_else(|| {
             here(
                 folder,
-                "it has no program with the name of its package. That name is the id of the app, in its Cargo.toml",
+                "it has no library with the name of its package. That name is the id of the app, in its Cargo.toml",
             )
         })?;
         let target = said["target_directory"].as_str().unwrap_or("target").into();

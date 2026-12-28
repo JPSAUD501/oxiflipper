@@ -4,6 +4,7 @@
 
 use oxiflipper_cards::{Face, Look, draw};
 use oxiflipper_design::{Align, Area, Canvas, Ink, LINE, Line, Weight};
+use oxiflipper_kit::{Mark, draw_key};
 
 use crate::{
     pays::Game,
@@ -53,9 +54,9 @@ pub fn draw_table(play: &Play, game: Game, words: &Words, canvas: &mut Canvas<'_
     }
     let rest = &mut canvas.part(places.rest);
     match &play.stage {
-        Stage::Bet => draw_keys([words.deal, words.all_in], rest),
+        Stage::Bet => draw_keys([(Mark::Up, words.all_in), (Mark::Ok, words.deal)], rest),
         Stage::Hold { selected, .. } => {
-            draw_keys([words.hold, words.draw], rest);
+            draw_keys([(Mark::Down, words.draw), (Mark::Ok, words.hold)], rest);
             draw_cursor(places.card(*selected), canvas);
         }
         Stage::Paid { is, .. } => {
@@ -78,9 +79,9 @@ pub fn draw_table(play: &Play, game: Game, words: &Words, canvas: &mut Canvas<'_
                 rest.select(rest.area());
             }
             if is_tall {
-                rest.write(words.next, middle, rest.height() - LINE, Align::Center, Weight::Regular);
+                draw_key(rest, (Mark::Ok, words.next), middle, rest.height() - LINE, Align::Center);
             } else if times == 0 {
-                rest.write(words.next, rest.width() - 1, 1, Align::Right, Weight::Regular);
+                draw_key(rest, (Mark::Ok, words.next), rest.width() - 1, 1, Align::Right);
             }
         }
     }
@@ -114,17 +115,17 @@ fn draw_money(play: &Play, words: &Words, canvas: &mut Canvas<'_>) {
     }
 }
 
-/// Beside each other, or under each other in portrait.
-fn draw_keys(words: [&str; 2], canvas: &mut Canvas<'_>) {
+/// Beside each other, or under each other in portrait. What OK does comes last.
+fn draw_keys(keys: [(Mark, &str); 2], canvas: &mut Canvas<'_>) {
     let (right, bottom) = (canvas.width() - 1, canvas.height());
     if canvas.is_portrait() {
-        for (at, word) in words.into_iter().enumerate() {
+        for (at, key) in keys.into_iter().enumerate() {
             let y = bottom - (2 - at as i32) * (LINE + 2);
-            canvas.write(word, canvas.width() / 2, y, Align::Center, Weight::Regular);
+            draw_key(canvas, key, canvas.width() / 2, y, Align::Center);
         }
     } else {
-        canvas.write(words[0], 1, 1, Align::Left, Weight::Regular);
-        canvas.write(words[1], right, 1, Align::Right, Weight::Regular);
+        draw_key(canvas, keys[0], 1, 1, Align::Left);
+        draw_key(canvas, keys[1], right, 1, Align::Right);
     }
 }
 

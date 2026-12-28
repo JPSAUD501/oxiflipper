@@ -6,10 +6,16 @@
 //! Both link each program twice, at different addresses. Without the addresses that this found the two have to be the same,
 //! byte for byte. So nobody has to trust that it found every one.
 
+pub mod built;
+mod linker;
+pub mod packages;
+pub mod stack;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     env,
     error::Error,
+    fs,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -22,10 +28,6 @@ use object::elf::{
 use object::read::elf::ElfFile32;
 use object::{Object, ObjectSection, ObjectSymbol, RelocationFlags, RelocationTarget, SectionFlags, SectionKind};
 use oxiflipper_modules::{ALIGN, Mover, Moves};
-
-mod app;
-
-pub use app::{Packed, link_apps, pack};
 
 pub const TARGET: &str = "thumbv7em-none-eabihf";
 
@@ -108,8 +110,8 @@ impl Program {
                 SectionKind::Text => 0,
                 SectionKind::ReadOnlyData | SectionKind::ReadOnlyString => 1,
                 SectionKind::Data => 2,
-                SectionKind::UninitializedData if name == ".bss" => {
-                    piece.zeros = section.size() as u32;
+                SectionKind::UninitializedData if [".room", ".bss"].contains(&name) => {
+                    piece.zeros = start + section.size() as u32 - piece.room - piece.bytes.len() as u32;
                     continue;
                 }
                 SectionKind::UninitializedData if piece.bytes.is_empty() => {
@@ -319,6 +321,18 @@ impl Workspace {
         cargo
     }
 
+    fn rustc(&self) -> Command {
+        let mut rustc = if self.is_ours {
+            Command::new(env::var_os("RUSTC").unwrap_or("rustc".into()))
+        } else {
+            let mut rustc = Command::new("rustc");
+            rustc.env_remove("RUSTUP_TOOLCHAIN");
+            rustc
+        };
+        rustc.current_dir(&self.root);
+        rustc
+    }
+
     pub fn build(&self, package: &str) -> Command {
         let mut cargo = self.cargo();
         cargo.args(["build", "--release", "--target", TARGET, "--package", package]);
@@ -359,6 +373,25 @@ pub fn run(command: &mut Command) -> Result<(), Box<dyn Error>> {
     if status.success() { Ok(()) } else { Err(format!("cargo: {status}").into()) }
 }
 
+/// Writes it only when it is not there yet, so that whoever needs it is not built again.
+fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let is_same = fs::read(path).is_ok_and(|old| old == bytes);
+    if is_same { Ok(()) } else { fs::write(path, bytes) }
+}
+
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// With a comma between the thousands, for whoever reads it.
+pub fn number(number: u64) -> String {
+    let digits = number.to_string();
+    let mut text = String::new();
+    for (at, digit) in digits.chars().enumerate() {
+        if at > 0 && (digits.len() - at).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    text
 }

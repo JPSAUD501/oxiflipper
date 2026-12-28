@@ -95,8 +95,6 @@ pub struct Keyboard {
     lengths: u128,
     /// It can be saved from so many letters on.
     least: u16,
-    /// The next letter takes the place of all of the text.
-    is_replaced: bool,
     /// Where the next letter goes, counted in letters.
     cursor: usize,
     alphabet: Alphabet,
@@ -110,6 +108,8 @@ pub struct Keyboard {
     is_offered: bool,
     /// The text cannot be saved as it is.
     is_refused: bool,
+    /// Nobody typed this text, and all of it is selected: see [`Keyboard::with_suggestion`] and [`Keyboard::replaced`].
+    is_suggested: bool,
 }
 
 /// What a held OK gives.
@@ -164,7 +164,6 @@ impl Keyboard {
             longest: longest.min(MOST),
             lengths: 0,
             least: 1,
-            is_replaced: false,
             cursor: 0,
             alphabet,
             page: if alphabet.is_of_names() { Page::Capital } else { Page::Lower },
@@ -173,6 +172,7 @@ impl Keyboard {
             new_letter: None,
             is_offered: false,
             is_refused: false,
+            is_suggested: false,
         }
     }
 
@@ -194,12 +194,11 @@ impl Keyboard {
         Self { least: least.min(self.longest) as u16, ..self }
     }
 
-    /// The first letter takes the place of the text that is there, and erasing takes all of it. It is selected until
-    /// then. Whoever goes into it with the cursor changes it, as any other.
+    /// The text that is there is selected as a [suggestion](Self::with_suggestion) is, and the keys begin at the letters.
     pub fn replaced(self) -> Self {
         // A new one starts as any other does.
         let page = if self.alphabet.is_of_names() { Page::Capital } else { self.page };
-        Self { is_replaced: !self.text().is_empty(), page, ..self }
+        Self { is_suggested: !self.text().is_empty(), page, ..self }
     }
 
     /// To change a text that is already there. The cursor is at its end. One that is longer than what is typed here
@@ -217,7 +216,17 @@ impl Keyboard {
         }
         let page = if text.is_empty() { self.page } else { Page::Lower };
         let cursor = line.count();
-        Some(Self { cursor, longest: self.longest.max(cursor), text: line, page, ..self })
+        Some(Self { cursor, longest: self.longest.max(cursor), text: line, page, is_suggested: false, ..self })
+    }
+
+    /// With a name that the device made, to be saved as it is with one OK. All of it is selected until the person
+    /// touches it: the first letter takes its place, one Erase takes it away, a space goes on after it, and whoever goes
+    /// up into the text changes it. What this keyboard does not take is not suggested.
+    pub fn with_suggestion(self, name: &str) -> Self {
+        let Some(typed) = self.clone().with_text(name).filter(Self::can_save) else { return self };
+        let page = if typed.alphabet.is_of_names() { Page::Capital } else { typed.page };
+        let place = Place::Command(typed.commands().len() - 1);
+        Self { page, place, is_suggested: true, ..typed }
     }
 
     /// With the cursor before this letter, counted from 0: a name that is changed goes on before the ending that says
@@ -254,7 +263,7 @@ impl Keyboard {
     /// Nothing of what was typed is in the memory after this. For a secret that somebody else has now.
     pub fn wipe(&mut self) {
         self.text.wipe();
-        (self.cursor, self.is_replaced) = (0, false);
+        (self.cursor, self.is_suggested) = (0, false);
     }
 
     fn is_full(&self) -> bool {
@@ -387,10 +396,16 @@ impl Keyboard {
         self.text.count() > count
     }
 
+    fn clear(&mut self) {
+        (self.text, self.cursor, self.is_suggested) = (Line::default(), 0, false);
+        self.begin_again();
+    }
+
     fn put(&mut self, letter: char, now: u32) {
-        if core::mem::take(&mut self.is_replaced) {
+        if self.is_suggested && letter != ' ' {
             self.clear();
         }
+        self.is_suggested = false;
         if !self.is_full() && self.text.insert(self.cursor, letter) {
             self.cursor += 1;
             self.new_letter = Some(now);
@@ -398,11 +413,6 @@ impl Keyboard {
                 self.page = Page::Lower;
             }
         }
-    }
-
-    fn clear(&mut self) {
-        (self.text, self.cursor, self.is_replaced) = (Line::default(), 0, false);
-        self.begin_again();
     }
 
     /// `is_ok` is whether the touch does what the picture says OK does. Only then it saves, or clears everything.
@@ -482,7 +492,7 @@ impl Keyboard {
                 return Typing::Saved;
             }
             Some(Command::Space) => self.put(' ', now),
-            Some(Command::Erase) if self.is_replaced => self.clear(),
+            Some(Command::Erase) if self.is_suggested => self.clear(),
             Some(Command::Erase) => {
                 if let Some(before) = self.cursor.checked_sub(1) {
                     self.text.remove(before);
@@ -523,11 +533,11 @@ impl Keyboard {
         {
             self.step(key, portrait);
         }
+        self.is_suggested &= self.place != Place::Field;
     }
 
     fn step(&mut self, key: Key, portrait: bool) {
         if self.place == Place::Field {
-            self.is_replaced &= !matches!(key, Key::Left | Key::Right);
             match key {
                 Key::Left => self.cursor = self.cursor.saturating_sub(1),
                 Key::Right => self.cursor = (self.cursor + 1).min(self.text.count()),
@@ -577,6 +587,11 @@ impl Keyboard {
             (Place::Command(at), Key::Right) => letter(at * last_row / last.max(1), 0),
             (place, _) => place,
         };
+    }
+
+    /// What OK does to more than the text.
+    pub fn action<'a>(&self, words: &Commands<'a>) -> Option<Action<'a>> {
+        self.is_on(Command::Save).then_some(Action::press(words.save).commits())
     }
 
     /// `name` is what the text is for. In portrait it is in the title.
@@ -629,9 +644,9 @@ impl Keyboard {
             }
             commands
         };
-        if self.is_on(Command::Save) {
+        if let Some(save) = self.action(words) {
             canvas.aim(self.text());
-            canvas.offer(&Action::press(words.save).commits());
+            canvas.offer(&save);
         }
         self.command_keys(&mut canvas.part(commands), words);
     }
@@ -716,8 +731,8 @@ impl Keyboard {
         if is_cut {
             line.write(MORE, x, 1, Align::Left, Weight::Regular);
         }
-        if self.is_replaced && self.place != Place::Field {
-            line.select(Area::new(-1, 0, dots + before + 1, LINE));
+        if self.is_suggested {
+            line.select(Area::new(0, 0, x, LINE));
         } else {
             line.fill(Area::new(dots + before, 1, 1, 8), Ink::Dark);
         }
@@ -1058,6 +1073,23 @@ mod tests {
         keyboard.place = Place::Command(4);
         assert_eq!(type_keys(&mut keyboard, ".", Turn::Landscape), Typing::Saved);
         assert_eq!(keyboard.text(), "My gate");
+    }
+
+    #[test]
+    fn a_suggested_name_is_taken_with_one_key_and_cleared_with_another() {
+        let typed = |keys, turn| {
+            let mut keyboard = Keyboard::new(Alphabet::File, 30).with_suggestion("TV 25-12-2026 14.32");
+            let end = type_keys(&mut keyboard, keys, turn);
+            (String::from(keyboard.text()), end)
+        };
+        let saved = (String::from("TV 25-12-2026 14.32"), Typing::Saved);
+        for turn in Turn::ALL {
+            assert_eq!(typed("o", turn), saved);
+        }
+        // Erase is three over Save.
+        assert_eq!(typed("uuuo", Turn::Landscape), (String::new(), Typing::Going));
+        // The first letter takes its place, and the next ones go after it.
+        assert_eq!(typed("rouo", Turn::Landscape).0.chars().count(), 2);
     }
 
     /// Who changed the beginning of a long one sees it before it is saved.

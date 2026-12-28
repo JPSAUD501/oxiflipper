@@ -12,6 +12,7 @@ pub struct Word {
 impl Word {
     /// In bytes. Momentum's app reads no more of a value than this.
     pub const LONGEST: usize = 31;
+    pub const EMPTY: Self = Self { bytes: [0; Self::LONGEST], length: 0 };
 
     /// None is that it has no room for all of it.
     pub fn new(text: &str) -> Option<Self> {
@@ -21,7 +22,7 @@ impl Word {
     /// As much of it as there is room for, in whole letters.
     pub fn cut(text: &str) -> Self {
         let length = text.floor_char_boundary(Self::LONGEST);
-        let mut word = Self { length: length as u8, ..Self::default() };
+        let mut word = Self { length: length as u8, ..Self::EMPTY };
         word.bytes[..length].copy_from_slice(&text.as_bytes()[..length]);
         word
     }

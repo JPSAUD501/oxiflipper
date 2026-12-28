@@ -259,10 +259,7 @@ fn why(refusal: &str) -> &'static str {
         "other_device" => "it is for another device.",
         "not_alone" => "it is a part of another app. Open that one.",
         "too_big" => "it needs more memory than the Flipper has free. Close what else is open, or make it smaller.",
-        "stopped" => {
-            "it broke, or did not answer, and the Flipper closed it. Too little stack is often why: `app!` in its main.rs \
-             says how much it gets."
-        }
+        "stopped" => "it broke, or did not answer, and the Flipper closed it.",
         _ => "the Flipper did not open it, for a reason that this oxi does not know. Get a newer oxi.",
     }
 }

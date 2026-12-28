@@ -43,9 +43,24 @@ fn room(is_portrait: bool, has_strip: bool) -> Area {
     if has_strip { split(all, is_portrait).0 } else { all }
 }
 
-/// The largest that fits there.
-pub fn zoom(size: Size, is_portrait: bool, has_strip: bool) -> u8 {
-    scale(size, room(is_portrait, has_strip)).min(LARGEST.into()) as u8
+/// The largest that fits there. Only a picture that is `alone` may lie on its side: one of many would stand up again in
+/// each pause, over its strip.
+pub fn zoom(size: Size, is_portrait: bool, has_strip: bool, is_alone: bool) -> u8 {
+    fitting(size, room(is_portrait, has_strip), is_alone) as u8
+}
+
+fn fitting(size: Size, room: Area, is_alone: bool) -> i32 {
+    let size = if is_alone && is_turned(size, room) { turned(size) } else { size };
+    scale(size, room).min(LARGEST.into())
+}
+
+const fn turned(size: Size) -> Size {
+    Size { width: size.height, height: size.width }
+}
+
+/// Whether it lies on its side, because that is how all of its dots are in sight.
+fn is_turned(size: Size, room: Area) -> bool {
+    scale(size, room) == 0 && scale(turned(size), room) > 0
 }
 
 /// How many dots of the picture, across and down, are one of the display in [`WHOLE`].
@@ -233,9 +248,22 @@ fn draw_small(picture: Bitmap<'_>, x: i32, y: i32, scale: i32, canvas: &mut Canv
     }
 }
 
-/// In the middle of the canvas.
-fn draw_alone(picture: Bitmap<'_>, scale: i32, canvas: &mut Canvas<'_>) {
+/// On its side, with its top where the top is once the keys are on the right.
+fn draw_turned(picture: Bitmap<'_>, scale: i32, canvas: &mut Canvas<'_>) {
     let (width, height) = sides(picture.size);
+    let place = canvas.area().center(height * scale, width * scale);
+    for (x, y) in (0..height).flat_map(|y| (0..width).map(move |x| (x, y))).filter(|dot| picture.is_dark(*dot)) {
+        let (column, row) = (height - 1 - y, x);
+        canvas.fill(Area::new(place.x + column * scale, place.y + row * scale, scale, scale), Ink::Dark);
+    }
+}
+
+/// In the middle of the canvas.
+fn draw_scaled(picture: Bitmap<'_>, scale: i32, is_alone: bool, canvas: &mut Canvas<'_>) {
+    let (width, height) = sides(picture.size);
+    if scale > 0 && is_alone && is_turned(picture.size, canvas.area()) {
+        return draw_turned(picture, scale, canvas);
+    }
     if scale > 0 {
         let place = canvas.area().center(width * scale, height * scale);
         return draw_small(picture, place.x, place.y, scale, canvas);
@@ -260,9 +288,9 @@ pub fn zoom_text(size: Size, zoom: u8, is_portrait: bool, has_strip: bool) -> Li
 }
 
 /// The picture alone, as large as fits or as the person wants it. The note is over it, and only for a moment.
-pub fn draw_view(picture: Bitmap<'_>, zoom: Option<u8>, note: Option<&str>, canvas: &mut Canvas<'_>) {
-    let scale = zoom.map_or_else(|| scale(picture.size, canvas.area()).min(LARGEST.into()), i32::from);
-    draw_alone(picture, scale, canvas);
+pub fn draw_view(picture: Bitmap<'_>, zoom: Option<u8>, is_alone: bool, note: Option<&str>, canvas: &mut Canvas<'_>) {
+    let scale = zoom.map_or_else(|| fitting(picture.size, canvas.area(), is_alone), i32::from);
+    draw_scaled(picture, scale, is_alone, canvas);
     if let Some(note) = note {
         let area = Area::new(0, canvas.height() - LINE - 1, Weight::Regular.width(note) + 4, LINE + 1);
         canvas.fill(area, Ink::Clear);
@@ -282,7 +310,7 @@ pub fn draw_choice(
 ) {
     let is_portrait = canvas.is_portrait();
     let (room, strip) = split(canvas.area(), is_portrait);
-    draw_view(picture, zoom, note, &mut canvas.part(room));
+    draw_view(picture, zoom, false, note, &mut canvas.part(room));
     canvas.fill(Area::new(0, strip.y, strip.width, 1), Ink::Dark);
     let part = &mut canvas.part(strip);
     let (middle, right) = (part.width() / 2, part.width() - 4);

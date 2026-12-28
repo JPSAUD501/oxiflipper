@@ -79,3 +79,7 @@ impl App for Starter {
         None
     }
 }
+
+// For the Flipper this is a program, and `oxi app build` makes the package of it.
+#[cfg(target_os = "none")]
+oxiflipper_program::app!(oxiflipper_starter, Starter);

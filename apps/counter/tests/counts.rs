@@ -12,12 +12,12 @@ fn after(keys: &[Key]) -> Stage<Counter> {
 }
 
 #[test]
-fn ok_counts_as_up_does() {
-    assert!(after(&[Key::Up, Key::Ok, Key::Ok]).draw() == after(&[Key::Up; 3]).draw());
+fn all_that_add_do_the_same() {
+    assert!(after(&[Key::Up, Key::Ok, Key::Right]).draw() == after(&[Key::Right; 3]).draw());
 }
 
 #[test]
 fn only_what_adds_is_felt() {
     assert_eq!(after(&[Key::Up]).felt(), 0);
-    assert_eq!(after(&[Key::Right, Key::Up, Key::Ok, Key::Down]).felt(), 2);
+    assert_eq!(after(&[Key::Down, Key::Ok, Key::Back, Key::Up, Key::Ok, Key::Left]).felt(), 2);
 }

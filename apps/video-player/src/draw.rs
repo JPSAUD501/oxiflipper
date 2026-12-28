@@ -15,11 +15,19 @@ pub struct Player<'a> {
     /// What lies over the picture, where the picture has the whole display.
     pub shows_place: bool,
     pub shows_volume: bool,
+    /// In portrait, whether a wide picture has the whole display and lies along it.
+    pub is_whole: bool,
+    /// How to come to that.
+    pub hint: &'static str,
 }
 
 impl Player<'_> {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
-        if canvas.is_portrait() { self.draw_upright(canvas) } else { self.draw_wide(canvas) }
+        match (canvas.is_portrait(), self.is_whole) {
+            (true, false) => self.draw_upright(canvas),
+            (true, true) => self.draw_wide(&mut canvas.landscape()),
+            (false, _) => self.draw_wide(canvas),
+        }
     }
 
     fn draw_wide(&self, canvas: &mut Canvas<'_>) {
@@ -41,9 +49,13 @@ impl Player<'_> {
 
     fn draw_upright(&self, canvas: &mut Canvas<'_>) {
         canvas.write_lines(Name(self.name), Area::new(0, 1, 64, 20), Align::Center, Weight::Bold);
-        let halves = if self.video.width > 64 { 2 } else { 1 };
-        self.draw_picture(canvas, Area::new(0, 23, 64, if halves == 2 { 32 } else { 64 }), halves);
-        let top = if halves == 2 { 62 } else { 90 };
+        let is_wide = self.video.is_wide();
+        let halves = if is_wide { 2 } else { 1 };
+        self.draw_picture(canvas, Area::new(0, 23, 64, if is_wide { 32 } else { 64 }), halves);
+        let top = if is_wide { 59 } else { 90 };
+        if is_wide {
+            canvas.write_lines(self.hint, Area::new(0, 86, 64, 20), Align::Center, Weight::Regular);
+        }
         bar(canvas, Area::new(0, top, 64, 8), self.at, self.last());
         let y = top + 10;
         canvas.write(time(self.video.seconds(self.at)).as_str(), 0, y, Align::Left, Weight::Regular);

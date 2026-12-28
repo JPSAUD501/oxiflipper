@@ -84,6 +84,6 @@ fn time_of(text: &str) -> Option<u64> {
     if !is_number(seconds) || !is_number(part) || !matches!(part.len(), 6 | 9) {
         return None;
     }
-    let micros: u64 = part[..6].parse().ok()?;
+    let micros: u64 = part.get(..6)?.parse().ok()?;
     seconds.parse::<u64>().ok()?.checked_mul(1_000_000)?.checked_add(micros)
 }

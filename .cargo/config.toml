@@ -65,6 +65,7 @@ device-lint = [
     "--package=oxiflipper-player",
     "--package=oxiflipper-pocsag",
     "--package=oxiflipper-ports",
+    "--package=oxiflipper-program",
     "--package=oxiflipper-protocol",
     "--package=oxiflipper-rescue",
     "--package=oxiflipper-rfid",

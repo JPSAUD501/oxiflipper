@@ -562,7 +562,8 @@ impl App for PlaylistCreator {
         let words = WORDS.of(with.language);
         match self.screen {
             Screen::Home if is_ok && self.home == 0 => {
-                Change::Ask(Ask::Name { title: words.name, ends: ENDS, name: Line::default(), own: Some(line(FOLDER)) })
+                let name = with.new_name("Playlist");
+                Change::Ask(Ask::Name { title: words.name, ends: ENDS, name, own: Some(line(FOLDER)) })
             }
             Screen::Home if is_ok => Change::Ask(Ask::Browse {
                 title: words.which,

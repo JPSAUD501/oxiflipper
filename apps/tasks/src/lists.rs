@@ -63,11 +63,13 @@ pub struct Lists {
 
 impl Default for Lists {
     fn default() -> Self {
-        Self { text: [0; ROOM], length: 0, done: 0, is_changed: [false; 2], got: Kind::ToDo }
+        Self::EMPTY
     }
 }
 
 impl Lists {
+    pub const EMPTY: Self = Self { text: [0; ROOM], length: 0, done: 0, is_changed: [false; 2], got: Kind::ToDo };
+
     pub fn read(&mut self, files: &mut dyn Files) -> Result<(), Problem> {
         (self.length, self.done, self.is_changed) = (0, 0, [false; 2]);
         for kind in [Kind::ToDo, Kind::Done] {

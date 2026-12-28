@@ -1,64 +1,100 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Makes the package of each app, for the folder `apps` of the SD card.
+//! Makes the package of each app, for the folder `apps` of the SD card, and says what each takes. It fails when one is too
+//! large.
 //!
-//!     cargo apps                             only the packages, with what each takes
-//!     cargo apps counter tetris              only these
-//!     cargo apps --example app_test          also this, with the packages in it for a trial. What comes here is for
-//!                                            `cargo build`
+//! ```sh
+//! cargo apps                        # only the packages
+//! cargo apps counter tetris         # only these
+//! cargo apps --example app_test     # also this, with some of the packages in it for a trial. What comes here is for
+//!                                   # `cargo build`
+//! ```
 //!
-//! They are in `target/apps`. An app goes wherever its license does, so the notice of one that follows somebody's source is
-//! beside it.
+//! They are in `target/apps`, each beside the notice that has to go with it.
 
 use std::env;
 use std::error::Error;
-use std::fs;
+use std::process::ExitCode;
 
-use oxiflipper_pack::{Workspace, link_apps, pack, run};
+use oxiflipper_pack::packages::Package;
+use oxiflipper_pack::{Workspace, number, run};
 
-fn main() -> Result<(), Box<dyn Error>> {
+/// All that an app has in memory while it is open: its code, its constants, what it keeps, its room, its stack and its desk.
+/// Not all of what is free is for an app, because a module of the firmware may have to be beside it.
+const MOST: u32 = 112 * 1_024;
+
+/// Those that take more, and how much they may take until they do not any more. No app is ever added here, and no number
+/// grows.
+const LARGER: [(&str, u32); 7] = [
+    ("chess", 122_880),
+    ("flip_crypt", 124_928),
+    ("flipbip", 122_880),
+    ("flizzer_tracker", 139_264),
+    ("iconedit", 139_264),
+    ("pinball0", 118_784),
+    ("totp", 139_264),
+];
+
+/// Of each kind one, for the trial in the emulator.
+const TRIAL: [&str; 4] = ["barcode_app", "counter", "qrcode", "tetris"];
+
+fn main() -> Result<ExitCode, Box<dyn Error>> {
     let workspace = Workspace::find()?;
     let mut only: Vec<String> = env::args().skip(1).collect();
     let more = only.split_off(only.iter().position(|word| word.starts_with('-')).unwrap_or(only.len()));
-    let folder = workspace.root.join("target/apps");
-    // The apps, and those that are only for a trial.
-    let these: Vec<&str> = match &only[..] {
-        [] => vec!["--bins", "--examples"],
-        only => only.iter().flat_map(|name| ["--bin", name]).collect(),
-    };
-    let programs = link_apps(&workspace, "oxiflipper-firmware-apps", &folder, &these)?;
-
-    println!(
-        "{:12} {:>7} {:>7} {:>7} {:>7} {:>7} {:>7} {:>7}",
-        "", "code", "fixed", "data", "zeros", "stack", "file", "memory"
-    );
-    for (sources, among) in [("src/bin", ""), ("examples", "examples")] {
-        let mut names = Vec::new();
-        for file in fs::read_dir(workspace.root.join("firmware/apps").join(sources))? {
-            let path = file?.path();
-            names.push(path.file_stem().and_then(|name| name.to_str()).ok_or("an app has no name")?.to_owned());
-        }
-        names.retain(|name| only.is_empty() || only.contains(name));
-        names.sort();
-        for name in names {
-            let files = programs.each_ref().map(|folder| folder.join(among).join(&name));
-            let app = pack(&name, files.each_ref().map(|file| &**file)).map_err(|why| format!("{name}: {why}"))?;
-            fs::write(folder.join(format!("{name}.oxi")), &app.package)?;
-            if !app.notice.is_empty() {
-                fs::write(folder.join(format!("{name}.txt")), &app.notice)?;
-            }
-            let ([runs, fixed], [starts_with, zeros]) = (app.code, app.data);
-            println!(
-                "{name:12} {runs:7} {fixed:7} {starts_with:7} {zeros:7} {:7} {:7} {:7}",
-                app.stack,
-                app.package.len(),
-                app.memory
-            );
-        }
-    }
+    let packages = workspace.packages(&only)?;
+    println!("{}", table(&packages));
 
     if !more.is_empty() {
-        run(workspace.build("oxiflipper-firmware").env("OXIFLIPPER_APPS", &folder).args(more))?;
+        let trial = workspace.trial(&TRIAL)?;
+        run(workspace.build("oxiflipper-firmware").env("OXIFLIPPER_APPS", trial).args(more))?;
     }
-    Ok(())
+
+    let wrong = wrong(&packages);
+    if wrong.is_empty() {
+        return Ok(ExitCode::SUCCESS);
+    }
+    println!("\n### Too large\n");
+    wrong.iter().for_each(|line| println!("- {line}"));
+    Ok(ExitCode::FAILURE)
+}
+
+fn most_of(id: &str) -> u32 {
+    LARGER.iter().find(|(larger, _)| *larger == id).map_or(MOST, |(_, most)| *most)
+}
+
+/// The largest first.
+fn table(packages: &[Package]) -> String {
+    let mut packages: Vec<_> = packages.iter().collect();
+    packages.sort_by_key(|package| (u32::MAX - package.memory, &package.id));
+    let head = ["App", "Code", "Constants", "State", "Room", "Stack", "Memory", "Limit", "File"];
+    let mut lines = vec![row(&head.map(str::to_owned)), format!("|{}", " --- |".repeat(head.len()))];
+    for package in &packages {
+        let Package { id, code, constants, state, room, stack, memory, file, has_notice: _ } = package;
+        let numbers = [code, constants, state, room, stack, memory, &most_of(id), file];
+        lines.push(row(&[&[id.clone()][..], &numbers.map(|bytes| number((*bytes).into()))].concat()));
+    }
+    let file: u64 = packages.iter().map(|package| u64::from(package.file)).sum();
+    lines.push(format!("\n{} packages, which take {} bytes of the card.", packages.len(), number(file)));
+    lines.join("\n")
+}
+
+fn row(cells: &[String]) -> String {
+    format!("| {} |", cells.join(" | "))
+}
+
+fn wrong(packages: &[Package]) -> Vec<String> {
+    let mut wrong = Vec::new();
+    for Package { id, memory, .. } in packages {
+        let most = most_of(id);
+        if *memory > most {
+            let [memory, over, most] = [*memory, memory - most, most].map(|bytes| number(bytes.into()));
+            wrong.push(format!(
+                "`{id}` takes {memory} bytes of memory. That is {over} more than the {most} that it may take."
+            ));
+        } else if most > MOST && *memory <= MOST {
+            wrong.push(format!("`{id}` is as small as the others now, so it has to leave `LARGER`."));
+        }
+    }
+    wrong
 }

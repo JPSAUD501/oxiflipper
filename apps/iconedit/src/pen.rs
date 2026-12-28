@@ -58,8 +58,14 @@ const STRIDE: u8 = 4;
 
 impl Pen {
     /// The cursor begins where that of Momentum's IconEdit does.
-    pub fn new(tool: Tool, size: Size) -> Self {
-        let start = |side: u16| if side > 32 { 15 } else { (i32::from(side) / 2 - 1).max(0) };
+    pub const fn new(tool: Tool, size: Size) -> Self {
+        const fn start(side: u16) -> i32 {
+            match side {
+                0..=2 => 0,
+                33.. => 15,
+                _ => side as i32 / 2 - 1,
+            }
+        }
         Self { tool, at: (start(size.width), start(size.height)), from: None, ink: None, repeats: 0 }
     }
 

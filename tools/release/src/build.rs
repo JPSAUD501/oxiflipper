@@ -190,26 +190,33 @@ pub fn release(source: &Source, place: &Place) -> Result<Files> {
 
 /// Makes every app, and puts it where the Flipper looks for it, with its notice beside it.
 fn apps(source: &Source, place: &Place, card: &Path) -> Result<Vec<Package>> {
-    let mut programs = Vec::new();
-    for file in fs::read_dir(place.root.join("firmware/apps/src/bin"))? {
-        programs.push(file?.path().file_stem().ok_or("an app has no name")?.to_owned());
+    let into = place.root.join("target/apps");
+    // One that is not there any more would stay from the last time.
+    if into.exists() {
+        packages_in(&into)?.into_iter().try_for_each(fs::remove_file)?;
     }
-    programs.sort();
-    place.run(source, [OsString::from("apps")].iter().chain(&programs))?;
+    place.run(source, ["apps"])?;
     let mut apps = Vec::new();
-    for program in programs {
-        let made = place.root.join("target/apps").join(&program);
-        let app = Package::open(&made.with_added_extension("oxi")).map_err(|why| format!("{why:?}"))?;
+    for made in packages_in(&into)? {
+        let app = Package::open(&made).map_err(|why| format!("{why:?}"))?;
         let folder = card.join("apps").join(app.group);
         fs::create_dir_all(&folder)?;
         fs::write(folder.join(format!("{}.oxi", app.id)), &app.content)?;
-        let notice = made.with_added_extension("txt");
+        let notice = made.with_extension("txt");
         if notice.exists() {
             fs::copy(notice, folder.join(format!("{}.txt", app.id)))?;
         }
         apps.push(app);
     }
     Ok(apps)
+}
+
+fn packages_in(folder: &Path) -> Result<Vec<PathBuf>> {
+    let files: std::io::Result<Vec<_>> = fs::read_dir(folder)?.map(|file| Ok(file?.path())).collect();
+    let mut packages = files?;
+    packages.retain(|file| file.extension().is_some_and(|ending| ending == "oxi"));
+    packages.sort();
+    Ok(packages)
 }
 
 /// What a program wrote, without the end of its last line.

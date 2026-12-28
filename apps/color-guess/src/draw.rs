@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Align, Canvas, Drawing, LINE, Line, NUMERAL_HEIGHT, ROW, Weight, drawing};
-use oxiflipper_table::{Mark, draw_foot, draw_mark};
+use oxiflipper_kit::{Mark, draw_foot, draw_mark};
 
 use crate::{colors::Digits, words::Words};
 

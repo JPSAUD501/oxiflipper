@@ -37,7 +37,7 @@ const PAST_ASCII: &str = "°·¬ÀÁÂÃÄÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜ
 
 /// Whether this character can be seen here as itself.
 pub fn shows(letter: char) -> bool {
-    letter.is_ascii_graphic() || PAST_ASCII.contains(letter)
+    letter.is_ascii_graphic() || PAST_ASCII.chars().any(|other| other == letter)
 }
 
 fn width_of(letter: char, weight: Weight) -> i32 {

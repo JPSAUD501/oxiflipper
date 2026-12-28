@@ -67,7 +67,7 @@ fn why(refusal: Refusal<Infallible>) -> &'static str {
         Refusal::TooNew => "it was made for a newer Oxiflipper than this oxi knows. Get a newer oxi",
         Refusal::TooOld => "it was made for an Oxiflipper of long ago. Build it again, or get a newer one",
         Refusal::Cut | Refusal::Changed | Refusal::NotAllowed => "it is not whole. Copy it again from where it came",
-        Refusal::NoRoom => "it asks for more memory than there is. Give it less stack, or less that it keeps",
+        Refusal::NoRoom => "it asks for more memory than there is. Let it keep less",
         Refusal::Unread(never) => match never {},
     }
 }

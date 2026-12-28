@@ -17,10 +17,11 @@ mod tests;
 
 use oxiflipper_arcade::{Arrows, Tilt, caught_up, number, time};
 use oxiflipper_design::{
-    Action, Canvas, Content, Detail, Icon, Key, Line, List, Message, Picture, Row, Touch, Turn, View, step,
+    Action, Canvas, Content, Detail, Icon, Key, Line, List, Message, Picture, Row, Touch, Turn, View, step, within,
 };
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Fault, Group, Language, License, Note, Origin, Pitch, Scene, Step, Trouble, With,
+    About, App, AtEnd, Both, Card, Change, GameOver, Group, Language, License, NotSaved, Note, Origin, Pitch, Scene,
+    Step, Trouble, With,
 };
 
 use game::{Game, Steer, TALL, WIDE, Went};
@@ -59,7 +60,7 @@ enum State {
     Ready,
     Playing,
     Paused { selected: usize },
-    Won { selected: usize, is_best: bool },
+    Won(GameOver),
 }
 
 #[derive(Clone, Copy)]
@@ -104,14 +105,17 @@ const LOST: &[Note] = &[LOW, Note::rest(10), LOW, Note::rest(10), LOW];
 impl AirArkanoid {
     /// The rows of the list, when nobody plays.
     fn entries(&self) -> impl Iterator<Item = Entry> + use<> {
-        let go_on = matches!(self.state, State::Paused { .. }).then_some(Entry::GoOn);
-        let not_saved = self.trouble.map(Entry::NotSaved);
-        go_on
-            .into_iter()
-            .chain([Entry::NewGame, Entry::Time])
-            .chain(self.best().map(|_| Entry::Best))
+        // Once it is won, what there is beside another game.
+        let (first, best): (&[Entry], _) = match self.state {
+            State::Won(_) => (&[], None),
+            _ => (&[Entry::GoOn, Entry::NewGame, Entry::Time], self.best()),
+        };
+        first
+            .iter()
+            .copied()
+            .chain(best.map(|_| Entry::Best))
             .chain([Entry::Lost, Entry::Settings])
-            .chain(not_saved)
+            .chain(self.trouble.map(Entry::NotSaved))
     }
 
     fn rows_of_settings(&self) -> impl Iterator<Item = Setting> + use<> {
@@ -157,6 +161,12 @@ impl AirArkanoid {
         Change::Opened
     }
 
+    fn new_game(&mut self, with: &mut With<'_>) -> Change {
+        self.keep(with);
+        self.game = Game::new(self.game.shape);
+        self.go_on(with)
+    }
+
     fn go(&mut self, with: &mut With<'_>) -> Change {
         self.tilt = Tilt::now(with);
         self.pictures.add(with.now);
@@ -183,8 +193,8 @@ impl AirArkanoid {
                 }
                 self.keep(with);
                 // The card may have come only now, with a better one.
-                let is_best = before.is_some_and(|before| seconds < before) && self.best() == Some(seconds);
-                self.state = State::Won { selected: 0, is_best };
+                let before = self.best().filter(|best| *best < seconds).or(before);
+                self.state = State::Won(GameOver::won(seconds, before));
                 Change::Opened
             }
         }
@@ -206,6 +216,10 @@ impl AirArkanoid {
                 self.sound(BLIP, with);
                 return Change::Opened;
             }
+            Some(Setting::NotSaved(_)) if is_ok => {
+                self.keep(with);
+                return NotSaved::tried_again(self.trouble.is_none());
+            }
             _ if is_ok => return Change::Stay,
             _ => {
                 let selected = step(selected, self.rows_of_settings().count(), touch);
@@ -224,13 +238,13 @@ impl AirArkanoid {
         let words = WORDS.of(language);
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match self.entries().nth(at) {
             Some(Entry::GoOn) => show(Row::of(Action::press(words.go_on))),
-            // Who still plays when the game ends does not begin another one.
+            // It takes the place of the one that is there.
             Some(Entry::NewGame) => show(Row::of(Action::press(words.new_game).commits())),
             Some(Entry::Time) => show(Row::fact(words.time, time(self.seconds()).as_str())),
             Some(Entry::Best) => show(Row::fact(words.best, time(self.best().unwrap_or(0)).as_str())),
             Some(Entry::Lost) => show(Row::fact(words.lost, number(self.game.lost).as_str())),
             Some(Entry::Settings) => show(Row::of(Action::press(words.settings)).detail(Detail::More)),
-            Some(Entry::NotSaved(trouble)) => show(not_saved(trouble, language)),
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             None => {}
         };
         let list = List { count: self.entries().count(), selected, row: &row, empty: None };
@@ -246,7 +260,7 @@ impl AirArkanoid {
             }
             Some(Setting::Fps) => show(Row::new(words.fps, change).detail(Detail::Switch(self.settings.fps))),
             Some(Setting::Tilt) => show(Row::new(words.tilt, Action::press(words.open)).detail(Detail::More)),
-            Some(Setting::NotSaved(trouble)) => show(not_saved(trouble, language)),
+            Some(Setting::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             None => {}
         };
         let list = List { count: self.rows_of_settings().count(), selected, row: &row, empty: None };
@@ -291,10 +305,6 @@ fn steer(way: i32, tilt: Option<Tilt>, taken: &mut Option<i32>) -> Steer {
     *taken = taken.filter(|taken| (right - taken).abs() <= NUDGE);
     // It is at the edge of the field with 45 degrees.
     if taken.is_some() { Steer::By(way) } else { Steer::To((right + 450) as f32 / 900.0) }
-}
-
-fn not_saved(trouble: Trouble, language: Language) -> Row<'static> {
-    Row::fact(WORDS.of(language).not_saved, Fault::Card(trouble).message(language).heading)
 }
 
 impl Pictures {
@@ -374,8 +384,12 @@ impl App for AirArkanoid {
                 show(&View::new(title.as_str(), Content::Drawing(&picture)));
             }
             (None, State::Paused { selected }) => self.show_list(words.paused, *selected, language, show),
-            (None, State::Won { selected, is_best }) => {
-                self.show_list(if *is_best { words.new_best } else { words.won }, *selected, language, show);
+            (None, State::Won(ending)) => {
+                let rows = self.entries().count();
+                match ending.more(rows) {
+                    Some(selected) => self.show_list(GameOver::more_title(language), selected, language, show),
+                    None => ending.show("Air Arkanoid", rows, self.trouble.map(NotSaved::Card), language, show),
+                }
             }
         }
     }
@@ -400,19 +414,30 @@ impl App for AirArkanoid {
                 }
                 return Change::Stay;
             }
-            State::Paused { selected } | State::Won { selected, .. } if !is_ok => {
+            State::Paused { selected } if !is_ok => {
                 *selected = step(*selected, count, touch);
                 self.sound(BLIP, with);
                 return Change::Moved;
             }
-            State::Paused { selected } | State::Won { selected, .. } => *selected,
+            State::Paused { selected } => within(*selected, count),
+            State::Won(ending) => match ending.touch(touch, is_ok, count) {
+                AtEnd::NewGame => return self.new_game(with),
+                AtEnd::Row(at) => at,
+                AtEnd::Aside(_) => return Change::Stay,
+                AtEnd::Screen(change) => {
+                    if change != Change::Stay {
+                        self.sound(BLIP, with);
+                    }
+                    return change;
+                }
+            },
         };
         match self.entries().nth(at) {
             Some(Entry::GoOn) => self.go_on(with),
-            Some(Entry::NewGame) => {
+            Some(Entry::NewGame) => self.new_game(with),
+            Some(Entry::NotSaved(_)) => {
                 self.keep(with);
-                self.game = Game::new(self.game.shape);
-                self.go_on(with)
+                NotSaved::tried_again(self.trouble.is_none())
             }
             Some(Entry::Settings) => self.open_settings(with),
             _ => Change::Stay,
@@ -434,10 +459,14 @@ impl App for AirArkanoid {
                 self.sheet = None;
                 Some(Change::Returned)
             }
-            None => self.is_playing().then(|| {
-                self.state = State::Paused { selected: 0 };
-                Change::Opened
-            }),
+            None => match &mut self.state {
+                State::Playing => {
+                    self.state = State::Paused { selected: 0 };
+                    Some(Change::Opened)
+                }
+                State::Won(ending) => ending.back(),
+                State::Ready | State::Paused { .. } => None,
+            },
         }
     }
 

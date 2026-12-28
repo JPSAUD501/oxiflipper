@@ -185,6 +185,13 @@ opt-level = "z"
 [profile.release.package.k256]
 opt-level = "z"
 
+# For the library that `cargo apps` links every package from. All of an app is in memory while it is open, and this way its
+# code takes a sixth less. What is only for a debugger would make the library ten times as large.
+[profile.apps]
+inherits = "release"
+debug = false
+opt-level = "z"
+
 # They wait for the card or for a person, whatever they do.
 [profile.release.package.oxiflipper-sandbox]
 opt-level = "z"
