@@ -9,7 +9,7 @@ use crate::{
     frame::{Fit, Frame, HEIGHT, Ink, NamesRead, WIDTH},
     glide::Trail,
     keys::{Key, Turn},
-    letters::Weight,
+    letters::{Weight, letters},
     list::{EARLY_LEFT, EARLY_RIGHT, TO_DOWN, TO_LEFT, TO_RIGHT, TO_UP},
     passage::Stage,
     scene::Past,
@@ -470,7 +470,7 @@ impl<'f> Canvas<'f> {
     /// that nobody would see. Here nothing does, so a picture where OK needs them is broken.
     pub(crate) fn need_clear(&mut self, words: &str) {
         let mut was_space = !words.is_empty();
-        let is_clear = words.chars().all(|letter| {
+        let is_clear = letters(words).all(|(_, letter)| {
             let is_space = matches!(letter, ' ' | '\n');
             let is_seen = if is_space { !was_space } else { Weight::Regular.has(letter) };
             was_space = is_space;

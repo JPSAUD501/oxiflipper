@@ -86,6 +86,8 @@ mod keys;
 mod light;
 #[path = "../src/log.rs"]
 mod log;
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/platform"]
 mod platform {
     pub mod card;
@@ -101,8 +103,6 @@ mod ports {
     pub mod radio_desk;
     pub mod random;
 }
-#[path = "../src/placed.rs"]
-mod placed;
 #[path = "../src/power.rs"]
 mod power;
 #[path = "../src/radios/mod.rs"]

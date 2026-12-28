@@ -495,6 +495,9 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
 
     /// The area is on again after something that was over it. While the card is in its way it does not hear of that: only
     /// what stands in for it asked for anything.
+    ///
+    /// Apart, because something opens before this and not while it runs, and that is the deepest way of all.
+    #[inline(never)]
     fn returned(&mut self, with: Returned<'_>, device: &mut Device<'_>) -> Change {
         if !self.has_code(|| Some(Came::of(with)), device) {
             return if self.waited() == Change::Opened { Change::Opened } else { Change::Returned };
@@ -892,23 +895,12 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
     /// is on. What was put on the card is never lost by itself: it waits there for the person.
     fn unfold(&mut self, mut with: Returned<'_>, device: &mut Device<'_>) -> Change {
         while let Some((_, place)) = self.last_folded() {
-            let (part, opened) = match &self.folded[place] {
-                Some(Left::Spot(spot)) => {
-                    let route = Route::Spot(spot.clone());
-                    (Self::part_of(&route), self.go_to(&route, Way::Back, device).map(|_| ()))
-                }
-                Some(Left::Away(away)) => (Some(R::Here::part_of(away)), self.bring_back(place)),
-                None => (None, Err(Lack::Not(ProblemCode::NotFound))),
-            };
+            let (part, opened) = self.open_folded(place, device);
             let is_kept = matches!(self.folded[place], Some(Left::Away(_)));
             match (opened, part) {
                 (Ok(()), _) => break,
                 (Err(lack), Some(part)) if is_kept || matches!(lack, Lack::Waits | Lack::Missing(_)) => {
-                    let what = What::ComesBack { came: Came::of(with) };
-                    return match self.waits_for(part, what, lack, device.now) {
-                        Change::Stay => Change::Returned,
-                        change => change,
-                    };
+                    return self.waits_to_come_back(part, with, lack, device.now);
                 }
                 _ => self.forget_last(),
             }
@@ -916,6 +908,27 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
             with = Returned::Left;
         }
         self.returned(with, device)
+    }
+
+    /// Apart from the wait for its code, so that only one of them is on the stack.
+    #[inline(never)]
+    fn open_folded(&mut self, place: usize, device: &mut Device<'_>) -> (Option<PartId>, Result<(), Lack>) {
+        match &self.folded[place] {
+            Some(Left::Spot(spot)) => {
+                let route = Route::Spot(spot.clone());
+                (Self::part_of(&route), self.go_to(&route, Way::Back, device).map(|_| ()))
+            }
+            Some(Left::Away(away)) => (Some(R::Here::part_of(away)), self.bring_back(place)),
+            None => (None, Err(Lack::Not(ProblemCode::NotFound))),
+        }
+    }
+
+    #[inline(never)]
+    fn waits_to_come_back(&mut self, part: PartId, with: Returned<'_>, lack: Lack, now: u32) -> Change {
+        match self.waits_for(part, What::ComesBack { came: Came::of(with) }, lack, now) {
+            Change::Stay => Change::Returned,
+            change => change,
+        }
     }
 
     fn bring_back(&mut self, place: usize) -> Result<(), Lack> {

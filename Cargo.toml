@@ -144,6 +144,8 @@ opt-level = 0
 opt-level = 0
 
 # Size decides what fits beside the radio stack: with "s" all of it together is a sixth too large.
+# Nearly everything waits for a person, a card or a radio, whose moments the hardware keeps. What is drawn does not wait, so
+# its innermost loops are written for it (scripts/pictures-test).
 [profile.release]
 opt-level = "z"
 lto = "fat"
