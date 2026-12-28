@@ -108,6 +108,8 @@ Nobody has to trust that this finds every address: the tool links each module a 
 
 The call itself costs the same everywhere. A generic one carries its drivers with it, and the table is `unsafe` for no gain.
 
+**What is one long wait is begun by the firmware.** The driver of [`Near`](../../crates/ports/src/near.rs) does what is due in microseconds inside of its two waits, so a part that made one would have the driver in it. A part asks an [`Antenna`](../../firmware/modules/src/ports.rs) for one instead, and gets a wait that has begun. The firmware [makes it](../../firmware/src/ports/antenna.rs) in a block of the arena with room for the larger of the two, 568 bytes, which it takes before the card is there. A part that stops waiting drops it, and the field is off. While the device is a card, the driver runs in its interrupt from the flash, and of the part only what the card says to a question is in the time of an answer.
+
 **Code that more than one part needs can be a port too.** The fifty protocols of Sub-GHz are the largest piece of its area, and whatever listens, sends, opens a file or makes a remote needs them. So they stay in the firmware once, behind [`Codes`](../../crates/codes/src/codes.rs). What goes through it are values, and they and the files of the area are in the same crate, so an area cannot bring the protocols along by mistake. [`protocols/subghz`](../../protocols/subghz/src/engine.rs) is the port itself and not something behind it, so the recorded answers of Momentum go through the very code that the device has.
 
 | With `opt-level = "z"` (December 2026) | Before | After |
@@ -131,6 +133,6 @@ What hears weather sensors, tires and pages is behind [`Ears`](../../crates/ears
 
 - **In flash:** the loader takes 3.3 KB, and what the firmware knows of a part some 90 bytes. 560 of them are the SHA-256 of `crates/hash`, which others use too.
 - **In time:** 100 instructions for each byte, so at least 130 ms on the chip for Bad USB, and then the card, which nobody has measured.
-- **In RAM:** the list of Bad USB takes 69,160 bytes and a script 74,240, the pins alone 60,288 and what is wired to them 85,840. Those of NFC take from 36,120 to 92,288. A work takes at most 4,312 more while it goes on. A part may take 96,000 of the arena, and `cargo budget` stops at one that takes more.
+- **In RAM:** the list of Bad USB takes 69,160 bytes and a script 74,240, the pins alone 60,288 and what is wired to them 85,840. Those of NFC take from 36,088 to 93,968. A work takes at most 4,312 more while it goes on. A part may take 96,000 of the arena, and `cargo budget` stops at one that takes more.
 - **On the card:** the 34 parts of NFC take 2.8 MB, because the picture of a screen and the reader of a file are in each. Fewer and larger ones do not fit in memory.
 - **To open it again** nothing is loaded while the part is still there, and its state is not in it but in the room of the area. Once it is gone it comes from the card anew, with nothing of before.

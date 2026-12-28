@@ -223,9 +223,13 @@ impl Log {
         self.bytes[(self.start + offset) % Self::ROOM]
     }
 
-    fn put(&mut self, byte: u8) {
-        self.bytes[(self.start + self.used) % Self::ROOM] = byte;
-        self.used += 1;
+    fn put(&mut self, bytes: &[u8]) {
+        let mut at = (self.start + self.used) % Self::ROOM;
+        for byte in bytes {
+            self.bytes[at] = *byte;
+            at = if at + 1 == Self::ROOM { 0 } else { at + 1 };
+        }
+        self.used += bytes.len();
     }
 
     /// It copies at most a few tens of bytes, because a reader waits for the answer.
@@ -239,9 +243,9 @@ impl Log {
         }
         let side = if side == Side::Card { Self::FROM_CARD } else { 0 };
         let cut = if kept < bytes.len() { Self::IS_CUT } else { 0 };
-        self.put(side | cut | kept as u8);
-        since.0.to_be_bytes().into_iter().for_each(|byte| self.put(byte));
-        bytes[..kept].iter().for_each(|byte| self.put(*byte));
+        let [high, low] = since.0.to_be_bytes();
+        self.put(&[side | cut | kept as u8, high, low]);
+        self.put(&bytes[..kept]);
         self.count += 1;
         self.total += 1;
     }
