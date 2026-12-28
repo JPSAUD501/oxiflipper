@@ -29,7 +29,7 @@ use embassy_futures::{
     select::{Either, select},
 };
 use embassy_stm32::{
-    gpio::{Input, Pull},
+    gpio::{Level, Pull},
     interrupt,
     interrupt::InterruptExt,
 };
@@ -39,6 +39,7 @@ use oxiflipper_area_home as home;
 use oxiflipper_area_subghz as subghz;
 use oxiflipper_card::{State, Step};
 use oxiflipper_design::Turn;
+use oxiflipper_header::{Parts as Pins, Pin};
 use oxiflipper_parts::{identity, keys::Contacts};
 use oxiflipper_ports::{Files, Folder, Pool, SerialPins, codes::Cipher};
 use oxiflipper_protocol::oxi::{ProblemCode, ScreenContent};
@@ -138,6 +139,7 @@ mod watch;
 
 use arena::Arena;
 use board::Board;
+use header::{Loose, owner::Ask};
 use keys::Keys;
 use platform::region::{self, Country};
 use ports::{clock::Ticking, files::OwnDesk, radio_desk::Desk};
@@ -328,15 +330,18 @@ async fn run(
         match keeper.state() {
             State::Ready { .. } => break read_region(&mut device, country).await,
             State::Unread { .. } | State::Released => break,
-            State::Empty | State::Starting => Timer::after_millis(20).await,
+            State::Empty | State::Starting | State::Formatting => Timer::after_millis(20).await,
         }
     }
 
     let jobs = Jobs::new();
-    let mut header = shared.header.take().await;
-    let header = &mut *header;
-    let drops = Input::new(header.a4.reborrow(), Pull::Down);
-    let comes = Input::new(header.b3.reborrow(), Pull::Down);
+    let header = defmt::unwrap!(Ask::new("the trial", Pins::pins([Pin::A4, Pin::B3])).lend().ok());
+    let header = defmt::unwrap!(header.await.ok());
+    let [drops, comes] = [Pin::A4, Pin::B3].map(|pin| {
+        let mut pin = defmt::unwrap!(header.pin(pin).ok());
+        pin.hear(Pull::Down);
+        pin
+    });
     let (ended, asked, lent) = (Cell::new(None), Cell::new(None), RefCell::new(None));
     let works = Works { shared, country, pool, jobs: &jobs, lent: &lent, ended: &ended, asked: &asked, drops: &drops };
     let interface = Interface { shell, jobs: &jobs, keeper, lent: &lent, ended: &ended, asked: &asked, number: 0 };
@@ -373,10 +378,14 @@ struct Works<'r> {
     /// How the last one ended, unless it was dropped.
     ended: &'r Cell<Option<Result<(), ProblemCode>>>,
     asked: &'r Cell<Option<Instant>>,
-    drops: &'r Input<'r>,
+    drops: &'r Loose<'r>,
 }
 
 impl Works<'_> {
+    #[expect(
+        clippy::await_holding_refcell_ref,
+        reason = "the shell looks at it before a job begins and after it ended"
+    )]
     async fn run(self, mut radio: Desk, mut desk: OwnDesk) {
         let Shared { bench, speaker, .. } = self.shared;
         loop {
@@ -407,7 +416,7 @@ impl Works<'_> {
                 }));
                 REPORT.job.fetch_max(size_of_val(&*job) as u32, Relaxed);
                 let dropped = async {
-                    while self.drops.is_low() {
+                    while self.drops.level() == Level::Low {
                         Timer::after_millis(1).await;
                     }
                     self.asked.set(Some(Instant::now()));
@@ -426,9 +435,9 @@ impl Works<'_> {
 }
 
 /// Somebody who needs the bench at once, such as a program that reads a card.
-async fn rival(shared: &Shared, jobs: &Jobs, comes: &Input<'_>) {
+async fn rival(shared: &Shared, jobs: &Jobs, comes: &Loose<'_>) {
     loop {
-        while comes.is_low() {
+        while comes.level() == Level::Low {
             Timer::after_millis(1).await;
         }
         let since = Instant::now();
@@ -439,7 +448,7 @@ async fn rival(shared: &Shared, jobs: &Jobs, comes: &Input<'_>) {
         REPORT.waited.store(since.elapsed().as_micros() as u32, Relaxed);
         REPORT.rivals.fetch_add(1, Relaxed);
         drop(bench);
-        while comes.is_high() {
+        while comes.level() == Level::High {
             Timer::after_millis(1).await;
         }
     }
@@ -605,7 +614,7 @@ impl Interface<'_> {
 fn card_of(state: State) -> SdCard {
     match state {
         State::Empty | State::Released => SdCard::Missing,
-        State::Starting => SdCard::Reading,
+        State::Starting | State::Formatting => SdCard::Reading,
         State::Ready { .. } => SdCard::Ready { serial: 1, has_trash: false },
         State::Unread { step, .. } => SdCard::Bad(match step {
             Step::Start => BadCard::Start,
