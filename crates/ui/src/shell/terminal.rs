@@ -54,7 +54,7 @@ impl<A: App> Shell<A> {
 
     /// Opens the screen that shows what a command does, when nothing is in its way. Nothing is sent by it.
     pub fn show_typed(&mut self, spot: &Spot) -> Result<(), ProblemCode> {
-        self.begin_for_program(Effect::Listens, self.is_locked(), None, |app, device| app.go(spot, device))
+        self.begin_for_program(Effect::Listens, self.is_locked(), None, &mut |app, device| app.go(spot, device))
     }
 
     /// Turns a switch of the device for a command, after [`Shell::terminal`] said that it may do that much. It is on until

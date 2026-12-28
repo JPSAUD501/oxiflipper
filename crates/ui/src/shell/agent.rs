@@ -193,7 +193,7 @@ impl<A: App> Shell<A> {
             return order;
         }
         let yes = yes.map(|yes| (number, yes));
-        self.begin_for_program(effect, false, yes, |app, device| app.ask(request, device))?;
+        self.begin_for_program(effect, false, yes, &mut |app, device| app.ask(request, device))?;
         // It is what was asked for, and nothing stronger.
         let work = self.app.work().filter(|work| work.effect() <= effect);
         debug_assert!(work.is_some(), "its screen does not do what it was asked for");
@@ -220,12 +220,12 @@ impl<A: App> Shell<A> {
     /// wants to read or to listen to comes from [`Shell::order`]. It may have to [wait](Shell::waited) for its code, too.
     pub fn open(&mut self, name: &str, file: Option<&str>) -> Result<(), ProblemCode> {
         let is_shut_out = self.is_locked();
-        self.begin_for_program(Effect::Listens, is_shut_out, None, |app, device| app.open(name, file, device))
+        self.begin_for_program(Effect::Listens, is_shut_out, None, &mut |app, device| app.open(name, file, device))
     }
 
     /// Presses a button of the app that the program leads. It is the app that knows its buttons, and not the picture.
-    pub fn press_in_app(&mut self, press: impl FnOnce(&mut A) -> Change) -> Result<(), ProblemCode> {
-        self.begin_for_program(Effect::Sends, self.is_locked(), None, |app, _| Ok(press(app)))
+    pub fn press_in_app(&mut self, mut press: impl FnMut(&mut A) -> Change) -> Result<(), ProblemCode> {
+        self.begin_for_program(Effect::Sends, self.is_locked(), None, &mut |app, _| Ok(press(app)))
     }
 
     /// Whether a program may open something now, or do something that opens a screen.
@@ -247,7 +247,7 @@ impl<A: App> Shell<A> {
 
     /// The program is done with what it opened there, with [`Shell::open`] or [`Shell::ask`].
     pub fn close(&mut self, place: Place) {
-        self.go_on_with(|app, device| app.close_for_program(place, device));
+        self.go_on_with(&mut |app, device| app.close_for_program(place, device));
     }
 
     /// What the last work gave.
@@ -267,7 +267,7 @@ impl<A: App> Shell<A> {
         effect: Effect,
         is_shut_out: bool,
         yes: Option<(u32, Yes)>,
-        begin: impl FnOnce(&mut A, &mut Device<'_>) -> Result<Change, ProblemCode>,
+        begin: &mut dyn FnMut(&mut A, &mut Device<'_>) -> Result<Change, ProblemCode>,
     ) -> Result<(), ProblemCode> {
         let is_free = self.panel.is_none() && self.opening.is_none() && !self.nature().goes_on();
         if let Err(code) = self.check(is_shut_out).and(if is_free { Ok(()) } else { Err(ProblemCode::Busy) }) {

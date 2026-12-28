@@ -8,7 +8,7 @@
 
 use oxiflipper_protocol::oxi::Effect;
 
-use super::{App, Change, DEEPEST, Device, End, Given, Says, Shell};
+use super::{App, Change, DEEPEST, End, Event, Given, Says, Shell};
 use crate::work::{By, Work as _, is_same};
 
 impl<A: App> Shell<A> {
@@ -55,13 +55,13 @@ impl<A: App> Shell<A> {
         };
         if is_due {
             self.began = self.now;
-            self.go_on_with(A::end);
+            self.go_on_with(&mut A::end);
         }
     }
 
     /// Something happened to that job. It says whether that was all of it: what the person has to answer, and what opens
     /// another area by itself, waits for them behind the lock like anything else.
-    pub(super) fn change_locked(&mut self, event: impl FnOnce(&mut A, &mut Device<'_>) -> Change) -> (Change, bool) {
+    pub(super) fn change_locked(&mut self, event: Event<'_, A>) -> (Change, bool) {
         let (place, is_for_person) = (self.app.place(), self.listens_for_person());
         let change = self.with(event);
         let is_its_own = change == Change::Returned || self.app.place() == place;
