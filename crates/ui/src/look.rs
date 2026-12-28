@@ -198,6 +198,7 @@ fn say_view(view: &View<'_>, window: Window, each: Each<'_>) {
         Content::Keyboard { keyboard, words } => {
             let text = if keyboard.is_secret() { "" } else { keyboard.text() };
             say_lines([Name(text).into(), words.taken.into()], each);
+            keyboard.action(words).into_iter().for_each(|action| each(Said::Ok(action)));
         }
         Content::Typewriter { typewriter, words } => {
             let told = typewriter.told(words);

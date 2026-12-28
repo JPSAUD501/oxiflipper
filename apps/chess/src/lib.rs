@@ -14,9 +14,9 @@ mod save;
 mod voice;
 mod words;
 
-use oxiflipper_design::{Action, Canvas, Content, Detail, Key, Line, List, Row, Touch, View, step};
+use oxiflipper_design::{Action, Canvas, Content, Detail, Key, Line, List, Row, Touch, View, step, within};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With,
+    About, App, Both, Card, Change, Group, Language, License, NotSaved, Origin, Scene, Step, Trouble, With,
 };
 use oxiflipper_voice::{RATE, Speech};
 
@@ -190,7 +190,8 @@ impl Chess {
 
     fn touch_menu(&mut self, at: usize, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
         let changes = is_ok || matches!(touch, Touch::Press(Key::Left | Key::Right));
-        match self.entries().nth(at) {
+        let count = self.entries().count();
+        match self.entries().nth(within(at, count)) {
             Some(Entry::GoOn) if is_ok => {
                 self.menu = None;
                 self.go_on(with.now);
@@ -227,8 +228,12 @@ impl Chess {
                 self.keep(with);
                 if self.settings.has_vibration { Change::Felt } else { Change::Moved }
             }
+            Some(Entry::NotSaved(_)) if is_ok => {
+                self.keep(with);
+                NotSaved::tried_again(self.trouble.is_none())
+            }
             _ => {
-                self.menu = Some(step(at, self.entries().count(), touch));
+                self.menu = Some(step(at, count, touch));
                 Change::Moved
             }
         }
@@ -378,9 +383,7 @@ impl Chess {
             Some(Entry::Vibration) => {
                 show(Row::new(words.vibration, change).detail(Detail::Switch(self.settings.has_vibration)));
             }
-            Some(Entry::NotSaved(trouble)) => {
-                show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
-            }
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             None => {}
         };
         let title = if matches!(self.state, State::Over { .. }) { words.over } else { words.paused };

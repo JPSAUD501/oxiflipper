@@ -2364,12 +2364,9 @@ dependencies = [
 name = "oxiflipper-budget"
 version = "0.1.0"
 dependencies = [
- "gimli",
- "object",
  "oxiflipper-pack",
  "oxiflipper-rescue",
  "oxiflipper-services",
- "rustc-demangle",
  "serde",
  "serde_json",
 ]
@@ -2671,6 +2668,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-kit",
  "oxiflipper-stage",
+ "oxiflipper-timepiece",
 ]
 
 [[package]]
@@ -2928,13 +2926,10 @@ dependencies = [
 name = "oxiflipper-firmware-apps"
 version = "0.1.0"
 dependencies = [
- "oxiflipper-barcode",
+ "oxiflipper-apps",
  "oxiflipper-calls",
- "oxiflipper-counter",
  "oxiflipper-design",
  "oxiflipper-kit",
- "oxiflipper-qrcode",
- "oxiflipper-tetris",
 ]
 
 [[package]]
@@ -2988,16 +2983,16 @@ name = "oxiflipper-flip-crypt"
 version = "0.1.0"
 dependencies = [
  "aes",
- "md-5",
  "md2",
  "oxiflipper-design",
  "oxiflipper-golden",
+ "oxiflipper-hash",
  "oxiflipper-kit",
  "oxiflipper-ndef",
  "oxiflipper-qr",
  "oxiflipper-stage",
+ "proptest",
  "rc4",
- "sha1",
  "zeroize",
 ]
 
@@ -3014,9 +3009,7 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-qr",
  "oxiflipper-stage",
- "ripemd",
  "sha2",
- "sha3",
  "zeroize",
 ]
 
@@ -3154,7 +3147,10 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
  "proptest",
+ "ripemd",
+ "sha1",
  "sha2",
+ "sha3",
 ]
 
 [[package]]
@@ -3322,6 +3318,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-kit",
+ "proptest",
 ]
 
 [[package]]
@@ -3641,11 +3638,14 @@ dependencies = [
 name = "oxiflipper-pack"
 version = "0.1.0"
 dependencies = [
+ "gimli",
  "object",
  "oxiflipper-calls",
  "oxiflipper-hash",
  "oxiflipper-modules",
  "oxiflipper-sandbox",
+ "rustc-demangle",
+ "serde",
 ]
 
 [[package]]
@@ -3830,6 +3830,7 @@ dependencies = [
 name = "oxiflipper-qr"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-design",
  "oxiflipper-golden",
 ]
 
@@ -4425,11 +4426,13 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-golden",
+ "oxiflipper-hash",
  "oxiflipper-hid",
  "oxiflipper-kit",
  "oxiflipper-qr",
  "oxiflipper-stage",
  "pbkdf2",
+ "proptest",
  "sha1",
  "sha2",
  "zeroize",

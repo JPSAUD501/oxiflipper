@@ -169,7 +169,7 @@ impl<'a> Told<'a> {
     }
 }
 
-/// The one [`Told`] that takes no right, with the same number. An app without any only reads this one, and so nothing of the
+/// The one [`Told`] that takes no right, with the same number. An app that uses no hardware only reads this one, and so nothing of the
 /// others is in its program.
 pub(crate) enum Letter {
     Typed(char),

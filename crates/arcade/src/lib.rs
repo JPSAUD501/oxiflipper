@@ -14,9 +14,11 @@ mod sides;
 mod tilt;
 
 use oxiflipper_design::{
-    Action, Canvas, Content, Drawing, Key, Line, List, Message, Picture, Row, Touch, Turn, View, step,
+    Action, Canvas, Content, Drawing, Key, Line, List, Message, Picture, Row, Touch, Turn, View, step, within,
 };
-use oxiflipper_kit::{About, App, Both, Change, Deed, Language, Note, Random, Scene, Trouble, With};
+use oxiflipper_kit::{
+    About, App, AtEnd, Both, Change, Deed, GameOver, Language, NotSaved, Note, Random, Scene, Trouble, With,
+};
 
 pub use arrows::Arrows;
 pub use best::Best;
@@ -89,15 +91,14 @@ enum State {
     Ready,
     Playing,
     Paused { selected: usize },
-    Over { selected: usize, is_best: bool },
+    Over(GameOver),
 }
 
 #[derive(Clone, Copy)]
 enum Entry {
     GoOn,
     NewGame,
-    NotSaved,
-    Why(Trouble),
+    NotSaved(Trouble),
     Choose(Both<&'static str>),
     Score,
     Best,
@@ -106,66 +107,15 @@ enum Entry {
 struct Words {
     play: &'static str,
     paused: &'static str,
-    over: &'static str,
-    new_best: &'static str,
     go_on: &'static str,
     new_game: &'static str,
     best: &'static str,
-    not_saved: &'static str,
-    no_card: &'static str,
-    full: &'static str,
-    protected: &'static str,
-    in_use: &'static str,
-    card_error: &'static str,
 }
 
 const WORDS: Both<Words> = Both {
-    english: Words {
-        play: "Play",
-        paused: "Paused",
-        over: "Game over",
-        new_best: "New best",
-        go_on: "Go on",
-        new_game: "New game",
-        best: "Best",
-        not_saved: "Not saved",
-        no_card: "No SD card",
-        full: "Card is full",
-        protected: "Read only",
-        in_use: "Card in use",
-        card_error: "Card error",
-    },
-    portuguese: Words {
-        play: "Jogar",
-        paused: "Em pausa",
-        over: "Fim de jogo",
-        new_best: "Novo recorde",
-        go_on: "Continuar",
-        new_game: "Novo jogo",
-        best: "Recorde",
-        not_saved: "Não salvo",
-        no_card: "Sem cartão",
-        full: "Cartão cheio",
-        protected: "Só leitura",
-        in_use: "SD em uso",
-        card_error: "Erro no SD",
-    },
+    english: Words { play: "Play", paused: "Paused", go_on: "Go on", new_game: "New game", best: "Best" },
+    portuguese: Words { play: "Jogar", paused: "Em pausa", go_on: "Continuar", new_game: "Novo jogo", best: "Recorde" },
 };
-
-impl Words {
-    /// Shorter than what the kit says, so that it is whole in a row in portrait.
-    const fn why(&self, trouble: Trouble) -> &'static str {
-        match trouble {
-            Trouble::NoCard => self.no_card,
-            Trouble::Full => self.full,
-            Trouble::Protected => self.protected,
-            Trouble::InUse => self.in_use,
-            Trouble::Taken | Trouble::Gone | Trouble::BadName | Trouble::NotAllowed | Trouble::Damaged => {
-                self.card_error
-            }
-        }
-    }
-}
 
 /// Steps that come late are made up for up to here, in milliseconds.
 const MADE_UP: u32 = 200;
@@ -193,21 +143,15 @@ impl<G: Game> Arcade<G> {
         &self.game
     }
 
-    /// The rows of the list, when nobody plays.
+    /// The rows of the list in a pause, and of what else there is at the end.
     fn entries(&self) -> impl Iterator<Item = Entry> + use<G> {
-        let first = match self.state {
-            State::Paused { .. } => [Some(Entry::GoOn), Some(Entry::NewGame)],
-            // Who chooses another one ends this game, so it is not among what can be done in a pause.
-            _ => [Some(Entry::NewGame), None],
+        let (first, last): (&[Entry], &[Entry]) = match self.state {
+            State::Over(_) => (&[], &[]),
+            _ => (&[Entry::GoOn, Entry::NewGame], &[Entry::Score, Entry::Best]),
         };
-        let choose = G::OTHER.filter(|_| matches!(self.state, State::Over { .. })).map(Entry::Choose);
-        let not_saved = self.trouble.map(|trouble| [Entry::NotSaved, Entry::Why(trouble)]);
-        first
-            .into_iter()
-            .flatten()
-            .chain(not_saved.into_iter().flatten())
-            .chain(choose)
-            .chain([Entry::Score, Entry::Best])
+        // Who chooses another one ends this game, so it is not among what can be done in a pause.
+        let choose = G::OTHER.filter(|_| matches!(self.state, State::Over(_))).map(Entry::Choose);
+        first.iter().copied().chain(choose).chain(self.trouble.map(Entry::NotSaved)).chain(last.iter().copied())
     }
 
     fn begin(&mut self, with: &mut With<'_>) -> Change {
@@ -221,6 +165,12 @@ impl<G: Game> Arcade<G> {
         self.game.turn(with.turn);
         (self.state, self.stepped, self.sides) = (State::Playing, with.now, Sides::default());
         Change::Opened
+    }
+
+    fn new_game(&mut self, with: &mut With<'_>) -> Change {
+        self.keep(with);
+        self.game = self.game.again();
+        self.begin(with)
     }
 
     fn keep(&mut self, with: &mut With<'_>) {
@@ -244,9 +194,7 @@ impl<G: Game> Arcade<G> {
             Some(Entry::Choose(other)) => show(Row::of(Action::press(other.of(language)))),
             Some(Entry::Score) => show(Row::fact(*G::COUNTS.of(language), number(score).as_str())),
             Some(Entry::Best) => show(Row::fact(words.best, number(self.best.max(score)).as_str())),
-            // In rows of their own, because side by side they do not fit in portrait.
-            Some(Entry::NotSaved) => show(Row::fact(words.not_saved, "")),
-            Some(Entry::Why(trouble)) => show(Row::fact(words.why(trouble), "")),
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             None => {}
         };
         let list = List { count: self.entries().count(), selected, row: &row, empty: None };
@@ -299,8 +247,15 @@ impl<G: Game> App for Arcade<G> {
                 show(&View::new(title.as_str(), Content::Drawing(&picture)));
             }
             State::Paused { selected } => self.show_list(words.paused, selected, language, show),
-            State::Over { selected, is_best } => {
-                self.show_list(if is_best { words.new_best } else { words.over }, selected, language, show);
+            State::Over(ending) => {
+                let rows = self.entries().count();
+                match ending.more(rows) {
+                    Some(selected) => self.show_list(GameOver::more_title(language), selected, language, show),
+                    None => {
+                        let not_saved = self.trouble.map(NotSaved::Card);
+                        ending.show(self.game.name(language), rows, not_saved, language, show);
+                    }
+                }
             }
         }
     }
@@ -323,18 +278,24 @@ impl<G: Game> App for Arcade<G> {
                 }
                 return Change::Progress;
             }
-            State::Paused { selected } | State::Over { selected, .. } if !is_ok => {
+            State::Paused { selected } if !is_ok => {
                 *selected = step(*selected, count, touch);
                 return Change::Moved;
             }
-            State::Paused { selected } | State::Over { selected, .. } => *selected,
+            State::Paused { selected } => within(*selected, count),
+            State::Over(ending) => match ending.touch(touch, is_ok, count) {
+                AtEnd::NewGame => return self.new_game(with),
+                AtEnd::Row(at) => at,
+                AtEnd::Aside(_) => return Change::Stay,
+                AtEnd::Screen(change) => return change,
+            },
         };
         match self.entries().nth(at) {
             Some(Entry::GoOn) => self.go_on(with),
-            Some(Entry::NewGame) => {
+            Some(Entry::NewGame) => self.new_game(with),
+            Some(Entry::NotSaved(_)) => {
                 self.keep(with);
-                self.game = self.game.again();
-                self.begin(with)
+                NotSaved::tried_again(self.trouble.is_none())
             }
             Some(Entry::Choose(_)) => {
                 self.keep(with);
@@ -351,10 +312,14 @@ impl<G: Game> App for Arcade<G> {
 
     /// The first one stops the game, and the next one closes the app.
     fn back(&mut self, _with: &mut With<'_>) -> Option<Change> {
-        self.is_playing().then(|| {
-            self.state = State::Paused { selected: 0 };
-            Change::Opened
-        })
+        match &mut self.state {
+            State::Playing => {
+                self.state = State::Paused { selected: 0 };
+                Some(Change::Opened)
+            }
+            State::Over(ending) => ending.back(),
+            _ => None,
+        }
     }
 
     fn wakes(&self) -> Option<u32> {
@@ -372,11 +337,11 @@ impl<G: Game> App for Arcade<G> {
                 Change::Progress
             }
             Went::Over => {
-                let before = self.best;
+                let (score, before) = (self.game.score(), self.best);
                 self.keep(with);
-                // One that is not on the card is a best only until the app closes.
-                let is_best = self.trouble.is_none() && self.game.score() > before && self.best == self.game.score();
-                self.state = State::Over { selected: 0, is_best };
+                // The card that is in now may have more than the one from before.
+                let before = if self.best > score { self.best } else { before };
+                self.state = State::Over(GameOver::scored(score, before));
                 Change::Opened
             }
         }

@@ -148,7 +148,7 @@ fn a_game_goes_on_after_the_app_was_closed_and_not_after_it_is_over() {
     for key in [Key::Ok, Key::Left, Key::Ok] {
         stage.tap(key);
     }
-    assert!(stage.app().field.is_won() && stage.app().is_best);
+    assert!(stage.app().field.is_won() && stage.app().ending.is_some_and(|ending| ending.is_record()));
     assert_eq!(stage.slot().text("game.txt"), None);
     assert_eq!(stage.app().times.of(stage.app().field.plan, true), Some(87));
 }
@@ -170,7 +170,9 @@ fn a_best_time_that_was_not_saved_is_saved_once_there_is_a_card() {
     stage.change_slot(|slot| *slot = Slot::new(Card::Out));
     stage.tap(Key::Ok);
     stage.tap(Key::Ok);
-    assert!(stage.app().is_best && stage.app().trouble == Some(Trouble::NoCard));
+    assert!(
+        stage.app().ending.is_some_and(|ending| ending.is_record()) && stage.app().trouble == Some(Trouble::NoCard)
+    );
     stage.change_slot(|slot| *slot = Slot::new(Card::In(&[])));
     stage.press(Key::Back);
     assert_eq!(stage.app().trouble, None);

@@ -221,7 +221,7 @@ impl Message<'_> {
         canvas.write_lines(self.body, words, Align::Center, Weight::Regular);
     }
 
-    fn draw_progress(&self, canvas: &mut Canvas<'_>, area: &mut Area) {
+    pub(crate) fn draw_progress(&self, canvas: &mut Canvas<'_>, area: &mut Area) {
         if let Some(progress) = self.progress {
             // Two dots under it, and one over it, which with the air of the last line of text is as much.
             let place = area.take_bottom(ROW - 1).inset(4, 0);

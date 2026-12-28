@@ -14,7 +14,9 @@ mod words;
 pub mod work;
 
 use oxiflipper_design::{Action, Canvas, Content, Detail, Key as Button, Line, List, Row, Touch, View, leap};
-use oxiflipper_keypad::{CLEAR, Cap, ERASE, Keypad, Layout, Look, Number, Pad, Pressed, keep, kept, last_card};
+use oxiflipper_keypad::{
+    CLEAR, Cap, ERASE, Keypad, Layout, Look, Number, Pad, Pressed, exact_text, keep, kept, last_card, read_number,
+};
 use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, License, Origin, Scene, Step, With};
 
 use draw::{Under, draw};
@@ -180,6 +182,14 @@ impl Calculator {
         }
     }
 
+    /// The marks of a number and between two of them are those of the language.
+    fn look(key: Key, language: Language) -> Look {
+        match key {
+            Key::Token(token @ (Token::Point | Token::Comma)) => Look::Says(token.shown(language).trim_end()),
+            _ => Look::Plain,
+        }
+    }
+
     fn show_list(&self, selected: usize, language: Language, show: &mut dyn FnMut(&View<'_>)) {
         let words = WORDS.of(language);
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
@@ -199,12 +209,12 @@ impl Calculator {
         if self.formula.is_empty() && self.before == 0.0 {
             return formula;
         }
-        Line::from_format(format_args!("{:e} {}", self.before, formula.as_str()))
+        Line::from_format(format_args!("{} {}", exact_text(self.before).as_str(), formula.as_str()))
     }
 
     fn read(text: &str) -> Option<Self> {
         let (before, formula) = text.split_once(' ').unwrap_or((text, ""));
-        let before = before.parse::<f64>().ok().filter(|before| before.is_finite())?;
+        let before = read_number(before).filter(|before| before.is_finite())?;
         Some(Self { formula: Formula::read(formula)?, before, ..Self::new() })
     }
 }
@@ -250,18 +260,20 @@ impl App for Calculator {
             return self.show_list(selected, language, show);
         }
         let under = self.under(language);
+        let look = |key| Self::look(key, language);
+        let selected = if let Look::Says(face) = look(self.keypad.at) { face } else { PAD.face(self.keypad.at) };
         let mut title = Line::from_format(format_args!(
-            "{} [{}] {}",
+            "{} [{selected}] {}",
             WORDS.of(language).title,
-            PAD.face(self.keypad.at),
-            under.text(i32::MAX).as_str()
+            under.text(i32::MAX, false, language).as_str()
         ));
         // Last, because it may be longer than there is room for.
         title.push(':');
-        self.formula.tokens().iter().flat_map(|token| token.face().chars()).for_each(|letter| _ = title.push(letter));
+        let letters = self.formula.tokens().iter().flat_map(|token| token.shown(language).chars());
+        letters.for_each(|letter| _ = title.push(letter));
         let picture = |canvas: &mut Canvas<'_>| {
-            let room = self.keypad.draw(canvas, &PAD, &|_| Look::Plain);
-            draw(&mut canvas.part(room), self.formula.tokens(), &under);
+            let room = self.keypad.draw(canvas, &PAD, &look);
+            draw(&mut canvas.part(room), self.formula.tokens(), &under, language);
         };
         show(&View::new(title.as_str(), Content::Drawing(&picture)));
     }
