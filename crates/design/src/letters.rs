@@ -821,7 +821,7 @@ fn splits(text: &str, room: i32, weight: Weight, has_units: bool) -> bool {
             ' ' if !has_units => true,
             _ => is_break(letter) && !is_joined(text, at),
         };
-        if matches!(letter, ' ' | JOINED) {
+        if matches!(letter, ' ' | JOINED | '\t'..='\r') {
             // At the end of a word nobody sees them.
             spaces += weight.width_of(letter) + 1;
         } else {
