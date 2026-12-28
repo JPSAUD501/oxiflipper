@@ -8,9 +8,6 @@ use core::ops::Deref;
 use oxiflipper_files::{Error, Fault, Place};
 use oxiflipper_signal::{Level, Pulse, Source};
 
-/// The longest pulse that goes into a file, in microseconds. The other firmware plays a longer one as a very short one.
-const LONGEST: u32 = 1_000_000;
-
 /// Writes the pulses of a recording, after [`Radio::recording_lines`](crate::Radio::recording_lines).
 #[derive(Clone, Copy, Debug)]
 pub struct Recorder {
@@ -76,6 +73,8 @@ impl Default for Recorder {
 }
 
 impl Recorder {
+    /// The longest pulse that goes into a file, in microseconds. The other firmware plays a longer one as a very short one.
+    pub const LONGEST: u32 = 1_000_000;
     /// Whatever is not longer than this many microseconds is noise, and belongs to the pulse before it.
     const NOISE: u32 = 50;
     /// In one line. Upstream reads a whole line into memory.
@@ -120,7 +119,7 @@ impl Recorder {
             _ => " ",
         };
         let sign = if pulse.level() == Level::High { "" } else { "-" };
-        let _ = write!(text, "{before}{sign}{}", pulse.length().min(LONGEST));
+        let _ = write!(text, "{before}{sign}{}", pulse.length().min(Self::LONGEST));
         self.written = pulse.level();
         self.count += 1;
         text
@@ -206,7 +205,7 @@ impl RawReader {
                 self.step = Step::Between;
                 let level = if is_low { Level::Low } else { Level::High };
                 // Nothing lasts no time.
-                (number > 0).then(|| Ok(Pulse::new(level, number.min(LONGEST))))
+                (number > 0).then(|| Ok(Pulse::new(level, number.min(Recorder::LONGEST))))
             }
             (Step::Between | Step::Word { .. }, _) => {
                 self.step = Step::Other;
@@ -229,6 +228,12 @@ impl<R> Player<R> {
 
     /// What it reads from, for whoever needs that between two pieces.
     pub const fn recording_mut(&mut self) -> &mut R {
+        &mut self.recording
+    }
+
+    /// Goes back to where it began, or to any other place of it. The file has to be moved there, too.
+    pub fn go_to(&mut self, place: Place) -> &mut R {
+        (self.reader, self.from, self.to) = (RawReader::at(place), 0, 0);
         &mut self.recording
     }
 

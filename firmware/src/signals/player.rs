@@ -93,6 +93,12 @@ impl<'b, P: Plan, C: Connect> Player<'b, P, C> {
         Self { playing: Playing::new(feed, &plan, Width::Sixteen), plan, pin: connect }
     }
 
+    /// Has somebody hear each pulse once it went out. The first one makes pulses of an entry of the plan again.
+    pub fn aloud(mut self, pulses: fn(Entry) -> [Pulse; 2], hear: Option<&'b dyn Fn(Pulse)>) -> Self {
+        self.playing.hear = hear.map(|hear| (pulses, hear));
+        self
+    }
+
     /// Takes the pulses that come next, as many as there is room for and at least one, or wakes the task when there is
     /// room.
     pub fn poll_play(&mut self, cx: &mut Context<'_>, pulses: &[Pulse]) -> Poll<Result<usize, Late>> {
@@ -166,7 +172,14 @@ struct Playing<'b> {
     /// It has enough for now, for whoever gives all that it has.
     is_full: bool,
     stage: Stage,
+    hear: Option<Hear<'b>>,
 }
+
+type Hear<'b> = (fn(Entry) -> [Pulse; 2], &'b dyn Fn(Pulse));
+
+/// How often whoever hears the signal gets what went out of it. A speaker that is asked less often than its memory is
+/// long has holes in what it says.
+const ALOUD: Duration = Duration::from_millis(4);
 
 impl<'b> Playing<'b> {
     fn new(feed: Feed<'b>, plan: &dyn Plan, width: Width) -> Self {
@@ -208,6 +221,7 @@ impl<'b> Playing<'b> {
             has_started: false,
             is_full: false,
             stage: Stage::Filling,
+            hear: None,
         }
     }
 
@@ -228,6 +242,9 @@ impl<'b> Playing<'b> {
             return Poll::Ready(Ok(taken));
         }
         self.start(pin);
+        if self.hear.is_some() {
+            wake_after(cx, ALOUD);
+        }
         Poll::Pending
     }
 
@@ -289,7 +306,8 @@ impl<'b> Playing<'b> {
         }
         self.start(pin);
         // It may still not be over then, because a time of ours is a little less than one of the timer.
-        wake_after(cx, Duration::from_micros((left / u64::from(PER_MICRO)).max(500)));
+        let time = Duration::from_micros((left / u64::from(PER_MICRO)).max(500));
+        wake_after(cx, if self.hear.is_some() { time.min(ALOUD) } else { time });
         Poll::Pending
     }
 
@@ -358,9 +376,13 @@ impl<'b> Playing<'b> {
         }
         self.queue.follow(to_go);
         let now = now();
-        let Self { queue, left, ring, step, over, .. } = self;
+        let Self { queue, left, ring, step, over, hear, .. } = self;
         let next = || {
-            let time = ring.memory.time(queue.over()?);
+            let place = queue.over()?;
+            if let Some((pulses, hear)) = hear {
+                pulses(ring.memory.entry(place)).into_iter().for_each(hear);
+            }
+            let time = ring.memory.time(place);
             *over = over.wrapping_add(time.wrapping_add(1));
             Some(length(time, *step))
         };
@@ -463,6 +485,15 @@ impl<'b> Memory<'b> {
             Self::Whole(times, _) => times[place].load(Relaxed),
             Self::Halves(times, _) => times[place].load(Relaxed).into(),
         }
+    }
+
+    /// Of a plan that has both of its parts at the same place.
+    fn entry(&self, place: usize) -> Entry {
+        let pin = match self {
+            Self::Whole(_, pins) => pins[place].load(Relaxed),
+            Self::Halves(_, pins) => pins[place].load(Relaxed).into(),
+        };
+        Entry { time: self.time(place), pin }
     }
 }
 

@@ -67,6 +67,20 @@ fn play(file: &str, piece: usize, room: usize) -> Result<Vec<Pulse>, Error> {
     }
 }
 
+/// Those that the card of the firmware has.
+#[test]
+fn the_recordings_for_the_card_play_to_their_end() {
+    for file in [
+        include_str!("../../tesla/Tesla_EU_AM270.sub"),
+        include_str!("../../tesla/Tesla_EU_AM650.sub"),
+        include_str!("../../tesla/Tesla_US_AM270.sub"),
+        include_str!("../../tesla/Tesla_US_AM650.sub"),
+    ] {
+        let numbers = file.lines().filter_map(|line| line.strip_prefix("RAW_Data: ")).flat_map(str::split_whitespace);
+        assert_eq!(play(file, 64, 32).expect("it is whole").len(), numbers.count());
+    }
+}
+
 #[test]
 fn a_recording_is_written_as_upstream_writes_it_and_comes_back() {
     for case in oxiflipper_golden::open("subghz-engine/recordings").cases() {

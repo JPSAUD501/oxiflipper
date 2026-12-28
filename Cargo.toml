@@ -84,6 +84,7 @@ oxiflipper-themes = { path = "crates/themes" }
 oxiflipper-theme = { path = "crates/theme" }
 oxiflipper-timepiece = { path = "crates/timepiece" }
 oxiflipper-tones = { path = "crates/tones" }
+oxiflipper-transmit = { path = "crates/transmit" }
 oxiflipper-trash = { path = "crates/trash" }
 oxiflipper-tunes = { path = "crates/tunes" }
 oxiflipper-turns = { path = "crates/turns" }

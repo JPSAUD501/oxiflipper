@@ -160,7 +160,8 @@ fn say_view(view: &View<'_>, window: Window, each: Each<'_>) {
         }
         Content::Found(found) => {
             let action = |at: usize| found.actions.get(at).copied();
-            say_choice(&[found.thing.into()], found.actions.len(), found.selected, &action, window, each);
+            let about = [found.thing.into(), view.note.unwrap_or("".into())];
+            say_choice(&about, found.actions.len(), found.selected, &action, window, each);
         }
         Content::Pad(pad) => {
             say_pad(pad, window, each);
@@ -209,6 +210,7 @@ fn say_view(view: &View<'_>, window: Window, each: Each<'_>) {
         Content::Graph(graph) => {
             each(Said::News(graph.number.into()));
             each(Said::Line(1, graph.unit.into()));
+            view.note.into_iter().for_each(|note| each(Said::Line(2, note)));
         }
         Content::Keyboard { keyboard, words } => {
             let text = if keyboard.is_secret() { "" } else { keyboard.text() };

@@ -31,22 +31,39 @@ const LAST_ONE: Both = Both("Last one", "A última");
 const NOT_THERE: Both = Both("This radio cannot reach it", "Este rádio não alcança");
 const FREQUENCIES: Both = Both("Frequencies", "Frequências");
 const COUNTRY: Both = Both("Country", "País");
+const BANDS: Both = Both("Bands, in MHz", "Faixas, em MHz");
+const ALLOW_MORE: Both = Both("Allow, in MHz:", "Liberar MHz:");
+const WAIT: Both = Both("Wait", "Espere");
 const NOT_SET: Both = Both("Not set", "Nenhum");
 /// What the switches are called where the name of one has to fit beside its value, also in portrait.
 const SAVE_BY: Both = Both("Save", "Salvar");
 const BY_HAND: Both = Both("By hand", "À mão");
-const NAME: Both = Both("Name", "Nome");
+const NAME: Both = Both("Suggest name", "Sugerir nome");
 const GATE: Both = Both("Gate", "Portão");
 const KIND: Both = Both("Type", "Tipo");
-const PIN_17: Both = Both("Pin 17", "Pino 17");
-const FREE: Both = Both("Free", "Livre");
-const DATA: Both = Both("Data", "Dados");
 const MINE: Both = Both("Mine", "Minhas");
-const FOR_HOPPING: Both = Both("For hopping", "Para varrer");
+const FOR_HOPPING: Both = Both("For scanning", "Para várias");
 const OURS_TOO: Both = Both("Ours too", "De fábrica");
 const NONE: Both = Both("None", "Nenhuma");
+const USE_NOW: Both = Both("Use now", "Usar agora");
+/// How many things can be done with a frequency of the person.
+pub(crate) const OWN: usize = 2;
 const NO_MODULE: Both = Both("No module", "Sem módulo");
 const GPS_NOW: Both = Both("GPS now", "GPS agora");
+
+/// The rows of the region.
+#[derive(Clone, Copy)]
+pub(crate) enum RegionRow {
+    Country,
+    /// What the two after it are about.
+    AllowMore,
+    Beyond,
+    Wider,
+}
+
+impl RegionRow {
+    pub const ALL: [Self; 4] = [Self::Country, Self::AllowMore, Self::Beyond, Self::Wider];
+}
 
 /// The rows of the options of listening.
 #[derive(Clone, Copy)]
@@ -89,30 +106,30 @@ impl ListenOption {
 /// The rows of the radio itself.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RadioOption {
-    Module,
-    ModulePin,
     Region,
     Frequencies,
-    Gps,
-    GpsPins,
-    /// How it goes with it, while it is on.
-    GpsNow,
     CounterStep,
     NameByKind,
+    Gps,
+    /// How it goes with it, while it is on.
+    GpsNow,
+    GpsPins,
+    Module,
+    ModulePin,
     DataPin,
 }
 
 impl RadioOption {
     const ALL: [Self; 10] = [
-        Self::Module,
-        Self::ModulePin,
         Self::Region,
         Self::Frequencies,
-        Self::Gps,
-        Self::GpsPins,
-        Self::GpsNow,
         Self::CounterStep,
         Self::NameByKind,
+        Self::Gps,
+        Self::GpsNow,
+        Self::GpsPins,
+        Self::Module,
+        Self::ModulePin,
         Self::DataPin,
     ];
 }
@@ -141,22 +158,13 @@ fn country(region: &Region) -> Option<Text<4>> {
     str::from_utf8(&region.country).ok().map(Text::of)
 }
 
-/// "433.05 to 434.79 MHz, 12 dBm, 10%", and how long it has to wait there when its time is used up.
-fn between(band: &Band, wait: u8, sight: &Sight<'_, Options>) -> Text<80> {
+/// "433.05 to 434.79", and "12 dBm, 10%".
+fn between(band: &Band, sight: &Sight<'_, Options>) -> (Text<32>, Text<32>) {
     let number = |hertz: u32| Text::<12>::of(long(hertz).as_str().trim_end_matches('0').trim_end_matches('.'));
-    let to = sight.say(Both("to", "a"));
-    let wait = match wait {
-        0 => Text::default(),
-        minutes => Text::<24>::from_format(format_args!(", {} {minutes} min", sight.say(Both("wait", "espere")))),
-    };
-    Text::from_format(format_args!(
-        "{} {to} {}\u{a0}MHz, {}\u{a0}dBm, {}%{}",
-        number(band.from).as_str(),
-        number(band.to).as_str(),
-        band.power,
-        band.duty,
-        wait.as_str()
-    ))
+    let (from, to) = (number(band.from), number(band.to));
+    let name = format_args!("{} {} {}", from.as_str(), sight.say(Both("to", "a")), to.as_str());
+    let most = format_args!("{} dBm, {}%", band.power, band.duty);
+    (Text::from_format(name), Text::from_format(most))
 }
 
 impl Subghz {
@@ -257,12 +265,13 @@ impl Subghz {
             Group::Frequency if const { has::<C>(Group::Frequency) } => self.frequency_rows(),
             Group::Radio if const { has::<C>(Group::Radio) } => match self.screen() {
                 Screen::Radio => self.radio_options().count(),
-                Screen::Region => 3,
+                Screen::Region => RegionRow::ALL.len(),
                 _ => 0,
             },
             Group::Lists if const { has::<C>(Group::Lists) } => match self.screen() {
                 Screen::Lists => 4,
                 Screen::Own(list) => self.own_rows(list),
+                Screen::OwnFrequency(..) => OWN,
                 _ => 0,
             },
             _ => 0,
@@ -318,7 +327,6 @@ impl Subghz {
             }
             RadioOption::CounterStep => options.counter_step = next(options.counter_step, is_next),
             RadioOption::NameByKind => options.name_by_kind = !options.name_by_kind,
-            RadioOption::DataPin => options.data_pin = !options.data_pin,
             RadioOption::ModulePin => options.module_pin = next(options.module_pin, is_next),
             RadioOption::GpsPins => {
                 options.gps_pins = next(options.gps_pins, is_next);
@@ -414,16 +422,15 @@ impl Subghz {
             Screen::Radio => match self.radio_options().nth(row) {
                 Some(RadioOption::Region) => return self.go(Screen::Region),
                 Some(RadioOption::Frequencies) => return self.go(Screen::Lists),
+                Some(RadioOption::DataPin) => options.data_pin = !options.data_pin,
                 _ => return Change::Stay.into(),
             },
-            Screen::Region => match row {
-                0 if self.sheet.region().flatten().is_some_and(|region| region.bands[0].is_some()) => {
-                    return self.go(Screen::Bands);
-                }
-                1 if options.beyond => (options.beyond, options.wider) = (false, false),
-                1 => return self.go(Screen::Allow { is_wider: false }),
-                2 if options.wider => options.wider = false,
-                2 => return self.go(Screen::Allow { is_wider: true }),
+            Screen::Region => match RegionRow::ALL.get(row) {
+                Some(RegionRow::Country) if self.sheet.region().is_some() => return self.go(Screen::Bands),
+                Some(RegionRow::Beyond) if options.beyond => (options.beyond, options.wider) = (false, false),
+                Some(RegionRow::Beyond) => return self.go(Screen::Allow { is_wider: false }),
+                Some(RegionRow::Wider) if options.wider => options.wider = false,
+                Some(RegionRow::Wider) => return self.go(Screen::Allow { is_wider: true }),
                 _ => return Change::Stay.into(),
             },
             Screen::Allow { is_wider } => {
@@ -435,7 +442,7 @@ impl Subghz {
         Change::Moved.into()
     }
 
-    fn press_lists(&mut self, options: &Options) -> Step {
+    fn press_lists(&mut self, options: &mut Options) -> Step {
         let row = self.row();
         match self.screen() {
             Screen::Lists => match row {
@@ -452,9 +459,17 @@ impl Subghz {
                     return self.type_frequency(For::List(list), options.frequency.get());
                 };
                 match self.lists().of(list).nth(at) {
-                    Some(hertz) => self.go(Screen::ChangingLists(ListEdit::Remove(list, hertz))),
+                    Some(hertz) => self.go(Screen::OwnFrequency(list, hertz)),
                     None => Change::Stay.into(),
                 }
+            }
+            Screen::OwnFrequency(_, hertz) if row == 0 => match Hertz::new(hertz) {
+                Some(hertz) => self.listen_there(hertz, options),
+                None => Change::Stay.into(),
+            },
+            Screen::OwnFrequency(list, hertz) => {
+                self.way.replace(Screen::ChangingLists(ListEdit::Remove(list, hertz)));
+                Change::Opened.into()
             }
             Screen::RemovedFrequency(list, hertz) => {
                 self.way.replace(Screen::ChangingLists(ListEdit::Add(list, hertz)));
@@ -474,7 +489,7 @@ impl Subghz {
             if let Some(step) = self.card_trouble(code) {
                 return step;
             }
-            return self.fail_instead(Problem::file(words::NOTHING_CHANGED, code).again(screen));
+            return self.fail_instead(Problem::file(words::NOT_SAVED, code).again(screen));
         }
         if let ListEdit::Remove(list, hertz) = edit {
             self.way.replace(Screen::RemovedFrequency(list, hertz));
@@ -585,6 +600,16 @@ impl Subghz {
         match self.screen() {
             Screen::Lists => self.show_both_lists(to, sight),
             Screen::Own(list) => self.show_own(list, to, sight),
+            Screen::OwnFrequency(_, hertz) => {
+                let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+                    show(Row::of(match at {
+                        0 => Action::press(sight.say(USE_NOW)),
+                        _ => Action::press(sight.say(words::REMOVE)).commits(),
+                    }));
+                };
+                let list = Rows { count: OWN, selected: self.row(), row: &row, empty: None };
+                to.view("lists.one", &View::new(Name(long(hertz).as_str()), Content::Menu(list)));
+            }
             Screen::RemovedFrequency(_, hertz) => {
                 let name = long(hertz);
                 let message = Message {
@@ -641,7 +666,7 @@ impl Subghz {
                 ListenOption::Sound => switch(words::SOUND, options.sound),
                 ListenOption::Lock => Row::of(Action::press(sight.say(LOCK))),
                 ListenOption::Reset => Row::of(Action::press(sight.say(RESET))),
-                ListenOption::Radio => Row::new(sight.say(words::RADIO), open).detail(Detail::More),
+                ListenOption::Radio => Row::new(sight.say(words::SETTINGS), open).detail(Detail::More),
             });
         };
         let list = Rows { count: ListenOption::ALL.len(), selected: self.row(), row: &row, empty: None };
@@ -670,13 +695,16 @@ impl Subghz {
                 RadioOption::GpsNow => Row::fact(sight.say(GPS_NOW), gps_now.as_str()),
                 RadioOption::CounterStep => choice(words::COUNTER_STEP, options.counter_step.words()),
                 RadioOption::NameByKind => choice(NAME, if options.name_by_kind { KIND } else { GATE }),
-                RadioOption::DataPin => choice(PIN_17, if options.data_pin { DATA } else { FREE }),
+                RadioOption::DataPin => {
+                    Row::new(sight.say(words::DATA_ON_17), change).detail(Detail::Switch(options.data_pin))
+                }
                 RadioOption::ModulePin => choice(words::MODULE_PIN, options.module_pin.words()),
                 RadioOption::GpsPins => choice(words::GPS_PINS, options.gps_pins.words()),
             });
         };
         let list = Rows { count: self.radio_options().count(), selected: self.row(), row: &row, empty: None };
-        to.view("radio", &View::new(sight.say(words::RADIO), Content::Menu(list)));
+        let title = if self.way.is_first() { words::RADIO } else { words::SETTINGS };
+        to.view("radio", &View::new(sight.say(title), Content::Menu(list)));
     }
 
     fn show_frequencies(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
@@ -712,41 +740,56 @@ impl Subghz {
         let region = self.sheet.region().flatten();
         let known = region.as_ref().and_then(country);
         let country = known.as_ref().map_or(sight.say(NOT_SET), Text::as_str);
-        let has_bands = region.is_some_and(|region| region.bands[0].is_some());
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let change = Action::press(sight.say(common::CHANGE));
-            show(match at {
-                0 if has_bands => Row::new(sight.say(COUNTRY), Action::press(sight.say(common::OPEN)))
+            let Some(row) = RegionRow::ALL.get(at) else { return };
+            show(match row {
+                RegionRow::Country => Row::new(sight.say(COUNTRY), Action::press(sight.say(common::OPEN)))
                     .detail(Detail::Text(country.into())),
-                0 => Row::fact(sight.say(COUNTRY), country),
-                1 => Row::new(sight.say(words::BEYOND), change).detail(Detail::Switch(sight.options.beyond)),
-                _ => Row::new(sight.say(words::WIDER), change).detail(Detail::Switch(sight.options.wider)),
+                RegionRow::AllowMore => Row::fact(sight.say(ALLOW_MORE), ""),
+                RegionRow::Beyond => {
+                    Row::new(sight.say(words::BEYOND), change).detail(Detail::Switch(sight.options.beyond))
+                }
+                RegionRow::Wider => {
+                    Row::new(sight.say(words::WIDER), change).detail(Detail::Switch(sight.options.wider))
+                }
             });
         };
-        let list = Rows { count: 3, selected: self.row(), row: &row, empty: None };
+        let list = Rows { count: RegionRow::ALL.len(), selected: self.row(), row: &row, empty: None };
         to.view("region", &View::new(sight.say(words::REGION), Content::Menu(list)));
     }
 
     fn show_bands(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
-        let Sheet::Region { region: Some(region), waits } = &self.sheet else {
+        let Sheet::Region { region, waits } = &self.sheet else {
             let loading = Content::Loading(sight.say(common::OPENING));
-            return to.view("bands", &View::new(sight.say(COUNTRY), loading));
+            return to.view("bands", &View::new(sight.say(BANDS), loading));
+        };
+        let Some(region) = region.as_ref().filter(|region| region.bands[0].is_some()) else {
+            let message = Message {
+                picture: Picture::Icon(Icon::Globe),
+                heading: sight.say(words::NO_REGION),
+                body: sight.say(words::PHONE_SETS_IT),
+                progress: None,
+            };
+            return to.view("bands", &View::new(sight.say(COUNTRY), Content::Message(message)));
         };
         let country = country(region).unwrap_or_else(|| Text::of("?"));
-        let names: [Text<16>; Region::BANDS] =
-            from_fn(|at| Text::from_format(format_args!("{} {}", sight.say(Both("Band", "Faixa")), at + 1)));
-        let values: [_; Region::BANDS] = from_fn(|at| region.bands[at].map(|band| between(&band, waits[at], sight)));
-        let mut facts = [Fact::new("", ""); Region::BANDS + 1];
+        let bands: [_; Region::BANDS] = from_fn(|at| region.bands[at].map(|band| between(&band, sight)));
+        let minutes: [Text<16>; Region::BANDS] =
+            from_fn(|at| Text::from_format(format_args!("{} min", waits.get(at).copied().unwrap_or(0))));
+        let mut facts = [Fact::new("", ""); 2 * Region::BANDS + 1];
         facts[0] = Fact::new(sight.say(COUNTRY), country.as_str());
         let mut count = 1;
-        for (name, value) in names.iter().zip(&values) {
-            if let Some(value) = value {
-                facts[count] = Fact::new(name.as_str(), value.as_str());
+        for (at, (name, most)) in bands.iter().enumerate().filter_map(|(at, band)| Some((at, band.as_ref()?))) {
+            facts[count] = Fact::new(most.as_str(), name.as_str());
+            count += 1;
+            if waits[at] > 0 {
+                facts[count] = Fact::new(sight.say(WAIT), minutes[at].as_str());
                 count += 1;
             }
         }
         let details = Details { facts: &facts[..count], scroll: &self.scroll };
-        to.view("bands", &View::new(sight.say(COUNTRY), Content::Details(details)));
+        to.view("bands", &View::new(sight.say(BANDS), Content::Details(details)));
     }
 
     fn show_both_lists(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
@@ -783,9 +826,8 @@ impl Subghz {
             let Some(hertz) = lists.of(of).nth(at) else { return };
             let times = lists.of(of).filter(|other| *other == hertz).count();
             let times = Text::<8>::from_format(format_args!("{times}x"));
-            let remove = Action::press(sight.say(words::REMOVE)).commits();
             let name = long(hertz);
-            let row = Row::new(name.as_str(), remove);
+            let row = Row::new(name.as_str(), Action::press(sight.say(common::OPEN)));
             show(if times.as_str() == "1x" { row } else { row.detail(Detail::Text(times.as_str().into())) });
         };
         let title = if of == List::Mine { MINE } else { FOR_HOPPING };

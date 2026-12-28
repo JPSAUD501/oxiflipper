@@ -1,0 +1,9 @@
+These four recordings are the work of others. They are free under the GNU General Public License, version 3, as the rest
+of this repository, and are here as they were found, letter by letter.
+
+They open the charging port of a car of Tesla. They come from the Sub-GHz app of Momentum
+(https://github.com/Next-Flip/Momentum-Firmware), in the form that it ships with its version 012, in
+applications/main/subghz/resources/subghz/Tesla.
+
+    Copyright Flipper Devices Inc. and the contributors to the Flipper Zero firmware
+    Copyright the contributors to Momentum, and to the projects that it is made of

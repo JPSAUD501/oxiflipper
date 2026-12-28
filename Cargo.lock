@@ -2225,6 +2225,7 @@ dependencies = [
  "oxiflipper-protocol",
  "oxiflipper-signal",
  "oxiflipper-storage",
+ "oxiflipper-transmit",
  "oxiflipper-ui",
 ]
 
@@ -2533,6 +2534,7 @@ dependencies = [
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "oxiflipper-golden",
+ "oxiflipper-ports",
  "oxiflipper-protocol",
 ]
 
@@ -2869,6 +2871,7 @@ dependencies = [
  "oxiflipper-area-files",
  "oxiflipper-area-home",
  "oxiflipper-area-pins",
+ "oxiflipper-area-subghz",
  "oxiflipper-badusb",
  "oxiflipper-barcode",
  "oxiflipper-bluetooth",
@@ -3160,7 +3163,6 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
- "oxiflipper-stays",
  "proptest",
 ]
 
@@ -3802,6 +3804,7 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-area-subghz",
  "oxiflipper-bluetooth",
+ "oxiflipper-cc1101",
  "oxiflipper-client",
  "oxiflipper-design",
  "oxiflipper-ears",
@@ -4464,6 +4467,18 @@ dependencies = [
  "sha1",
  "sha2",
  "zeroize",
+]
+
+[[package]]
+name = "oxiflipper-transmit"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ports",
+ "oxiflipper-signal",
+ "oxiflipper-stays",
+ "oxiflipper-storage",
 ]
 
 [[package]]

@@ -6,6 +6,8 @@
 
 use core::cell::Cell;
 
+use oxiflipper_ports::{Barred, Limits};
+
 use crate::{Airtime, Frequency, Place, Range, Refusal, Region, Rules};
 
 pub struct Law {
@@ -23,18 +25,6 @@ pub struct Switches {
     pub beyond: bool,
     /// The usual ranges of the chip do not count: `use_ext_range_at_own_risk`.
     pub wider: bool,
-}
-
-/// How far a job wants to go. It never gets further than the [`Switches`] let it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Limits {
-    /// Where the region allows it.
-    #[default]
-    Region,
-    /// In the usual ranges.
-    Beyond,
-    /// Wherever the chip can be tuned.
-    Wider,
 }
 
 /// It is not a file of a region, or not all of one.
@@ -69,7 +59,7 @@ impl Law {
         &self.airtime
     }
 
-    /// Gives the rules of this moment.
+    /// Gives the rules of this moment. A job never gets further than the [`Switches`] let it, whatever it asks for.
     pub fn with<T>(&self, limits: Limits, ask: impl FnOnce(&Rules<'_>) -> T) -> T {
         let Switches { beyond, wider } = self.switches.get();
         let region = self.region();
@@ -82,5 +72,11 @@ impl Law {
     /// Whether a signal could start now. To send asks again.
     pub fn allows(&self, frequency: Frequency, limits: Limits) -> Result<(), Refusal> {
         self.with(limits, |rules| self.airtime.allows(rules, frequency))
+    }
+
+    /// As [`Radio::may_send`](oxiflipper_ports::Radio::may_send).
+    pub fn may_send(&self, hertz: u32, limits: Limits) -> Result<(), Barred> {
+        let frequency = Frequency::new(hertz).ok_or(Barred::OutOfReach)?;
+        Ok(self.allows(frequency, limits)?)
     }
 }

@@ -11,17 +11,14 @@ use oxiflipper_ports::codes::{
 };
 use oxiflipper_ports::{Clock, Files, Folder, Path, Random, Saving, Stopped};
 use oxiflipper_storage::{Error, File, Place as From, Stamp};
+use oxiflipper_transmit::has_mode;
 use oxiflipper_ui::{NewNames, Words, first_free, options::Value as _};
 
 use super::air::{HOPS, go_through};
 use super::{SIGNALS, Trouble, owner, place, read, report, secret, secret_of_new, update};
 use crate::{
     Changes, Chosen, ENDING, Found, Given, Held, Kept, Kind, List, ListEdit, Lists, Meaning, Model, Modulation,
-    Numbers, Opened,
-    edit::{fits_counter, has_mode},
-    held::is_same_remote,
-    name::PROPOSED,
-    name_of,
+    Numbers, Opened, edit::fits_counter, held::is_same_remote, name::PROPOSED, name_of,
 };
 
 /// The frequencies and presets of the person, here and in Momentum.
@@ -207,15 +204,35 @@ pub async fn open_heard(
     let (kept, radio, when) = held.get(at).ok_or(Trouble::Gone)?;
     let kind = match kept {
         Kept::Bits(bits) => Kind::Bits { bits: bits.bits(), pulse: bits.pulse() },
+        Kept::Report { report, .. } => Kind::Report(report),
         Kept::Code(code) => {
             let (code, kind) = code_kind(code, 0, files, cipher, codes).await;
             held.change(at, &code);
             kind
         }
-        Kept::Report { report, .. } => Kind::Report(report),
     };
     tell.fact(Found::Opened(Opened::new(&radio, kind, when))).await;
     Ok(())
+}
+
+/// A file that may also be one of a sensor or of a page. Only a part that such a file can come to has this, because it is
+/// two more readers.
+pub async fn open_any(
+    path: &str,
+    files: &mut Files<'_>,
+    cipher: &mut dyn Cipher,
+    codes: &dyn Codes,
+    tell: &Tell<'_, Found>,
+) -> Result<(), Trouble> {
+    match open_file(path, files, cipher, codes, tell).await {
+        Err(Trouble::File(fault)) if report::may_be(&fault) => {
+            let when = files.stat(place(path)?).await?.modified;
+            let opened = report::open(path, files, fault, when).await?;
+            tell.fact(Found::Opened(opened)).await;
+            Ok(())
+        }
+        done => done,
+    }
 }
 
 pub async fn open_file(
@@ -227,14 +244,7 @@ pub async fn open_file(
 ) -> Result<(), Trouble> {
     let mut bits = BinRaw::EMPTY;
     let when = files.stat(place(path)?).await?.modified;
-    let (saved, mut file) = match read(files, place(path)?, &mut bits).await {
-        Err(Trouble::File(fault)) if report::may_be(&fault) => {
-            let opened = report::open(path, files, fault, when).await?;
-            tell.fact(Found::Opened(opened)).await;
-            return Ok(());
-        }
-        read => read?,
-    };
+    let (saved, mut file) = read(files, place(path)?, &mut bits).await?;
     let kind = match saved.signal {
         Signal::Code(code) => code_kind(code, saved.mode, files, cipher, codes).await.1,
         Signal::BinRaw => Kind::Bits { bits: bits.bits(), pulse: bits.pulse() },
@@ -306,7 +316,7 @@ pub async fn change<'f>(
         _ => None,
     };
     let edit = Edit { code: code.as_ref(), mode: to.mode, frequency: to.frequency };
-    update(files, path, edit.update()).await
+    Ok(update(files, path, edit.update()).await?)
 }
 
 /// The remote as somebody wants it.

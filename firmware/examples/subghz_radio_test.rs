@@ -211,7 +211,7 @@ macro_rules! dma {
 macro_rules! air {
     ($bench:expr, $rings:expr) => {{
         let pin = Pin::Inside($bench.subghz_data.reborrow());
-        Air::new($bench.timer_2.reborrow(), dma!($bench, $rings), pin, SILENCE)
+        Air::new($bench.timer_2.reborrow(), dma!($bench, $rings), pin, SILENCE, None)
     }};
 }
 
@@ -231,7 +231,8 @@ struct OnAir<'a, 'b> {
 macro_rules! on_air {
     ($bench:expr, $rings:expr, $quiet:expr, $sending:expr) => {{
         let sending = Some($sending);
-        OnAir { sender: Some(Sender::new($quiet, $bench.timer_2.reborrow(), dma!($bench, $rings))), sending }
+        let sender = Sender::new($quiet, $bench.timer_2.reborrow(), dma!($bench, $rings), None, None);
+        OnAir { sender: Some(sender), sending }
     }};
 }
 

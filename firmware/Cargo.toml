@@ -84,6 +84,7 @@ oxiflipper-area-badusb = { path = "../areas/badusb" }
 oxiflipper-area-files = { path = "../areas/files" }
 oxiflipper-area-home = { path = "../areas/home" }
 oxiflipper-area-pins = { path = "../areas/pins" }
+oxiflipper-area-subghz = { path = "../areas/subghz" }
 oxiflipper-badusb = { path = "../protocols/badusb" }
 oxiflipper-barcode = { path = "../apps/barcode" }
 oxiflipper-chat.workspace = true

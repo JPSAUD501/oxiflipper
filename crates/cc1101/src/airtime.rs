@@ -39,8 +39,8 @@ impl Airtime {
         self.hour(frequency).has_room(rules.limit(frequency)?, (self.now)())
     }
 
-    /// The time runs from here until what this gives is dropped.
-    pub(crate) fn begin(&self, rules: &Rules<'_>, frequency: Frequency) -> Result<OnAir<'_>, Refusal> {
+    /// The time runs from here until what this gives is dropped. [`Tuned::send`](crate::Tuned::send) does it for a chip.
+    pub fn begin(&self, rules: &Rules<'_>, frequency: Frequency) -> Result<OnAir<'_>, Refusal> {
         let (limit, since) = (rules.limit(frequency)?, (self.now)());
         let hour = self.hour(frequency);
         hour.has_room(limit, since)?;
@@ -68,7 +68,7 @@ impl Rules<'_> {
 }
 
 /// A signal that is on the air.
-pub(crate) struct OnAir<'a> {
+pub struct OnAir<'a> {
     now: fn() -> u64,
     hour: &'a Hour,
     limit: Option<u32>,
@@ -77,7 +77,8 @@ pub(crate) struct OnAir<'a> {
 }
 
 impl OnAir<'_> {
-    pub(crate) fn confirm(&mut self) -> Result<(), Refusal> {
+    /// Whether there still is time. Whoever sends for long asks now and then.
+    pub fn confirm(&mut self) -> Result<(), Refusal> {
         let now = (self.now)();
         self.hour.add(self.since, now);
         self.since = now;

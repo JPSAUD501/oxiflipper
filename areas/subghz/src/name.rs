@@ -37,6 +37,16 @@ pub(crate) const PROPOSED: [(Both, Icon); 3] = [
     (Both("Lamp", "Lâmpada"), Icon::Light),
 ];
 
+/// What a name that begins like one of these opens, in either language.
+pub(crate) fn icon_of(name: &str) -> Option<Icon> {
+    let begins = |with: &str| name.strip_prefix(with).is_some_and(|rest| rest.is_empty() || rest.starts_with(' '));
+    PROPOSED
+        .iter()
+        .chain(&[(GATE, Icon::Gate)])
+        .find(|(Both(one, other), _)| begins(one) || begins(other))
+        .map(|of| of.1)
+}
+
 /// Has room for all that the keyboard takes, with an accent on each letter.
 type Chosen = Text<{ LONGEST * 2 }>;
 
@@ -57,6 +67,8 @@ pub(crate) struct Naming {
     pub name: Chosen,
     /// For a name that is typed.
     pub keyboard: Option<Keyboard>,
+    /// The device made the name. When something else has it by now, a number goes after it, and nobody is asked.
+    pub is_made: bool,
 }
 
 /// A row of the names.
@@ -120,9 +132,9 @@ impl Subghz {
         self.sheet.naming().map_or("", |naming| naming.name.as_str())
     }
 
-    fn choose_name(&mut self, about: About, name: &str) -> Step {
+    fn choose_name(&mut self, about: About, name: &str, is_made: bool) -> Step {
         if let Some(naming) = self.sheet.naming_mut() {
-            naming.name = Text::of(name);
+            (naming.name, naming.is_made) = (Text::of(name), is_made);
         }
         self.go(Screen::Saving(about))
     }
@@ -166,7 +178,7 @@ impl Subghz {
         }
         let Some(wanted) = self.names(about).nth(self.row()) else { return Change::Stay.into() };
         match self.wanted(wanted, around.settings().language) {
-            Some(name) => self.choose_name(about, name.as_str()),
+            Some(name) => self.choose_name(about, name.as_str(), wanted == Wanted::Made),
             None if wanted == Wanted::Numbers => self.go(Screen::Numbers),
             None => {
                 self.give_keyboard();
@@ -184,7 +196,7 @@ impl Subghz {
             Typed::Saved => match screen {
                 Screen::TypeName(about) => {
                     let name = Line::of(keyboard.text());
-                    self.choose_name(about, name.as_str())
+                    self.choose_name(about, name.as_str(), false)
                 }
                 Screen::TypeNumber(part) if const { has::<C>(Group::New) } => self.set_number(part),
                 _ => match self.typed_counter() {
@@ -207,6 +219,10 @@ impl Subghz {
     /// Another thing has the name, and this one is free.
     pub(crate) fn offer(&mut self, name: &Line) -> Step {
         let Screen::Saving(about) = self.screen() else { return Change::Stay.into() };
+        if let Some(naming) = self.sheet.naming_mut().filter(|naming| naming.is_made) {
+            naming.name = Text::of(name.as_str());
+            return Change::Moved.into();
+        }
         self.way.pop();
         if self.screen() != Screen::TypeName(about) {
             self.way.push(crate::Place::new(Screen::TypeName(about)));

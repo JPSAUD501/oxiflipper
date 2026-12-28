@@ -43,10 +43,10 @@ pub(super) fn wave(output: Output, tick: Tick) -> Registers {
     Registers { timer: basic, time: of(timer.arr()), pin: of(timer.ccr(channel)) }
 }
 
-/// Has TIM2 ready to time the [`Levels`] of B2, which is no output of any timer: DMA writes them to the port.
-pub(super) fn levels_of_b2() -> (Registers, Levels) {
-    const HIGH: u32 = 1 << 2;
-    const LOW: u32 = HIGH << 16;
+/// Has TIM2 ready to time the [`Levels`] of B2, which is no output of any timer: DMA writes them to the port. `others` are
+/// the pins of that port that do the same.
+pub(super) fn levels_of_b2(others: u32) -> (Registers, Levels) {
+    let high = 1 << 2 | others;
     let timer = pac::TIM2;
     timer.psc().write_value(PER_MICRO as u16 - 1);
     // SAFETY: the first registers are the same in every timer.
@@ -55,5 +55,5 @@ pub(super) fn levels_of_b2() -> (Registers, Levels) {
     // good as a register of this pin.
     let (time, pin) =
         unsafe { (Reg::from_ptr(timer.arr().as_ptr()), Reg::from_ptr(pac::GPIOB.bsrr().as_ptr().cast())) };
-    (Registers { timer: basic, time, pin }, Levels::new(LOW, HIGH))
+    (Registers { timer: basic, time, pin }, Levels::new(high << 16, high))
 }

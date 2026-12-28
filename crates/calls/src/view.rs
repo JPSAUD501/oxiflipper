@@ -528,9 +528,9 @@ pub(crate) const fn scroll_of<'a>(view: &View<'a>) -> Option<&'a Scroll> {
 }
 
 /// Writes a screen as it is now. The bar with the time and the keyboards are the firmware's, so a view with one of them does
-/// not cross.
+/// not cross. Nor does one with a note, which these bytes have no place for.
 pub(crate) fn put_view(to: &mut Writer<'_>, view: &View<'_>, turn: Turn, now: u32) {
-    if view.status.is_some() {
+    if view.status.is_some() || view.note.is_some() {
         to.refuse();
     }
     to.put(view.title);

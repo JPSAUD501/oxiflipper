@@ -141,10 +141,10 @@ impl<B: Board, M> Tuned<B, M> {
         Ok(Self { held, ..self })
     }
 
-    /// Listens without the antenna from here on, so that only a sender right next to the device is heard. It is how the
+    /// Whether it listens without the antenna from here on, so that only a sender right next to it is heard. It is how the
     /// frequency analyzer finds the remote in the person's hand. A module has no such switch, and hears as always.
-    pub fn isolate(mut self) -> Self {
-        self.held.isolated = true;
+    pub fn isolate(mut self, isolated: bool) -> Self {
+        self.held.isolated = isolated;
         self
     }
 
@@ -294,6 +294,10 @@ pub struct Receiving<B: Board, M> {
 impl<B: Board, M> Receiving<B, M> {
     pub const fn frequency(&self) -> Frequency {
         self.held.frequency
+    }
+
+    pub(crate) const fn is_isolated(&self) -> bool {
+        self.held.isolated
     }
 
     /// About one in ten thousand of these is wrong (errata), so nothing should hang on a single one.

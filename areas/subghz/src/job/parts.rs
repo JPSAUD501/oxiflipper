@@ -11,7 +11,7 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use super::settle::{Under, WithCard};
 use super::{Doing, Tools};
 use crate::part::{self, Cut};
-use crate::{DRAFT, Found, Held, Origin, Sending, What, Work};
+use crate::{DRAFT, Found, Held, Origin, Sending, Stream, What, Work};
 
 macro_rules! works {
     ($on:ident: $(#[$doc:meta])* $name:ident { $($work:pat => $does:expr,)+ }) => {
@@ -81,6 +81,7 @@ parts! { on:
     begins as Begins {
         Work::LookBack => on.look_back(),
         Work::Recall => on.recall(),
+        Work::StartOver => on.start_over(),
         Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
         Work::Send(how) => on.send_file(how),
     }
@@ -88,6 +89,7 @@ parts! { on:
     hears as Hears {
         Work::Listen(how) => on.listen::<WithCard>(how),
         Work::Settle { saves_all } => on.settle(*saves_all),
+        Work::Remove(at) => on.remove(*at),
     }
     /// One of that list.
     finds as Finds {
@@ -113,7 +115,7 @@ parts! { on:
     tells as Tells {
         Work::Listen(how) => on.listen::<Under>(how),
         Work::Open { what: What::Heard(at) } => on.open_heard(*at),
-        Work::Open { what } => on.open_file(what),
+        Work::Open { what } => on.open_any(what),
         Work::Watch(how) => on.watch(how),
     }
     /// How the radio is set.
@@ -140,7 +142,7 @@ parts! { on:
     /// A saved remote, and the list of them.
     opens as Opens {
         Work::List { folder } => on.list(folder.as_str()),
-        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
+        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_any(what),
         Work::Send(how) => on.send_file(how),
     }
     /// The counter of a saved remote.
@@ -176,7 +178,7 @@ parts! { on:
     /// A program sends, reads a file or changes it.
     sends_for_program as SendsForProgram {
         Work::Send(how) => on.send_file(how),
-        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
+        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_any(what),
         Work::Change { path, to } => on.change(path, to),
     }
     /// A program listens.
@@ -216,8 +218,9 @@ works! { on:
     work_commands {
         Work::Send(how) => on.send_file(how),
         Work::Watch(how) => on.watch(how),
-        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
-        Work::Follow { from, gives } => on.follow(from, *gives),
+        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_any(what),
+        Work::Follow { from: Stream::Air(setting), gives } => on.follow(setting, *gives),
+        Work::Follow { from: Stream::File(path), gives } => on.follow_file(path.as_str(), *gives),
         Work::LookForMakers => on.look_for_makers(),
         Work::Encrypt { path, from, start, is_numbered } => on.encrypt(path, from.as_str(), *start, *is_numbered),
     }
