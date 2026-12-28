@@ -115,8 +115,8 @@ pub fn give(give: &mut dyn FnMut(&'static str, Scripts)) {
     give("wrong", new(Screen::Tried { is_over: true }, failed));
 
     let mut sends = new(Screen::TrySends(Scroll::default()), Body::Nothing);
-    sends.run.typed = Line::of("require(\"subghz\").setup()");
-    sends.run.uses = engine::uses_of(sends.run.typed.as_str());
+    sends.run.typed = Line::of("radio.transmitFile(\"/ext/subghz/gate.sub\")");
+    sends.run.uses = engine::uses_of(sends.run.typed.as_str(), Uses::default());
     give("", sends);
     let mut lines = Lines::default();
     ["let a = 6", "a * 7", "print(a, \"lamps\")"].into_iter().for_each(|line| lines.push(line));
@@ -155,7 +155,8 @@ fn failures(give: &mut dyn FnMut(&'static str, Scripts)) {
         ("unsaid", Refusal::Unsaid.fault(), "subghz"),
         ("engine", Refusal::NoEngineFile.fault(), "lists.js"),
         ("module", Refusal::NoModule.fault(), "gui/dialgo"),
-        ("later", Refusal::Later.fault(), "subghz"),
+        ("later", Refusal::Later.fault(), "vgm"),
+        ("limit", Refusal::RegionLimit(12).fault(), "/ext/subghz/gate.sub"),
         ("property", Refusal::NoProperty.fault(), "heading"),
         ("picture", Refusal::NoPicture.fault(), "Dolphin_9x9"),
     ] {

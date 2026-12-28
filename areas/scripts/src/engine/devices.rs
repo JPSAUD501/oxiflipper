@@ -9,17 +9,19 @@
 
 use core::task::{Context, Waker};
 
-use oxiflipper_ports::{Beacons, Keyboard, Permit, Pins, SerialEar, Taken, Wires, disk};
+use oxiflipper_ports::codes::{Cipher, Codes};
+use oxiflipper_ports::{Beacons, Keyboard, Limits, Permit, Pins, Radio, SerialEar, Taken, Wires, disk};
 use oxiflipper_script::{CallId, Class, ClassId, Classes, Fault, ScriptDoor, Value, Values};
 
 use super::life::{Reply, What, refuse};
-use super::{Ports, badusb, blebeacon, gpio, host, i2c, serial, signals, storage, usbdisk};
-use crate::work::Refusal;
+use super::{Ports, badusb, blebeacon, gpio, host, i2c, serial, signals, storage, subghz, usbdisk};
+use crate::work::{Refusal, Use};
 
 /// What acts on the world outside of the device. Each job of a script takes from here what its modules want.
 #[derive(Default)]
 pub struct Drivers<'p> {
-    /// The yes of the person to what the page of the script says. Without it nothing else here does anything.
+    /// The yes of the person to what the page of the script says. Without it nothing else here does anything, but for a
+    /// radio that listens.
     pub permit: Option<&'p dyn Permit>,
     pub pins: Option<&'p mut dyn Pins>,
     pub serial: Option<&'p mut dyn SerialEar>,
@@ -28,6 +30,12 @@ pub struct Drivers<'p> {
     /// What the finder tag of the person sends goes on after it.
     pub beacons: Option<&'p dyn Beacons>,
     pub disk: Option<&'p mut dyn disk::Disk>,
+    pub radio: Option<&'p mut dyn Radio>,
+    /// Opens the keys of the makers, which no script sees.
+    pub cipher: Option<&'p mut dyn Cipher>,
+    pub codes: Option<&'p mut dyn Codes>,
+    /// How far the person let the radio send. It is no more than the region allows until they say so.
+    pub limits: Limits,
 }
 
 /// A driver, with the yes that it needs.
@@ -97,6 +105,12 @@ pub trait Device {
 
     /// What `require` gives, once for each script.
     fn module(&mut self, values: &mut dyn Values) -> Result<Value, Fault>;
+
+    /// What this function does that the page of the script has to say before. That the script has the module says nothing of
+    /// it.
+    fn wants(_class: u8, _item: u8) -> Option<Use> {
+        None
+    }
 
     /// The script called a function, and there is room for a few small things. What takes a while is kept, answered with
     /// [`Reply::Later`] and then done by [`Self::does`].
@@ -184,6 +198,11 @@ macro_rules! devices {
             const NAMES: &'static [&'static str] = &[$($name),*];
             /// Their classes come after those of [`host`], in this order.
             pub const TABLES: &'static [&'static [Class]] = &[$(<$device as Device>::CLASSES),*];
+
+            /// As [`Device::wants`].
+            pub fn wants(self, class: u8, item: u8) -> Option<Use> {
+                match self { $(Self::$which => <$device as Device>::wants(class, item),)* }
+            }
         }
 
         /// All of them, for one script.
@@ -303,7 +322,7 @@ devices! {
     "storage" Storage storage: storage::Storage,
 
     /// Signals below 1 GHz.
-    "subghz" SubGhz subghz: Later,
+    "subghz" SubGhz subghz: subghz::SubGhz,
 
     /// A disk image as the drive of a computer.
     "usbdisk" UsbDisk usbdisk: usbdisk::UsbDisk,
@@ -324,6 +343,10 @@ impl Devices {
 impl Which {
     pub fn find(name: &str) -> Option<Self> {
         Self::ALL.iter().zip(Self::NAMES).find(|one| *one.1 == name).map(|one| *one.0)
+    }
+
+    pub const fn name(self) -> &'static str {
+        Self::NAMES[self as usize]
     }
 
     pub const fn is_here(self) -> bool {

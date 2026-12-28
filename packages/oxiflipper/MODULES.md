@@ -1250,13 +1250,14 @@ The radio below 1 GHz: remote controls, sensors and the like.
 type Modulation = "AM650" | "AM270" | "FM238" | "FM476";
 
 interface Settings {
-  /** Without it the external radio is used when one answers. Oxiflipper only. */
+  /** Without it the external radio is used when one answers. An external one that does not is an error. Oxiflipper only. */
   radio?: "internal" | "external";
 }
 
-/** Has to come before everything else. */
+/** Has to come before everything else. It is at 433.92 MHz then, and does nothing. */
 function setup(settings?: Settings): Promise<void>;
 
+/** Lets go of the radio, which the end of the script does too. After that it can be set up again. */
 function end(): void;
 
 /** Listens. `AM650` when it is left out. Only `getRssi` says what is there. */
@@ -1264,26 +1265,30 @@ function setRx(modulation?: Modulation): void;
 
 function setIdle(): void;
 
+/** Never `TX`: the script waits while it sends, and the radio is `IDLE` after that. */
 function getState(): "RX" | "TX" | "IDLE";
 
 /** How strong the air is, in dBm, or undefined when it does not listen. */
 function getRssi(): number | undefined;
 
-/** In Hz. */
+/** In Hz. After `transmitFile` it is the one of the file. */
 function getFrequency(): number;
 
-/** Takes Hz, and gives the frequency that the radio can really have. */
+/** Takes Hz, and gives the frequency that the radio can really have. It must not listen meanwhile. */
 function setFrequency(frequency: number): number;
 
 /** Whether the radio in use is a module on the pins. */
 function isExternal(): boolean;
 
 /**
- * Sends a `.sub` file. The person is asked first, and the display shows that it sends.
+ * Sends a `.sub` file, and waits until all of it is out. The page of the script says that it transmits, and OK there is the
+ * yes for the whole run: nothing more is asked. Back stops it at once.
  *
- * Gives false when the person refused or stopped it.
+ * Gives false when Back stopped it and the script went on after that. It is not sent again by itself. A file that cannot be
+ * sent, or not in the region of the device, is an error.
  *
- * @param repeat how many times. Left out, a recording goes once and a known signal 10 times
+ * @param repeat how many times. Left out or 0, a recording goes once, a known signal 10 times, and one that is different at
+ * each press once: CAME Atomo, CAME TWEE, Hormann HSM, Nice FloR-S and Power Smart. The times of a recording are 200 ms apart
  */
 function transmitFile(path: string, repeat?: number): Promise<boolean>;
 ```

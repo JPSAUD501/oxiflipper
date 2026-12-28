@@ -2245,6 +2245,7 @@ dependencies = [
  "oxiflipper-badusb",
  "oxiflipper-bluetooth",
  "oxiflipper-design",
+ "oxiflipper-files",
  "oxiflipper-hash",
  "oxiflipper-hid",
  "oxiflipper-ports",
@@ -2253,6 +2254,8 @@ dependencies = [
  "oxiflipper-script",
  "oxiflipper-script-library",
  "oxiflipper-storage",
+ "oxiflipper-subghz",
+ "oxiflipper-transmit",
  "oxiflipper-trash",
  "oxiflipper-ui",
 ]
@@ -4607,6 +4610,17 @@ dependencies = [
  "sha1",
  "sha2",
  "zeroize",
+]
+
+[[package]]
+name = "oxiflipper-transmit"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-ports",
+ "oxiflipper-signal",
+ "oxiflipper-stays",
+ "oxiflipper-storage",
 ]
 
 [[package]]

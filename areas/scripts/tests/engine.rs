@@ -339,9 +339,9 @@ fn a_page_says_what_a_script_does_before_it_runs() {
     let far = " ".repeat(250);
     for (source, uses) in [
         ("let gui = require(\"gui\"); radio.setup();", all(&[])),
-        ("import { setup } from 'subghz';\nsetup();", all(&[Use::Radio, Use::Power])),
-        ("let radio = require(\"subghz\"); radio.setup();", all(&[Use::Radio, Use::Power])),
-        ("let radio = require(\"subghz\"); keys.setup(); radio.setRx();", all(&[Use::Radio])),
+        ("import { setup } from 'subghz';\nsetup();", all(&[Use::Listening, Use::Power])),
+        ("let radio = require(\"subghz\"); radio.setup();", all(&[Use::Listening, Use::Power])),
+        ("let radio = require(\"subghz\"); keys.setup(); radio.setRx();", all(&[Use::Listening])),
         ("require(\"@flipperdevices/fz-sdk/badusb\")", all(&[Use::Typing])),
         (&format!("{far}require(\"blebeacon\")"), all(&[Use::Beacon])),
         ("load(__dirname + \"/a.js\")", all(&[Use::Unsaid])),
@@ -584,9 +584,9 @@ fn a_script_can_count_on_what_require_gives_and_on_nothing_else() {
     let source =
         br#"print(doesSdkSupport(["baseline", "gui-widget", "gui-textinput-illegalsymbols", "notification-custom"]));
 print(doesSdkSupport(["blebeacon", "i2c", "usbdisk", "usbdisk-createimage", "gpio-pwm", "serial-framing", "gui-widget-extras"]));
-print(doesSdkSupport(["subghz"]), doesSdkSupport(["storage-virtual"]), doesSdkSupport(["ffi"]));
+print(doesSdkSupport(["subghz", "storage-virtual"]), doesSdkSupport(["spi"]), doesSdkSupport(["ffi"]));
 print(require("@next-flip/fz-sdk-mntm/math") === require("math"), require("oxiflipper/math") === require("math"));"#;
-    assert_eq!(outcome(&[(ON_CARD, source)]), ("true\ntrue\nfalse true false\ntrue true".into(), None));
+    assert_eq!(outcome(&[(ON_CARD, source)]), ("true\ntrue\ntrue false false\ntrue true".into(), None));
 }
 
 #[test]

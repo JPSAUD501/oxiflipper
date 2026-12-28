@@ -9,7 +9,8 @@ use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_scripts::engine::{AtHand, Console, Drivers, Engine, Ports};
 use oxiflipper_area_scripts::{Act, END, Found, ListRow, Made as Screen, Run, Said, Uses, Work, Wrong};
 use oxiflipper_design::Line;
-use oxiflipper_ports::{Desk, Files, ImageSlot, Permit, Slot, serve};
+use oxiflipper_ports::codes::Cipher;
+use oxiflipper_ports::{Desk, Files, ImageSlot, Limits, Permit, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_script_library::code;
@@ -28,6 +29,8 @@ pub struct Room {
     pub wants_memory: Cell<bool>,
     pub put_away: Cell<Option<Result<(), ProblemCode>>>,
     pub console: Console,
+    /// Whether the person said yes to what the page of the script says.
+    pub has_yes: Cell<bool>,
 }
 
 /// What the engine asks by itself: chance, and a clock that stands still.
@@ -38,6 +41,19 @@ struct Yes;
 
 impl Permit for Yes {}
 
+/// Leaves each block as it is, because the key of the chip is only in the chip.
+struct NoKeys;
+
+impl Cipher for NoKeys {
+    fn decrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
+        block
+    }
+
+    fn encrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
+        block
+    }
+}
+
 /// The task of the device that has the scripts.
 async fn works(room: &Room) {
     let mut printed = vec![0; 8 * 1024];
@@ -46,6 +62,7 @@ async fn works(room: &Room) {
     let Device { clock, battery, random, person, header, .. } = &room.device;
     let (mut pins, mut serial, mut wires) = (header.pins.clone(), header.ear.clone(), header.wires.clone());
     let (mut keyboard, mut disk) = (room.device.keyboard.clone(), room.device.disk.clone());
+    let (mut radio, mut codes) = (room.device.radio.clone(), oxiflipper_subghz::Engine::default());
     loop {
         let (running, work) = room.jobs.next().await;
         let (stop, tell, changes) = (running.stop(), running.tell(), running.changes());
@@ -61,13 +78,17 @@ async fn works(room: &Room) {
             language: room.language.get(),
             console: &room.console,
             drivers: Drivers {
-                permit: Some(&Yes),
+                permit: room.has_yes.get().then_some(&Yes as &dyn Permit),
                 pins: Some(&mut pins),
                 serial: Some(&mut serial),
                 wires: Some(&mut wires),
                 keyboard: Some(&mut keyboard),
                 beacons: Some(&room.device.beacons),
                 disk: Some(&mut disk),
+                radio: Some(&mut radio),
+                cipher: Some(&mut NoKeys),
+                codes: Some(&mut codes),
+                limits: Limits::Region,
             },
         };
         if room.wants_memory.take() {
@@ -261,6 +282,7 @@ pub fn room() -> Room {
         wants_memory: Cell::new(false),
         put_away: Cell::new(None),
         console: Console::default(),
+        has_yes: Cell::new(true),
     }
 }
 

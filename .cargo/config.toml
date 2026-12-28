@@ -93,6 +93,7 @@ device-lint = [
     "--package=oxiflipper-theme",
     "--package=oxiflipper-timepiece",
     "--package=oxiflipper-tones",
+    "--package=oxiflipper-transmit",
     "--package=oxiflipper-trash",
     "--package=oxiflipper-tunes",
     "--package=oxiflipper-turns",

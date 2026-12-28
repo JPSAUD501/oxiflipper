@@ -232,6 +232,12 @@ impl<R> Player<R> {
         &mut self.recording
     }
 
+    /// Goes back to where it began, or to any other place of it. The file has to be moved there, too.
+    pub fn go_to(&mut self, place: Place) -> &mut R {
+        (self.reader, self.from, self.to) = (RawReader::at(place), 0, 0);
+        &mut self.recording
+    }
+
     /// The file, such as to know how far it was read.
     pub const fn recording(&self) -> &R {
         &self.recording
