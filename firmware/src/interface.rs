@@ -15,7 +15,6 @@ use embassy_futures::{
     yield_now,
 };
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_catalog::waits_for_modules_on;
 use oxiflipper_design::{Key, Signal};
 use oxiflipper_parts::{
     identity::Panel,
@@ -26,14 +25,14 @@ use oxiflipper_services::battery::Notice;
 use oxiflipper_ui::{SdCard, Shell};
 
 use crate::{
-    areas::App,
+    areas::{App, waits_for_modules_on},
     arena::Arena,
     beside::beside,
     calendar,
     card::Keeper,
     display::{self, Display},
     feedback,
-    header::{modules, serial::Which},
+    header::modules,
     keys::{self, Keys},
     light::{self, Wish},
     platform::{
@@ -183,7 +182,7 @@ pub async fn run(wires: Wires, around: Around) {
         if let Some(record) = shell.lock_to_keep() {
             shell.lock_is_kept(&record, false);
         }
-        modules::listen(waits_for_modules_on(shell.app()).map(Which::from));
+        modules::listen(waits_for_modules_on(shell.app()));
         look_at_the_device(shell);
         let power = power::known();
         let has = (power.is_low, power.empty != Notice::None);
