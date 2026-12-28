@@ -4,7 +4,7 @@
 //! else: the CC1101 has to be looked at between being selected and the first bit, so its driver has the bus and selects by
 //! itself, and the ST25R3916 gets whole transactions. The one on the header has wires of its own.
 
-use core::{cell::Cell, convert::Infallible, marker::PhantomData};
+use core::{cell::Cell, convert::Infallible, marker::PhantomData, mem};
 
 use cortex_m::peripheral::DWT;
 use embassy_stm32::{
@@ -59,7 +59,7 @@ impl<'b> Wires<'b> {
         let HeaderWires { clock, output, input } = header;
         // As in `open`.
         reset(&mut self.spi);
-        // SAFETY: both have the same settings, and each call of a bus ends what it began, so none finds the other at work.
+        // SAFETY: both have the same settings, and a chip is only let go after a flush, so none finds the other at work.
         let spi = unsafe { self.spi.clone_unchecked() };
         let inside = Bus::shared(spi, self.clock, self.output, Flex::new(self.input));
         let outside = Bus::shared(self.spi, clock, output, Flex::new(input));
@@ -84,21 +84,26 @@ fn config(mode: spi::Mode, frequency: Hertz) -> spi::Config {
     config
 }
 
-/// The bytes go through the registers here. An answer of a card takes a dozen short transfers in 86 microseconds, and
+/// The bytes go through the registers here. An answer of a card takes half a dozen short transfers in 86 microseconds, and
 /// Embassy spends more on starting one than it takes on the wire.
+///
+/// One that sends is over as soon as the part has the last byte, as [`SpiBus`] allows. So the next one follows without a
+/// gap on the wire, and `flush` waits for the end.
 pub struct Bus<'b> {
     /// It keeps the clock of the part and the pins.
     _spi: Spi<'b, Blocking, Master>,
     /// When another one shares SPI1. Two pins that lead into it at once would be mixed, so this one does only while its
     /// chip is talked to.
     input: Option<Flex<'b>>,
+    /// For how many bytes that went out nobody took yet what came in.
+    behind: usize,
 }
 
 impl<'b> Bus<'b> {
     fn new(spi: Spi<'b, Blocking, Master>, input: Option<Flex<'b>>) -> Self {
         // Embassy only does it with the first transfer.
         pac::SPI1.cr1().modify(|w| w.set_spe(true));
-        Self { _spi: spi, input }
+        Self { _spi: spi, input, behind: 0 }
     }
 
     fn shared(
@@ -111,24 +116,26 @@ impl<'b> Bus<'b> {
         Self::new(Spi::new_blocking_txonly(spi, clock, output, config(spi::MODE_0, SUBGHZ)), Some(input))
     }
 
-    /// Sends one byte for each that it takes in, without a gap in between. They are all in when it ends.
+    /// Sends one byte for each that it takes in, without a gap in between.
     fn pass(&mut self, length: usize, next: impl Fn(usize) -> u8, mut take: impl FnMut(usize, u8)) {
-        /// What the part keeps until it is read.
-        const ROOM: usize = 4;
         /// The same for both pins.
         const SPI_1: u8 = 5;
         if let Some(input) = &mut self.input {
             input.set_as_af_unchecked(SPI_1, AfType::input(PULL));
         }
+        let behind = mem::take(&mut self.behind);
         let (mut sent, mut taken) = (0, 0);
-        while taken < length {
+        while taken < behind + length {
             let state = pac::SPI1.sr().read();
-            if state.txe() && sent < length && sent - taken < ROOM {
+            if sent < length && behind + sent - taken < ROOM {
                 pac::SPI1.dr8().write_value(next(sent));
                 sent += 1;
             }
             if state.rxne() {
-                take(taken, pac::SPI1.dr8().read());
+                let byte = pac::SPI1.dr8().read();
+                if let Some(at) = taken.checked_sub(behind) {
+                    take(at, byte);
+                }
                 taken += 1;
             }
         }
@@ -136,7 +143,31 @@ impl<'b> Bus<'b> {
             input.set_as_input(PULL);
         }
     }
+
+    /// Only sends, and is over when the part has the last byte.
+    fn send(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            while self.behind == ROOM {
+                self.catch_up();
+            }
+            pac::SPI1.dr8().write_value(*byte);
+            self.behind += 1;
+            self.catch_up();
+        }
+    }
+
+    /// Throws away what came in for a byte that was only sent, if it is there.
+    fn catch_up(&mut self) {
+        if pac::SPI1.sr().read().rxne() {
+            pac::SPI1.dr8().read();
+            self.behind -= 1;
+        }
+    }
 }
+
+/// How many bytes the part keeps, both of those that go out and of those that come in. With no more than these on their way,
+/// there is always a place for the next one.
+const ROOM: usize = 4;
 
 impl ErrorType for Bus<'_> {
     type Error = Infallible;
@@ -149,7 +180,7 @@ impl SpiBus for Bus<'_> {
     }
 
     fn write(&mut self, bytes: &[u8]) -> Result<(), Infallible> {
-        self.pass(bytes.len(), |at| bytes[at], |_, _| {});
+        self.send(bytes);
         Ok(())
     }
 
@@ -171,6 +202,9 @@ impl SpiBus for Bus<'_> {
 
     /// Waits for the last edge of the clock, which a chip has to see before it is let go.
     fn flush(&mut self) -> Result<(), Infallible> {
+        while self.behind > 0 {
+            self.catch_up();
+        }
         while pac::SPI1.sr().read().bsy() {}
         Ok(())
     }
