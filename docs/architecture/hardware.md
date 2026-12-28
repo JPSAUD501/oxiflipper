@@ -259,7 +259,7 @@ A module, the log, a GPS and a tool may all want the same one. [Who has a pin](#
 1. **A job that asks for it gets it** from a port that waits, and from the log, which both stop at once. While a module is connected, the job hears that, and takes over if the person agrees. The module then hears nobody any more, and calls again when the job is over.
 2. **A GPS works beside what the person does.** A module and the log let go of the port for it, and it lets go for any job that asks, with its power on.
 3. **Else a module may have it,** on the port that the person chose. Until one calls, the port is off and only a falling edge of its input wakes the chip.
-4. **The log goes out on the same port meanwhile,** if the person wants it there, and is quiet while a module is connected. Upstream writes both at once, and they disturb each other. Its log is on from the start, and ours is off until somebody turns it on.
+4. **The log goes out on the same port meanwhile,** if the person wants it there, and is quiet while a module is connected. Upstream writes both at once, and they disturb each other. Its log is on from the start, and so is ours, at 230,400 baud on TX: both firmwares keep the choice in the same place, where 0 means that port, so nobody can tell a person who chose it from one who never chose.
 
 **What lost its pins comes back by itself,** also a job that somebody took them from, and one that has I2C on C1 and C0. It asks every 200 ms. The job hears once who took them. Until they are back it hears nothing, and what it wants to send waits. A pin that a person controls does not come back by itself, because nobody should drive one unasked. A talk over I2C that was cut off has no answer, because nobody knows how much of it the chip took.
 
