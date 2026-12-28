@@ -124,7 +124,10 @@ impl Programs {
 
         let mut parts = BTreeMap::new();
         for line in fs::read_to_string(workspace.root.join("target/modules/manifest"))?.lines() {
-            if let ["module", name, _, image, zeros, _] = line.split(' ').collect::<Vec<_>>()[..] {
+            // What ends in `.js` is a library for scripts. It goes in the memory of the script, and has no program.
+            if let ["module", name, _, image, zeros, _] = line.split(' ').collect::<Vec<_>>()[..]
+                && !name.ends_with(".js")
+            {
                 parts.insert(name.to_owned(), image.parse::<u64>()? + zeros.parse::<u64>()?);
             }
         }
