@@ -13,6 +13,7 @@ use std::{
 use oxiflipper_animations::Piece;
 use oxiflipper_area_home as home;
 use oxiflipper_area_ibutton as ibutton;
+use oxiflipper_area_nfc as nfc;
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{About, HOLD, Key, Launch, Launcher, Line, Style, Text, Touch, Turn};
 use oxiflipper_files::Place;
@@ -101,6 +102,13 @@ impl Card {
         let Some(Order { number, work, .. }) = device.next(begin) else { return };
         let work = match work {
             Work::Home(work) => work,
+            Work::Nfc(nfc::Work::Open { path }) => {
+                let uid = nfc::Uid::new(&[0x04, 0x3C, 0x11, 0x52, 0x6A, 0x71, 0x80]);
+                let card = nfc::InHand { path: Some(path), revision: 1, ..nfc::InHand::new(nfc::Kind::Type4, uid) };
+                device.shell.tell(number, Told::Found(Found::Nfc(nfc::Found::Card(card))));
+                device.shell.tell(number, Told::Over(Ending::Done));
+                return;
+            }
             // It ends by itself, which is what closes its screen.
             Work::Ibutton(ibutton::Work::Use { seconds, .. }) => {
                 return self.used = Some((number, device.now + seconds * 1000));
