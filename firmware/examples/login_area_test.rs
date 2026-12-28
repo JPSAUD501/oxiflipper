@@ -5,8 +5,8 @@
 //! ones of the drivers. It fills no slot of the chip, so what it does with an empty one is all that a device does now.
 //!
 //! The command line sends back what it gets, except for a letter that asks what only the device knows, or for all the
-//! memory. While the key is on the cable, two keys that it does not use do what has no screen here: Left locks the
-//! device, and Right is somebody else who takes the cable.
+//! memory. Up on the first screen opens the area. While the key is on the cable, two keys
+//! that it does not use do what has no screen here: Left locks the device, and Right is somebody else who takes the cable.
 
 #![no_std]
 #![no_main]
@@ -15,7 +15,7 @@ use core::{
     alloc::Layout,
     cell::Cell,
     fmt::Write as _,
-    mem::MaybeUninit,
+    mem::{self, MaybeUninit},
     pin::pin,
     task::{Context, Poll, Waker},
 };
@@ -32,7 +32,7 @@ use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_home as home;
 use oxiflipper_area_login as login;
 use oxiflipper_card::{Seen, Step};
-use oxiflipper_design::Key;
+use oxiflipper_design::{Key, Text};
 use oxiflipper_parts::{
     charger::{self, ADDRESS, Change, STATE},
     identity::Panel,
@@ -41,7 +41,11 @@ use oxiflipper_parts::{
 use oxiflipper_ports::{self as desks, Asking, Desk, KeyDesk, Pool, serve};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_u2f::Hid;
-use oxiflipper_ui::{BadCard, Ending, Lets, Order, Permit, SdCard, Settings, Shell, Told};
+use oxiflipper_ui::{
+    Arrow, BadCard, Ending, Lets, Order, Permit, SdCard, Settings, Shell, Target, Told,
+    options::Number,
+    settings::{LockAfter, OpensOn, StaysLit},
+};
 use oxiflipper_usb::{By, Gone};
 use panic_probe as _;
 
@@ -206,6 +210,7 @@ struct Bench {
     keys: KeyDesk,
     numbers: Pool,
     crowd: Signal<NoopRawMutex, Crowd>,
+    opened: Signal<NoopRawMutex, ()>,
     /// The last job was one of the key to log in, and not one of the first screen, which nobody does here.
     is_key: Cell<bool>,
     /// Why the last job could not begin.
@@ -294,6 +299,7 @@ fn bench() -> &'static Bench {
         keys: KeyDesk::new(),
         numbers: Pool::new(),
         crowd: Signal::new(),
+        opened: Signal::new(),
         is_key: Cell::new(false),
         problem: Cell::new(None),
         all,
@@ -362,6 +368,9 @@ async fn crowd(bench: &'static Bench) {
     let Bench { arena, .. } = bench;
     loop {
         let who = bench.crowd.wait().await;
+        // The area has its own room first, as on a device. What it lacks is what its work needs.
+        bench.opened.reset();
+        bench.opened.wait().await;
         let before = arena.free();
         // The command line has its memory back by then, or it leaves it for the key a little later.
         while who == Crowd::TheCable && arena.free() + size_of::<Hid>() > before {
@@ -441,6 +450,7 @@ async fn interface(bench: &'static Bench, keeper: &'static card::Keeper, console
     shell.sd_card(SdCard::Reading);
     let mut number = 0;
     let mut somebody = None;
+    let mut is_open = false;
     loop {
         Timer::after_millis(LOOKS).await;
         if let Poll::Ready(seen) = pin!(cards.next()).poll(&mut Context::from_waker(Waker::noop())) {
@@ -458,6 +468,12 @@ async fn interface(bench: &'static Bench, keeper: &'static card::Keeper, console
             Some((key, true)) => shell.down(key, millis()),
             Some((key, false)) => shell.up(key, millis()),
             None => shell.tick(millis()),
+        }
+        let was_open = mem::replace(&mut is_open, shell.look(0).name().starts_with("login"));
+        if is_open && !was_open {
+            bench.opened.signal(());
+            // Its work only begins in the next round.
+            continue;
         }
         go_on(bench, shell, &mut number);
         bench.users.close(shell.is_locked());
@@ -536,7 +552,16 @@ fn go_on(bench: &Bench, shell: &mut Shell<System>, last: &mut u32) {
 #[expect(clippy::mut_from_ref, reason = "it is in a place of its own")]
 fn shell(arena: &'static Arena) -> &'static mut Shell<System> {
     let place = defmt::unwrap!(singleton!(: MaybeUninit<Shell<System>> = MaybeUninit::uninit()));
-    Shell::new_in(place, || System::new(Rooms(arena)), Settings::default())
+    let mut settings = Settings::default();
+    // The first start is over.
+    settings.home.start = Number::near(i32::MAX);
+    (settings.home.opens_on, settings.home.knows_arrows) = (OpensOn::Dolphin, true);
+    // On a busy computer, the script can be slower than any person.
+    (settings.display.stays_lit, settings.lock.after) = (StaysLit::Minutes10, LockAfter::Never);
+    let shell = Shell::new_in(place, || System::new(Rooms(arena)), settings);
+    let up = Arrow { key: Key::Up, is_held: false };
+    shell.home.arrows.bring(up, Some(Target::Place(Text::of("login"))));
+    shell
 }
 
 fn sd_card(seen: Seen) -> SdCard {

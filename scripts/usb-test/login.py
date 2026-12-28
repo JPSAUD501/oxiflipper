@@ -38,10 +38,10 @@ LONGEST = 57 + 128 * 59
 BUSY = b"\6"
 DONE, NOBODY_AGREED, REFUSED = 0x9000, 0x6985, 0x6986
 REGISTER, SIGN_IN = 1, 2
-OK, BACK, LEFT, RIGHT, DOWN = "ret", "backspace", "left", "right", "down"
+OK, BACK, LEFT, RIGHT, UP, DOWN = "ret", "backspace", "left", "right", "up", "down"
 ASKS_EVERY = 0.2
 """In seconds, as Chromium."""
-READS = 0.6
+READS = 1.2
 CLOCK = 0x4000_7C1C
 """The counter of LPTIM1, which has 16 bits and goes on 32768 times a second."""
 QUIET = 5
@@ -88,7 +88,7 @@ class Device(Flipper):
             image.truncate(256 * 1024 * 1024)
         tool("mkfs.vfat", "-F", "32", self.card)
         self.put(MOMENTUM)
-        self.is_in_menu = False
+        self.is_awake = False
         super().__init__(firmware, keys, self.card)
 
     def __exit__(self, *why: object) -> None:
@@ -139,29 +139,27 @@ class Device(Flipper):
         self.say(f"screendump {picture}")
         return fe_screen.from_ppm(picture.read_bytes())
 
-    def sees(self, name: str, seconds: float = 10, but: range = range(0)) -> None:
+    def sees(
+        self, name: str, seconds: float = 10, but: range = range(0), meanwhile: Callable[[], None] = lambda: time.sleep(0.05)
+    ) -> None:
         """Waits until its screen is this picture, except for some rows."""
         wanted, _ = read_screen(SCREENS / f"{name}.landscape.en.png")
         counts = b"".join((b"\0" if row in but else b"\1") * 128 for row in range(64))
         end = time.monotonic() + seconds
         while fe_screen.differing(now := self.screen(), wanted, counts):
             assert time.monotonic() < end, f"this is not {name}:\n{fe_screen.to_text(now)}"
-            time.sleep(0.05)
+            meanwhile()
 
-    def finds_the_menu(self) -> None:
-        """Where the area is the first."""
-        if self.is_in_menu:
-            return
-        # The name of the device is there before.
-        rest(self, 5)
-        for _ in range(3):
-            self.press(RIGHT, 50)
-            time.sleep(0.3)
-        self.is_in_menu = True
+    def starts(self) -> None:
+        """Until the first screen, which the name of the device is before."""
+        if not self.is_awake:
+            rest(self, 5)
+            self.is_awake = True
 
     def opens(self) -> None:
-        self.finds_the_menu()
-        self.press(OK)
+        """From the first screen."""
+        self.starts()
+        self.press(UP)
 
     def ready(self) -> "Program":
         """The person opens the area, and a program finds the key."""
@@ -248,6 +246,11 @@ class Program:
             assert (heard := self.try_once(request)) == (status, b""), heard
             time.sleep(ASKS_EVERY)
 
+    def is_seen(self, flipper: Device, request: bytes, picture: str, but: range = range(0)) -> None:
+        """Until the question is there and takes an answer. It goes as soon as nobody asks."""
+        flipper.sees(f"login/{picture}", but=but, meanwhile=lambda: self.waits(request, 0.01))
+        self.waits(request, 0.01)
+
     def until(self, wanted: int, request: bytes) -> bytes:
         end = time.monotonic() + 10
         while time.monotonic() < end:
@@ -260,19 +263,15 @@ class Program:
 
     def is_allowed(self, flipper: Device, request: bytes, picture: str, but: range = range(0)) -> bytes:
         """The person reads who asks for what, and agrees."""
-        self.waits(request, 1)
-        flipper.sees(f"login/{picture}", 1, but)
-        self.waits(request, 0.01)
+        self.is_seen(flipper, request, picture, but)
         flipper.press(OK, has_read=True)
         return self.until(DONE, request)
 
     def is_refused(self, flipper: Device, request: bytes, picture: str) -> None:
-        self.waits(request, 1)
-        flipper.sees(f"login/{picture}", 1)
-        self.waits(request, 0.01)
+        self.is_seen(flipper, request, picture)
         flipper.press(BACK, has_read=True)
         self.until(REFUSED, request)
-        flipper.sees("login/first-ready", 1)
+        flipper.sees("login/first-ready")
 
 
 def request(kind: int, data: bytes, how: int = 3) -> bytes:
@@ -463,8 +462,7 @@ def two_programs(flipper: Device) -> None:
     for _ in range(5):
         one.waits(first.register(), 0.01)
         other.waits(second.register(), 0.01)
-    flipper.sees("login/add", 1)
-    one.waits(first.register(), 0.01)
+    one.is_seen(flipper, first.register(), "add")
     flipper.press(OK, has_read=True)
     other.waits(second.register(), 0.01)
     first.keep(one.until(DONE, first.register()))
@@ -609,7 +607,7 @@ def somebody_else(flipper: Device) -> None:
 
 def no_memory(flipper: Device) -> None:
     """Neither for the packets nor, after them, for the cable. It works when there is some again."""
-    flipper.finds_the_menu()
+    flipper.starts()
     for letter in (b"f", b"t"):
         assert flipper.tells(letter) == "yes"
         flipper.opens()
