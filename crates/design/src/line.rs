@@ -106,6 +106,12 @@ impl<const BYTES: usize> Text<BYTES> {
 
     /// Whether there was room for it.
     pub fn push(&mut self, character: char) -> bool {
+        // Nearly all of them are one byte.
+        if character.is_ascii() {
+            let Some(byte) = self.bytes.get_mut(self.length) else { return false };
+            (*byte, self.length) = (character as u8, self.length + 1);
+            return true;
+        }
         let end = self.length + character.len_utf8();
         let Some(room) = self.bytes.get_mut(self.length..end) else { return false };
         character.encode_utf8(room);

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_quick::digest;
+
 use crate::{
     Animation, Icon,
     action::{Action, Aside, ROW, Takes, draw_wait},
@@ -7,11 +9,10 @@ use crate::{
     drawing,
     drawing::Drawing,
     feel::Place,
-    frame::{Ink, digest},
+    frame::Ink,
     glide::{Kept, Part, SLIDES, short_of},
     keys::{Key, Touch},
-    letters::{Align, LINE, Label, Name, Rule, Weight},
-    line::count_letters,
+    letters::{Align, LINE, Label, Name, Rule, Weight, only_letters},
     message::Message,
 };
 
@@ -282,8 +283,7 @@ impl<'a> Row<'a> {
     }
 
     /// The same upright for the others, whose names would all look alike on one line. A longer one has its middle cut.
-    fn lines_at_rest(&self, width: i32) -> (i32, i32) {
-        let places = self.places(width, true, false);
+    fn lines_at_rest(&self, width: i32, places: &Places) -> (i32, i32) {
         let value = if places.is_under { self.detail.lines_at_rest(width) } else { 0 };
         (self.name.lines_up_to(MOST_AT_REST, places.name.width, Weight::Regular).max(1), value)
     }
@@ -315,7 +315,7 @@ impl<'a> Row<'a> {
                 detail.draw(canvas, false, None, false);
             }
             // The last one in sight may have less room than it needs.
-            let (lines, value) = if portrait { self.lines_at_rest(width) } else { (1, 0) };
+            let (lines, value) = if portrait { self.lines_at_rest(width, &places) } else { (1, 0) };
             let has_room = canvas.height() >= ROW + (lines + value - 1) * LINE;
             let (lines, value) = if has_room { (lines, value) } else { (1, 0) };
             let mut place = Area { y: 1, height: lines * LINE, ..name };
@@ -428,7 +428,7 @@ impl Detail<'_> {
             Self::Choice(text) if !portrait || selected => text.width(Weight::Regular) + ARROWS,
             // Close to its name, a word would look like one more of it.
             Self::Text(text) | Self::News(text) | Self::Choice(text) => {
-                text.width(Weight::Regular) + if !portrait || count_letters(text.text) < 4 { 4 } else { 8 }
+                text.width(Weight::Regular) + if !portrait || only_letters(text.text).nth(3).is_none() { 4 } else { 8 }
             }
             Self::Switch(_) => ON.width() + 4,
             Self::Chosen(true) => CHOSEN.width() + 2,
@@ -674,7 +674,7 @@ impl List<'_> {
             lines = if index == selected {
                 row.lines(room.width, room.portrait)
             } else {
-                let (name, value) = row.lines_at_rest(room.width);
+                let (name, value) = row.lines_at_rest(room.width, &row.places(room.width, true, false));
                 name + value
             };
         });

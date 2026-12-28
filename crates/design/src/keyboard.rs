@@ -1135,7 +1135,7 @@ mod tests {
     fn every_letter_it_offers_can_be_drawn() {
         let letters = [LETTERS, DIGITS, SYMBOLS, HEX].into_iter().flat_map(str::chars);
         for letter in letters.flat_map(|letter| accents_of(letter).unwrap_or_default().chars().chain([letter])) {
-            assert!(Weight::Regular.has(letter) && Weight::Regular.has(capital(letter)), "{letter}");
+            assert!(Weight::Regular.has_in_names(letter) && Weight::Regular.has_in_names(capital(letter)), "{letter}");
         }
     }
 

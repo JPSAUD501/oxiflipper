@@ -2,12 +2,14 @@
 
 //! What a person reads: our words, what a script prints, and a file of any size, as text or byte by byte.
 
+use oxiflipper_quick::{Cut, Exact, cut_even, cut_exactly, goes_on, past_spaces};
+
 use crate::{
     canvas::{Area, Canvas},
     drawing,
     drawing::Drawing,
     frame::{Fit, Ink},
-    letters::{Align, CELL, Cut, ExactLine, Exactly, LINE, Weight, after_spaces, cut_even, cut_words},
+    letters::{Align, CELL, ExactLine, LINE, Weight, cut_words, exactly},
     line::{Text, cut},
     list::scroll_bar,
     value::{Lines, Place, Scroll, Sight},
@@ -106,7 +108,7 @@ impl<'a> Page<'a> {
             (true, _) => Written::Evenly { cells: (canvas.width() - BAR - 1) / CELL },
             (_, true) => {
                 let further = GOES_ON.width() + 3;
-                Written::Exactly(Exactly { room, further, weight: Weight::Regular, has_ends: true })
+                Written::Exactly(exactly(Weight::Regular, room, further, true))
             }
             _ => Written::Words,
         };
@@ -235,7 +237,7 @@ struct Read<'a> {
 #[derive(Clone, Copy)]
 enum Written {
     Words,
-    Exactly(Exactly),
+    Exactly(Exact),
     Evenly { cells: i32 },
 }
 
@@ -244,57 +246,46 @@ impl Lines for Read<'_> {
         if self.notes.is_empty() {
             return self.first_of_text();
         }
-        Some((0, self.notes.len() - after_spaces(self.notes).len()))
+        Some((0, past_spaces(self.notes, 0)))
     }
 
     #[inline]
     fn after(&self, (of, start): Place) -> (i32, Option<Place>) {
         if of > 0 {
-            return (LINE, self.cut(start).next.map(|next| (1, start + next)));
+            let next = self.cut(start - self.before).next;
+            return (LINE, (next < self.text.len()).then_some((1, self.before + next)));
         }
         if start == self.notes.len() {
             return (3, self.first_of_text());
         }
-        let next = self.cut_note(start).next.map_or(self.notes.len(), |next| start + next);
-        (LINE, Some((0, next)))
+        (LINE, Some((0, self.cut_note(start).next)))
     }
 }
 
 impl<'a> Read<'a> {
     fn first_of_text(&self) -> Option<Place> {
-        let rest = if let Written::Words = self.written { after_spaces(self.text) } else { self.text };
-        (!rest.is_empty()).then_some((1, self.before + self.text.len() - rest.len()))
+        let first = if let Written::Words = self.written { past_spaces(self.text, 0) } else { 0 };
+        (first < self.text.len()).then_some((1, self.before + first))
     }
 
     fn cut_note(&self, start: usize) -> Cut {
-        cut_words(cut(self.notes, start..), self.room, Weight::Regular)
+        cut_words(self.notes, start, self.room, Weight::Regular)
     }
 
-    #[inline]
-    fn rest(&self, start: usize) -> &'a str {
-        cut(self.text, start - self.before..)
-    }
-
+    /// The line that starts at this byte of the text.
     #[inline]
     fn cut(&self, start: usize) -> Cut {
-        match self.written {
-            Written::Words => cut_words(self.rest(start), self.room, Weight::Regular),
-            Written::Exactly(exactly) => exactly.cut(self.rest(start), self.goes_on(start)),
-            Written::Evenly { cells } => cut_even(self.rest(start), cells - self.indent(start)),
+        match &self.written {
+            Written::Words => cut_words(self.text, start, self.room, Weight::Regular),
+            Written::Exactly(exact) => cut_exactly(self.text, start, exact),
+            Written::Evenly { cells } => cut_even(self.text, start, *cells),
         }
     }
 
     /// How many letters further to the right a line begins that goes on from the one over it, so that it looks like none of
     /// its own.
     fn indent(&self, start: usize) -> i32 {
-        self.goes_on(start).into()
-    }
-
-    /// Whether the line that starts here goes on from the one over it, and is none of the text itself.
-    #[inline(always)]
-    fn goes_on(&self, start: usize) -> bool {
-        let before = (start - self.before).checked_sub(1).and_then(|before| self.text.as_bytes().get(before));
-        before.is_some_and(|before| *before != b'\n')
+        goes_on(self.text, start).into()
     }
 
     fn draw(&self, canvas: &mut Canvas<'_>, (of, start): Place, y: i32) {
@@ -302,19 +293,20 @@ impl<'a> Read<'a> {
             let area = Area::new(0, y - 1, canvas.width() - BAR - 1, 3);
             return canvas.part(area).rule(1);
         }
-        let (rest, end) = if of == 0 {
-            (cut(self.notes, start..), self.cut_note(start))
+        let (text, start, end) = if of == 0 {
+            (self.notes, start, self.cut_note(start))
         } else {
-            (self.rest(start), self.cut(start))
+            let start = start - self.before;
+            (self.text, start, self.cut(start))
         };
-        let line = cut(rest, ..end.end);
-        match self.written {
-            Written::Exactly(exactly) if of > 0 => {
-                let line = ExactLine::cut(rest, end, self.goes_on(start));
+        let line = cut(text, start..end.end);
+        match &self.written {
+            Written::Exactly(exact) if of > 0 => {
+                let line = ExactLine::cut(text, start, end);
                 if line.goes_on {
                     canvas.draw(&GOES_ON, 2, y + 1);
                 }
-                canvas.write_exactly(&line, if line.goes_on { 2 + exactly.further } else { 2 }, y, Weight::Regular);
+                canvas.write_exactly(&line, if line.goes_on { 2 + exact.further } else { 2 }, y, Weight::Regular);
             }
             Written::Evenly { .. } if of > 0 => canvas.write_even(line, 1 + CELL * self.indent(start), y),
             _ => canvas.write(line.trim_ascii_end(), 2, y, Align::Left, Weight::Regular),

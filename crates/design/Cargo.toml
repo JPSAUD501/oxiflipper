@@ -16,6 +16,7 @@ said = []
 themes = ["said"]
 
 [dependencies]
+oxiflipper-quick.workspace = true
 oxiflipper-stays.workspace = true
 
 [dev-dependencies]

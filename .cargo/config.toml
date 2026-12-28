@@ -77,6 +77,7 @@ device-lint = [
     "--package=oxiflipper-ports",
     "--package=oxiflipper-program",
     "--package=oxiflipper-protocol",
+    "--package=oxiflipper-quick",
     "--package=oxiflipper-rescue",
     "--package=oxiflipper-rfid",
     "--package=oxiflipper-rfid-words",

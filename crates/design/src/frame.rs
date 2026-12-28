@@ -2,6 +2,9 @@
 
 use core::ops::Range;
 
+pub use oxiflipper_quick::Ink;
+use oxiflipper_quick::{Strips, Strokes, digest};
+
 use crate::{
     action::{Action, Aside, Meaning, Needs, Takes},
     feel::Feel,
@@ -19,7 +22,7 @@ const STRIP_ROWS: usize = 8;
 /// One picture for the display, kept in the layout its controller takes.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Frame {
-    strips: [u8; WIDTH * HEIGHT / STRIP_ROWS],
+    strips: Strips,
     fit: Fit,
     offer: Option<Meaning>,
     /// Something is there for OK, and nobody can tell yet what it acts on.
@@ -545,7 +548,7 @@ impl Frame {
         self.strips.as_chunks().0.iter()
     }
 
-    pub(crate) const fn copy(&mut self, strips: &[u8; WIDTH * HEIGHT / STRIP_ROWS]) {
+    pub(crate) const fn copy(&mut self, strips: &Strips) {
         self.strips = *strips;
     }
 
@@ -578,90 +581,26 @@ impl Frame {
     #[inline(always)]
     pub(crate) fn dot(&mut self, x: usize, y: usize, ink: Ink) {
         if let Some(byte) = self.strips.get_mut(y / STRIP_ROWS * WIDTH + x) {
-            ink.put(byte, 1 << (y % STRIP_ROWS));
+            let bit = 1 << (y % STRIP_ROWS);
+            match ink {
+                Ink::Dark => *byte |= bit,
+                Ink::Clear => *byte &= !bit,
+                Ink::Flip => *byte ^= bit,
+            }
         }
     }
 
-    /// Puts dots of one column here, from this row on, with the first one in the lowest bit. Says whether each of them
-    /// changed something.
-    #[inline(always)]
-    pub(crate) fn dots_down(&mut self, x: usize, y: usize, dots: u16, ink: Ink) -> bool {
-        let (mut at, mut dots) = (y / STRIP_ROWS * WIDTH + x, u32::from(dots) << (y % STRIP_ROWS));
-        let mut is_new = true;
-        while dots != 0 {
-            if let Some(byte) = self.strips.get_mut(at) {
-                is_new &= ink.put(byte, dots as u8);
-            }
-            (at, dots) = (at + WIDTH, dots >> STRIP_ROWS);
-        }
-        is_new
-    }
-
-    /// The same for dots of one row, from this column on.
-    #[inline(always)]
-    pub(crate) fn dots_across(&mut self, x: usize, y: usize, dots: u16, ink: Ink) -> bool {
-        let (from, bit) = (y / STRIP_ROWS * WIDTH + x, 1 << (y % STRIP_ROWS));
-        let (mut dots, mut is_new) = (u32::from(dots), true);
-        while dots != 0 {
-            if let Some(byte) = self.strips.get_mut(from + dots.trailing_zeros() as usize) {
-                is_new &= ink.put(byte, bit);
-            }
-            dots &= dots - 1;
-        }
-        is_new
+    pub(crate) fn stroke(&mut self, strokes: &Strokes<'_>) -> bool {
+        oxiflipper_quick::stroke(&mut self.strips, strokes)
     }
 
     pub(crate) fn fill(&mut self, columns: Range<usize>, rows: Range<usize>, ink: Ink) {
-        let strips = self.strips.as_chunks_mut::<WIDTH>().0.iter_mut().zip((0..).step_by(STRIP_ROWS));
-        for (strip, top) in strips.take(rows.end.div_ceil(STRIP_ROWS)).skip(rows.start / STRIP_ROWS) {
-            let below = |row: usize| 0xff_u8.checked_shl(row.saturating_sub(top) as u32).unwrap_or(0);
-            let bits = below(rows.start) & !below(rows.end);
-            if bits != 0
-                && let Some(bytes) = strip.get_mut(columns.clone())
-            {
-                match ink {
-                    Ink::Dark => bytes.iter_mut().for_each(|byte| *byte |= bits),
-                    Ink::Clear => bytes.iter_mut().for_each(|byte| *byte &= !bits),
-                    Ink::Flip => bytes.iter_mut().for_each(|byte| *byte ^= bits),
-                }
-            }
-        }
+        oxiflipper_quick::fill(&mut self.strips, columns, rows, ink);
     }
-}
-
-/// A number that is almost never the same for two texts (FNV-1a). Four bytes go in one step, because a picture has this of
-/// each name in it, however long that is.
-pub(crate) fn digest(before: u32, text: &str) -> u32 {
-    let add = |sum: u32, byte: &u8| (sum ^ u32::from(*byte)).wrapping_mul(0x0100_0193);
-    let (fours, rest) = text.as_bytes().as_chunks();
-    let whole = fours.iter().fold(before ^ 0x811c_9dc5, |sum, [a, b, c, d]| add(add(add(add(sum, a), b), c), d));
-    rest.iter().fold(whole, add)
 }
 
 impl Default for Frame {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Ink {
-    Dark,
-    Clear,
-    /// Dark becomes clear and clear becomes dark.
-    Flip,
-}
-
-impl Ink {
-    /// Says whether each of these bits is another one now.
-    #[inline(always)]
-    const fn put(self, byte: &mut u8, bits: u8) -> bool {
-        let before = *byte;
-        match self {
-            Self::Dark => *byte |= bits,
-            Self::Clear => *byte &= !bits,
-            Self::Flip => *byte ^= bits,
-        }
-        *byte ^ before == bits
     }
 }

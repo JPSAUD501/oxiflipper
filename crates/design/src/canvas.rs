@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::ops::Range;
+use core::{array, ops::Range};
 
 use crate::{
     action::{Action, Aside},
@@ -9,13 +9,14 @@ use crate::{
     frame::{Fit, Frame, HEIGHT, Ink, NamesRead, WIDTH},
     glide::Trail,
     keys::{Key, Turn},
-    letters::{Weight, only_letters},
+    letters::Weight,
     list::{EARLY_LEFT, EARLY_RIGHT, TO_DOWN, TO_LEFT, TO_RIGHT, TO_UP},
     passage::Stage,
     scene::Past,
     theme::Theme,
     toward::Toward,
 };
+use oxiflipper_quick::{Along, Strokes};
 use oxiflipper_stays::Stays;
 
 /// A rectangle, in dots.
@@ -155,7 +156,7 @@ pub struct Canvas<'f> {
 
 /// Which way dots go, as the person sees them.
 #[derive(Clone, Copy)]
-enum Way {
+pub(crate) enum Way {
     Down,
     Across,
 }
@@ -330,67 +331,45 @@ impl<'f> Canvas<'f> {
     /// The columns of a letter from here on, each with its top dot in the lowest bit. One that is lost, or that falls
     /// where nobody can tell it from what is there, breaks the picture.
     pub(crate) fn letter_columns(&mut self, x: i32, y: i32, columns: &[u16]) {
-        let (x, y) = (self.part.x.saturating_add(x), self.part.y.saturating_add(y));
-        let sight = self.visible.x..self.visible.right();
-        let seen = seen(y, self.visible.y..self.visible.bottom());
-        let mut is_clean = true;
-        for (dots, x) in columns.iter().zip(x..) {
-            let shown = if sight.contains(&x) { dots & seen } else { 0 };
-            is_clean &= (shown == 0 || self.dots(x, y, shown, Way::Down)) && shown == *dots;
-        }
-        if !is_clean {
+        if !self.strokes(x, y, columns, Way::Down) {
             self.worsen(Fit::Broken);
         }
     }
 
-    /// The same for one column of a theme. It is in sight, and where it falls on something dark the picture is not broken:
-    /// whether that can be is decided with our letters.
-    pub(crate) fn column(&mut self, x: i32, y: i32, dots: u16) {
-        let (x, y) = (self.part.x.saturating_add(x), self.part.y.saturating_add(y));
-        if dots != 0 {
-            self.dots(x, y, dots, Way::Down);
-        }
-    }
-
-    /// Puts these dots of one row here, from the first one in the lowest bit on. Says whether all of them are in sight,
-    /// and changed something there.
-    pub(crate) fn dots_across(&mut self, x: i32, y: i32, dots: u16) -> bool {
-        let (x, y) = (self.part.x.saturating_add(x), self.part.y.saturating_add(y));
-        let is_there = (self.visible.y..self.visible.bottom()).contains(&y);
-        let shown = if is_there { dots & seen(x, self.visible.x..self.visible.right()) } else { 0 };
-        (shown == 0 || self.dots(x, y, shown, Way::Across)) && shown == dots
-    }
-
-    /// Puts dots here that are in sight, and says whether each of them changed something. The place is that of the first
-    /// one in the whole picture, and may be before its edge.
-    ///
-    /// A picture has thousands of dots, and one by one they take longer than all else that it needs. A byte of the
-    /// display has eight of a column, so those go together, and the others at least share their place.
-    ///
-    /// In the firmware each loop has it in its place. An app has a copy of what it draws with, and less room than time.
-    #[cfg_attr(feature = "said", inline(always))]
-    fn dots(&mut self, x: i32, y: i32, dots: u16, way: Way) -> bool {
+    /// Puts the dots of some lines side by side here, each with its first one in the lowest bit: the columns of a letter,
+    /// or the rows of a picture. Says whether all of them are in sight, and changed something there.
+    pub(crate) fn strokes(&mut self, x: i32, y: i32, lines: &[u16], way: Way) -> bool {
         use Toward::{Down, Left, Right, Up};
-        let (start, line) = if let Way::Down = way { (y, x as usize) } else { (x, y as usize) };
-        // Where they start on the display, and all of them from there on.
-        let from = |start: i32, dots: u16| if start < 0 { (0, dots >> -start) } else { (start as usize, dots) };
-        let back_from = |end: usize| from(end as i32 - MOST_DOTS - start, dots.reverse_bits());
-        let (first, dots) = match (self.top, way) {
-            (Up, _) | (Left, Way::Down) | (Right, Way::Across) => from(start, dots),
-            (Down, Way::Across) | (Right, Way::Down) => back_from(WIDTH),
-            (Down, Way::Down) | (Left, Way::Across) => back_from(HEIGHT),
+        let (x, y) = (self.part.x.saturating_add(x), self.part.y.saturating_add(y));
+        let (columns, rows) = (self.visible.x..self.visible.right(), self.visible.y..self.visible.bottom());
+        let (seen, first, sight) = match way {
+            Way::Down => (seen(y, rows), x, columns),
+            Way::Across => (seen(x, columns), y, rows),
         };
-        // One place for each of the two, because all of this is in the loop that writes a letter.
-        let line = match (self.top, way) {
-            (Up, _) | (Left, Way::Across) | (Right, Way::Down) => line,
-            (Down, Way::Down) | (Right, Way::Across) => WIDTH - 1 - line,
-            (Down, Way::Across) | (Left, Way::Down) => HEIGHT - 1 - line,
-        };
-        if matches!((self.top, way), (Up | Down, Way::Down) | (Left | Right, Way::Across)) {
-            self.frame.dots_down(line, first, dots, self.ink)
-        } else {
-            self.frame.dots_across(first, line, dots, self.ink)
+        let line = |at: i32| at.saturating_sub(first).max(0).min(lines.len() as i32) as usize;
+        let (from, to) = (line(sight.start), line(sight.end));
+        let is_clear = |lines: &[u16]| lines.iter().all(|dots| *dots == 0);
+        if seen == 0 || from >= to {
+            return is_clear(lines);
         }
+        let (before, after) = (&lines[..from], &lines[to..]);
+        let (along, is_back) = match (self.top, way) {
+            (Up, Way::Down) => (Along::Down, false),
+            (Up, Way::Across) => (Along::Right, false),
+            (Right, Way::Down) => (Along::Left, false),
+            (Right, Way::Across) => (Along::Down, true),
+            (Down, Way::Down) => (Along::Up, true),
+            (Down, Way::Across) => (Along::Left, true),
+            (Left, Way::Down) => (Along::Right, true),
+            (Left, Way::Across) => (Along::Up, false),
+        };
+        let at = match way {
+            Way::Down => self.top.on_display(x + from as i32, y),
+            Way::Across => self.top.on_display(x, y + from as i32),
+        };
+        self.frame.stroke(&Strokes { lines: &lines[from..to], seen, at, along, is_back, ink: self.ink })
+            && is_clear(before)
+            && is_clear(after)
     }
 
     pub(crate) fn worsen(&mut self, fit: Fit) {
@@ -437,7 +416,7 @@ impl<'f> Canvas<'f> {
         self.frame.pass_on(past);
     }
 
-    /// All of a long name went by. This is its [`digest`](crate::frame::digest).
+    /// All of a long name went by. This is its [`digest`](oxiflipper_quick::digest).
     pub(crate) fn finish_name(&mut self, name: u32) {
         self.frame.finish_name(name);
     }
@@ -477,14 +456,8 @@ impl<'f> Canvas<'f> {
     /// [`Fact`](crate::Fact) of [`Details`](crate::Details), which tell apart letters that we do not have and spaces
     /// that nobody would see. Here nothing does, so a picture where OK needs them is broken.
     pub(crate) fn need_clear(&mut self, words: &str) {
-        let mut was_space = !words.is_empty();
-        let is_clear = only_letters(words).all(|letter| {
-            let is_space = matches!(letter, ' ' | '\n');
-            let is_seen = if is_space { !was_space } else { Weight::Regular.has(letter) };
-            was_space = is_space;
-            is_seen
-        });
-        if !is_clear || was_space && !words.is_empty() {
+        let look = Weight::Regular.look(words);
+        if look.has_unknown || look.has_loose_space {
             self.frame.blur_words();
         }
     }
@@ -527,8 +500,8 @@ impl<'f> Canvas<'f> {
 
     /// For the words of a key: there have to be some, and all of them can be read.
     pub(crate) fn need_words(&mut self, words: &str) {
-        let is_read = |letter: char| letter == ' ' || Weight::Regular.has(letter);
-        if words.bytes().all(|byte| byte == b' ') || !only_letters(words).all(is_read) {
+        let look = Weight::Regular.look(words);
+        if look.has_unknown || look.has_ends || look.is_blank {
             self.worsen(Fit::Broken);
         }
     }
@@ -616,7 +589,8 @@ impl<'f> Canvas<'f> {
         if !self.visible.contains(x, y) {
             return None;
         }
-        Some(self.top.on_display(x as usize, y as usize))
+        let (column, row) = self.top.on_display(x, y);
+        Some((column as usize, row as usize))
     }
 
     /// Where this is on the display as it is built, and what is out of sight is at the nearest edge of it.
@@ -637,12 +611,11 @@ impl<'f> Canvas<'f> {
     }
 
     /// Also just outside of this part.
-    #[cfg_attr(feature = "said", inline(always))]
     pub fn is_dark(&self, x: i32, y: i32) -> bool {
         let (x, y) = (self.part.x + x, self.part.y + y);
         self.top.whole().contains(x, y) && {
-            let (column, row) = self.top.on_display(x as usize, y as usize);
-            self.frame.is_dark(column, row)
+            let (column, row) = self.top.on_display(x, y);
+            self.frame.is_dark(column as usize, row as usize)
         }
     }
 
@@ -690,13 +663,13 @@ impl<'f> Canvas<'f> {
 
     /// A dotted line across, one dot tall. It leaves out the dots that would touch the tail of a letter over it.
     pub fn rule(&mut self, y: i32) {
-        let mut before = self.is_dark(-1, y - 1);
-        for x in (0..self.part.width).step_by(2) {
+        let (mut before, mut x) = (self.is_dark(-1, y - 1), 0);
+        while x < self.part.width {
             let after = self.is_dark(x + 1, y - 1);
             if !before && !after && !self.is_dark(x, y - 1) {
                 self.dot(x, y, Ink::Dark);
             }
-            before = after;
+            (before, x) = (after, x + 2);
         }
     }
 
@@ -712,10 +685,13 @@ impl<'f> Canvas<'f> {
     }
 
     fn draw_dots(&mut self, drawing: &Drawing<'_>, x: i32, y: i32) -> bool {
+        /// How many of its rows go together.
+        const TOGETHER: usize = 8;
         let mut is_clean = true;
-        for (row, below) in drawing.rows().zip(0..) {
-            for (column, dots) in row {
-                is_clean &= self.dots_across(x.saturating_add(column), y.saturating_add(below), dots);
+        for from in (0..drawing.height()).step_by(TOGETHER) {
+            for column in (0..drawing.width()).step_by(16) {
+                let rows: [u16; TOGETHER] = array::from_fn(|row| drawing.part(column, from + row as i32) as u16);
+                is_clean &= self.strokes(x.saturating_add(column), y.saturating_add(from), &rows, Way::Across);
             }
         }
         is_clean
@@ -730,13 +706,14 @@ impl<'f> Canvas<'f> {
             for row in 0..drawing.height() {
                 let down = part(row + 1);
                 let (left, right) = (here << 1, here >> 1);
-                for (edge, below) in [(up, 0), (down, 1)] {
+                let rows = [up, down].map(|edge| {
                     let half = |side: u32| {
                         let is_smooth = !(side ^ edge) & (up ^ down) & (left ^ right);
                         apart((side & is_smooth | here & !is_smooth) >> 1)
                     };
-                    self.dots_across(x + 2 * column, y + 2 * row + below, half(left) | half(right) << 1);
-                }
+                    half(left) | half(right) << 1
+                });
+                self.strokes(x + 2 * column, y + 2 * row, &rows, Way::Across);
                 (up, here) = (here, down);
             }
         }
@@ -760,9 +737,7 @@ impl<'f> Canvas<'f> {
                         *to |= dots << (3 * (column - 1));
                     }
                 }
-                for (dots, below) in rows.into_iter().zip(0..) {
-                    self.dots_across(x + 3 * from, y + 3 * row + below, dots);
-                }
+                self.strokes(x + 3 * from, y + 3 * row, &rows, Way::Across);
                 (up, here) = (here, down);
             }
         }

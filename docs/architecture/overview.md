@@ -4,6 +4,7 @@
 flowchart LR
   subgraph computer["Builds and is tested on a computer"]
     design["crates/design<br>every piece of the interface"]
+    quick["crates/quick<br>its innermost loops"]
     areas["areas/*<br>one crate for each thing to use it for"]
     catalog["crates/catalog<br>one line for each area"]
     ui["crates/ui<br>the shell, and what an area is"]
@@ -34,6 +35,7 @@ flowchart LR
   areas --> ui
   areas --> protocols
   ui --> design
+  design --> quick
   ui --> protocol
   gallery --> ui
   sim --> catalog
