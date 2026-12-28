@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::{
+    future::{Future, poll_fn},
+    pin::pin,
+    task::Poll,
+};
+
 use oxiflipper_calls::{
-    Computer, KeyUse, NfcRequest, OnAir, OnBluetooth, REQUEST, Request, RfidUse, UsbRoleBytes, Wave, Ways, WireUse,
-    Wired, Writer, put_answer,
+    Bad, Computer, Crosses, KeyUse, NfcRequest, OnAir, OnBluetooth, REQUEST, Request, Rest, RfidUse, UsbRoleBytes,
+    Wave, Ways, WireUse, Wired, Writer, put_answer, read_ntag,
 };
 use oxiflipper_design::Line;
 use oxiflipper_kit::{
@@ -12,118 +18,80 @@ use oxiflipper_kit::{
 
 use crate::{
     cage::Cage,
-    drivers::Drivers,
+    drivers::{Cards, Drivers},
     files::Files,
     guard::{Guard, Press},
     guest::{End, give},
 };
 
-/// What an app asks of the hardware.
-pub(crate) enum Asks<'a> {
-    Stop(Part),
-    KeepSending(KeepSending),
-    OnAir(OnAir<'a>),
-    Nfc(NfcRequest<'a>),
-    Rfid(RfidUse<'a>),
-    ContactKey(KeyUse<'a>),
-    Wired(Wired<'a>),
-    OneWire(WireUse<'a>),
-    Bluetooth(OnBluetooth<'a>),
-    Computer(Computer<'a>),
-}
-
-impl<'a> Asks<'a> {
-    /// None is that it is about something else.
-    pub fn of(request: Request<'a>) -> Result<Option<Self>, End> {
-        let asks = match request {
-            Request::Stop(part) => Ok(Self::Stop(part)),
-            Request::KeepSending(part) => Ok(Self::KeepSending(KeepSending(part))),
-            Request::OnAir(ask) => ask.open().map(Self::OnAir),
-            Request::Nfc(ask) => ask.open().map(Self::Nfc),
-            Request::Rfid(ask) => ask.open().map(Self::Rfid),
-            Request::ContactKey(ask) => ask.open().map(Self::ContactKey),
-            Request::Wired(ask) => ask.open().map(Self::Wired),
-            Request::OneWire(ask) => ask.open().map(Self::OneWire),
-            Request::Bluetooth(ask) => ask.open().map(Self::Bluetooth),
-            Request::Computer(ask) => ask.open().map(Self::Computer),
-            _ => return Ok(None),
-        };
-        asks.map(Some).map_err(|_| End::Nonsense)
-    }
-}
-
 /// See [`Hardware::keep_sending`](oxiflipper_kit::Hardware::keep_sending).
 #[derive(Clone, Copy)]
 pub(crate) struct KeepSending(pub Part);
 
+/// Whether [`act`] is who answers this.
+pub(crate) const fn is_asked(request: &Request<'_>) -> bool {
+    matches!(
+        request,
+        Request::Stop(_)
+            | Request::KeepSending(_)
+            | Request::OnAir(_)
+            | Request::Nfc(_)
+            | Request::Rfid(_)
+            | Request::ContactKey(_)
+            | Request::Wired(_)
+            | Request::OneWire(_)
+            | Request::Bluetooth(_)
+            | Request::Computer(_)
+    )
+}
+
+/// The answer is that something was wrong with the message itself, or how it went.
+type Done = Result<Result<(), Refusal>, End>;
+
+/// Waits for this where there is a driver for it. The compiler keeps what an `async` function may wait for, also behind a
+/// condition that it knows to be false. In a plain function it does not.
+macro_rules! only {
+    ($can:expr, $work:expr) => {{
+        let mut work = pin!($work);
+        poll_fn(|cx| if const { $can } { work.as_mut().poll(cx) } else { Poll::Ready(Ok(Err(Refusal::NotPossible))) })
+            .await
+    }};
+}
+
 /// Does it when the app may, and says how long the answer is that is on the desk now.
-pub(crate) async fn act(
+///
+/// What no driver can answer is refused as it came, so that a firmware without that driver has no code that reads it.
+pub(crate) async fn act<H: Drivers>(
     cage: &mut impl Cage,
     files: &mut impl Files,
-    drivers: &mut impl Drivers,
+    drivers: &mut H,
     guard: &mut Guard,
     room: &mut [u8; REQUEST],
     press: impl FnOnce() -> Press,
-    asks: Asks<'_>,
-) -> usize {
+    request: Request<'_>,
+) -> Result<usize, End> {
     let mut to = Writer::new(room);
     put_answer(&mut to, Ok(()));
-    let done = match asks {
-        Asks::Stop(part) => {
-            guard.stop(part);
-            drivers.stop(part).await;
+    let at = Desk { files, drivers, guard, to: &mut to };
+    let done = match request {
+        Request::Stop(part) => {
+            at.guard.stop(part);
+            at.drivers.stop(part).await;
             Ok(())
         }
-        Asks::KeepSending(ask) => match guard.check(&ask, press) {
-            Ok(()) => drivers.keep_sending(ask.0).await.inspect(|()| guard.done(&ask)),
-            refused => refused,
-        },
-        Asks::OnAir(ask) => match guard.check(&ask, press) {
-            Ok(()) => air(files, drivers, ask, &mut to).await.inspect(|()| guard.done(&ask)),
-            refused => refused,
-        },
-        Asks::Nfc(ask) => match guard.check(&ask, press) {
-            Ok(()) => nfc(files, drivers, ask, &mut to).await.inspect(|()| guard.done(&ask)),
-            refused => refused,
-        },
-        Asks::Rfid(ask) => match guard.check(&ask, press) {
-            Ok(()) => rfid(files, drivers, ask).await.inspect(|()| guard.done(&ask)),
-            refused => refused,
-        },
-        Asks::ContactKey(ask) => match guard.check(&ask, press) {
-            Ok(()) => contact_key(files, drivers, ask).await.inspect(|()| guard.done(&ask)),
-            refused => refused,
-        },
-        Asks::Wired(ask) => match guard.check(&ask, press) {
-            Ok(()) => drivers.wired(ask, &mut to).await.inspect(|()| {
-                guard.done(&ask);
-                match ask {
-                    Wired::OpenSerial(port, ways, _) => guard.port(port, ways != Ways::Hears),
-                    Wired::Close(port) => guard.port(port, false),
-                    _ => {}
-                }
-            }),
-            refused => refused,
-        },
-        Asks::OneWire(ask) => match guard.check(&ask, press) {
-            Ok(()) => drivers.one_wire(ask, &mut to).await.inspect(|()| match ask {
-                // It takes the place of the chip that the device was.
-                WireUse::Open(_) => guard.stop(Part::OneWire),
-                ask => guard.done(&ask),
-            }),
-            refused => refused,
-        },
-        Asks::Bluetooth(ask) => match guard.check(&ask, press) {
-            Ok(()) => drivers.bluetooth(ask, &mut to).await.inspect(|()| match ask {
-                OnBluetooth::Forget => guard.stop(Part::Bluetooth),
-                ask => guard.done(&ask),
-            }),
-            refused => refused,
-        },
-        Asks::Computer(ask) => match guard.check(&ask, press) {
-            Ok(()) => computer(files, drivers, ask, &mut to).await.inspect(|()| guard.done(&ask)),
-            refused => refused,
-        },
+        Request::KeepSending(part) => only!(H::CAN.sends(), at.keep_sending(press, part))?,
+        Request::OnAir(ask) => only!(H::CAN.air, at.air(press, ask))?,
+        Request::Nfc(ask) if const { matches!(H::CAN.nfc, Cards::All) } => {
+            only!(matches!(H::CAN.nfc, Cards::All), at.nfc(press, ask))?
+        }
+        Request::Nfc(ask) => only!(matches!(H::CAN.nfc, Cards::Ntag), at.be_ntag(press, ask))?,
+        Request::Rfid(ask) => only!(H::CAN.rfid, at.rfid(press, ask))?,
+        Request::ContactKey(ask) => only!(H::CAN.contact_key, at.contact_key(press, ask))?,
+        Request::Wired(ask) => only!(H::CAN.wired, at.wired(press, ask))?,
+        Request::OneWire(ask) => only!(H::CAN.one_wire, at.one_wire(press, ask))?,
+        Request::Bluetooth(ask) => only!(H::CAN.bluetooth, at.bluetooth(press, ask))?,
+        Request::Computer(ask) => only!(H::CAN.computer, at.computer(press, ask))?,
+        _ => Err(Refusal::NotPossible),
     };
     // What does not fit is a mistake of the driver, and the app is not to blame for it.
     let done = done.and_then(|()| to.finish().ok_or(Refusal::Broken));
@@ -132,7 +100,115 @@ pub(crate) async fn act(
         put_answer(&mut to, Err(refusal));
         to.length()
     });
-    give(cage, &room[..length])
+    Ok(give(cage, &room[..length]))
+}
+
+/// All that a question about the hardware is answered with.
+struct Desk<'d, 'w, F, H> {
+    files: &'d mut F,
+    drivers: &'d mut H,
+    guard: &'d mut Guard,
+    to: &'d mut Writer<'w>,
+}
+
+impl<F: Files, H: Drivers> Desk<'_, '_, F, H> {
+    async fn keep_sending(self, press: impl FnOnce() -> Press, part: Part) -> Done {
+        let ask = KeepSending(part);
+        if let Err(refusal) = self.guard.check(&ask, press) {
+            return Ok(Err(refusal));
+        }
+        Ok(self.drivers.keep_sending(part).await.inspect(|()| self.guard.done(&ask)))
+    }
+
+    async fn air(self, press: impl FnOnce() -> Press, ask: Rest<'_>) -> Done {
+        let ask = open(ask)?;
+        if let Err(refusal) = self.guard.check(&ask, press) {
+            return Ok(Err(refusal));
+        }
+        Ok(air(self.files, self.drivers, ask, self.to).await.inspect(|()| self.guard.done(&ask)))
+    }
+
+    async fn nfc(self, press: impl FnOnce() -> Press, ask: Rest<'_>) -> Done {
+        let ask = open(ask)?;
+        if let Err(refusal) = self.guard.check(&ask, press) {
+            return Ok(Err(refusal));
+        }
+        Ok(nfc(self.files, self.drivers, ask, self.to).await.inspect(|()| self.guard.done(&ask)))
+    }
+
+    async fn be_ntag(self, press: impl FnOnce() -> Press, ask: Rest<'_>) -> Done {
+        let Some(ask) = read_ntag(ask).map(NfcRequest::Be) else { return Ok(Err(Refusal::NotPossible)) };
+        if let Err(refusal) = self.guard.check(&ask, press) {
+            return Ok(Err(refusal));
+        }
+        Ok(self.drivers.nfc(ask).await.inspect(|()| self.guard.done(&ask)))
+    }
+
+    async fn rfid(self, press: impl FnOnce() -> Press, ask: Rest<'_>) -> Done {
+        let ask = open(ask)?;
+        if let Err(refusal) = self.guard.check(&ask, press) {
+            return Ok(Err(refusal));
+        }
+        Ok(rfid(self.files, self.drivers, ask).await.inspect(|()| self.guard.done(&ask)))
+    }
+
+    async fn contact_key(self, press: impl FnOnce() -> Press, ask: Rest<'_>) -> Done {
+        let ask = open(ask)?;
+        if let Err(refusal) = self.guard.check(&ask, press) {
+            return Ok(Err(refusal));
+        }
+        Ok(contact_key(self.files, self.drivers, ask).await.inspect(|()| self.guard.done(&ask)))
+    }
+
+    async fn wired(self, press: impl FnOnce() -> Press, ask: Rest<'_>) -> Done {
+        let ask = open(ask)?;
+        if let Err(refusal) = self.guard.check(&ask, press) {
+            return Ok(Err(refusal));
+        }
+        Ok(self.drivers.wired(ask, self.to).await.inspect(|()| {
+            self.guard.done(&ask);
+            match ask {
+                Wired::OpenSerial(port, ways, _) => self.guard.port(port, ways != Ways::Hears),
+                Wired::Close(port) => self.guard.port(port, false),
+                _ => {}
+            }
+        }))
+    }
+
+    async fn one_wire(self, press: impl FnOnce() -> Press, ask: Rest<'_>) -> Done {
+        let ask = open(ask)?;
+        if let Err(refusal) = self.guard.check(&ask, press) {
+            return Ok(Err(refusal));
+        }
+        Ok(self.drivers.one_wire(ask, self.to).await.inspect(|()| match ask {
+            // It takes the place of the chip that the device was.
+            WireUse::Open(_) => self.guard.stop(Part::OneWire),
+            ask => self.guard.done(&ask),
+        }))
+    }
+
+    async fn bluetooth(self, press: impl FnOnce() -> Press, ask: Rest<'_>) -> Done {
+        let ask = open(ask)?;
+        if let Err(refusal) = self.guard.check(&ask, press) {
+            return Ok(Err(refusal));
+        }
+        Ok(self.drivers.bluetooth(ask, self.to).await.inspect(|()| match ask {
+            OnBluetooth::Forget => self.guard.stop(Part::Bluetooth),
+            ask => self.guard.done(&ask),
+        }))
+    }
+
+    async fn computer(self, press: impl FnOnce() -> Press, ask: Rest<'_>) -> Done {
+        let ask = open(ask)?;
+        if let Err(refusal) = self.guard.check(&ask, press) {
+            return Ok(Err(refusal));
+        }
+        Ok(computer(self.files, self.drivers, ask, self.to).await.inspect(|()| self.guard.done(&ask)))
+    }
+}
+
+fn open<'a, T: Crosses<'a>>(ask: Rest<'a>) -> Result<T, End> {
+    ask.open().map_err(|Bad| End::Nonsense)
 }
 
 /// Where the file is on the card for which the app has this name.

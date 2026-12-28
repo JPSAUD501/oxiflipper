@@ -3,6 +3,16 @@
 version = 4
 
 [[package]]
+name = "addr2line"
+version = "0.27.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e567177890eb1617b1f774005b66b26b2377afd138a2ca37aae7d8f0c81429d4"
+dependencies = [
+ "gimli",
+ "rustc-demangle",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -472,6 +482,29 @@ name = "critical-section"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "790eea4361631c5e7d22598ecd5723ff611904e3344ce8720784c93e3d83d40b"
+
+[[package]]
+name = "crossterm"
+version = "0.29.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d8b9f2e4c67f833b660cdb0a3523065869fb35570177239812ed4c905aeff87b"
+dependencies = [
+ "bitflags 2.13.2",
+ "crossterm_winapi",
+ "document-features",
+ "parking_lot",
+ "rustix",
+ "winapi",
+]
+
+[[package]]
+name = "crossterm_winapi"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "acdd7c62a3665c7f6830a51635d9ac9b23ed385797f70a83bb8bafe9c572ab2b"
+dependencies = [
+ "winapi",
+]
 
 [[package]]
 name = "crypto-bigint"
@@ -1524,6 +1557,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 
 [[package]]
+name = "lock_api"
+version = "0.4.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "224399e74b87b5f3557511d98dff8b14089b3dadafcab6bb93eab67d3aace965"
+dependencies = [
+ "scopeguard",
+]
+
+[[package]]
 name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2072,6 +2114,7 @@ dependencies = [
  "oxiflipper-hid",
  "oxiflipper-ports",
  "oxiflipper-protocol",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 
@@ -2234,6 +2277,7 @@ dependencies = [
  "oxiflipper-known-cards",
  "oxiflipper-ndef",
  "oxiflipper-nfc",
+ "oxiflipper-nxp",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-signal",
@@ -2295,6 +2339,24 @@ dependencies = [
 name = "oxiflipper-area-scripts"
 version = "0.1.0"
 dependencies = [
+ "libm",
+ "oxiflipper-app",
+ "oxiflipper-badusb",
+ "oxiflipper-bluetooth",
+ "oxiflipper-cc1101",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-hash",
+ "oxiflipper-hid",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-protocol",
+ "oxiflipper-script",
+ "oxiflipper-script-library",
+ "oxiflipper-storage",
+ "oxiflipper-subghz",
+ "oxiflipper-transmit",
+ "oxiflipper-trash",
  "oxiflipper-ui",
 ]
 
@@ -2612,6 +2674,8 @@ dependencies = [
  "oxiflipper-protocol",
  "oxiflipper-rescue",
  "oxiflipper-rfid",
+ "oxiflipper-script",
+ "oxiflipper-script-library",
  "oxiflipper-services",
  "oxiflipper-shortcuts",
  "oxiflipper-signal",
@@ -2619,13 +2683,13 @@ dependencies = [
  "oxiflipper-subghz",
  "oxiflipper-theme",
  "oxiflipper-trash",
+ "oxiflipper-type4",
  "oxiflipper-u2f",
  "oxiflipper-ui",
  "oxiflipper-ultralight",
  "oxiflipper-update",
  "oxiflipper-weather",
  "oxiflipper-whole",
- "p256",
 ]
 
 [[package]]
@@ -2693,6 +2757,7 @@ dependencies = [
  "oxiflipper-pretend",
  "oxiflipper-storage",
  "oxiflipper-ui",
+ "oxiflipper-update",
 ]
 
 [[package]]
@@ -2776,6 +2841,15 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-stage",
  "oxiflipper-timepiece",
+]
+
+[[package]]
+name = "oxiflipper-crash"
+version = "0.1.0"
+dependencies = [
+ "addr2line",
+ "object",
+ "rustc-demangle",
 ]
 
 [[package]]
@@ -2991,6 +3065,7 @@ dependencies = [
  "oxiflipper-area-files",
  "oxiflipper-area-home",
  "oxiflipper-area-ibutton",
+ "oxiflipper-area-nfc",
  "oxiflipper-area-pins",
  "oxiflipper-area-subghz",
  "oxiflipper-badusb",
@@ -3014,6 +3089,7 @@ dependencies = [
  "oxiflipper-felica",
  "oxiflipper-files",
  "oxiflipper-firmware-modules",
+ "oxiflipper-firmware-script",
  "oxiflipper-foreman",
  "oxiflipper-hash",
  "oxiflipper-header",
@@ -3035,6 +3111,7 @@ dependencies = [
  "oxiflipper-rescue",
  "oxiflipper-rfid",
  "oxiflipper-sandbox",
+ "oxiflipper-script",
  "oxiflipper-second-core",
  "oxiflipper-services",
  "oxiflipper-shortcuts",
@@ -3071,12 +3148,14 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-hash",
  "oxiflipper-kit",
+ "oxiflipper-program",
 ]
 
 [[package]]
 name = "oxiflipper-firmware-modules"
 version = "0.1.0"
 dependencies = [
+ "cortex-m",
  "oxiflipper-app",
  "oxiflipper-area-badusb",
  "oxiflipper-area-computer",
@@ -3088,9 +3167,11 @@ dependencies = [
  "oxiflipper-area-login",
  "oxiflipper-area-look",
  "oxiflipper-area-mods",
+ "oxiflipper-area-nfc",
  "oxiflipper-area-pins",
  "oxiflipper-area-subghz",
  "oxiflipper-area-update",
+ "oxiflipper-nfc",
  "oxiflipper-packages",
  "oxiflipper-ports",
  "oxiflipper-protocol",
@@ -3111,6 +3192,13 @@ dependencies = [
  "oxiflipper-update",
  "oxiflipper-updating",
  "stm32-metapac",
+]
+
+[[package]]
+name = "oxiflipper-firmware-script"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-script",
 ]
 
 [[package]]
@@ -3535,6 +3623,7 @@ dependencies = [
  "oxiflipper-area-home",
  "oxiflipper-area-ibutton",
  "oxiflipper-area-infrared",
+ "oxiflipper-area-nfc",
  "oxiflipper-area-subghz",
  "oxiflipper-catalog",
  "oxiflipper-client",
@@ -3548,6 +3637,7 @@ dependencies = [
  "oxiflipper-storage",
  "oxiflipper-subghz",
  "oxiflipper-ui",
+ "oxiflipper-ultralight",
  "prost",
 ]
 
@@ -3555,8 +3645,23 @@ dependencies = [
 name = "oxiflipper-libraries"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-area-infrared",
+ "oxiflipper-area-rfid",
+ "oxiflipper-bundle",
+ "oxiflipper-catalog",
+ "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-infrared",
+ "oxiflipper-known-cards",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-protocol",
+ "oxiflipper-rescue",
+ "oxiflipper-storage",
+ "oxiflipper-subghz",
+ "oxiflipper-ui",
+ "oxiflipper-update",
 ]
 
 [[package]]
@@ -3720,6 +3825,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-nxp"
+version = "0.1.0"
+
+[[package]]
 name = "oxiflipper-old-settings"
 version = "0.1.0"
 dependencies = [
@@ -3735,6 +3844,7 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-area-ibutton",
  "oxiflipper-area-infrared",
+ "oxiflipper-area-nfc",
  "oxiflipper-area-pins",
  "oxiflipper-area-rfid",
  "oxiflipper-area-subghz",
@@ -3748,6 +3858,8 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-ibutton",
  "oxiflipper-infrared",
+ "oxiflipper-iso15693",
+ "oxiflipper-nfc",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
@@ -3757,6 +3869,7 @@ dependencies = [
  "oxiflipper-subghz",
  "oxiflipper-tags",
  "oxiflipper-ui",
+ "oxiflipper-ultralight",
 ]
 
 [[package]]
@@ -3774,30 +3887,52 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "clap",
+ "crossterm",
  "data-encoding",
+ "flate2",
  "gethostname",
  "getrandom",
- "md-5",
  "oxiflipper-app",
+ "oxiflipper-archive",
  "oxiflipper-area-connection",
+ "oxiflipper-area-diagnostics",
+ "oxiflipper-area-files",
+ "oxiflipper-area-find",
  "oxiflipper-area-home",
+ "oxiflipper-area-login",
+ "oxiflipper-area-mods",
  "oxiflipper-area-settings",
+ "oxiflipper-area-update",
+ "oxiflipper-bundle",
+ "oxiflipper-calls",
  "oxiflipper-catalog",
  "oxiflipper-client",
  "oxiflipper-design",
+ "oxiflipper-device",
  "oxiflipper-files",
  "oxiflipper-findmy",
+ "oxiflipper-foreman",
  "oxiflipper-golden",
+ "oxiflipper-hash",
+ "oxiflipper-kit",
  "oxiflipper-link",
+ "oxiflipper-modules",
+ "oxiflipper-pack",
  "oxiflipper-packs",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
+ "oxiflipper-rescue",
+ "oxiflipper-sandbox",
+ "oxiflipper-services",
  "oxiflipper-shortcuts",
+ "oxiflipper-starter",
  "oxiflipper-storage",
  "oxiflipper-themes",
  "oxiflipper-trash",
+ "oxiflipper-u2f",
  "oxiflipper-ui",
+ "oxiflipper-update",
  "p224",
  "png",
  "rmcp",
@@ -3815,6 +3950,7 @@ dependencies = [
  "oxiflipper-hash",
  "oxiflipper-modules",
  "oxiflipper-sandbox",
+ "oxiflipper-script-library",
  "rustc-demangle",
  "serde",
 ]
@@ -3876,6 +4012,16 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-pictures"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "png",
 ]
 
 [[package]]
@@ -3944,9 +4090,12 @@ dependencies = [
 name = "oxiflipper-pretend"
 version = "0.1.0"
 dependencies = [
+ "aes",
  "critical-section",
+ "ecdsa",
  "embassy-futures",
  "oxiflipper-app",
+ "oxiflipper-area-login",
  "oxiflipper-area-subghz",
  "oxiflipper-bluetooth",
  "oxiflipper-cc1101",
@@ -3968,10 +4117,20 @@ dependencies = [
  "oxiflipper-signal",
  "oxiflipper-storage",
  "oxiflipper-subghz",
+ "oxiflipper-u2f",
  "oxiflipper-ui",
  "oxiflipper-weather",
+ "p256",
  "prost",
  "serde_json",
+]
+
+[[package]]
+name = "oxiflipper-program"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-calls",
+ "oxiflipper-kit",
 ]
 
 [[package]]
@@ -4065,6 +4224,17 @@ dependencies = [
  "oxiflipper-oracle",
  "prost",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oxiflipper-release"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-bundle",
+ "oxiflipper-hash",
+ "oxiflipper-oxi",
+ "oxiflipper-rescue",
  "serde_json",
 ]
 
@@ -4187,8 +4357,18 @@ dependencies = [
 name = "oxiflipper-script"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "oxiflipper-golden",
+ "oxiflipper-script-library",
+ "oxiflipper-stays",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-script-library"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-script",
 ]
 
 [[package]]
@@ -4287,6 +4467,7 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-packages",
  "oxiflipper-parts",
+ "oxiflipper-pictures",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
@@ -4411,6 +4592,17 @@ dependencies = [
  "oxiflipper-storage",
  "oxiflipper-ui",
  "oxiflipper-weather",
+]
+
+[[package]]
+name = "oxiflipper-starter"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-kit",
+ "oxiflipper-pictures",
+ "oxiflipper-program",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -4746,11 +4938,11 @@ dependencies = [
 name = "oxiflipper-u2f"
 version = "0.1.0"
 dependencies = [
- "aes",
  "ecdsa",
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-hash",
+ "oxiflipper-pretend",
  "oxiflipper-stays",
  "p256",
  "proptest",
@@ -4989,6 +5181,29 @@ checksum = "fd402d00b0fb94c5aee000029204a46884b1262e0c443f166d86d2c0747e1a1a"
 dependencies = [
  "cortex-m",
  "defmt",
+]
+
+[[package]]
+name = "parking_lot"
+version = "0.12.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "93857453250e3077bd71ff98b6a65ea6621a19bb0f559a85248955ac12c45a1a"
+dependencies = [
+ "lock_api",
+ "parking_lot_core",
+]
+
+[[package]]
+name = "parking_lot_core"
+version = "0.9.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2621685985a2ebf1c516881c026032ac7deafcda1a2c9b7850dc81e3dfcb64c1"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "redox_syscall",
+ "smallvec",
+ "windows-link 0.2.1",
 ]
 
 [[package]]
@@ -5285,6 +5500,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "840038b674daa9f7a7957440d937951d15c0143c056e631e529141fd780e0c92"
 dependencies = [
  "cipher",
+]
+
+[[package]]
+name = "redox_syscall"
+version = "0.5.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d"
+dependencies = [
+ "bitflags 2.13.2",
 ]
 
 [[package]]
@@ -6149,6 +6373,28 @@ checksum = "dade1fafdb9d96e4fe7a4797eab844745770c213fed7782d44f9315167bc87b4"
 dependencies = [
  "unicode-ident",
 ]
+
+[[package]]
+name = "winapi"
+version = "0.3.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c839a674fcd7a98952e593242ea400abe93992746761e38641405d28b00f419"
+dependencies = [
+ "winapi-i686-pc-windows-gnu",
+ "winapi-x86_64-pc-windows-gnu",
+]
+
+[[package]]
+name = "winapi-i686-pc-windows-gnu"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6"
+
+[[package]]
+name = "winapi-x86_64-pc-windows-gnu"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
 
 [[package]]
 name = "windows-link"

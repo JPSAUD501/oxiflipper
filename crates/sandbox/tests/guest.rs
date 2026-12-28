@@ -32,7 +32,7 @@ use oxiflipper_kit::{
 };
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
-use oxiflipper_sandbox::{Cage, End, Fault, Guest, Home, Left, NoDrivers, Now, Screen, Slots};
+use oxiflipper_sandbox::{Cage, Drivers, End, Fault, Guest, Home, Left, NoDrivers, Now, Screen, Slots};
 use oxiflipper_storage::Storage;
 
 #[path = "guest/nfc.rs"]
@@ -872,7 +872,7 @@ fn an_app_gives_strokes_and_its_screen_stays() {
     });
 }
 
-/// Without a driver a call has its answer too, and one that is no role is not one to go on from.
+/// A call that nobody can do has its answer too. One that is no role is not one to go on from where somebody reads it.
 #[test]
 fn the_hardware_answers_and_the_app_goes_on() {
     let room = Room::new();
@@ -892,14 +892,18 @@ fn the_hardware_answers_and_the_app_goes_on() {
             left(Call::Ask, length)
         })
     };
-    let all = Rights::NONE.with(Right::Accessory);
-    let play = |steps| {
+    /// It has all of them, and does nothing with any.
+    struct Idle;
+    impl Drivers for Idle {}
+    fn play(room: &Room, steps: Vec<Step>, drivers: impl Drivers) -> Result<(), End> {
         let screen = Screen::new();
+        let all = Rights::NONE.with(Right::Accessory);
         let guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen);
-        room.run(guest.with_drivers(NoDrivers, all, all).tell(Event::Wake, NOW, |_| ()))
-    };
-    let steps = vec![ask(OnBluetooth::Forget), refused(ask(OnBluetooth::Forget)), refused(says(Did::Stay, None))];
-    assert_eq!(play(steps), Ok(()));
+        room.run(guest.with_drivers(drivers, all, all).tell(Event::Wake, NOW, |_| ()))
+    }
+    let steps = || vec![ask(OnBluetooth::Forget), refused(ask(OnBluetooth::Forget)), refused(says(Did::Stay, None))];
+    assert_eq!(play(&room, steps(), NoDrivers), Ok(()));
+    assert_eq!(play(&room, steps(), Idle), Ok(()));
     let bad = Box::new(|desk: &mut [u8], _| {
         let length = write(desk, |to| {
             to.put(Request::Bluetooth(Rest::FOLLOWS));
@@ -908,7 +912,7 @@ fn the_hardware_answers_and_the_app_goes_on() {
         });
         left(Call::Ask, length)
     });
-    assert_eq!(play(vec![ask(OnBluetooth::Forget), refused(bad)]), Err(End::Nonsense));
+    assert_eq!(play(&room, vec![ask(OnBluetooth::Forget), refused(bad)], Idle), Err(End::Nonsense));
 }
 
 /// Writes down what gets into the log, up to what matters.

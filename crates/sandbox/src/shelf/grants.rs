@@ -188,7 +188,7 @@ impl<'a> Grants<'a> {
 
     /// Gives each of them, and only then says whether the seal is right and the file the last one. With no file there are
     /// none.
-    async fn each(&self, files: &mut Files<'_>, mut each: impl FnMut(&Grant)) -> Result<Option<Old>, Error> {
+    async fn each(&self, files: &mut Files<'_>, each: &mut dyn FnMut(&Grant)) -> Result<Option<Old>, Error> {
         let mut file = match files.open(path(FILE)?).await {
             Ok(file) => file,
             Err(Error::NotFound) => return Ok(None),
@@ -229,7 +229,7 @@ impl<'a> Grants<'a> {
         let card = &package.card;
         let id = digest_of(card.id);
         let (mut own, mut before, mut most) = (None, None, 0);
-        let is_right = self.each(files, |grant| {
+        let mut look = |grant: &Grant| {
             let is_like = grant.is_like(&id, card);
             if grant.id == id && package.is(&grant.allowed) {
                 if own.as_ref().is_none_or(|own: &Grant| own.is_deleted) {
@@ -238,8 +238,8 @@ impl<'a> Grants<'a> {
             } else if is_like > most {
                 (before, most) = (Some(grant.clone()), is_like);
             }
-        });
-        if is_right.await?.is_none() {
+        };
+        if self.each(files, &mut look).await?.is_none() {
             return Ok(Known { folder: folders(card.folder).next(), ..Known::default() });
         }
         if let Some(own) = own {
@@ -247,8 +247,8 @@ impl<'a> Grants<'a> {
         }
         for name in folders(card.folder) {
             let mut is_taken = false;
-            let takes = |grant: &Grant| is_taken |= is_same(grant.folder.as_str(), name.as_str());
-            let is_right = self.each(files, takes).await?.is_some();
+            let mut look = |grant: &Grant| is_taken |= is_same(grant.folder.as_str(), name.as_str());
+            let is_right = self.each(files, &mut look).await?.is_some();
             if !is_taken || !is_right {
                 return Ok(Known { own: None, before, folder: Some(name) });
             }
@@ -270,7 +270,7 @@ impl<'a> Grants<'a> {
     /// one is whole.
     async fn put(&self, files: &mut Files<'_>, folder: &str, new: Option<&Grant>) -> Result<(), Error> {
         let mut has_it = false;
-        let old = self.each(files, |grant| has_it |= is_same(grant.folder.as_str(), folder)).await?;
+        let old = self.each(files, &mut |grant| has_it |= is_same(grant.folder.as_str(), folder)).await?;
         has_it &= old.is_some();
         let before = old.as_ref().map_or(0, |old| old.count);
         let count = before + u32::from(new.is_some() && !has_it) - u32::from(new.is_none() && has_it);

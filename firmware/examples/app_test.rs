@@ -47,7 +47,7 @@ use oxiflipper_kit::{
 };
 use oxiflipper_modules::Bytes;
 use oxiflipper_qrcode::QrCode;
-use oxiflipper_sandbox::{Checked, End, Fault, Guest, Now, Piece, Pieces, Refusal, Screen, Slots, load};
+use oxiflipper_sandbox::{Checked, End, Fault, Guest, Now, Piece, Pieces, Refusal, Screen, Slots, apart, load};
 use oxiflipper_services::record::{self, Cause, Last};
 use oxiflipper_tetris::Tetris;
 use report::Findings;
@@ -144,13 +144,14 @@ fn main() -> ! {
 
 #[embassy_executor::task]
 async fn run(mut seat: Seat, watchdog: Peri<'static, IWDG>, timer: Peri<'static, TIM1>) {
+    // Each part is in calls of its own: what all of them keep on the stack is more than there is.
     let mut found = Findings;
     let (screen, seat) = (&Screen::new(), &mut seat);
     let arena = defmt::unwrap!(Arena::take());
     // SAFETY: nobody else has it, this runs once, and any bits are good numbers.
     let kept = unsafe { (*addr_of_mut!(KEPT)).assume_init_mut() };
     if let Some(next) = kept.look_back() {
-        next.happen(&arena, seat, screen, watchdog, timer).await;
+        apart(|| next.happen(&arena, seat, screen, watchdog, timer)).await;
     }
     for (crash, is_right) in Crash::ALL.into_iter().zip(kept.were_right) {
         found.is(crash.name(), is_right != 0);
@@ -169,9 +170,9 @@ async fn run(mut seat: Seat, watchdog: Peri<'static, IWDG>, timer: Peri<'static,
         1 => Event::Touch { touch: Touch::Release(keys[at / 3 % keys.len()]), is_ok: false },
         _ => Event::Wake,
     };
-    compare::<Tetris>(&arena, seat, screen, &mut found, "a game of Tetris, step by step", 100, play).await;
+    apart(|| compare::<Tetris>(&arena, seat, screen, &mut found, "a game of Tetris, step by step", 100, play)).await;
     let count = |at: usize| Event::Touch { touch: Touch::Press(keys[at % keys.len()]), is_ok: false };
-    compare::<Counter>(&arena, seat, screen, &mut found, "Counter, key by key", 12, count).await;
+    apart(|| compare::<Counter>(&arena, seat, screen, &mut found, "Counter, key by key", 12, count)).await;
     // The person chooses a file, and looks at what is in it.
     let show = |at: usize| match at {
         0 => OK,
@@ -179,14 +180,14 @@ async fn run(mut seat: Seat, watchdog: Peri<'static, IWDG>, timer: Peri<'static,
         2 => Event::Touch { touch: Touch::Press(Key::Right), is_ok: false },
         _ => Event::Touch { touch: Touch::Press(Key::Down), is_ok: false },
     };
-    compare::<QrCode>(&arena, seat, screen, &mut found, "QR code opens a file and shows it", 4, show).await;
-    compare::<Barcode>(&arena, seat, screen, &mut found, "Barcode opens a file and shows it", 2, show).await;
+    apart(|| compare::<QrCode>(&arena, seat, screen, &mut found, "QR code opens a file and shows it", 4, show)).await;
+    apart(|| compare::<Barcode>(&arena, seat, screen, &mut found, "Barcode opens a file and shows it", 2, show)).await;
     found.check("bytes free after all four", arena.free() as u32, all as u32);
 
-    refuse(&arena, &mut found).await;
-    attack(&arena, seat, screen, &mut found).await;
-    hold(&arena, seat, screen, &mut found).await;
-    compare::<Tetris>(&arena, seat, screen, &mut found, "Tetris after all of that", 30, play).await;
+    apart(|| refuse(&arena, &mut found)).await;
+    apart(|| attack(&arena, seat, screen, &mut found)).await;
+    apart(|| hold(&arena, seat, screen, &mut found)).await;
+    apart(|| compare::<Tetris>(&arena, seat, screen, &mut found, "Tetris after all of that", 30, play)).await;
     found.check("bytes free at the end", arena.free() as u32, all as u32);
     found.is("they are in one piece", arena.block(whole).is_some());
     found.end();
@@ -454,7 +455,7 @@ async fn compare<A: App>(
     let mut opened = guest.tell(Event::Open { file: None, random: RANDOM }, at(now), |_| ()).await;
     let mut same = 0;
     for number in 0..steps {
-        same += u32::from(opened.is_ok() && picture(screen) == picture_of(&here) && is_as(&here, screen));
+        same += u32::from(opened.is_ok() && looks_as(&here, screen) && is_as(&here, screen));
         now = now.wrapping_add(170);
         let event = step(number);
         let with = &mut with(now, &mut random, &mut files, &mut sound, &mut device, &mut hardware);
@@ -470,9 +471,14 @@ async fn compare<A: App>(
         }
         opened = guest.tell(event, at(now), |_| ()).await;
     }
-    same += u32::from(opened.is_ok() && picture(screen) == picture_of(&here));
+    same += u32::from(opened.is_ok() && looks_as(&here, screen));
     found.check(what, same, steps as u32 + 1);
     found.keep(&picture(screen));
+}
+
+/// Dot by dot. What a picture says besides, of how the next one comes out of it, does not cross for a drawing.
+fn looks_as(here: &impl App, screen: &Screen) -> bool {
+    picture(screen).strips().eq(picture_of(here).strips())
 }
 
 fn is_as(here: &impl App, screen: &Screen) -> bool {
