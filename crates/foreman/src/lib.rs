@@ -22,7 +22,7 @@ use core::{
 use oxiflipper_app::{End, InUse, Job, News, Runners, Why};
 use oxiflipper_ports::Clock;
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{By, Ending, Memory, OnLine, Order, PartId, Place, Registry, Shell, System, Ticket, Told, Work};
+use oxiflipper_ui::{By, Ending, Memory, Order, PartId, Place, Registry, Shell, System, Ticket, Told, Work};
 
 /// The job that is being done, for whoever does it.
 pub type Running<'f, R, const FACTS: usize> =
@@ -75,13 +75,13 @@ pub struct Heard<F> {
     pub gave_way: bool,
 }
 
-impl<R: Registry + OnLine<0>, const FACTS: usize, const SIDES: usize> Default for Foreman<R, FACTS, SIDES> {
+impl<R: Registry, const FACTS: usize, const SIDES: usize> Default for Foreman<R, FACTS, SIDES> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<R: Registry + OnLine<0>, const FACTS: usize, const SIDES: usize> Foreman<R, FACTS, SIDES> {
+impl<R: Registry, const FACTS: usize, const SIDES: usize> Foreman<R, FACTS, SIDES> {
     pub fn new() -> Self {
         Self {
             runners: Runners::new(),

@@ -12,4 +12,4 @@ SECTIONS
   /DISCARD/ : { *(.ARM.exidx .ARM.exidx.*) *(.ARM.extab .ARM.extab.*) }
 }
 ENTRY("NAME.mod")
-ASSERT(SIZEOF(.head) == 20, "the head is not where the firmware looks for it")
+ASSERT(SIZEOF(.head) == 24, "the head is not where the firmware looks for it")

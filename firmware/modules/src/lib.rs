@@ -8,9 +8,9 @@
 
 #[macro_use]
 mod list;
+mod common;
 mod entry;
-#[cfg(feature = "code")]
-mod panic;
+mod marked;
 mod ports;
 
 // Nothing names it, and the linker needs its critical section.
@@ -21,8 +21,11 @@ use oxiflipper_area_nfc::{self as nfc, Nfc};
 use oxiflipper_area_pins::{self as pins, Pins};
 use oxiflipper_ports::Permit;
 
-pub use entry::{Begun, Head, Job, Panicked, Part, Works, ended};
+#[cfg(not(feature = "code"))]
+pub use common::Common;
+pub use entry::{Begun, Head, Job, Part, Works, ended};
 pub use list::Listed;
+pub use marked::{Lent, Marked, Seen};
 pub use ports::{Antenna, BadusbPorts, NfcPorts, PinsPorts};
 
 parts! {

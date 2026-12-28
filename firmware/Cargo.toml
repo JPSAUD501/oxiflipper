@@ -44,6 +44,7 @@ oxiflipper-device.workspace = true
 oxiflipper-edges.workspace = true
 oxiflipper-expansion.workspace = true
 oxiflipper-files.workspace = true
+oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-foreman.workspace = true
 oxiflipper-header.workspace = true
 oxiflipper-hid = { path = "../protocols/hid" }
@@ -94,7 +95,6 @@ oxiflipper-desfire = { path = "../protocols/desfire" }
 oxiflipper-ears.workspace = true
 oxiflipper-felica = { path = "../protocols/felica" }
 oxiflipper-files.workspace = true
-oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-firmware-script = { path = "script" }
 oxiflipper-hash.workspace = true
 oxiflipper-infrared = { path = "../protocols/infrared" }

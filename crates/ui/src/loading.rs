@@ -57,6 +57,9 @@ pub(crate) enum What {
     /// needed the memory, and hears what came of that. `is_back` is whether Back was pressed meanwhile. It goes to the
     /// screen once that is there, because only the screen knows what is before it.
     GoesOn { came: Option<Came>, is_back: bool },
+    /// The code of the screen that is on did not come yet, and Back was pressed. The part that led there comes again,
+    /// because it knows the way back. `has_failed` is whether that of the screen does not come at all.
+    GoesBack { has_failed: bool },
     /// A program asked for it. Once it is there the program asks again, because nobody keeps a request.
     Asked,
 }

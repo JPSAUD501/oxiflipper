@@ -12,8 +12,7 @@ use crate::{
     guests::Yes,
     loading::Loading,
     memory::{Memory, PartId},
-    seat::OnLine,
-    system::{Registry, Seats, System},
+    system::{Registry, System},
     ticket::Ticket,
     work::{By, Order, Place},
 };
@@ -251,7 +250,7 @@ impl<A: App> Shell<A> {
     }
 }
 
-impl<R: Registry + OnLine<0>, M: Memory> Shell<System<R, M>> {
+impl<R: Registry, M: Memory> Shell<System<R, M>> {
     /// The same order, with the work itself in the place of its [`Ticket`]. There is none when its screen is gone already.
     pub fn whole(&self, order: Order<Ticket>) -> Option<Order<R::Work>> {
         let work = self.app.work_of(&order)?;
@@ -260,12 +259,12 @@ impl<R: Registry + OnLine<0>, M: Memory> Shell<System<R, M>> {
     }
 
     /// See [`System::lend`].
-    pub fn lend(&mut self, place: Place) -> Option<<R::Here<M> as Seats<R, M>>::Held> {
+    pub fn lend(&mut self, place: Place) -> Option<R::Held<M>> {
         self.app.lend(place)
     }
 
     /// See [`System::give_back`]. What opens may have waited for that: an area cannot make room before.
-    pub fn give_back(&mut self, place: Place, held: <R::Here<M> as Seats<R, M>>::Held) {
+    pub fn give_back(&mut self, place: Place, held: R::Held<M>) {
         self.app.give_back(place, held);
         if self.app.waits_for_held() {
             self.arrived(Ok(()));

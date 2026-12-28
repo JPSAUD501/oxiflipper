@@ -3,11 +3,14 @@
 //! What the shell knows of a work, while the work itself stays with the area that wants it.
 
 use oxiflipper_app::Needs;
-use oxiflipper_design::Text;
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_stays::Stays;
 
-use crate::{memory::PartId, work::Work};
+use crate::{
+    gate::{About, KNOWN, Like, Slot},
+    memory::PartId,
+    work::Work,
+};
 
 /// A work of one of the areas, by its number. Whoever keeps it has nothing of the area, so it is as small for a script as
 /// for one key, and the area can go.
@@ -20,23 +23,12 @@ pub struct Ticket {
     pub part: PartId,
     number: u32,
     version: u32,
-    effect: Effect,
-    name: Text<32>,
-    needs: Needs,
-    has_one_yes: bool,
+    about: About,
 }
 
 impl Ticket {
-    pub(crate) fn new<W: Work>(part: PartId, (number, version): Mark, work: &W) -> Self {
-        Self {
-            part,
-            number,
-            version,
-            effect: work.effect(),
-            name: Text::of(work.name()),
-            needs: work.needs(),
-            has_one_yes: work.has_one_yes(),
-        }
+    pub(crate) const fn new(part: PartId, (number, version): Mark, about: About) -> Self {
+        Self { part, number, version, about }
     }
 
     pub(crate) const fn is_of(&self, (number, _): Mark) -> bool {
@@ -46,15 +38,15 @@ impl Ticket {
 
 impl Work for Ticket {
     fn effect(&self) -> Effect {
-        self.effect
+        self.about.effect
     }
 
     fn name(&self) -> &str {
-        self.name.as_str()
+        self.about.name.as_str()
     }
 
     fn needs(&self) -> Needs {
-        self.needs
+        self.about.needs
     }
 
     fn becomes(&self, next: &Self) -> bool {
@@ -62,12 +54,25 @@ impl Work for Ticket {
     }
 
     fn has_one_yes(&self) -> bool {
-        self.has_one_yes
+        self.about.has_one_yes
     }
 }
 
 /// The number of a work, and that of its value.
 pub(crate) type Mark = (u32, u32);
+
+/// What a work is when it goes on beside the screen, where nothing but the one that began is kept: any other value is the
+/// next one.
+pub(crate) const fn mark_beside((number, version): Mark, like: Like) -> Mark {
+    match like {
+        Like::Same => (number, version),
+        Like::Becomes => (number, version + 1),
+        Like::Other => (number + 1, 0),
+    }
+}
+
+/// When none began before.
+pub(crate) const FIRST: Mark = (1, 0);
 
 #[derive(Clone, Stays)]
 pub(crate) struct Kept<W> {
@@ -76,78 +81,51 @@ pub(crate) struct Kept<W> {
 }
 
 impl<W: Work> Kept<W> {
-    /// What this work is when it goes on beside the screen, where nothing but the one that began is kept: any other value
-    /// is the next one.
+    /// See [`mark_beside`].
     pub fn beside(begun: Option<&Self>, work: &W) -> Mark {
-        match begun {
-            None => (1, 0),
-            Some(begun) if begun.work == *work => begun.mark,
-            Some(Self { mark: (number, version), work: before }) if before.becomes(work) => (*number, version + 1),
-            Some(Self { mark: (number, _), .. }) => (number + 1, 0),
-        }
+        begun.map_or(FIRST, |kept| mark_beside(kept.mark, Like::of(&kept.work, work)))
     }
 }
 
-/// The works of one area that somebody has a [`Ticket`] of.
-#[derive(Stays)]
-pub(crate) struct Works<W> {
-    /// What its screen wants.
-    now: Option<Kept<W>>,
-    /// What a key began, and nobody took yet.
-    asked: Option<Kept<W>>,
-    /// What was given last to whoever does it.
-    begun: Option<Kept<W>>,
-    /// The same of the one beside the screen that every area may want: [`Listening`](crate::Beside::Listening), or
-    /// [`Lock`](crate::Beside::Lock) for the
-    /// first screen, which listens to nothing.
-    pub beside: Option<Kept<W>>,
-}
+/// The marks of the works that a room keeps, one for each [`Slot`].
+#[derive(Default, Stays)]
+pub(crate) struct Marks([Option<Mark>; Slot::COUNT as usize]);
 
-impl<W> Default for Works<W> {
-    fn default() -> Self {
-        Self { now: None, asked: None, begun: None, beside: None }
+impl Marks {
+    pub const fn of(&self, slot: Slot) -> Option<Mark> {
+        self.0[slot as usize]
     }
-}
 
-impl<W: Work> Works<W> {
-    /// The screen may want something else now. `last` is the last number that anything got.
-    pub fn renew(&mut self, work: Option<W>, last: &mut u32) {
-        let Some(work) = work else {
-            self.now = None;
-            return;
-        };
-        let known = || [&self.begun, &self.asked, &self.now].into_iter().flatten();
-        let mark = known().find(|kept| kept.work == work).map_or_else(
-            || {
+    pub const fn set(&mut self, slot: Slot, mark: Option<Mark>) {
+        self.0[slot as usize] = mark;
+    }
+
+    /// The screen may want something else now. `likes` is how each of [`KNOWN`] is to that, and `last` is the last number
+    /// that anything got.
+    pub fn renew(&mut self, likes: Option<[Like; KNOWN.len()]>, last: &mut u32) {
+        let mark = likes.map(|likes| {
+            let known = || KNOWN.into_iter().zip(likes).filter_map(|(slot, like)| Some((self.of(slot)?, like)));
+            let is = |wanted: Like| known().find(|(_, like)| *like == wanted).map(|(mark, _)| mark);
+            is(Like::Same).unwrap_or_else(|| {
                 *last += 1;
-                let becomes = |kept: &&Kept<W>| kept.work.becomes(&work);
                 // A permit goes along with the number, so all that have it have to become this.
-                let is_whole = |number: &u32| known().filter(|kept| kept.mark.0 == *number).all(|kept| becomes(&kept));
-                let number = known().find(becomes).map(|kept| kept.mark.0).filter(is_whole);
+                let is_whole =
+                    |number: &u32| known().filter(|((of, _), _)| of == number).all(|(_, like)| like == Like::Becomes);
+                let number = is(Like::Becomes).map(|(number, _)| number).filter(is_whole);
                 (number.unwrap_or(*last), *last)
-            },
-            |kept| kept.mark,
-        );
-        self.now = Some(Kept { mark, work });
+            })
+        });
+        self.set(Slot::Now, mark);
     }
 
-    pub fn now(&self) -> Option<&Kept<W>> {
-        self.now.as_ref()
+    /// Which one this is given out from, to whoever does it.
+    pub fn gives(&self, ticket: &Ticket) -> Option<Slot> {
+        let is_it = |slot: &Slot| self.of(*slot).is_some_and(|mark| ticket.is_of(mark) && mark.1 == ticket.version);
+        [Slot::Now, Slot::Asked].into_iter().find(is_it)
     }
 
-    pub fn keeps(&mut self) {
-        self.asked.clone_from(&self.now);
-    }
-
-    /// This one is given to whoever does it, or goes on with this value.
-    pub fn begins(&mut self, ticket: &Ticket) -> Option<&W> {
-        let is_it = |kept: &&Kept<W>| ticket.is_of(kept.mark) && kept.mark.1 == ticket.version;
-        self.begun = [&self.now, &self.asked].into_iter().flatten().find(is_it).cloned();
-        debug_assert!(self.begun.is_some(), "{} is of no screen", ticket.name());
-        self.begun.as_ref().map(|kept| &kept.work)
-    }
-
-    pub fn begun(&self, ticket: &Ticket) -> Option<&W> {
-        self.begun.as_ref().filter(|kept| ticket.is_of(kept.mark)).map(|kept| &kept.work)
+    /// Whether this is the one that was given last.
+    pub fn has_begun(&self, ticket: &Ticket) -> bool {
+        self.of(Slot::Begun).is_some_and(|mark| ticket.is_of(mark))
     }
 }

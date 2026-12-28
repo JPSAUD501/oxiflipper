@@ -132,6 +132,8 @@ What one work finds and the next one needs can be too large for a screen: the 1,
 
 **Code and state are apart.** What an area does is a [`Door`](../../crates/ui/src/door.rs), which has no state and works on the area in the room. So the code of a part can go and another can come, and what the person did stays where it is. It is the same whether the code is in flash or came from the card.
 
+**The shell knows no area.** It is in flash once, and has the code of whichever part is open behind the same [`Gate`](../../crates/ui/src/gate.rs), which the compiler makes from the door in the part itself. What goes through it is an address and a [`Label`](../../crates/ui/src/cases.rs): of which area it is, which of its values, and its size and alignment. Only the code of that area looks behind it, and a label of something else gives nothing. So what an area adds to the shell are its lines in the registry, and to copy, to compare or to make one of its works is done in its part. The numbers of the works stay outside, because who gave which number must not depend on the code that is there.
+
 - An area that is not cut writes nothing for this: `Whole` is its door, and leads to the methods of `Area`.
 - A door has no jobs. A job borrows what it holds while it waits, and safe code cannot keep it in the room that it borrows from. So each part has a function of its own that does its works.
 
@@ -169,7 +171,7 @@ How it is written:
 - **`LEADS`** says what leads to a part that is not the first one: an entry, an end of a file name, an operation. An operation that names a file goes to the part of that file, unless it has a line of its own. The errands that the area does and the kinds of tags that it reads are only there. The device goes by this and by the cards, which are always in flash, so it never loads a part to hear that it is the wrong one. Two areas that say the same do not compile.
 - **`Lead::Kind`** is the name of a kind of card, tag or key. An operation can be about one that is in no file, such as writing a number that a program knows, and then this name says whose it is. The part is still the one of the operation. A kind that nobody names is of the first area that does the operation.
 - **To go to a scene of another part** is to put that scene in the area, as to any other. The code changes, the room does not, so what was read in one is there in the other.
-- **`retreat`** goes back to the scene before. It is for Back while the code of this scene is on its way or does not come, so it is of the area and not of a door, and runs without the code of either. One that says no is left. An area that `is_unsaved` is not: Back stays there until the code comes.
+- **`retreat`** goes back to the scene before. It is for Back while the code of this scene is on its way or does not come. The shell remembers which part led there, brings that one back and asks it, because no other code is there that knows the scenes. One that says no is left. An area that `is_unsaved` is not: Back stays there until the code comes.
 - **The works are cut like the scenes.** Each part has its own function that does them, with only the ports that these use, and whoever runs a work takes the one that its ticket says.
 
 Where to cut:

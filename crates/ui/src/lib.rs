@@ -11,6 +11,7 @@ mod app;
 mod area;
 mod arrows;
 mod beside;
+mod cases;
 mod condition;
 mod decimal;
 mod dolphin;
@@ -18,6 +19,7 @@ mod door;
 mod facts;
 mod favorites;
 mod fingers;
+mod gate;
 mod guards;
 mod guests;
 pub mod keys;
@@ -48,18 +50,20 @@ pub use area::{
 };
 pub use arrows::{Arrow, Arrows, AtHome};
 pub use beside::{Beside, Goes, Marks};
+pub use cases::{Block, Cases, Kind, Label, OfAll, Opened, Packs, Parcel, Row, Shape, Sort, sort};
 pub use condition::{Condition, Date, Half, Programs};
 pub use decimal::Decimal;
 pub use dolphin::{Deed, Dolphin, Group, Mood};
 pub use door::{Door, Whole};
 pub use facts::{MenuFacts, say_level};
 pub use favorites::{Edit, Favorites, Target};
+pub use gate::{Gate, Gated, Part};
 pub use guests::{Arrival, Everything, Guest, Rank, Reply, Yes};
 pub use leads::{ErrandKind, Lead};
 pub use loading::Loading;
 pub use lock::{Answer as PasscodeAnswer, Code, Erase, Erased, LockRecord, Tries};
 pub use look::Look;
-pub use memory::{Memory, NotHere, Own, PartId};
+pub use memory::{Both as BothBlocks, Memory, NotHere, PartId};
 pub use naming::{NewNames, first_free};
 pub use opening::{Problem, Reason, Said};
 pub use options::{Choice, Groups, NoOptions, Options};
@@ -79,9 +83,11 @@ pub use work::{By, Ending, NoWork, Order, Permit, Place, Program, Told, Work};
 /// What [`areas!`] says of the design and of the protocol, so that a registry needs neither.
 #[doc(hidden)]
 pub use {
+    cases::have_own_marks,
+    gate::{Judge, Judges, gate_of},
     leads::{Resident, are_apart, leads_somewhere},
-    memory::First,
+    memory::is_in_program,
     oxiflipper_protocol::oxi,
-    seat::{Away, Lack, OnLine, Screens, Seat},
-    system::{Make, Registry, Scenes, Seats, With, is_name},
+    seat::{Front, Seat},
+    system::{Make, Registry, Scene, Scenes, With, is_name, shapes},
 };

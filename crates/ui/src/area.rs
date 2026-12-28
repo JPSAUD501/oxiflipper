@@ -617,16 +617,16 @@ pub trait Area: Default + Stays + Sized {
     /// [`System::lend`](crate::System::lend). It is `()` when there is nothing.
     type Held: Default + Stays;
 
-    /// The part of the code that has the screen that is on. It is asked without that code, so it only looks at which screen
-    /// that is. To go to a scene of another part is to put that scene in the area, and the code comes by itself.
+    /// The part of the code that has the screen that is on. Any part of the area can be asked, so it only looks at
+    /// which screen that is. To go to a scene of another part is to put that scene in the area, and the code comes by itself.
     fn part(&self) -> u8 {
         0
     }
 
     /// Back, while the code of the screen that is on is on its way or does not come: puts the screen back that led to it,
-    /// and says whether there is one. So the person is where they were, and nothing in here is lost. Like [`Area::part`] it
-    /// is asked without that code, and is only for an area that is in parts. When it says no, Back waits for the code, and
-    /// leaves the area when that does not come and nothing in here [is unsaved](Area::is_unsaved).
+    /// and says whether there is one. So the person is where they were, and nothing in here is lost. The part that led there
+    /// is asked, and it is only for an area that is in parts. When it says no, Back waits for the code, and leaves the area
+    /// when that does not come and nothing in here [is unsaved](Area::is_unsaved).
     fn retreat(&mut self, _: &mut Around<'_, '_, Self::Options>) -> bool {
         false
     }
@@ -753,7 +753,7 @@ pub trait Area: Default + Stays + Sized {
 
     /// Whether this request, which names no card, key or file, means the one that is in hand here: the last one that was read.
     /// The part that does the operation is asked for it then with [`Area::ask`], in the room as it is, and goes on with that
-    /// one. Like [`Area::part`] this is asked without the code.
+    /// one. When no part of the area is there, that one comes first and is asked this too.
     fn is_meant(&self, _: &Request<'_>) -> bool {
         false
     }

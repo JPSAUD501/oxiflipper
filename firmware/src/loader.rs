@@ -16,13 +16,14 @@ use core::{
 };
 
 use cortex_m::asm;
-use oxiflipper_firmware_modules::{Begun, Head, Job, Listed, Works};
+use oxiflipper_firmware_modules::{Begun, Common, Head, Job, Listed, Marked, Works};
 use oxiflipper_modules::{ALIGN, Bytes, Manifest, Refusal, read};
-use oxiflipper_ui::{Area, Door, Ending};
+use oxiflipper_ui::{Area, Ending, Gate};
 
 use crate::arena::{Arena, Block};
 
-/// A part that is in memory, checked and ready to run. It knows nothing of when the same part was there before.
+/// A part that is in memory, checked and ready to run. It knows nothing of when the same part was there before. It is the
+/// [`Gate`] of that part.
 ///
 /// Its clones are the same one, so the screens and a work can both have it, and whoever loads can keep it for the next
 /// time. The last one to go gives the memory back.
@@ -39,7 +40,7 @@ struct Kept<'a> {
     count: Cell<usize>,
 }
 
-/// The same, for whoever knows of which area it is. It is the [`Door`] of that part.
+/// The same, for whoever knows of which area it is.
 pub struct Module<'a, A> {
     loaded: Loaded<'a>,
     _area: PhantomData<fn() -> A>,
@@ -52,6 +53,8 @@ pub struct Doing<'j> {
     _place: Block<'j>,
     _code: Loaded<'j>,
 }
+
+static COMMON: Common = Common::new(panicked);
 
 impl Arena {
     /// Reads a part of this build. Whatever is wrong with the file, nothing of it runs and the memory is free again.
@@ -75,7 +78,7 @@ impl Arena {
             kept
         };
         let loaded = Loaded { kept, _kept: PhantomData };
-        loaded.head().tell_panics_to(panicked);
+        loaded.head().give(&COMMON);
         Ok(loaded)
     }
 }
@@ -136,12 +139,11 @@ impl<A: Works> Module<'_, A> {
     }
 }
 
-impl<A: Area> Deref for Module<'_, A> {
-    type Target = dyn Door<A>;
+impl Deref for Loaded<'_> {
+    type Target = dyn Gate<Marked>;
 
     fn deref(&self) -> &Self::Target {
-        // SAFETY: `Loaded::of` saw that it is of this area. The door is borrowed from the code.
-        unsafe { self.loaded.head().door() }
+        self.head().screens()
     }
 }
 
