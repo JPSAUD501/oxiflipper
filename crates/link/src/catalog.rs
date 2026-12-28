@@ -69,9 +69,15 @@ pub struct Areas(u32);
 
 impl Areas {
     pub const NONE: Self = Self(1 << Area::Link as u32);
+    /// Also those that come later.
+    pub const ALL: Self = Self(u32::MAX);
 
     pub const fn with(self, area: Area) -> Self {
         Self(self.0 | 1 << area as u32)
+    }
+
+    pub const fn without(self, area: Area) -> Self {
+        Self(self.0 & !(1 << area as u32))
     }
 
     pub(crate) const fn has(self, area: Area) -> bool {
