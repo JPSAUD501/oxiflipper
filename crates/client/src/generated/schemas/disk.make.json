@@ -1,0 +1,41 @@
+{
+  "name": "disk.make",
+  "description": "Makes a disk image with nothing on it, for \"disk.lend\".",
+  "effect": "CHANGES",
+  "longestMs": 600000,
+  "isPlanned": true,
+  "tool": "files_write",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "The whole path that it gets. Its name ends in \".img\", and nothing has it yet."
+      },
+      "megabytes": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "path",
+      "megabytes"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "Where it is."
+      }
+    },
+    "required": [
+      "path"
+    ]
+  }
+}

@@ -51,6 +51,8 @@ pub enum CardProblem {
     Locked,
     /// A file of somebody else has the name of the one that keeps what is saved safe.
     Blocked,
+    /// Something else has the file, such as a computer that it is lent to as a disk.
+    InUse,
 }
 
 /// What a work fails with when the card gave this. An area that knows more of it, such as what a name that is taken means
@@ -66,8 +68,8 @@ pub const fn card_code(error: Error) -> ProblemCode {
         Error::Exists => ProblemCode::Exists,
         Error::Changed => ProblemCode::Changed,
         Error::Protected => ProblemCode::Protected,
-        Error::InUse | Error::Unfinished => ProblemCode::Busy,
-        Error::Locked => ProblemCode::CardLocked,
+        Error::InUse => ProblemCode::FileInUse,
+        Error::Unfinished => ProblemCode::Busy,
         Error::NotEmpty | Error::Inside | Error::TooLarge => ProblemCode::Failed,
     }
 }
@@ -97,6 +99,7 @@ impl CardTrouble {
             ProblemCode::FolderFull => CardProblem::FolderFull,
             ProblemCode::CardLocked => CardProblem::Locked,
             ProblemCode::InTheWay => CardProblem::Blocked,
+            ProblemCode::FileInUse => CardProblem::InUse,
             _ => return None,
         };
         Some(problem.into())
@@ -134,6 +137,8 @@ const FOLDER_FULL: Both = Both("The folder is full", "A pasta está cheia");
 const DELETE_IN_IT: Both = Both("Delete something in it first", "Apague algo dela antes");
 const BLOCKED: Both = Both("A file is in the way", "Um arquivo atrapalha");
 const DELETE_IT: Both = Both("Delete OXIFLIP.LOG to save again", "Apague OXIFLIP.LOG para salvar");
+const IN_USE: Both = Both("This file is in use", "Este arquivo está em uso");
+const COMPUTER_MAY: Both = Both("A computer may have it", "Pode estar no PC");
 const DELETE: Both = Both("Delete", "Apagar");
 
 const IN_THE_WAY: &str = "OXIFLIP.LOG";
@@ -152,6 +157,7 @@ enum Looks {
     FolderFull,
     Locked,
     Blocked,
+    InUse,
 }
 
 /// What a key leads to.
@@ -222,6 +228,7 @@ impl Stand {
             CardProblem::FolderFull => Looks::FolderFull,
             CardProblem::Locked => Looks::Locked,
             CardProblem::Blocked => Looks::Blocked,
+            CardProblem::InUse => Looks::InUse,
         }
     }
 
@@ -239,7 +246,7 @@ impl Stand {
             Looks::Bad(step) => [page(card::TITLE, CARD_PAGE), step.map(Lead::Details)],
             Looks::Full(_) => [page(TRASH, TRASH_PAGE).filter(|_| has_trash).or(files), None],
             Looks::FolderFull => [files, None],
-            Looks::Locked => [Some(Lead::Again), None],
+            Looks::Locked | Looks::InUse => [Some(Lead::Again), None],
             Looks::Blocked => [Some(Lead::Delete), files],
         }
     }
@@ -249,7 +256,7 @@ impl Stand {
             _ if self.details.is_some() => Says::Nothing,
             Looks::Missing | Looks::Reading => Says::Nothing,
             Looks::Gone => Says::Signal(Signal::Attention),
-            Looks::Bad(_) | Looks::Full(_) | Looks::FolderFull | Looks::Locked | Looks::Blocked => {
+            Looks::Bad(_) | Looks::Full(_) | Looks::FolderFull | Looks::Locked | Looks::Blocked | Looks::InUse => {
                 Says::Signal(Signal::Failed)
             }
         };
@@ -286,6 +293,7 @@ impl Stand {
             Looks::FolderFull => ("folder-full", FOLDER_FULL, say(DELETE_IN_IT)),
             Looks::Locked => ("locked", card::LOCKED, say(card::ONLY_OPENS)),
             Looks::Blocked => ("blocked", BLOCKED, say(DELETE_IT)),
+            Looks::InUse => ("in-use", IN_USE, say(COMPUTER_MAY)),
         };
         let body = match self.refused {
             Some(ProblemCode::TooManyOpen) => say(common::TOO_MANY),
@@ -360,6 +368,7 @@ impl Stand {
         one("", READY, CardProblem::FolderFull);
         one("", READY, CardProblem::Locked);
         one("", READY, CardProblem::Blocked);
+        one("", READY, CardProblem::InUse);
         give("", SdCard::Missing, Self::new(CardProblem::Unusable.into(), true));
         let details = Some(BadCard::FileSystem);
         let bad = SdCard::Bad(BadCard::FileSystem);

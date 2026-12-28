@@ -54,7 +54,7 @@ pub use clock::Clock;
 pub use coil::{Coil, Write};
 pub use computer::{Computer, Other, Told};
 pub use contacts::{AtPins, Contacts, HeldKey};
-pub use disk::Disk;
+pub use disk::{Disk, Files};
 pub use gps::Gps;
 pub use header::{Bridge, DoorReader, Header, Modules, Pins, Power, SerialEar, Wires};
 pub use keyboard::Keyboard;

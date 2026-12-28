@@ -53,7 +53,7 @@ pub trait Registry: Sized + 'static {
     fn lasting(beside: Beside, options: &Self::Options) -> Option<Self::Work>;
     fn does(area: u8, request: &Request<'_>, with: &mut With<'_, '_, Self>) -> Option<Result<Self::Work, ProblemCode>>;
     fn gave(found: &Self::Found) -> JobFound<'_>;
-    fn unheard(found: &Self::Found) -> Option<Arrival>;
+    fn lasted(work: &Self::Work, told: &Told<Self::Found>, options: &mut Self::Options, now: u32) -> Option<Arrival>;
     /// The line of the one that has this work.
     fn area_of(work: &Self::Work) -> u8;
 }
@@ -181,7 +181,7 @@ pub struct System<R: Registry + OnLine<0>, M: Memory> {
     /// The last number that a work of a screen got.
     last: u32,
     /// The works that are of no room, for as long as they go on: see [`apart`].
-    apart: [Option<Kept<R::Work>>; 3],
+    apart: [Option<Kept<R::Work>>; 4],
     memory: M,
     pub options: R::Options,
 }
@@ -192,6 +192,7 @@ const fn apart(beside: Beside) -> Option<usize> {
         Beside::FiveVolts => Some(0),
         Beside::Beacon => Some(1),
         Beside::Asked => Some(2),
+        Beside::Disk => Some(3),
         Beside::Listening | Beside::Gps | Beside::Lock => None,
     }
 }
@@ -262,7 +263,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
             began_with: None,
             lacks: None,
             last: 0,
-            apart: [const { None }; 3],
+            apart: [const { None }; 4],
             memory,
             options: R::Options::default(),
         };
@@ -1165,6 +1166,11 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
         self.first.backdrop()
     }
 
+    fn lasted(&mut self, beside: Beside, told: &Told<R::Found>, device: &mut Device<'_>) -> Option<Arrival> {
+        let work = &self.apart[apart(beside)?].as_ref()?.work;
+        R::lasted(work, told, &mut self.options, device.now)
+    }
+
     fn lasting(&self, beside: Beside) -> Option<Ticket> {
         let work = R::lasting(beside, &self.options)?;
         let mark = Kept::beside(self.apart[apart(beside)?].as_ref(), &work);
@@ -1398,11 +1404,6 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
         Self::guests().find(|guest| guest.operation() == Some(operation))
     }
 
-    fn unheard(&self, work: &Ticket, found: &R::Found) -> Option<Arrival> {
-        let is_open = self.all().any(|(_, here)| here.part().area == work.part.area);
-        if is_open { None } else { R::unheard(found) }
-    }
-
     fn options(&self) -> &dyn Groups {
         &self.options
     }
@@ -1479,6 +1480,30 @@ macro_rules! areas {
                 first$(.or_else(|| <$Name as $crate::Area>::lasting(beside, &options.$field).map(Work::$Name)))*
             }
 
+            fn lasted(
+                work: &Work,
+                told: &$crate::Told<Found>,
+                options: &mut Options,
+                now: u32,
+            ) -> Option<$crate::Arrival> {
+                match work {
+                    Work::$First(work) => {
+                        let told = told.as_ref().of(|found| match found {
+                            Found::$First(found) => Some(found),
+                            _ => None,
+                        })?;
+                        <$First as $crate::Area>::lasted(work, told, &mut options.$first, now)
+                    }
+                    $(Work::$Name(work) => {
+                        let told = told.as_ref().of(|found| match found {
+                            Found::$Name(found) => Some(found),
+                            _ => None,
+                        })?;
+                        <$Name as $crate::Area>::lasted(work, told, &mut options.$field, now)
+                    })*
+                }
+            }
+
             fn does(
                 area: u8,
                 request: &$crate::oxi::Request<'_>,
@@ -1506,13 +1531,6 @@ macro_rules! areas {
                 match work {
                     Work::$First(_) => AreaLine::$First as u8,
                     $(Work::$Name(_) => AreaLine::$Name as u8,)*
-                }
-            }
-
-            fn unheard(found: &Found) -> Option<$crate::Arrival> {
-                match found {
-                    Found::$First(found) => <$First as $crate::Area>::unheard(found),
-                    $(Found::$Name(found) => <$Name as $crate::Area>::unheard(found),)*
                 }
             }
         }

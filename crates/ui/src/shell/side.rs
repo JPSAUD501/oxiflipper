@@ -150,9 +150,14 @@ impl<A: App> Shell<A> {
 
     pub(super) fn tell_beside(&mut self, number: u32, told: Told<A::Found>) -> Option<bool> {
         let (beside, is_wanted) = (self.side_of(number)?, self.wants_beside(number)?);
+        let is_over = matches!(told, Told::Over(_));
+        let mut news = None;
+        if beside.lasts() {
+            news = self.with(|app, device| app.lasted(beside, &told, device));
+            self.is_stale = true;
+        }
         let side = &mut self.sides[beside as usize];
         let runs = side.runs.as_mut()?;
-        let is_over = matches!(told, Told::Over(_));
         if beside == Beside::Asked {
             if let Told::Found(found) = told {
                 self.gave = Some((number, found));
@@ -176,21 +181,22 @@ impl<A: App> Shell<A> {
                 side.on = None;
             }
         }
-        if is_wanted {
-            let unheard = match &told {
-                Told::Found(found) if beside.lasts() => self.app.unheard(&work, found),
-                _ => None,
-            };
-            if let Some(arrival) = unheard {
-                // With no room left there are others that the person has to see first.
-                let _ = self.come(arrival);
+        let mut change = Change::Stay;
+        if beside == Beside::Lock {
+            if is_wanted {
+                // It is no news: it neither lights the device nor calls anybody.
+                self.with(|app, device| app.heard_beside(beside, &work, place, told, device));
             }
+        } else if is_wanted || beside.lasts() {
+            // The screen of one that lasts stays until it is over, also after somebody turned it off.
+            self.go_on_with(|app, device| {
+                change = app.heard_beside(beside, &work, place, told, device);
+                change
+            });
         }
-        if is_wanted && beside == Beside::Lock {
-            // It is no news: it neither lights the device nor calls anybody.
-            self.with(|app, device| app.heard_beside(beside, &work, place, told, device));
-        } else if is_wanted {
-            self.go_on_with(|app, device| app.heard_beside(beside, &work, place, told, device));
+        if let Some(news) = news.filter(|_| change == Change::Stay) {
+            // With no room for one more, those that wait matter as much.
+            let _ = self.come(news);
         }
         Some(is_wanted)
     }
@@ -231,9 +237,11 @@ impl<A: App> Shell<A> {
     /// What there is to know of. The picture of the lock is not that.
     pub(super) fn goes(&self) -> Goes {
         let listens_locked = self.works_locked() && self.listens_for_person();
-        Goes::of(|beside| {
-            beside != Beside::Lock && self.goes_on(beside) || beside == Beside::Listening && listens_locked
-        })
+        let is_on =
+            |beside| beside != Beside::Lock && self.goes_on(beside) || beside == Beside::Listening && listens_locked;
+        let is_at_work =
+            |beside: Beside| self.sides[beside as usize].runs.as_ref().is_some_and(|runs| runs.number.is_some());
+        Goes::of(is_on, is_at_work)
     }
 
     /// Turns on again what was on before the restart. Whoever has the files keeps it, from [`Shell::goes_on`]. One that does

@@ -259,7 +259,11 @@ impl Pins {
     fn hear_switch(&mut self, told: Told<Found>) -> Step {
         let Told::Found(Found::Supply(Supply::Failed(fault))) = told else { return Change::Stay.into() };
         let is_asking = matches!(&self.tool, Current::Home(home) if home.is_asking());
-        if is_asking || self.over.is_some() {
+        if is_asking || matches!(self.over, Some(Over::NoPower { .. })) {
+            // It says so already, or is about to.
+            return Change::Progress.into();
+        }
+        if self.over.is_some() {
             return Change::Stay.into();
         }
         self.cover(Over::NoPower { fault, is_switch: true })
@@ -398,8 +402,8 @@ impl Area for Pins {
         self.does().map(|does| Work { does, takes_over: self.takes_over, until: self.until })
     }
 
-    fn unheard(found: &Found) -> Option<Arrival> {
-        let Found::Supply(Supply::Failed(fault)) = found else { return None };
+    fn lasted(_: &Work, told: Told<&Found>, _: &mut Options, _: u32) -> Option<Arrival> {
+        let Told::Found(Found::Supply(Supply::Failed(fault))) = told else { return None };
         Some(LostPower::because(*fault))
     }
 

@@ -142,6 +142,11 @@ pub trait App {
         None
     }
 
+    /// What one that lasts says, before [`App::heard_beside`]. See [`Area::lasted`](crate::Area::lasted).
+    fn lasted(&mut self, _: Beside, _: &Told<Self::Found>, _: &mut Device<'_>) -> Option<Arrival> {
+        None
+    }
+
     /// [`App::begins`], for one beside, or [`App::changes`] when it is not new.
     fn begins_beside(&mut self, _: Beside, _: Place, _is_new: bool) {}
 
@@ -238,11 +243,6 @@ pub trait App {
 
     /// The question that asks the person for this operation, when it needs one.
     fn question(&self, _: Operation) -> Option<&'static dyn Guest> {
-        None
-    }
-
-    /// What to tell the person of this find of a [`Beside`] that [lasts](Beside::lasts), when no area that knows it is open.
-    fn unheard(&self, _: &Self::Work, _: &Self::Found) -> Option<Arrival> {
         None
     }
 

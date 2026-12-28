@@ -7,7 +7,7 @@ use oxiflipper_storage::Error;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
     NotReady,
-    /// Somebody else has the card.
+    /// Somebody else has the card, or the file, such as the computer that a disk image is lent to.
     InUse,
     Exists,
     NotFound,

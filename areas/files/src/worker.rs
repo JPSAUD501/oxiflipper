@@ -2,12 +2,15 @@
 
 //! Does each [`Work`] with the files of the card.
 
-use core::{cell::Cell, ops::ControlFlow};
+use core::{
+    cell::{Cell, RefCell},
+    ops::ControlFlow,
+};
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, Text, is_same_name};
 use oxiflipper_hash::Md5;
-use oxiflipper_ports::{Card, Clock, Files, Path, Slot, Stop};
+use oxiflipper_ports::{Card, Clock, Files, Path, Slot, Stop, disk::Disk};
 use oxiflipper_protocol::oxi::{Effect, OnTaken, ProblemCode};
 use oxiflipper_storage::{Error, Info, Place, Space};
 use oxiflipper_trash::{self as trash, Between, End, Kept, Measured, Put, Seen, Walk, Watch, Who, split};
@@ -15,7 +18,7 @@ use oxiflipper_ui::{Ending, Permit, Work as _, card_code};
 use oxiflipper_update::Workspace;
 
 use crate::{
-    CARD,
+    CARD, Lends,
     disk::{self, inside, known},
     follow,
     names::{ends_with, has, is_in, split_image},
@@ -41,10 +44,12 @@ pub struct Worker<'a> {
     pub clock: &'a dyn Clock,
     pub stop: &'a Stop,
     pub tell: &'a Tell<'a, Found>,
+    /// The one of the device, for all who do such a work. It is busy for as long as one of them lends something.
+    pub disk: &'a RefCell<dyn Disk + 'a>,
 }
 
 /// Why it is over before its end.
-enum Cut {
+pub(crate) enum Cut {
     Stopped,
     Failed(ProblemCode),
 }
@@ -61,20 +66,35 @@ impl core::convert::From<Error> for Cut {
     }
 }
 
-type Done = Result<(), Cut>;
+pub(crate) type Done = Result<(), Cut>;
+
+pub(crate) fn ending(done: Done) -> Ending {
+    match done {
+        Ok(()) => Ending::Done,
+        Err(Cut::Stopped) => Ending::Stopped,
+        Err(Cut::Failed(code)) => Ending::Failed(code),
+    }
+}
 
 impl Worker<'_> {
     /// What changes something on the card is only done with a permit. There is one [`Workspace`] on the device, and it is
     /// lent for as long as this takes, because a packed archive needs it.
     pub async fn run(&self, work: &Work, held: &mut Held, permit: Option<&Permit>, space: &mut Workspace) -> Ending {
-        match self.begin(work, held, permit, space).await {
-            Ok(()) => Ending::Done,
-            Err(Cut::Stopped) => Ending::Stopped,
-            Err(Cut::Failed(code)) => Ending::Failed(code),
-        }
+        ending(self.begin(work, held, permit, Some(space)).await)
     }
 
-    async fn begin(&self, work: &Work, held: &mut Held, permit: Option<&Permit>, space: &mut Workspace) -> Done {
+    /// As [`Worker::run`], where nobody has a [`Workspace`] now. Only [`Work::Unpack`] needs one, and is refused here.
+    pub async fn run_without_space(&self, work: &Work, held: &mut Held, permit: Option<&Permit>) -> Ending {
+        ending(self.begin(work, held, permit, None).await)
+    }
+
+    async fn begin(
+        &self,
+        work: &Work,
+        held: &mut Held,
+        permit: Option<&Permit>,
+        space: Option<&mut Workspace>,
+    ) -> Done {
         if permit.is_none() && work.effect() > Effect::Listens {
             return Err(Cut::Failed(ProblemCode::Refused));
         }
@@ -116,7 +136,9 @@ impl Worker<'_> {
             | Work::Details { id: Some(_), .. }
             | Work::Restore { .. }
             | Work::Remove { .. }
-            | Work::Empty => (None, None),
+            | Work::Empty
+            | Work::MakeImage { .. }
+            | Work::Lend { .. } => (None, None),
         };
         let images = Images { from, to: to.unwrap_or(from) };
         let done = match (work, permit) {
@@ -136,7 +158,15 @@ impl Worker<'_> {
                 })
                 .await
             }
-            (Work::Unpack { from, to }, _) => self.unpack(images, from.as_str(), to.as_str(), space).await,
+            (Work::MakeImage { path, megabytes }, _) => self.make_image(path.as_str(), *megabytes).await,
+            (Work::Lend { .. }, _) => {
+                let Self { clock, stop, tell, disk, .. } = *self;
+                Lends { clock, stop, tell, disk }.lend(work, permit).await
+            }
+            (Work::Unpack { from, to }, _) => {
+                let space = space.ok_or(Cut::Failed(ProblemCode::Busy))?;
+                self.unpack(images, from.as_str(), to.as_str(), space).await
+            }
             (Work::Pack { from, to }, _) => self.pack(images, from.as_str(), to.as_str()).await,
             _ => self.with(images, async |on, _| on.run(work, held, permit).await).await,
         };
@@ -165,8 +195,8 @@ impl Worker<'_> {
         images: Images<'_>,
         work: impl AsyncFnOnce(On<'_>, On<'_>) -> Result<T, E>,
     ) -> Result<T, E> {
-        let Self { card, clock, stop, tell } = *self;
-        let outside = On { card, image: None, clock, stop, tell };
+        let outside = self.outside();
+        let Self { card, clock, .. } = *self;
         let Some(image) = images.from.or(images.to) else { return work(outside, outside).await };
         disk::open(card, clock, image, async |card| {
             let inside = On { card, image: Some(image), ..outside };
@@ -174,6 +204,12 @@ impl Worker<'_> {
             work(of(images.from), of(images.to)).await
         })
         .await
+    }
+
+    /// The files of the card itself.
+    pub(crate) fn outside(&self) -> On<'_> {
+        let Self { card, clock, stop, tell, .. } = *self;
+        On { card, image: None, clock, stop, tell }
     }
 
     async fn copy(
@@ -287,7 +323,7 @@ impl Worker<'_> {
         Ok(())
     }
 
-    async fn now(&self, image: Option<&str>, path: &str, is_folder: bool) {
+    pub(crate) async fn now(&self, image: Option<&str>, path: &str, is_folder: bool) {
         let path = known(image, path).unwrap_or_default();
         self.tell.fact(Found::Now { path, is_folder, favorite: None }).await;
     }
@@ -302,7 +338,7 @@ struct Images<'a> {
 
 /// The files that a work is done with: those of the card, or those in a disk image, where each path begins with "/ext" too.
 #[derive(Clone, Copy)]
-struct On<'a> {
+pub(crate) struct On<'a> {
     card: &'a dyn Card,
     /// Where it is on the card, when it is an image.
     image: Option<&'a str>,
@@ -312,7 +348,7 @@ struct On<'a> {
 }
 
 impl<'a> On<'a> {
-    fn files(self) -> Files<'a> {
+    pub(crate) fn files(self) -> Files<'a> {
         Files::new(self.card)
     }
 
@@ -387,7 +423,9 @@ impl<'a> On<'a> {
             | Work::Weigh { .. }
             | Work::Copy { .. }
             | Work::Unpack { .. }
-            | Work::Pack { .. } => Ok(()),
+            | Work::Pack { .. }
+            | Work::MakeImage { .. }
+            | Work::Lend { .. } => Ok(()),
         }
     }
 
@@ -659,7 +697,7 @@ impl<'a> On<'a> {
     }
 
     /// Nothing is done when the name is taken, and the screen hears one that is free.
-    async fn refuse_taken(&self, files: &mut Files<'_>, path: &str, parts: &[&str]) -> Done {
+    pub(crate) async fn refuse_taken(&self, files: &mut Files<'_>, path: &str, parts: &[&str]) -> Done {
         if trash::is_taken(files, path, parts).await? {
             let (folder, name) = split(path);
             let free = trash::find_free(files, folder, name, parts).await?;
@@ -762,7 +800,7 @@ impl<'a> On<'a> {
         Ok(all)
     }
 
-    async fn check_room(&self, bytes: u64) -> Done {
+    pub(crate) async fn check_room(&self, bytes: u64) -> Done {
         let free = self.space().await?.free;
         if bytes <= free {
             return Ok(());

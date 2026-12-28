@@ -7,10 +7,13 @@ use oxiflipper_ui::{Both, Stays, words::common};
 #[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub enum Do {
     Open,
+    /// A disk image, to the computer at the cable.
+    ToComputer,
     View,
     Unpack,
     Find,
     NewFolder,
+    NewDisk,
     Trash,
     SdCard,
     Copy,
@@ -30,10 +33,12 @@ impl Do {
     pub const fn words(self) -> Both {
         match self {
             Self::Open => common::OPEN,
+            Self::ToComputer => Both("To the PC", "Usar no PC"),
             Self::View => Both("View", "Ver"),
             Self::Unpack => Both("Unpack", "Extrair"),
             Self::Find => Both("Find", "Procurar"),
             Self::NewFolder => Both("New folder", "Nova pasta"),
+            Self::NewDisk => Both("New disk", "Novo disco"),
             Self::Trash => Both("Trash", "Lixeira"),
             Self::SdCard => Both("SD card", "Cartão SD"),
             Self::Copy => Both("Copy", "Copiar"),
@@ -52,8 +57,8 @@ impl Do {
 /// What a menu is of.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Of {
-    File { opens: bool, is_archive: bool },
-    Folder { is_root: bool },
+    File { opens: bool, is_archive: bool, is_disk: bool },
+    Folder { is_root: bool, is_in_disk: bool },
     InTrash,
 }
 
@@ -76,13 +81,18 @@ impl Menu {
                 add(&[Do::Restore, Do::Details, Do::Delete]);
                 return Self(all);
             }
-            Of::Folder { is_root: true } => {
-                add(&[Do::Find, Do::NewFolder, Do::Trash, Do::SdCard, Do::Options]);
+            Of::Folder { is_root: true, .. } => {
+                add(&[Do::Find, Do::NewFolder, Do::NewDisk, Do::Trash, Do::SdCard, Do::Options]);
                 return Self(all);
             }
-            Of::Folder { is_root: false } => add(&[Do::Find, Do::NewFolder, Do::Copy, Do::Options]),
-            Of::File { opens, is_archive } => {
+            Of::Folder { is_in_disk, .. } => {
+                add(&[Do::Find, Do::NewFolder]);
+                add(if is_in_disk { &[] } else { &[Do::NewDisk] });
+                add(&[Do::Copy, Do::Options]);
+            }
+            Of::File { opens, is_archive, is_disk } => {
                 add(if opens { &[Do::Open] } else { &[] });
+                add(if is_disk { &[Do::ToComputer] } else { &[] });
                 add(&[Do::View]);
                 add(if is_archive { &[Do::Unpack] } else { &[] });
                 add(&[Do::Copy]);

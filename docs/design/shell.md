@@ -78,9 +78,9 @@ A `Guest` comes over the screens, and all of them are where they were when it go
 
 ## Beside the screen
 
-- **What goes on has a mark on every screen,** in the panel and on the lock: 5 V, "Find Flipper", a radio that listens, a GPS. Where the title has no room for it the title comes first, and the panel still has all of them.
+- **What goes on has a mark on every screen,** in the panel and on the lock: 5 V, "Find Flipper", a disk image that the computer has, a radio that listens, a GPS. Where the title has no room for it the title comes first, and the panel still has all of them.
 - **A switch has a row in the panel, right after the lock,** while it is on. The row stays until the panel closes, so a second press turns it on again and nothing else moves under the thumb.
-- **5 V and "Find Flipper" go on behind the panel and the lock,** because the person turned them on for something that is not on the display. What listens for a screen pauses there with the screen, but for what the person left [listening behind the lock](#behind-the-panel-and-the-lock).
+- **5 V, "Find Flipper" and the disk go on behind the panel and the lock,** because the person turned them on for something that is not on the display. What listens for a screen pauses there with the screen, but for what the person left [listening behind the lock](#behind-the-panel-and-the-lock).
 - **What an agent turned on ends with Back,** as all that it does, and with the lock when no program may work there. What the person turned on, Back never ends.
 - **The dolphin behind the lock is a picture and nothing more.** It is there when the person chose that, and moves when they chose that too and somebody can see it. It never lights the display or keeps it lit, it reads nothing in the dark, and a question or the passcode over it stops it. When it may not move, its first picture is read once and stands. Upright it is above the words, because they would cover half of it.
 - **The cover is only a picture.** The device is locked from before its first step, and open from before it goes up. No key and no radio waits for it: any key puts it where it ends, and does what it does there. It takes a third of a second, and what is under its edge is still the picture that was there. Something that comes over it, such as an alarm, ends it.

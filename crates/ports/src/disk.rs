@@ -7,6 +7,7 @@ use core::task::{Context, Poll};
 
 use oxiflipper_design::Text;
 use oxiflipper_hid::DiskIdentity;
+use oxiflipper_stays::Stays;
 use oxiflipper_storage::Error;
 
 use crate::{Clock, Path, Permit, Stop};
@@ -41,7 +42,7 @@ pub struct Image<'a> {
     pub identity: Option<&'a DiskIdentity>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum State {
     /// The person has to put it in.
     NoCable,
@@ -56,7 +57,7 @@ pub enum State {
 }
 
 /// How much the computer read and wrote until now, in bytes.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Passed {
     pub read: u64,
     pub written: u64,
@@ -64,7 +65,7 @@ pub struct Passed {
 
 /// Why it is over. In all of these the file has whatever the computer was told that it wrote, but only after
 /// [`Ejected`](Self::Ejected) the computer had nothing more to write.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum End {
     /// The person ejected it at the computer.
     Ejected,
@@ -123,7 +124,7 @@ pub async fn lend(
     takes_over: bool,
     stop: &Stop,
     clock: &dyn Clock,
-    tell: &mut dyn FnMut(State),
+    tell: &mut impl AsyncFnMut(State),
 ) -> Result<End, User> {
     /// In milliseconds. A starting point.
     const EVERY: u64 = 250;
@@ -133,7 +134,7 @@ pub async fn lend(
         let mut known = None;
         loop {
             let state = lending.state(known).await;
-            tell(state);
+            tell(state).await;
             if let State::Over(end) = state {
                 return end;
             }

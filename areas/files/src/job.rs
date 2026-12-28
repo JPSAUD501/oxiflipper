@@ -20,6 +20,10 @@ pub enum Task {
     Unpack,
     /// Only a program asks for it.
     Pack,
+    /// A disk image with nothing on it.
+    MakeDisk {
+        megabytes: u32,
+    },
     /// The keyboard is on until it is done.
     Rename,
     ToTrash,
@@ -77,6 +81,7 @@ impl Task {
     pub const fn on_screen(self) -> &'static str {
         match self {
             Self::Copy | Self::Move { .. } | Self::Unpack | Self::Pack => "job",
+            Self::MakeDisk { .. } => "new-disk",
             Self::Rename => "name.saved",
             Self::ToTrash | Self::Delete | Self::Remove(_) => "deleted",
             Self::Restore(_) => "trash.back",
@@ -90,6 +95,7 @@ impl Task {
             Self::Move { .. } => Both("Moving", "Levando"),
             Self::Unpack => Both("Unpacking", "Extraindo"),
             Self::Pack => Both("Packing", "Fazendo pacote"),
+            Self::MakeDisk { .. } => Both("Making the disk", "Criando o disco"),
             Self::Rename => Both("Renaming", "Renomeando"),
             Self::ToTrash | Self::Delete | Self::Remove(_) => Both("Deleting", "Apagando"),
             Self::Restore(_) => Both("Restoring", "Devolvendo"),
@@ -103,6 +109,7 @@ impl Task {
             Self::Move { .. } => Both("Moved", "Movido"),
             Self::Unpack => Both("Unpacked", "Extraído"),
             Self::Pack => Both("Packed", "Pacote feito"),
+            Self::MakeDisk { .. } => Both("Disk made", "Disco criado"),
             Self::Rename => Both("Renamed", "Renomeado"),
             Self::ToTrash => Both("In the trash", "Na lixeira"),
             Self::Delete | Self::Remove(_) => Both("Deleted", "Apagado"),
@@ -117,6 +124,7 @@ impl Task {
             Self::Move { .. } => Both("Not moved", "Não moveu"),
             Self::Unpack => Both("Not unpacked", "Não extraiu"),
             Self::Pack => Both("Not packed", "Não fez o pacote"),
+            Self::MakeDisk { .. } => Both("Disk not made", "Não criou o disco"),
             Self::Rename => Both("Not renamed", "Não renomeou"),
             Self::ToTrash | Self::Delete | Self::Remove(_) => Both("Not deleted", "Não apagou"),
             Self::Restore(_) => Both("Not restored", "Não devolveu"),
@@ -151,7 +159,10 @@ impl Task {
             (_, ProblemCode::NotFound) => GONE,
             (_, ProblemCode::Exists) => Both("Name in use", "Nome em uso"),
             (_, ProblemCode::Protected) => Both("This file is protected", "Este arquivo está protegido"),
-            (_, ProblemCode::Busy) => Both("In use", "Em uso"),
+            (_, ProblemCode::Busy | ProblemCode::FileInUse) => Both("In use", "Em uso"),
+            (Self::MakeDisk { .. }, ProblemCode::Invalid) => {
+                Both("The card takes no file this large", "O cartão não aceita um arquivo tão grande")
+            }
             (Self::Unpack, ProblemCode::Invalid | ProblemCode::Damaged) => {
                 Both("The archive is damaged. Nothing has changed", "O pacote está com defeito. Nada mudou")
             }
@@ -175,6 +186,7 @@ impl Task {
                 | Self::Move { is_copy: true, .. }
                 | Self::Unpack
                 | Self::Pack
+                | Self::MakeDisk { .. }
                 | Self::Delete
                 | Self::Remove(_)
                 | Self::Empty
@@ -203,6 +215,7 @@ impl Job {
             Task::Rename => Work::Move { from: path, to, parts, on_taken, merges: false },
             Task::Unpack => Work::Unpack { from: path, to },
             Task::Pack => Work::Pack { from: path, to },
+            Task::MakeDisk { megabytes } => Work::MakeImage { path: to, megabytes },
             Task::ToTrash => Work::ToTrash { path, parts, favorite: self.favorite },
             Task::Delete => Work::Delete { path, parts },
             Task::Remove(id) => Work::Remove { id },

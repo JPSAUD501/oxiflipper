@@ -276,6 +276,8 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::FileMove(_)
         | Request::FileUnpack(_)
         | Request::FilePack(_)
+        | Request::DiskLend(_)
+        | Request::DiskMake(_)
         | Request::FileDelete(_)
         | Request::TrashList(_)
         | Request::TrashRestore(_)
