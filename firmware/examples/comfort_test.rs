@@ -169,6 +169,9 @@ async fn try_all(shared: &'static Shared, wires: display::Wires, panel: Panel) {
 /// Long enough for the light to get anywhere.
 const SETTLED: Duration = Duration::from_millis(300);
 
+/// Long enough for what was shown before to have stayed as long as it has to, and for the part to learn the next.
+const SEEN: Duration = Duration::from_millis(150);
+
 /// Whether the engines of the part have this pattern, with so much of its color in percent, and are at it.
 async fn says(shared: &Shared, pattern: Pattern, strength: u16) -> bool {
     let [mode] = defmt::unwrap!(shared.bus.read(ADDRESS, 0x01).await);
@@ -224,10 +227,10 @@ async fn see(shared: &Shared, found: &mut Findings) {
     Timer::after_millis(50).await;
     found.is("a job vibrates", is_vibrating());
     person.signal(Signal::Failed);
-    Timer::after_millis(50).await;
+    Timer::after(SEEN).await;
     found.is("a job says it over the screen", says(shared, Signal::Failed.pattern(), 40).await);
     person.quiet();
-    Timer::after_millis(50).await;
+    Timer::after(SEEN).await;
     found.is("and all is quiet when it says no more", !is_vibrating());
     found.is("with the light of the screen", says(shared, green, 40).await);
     person.signal(Signal::Done);
