@@ -57,6 +57,15 @@ impl Frame {
         }
     }
 
+    /// The same for a number of bytes that is known here, in less time: a reader waits for the answer of a card.
+    pub fn put<const COUNT: usize>(&mut self, bytes: &[u8; COUNT]) {
+        if self.is_whole() {
+            self.bytes.put(bytes);
+        } else {
+            self.extend(bytes);
+        }
+    }
+
     pub fn push_bit(&mut self, bit: bool) {
         let count = self.last.unwrap_or_default();
         if count == 0 {

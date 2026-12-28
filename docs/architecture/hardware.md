@@ -358,20 +358,27 @@ The ST25R3916 has a driver that builds on a computer, [`oxiflipper-st25r3916`](.
 - **It keeps the 86 µs of type A by itself,** when the answer is in its FIFO by then. A stop command in between makes it forget the moment. An answer with a parity of its own goes over the wires, and there the moment is on us, counted from the interrupt at the end of the question. How long after the true end that interrupt comes is written nowhere, and has to be measured on a device.
 - **The first bytes of an answer are enough for the command to send.** The chip takes a byte when its turn on the air comes, 85 µs each, and the SPI brings one in 1 µs. So a long answer is as much in time as a short one. ST's library fills the FIFO while the chip sends too (**Read** there).
 - **The lines are plain wires for an ISO 15693 card.** TIM2 takes the time of each pause of the reader, on the interrupt line, and DMA puts it into a ring. Two pauses can be 19 µs apart, so an interrupt that collected them would lose some while the core is busy, and with them the question. For an answer the same timer goes around once for each edge, and DMA gives it the next length and turns the data line. The timer starts after a reset in both cases, or the first edge comes at once.
-- **Embassy's transfers are too slow for a card.** They spend more on starting one than its bytes take on the wire, and an answer has a dozen. So [`spi.rs`](../../firmware/src/radios/spi.rs) moves the bytes through the registers.
+- **Embassy's transfers are too slow for a card.** They spend more on starting one than its bytes take on the wire, and there are six between a question and its answer. So [`spi.rs`](../../firmware/src/radios/spi.rs) moves the bytes through the registers, one after the other without a gap.
 - **After power, and after each command that puts its registers back,** it wants the bytes `FC 04 10`, or it turns itself off for being hot before it is.
 
 How long the firmware takes was measured in the [emulator](emulator.md) with [`run.py`](../../scripts/nfc-test/run.py), which counts 16 ns for each instruction and 1 µs for each byte of the SPI. A chip needs more than one beat for some instructions and waits for its flash, so on a device it is slower (**Assumed**). An answer of type A that misses its moment goes out 9.4 µs later, at the next one, which readers take when they wait as long as the standard lets them.
 
 | Card | From the end of the question to the command to send | The longest that everything less urgent waits |
 | --- | --- | --- |
-| NTAG215 | 73 µs at most, of 86 | 116 µs |
-| ISO 14443-4, a Type 4 Tag | 75 µs at most, of 86 | 116 µs |
-| Ultralight C, while the reader proves its key | 1.6 ms | 1.6 ms |
-| FeliCa Lite-S | It waits for its moment, 302 µs or more after the question | 152 µs |
-| SLIX2 | The first edge is where it belongs, 318 µs after the question | 373 µs |
+| NTAG215 | 67 µs at most, of 86 | 110 µs |
+| ISO 14443-4, a Type 4 Tag | 77 µs at most, of 86 | 110 µs |
+| Ultralight C, while the reader proves its key | 2.0 ms | 2.1 ms |
+| FeliCa Lite-S | It waits for its moment, 302 µs or more after the question | 163 µs |
+| SLIX2 | The first edge is where it belongs, 318 µs after the question | 355 µs |
 
-Those are the driver and a card that are built into one program. A [part](modules.md) is built for size, and its area also writes down what was said. There an NTAG215 takes 85 µs at most, because the two crates that decide on its answer are the only ones of a part that are not as small as they can be. Without that it was 95 µs.
+Those are the driver and a card that are built into one program. In a [part](modules.md) an NTAG215 takes 68 µs at most, and [`nfc.py`](../../scripts/radios-test/nfc.py) fails above 78. The firmware is built for size, and only the two crates of a part that decide on such an answer are not. So the time is won by what is left out, and whoever changes something on this way has to keep that:
+
+- **Only what the answer needs is between it and the question.** The area also writes down what was said, and does that in [`Card::answered`](../../protocols/nfc/src/radio.rs), when the answer is on its way.
+- **About 22 of the 68 µs are bytes on the SPI,** 22 of them: seven for what happened and how much there is to read, five for a question of four, one to empty the FIFO, three for the length, five for the first four bytes, and the command to send. A quicker core does not make that shorter.
+- **A copy of a length that is not known when it is built is slow.** The one of 16 bytes took 141 instructions, more than 2 µs. What goes from the interrupt to the card is small for that reason, and an answer to READ goes into its frame with [`Frame::put`](../../protocols/nfc/src/frame.rs).
+- **Whatever a task does with the interrupts off is on top of it.** A copy of the whole log of the area, four times a second, once made an answer 20 µs later. So [`copied`](../../areas/nfc/src/job/act.rs) takes it over in pieces.
+
+On a device three things can still make it late, and none of them is known (**Assumed**): how long after the end of a question the interrupt comes, for which the emulator adds nothing in these numbers, how long the core waits for its flash, and whether the chip needs some time before its moment.
 
 ## The Sub-GHz chip
 

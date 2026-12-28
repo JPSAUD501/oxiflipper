@@ -33,7 +33,7 @@ impl Checksum {
 impl Frame {
     pub fn push_checksum(&mut self, checksum: Checksum) {
         let end = checksum.of(self.bytes());
-        self.extend(&end);
+        self.put(&end);
     }
 
     /// What comes before the checksum, when that is right.

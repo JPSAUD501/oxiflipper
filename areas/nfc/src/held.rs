@@ -232,9 +232,28 @@ impl Log {
         self.used += bytes.len();
     }
 
-    /// It copies at most a few tens of bytes, because a reader waits for the answer.
+    /// Takes over a piece of a log that somebody else writes to, from this byte on, and says where the next one starts. The
+    /// pieces belong together when `total` was the same at each of them.
+    pub fn take_over(&mut self, other: &Self, at: usize) -> Option<usize> {
+        /// Nothing interrupts the copy of one, not even the card, which has 86 µs for its answer.
+        const PIECE: usize = 64;
+        let end = Self::ROOM.min(at + PIECE);
+        self.bytes[at..end].copy_from_slice(&other.bytes[at..end]);
+        (self.start, self.used, self.count, self.total) = (other.start, other.used, other.count, other.total);
+        (end < Self::ROOM).then_some(end)
+    }
+
     pub fn push(&mut self, side: Side, since: Tenths, frame: &Frame) {
         let bytes = frame.bytes();
+        self.push_start(side, since, bytes, bytes.len());
+    }
+
+    pub fn push_kept(&mut self, side: Side, since: Tenths, kept: &Kept) {
+        self.push_start(side, since, &kept.bytes[..kept.length.min(Self::LONGEST)], kept.length);
+    }
+
+    /// A frame of which the start is there, and how long all of it is.
+    fn push_start(&mut self, side: Side, since: Tenths, bytes: &[u8], length: usize) {
         let kept = bytes.len().min(Self::LONGEST);
         while self.used + Self::HEAD + kept > Self::ROOM || self.count == Self::MOST {
             let length = Self::HEAD + usize::from(self.at(0) & 0x3F);
@@ -242,7 +261,7 @@ impl Log {
             self.count -= 1;
         }
         let side = if side == Side::Card { Self::FROM_CARD } else { 0 };
-        let cut = if kept < bytes.len() { Self::IS_CUT } else { 0 };
+        let cut = if kept < length { Self::IS_CUT } else { 0 };
         let [high, low] = since.0.to_be_bytes();
         self.put(&[side | cut | kept as u8, high, low]);
         self.put(&bytes[..kept]);
@@ -299,6 +318,24 @@ impl Log {
         }
         window.after = total - window.before - length as u32;
         window
+    }
+}
+
+/// As much of a frame as a [`Log`] has of it, for whoever cannot write it down yet.
+pub(crate) struct Kept {
+    bytes: [u8; Log::LONGEST],
+    /// Of the whole frame.
+    length: usize,
+}
+
+impl Kept {
+    pub const NONE: Self = Self { bytes: [0; Log::LONGEST], length: 0 };
+
+    pub fn keep(&mut self, frame: &Frame) {
+        let bytes = frame.bytes();
+        self.length = bytes.len();
+        let start = bytes.len().min(Log::LONGEST);
+        self.bytes[..start].copy_from_slice(&bytes[..start]);
     }
 }
 

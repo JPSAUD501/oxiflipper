@@ -115,6 +115,10 @@ impl Card for Stirred<'_> {
         self.card.heard(frame)
     }
 
+    fn answered(&mut self, question: &Frame) {
+        self.card.answered(question);
+    }
+
     fn chosen(&mut self) {
         self.stir();
         self.card.chosen();
