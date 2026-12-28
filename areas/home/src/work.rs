@@ -12,7 +12,7 @@ use oxiflipper_ports::{
     mods::{self, Among, Key, Mods},
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
-use oxiflipper_shortcuts::{KINDS, List, Reading, find};
+use oxiflipper_shortcuts::{KINDS, List, Reading, Waiting, find, waits};
 use oxiflipper_storage::{Error, Place};
 use oxiflipper_ui::{Language, Needs, Stays, Target, card_code};
 
@@ -52,38 +52,7 @@ pub enum Work {
     Sweep,
 }
 
-/// A file where an area keeps what was read or heard until the person saves it. It is there for as long as something waits.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
-pub enum Waiting {
-    /// The buttons of a remote that was learned.
-    Buttons,
-    /// The signals that were heard.
-    Heard,
-    Recording,
-}
-
-impl Waiting {
-    pub const ALL: [Self; 3] = [Self::Buttons, Self::Heard, Self::Recording];
-
-    /// Without the folder of the card.
-    pub const fn path(self) -> &'static str {
-        match self {
-            Self::Buttons => "infrared/.draft.ir",
-            Self::Heard => "subghz/.heard",
-            Self::Recording => "subghz/.draft.sub",
-        }
-    }
-
-    /// The screen that has it.
-    pub const fn screen(self) -> &'static str {
-        match self {
-            Self::Buttons => "infrared.learned",
-            Self::Heard | Self::Recording => "subghz",
-        }
-    }
-}
-
-/// Which of them are there.
+/// What was read or heard and waits to be saved, as far as anyone knows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Waits {
     pub all: [bool; Waiting::ALL.len()],
@@ -91,6 +60,12 @@ pub struct Waits {
 }
 
 impl Waits {
+    /// Says whether others wait now.
+    pub fn are(&mut self, all: [bool; Waiting::ALL.len()]) -> bool {
+        self.is_read = true;
+        core::mem::replace(&mut self.all, all) != all
+    }
+
     pub fn looks_again(&mut self) {
         self.is_read = false;
     }
@@ -146,7 +121,8 @@ pub enum Found {
     },
     /// It comes after the rows, because only the end of the list says it.
     Count(usize),
-    Waits(Waits),
+    /// Which of them wait, in the order of [`Waiting::ALL`].
+    Waits([bool; Waiting::ALL.len()]),
     /// Of the mod in this row. It comes last, and only of one that is there.
     Its {
         index: usize,
@@ -275,7 +251,7 @@ pub async fn run(
     match work {
         Work::Rows { list, from } => rows(files, mods, *list, *from, has, tell).await,
         Work::Files(part) => saved(files, part, has, tell).await,
-        Work::Waits => waits(files, tell).await,
+        Work::Waits => waits(files).await.map(|all| tell(Found::Waits(all))),
         Work::Things => things(files, tell).await,
         Work::Record => record(files, tell).await,
         Work::Play(_) => return Err(ProblemCode::Unsupported),
@@ -346,19 +322,6 @@ pub(crate) async fn is_there(files: &mut Files<'_>, target: &Target) -> Result<b
         Err(Error::Gone) => Ok(false),
         Err(error) => Err(error),
     }
-}
-
-async fn waits(files: &mut Files<'_>, tell: &mut dyn FnMut(Found)) -> Result<(), Error> {
-    let mut waits = Waits { is_read: true, ..Waits::default() };
-    for (one, is_there) in Waiting::ALL.into_iter().zip(&mut waits.all) {
-        *is_there = match files.stat(Folder::CARD.path(one.path())?).await {
-            Ok(info) => info.size > 0,
-            Err(Error::NotFound | Error::Gone) => false,
-            Err(error) => return Err(error),
-        };
-    }
-    tell(Found::Waits(waits));
-    Ok(())
 }
 
 /// Something on a shelf: its name, and which of the sources it is of. A folder that the person made opens in the list of

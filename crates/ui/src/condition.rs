@@ -22,6 +22,8 @@ pub struct Condition {
     pub date: Option<Date>,
     /// From 0 to 100. There is none when the battery does not answer.
     pub battery: Option<u8>,
+    /// How much it still holds of what it held when it was new, from 0 to 100.
+    pub battery_health: Option<u8>,
     pub charging: bool,
     /// It holds much less than when it was new, by the limit of the gauge.
     pub is_battery_tired: bool,

@@ -58,9 +58,9 @@ mod pages;
 pub use alarms::{Alarm, Alarms, Days};
 pub use look::{Every, Look, Menu, NextOne, Rainbow};
 pub use pages::{
-    Advanced, AngrierAfter, CaseColor, Clock, DateOrder, Dolphin, Home, Hours, Identity, KEYS_VIBRATE, KeysWhen,
-    LockShows, LongNames, Midnight, Names, NamesBy, OffAfter, OpensOn, OwnName, Power, StatusLine, StaysLit, Units,
-    Vibration,
+    Advanced, AngrierAfter, CaseColor, Clock, DateOrder, Dolphin, Home, HomeRows, Hours, Identity, KEYS_VIBRATE,
+    KeysWhen, LockShows, LongNames, Midnight, Names, NamesBy, OffAfter, OpensOn, OwnName, Power, StatusLine, StaysLit,
+    Units, Vibration,
 };
 
 /// All of them, and what is kept with them and is no setting that somebody may read.
@@ -92,6 +92,7 @@ pub struct Settings {
     pub line: StatusLine,
     pub dolphin: Dolphin,
     pub home: Home,
+    pub home_rows: HomeRows,
     pub mods: Mods,
     pub connection: Connection,
     pub files: Files,
@@ -131,6 +132,7 @@ impl Settings {
             line: StatusLine::default(),
             dolphin: Dolphin::default(),
             home: Home::default(),
+            home_rows: HomeRows::default(),
             mods: Mods::default(),
             connection: Connection::default(),
             files: Files::default(),
@@ -564,6 +566,6 @@ macro_rules! settings {
 }
 
 settings! {
-    display speaker vibration clock alarms power names identity advanced lock lock_shows line dolphin home mods
-    connection files system log look
+    display speaker vibration clock alarms power names identity advanced lock lock_shows line dolphin home home_rows
+    mods connection files system log look
 }

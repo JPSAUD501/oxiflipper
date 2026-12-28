@@ -2,7 +2,7 @@
 
 //! What the person marked to have it at hand. Any area can mark its things, and none has to know where that is kept.
 //!
-//! A hundred paths would be 26 KB, so they stay in their file. Here is only a number for each, in the order of the file:
+//! Two hundred paths would be 51 KB, so they stay in their file. Here is only a number for each, in the order of the file:
 //! enough to say at once whether something is a favorite and on which row, without the card. Each change is made here at
 //! once, and waits as an [`Edit`] for whoever has the file.
 
@@ -117,16 +117,18 @@ pub struct Favorites {
     edits: [Option<Edit>; WAITING],
     /// The file was read.
     is_there: bool,
+    /// The file has more rows than there is room for here.
+    is_cut: bool,
 }
 
 impl Default for Favorites {
     fn default() -> Self {
-        Self { ids: [0; Self::MOST], count: 0, edits: [const { None }; WAITING], is_there: false }
+        Self { ids: [0; Self::MOST], count: 0, edits: [const { None }; WAITING], is_there: false, is_cut: false }
     }
 }
 
 impl Favorites {
-    pub const MOST: usize = 100;
+    pub const MOST: usize = 200;
 
     fn ids(&self) -> &[u32] {
         &self.ids[..self.count]
@@ -203,8 +205,8 @@ impl Favorites {
         Ok(())
     }
 
-    /// What was at `from` is at `to` now, with all that is in it. Whoever renames something, or puts it in another folder,
-    /// says so here, and its mark goes with it.
+    /// What was at `from` is at `to` now, with all that is in it, and its mark goes with it. An area says it with
+    /// [`Around::has_moved`](crate::Around::has_moved).
     pub fn moved(&mut self, from: &Line, to: &Line, is_folder: bool) -> Result<(), ProblemCode> {
         let row = self.row(&Target::File(from.clone()));
         if row.is_none() && (!is_folder || self.count == 0) {
@@ -230,6 +232,7 @@ impl Favorites {
     fn can_change(&self) -> Result<(), ProblemCode> {
         match self.edits.last() {
             _ if !self.is_there => Err(ProblemCode::NoCard),
+            _ if self.is_cut => Err(ProblemCode::TooLong),
             Some(None) if !matches!(self.next(), Some(Edit::Moved { .. })) => Ok(()),
             _ => Err(ProblemCode::Busy),
         }
@@ -252,7 +255,8 @@ impl Favorites {
     }
 
     /// All that is in the file, in its order, as it is read or read again. More than there is room for stays in the file and
-    /// has no row.
+    /// has no row. Nothing can be changed in such a list, because whoever writes it anew would lose the rest:
+    /// [`ProblemCode::TooLong`].
     pub fn fill(&mut self, all: impl Iterator<Item = Target>) {
         self.read_again();
         all.for_each(|target| self.bring(&target));
@@ -270,7 +274,14 @@ impl Favorites {
         if let Some(place) = self.ids.get_mut(self.count) {
             *place = target.id();
             self.count += 1;
+        } else {
+            self.is_cut = true;
         }
+    }
+
+    /// It has more rows than the ones that came.
+    pub fn is_longer(&mut self) {
+        self.is_cut = true;
     }
 
     /// That was all.
@@ -283,8 +294,9 @@ impl Favorites {
         self.is_there
     }
 
-    /// The card is out, or another one is in.
+    /// The card is out, or another one is in. What waited is lost, and nothing can be changed. The rows are still known,
+    /// because some of them lead to what is on the device.
     pub fn forget(&mut self) {
-        *self = Self::default();
+        (self.is_there, self.edits) = (false, [const { None }; WAITING]);
     }
 }

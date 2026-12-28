@@ -207,6 +207,7 @@ impl Home {
         };
         let selected = launcher.step(touch, around.settings().turn);
         let had = core::mem::replace(&mut self.on_menu, selected);
+        self.has_moved |= had != selected;
         if selected == had { Change::Stay.into() } else { Change::Moved.into() }
     }
 

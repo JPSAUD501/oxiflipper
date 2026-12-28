@@ -302,6 +302,15 @@ impl Home {
         (self.editor, self.screen) = (Editor { what, row: 0 }, Screen::Edit(page));
     }
 
+    /// The row of the page for this one of the list, as [`Favorites::row`] has it, or for this arrow.
+    pub(crate) fn row_to_edit(&self, row: Option<usize>, around: &mut Around<'_, '_, NoOptions>) -> usize {
+        match (self.editor.what, row) {
+            (_, None) => 0,
+            (What::Arrows, Some(row)) => row,
+            (What::List(list), Some(row)) => Self::shown_row(list, row, around) + 1,
+        }
+    }
+
     /// To where what was put together is used.
     fn leaves_editor(&mut self) -> Step {
         self.screen = if self.editor.what == What::Arrows { Screen::Dolphin } else { Screen::Tabs };

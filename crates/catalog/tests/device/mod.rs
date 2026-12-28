@@ -67,7 +67,7 @@ impl<M: Memory> Device<M> {
             let Work::Home(work) = &order.work else { return Some(order) };
             let found = match work {
                 home::Work::Things => home::Found::Things(false),
-                home::Work::Waits => home::Found::Waits(home::Waits { is_read: true, ..Default::default() }),
+                home::Work::Waits => home::Found::Waits(Default::default()),
                 _ => home::Found::Count(0),
             };
             self.shell.tell(order.number, Told::Found(Found::Home(found)));

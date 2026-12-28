@@ -32,7 +32,8 @@ use oxiflipper_shortcuts::{Action as Does, List, find, label};
 use oxiflipper_ui::{
     Area, Around, Arrow, At, Backdrop, Beside, Card, CardProblem, CardTrouble, Change, Dolphin, End, Ending, Entry,
     Language, Mood, Nature, NoOptions, Returned, Route, Says, SdCard, Settings, Shown, Sight, Spot, Stays, Step,
-    Target, Title, To, Told, Wish, settings::OpensOn,
+    Target, Title, To, Told, Wish,
+    settings::{HomeRows, OpensOn},
 };
 
 use dolphin::Stage;
@@ -45,6 +46,7 @@ use shared::Shared;
 use start::Start;
 use tabs::Tab;
 use words::*;
+use work::Waits;
 
 pub use agent::{Known, Lists, answer, read};
 pub use crashes::name_at as crash_name;
@@ -52,8 +54,10 @@ pub use dolphin::SAYS_FOR;
 pub use guests::{ALARM, BATTERY_EMPTY, BATTERY_LOW, CRASH, Crash, NO_KEYS, Notice, OTHER_VERSION, crash};
 pub use news::{Changed, News};
 pub use record::Fact;
-pub use work::{Edge, Found, Part, Shelf, Waits, Work, run};
+pub use work::{Edge, Found, Part, Shelf, Work, run};
 
+/// Without a key for so long, in milliseconds, the row is the one that the person wanted.
+const RESTS: u32 = 2_000;
 /// How long the picture of a new level stands, in milliseconds.
 const CELEBRATES: u32 = 3_000;
 /// How long what comes by itself waits for somebody to be there before the device turns off.
@@ -71,6 +75,8 @@ pub struct Home {
     tab: Tab,
     /// Of each tab, so that each is as the person left it.
     selected: [usize; Tab::ALL.len()],
+    /// The person went to another row, and the settings do not have it yet.
+    has_moved: bool,
     /// Of the tab that is on.
     rows: Rows,
     shared: Shared,
@@ -164,6 +170,8 @@ enum Why {
     /// The list could not be changed.
     NotSaved,
     Full,
+    /// The file has more rows than there is room for, so it is only read.
+    TooLong,
 }
 
 impl Home {
@@ -172,6 +180,7 @@ impl Home {
             screen,
             tab: Tab::Favorites,
             selected: [0; Tab::ALL.len()],
+            has_moved: false,
             rows: Rows::default(),
             shared: Shared::default(),
             waits: Waits::default(),
@@ -269,7 +278,8 @@ impl Home {
     }
 
     /// To the end of the way. The first time it says what is new there.
-    fn end_of_way(&mut self, around: &Around<'_, '_, NoOptions>) {
+    fn end_of_way(&mut self, around: &mut Around<'_, '_, NoOptions>) {
+        self.keeps_rows(around);
         self.screen = if around.settings().home.knows_arrows { Screen::Dolphin } else { Screen::Arrows };
     }
 
@@ -280,11 +290,30 @@ impl Home {
         self.waits = Waits::default();
         self.editor = Editor::FIRST;
         (self.about, self.on_menu, self.tabs_from, self.sweeps) = (None, 0, None, false);
+        self.has_moved = false;
+    }
+
+    /// The rows where the person was before this start.
+    fn brings_rows(&mut self, rows: HomeRows) {
+        let [read, favorites, remotes, cards, more, on_menu] = rows.get();
+        self.selected = [read, favorites, remotes, cards, more];
+        self.on_menu = on_menu;
+    }
+
+    /// They are kept once the person rests or goes on from here, and not at each key, because the flash wears out.
+    fn keeps_rows(&mut self, around: &mut Around<'_, '_, NoOptions>) {
+        self.has_moved = false;
+        let [read, favorites, remotes, cards, more] = self.selected;
+        let rows = HomeRows::new([read, favorites, remotes, cards, more, self.on_menu]);
+        if around.settings().home_rows != rows {
+            around.change_device().home_rows = rows;
+        }
     }
 
     /// The first screen, once it is known which one that is, and what goes by the settings on any of them.
     fn begin(&mut self, around: &mut Around<'_, '_, NoOptions>) {
         if matches!(self.screen, Screen::First) {
+            self.brings_rows(around.settings().home_rows);
             if begins_with_dolphin(around.settings()) {
                 self.end_of_way(around);
             } else {
@@ -317,12 +346,14 @@ impl Home {
     fn not_saved(&mut self, target: Target, code: ProblemCode, around: &Around<'_, '_, NoOptions>) -> Step {
         match CardTrouble::of(code) {
             Some(trouble) => trouble_with(&target, trouble, around.settings().language),
+            None if code == ProblemCode::TooLong => self.fail(target, Why::TooLong),
             None => self.fail(target, Why::NotSaved),
         }
     }
 
     /// Opens what a favorite, a row of the menu or an arrow leads to.
     fn lead(&mut self, target: &Target, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        self.keeps_rows(around);
         let is_out = around.card() == Some(SdCard::Missing);
         let route = match target {
             Target::Action(name) => return self.act(name.as_str(), target, around),
@@ -488,6 +519,7 @@ impl Home {
             Why::NotHere => (Icon::Warning, DOES_NOT_OPEN, NOT_MADE),
             Why::NotSaved => (Icon::Warning, NOT_SAVED, TRY_AGAIN),
             Why::Full => (Icon::Warning, IS_FULL, TAKE_ONE_OUT),
+            Why::TooLong => (Icon::Warning, OVER_200, SHORTEN_IT),
         };
         let (heading, body) = (sight.say(heading), sight.say(body));
         let message = Message { picture: Picture::Icon(icon), heading, body, progress: None };
@@ -610,13 +642,14 @@ impl Area for Home {
         };
         self.begin_on(screen);
         self.tab = tab;
+        self.brings_rows(around.settings().home_rows);
         match edits {
             Some(what) => {
                 self.edits(what, Page::Rows);
-                self.editor.row = row.unwrap_or(0);
+                self.editor.row = self.row_to_edit(row, around);
             }
             None if matches!(self.screen, Screen::Tabs) => {
-                self.selected[tab as usize] = row.unwrap_or(0);
+                self.selected[tab as usize] = row.unwrap_or(self.selected[tab as usize]);
                 // Whoever saved something leads here to it.
                 if let Some(path) = Line::whole(about).filter(|_| !about.is_empty()) {
                     self.about = Some(Target::Thing(path));
@@ -639,6 +672,9 @@ impl Area for Home {
                 Nature { says: Says::Signal(Signal::Done), end: Some(End::Screen(CELEBRATES)), ..Nature::STILL }
             }
             Screen::Removed { .. } => Nature { says: Says::Signal(Signal::Done), ..Nature::STILL },
+            Screen::First | Screen::Tabs | Screen::Menu { .. } if self.has_moved => {
+                Nature { end: Some(End::Mark(RESTS)), ..Nature::STILL }
+            }
             Screen::Problem { .. } => Nature { says: Says::Signal(Signal::Failed), ..Nature::STILL },
             Screen::Start(start) => start.nature(),
             Screen::Fresh(fresh) => fresh.nature(),
@@ -808,6 +844,7 @@ impl Area for Home {
                 self.stage.end_news();
                 return Change::Keys.into();
             }
+            Screen::First | Screen::Tabs | Screen::Menu { .. } => self.keeps_rows(around),
             _ => {}
         }
         Change::Stay.into()
@@ -949,9 +986,11 @@ impl Area for Home {
                 Change::Moved.into()
             }
             Told::Found(Found::Waits(waits)) => {
-                let is_same = self.waits.all == waits.all;
-                self.waits = waits;
-                if is_same { Change::Stay.into() } else { Change::Moved.into() }
+                if self.waits.are(waits) {
+                    Change::Moved.into()
+                } else {
+                    Change::Stay.into()
+                }
             }
             Told::Found(Found::Fact(fact, value)) => {
                 if let Shared::Record(record) = &mut self.shared {
@@ -1048,8 +1087,13 @@ impl Area for Home {
         give("", about(Screen::Gone { from, list: List::Favorites }));
         give("", about(Screen::Removed { from, list: List::Favorites, row: 0 }));
         edit::scenes(give);
-        let whys =
-            [("too-many", Why::TooMany), ("not-here", Why::NotHere), ("not-saved", Why::NotSaved), ("full", Why::Full)];
+        let whys = [
+            ("too-many", Why::TooMany),
+            ("not-here", Why::NotHere),
+            ("not-saved", Why::NotSaved),
+            ("full", Why::Full),
+            ("too-long", Why::TooLong),
+        ];
         for (words, why) in whys {
             give(words, about(Screen::Problem { from, why }));
         }

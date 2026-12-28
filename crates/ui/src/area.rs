@@ -273,6 +273,16 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
         self.device.home
     }
 
+    /// What was at `from` is at `to` now, with all that is in it. Whoever renames something, or puts it in another folder,
+    /// says so here, and what led to it leads there: the favorites, the main menu and the arrows. When one of the lists
+    /// cannot take it, its row says that the thing is gone.
+    pub fn has_moved(&mut self, from: &Line, to: &Line, is_folder: bool) {
+        for list in [&mut *self.device.favorites, &mut self.device.home.menu] {
+            let _ = list.moved(from, to, is_folder);
+        }
+        self.device.home.arrows.moved(from.as_str(), to.as_str());
+    }
+
     /// There is none while nobody knows how the device is.
     pub const fn condition(&self) -> Option<&Condition> {
         self.device.condition

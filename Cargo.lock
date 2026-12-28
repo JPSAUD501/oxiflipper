@@ -2512,6 +2512,7 @@ dependencies = [
  "oxiflipper-protocol",
  "oxiflipper-rescue",
  "oxiflipper-rfid",
+ "oxiflipper-services",
  "oxiflipper-shortcuts",
  "oxiflipper-signal",
  "oxiflipper-storage",

@@ -14,14 +14,14 @@ use std::{
 use oxiflipper_app::{Job, Needs, News, Runner};
 use oxiflipper_area_files::{self as area, Found as Fact, Worker};
 use oxiflipper_catalog::{Found, Work};
-use oxiflipper_design::{Key, Turn};
+use oxiflipper_design::{Key, Line, Turn};
 use oxiflipper_ports::{Desk, Slot, mods::Mods, serve};
 use oxiflipper_pretend::{Device as Hardware, Tasks, run};
 use oxiflipper_protocol::oxi::{
     Effect, FileCopy, FileDelete, JobFound, OnTaken, ProblemCode, Request, ScreenContent, ScreenRow,
 };
 use oxiflipper_storage::{BLOCK, Block, Blocks, Fault, Storage};
-use oxiflipper_ui::{App as _, Ending, Language, Order, SdCard, Told};
+use oxiflipper_ui::{App as _, Arrow, Ending, Language, Order, SdCard, Target, Told};
 use oxiflipper_update::Workspace;
 
 mod device;
@@ -321,6 +321,11 @@ fn a_search_finds_files_and_folders_and_what_it_found_says_all_about_itself() {
 #[test]
 fn a_favorite_stays_one_under_another_name_and_in_a_new_folder() {
     let mut port = Port::new(&[("nfc/Casa.nfc", b"card"), ("nfc/Casa.shd", b"shadow")]);
+    // The menu and an arrow lead there too.
+    let thing = |path| Target::Thing(Line::of(path));
+    let held_up = Arrow { key: Key::Up, is_held: true };
+    port.device.shell.home.menu.fill([thing("/ext/nfc/Casa.nfc")].into_iter());
+    port.device.shell.home.arrows.set(held_up, Some(thing("/ext/nfc/Casa.nfc")));
     let is_favorite = |port: &mut Port| {
         while port.selected() != "Favorite" {
             port.press(Key::Down);
@@ -342,6 +347,8 @@ fn a_favorite_stays_one_under_another_name_and_in_a_new_folder() {
     port.wait(1500);
     assert_eq!((port.screen().as_str(), is_favorite(&mut port)), ("files.item", true));
     assert_eq!(port.names("nfc"), ["Casaa.nfc", "Casaa.shd"]);
+    assert_eq!(port.device.shell.home.menu.row(&thing("/ext/nfc/Casaa.nfc")), Some(0));
+    assert_eq!(port.device.shell.home.arrows.get(held_up), Some(&thing("/ext/nfc/Casaa.nfc")));
 
     port.choose("Move to");
     port.choose("New folder");

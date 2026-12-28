@@ -1046,16 +1046,17 @@ impl Files {
                 job.state = State::Done;
                 let now = job.now.take();
                 if let Task::ToTrash | Task::Delete = task {
+                    // A list that cannot take it says on the row that the thing is gone.
                     let _ = around.favorites().remove(&self.target());
                 }
                 if let Some(Now { path, is_folder, favorite }) = now {
                     if let Task::Move { .. } = task {
-                        // Nothing says it to the person when no more changes can wait. Its row leads to nowhere then, and
-                        // says so.
-                        let _ = match image_of(path.as_str()) {
-                            Some(_) => around.favorites().remove(&self.target()).map(|_| ()),
-                            None => around.favorites().moved(&self.path, &path, is_folder),
-                        };
+                        // A list that cannot let go of it says on the row that the thing is gone.
+                        if image_of(path.as_str()).is_some() {
+                            let _ = around.favorites().remove(&self.target());
+                        } else {
+                            around.has_moved(&self.path, &path, is_folder);
+                        }
                     }
                     self.take(path, is_folder, self.source);
                     if let (Task::Restore(_), Some(row)) = (task, favorite) {
@@ -1107,7 +1108,7 @@ impl Files {
             Told::Over(Ending::Done) => {
                 match now.take() {
                     Some(Now { path, is_folder, .. }) if naming == Naming::Rename => {
-                        let _ = around.favorites().moved(&self.path, &path, is_folder);
+                        around.has_moved(&self.path, &path, is_folder);
                         self.take(path, is_folder, self.source);
                     }
                     Some(Now { path, .. }) => self.folder = path,
