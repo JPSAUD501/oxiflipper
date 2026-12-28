@@ -285,6 +285,36 @@ fn what_goes_to_the_trash_comes_back() {
     assert_eq!(port.world.hardware.card.file("nfc/Casa.nfc").as_deref(), Some(&b"card"[..]));
 }
 
+/// The trash shows whole paths, and a few long ones are more than there is room for at once.
+#[test]
+fn each_thing_in_the_trash_can_be_gone_to() {
+    let folder = "/ext/A folder with a long name inside/of another one with a longer name/that has";
+    let files: Vec<_> = (10..30)
+        .flat_map(|number| {
+            let name = format!("the record of the day number {number}.txt");
+            let record = format!("Filetype: Oxiflipper trash\nVersion: 1\nName: {name}\nWas in: {folder}\n");
+            [(format!(".trash/{number}/{name}"), String::new()), (format!(".trash/{number}-0.txt"), record)]
+        })
+        .chain([("notes/a.txt".to_owned(), String::new())])
+        .collect();
+    let mut port = Port::new(&files.iter().map(|(path, file)| (path.as_str(), file.as_bytes())).collect::<Vec<_>>());
+    port.choose("More");
+    port.choose("Trash");
+    let first = port.selected();
+    let mut seen = vec![first.clone()];
+    loop {
+        port.press(Key::Down);
+        let row = port.selected();
+        if row == first {
+            break;
+        }
+        seen.push(row);
+    }
+    for number in 10..30 {
+        assert!(seen.iter().any(|row| row.contains(&format!("number {number}"))), "{number}: {seen:?}");
+    }
+}
+
 #[test]
 fn a_copy_never_takes_the_place_of_what_has_its_name() {
     let mut port = Port::new(&[("badusb/olá.txt", b"new"), ("notes/Olá.txt", b"old")]);
