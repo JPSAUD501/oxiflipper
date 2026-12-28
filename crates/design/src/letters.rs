@@ -66,9 +66,20 @@ pub(crate) const fn letters(text: &str) -> Letters<'_> {
 }
 
 /// The same without their places.
-#[inline(always)]
-pub(crate) fn only_letters(text: &str) -> impl Iterator<Item = char> + Clone {
-    letters(text).map(|(_, letter)| letter)
+#[derive(Clone)]
+pub(crate) struct OnlyLetters<'a>(Letters<'a>);
+
+pub(crate) const fn only_letters(text: &str) -> OnlyLetters<'_> {
+    OnlyLetters(letters(text))
+}
+
+impl Iterator for OnlyLetters<'_> {
+    type Item = char;
+
+    #[inline(always)]
+    fn next(&mut self) -> Option<char> {
+        self.0.next().map(|(_, letter)| letter)
+    }
 }
 
 impl Iterator for Letters<'_> {
@@ -148,6 +159,7 @@ impl Weight {
     }
 
     /// The same, without the signs that are only ours and look like others: "…" is like three dots.
+    #[inline(always)]
     pub(crate) fn has_in_names(self, character: char) -> bool {
         character.is_ascii_graphic() || self.has(character) && !is_only_ours(character)
     }
@@ -540,6 +552,7 @@ pub(crate) struct Exactly {
 }
 
 /// How many bytes the end of a line takes, when a text has one here.
+#[inline(always)]
 fn end_at(text: &str, at: usize) -> Option<usize> {
     match text.as_bytes().get(at)? {
         b'\n' => Some(1),
@@ -735,6 +748,7 @@ pub(crate) fn after_spaces(text: &str) -> &str {
 }
 
 /// Where the first letter that is no space comes, from this place on.
+#[inline(always)]
 fn past_spaces(text: &str, mut at: usize) -> usize {
     while matches!(text.as_bytes().get(at), Some(b' ' | b'\t'..=b'\r')) {
         at += 1;

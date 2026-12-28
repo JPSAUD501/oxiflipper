@@ -214,18 +214,21 @@ A picture is drawn in one go, and nothing else in the same task gets its turn be
 
 | | With what is mostly there | With the hardest texts |
 | --- | --- | --- |
-| Lists, menus and the launcher | 1.6 to 2.7 ms | 3.9 to 7.7 ms |
-| Messages, questions and what was found | 0.6 to 1.8 ms | 3.9 to 7.3 ms |
-| Pages to read | 1.2 to 2.3 ms | 4.9 to 7.9 ms |
-| Details to read | 2 ms | 13.1 ms |
-| Pages and details that OK runs or writes | 1.5 to 1.8 ms | 20.1 ms |
-| A number with facts, and a pad | 1.3 to 1.8 ms | 14.3 ms |
-| Words of several kinds in a bubble, and one along the edge | 2.7 ms | 16.8 ms |
-| Everything else | 0.1 to 5.5 ms | 0.1 to 8 ms |
+| Lists, menus and the launcher | 2 to 3.1 ms | 4.9 to 10.2 ms |
+| Messages, questions and what was found | 0.7 to 2 ms | 4.8 to 9.3 ms |
+| Pages to read | 1.3 to 2.5 ms | 5.6 to 12.2 ms |
+| Details to read | 2.4 ms | 14.2 ms |
+| Pages and details that OK runs or writes | 1.7 to 2.1 ms | 24.7 ms |
+| A number with facts, and a pad | 1.5 to 2 ms | 18.3 ms |
+| Words of several kinds in a bubble, and one along the edge | 2.9 ms | 16.9 ms |
+| The lock | 6.1 ms | 17.1 ms |
+| Everything else | 0.1 to 6.4 ms | 0.1 to 10.6 ms |
 
-A shape as large as the picture takes from 0.4 ms for a box to 2.6 ms for a triangle, and ten of them together 11 ms.
+Ten shapes as large as the picture take 13 ms together.
 
-Four rows are over the goal. Details with 48 names and values lay all of them out to say how long they are. Where OK runs or writes a text, each letter that the display does not have is spelled by its number, and a text of nothing else has thousands of lines. A number with 48 facts, or a pad with hundreds of letters on each key, draws all of them although they do not fit, and says that the picture is broken. And a text of several kinds of words is measured to its end, however long it is.
+**The hardest texts are over the goal, and what a person mostly sees is not.** All code is made small (`opt-level = "z"`), because the firmware would not fit in the flash otherwise. That takes a tenth to a fifth more time for an ordinary picture, and about half more for some of the hardest. To make only the drawing larger again takes 41 KB, and there are 15. So its innermost loops are written to be quick when they are small: a letter of a text is one look at its byte, and no call. The trial says no for each kind that is over.
+
+Some are over it by far for a reason of their own. Details with 48 names and values lay all of them out to say how long they are. Where OK runs or writes a text, each letter that the display does not have is spelled by its number, and a text of nothing else has thousands of lines. A number with 48 facts, or a pad with hundreds of letters on each key, draws all of them although they do not fit, and says that the picture is broken. And a text of several kinds of words is measured to its end, however long it is.
 
 ### What goes on, and how it ended
 

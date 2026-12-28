@@ -291,6 +291,7 @@ impl<'a> Read<'a> {
     }
 
     /// Whether the line that starts here goes on from the one over it, and is none of the text itself.
+    #[inline(always)]
     fn goes_on(&self, start: usize) -> bool {
         let before = (start - self.before).checked_sub(1).and_then(|before| self.text.as_bytes().get(before));
         before.is_some_and(|before| *before != b'\n')

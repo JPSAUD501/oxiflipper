@@ -366,6 +366,7 @@ impl<'f> Canvas<'f> {
     ///
     /// A picture has thousands of dots, and one by one they take longer than all else that it needs. A byte of the
     /// display has eight of a column, so those go together, and the others at least share their place.
+    #[inline(always)]
     fn dots(&mut self, x: i32, y: i32, dots: u16, way: Way) -> bool {
         use Toward::{Down, Left, Right, Up};
         let (start, line) = if let Way::Down = way { (y, x as usize) } else { (x, y as usize) };
@@ -629,6 +630,7 @@ impl<'f> Canvas<'f> {
     }
 
     /// Also just outside of this part.
+    #[inline(always)]
     pub fn is_dark(&self, x: i32, y: i32) -> bool {
         let (x, y) = (self.part.x + x, self.part.y + y);
         self.top.whole().contains(x, y) && {
