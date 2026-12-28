@@ -100,6 +100,10 @@ impl Memory for Lent {
         Rooms(&self.0.arena).place()
     }
 
+    fn first<T: Stays + Default>(&mut self) -> Self::Place<T> {
+        Rooms(&self.0.arena).first()
+    }
+
     fn code<A: Area>(&mut self, part: PartId) -> Result<Code<A>, NotHere> {
         let Some(what) = self.0.find(A::CARD.name, part.part) else {
             return Ok(Code::Flash(A::code(part.part)));
