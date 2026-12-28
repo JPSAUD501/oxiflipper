@@ -98,13 +98,15 @@ fn recover(state: &State, mut room: Room) -> ! {
     let mut light = Light::start();
     light.show(Some(Color::Blue));
     // The key that led here is still down.
-    while Keys::read() != Keys::default() {
-        wait(TICK * 1000);
-    }
+    let mut is_let_go = false;
     let mut had_card = has_card();
     for _ in 0..PATIENCE {
         wait(TICK * 1000);
         let keys = Keys::read();
+        is_let_go |= keys == Keys::default();
+        if !is_let_go {
+            continue;
+        }
         let has_card = has_card();
         let is_new = has_card && !had_card;
         had_card = has_card;
