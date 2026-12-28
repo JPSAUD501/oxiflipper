@@ -32,6 +32,7 @@ use crate::{
     cage::Placed,
     files::Home,
     package::{Allowed, Package, load},
+    shipped,
 };
 use counter::Question;
 use grants::{Grants, HomeName};
@@ -69,6 +70,7 @@ pub struct Opening<'a> {
     card: &'a dyn Card,
     path: &'a str,
     folder: &'a HomeName,
+    shelf: Option<&'a shipped::Shelf>,
     allowed: Allowed,
     memory: Layout,
 }
@@ -96,9 +98,13 @@ impl<'a> Opening<'a> {
         load(&mut file, &self.allowed, into, base).await.map_err(file::refused)
     }
 
-    /// Its files, and the rest of the card as far as the person allowed it.
+    /// Its files, those that came with it, and the rest of the card as far as the person allowed it.
     pub fn home(&self) -> Result<Home<'a>, Trouble> {
         let home = Home::new(Files::new(self.card), self.folder.as_str(), self.allowed.rights(), None);
+        let home = home.and_then(|home| match self.shelf {
+            Some(shelf) => home.with_shipped(self.path, shelf.clone()),
+            None => Some(home),
+        });
         home.ok_or(Trouble::Refused(Refusal::Damaged))
     }
 }
@@ -125,6 +131,7 @@ pub struct Keeper<'a, M> {
 struct Prepared {
     path: Line,
     folder: HomeName,
+    shelf: Option<shipped::Shelf>,
     allowed: Allowed,
     memory: Layout,
 }
@@ -186,8 +193,15 @@ impl<'a, M: Machine> Keeper<'a, M> {
                 return None;
             }
         };
-        let Prepared { path, folder, allowed, memory } = &prepared;
-        let opening = Opening { card: self.card, path: path.as_str(), folder, allowed: *allowed, memory: *memory };
+        let Prepared { path, folder, shelf, allowed, memory } = &prepared;
+        let opening = Opening {
+            card: self.card,
+            path: path.as_str(),
+            folder,
+            shelf: shelf.as_ref(),
+            allowed: *allowed,
+            memory: *memory,
+        };
         let mut running = pin!(apart(|| self.machine.run(opening)));
         let mut waits = Some(counter);
         let mut next = None;
@@ -249,7 +263,7 @@ impl<'a, M: Machine> Keeper<'a, M> {
         let allowed = known.allowed.filter(|allowed| package.is(allowed)).ok_or(Trouble::Unsigned)?;
         let folder = known.folder.ok_or(Trouble::Refused(Refusal::Damaged))?;
         old::take_over(&mut files, &package.card, &folder).await.map_err(file::trouble)?;
-        Ok(Prepared { path: whole, folder, allowed, memory: package.memory() })
+        Ok(Prepared { path: whole, folder, shelf: package.shelf(), allowed, memory: package.memory() })
     }
 
     /// Where the file of this one is, from `/ext` on.
