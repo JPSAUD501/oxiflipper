@@ -181,10 +181,13 @@ fn member(name: &str, kind: u8, bytes: &[u8]) -> Vec<u8> {
 #[test]
 fn an_archive_is_there_whole_or_not_at_all() {
     let long = format!("a/{}.txt", "n".repeat(120));
+    // All 100 bytes of the field, as GNU tar and Python write it, with no zero at the end.
+    let full = format!("a/{}.sub", "f".repeat(94));
     let mut tar = member("./a/", b'5', b"");
     tar.extend(member("a/one.txt", b'0', &[7; 600]));
     tar.extend(member("././@LongLink", b'L', long.as_bytes()));
     tar.extend(member("a/nnn", b'0', b"two"));
+    tar.extend(member(&full, b'0', b"three"));
     let half = tar[..tar.len() - 512].to_vec();
     tar.extend([0; 1024]);
     let out = [member("../out.txt", b'0', b"x"), vec![0; 1024]].concat();
@@ -202,7 +205,8 @@ fn an_archive_is_there_whole_or_not_at_all() {
             .await
         })
     };
-    assert_eq!(unpack("/ext/a.tar", "/ext/new"), Ok((End::Whole, 2)));
+    assert_eq!(unpack("/ext/a.tar", "/ext/new"), Ok((End::Whole, 3)));
+    assert_eq!(room.device.card.file(&format!("new/{full}")).as_deref(), Some(&b"three"[..]));
     assert_eq!(room.device.card.file("new/a/one.txt").as_deref(), Some(&[7; 600][..]));
     assert_eq!(room.device.card.file(&format!("new/{long}")).as_deref(), Some(&b"two"[..]));
     assert_eq!(unpack("/ext/out.tar", "/ext/out"), Err(Error::BadName));
