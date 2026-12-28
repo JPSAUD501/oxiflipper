@@ -76,7 +76,7 @@ impl What {
 }
 
 /// A [`Returned`] that is kept: the one place where an [`Answer`] waits for whoever asked.
-#[derive(Stays)]
+#[derive(Clone, Stays)]
 #[allow(clippy::large_enum_variant, reason = "there is one of it, and no heap to put the path in")]
 pub(crate) enum Came {
     Left,

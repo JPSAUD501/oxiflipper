@@ -25,7 +25,7 @@ use crate::{
     settings::Settings,
     shell::LentPicture,
     shown::Shown,
-    ticket::{Kept, Ticket},
+    ticket::{Lasts, Ticket},
     words::Both,
     work::{Ending, Order, Place, Told, Work, needs_permit},
 };
@@ -207,20 +207,10 @@ pub struct System<R: Registry, M: Memory> {
     last: u32,
     /// The works that are of no room, for as long as they go on: those that [last](Beside::lasts), and the one that a
     /// program asked for.
-    lasting: [Option<Kept>; 3],
+    lasting: Lasts,
     asked: Option<M::Work<R>>,
     memory: M,
     pub options: R::Options,
-}
-
-/// The place of one that goes on whether an area is open or not.
-const fn lasts(beside: Beside) -> Option<usize> {
-    match beside {
-        Beside::FiveVolts => Some(0),
-        Beside::Beacon => Some(1),
-        Beside::Disk => Some(2),
-        Beside::Listening | Beside::Gps | Beside::Lock | Beside::Asked => None,
-    }
 }
 
 impl<R: Registry, M: Memory + Default> Default for System<R, M> {
@@ -298,7 +288,7 @@ impl<R: Registry, M: Memory> System<R, M> {
             began_with: None,
             lacks: None,
             last: 0,
-            lasting: [const { None }; 3],
+            lasting: Lasts::default(),
             asked: None,
             memory,
             options: R::Options::default(),
@@ -324,10 +314,12 @@ impl<R: Registry, M: Memory> System<R, M> {
 
     /// The work of a job, by what it was given with, for whoever does it. When there is none, this is how the job ended.
     pub fn work_of(&mut self, order: &Order<Ticket>) -> Result<M::Work<R>, Ending> {
+        let what;
         let wanted = match order.beside {
             Some(Beside::Asked) => return self.asked.clone().ok_or(Ending::Stopped),
-            Some(beside) if let Some(at) = lasts(beside) => {
-                Wanted::Lasts(&self.lasting[at].as_ref().ok_or(Ending::Stopped)?.what)
+            Some(beside) if beside.lasts() => {
+                what = self.lasting.of(beside).ok_or(Ending::Stopped)?.1;
+                Wanted::Lasts(&what)
             }
             beside => {
                 let whose = beside.map_or(Whose::Front(&order.work), Whose::Beside);
@@ -560,9 +552,9 @@ impl<R: Registry, M: Memory> System<R, M> {
             let step = self.on_top(device, |top, around| top.does(Happens::Returned(with), around));
             // What the person did for it is over, and may lead on: from what was deleted to the list that it was in.
             return if let Returned::Answer(_) = with {
-                self.follow(step, device)
+                self.follow(&step, device)
             } else {
-                self.follow_here(step, device)
+                self.follow_here(&step, device)
             };
         };
         match with {
@@ -608,14 +600,14 @@ impl<R: Registry, M: Memory> System<R, M> {
     #[inline(never)]
     fn again_on_top(&mut self, device: &mut Device<'_>) -> Change {
         let step = self.on_top(device, |top, with| top.does(Happens::Again, with));
-        self.follow_here(step, device)
+        self.follow_here(&step, device)
     }
 
     /// Apart, as those before: a [`Step`] is a kilobyte, and whoever stops something else does not need one on the stack.
     #[inline(never)]
     fn stop_top(&mut self, device: &mut Device<'_>) -> Change {
         let step = self.on_top(device, |top, with| top.does(Happens::Stop, with));
-        self.follow_here(step, device)
+        self.follow_here(&step, device)
     }
 
     /// Nothing that the area showed is on this card, so it begins again, unless something would be lost with it.
@@ -808,50 +800,54 @@ impl<R: Registry, M: Memory> System<R, M> {
         Ok(self.put(room, here, way == Way::ForProgram))
     }
 
-    fn follow(&mut self, step: Step, device: &mut Device<'_>) -> Change {
-        match step {
-            Step::Go(route) => self.goes(route, device),
-            step => self.follow_here(step, device),
-        }
+    /// What is a kilobyte goes along by its address here and below, because the way from here to an area that opens is the
+    /// deepest that there is on the stack.
+    fn follow(&mut self, step: &Step, device: &mut Device<'_>) -> Change {
+        if let Step::Go(route) = step { self.goes(route, device) } else { self.follow_here(step, device) }
     }
 
     /// The person goes there, now or as soon as its code is there. Whoever asked hears why it did not open, and when that is
     /// about its code a screen says so first.
-    fn goes(&mut self, route: Route, device: &mut Device<'_>) -> Change {
-        let lack = match self.go_to(&route, Way::Over, device) {
+    fn goes(&mut self, route: &Route, device: &mut Device<'_>) -> Change {
+        let lack = match self.go_to(route, Way::Over, device) {
             Ok(change) => return change,
             Err(lack) => lack,
         };
-        match (lack, Self::part_of(&route)) {
+        match (lack, Self::part_of(route)) {
             (Lack::Waits | Lack::Missing(_), Some(part)) => self.waits_to_open(part, route, lack, device.now),
             _ => self.unfold(Returned::NotOpened(lack.code()), device),
         }
     }
 
-    /// Apart, because the way there is moved about in here, and what opens is deep enough by itself.
+    /// Apart, because the way there is moved about in here.
     #[inline(never)]
-    fn waits_to_open(&mut self, part: PartId, route: Route, lack: Lack, now: u32) -> Change {
-        self.waits_for(part, What::Opens { route }, lack, now)
+    fn waits_to_open(&mut self, part: PartId, route: &Route, lack: Lack, now: u32) -> Change {
+        self.waits_for(part, What::Opens { route: route.clone() }, lack, now)
     }
 
     fn go_to(&mut self, route: &Route, way: Way, device: &mut Device<'_>) -> Result<Change, Lack> {
         match route {
-            Route::Spot(Spot { screen, about, row }) => {
-                let (area, entry) = parts(screen.as_str());
-                self.open_in(area, To::Screen(At { entry, about: about.as_str(), row: *row }), way, device)
-            }
+            Route::Spot(spot) => self.go_to_spot(spot, way, device),
             Route::File(path) => self.open_in("", To::File(path.as_str()), way, device),
             Route::Use(path) => self.open_in("", To::Use(path.as_str()), way, device),
             Route::Errand(errand) => self.open_in("", To::Errand(errand), way, device),
         }
     }
 
+    fn go_to_spot(&mut self, spot: &Spot, way: Way, device: &mut Device<'_>) -> Result<Change, Lack> {
+        let Spot { screen, about, row } = spot;
+        let (area, entry) = parts(screen.as_str());
+        self.open_in(area, To::Screen(At { entry, about: about.as_str(), row: *row }), way, device)
+    }
+
+    fn part_of_spot(spot: &Spot) -> Option<PartId> {
+        let (area, entry) = parts(spot.screen.as_str());
+        Self::LEADS.screen(area, entry)
+    }
+
     fn part_of(route: &Route) -> Option<PartId> {
         match route {
-            Route::Spot(spot) => {
-                let (area, entry) = parts(spot.screen.as_str());
-                Self::LEADS.screen(area, entry)
-            }
+            Route::Spot(spot) => Self::part_of_spot(spot),
             Route::File(path) | Route::Use(path) => Self::LEADS.file("", path.as_str()),
             Route::Errand(errand) => Self::LEADS.errand(errand.kind()),
         }
@@ -870,23 +866,16 @@ impl<R: Registry, M: Memory> System<R, M> {
     }
 
     /// For what comes by itself, which never opens another area over what the person sees.
-    fn follow_here(&mut self, step: Step, device: &mut Device<'_>) -> Change {
+    fn follow_here(&mut self, step: &Step, device: &mut Device<'_>) -> Change {
         match step {
-            Step::Here(change) => change,
+            Step::Here(change) => *change,
             Step::Leave => self.leave(Returned::Left, device),
-            Step::Give(answer) => self.leave(Returned::Answer(&answer), device),
+            Step::Give(answer) => self.leave(Returned::Answer(answer), device),
             // What is under it did not ask for what a program opened.
             Step::NotOpened(_) if self.is_asked => self.leave(Returned::Left, device),
-            Step::NotOpened(code) => self.leave(Returned::NotOpened(code), device),
+            Step::NotOpened(code) => self.leave(Returned::NotOpened(*code), device),
             Step::Led(route) => self.goes(route, device),
-            Step::Card(mut trouble) => {
-                if let CardTrouble { problem: CardProblem::Full(bytes), .. } = &mut trouble {
-                    *bytes = bytes.or(self.lacks);
-                }
-                self.lacks = None;
-                self.stands(Stand::new(trouble, self.began_with.is_some()));
-                Change::Opened
-            }
+            Step::Card(trouble) => self.lacks_card(trouble),
             Step::Instead(route) => self.leads_on(route, device),
             Step::Go(_) => {
                 debug_assert!(false, "it goes to another area, and no key said so");
@@ -895,20 +884,31 @@ impl<R: Registry, M: Memory> System<R, M> {
         }
     }
 
+    #[inline(never)]
+    fn lacks_card(&mut self, trouble: &CardTrouble) -> Change {
+        let mut stand = Stand::new(trouble.clone(), self.began_with.is_some());
+        if let CardProblem::Full(bytes) = &mut stand.trouble.problem {
+            *bytes = bytes.or(self.lacks);
+        }
+        self.lacks = None;
+        self.stands(stand);
+        Change::Opened
+    }
+
     /// The last area is over, and this opens in its place. The first screen is under all others, so to go there would close
     /// what the person came from too. Then they go back to that.
-    fn leads_on(&mut self, route: Route, device: &mut Device<'_>) -> Change {
-        let part = Self::part_of(&route);
+    fn leads_on(&mut self, route: &Route, device: &mut Device<'_>) -> Change {
+        let part = Self::part_of(route);
         if self.links().count() > 1 && part.is_none_or(|part| part.area == 0) {
             return self.leave(Returned::Left, device);
         }
         if !self.close_last() {
             return Change::Stay;
         }
-        match (self.go_to(&route, Way::Over, device), part) {
+        match (self.go_to(route, Way::Over, device), part) {
             (Ok(change), _) => change,
             (Err(lack @ (Lack::Waits | Lack::Missing(_))), Some(part)) => {
-                self.waits_for(part, What::Opens { route }, lack, device.now)
+                self.waits_to_open(part, route, lack, device.now)
             }
             // Nobody there asked for it.
             (Err(_), _) => self.unfold(Returned::Left, device),
@@ -956,8 +956,8 @@ impl<R: Registry, M: Memory> System<R, M> {
     fn unfold_one(&mut self, place: usize, device: &mut Device<'_>) -> (Option<PartId>, Result<(), Lack>) {
         match &self.folded[place] {
             Some(Left::Spot(spot)) => {
-                let route = Route::Spot(spot.clone());
-                (Self::part_of(&route), self.go_to(&route, Way::Back, device).map(|_| ()))
+                let spot = spot.clone();
+                (Self::part_of_spot(&spot), self.go_to_spot(&spot, Way::Back, device).map(|_| ()))
             }
             Some(Left::Away(away)) => (Some(away.part()), self.bring_back(place)),
             None => (None, Err(Lack::Not(ProblemCode::NotFound))),
@@ -1026,31 +1026,28 @@ impl<R: Registry, M: Memory> System<R, M> {
     }
 
     /// The code is there, or is asked for once more.
-    fn go_on_loading(&mut self, part: PartId, what: What, device: &mut Device<'_>) -> Change {
+    fn go_on_loading(&mut self, part: PartId, what: &What, device: &mut Device<'_>) -> Change {
         match what {
             What::Asked => {
-                self.loading = Some(Loading { part, failed: None, what, since: device.now });
+                self.loading = Some(Loading { part, failed: None, what: What::Asked, since: device.now });
                 Change::Stay
             }
             What::Opens { route } => self.goes(route, device),
             What::ComesBack { came } => self.unfold(came.returned(), device),
-            What::GoesBack { has_failed } => self.go_back(has_failed, device),
-            What::GoesOn { mut came, is_back } => {
-                if !self.has_code(|| came.take(), device) {
-                    if let Some(Loading { what: What::GoesOn { is_back: was_back, .. }, .. }) = &mut self.loading {
-                        *was_back = is_back;
-                    }
-                    return self.waited();
-                }
-                let change = came.map_or(Change::Opened, |came| self.returned(came.returned(), device));
-                if !is_back || self.loading.is_some() {
-                    return change;
-                }
-                let step =
-                    self.on_top(device, |top, with| top.does(Happens::Touch(Touch::Press(Key::Back), false), with));
-                self.follow(step, device)
-            }
+            What::GoesBack { has_failed } => self.go_back(*has_failed, device),
+            What::GoesOn { came, is_back } => self.goes_on(came.as_ref(), *is_back, device),
         }
+    }
+
+    fn goes_on(&mut self, came: Option<&Came>, is_back: bool, device: &mut Device<'_>) -> Change {
+        if !self.has_code(|| came.cloned(), device) {
+            if let Some(Loading { what: What::GoesOn { is_back: was_back, .. }, .. }) = &mut self.loading {
+                *was_back = is_back;
+            }
+            return self.waited();
+        }
+        let change = came.map_or(Change::Opened, |came| self.returned(came.returned(), device));
+        if is_back && self.loading.is_none() { self.touch_top(Touch::Press(Key::Back), false, device) } else { change }
     }
 
     /// Whether parts are repaired on this device, and it is not that area itself that does not come. What comes back has to
@@ -1064,7 +1061,7 @@ impl<R: Registry, M: Memory> System<R, M> {
     fn load_again(&mut self, device: &mut Device<'_>) -> Change {
         let Some(Loading { part, mut what, .. }) = self.loading.take() else { return Change::Stay };
         what.waits_for_a_key();
-        self.go_on_loading(part, what, device)
+        self.go_on_loading(part, &what, device)
     }
 
     fn repair(&mut self, device: &mut Device<'_>) -> Change {
@@ -1074,43 +1071,49 @@ impl<R: Registry, M: Memory> System<R, M> {
             _ => R::CARDS.get(usize::from(part.area)).map_or("", |card| card.name),
         };
         let spot = Spot::new(REPAIRS).about(Line::of(wanted));
-        self.goes(Route::Spot(spot), device)
+        self.goes(&Route::Spot(spot), device)
     }
 
     /// Back, while something waits: nobody wants it any more.
     fn give_up(&mut self, device: &mut Device<'_>) -> Change {
-        let Some(mut loading) = self.loading.take() else { return Change::Stay };
+        enum Does {
+            Unfolds,
+            Forgets,
+            GoesBack,
+            Leaves,
+        }
+        let Some(loading) = &self.loading else { return Change::Stay };
         let has_failed = !loading.waits();
-        let change = match &mut loading.what {
-            What::Opens { .. } | What::Asked => self.unfold(Returned::Left, device),
+        let does = match loading.what {
+            What::Opens { .. } | What::Asked => Does::Unfolds,
             // What is on the card would be lost, and the person only wanted to go back to it.
             What::ComesBack { .. } if !has_failed && matches!(self.last_left(), Some(Left::Away(_))) => {
-                return self.keep_loading(loading);
+                return Change::Stay;
             }
-            What::ComesBack { .. } => {
+            What::ComesBack { .. } => Does::Forgets,
+            // Only the part that led there knows the way back, and it is gone.
+            What::GoesOn { came: None, .. } if self.top().from().is_some() => Does::GoesBack,
+            What::GoesOn { .. } | What::GoesBack { .. } if has_failed && !self.top().is_unsaved() => Does::Leaves,
+            What::GoesOn { .. } | What::GoesBack { .. } => {
+                if let Some(Loading { what: What::GoesOn { is_back, .. }, .. }) = &mut self.loading {
+                    *is_back |= !has_failed;
+                }
+                return Change::Stay;
+            }
+        };
+        self.loading = None;
+        let change = match does {
+            Does::Unfolds => self.unfold(Returned::Left, device),
+            Does::Forgets => {
                 self.forget_last();
                 self.unfold(Returned::Left, device)
             }
-            // Only the part that led there knows the way back, and it is gone.
-            What::GoesOn { came: None, .. } if self.top().from().is_some() => self.go_back(has_failed, device),
-            What::GoesOn { .. } | What::GoesBack { .. } if has_failed && !self.top().is_unsaved() => {
-                self.leave(Returned::Left, device)
-            }
-            What::GoesOn { .. } if has_failed => return self.keep_loading(loading),
-            What::GoesBack { .. } => return self.keep_loading(loading),
-            What::GoesOn { is_back, .. } => {
-                *is_back = true;
-                return self.keep_loading(loading);
-            }
+            Does::GoesBack => self.go_back(has_failed, device),
+            Does::Leaves => self.leave(Returned::Left, device),
         };
         // Where Back led to is not there either, which would look as if it did nothing. So it goes on from there.
         let is_no_better = self.loading.as_ref().is_some_and(|loading| !loading.waits() && self.can_leave(loading));
         if is_no_better { self.give_up(device) } else { change }
-    }
-
-    fn keep_loading(&mut self, loading: Loading) -> Change {
-        self.loading = Some(loading);
-        Change::Stay
     }
 
     /// To the screen before the one whose code is not there. The part that led from one to the other is asked, so it comes
@@ -1136,7 +1139,7 @@ impl<R: Registry, M: Memory> System<R, M> {
         } else if has_failed && !self.top().is_unsaved() {
             self.leave(Returned::Left, device)
         } else {
-            self.go_on_loading(self.top_part(), What::GoesOn { came: None, is_back: !has_failed }, device)
+            self.goes_on(None, !has_failed, device)
         }
     }
 
@@ -1171,7 +1174,7 @@ impl<R: Registry, M: Memory> System<R, M> {
     #[inline(never)]
     fn touch_top(&mut self, touch: Touch, is_ok: bool, device: &mut Device<'_>) -> Change {
         let step = self.on_top(device, |top, with| top.does(Happens::Touch(touch, is_ok), with));
-        self.follow(step, device)
+        self.follow(&step, device)
     }
 
     #[inline(never)]
@@ -1181,7 +1184,7 @@ impl<R: Registry, M: Memory> System<R, M> {
         match stood.stand.touch(touch, is_ok, card, R::CARDS) {
             Next::Here(change) => change,
             Next::Leaves => self.leave_stand(device),
-            Next::Goes(route) => self.goes(route, device),
+            Next::Goes(route) => self.goes(&route, device),
             Next::Again => {
                 self.stands_no_more();
                 self.again_on_top(device)
@@ -1372,7 +1375,7 @@ impl<R: Registry, M: Memory> App for System<R, M> {
             return Change::Stay;
         }
         let step = self.on_top(device, |top, with| top.does(Happens::End, with));
-        let change = self.follow_here(step, device);
+        let change = self.follow_here(&step, device);
         self.done(change, device)
     }
 
@@ -1419,7 +1422,7 @@ impl<R: Registry, M: Memory> App for System<R, M> {
 
     fn stopped(&mut self, work: &Ticket, done: u32, device: &mut Device<'_>) -> Change {
         let step = self.on_top(device, |top, with| top.stopped(work, done, with));
-        let change = self.follow_here(step, device);
+        let change = self.follow_here(&step, device);
         self.done(change, device)
     }
 
@@ -1432,10 +1435,10 @@ impl<R: Registry, M: Memory> App for System<R, M> {
     }
 
     fn lasted(&mut self, beside: Beside, told: &Told<M::Found<R>>, device: &mut Device<'_>) -> Option<Arrival> {
-        let Kept { area, what, .. } = self.lasting[lasts(beside)?].as_ref()?;
+        let (area, what) = self.lasting.of(beside)?;
         let options = &mut self.options;
         let mut hear =
-            |told: Told<<M::Cases as Cases>::Seen<'_>>| R::lasted::<M::Cases>(*area, what, told, options, device.now);
+            |told: Told<<M::Cases as Cases>::Seen<'_>>| R::lasted::<M::Cases>(area, &what, told, options, device.now);
         match told {
             Told::Found(found) => match M::see::<R>(found) {
                 Found::Of(found) => hear(Told::Found(found)),
@@ -1443,7 +1446,7 @@ impl<R: Registry, M: Memory> App for System<R, M> {
                     let mut news = None;
                     let mut hear =
                         |found: <M::Cases as Cases>::Lent<'_>| news = hear(Told::Found(M::Cases::peek(&found)));
-                    R::found_of::<M::Cases>(*area, lasted.clone(), &mut hear);
+                    R::found_of::<M::Cases>(area, lasted.clone(), &mut hear);
                     news
                 }
             },
@@ -1454,25 +1457,21 @@ impl<R: Registry, M: Memory> App for System<R, M> {
 
     fn lasting(&self, beside: Beside) -> Option<Ticket> {
         let (area, what, about) = R::lasting(beside, &self.options)?;
-        let mark = Kept::mark_of(self.lasting[lasts(beside)?].as_ref(), &what);
+        let mark = self.lasting.mark_of(beside, &what);
         Some(Ticket::new(PartId { area, part: 0 }, mark, about))
     }
 
     fn begins_beside(&mut self, beside: Beside, place: Place, is_new: bool) {
-        match lasts(beside) {
-            // It was kept as it was asked for.
-            None if beside == Beside::Asked => {}
-            Some(at) => {
-                if let Some((area, what, _)) = R::lasting(beside, &self.options) {
-                    let mark = Kept::mark_of(self.lasting[at].as_ref(), &what);
-                    self.lasting[at] = Some(Kept { mark, area, what });
-                }
+        if beside.lasts() {
+            if let Some((area, what, _)) = R::lasting(beside, &self.options) {
+                self.lasting.begins(beside, area, what);
             }
-            None => {
-                if let Some((here, _)) = self.at_mut(place) {
-                    here.begins_beside(beside, is_new);
-                }
-            }
+            return;
+        }
+        // What a program asked for was kept then.
+        let here = if beside == Beside::Asked { None } else { self.at_mut(place) };
+        if let Some((here, _)) = here {
+            here.begins_beside(beside, is_new);
         }
     }
 
@@ -1487,12 +1486,12 @@ impl<R: Registry, M: Memory> App for System<R, M> {
         let of_its_kind = || self.all().find(|(_, here)| here.part().area == work.part.area).map(|(place, _)| place);
         let Some(place) = place.or_else(of_its_kind) else { return Change::Stay };
         let is_on = place == self.place() && self.stand().is_none() && self.loading.is_none();
-        // One that lasts is of no room, so it is with the system, which cannot lend both at once.
-        let kept = lasts(beside).and_then(|at| self.lasting[at].take());
+        // One that lasts is of no room.
+        let kept = self.lasting.of(beside);
         let Some((here, options)) = self.at_mut(place) else { return Change::Stay };
         let with = &mut With { options, device };
         let mut step = Change::Stay.into();
-        if let Some(Kept { area, what, .. }) = &kept {
+        if let Some((area, what)) = &kept {
             let mut told = Some(told);
             R::work_that_lasts::<M::Cases>(*area, what, &mut |work| {
                 if let Some(told) = told.take() {
@@ -1502,11 +1501,8 @@ impl<R: Registry, M: Memory> App for System<R, M> {
         } else {
             step = here.heard(&Whose::Beside(beside), told, with);
         }
-        if let Some(at) = lasts(beside) {
-            self.lasting[at] = kept;
-        }
         if is_on {
-            let change = self.follow_here(step, device);
+            let change = self.follow_here(&step, device);
             return self.done(change, device);
         }
         debug_assert!(matches!(step, Step::Here(_)), "it is under another screen, which does not close by itself");
@@ -1519,7 +1515,7 @@ impl<R: Registry, M: Memory> App for System<R, M> {
         // The ones below hear of it when the person comes back to them.
         let change = match self.stood_mut().map(|stood| stood.is_back.take()) {
             None if is_between => Change::Stay,
-            None => self.follow_here(step, device),
+            None => self.follow_here(&step, device),
             Some(Some(serial)) => self.can_read(serial, device),
             Some(None) if is_other => Change::Opened,
             Some(None) => Change::Stay,
@@ -1536,7 +1532,7 @@ impl<R: Registry, M: Memory> App for System<R, M> {
     fn lists_changed(&mut self, device: &mut Device<'_>) -> Change {
         let is_between = self.last_folded().is_some();
         let step = self.tell_all(device, |here, with, _| here.does(Happens::ListsChanged, with));
-        let change = if is_between { Change::Stay } else { self.follow_here(step, device) };
+        let change = if is_between { Change::Stay } else { self.follow_here(&step, device) };
         self.done(change, device)
     }
 
@@ -1580,7 +1576,7 @@ impl<R: Registry, M: Memory> App for System<R, M> {
 
     fn heard(&mut self, work: &Ticket, told: Told<M::Found<R>>, device: &mut Device<'_>) -> Change {
         let step = self.on_top(device, |top, with| top.heard(&Whose::Front(work), told, with));
-        let change = self.follow_here(step, device);
+        let change = self.follow_here(&step, device);
         self.done(change, device)
     }
 
@@ -1630,10 +1626,9 @@ impl<R: Registry, M: Memory> App for System<R, M> {
     }
 
     fn open_spot(&mut self, spot: &Spot, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
-        let route = Route::Spot(spot.clone());
-        let part = Self::part_of(&route).ok_or(ProblemCode::NotFound)?;
+        let part = Self::part_of_spot(spot).ok_or(ProblemCode::NotFound)?;
         self.admit_program()?;
-        let opened = self.go_to(&route, Way::ForProgram, device);
+        let opened = self.go_to_spot(spot, Way::ForProgram, device);
         self.opened_for_program(opened, part, device)
     }
 
@@ -1658,11 +1653,10 @@ impl<R: Registry, M: Memory> App for System<R, M> {
     }
 
     fn go(&mut self, spot: &Spot, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
-        let route = Route::Spot(spot.clone());
-        let change = match (self.go_to(&route, Way::Over, device), Self::part_of(&route)) {
+        let change = match (self.go_to_spot(spot, Way::Over, device), Self::part_of_spot(spot)) {
             (Ok(change), _) => change,
             (Err(lack @ (Lack::Waits | Lack::Missing(_))), Some(part)) => {
-                self.waits_for(part, What::Opens { route }, lack, device.now)
+                self.waits_to_open(part, &Route::Spot(spot.clone()), lack, device.now)
             }
             (Err(lack), _) => {
                 self.stays(device);
@@ -1683,7 +1677,7 @@ impl<R: Registry, M: Memory> App for System<R, M> {
             what.waits_for_a_key();
         }
         let change = match (what, how) {
-            (what, Ok(())) => self.go_on_loading(part, what, device),
+            (what, Ok(())) => self.go_on_loading(part, &what, device),
             // Who asked hears it, and the person did not.
             (What::Asked, Err(_)) => self.unfold(Returned::Left, device),
             (What::GoesBack { .. }, Err(_)) if !self.top().is_unsaved() => self.leave(Returned::Left, device),

@@ -3,13 +3,15 @@
 //! What the shell knows of a work, while the work itself stays with the area that wants it.
 
 use oxiflipper_app::Needs;
+use oxiflipper_design::Line;
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_stays::Stays;
 
 use crate::{
-    beside::Lasting,
+    beside::{Beside, Lasting},
     gate::{About, KNOWN, Like, Slot},
     memory::PartId,
+    options::Number,
     work::Work,
 };
 
@@ -75,18 +77,61 @@ pub(crate) const fn mark_beside((number, version): Mark, like: Like) -> Mark {
 /// When none began before.
 pub(crate) const FIRST: Mark = (1, 0);
 
-/// One that [lasts](crate::Beside::lasts), for as long as it goes on.
-pub(crate) struct Kept {
-    pub mark: Mark,
-    /// The line of the area that has it.
-    pub area: u8,
-    pub what: Lasting,
+/// What began of those that [last](Beside::lasts), for as long as it goes on: a place for each, with only what that one
+/// has to say. So the path of the disk has room once.
+#[derive(Default)]
+pub(crate) struct Lasts {
+    five_volts: Option<Kept<()>>,
+    beacon: Option<Kept<Beacon>>,
+    disk: Option<Kept<Disk>>,
 }
 
-impl Kept {
-    /// See [`mark_beside`].
-    pub fn mark_of(begun: Option<&Self>, what: &Lasting) -> Mark {
-        begun.map_or(FIRST, |kept| mark_beside(kept.mark, kept.what.like(what)))
+type Beacon = (Number<1, 10>, Number<0, 6>);
+type Disk = (Line, bool);
+
+#[derive(Clone, Copy)]
+struct Kept<T> {
+    mark: Mark,
+    /// The line of the area that has it.
+    area: u8,
+    what: T,
+}
+
+impl Lasts {
+    /// It, and the line of the area that has it.
+    pub fn of(&self, beside: Beside) -> Option<(u8, Lasting)> {
+        self.kept(beside).map(|Kept { area, what, .. }| (area, what))
+    }
+
+    fn kept(&self, beside: Beside) -> Option<Kept<Lasting>> {
+        fn with<T>(kept: &Option<Kept<T>>, what: impl FnOnce(&T) -> Lasting) -> Option<Kept<Lasting>> {
+            kept.as_ref().map(|kept| Kept { mark: kept.mark, area: kept.area, what: what(&kept.what) })
+        }
+        match beside {
+            Beside::FiveVolts => with(&self.five_volts, |()| Lasting::FiveVolts),
+            Beside::Beacon => with(&self.beacon, |&(every, strength)| Lasting::Beacon { every, strength }),
+            Beside::Disk => with(&self.disk, |(path, is_read_only)| Lasting::Disk {
+                path: path.clone(),
+                is_read_only: *is_read_only,
+            }),
+            Beside::Listening | Beside::Gps | Beside::Lock | Beside::Asked => None,
+        }
+    }
+
+    /// What this is to the one that goes on: see [`mark_beside`].
+    pub fn mark_of(&self, beside: Beside, what: &Lasting) -> Mark {
+        self.kept(beside).map_or(FIRST, |kept| mark_beside(kept.mark, kept.what.like(what)))
+    }
+
+    pub fn begins(&mut self, beside: Beside, area: u8, what: Lasting) {
+        let mark = self.mark_of(beside, &what);
+        match what {
+            Lasting::FiveVolts => self.five_volts = Some(Kept { mark, area, what: () }),
+            Lasting::Beacon { every, strength } => {
+                self.beacon = Some(Kept { mark, area, what: (every, strength) });
+            }
+            Lasting::Disk { path, is_read_only } => self.disk = Some(Kept { mark, area, what: (path, is_read_only) }),
+        }
     }
 }
 
