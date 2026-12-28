@@ -304,6 +304,21 @@ fn the_settings_count_in_the_same_place() {
 }
 
 #[test]
+fn a_device_that_starts_locked_has_no_command_line_until_it_is_open() {
+    let mut flipper = Flipper::new(false);
+    flipper.restart();
+    assert!(!flipper.device.shell.is_open_to_the_cable());
+    flipper.give(&WRONG);
+    assert!(!flipper.device.shell.is_open_to_the_cable());
+    flipper.give(&PASSCODE);
+    assert!(flipper.device.shell.is_open_to_the_cable());
+    flipper.device.shell.lock();
+    assert!(!flipper.device.shell.is_open_to_the_cable());
+    flipper.device.shell.settings.lock.usb = true;
+    assert!(flipper.device.shell.is_open_to_the_cable(), "the person chose that");
+}
+
+#[test]
 fn the_link_hears_of_the_lock_once_at_each_change() {
     let mut flipper = Flipper::new(false);
     let news = |flipper: &mut Flipper| [flipper.device.shell.lock_news(), flipper.device.shell.lock_news()];

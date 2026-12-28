@@ -10,6 +10,7 @@ use core::{
 };
 
 use embassy_futures::select::{Either3, select3};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_catalog::{System, waits_for_modules_on};
 use oxiflipper_design::{Key, Signal};
@@ -50,6 +51,14 @@ pub fn typed() {
     TYPED.store(true, Relaxed);
 }
 
+static OPENED: signal::Signal<CriticalSectionRawMutex, bool> = signal::Signal::new();
+
+/// Waits for whether a computer may find the command line on the cable. A device that starts locked says nothing before it
+/// is open, so until the first answer there is none.
+pub async fn opened() -> bool {
+    OPENED.wait().await
+}
+
 pub struct Wires {
     pub display: display::Wires,
     pub panel: Panel,
@@ -70,6 +79,8 @@ pub async fn run(wires: Wires) {
     let mut taken = None::<Key>;
     // Whether the battery was low, and empty. The person hears of both, and nobody lets their screens come yet.
     let mut had = (false, false);
+    // Whether a computer may find the command line.
+    let mut is_open = false;
     let mut now = Instant::now();
     shell.start_up(millis(now));
     let mut trial = Trial::default();
@@ -139,6 +150,10 @@ pub async fn run(wires: Wires) {
         // Nobody here does the works of the areas yet, and a screen that waits for one has to hear that.
         if let Some(order) = shell.order(|_| Some(0)) {
             shell.tell(order.number, Told::Over(Ending::Failed(ProblemCode::Unsupported)));
+        }
+        if shell.is_open_to_the_cable() != is_open {
+            is_open = !is_open;
+            OPENED.signal(is_open);
         }
         modules::listen(waits_for_modules_on(shell.app()).map(Which::from));
         look_at_the_device(shell);

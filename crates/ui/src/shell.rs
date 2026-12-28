@@ -1123,6 +1123,11 @@ impl<A: App> Shell<A> {
         self.locked.is_some()
     }
 
+    /// Whether a computer finds the command line on the cable. A locked device has none, unless the person chose that.
+    pub fn is_open_to_the_cable(&self) -> bool {
+        !self.is_locked() || self.settings.lock.usb
+    }
+
     fn is_covered(&self) -> bool {
         let is_under = self.locked.is_some() || self.opening.is_some();
         let is_lent = self.lent.is_some() && !self.guests.is_on();

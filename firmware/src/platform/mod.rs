@@ -13,6 +13,7 @@ pub mod cable;
 pub mod card;
 #[expect(dead_code, reason = "the shell does not apply the settings yet")]
 pub mod comfort;
+pub mod command_line;
 pub mod condition;
 #[expect(dead_code, reason = "whoever starts the tasks does not run it yet")]
 pub mod console;

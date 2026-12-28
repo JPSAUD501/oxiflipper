@@ -209,9 +209,11 @@ impl<R: Copy> Users<R> {
     }
 
     /// Takes the usual role away while the device is locked, if the person did not allow it then. A role that somebody
-    /// claimed goes on.
+    /// claimed goes on. The same again changes nothing.
     pub fn close(&self, is_closed: bool) {
-        self.change(|table| table.is_closed = is_closed);
+        if self.table.borrow().is_closed != is_closed {
+            self.change(|table| table.is_closed = is_closed);
+        }
     }
 
     /// For a role that has the command line on one of its ports, which has to go when this ends.

@@ -151,7 +151,9 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(calendar::run()));
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
-    tasks.spawn(defmt::unwrap!(platform::plug::run(users_of_the_cable())));
+    let cable = users_of_the_cable();
+    tasks.spawn(defmt::unwrap!(platform::plug::run(cable)));
+    tasks.spawn(defmt::unwrap!(platform::command_line::run(cable)));
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
     let keeper = card_keeper(card, shared);
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
@@ -178,10 +180,13 @@ fn the_store(shared: &'static Shared) -> &'static Store {
     defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)))
 }
 
-/// As with the card.
+/// As with the card. A device that starts locked shows a computer nothing, so there is no command line until the interface
+/// says whether it is.
 #[inline(never)]
 fn users_of_the_cable() -> &'static Users {
-    defmt::unwrap!(cortex_m::singleton!(: Users = Users::new()))
+    let users = defmt::unwrap!(cortex_m::singleton!(: Users = Users::new()));
+    users.close(true);
+    users
 }
 
 /// What the person chose in either firmware, as far as it is kept with the date.
