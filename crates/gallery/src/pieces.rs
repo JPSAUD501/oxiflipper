@@ -248,9 +248,9 @@ pub const PIECES: &[Extreme] = &[
         Lock {
             time: "~07:32:40",
             half: "PM",
-            date: say(language, "Friday, 25 December", "Sexta, 25 de dezembro"),
+            date: say(language, "Friday, 25 December", "Sexta, 25 de\u{a0}dezembro"),
             note: say(language, "Something is waiting", "Algo espera você"),
-            hint: say(language, "Press Back", "Aperte Voltar"),
+            hint: say(language, "Passcode", "Código"),
             status: Some(status),
             ..Lock::default()
         }
@@ -259,8 +259,20 @@ pub const PIECES: &[Extreme] = &[
     ("lock-with-a-date-alone", START, |canvas, language| {
         Lock {
             date: say(language, "Wednesday, 25 December", "Quarta-feira, 25 de dezembro"),
-            hint: say(language, "Hold Back", "Segure Voltar"),
+            hint: say(language, "Open", "Abrir"),
+            is_held: true,
             down_for: 200,
+            ..Lock::default()
+        }
+        .draw(canvas);
+    }),
+    ("lock-after-another-key", START, |canvas, language| {
+        Lock {
+            time: "07:32",
+            date: say(language, "Friday, 25 December", "Sexta, 25 de\u{a0}dezembro"),
+            hint: say(language, "Open", "Abrir"),
+            is_held: true,
+            is_refusing: true,
             ..Lock::default()
         }
         .draw(canvas);
@@ -269,7 +281,8 @@ pub const PIECES: &[Extreme] = &[
         let status = Status { battery: charge(40, Gauge::Bar), ..Status::default() };
         Lock {
             time: "07:32",
-            hint: say(language, "Hold Back", "Segure Voltar"),
+            hint: say(language, "Open", "Abrir"),
+            is_held: true,
             status: Some(status),
             behind: Some(&|canvas| {
                 let (width, height) = (canvas.width(), canvas.height());

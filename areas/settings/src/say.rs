@@ -116,6 +116,15 @@ pub(crate) fn date(on: Stamp, order: DateOrder) -> Short {
     }
 }
 
+/// The same, where the year has no room.
+pub(crate) fn day_and_month(on: Stamp, order: DateOrder) -> Short {
+    let Stamp { month, day, .. } = on;
+    match order {
+        DateOrder::DayFirst => short!("{day:02}/{month:02}"),
+        DateOrder::MonthFirst | DateOrder::YearFirst => short!("{month:02}/{day:02}"),
+    }
+}
+
 /// From 1.
 pub(crate) fn month(month: u8) -> Word {
     MONTHS[usize::from(month.clamp(1, 12) - 1)]
@@ -148,6 +157,17 @@ pub(crate) const fn repeats(days: Days) -> (Word, Word) {
         Days::WEEK => (MON_TO_FRI, ON_MON_TO_FRI),
         Days::WEEKEND => (WEEKEND, ON_WEEKENDS),
         _ => (SOME_DAYS, ON_SOME_DAYS),
+    }
+}
+
+/// The same beside the hour of an alarm where a row has no room for more.
+pub(crate) const fn repeats_shortly(days: Days) -> Word {
+    match days {
+        Days::NONE => ONCE_SHORT,
+        Days::EVERY => DAILY,
+        Days::WEEK => WEEK_SHORT,
+        Days::WEEKEND => WEEKEND_SHORT,
+        _ => SOME,
     }
 }
 

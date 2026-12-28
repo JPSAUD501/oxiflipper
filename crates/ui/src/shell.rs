@@ -417,6 +417,7 @@ impl<A: App> Shell<A> {
 
     /// Up was down while it started: the only way to a passcode that nobody remembers. It asks before the picture of the
     /// start, and takes nothing else away. Whoever reads the keys says it, because no other key and no program gets here.
+    /// It is the key that is Up as the person holds the device, `settings.turn.pressed(Key::Up)`, as every text says.
     pub fn ask_to_forget(&mut self, now: u32) {
         // To forget it opens the device, and half of it is erased.
         if self.settings.code.is_some() && !self.keeper.is_erasing() {
@@ -823,6 +824,7 @@ impl<A: App> Shell<A> {
         let after = self.settings.dolphin.angrier_after.seconds().filter(|_| !self.settings.dolphin.always_happy);
         self.home.dolphin.passes(after, self.condition.as_ref().map_or(0, |condition| condition.clock));
         if let Some(locked) = &mut self.locked {
+            self.is_stale |= locked.stops_refusing(now);
             if locked.tick(&self.settings.tries, now) {
                 (self.lit, self.is_stale) = (None, true);
             }
@@ -1989,7 +1991,7 @@ impl<A: App> Shell<A> {
         match self.scene {
             Some((Scene::Start, since)) => system::draw_start(canvas, self.now.wrapping_sub(since)),
             scene => {
-                self.see(&mut Painter { canvas, marks });
+                self.see(&mut Painter { canvas, marks, is_seen_by_others: self.is_linked });
                 if self.is_kept_on() {
                     return;
                 }
@@ -2049,12 +2051,12 @@ impl<A: App> Shell<A> {
 
     fn show_panel(&self, eye: &mut dyn Eye, selected: usize) {
         let say = |words: words::Both| words.of(self.settings.language);
-        // OK does nothing with it: the row over it is for silence.
-        // Upright, neither it nor Bluetooth has room for an icon beside the value.
-        let percent = |words: words::Both, now: i32, show: &mut dyn FnMut(Row<'_>)| {
-            let now = Text::<8>::from_format(format_args!("{now}%"));
-            show(Row::fact(say(words), "").detail(Detail::Choice(now.as_str().into())));
+        // OK does nothing with it: the row for sound is for silence.
+        let level = |words: words::Both, icon, now: i32| {
+            Row::fact(say(words), "").icon(icon).detail(Detail::Level(now.clamp(0, 100) as u8))
         };
+        // Upright, the whole word has no room between its rune and the switch.
+        let bluetooth = if self.settings.turn == Turn::Portrait { "Bluet." } else { say(words::BLUETOOTH) };
         let row = |index: usize, show: &mut dyn FnMut(Row<'_>)| {
             let Some(row) = self.quick().nth(index) else { return };
             match row {
@@ -2063,13 +2065,14 @@ impl<A: App> Shell<A> {
                     let is_on = self.goes_on(beside);
                     let action = Action::press(say(common::CHANGE));
                     let action = if is_on { action } else { action.commits() };
-                    show(Row::new(say(beside.words()), action).detail(Detail::Switch(is_on)));
+                    show(Row::new(say(beside.words()), action).icon(beside.icon()).detail(Detail::Switch(is_on)));
                 }
-                Quick::Volume => percent(words::VOLUME, self.settings.speaker.volume.get(), show),
-                Quick::Light => percent(words::DISPLAY_LIGHT, self.settings.display.light.get(), show),
+                Quick::Volume => show(level(words::VOLUME, Icon::Sound, self.settings.speaker.volume.get())),
+                Quick::Light => show(level(words::LIGHT, Icon::Light, self.settings.display.light.get())),
                 Quick::Settings => show(Row::of(Action::press(say(words::SETTINGS))).icon(Icon::Settings)),
                 Quick::Bluetooth => show(
-                    Row::new(say(words::BLUETOOTH), Action::press(say(common::CHANGE)))
+                    Row::new(bluetooth, Action::press(say(common::CHANGE)))
+                        .icon(Icon::Bluetooth)
                         .detail(Detail::Switch(self.settings.connection.bluetooth)),
                 ),
                 Quick::Turn => show(Row::of(Action::press(say(words::TURN))).icon(Icon::Turn)),

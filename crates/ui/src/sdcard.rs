@@ -131,7 +131,9 @@ const STEP: Both = Both("What failed", "O que falhou");
 const START: Both = Both("Start", "Início");
 const READ: Both = Both("Read", "Leitura");
 const FILE_SYSTEM: Both = Both("File system", "Formato");
-const TRASH: Both = Both("Trash", "Lixeira");
+const FORMAT: Both = Both("Format", "Formatar");
+const TRASH: Both = Both("Open trash", "Abrir lixeira");
+const EMPTY_IT: Both = Both("Empty the trash", "Esvazie a lixeira");
 const FILES: Both = Both("Files", "Arquivos");
 const FOLDER_FULL: Both = Both("The folder is full", "A pasta está cheia");
 const DELETE_IN_IT: Both = Both("Delete something in it first", "Apague algo dela antes");
@@ -142,7 +144,7 @@ const COMPUTER_MAY: Both = Both("A computer may have it", "Pode estar no PC");
 const DELETE: Both = Both("Delete", "Apagar");
 
 const IN_THE_WAY: &str = "OXIFLIP.LOG";
-const CARD_PAGE: &str = "settings.card";
+const FORMAT_PAGE: &str = "settings.card.format";
 const TRASH_PAGE: &str = "files.trash";
 const FILES_PAGE: &str = "files.list";
 
@@ -243,7 +245,7 @@ impl Stand {
         let has_trash = matches!(card, Some(SdCard::Ready { has_trash: true, .. }));
         match self.looks(card) {
             Looks::Missing | Looks::Gone | Looks::Reading => [None, None],
-            Looks::Bad(step) => [page(card::TITLE, CARD_PAGE), step.map(Lead::Details)],
+            Looks::Bad(step) => [page(FORMAT, FORMAT_PAGE), step.map(Lead::Details)],
             Looks::Full(_) => [page(TRASH, TRASH_PAGE).filter(|_| has_trash).or(files), None],
             Looks::FolderFull => [files, None],
             Looks::Locked | Looks::InUse => [Some(Lead::Again), None],
@@ -277,6 +279,7 @@ impl Stand {
             return to.view("details", &View::new(say(card::TITLE), Content::Details(details)));
         }
         let title = self.trouble.title.as_ref().map_or(say(area.title).into(), |title| title.label(language));
+        let [ok, down] = self.leads(card, cards);
         let needed;
         let put_one_in = self.trouble.put_one_in.as_ref();
         let put_one_in = put_one_in.map_or(say(card::PUT_ONE_IN), |words| words.of(language));
@@ -285,7 +288,10 @@ impl Stand {
             Looks::Missing => ("missing", card::MISSING, put_one_in),
             Looks::Gone => ("gone", card::GONE, say(card::PUT_BACK)),
             Looks::Bad(_) => ("bad", card::NOT_READ, say(card::TRY_ANOTHER)),
-            Looks::Full(None) => ("full", card::FULL, say(card::DELETE_FIRST)),
+            Looks::Full(None) => {
+                let has_trash = matches!(ok, Some(Lead::Page(_, TRASH_PAGE)));
+                ("full", card::FULL, say(if has_trash { EMPTY_IT } else { card::DELETE_FIRST }))
+            }
             Looks::Full(Some(bytes)) => {
                 needed = more_room(bytes, language);
                 ("full", card::FULL, needed.as_str())
@@ -301,7 +307,6 @@ impl Stand {
             None => body,
         };
         let message = Message { picture: Picture::Icon(Icon::SdCard), heading: say(heading), body, progress: None };
-        let [ok, down] = self.leads(card, cards);
         let words = |lead: Lead| match lead {
             Lead::Page(words, _) => words,
             Lead::Again => common::TRY_AGAIN,

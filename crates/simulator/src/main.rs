@@ -123,7 +123,7 @@ fn updater(folder: &Path, language: Language, suffix: &str, turn: Turn, held: &s
 /// get to it.
 type Pose = (&'static str, bool, fn(&mut Hand));
 
-const POSES: [Pose; 29] = [
+const POSES: [Pose; 31] = [
     ("", true, |hand| {
         hand.shell.has = Has { volume: true, light: true, bluetooth: true, turn_off: true };
         hand.shell.settings.sound = Some(true);
@@ -145,6 +145,11 @@ const POSES: [Pose; 29] = [
         });
         hand.shell.condition = Some(condition());
         hand.shell.settings.lock_shows.dolphin = true;
+        hand.shell.lock();
+    }),
+    ("with-a-passcode", true, |hand| hand.lock_with_code()),
+    ("without-the-time", true, |hand| {
+        hand.shell.settings.lock_shows.time = false;
         hand.shell.lock();
     }),
     ("", true, |hand| {

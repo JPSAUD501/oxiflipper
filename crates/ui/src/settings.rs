@@ -178,13 +178,13 @@ options! {
         /// When it locks by itself, and there is a passcode. Without this, that only keeps a pocket from pressing keys.
         pub asks: bool = true => Both("Ask for the passcode", "Pedir o código"),
         /// While a computer or a phone is connected and may act.
-        pub waits_for_link: bool = false => Both("Stay open when linked", "Aberto em conexão"),
-        pub at_start: bool = true => @person Both("Locked at start", "Ligar bloqueado"),
+        pub waits_for_link: bool = false => Both("Stay open when linked", "Não bloquear conectado"),
+        pub at_start: bool = true => @person Both("Starts locked", "Já liga bloqueado"),
         /// From the lock itself, without the passcode. It starts locked again.
-        pub turns_off: bool = true => Both("Turn off while locked", "Desligar bloqueado"),
+        pub turns_off: bool = true => Both("Turn off while locked", "Desligar no bloqueio"),
         /// What a paired program asks for by name goes on and begins there. It never opens the lock.
-        pub usb: bool = false => @person Both("USB while locked", "USB bloqueado"),
-        pub bluetooth: bool = false => @person Both("Bluetooth while locked", "Bluetooth bloqueado"),
+        pub usb: bool = false => @person Both("USB while locked", "USB no bloqueio"),
+        pub bluetooth: bool = false => @person Both("Bluetooth while locked", "Bluetooth no bloqueio"),
         /// All that is on the device and on the card, after ten wrong passcodes.
         pub erase_after_ten: bool = false => @person Both("Delete after 10 wrong", "Apagar após 10 erros"),
     }

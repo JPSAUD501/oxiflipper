@@ -207,6 +207,8 @@ pub mod common {
     pub const CHANGE: Both = Both("Change", "Mudar");
     pub const USE: Both = Both("Use", "Usar");
     pub const SEND: Both = Both("Send", "Enviar");
+    /// What leaves a screen that has nothing more to be done on it.
+    pub const DONE: Both = Both("Done", "Pronto");
     /// What Back does while something goes on.
     pub const STOP: Both = Both("Stop", "Parar");
     pub const TRY_AGAIN: Both = Both("Try again", "Repetir");
@@ -222,6 +224,9 @@ pub mod common {
     /// Whoever asked did not wait for the answer.
     pub const EXPIRED: Both = Both("Expired", "Expirou");
     pub const FAILED: Both = Both("Failed", "Falhou");
+    /// The switch at the end of a page that can be one of the favorites, and what it is called where that has no room.
+    pub const IN_FAVORITES: Both = Both("In favorites", "Nos favoritos");
+    pub const FAVORITE: Both = Both("Favorite", "Favorito");
     /// The last row of a list that has more than there is room for, and what is said when nothing more fits.
     pub const NOT_ALL: Both = Both("Not all fit", "Só cabe isto");
     /// So many screens are open, each with something to lose, that there is no room for one more.
@@ -268,21 +273,21 @@ pub(crate) const SOUND: Both = Both("Sound", "Som");
 pub(crate) const VOLUME: Both = Both("Volume", "Volume");
 pub(crate) const DISPLAY_LIGHT: Both = Both("Display light", "Luz da tela");
 pub(crate) const SETTINGS: Both = Both("Settings", "Ajustes");
+/// The same beside its bar.
+pub(crate) const LIGHT: Both = Both("Light", "Luz");
 pub(crate) const BLUETOOTH: Both = Both("Bluetooth", "Bluetooth");
 /// The mod or the script that is open.
 pub(crate) const CLOSE: Both = Both("Close", "Fechar");
 pub const TURN_OFF: Both = Both("Turn off", "Desligar");
 pub(crate) const WAITING: Both = Both("Something is waiting", "Algo espera você");
-pub(crate) const PRESS_BACK: Both = Both("Press Back", "Aperte Voltar");
-pub(crate) const HOLD_BACK: Both = Both("Hold Back", "Segure Voltar");
 pub(crate) const PASSCODE: Both = Both("Passcode", "Código");
-pub(crate) const ARROWS_AND_OK: Both = Both("Arrows and OK", "Setas e OK");
+pub(crate) const ARROWS_AND_OK: Both = Both("Arrows and\u{a0}OK", "Setas e\u{a0}OK");
 pub(crate) const ONE_WRONG: Both = Both("1 wrong. Try again", "1 erro. Tente de novo");
 pub(crate) const LAST_TRY: Both = Both("Last try, then it deletes everything", "Última chance antes de apagar tudo");
 /// Followed by how many seconds are left.
 pub(crate) const WRONG_WAIT: Both = Both("Wrong. Wait", "Errado. Espere");
-/// That it was wrong could not be written down. Followed by how many seconds are left.
-pub(crate) const NOT_COUNTED: Both = Both("Memory failed. Wait", "Memória falhou. Espere");
+/// That it was wrong could not be written down, which helps nobody to know. Followed by how many seconds are left.
+pub(crate) const NOT_COUNTED: Both = Both("Wait", "Espere");
 pub(crate) const LOCKED: Both = Both("Locked", "Bloqueado");
 pub(crate) const ERASING: Both = Both("Deleting all", "Apagando tudo");
 pub(crate) const TEN_WRONG: Both = Both("Ten wrong passcodes", "Dez códigos errados");

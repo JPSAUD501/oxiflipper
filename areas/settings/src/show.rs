@@ -6,9 +6,9 @@ use oxiflipper_design::{
     Action, Commands, Content, Details, Dial, Dialing, Fact, Icon, Journey, Keyboard, List, Message, Name,
     Page as Text, Picture, Progress, Question, Row, Scroll, Turn, View,
 };
-use oxiflipper_ports::machine::{CardIs, Case, Charging, Power, Speeds, Trouble};
+use oxiflipper_ports::machine::{CardIs, Case, Charging, Power, Speeds, Start, Trouble};
 use oxiflipper_ui::{
-    Language, Settings as Device, Shown, Sight,
+    Language, Settings as Device, Shown, Sight, keys,
     options::NoOptions,
     settings::{Alarm, Hours},
 };
@@ -33,7 +33,7 @@ pub(crate) struct Asked {
 }
 
 pub(crate) static FORMATS: Asked = Asked { title: FORMAT_FOR_GOOD, icon: Icon::SdCard, no: KEEP, yes: FORMAT };
-pub(crate) static RESETS: Asked = Asked { title: RESET_FOR_GOOD, icon: Icon::Warning, no: KEEP, yes: RESET };
+pub(crate) static RESETS: Asked = Asked { title: RESET_THEM, icon: Icon::Warning, no: KEEP, yes: RESET_SHORT };
 pub(crate) static WIPES: Asked = Asked { title: FOR_GOOD, icon: Icon::Trash, no: KEEP, yes: DELETE_ALL };
 static DELETES_ALARM: Asked = Asked { title: FOR_GOOD, icon: Icon::Trash, no: KEEP, yes: DELETE };
 static OPENS_USB: Asked = Asked { title: USE_WHILE_LOCKED, icon: Icon::Usb, no: NO, yes: ALLOW };
@@ -72,11 +72,13 @@ pub(crate) struct Notice {
     /// What OK does, and whether it writes.
     ok: Option<(Word, bool)>,
     back: Option<Word>,
+    /// What Down opens.
+    more: Option<Word>,
 }
 
 impl Notice {
     pub const fn new(name: &'static str, icon: Icon, title: Word, heading: Word, body: Word) -> Self {
-        Self { name, icon, title, heading, body, ok: None, back: None }
+        Self { name, icon, title, heading, body, ok: None, back: None, more: None }
     }
 
     pub const fn ok(self, words: Word, commits: bool) -> Self {
@@ -87,6 +89,10 @@ impl Notice {
         Self { back: Some(words), ..self }
     }
 
+    pub const fn more(self, words: Word) -> Self {
+        Self { more: Some(words), ..self }
+    }
+
     pub fn show(&self, percent: Option<u8>, to: &mut Shown<'_>, language: Language) {
         let (heading, body) = (self.heading.of(language), self.body.of(language));
         let progress = percent.map(Progress::Known);
@@ -95,8 +101,9 @@ impl Notice {
             let action = Action::press(words.of(language));
             if commits { action.commits() } else { action }
         });
-        let back = self.back.map(|words| words.of(language));
-        to.view(self.name, &View { action, back, ..View::new(self.title.of(language), Content::Message(message)) });
+        let [back, more] = [self.back, self.more].map(|words| words.map(|words| words.of(language)));
+        let view = View::new(self.title.of(language), Content::Message(message));
+        to.view(self.name, &View { action, back, more, ..view });
     }
 }
 
@@ -108,7 +115,9 @@ impl Lack {
         match self {
             Self::Missing => const { &of("card.missing", Icon::SdCard, CARD_MISSING, CARD_PUT_ONE_IN) },
             Self::Gone => const { &of("card.gone", Icon::Warning, CARD_GONE, CARD_PUT_BACK).back(CARD_LEAVE) },
-            Self::NotRead => const { &of("card.bad", Icon::Warning, CARD_NOT_READ, CARD_TRY_ANOTHER).ok(CARD, false) },
+            Self::NotRead => {
+                const { &of("card.bad", Icon::Warning, CARD_NOT_READ, CARD_TRY_ANOTHER).ok(FORMAT, false) }
+            }
             Self::Released { is_power_needed: false } => {
                 const { &of("card.out", Icon::SdCard, TAKE_IT_OUT_NOW, TURNS_PIN_9_OFF).ok(USE_IT, true) }
             }
@@ -120,8 +129,9 @@ impl Lack {
 }
 
 /// What went wrong, and what can be done about it. The same reasons are said in the same words, whatever the person
-/// wanted to do.
-const fn trouble(does: Does, trouble: Trouble) -> &'static Notice {
+/// wanted to do. When the device did not start again, the keys that do it are said, which are others with each way of
+/// holding it, so no message is ready for that.
+const fn trouble(does: Does, trouble: Trouble) -> Result<&'static Notice, Start> {
     const fn of(name: &'static str, title: Word, heading: Word, body: Word) -> Notice {
         Notice::new(name, Icon::Warning, title, heading, body)
     }
@@ -131,22 +141,31 @@ const fn trouble(does: Does, trouble: Trouble) -> &'static Notice {
     const fn not_deleted(why: Word) -> Notice {
         of("wipe.failed", DELETE_ALL, NOT_DELETED, why).ok(TRY_AGAIN, false)
     }
-    match (does, trouble) {
+    Ok(match (does, trouble) {
+        (Does::Restart(start), _) => return Err(start),
         (Does::Format, Trouble::Locked) => const { &not_formatted(CARD_LOCKED) },
         (Does::Format, Trouble::NoCard | Trouble::OtherCard) => const { &not_formatted(CARD_GONE) },
         (Does::Format, _) => const { &not_formatted(CARD_TRY_ANOTHER) },
-        (Does::Reset, _) => const { &of("reset.failed", RESET, FAILED, NOTHING_MORE) },
+        (Does::Reset, _) => const { &of("reset.failed", RESET, NOT_RESET, NOTHING_MORE).ok(TRY_AGAIN, false) },
         // Once it began there is no way back from it, and how it went is told after the start.
         (Does::Wipe, Trouble::InUse) => const { &not_deleted(STILL_SAVING) },
         (Does::Wipe, _) => const { &not_deleted(NOTHING_MORE) },
-        (Does::Restart, _) => const { &of("restart.failed", BATTERY, FAILED, NOTHING_MORE) },
         (Does::Card, _) | (_, Trouble::InUse) => const { &of("card.in-use", CARD, LEAVE_IT_IN, STILL_SAVING) },
         (_, Trouble::Full) => const { &of("card.full", SPEED, CARD_FULL, CARD_DELETE_FIRST) },
         (_, Trouble::Locked) => const { &of("card.locked", SPEED, CARD_LOCKED, CARD_ONLY_OPENS).ok(TRY_AGAIN, true) },
         (Does::Measure, _) => {
             const { &of("card.unmeasured", SPEED, NOT_MEASURED, CARD_TRY_ANOTHER).ok(TRY_AGAIN, true) }
         }
-    }
+    })
+}
+
+fn show_not_restarted(start: Start, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    let turn = sight.settings.turn;
+    let picture = keys::held_to_restart(turn);
+    let (heading, body) = (sight.say(NOT_RESTARTED), sight.say(keys::hold_to_restart(turn)));
+    let message = Message { picture: Picture::Large(&picture), heading, body, progress: None };
+    let title = if start == Start::Again { BATTERY } else { RECOVERY };
+    to.view("restart.failed", &View::new(sight.say(title), Content::Message(message)));
 }
 
 static NOT_MEASURED_SO_FAR: Notice =
@@ -155,7 +174,9 @@ static MEASURES: Notice = Notice::new("card.measuring", Icon::SdCard, SPEED, MEA
 static IS_FORMATTING: Notice = Notice::new("card.formatting", Icon::SdCard, FORMAT, FORMATTING, LEAVE_IN);
 static IS_READY: Notice = Notice::new("card.ready", Icon::Check, FORMAT, READY, CARD_IS_EMPTY);
 static IS_READY_AND_BARE: Notice =
-    Notice::new("card.ready", Icon::Check, FORMAT, READY, CARD_IS_EMPTY).ok(PUT_BACK, true);
+    Notice::new("card.ready", Icon::Check, FORMAT, READY, FILES_MISSING).ok(INSTALL, true);
+static WHAT_IT_IS: Notice =
+    Notice::new("lock.passcode.about", Icon::Lock, PASSCODE, ARROWS_AND_OK, FORGOT_IT).ok(NEXT, false).more(MORE);
 static IS_SAVED: Notice =
     Notice::new("lock.passcode.done", Icon::Check, PASSCODE, PASSCODE_SAVED, REMEMBER_IT).ok(GOT_IT, false);
 static IS_REMOVED: Notice = Notice::new("lock.passcode.removed", Icon::Check, PASSCODE, PASSCODE_REMOVED, NOTHING_MORE);
@@ -301,7 +322,7 @@ fn show_card(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<'
     details("card.details", title, &facts::<9>(&all, language), scroll, to);
 }
 
-/// What does not change. The marks are those that the hardware was sold with, as Momentum shows them. One that is only a
+/// What does not change, after all that somebody asks for who wants to help. The marks are those that the hardware was sold with, as Momentum shows them. One that is only a
 /// picture there is its name here, and one with an empty number there has none here either.
 static MARKS: [(Word, Word); 15] = [
     (MODEL, FLIPPER_ZERO),
@@ -322,10 +343,9 @@ static MARKS: [(Word, Word); 15] = [
 ];
 
 fn show_about(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-    const KNOWN: usize = 18;
+    const KNOWN: usize = 14;
     let language = sight.language();
     let settings = sight.settings;
-    let written = Written::new(known.power.flatten(), sight);
     let mut texts = [NOTHING; 6];
     let [mut made, mut agents, mut own, mut apps] = [(); 4].map(|()| Short::of(NOTHING));
     if let Some(facts) = &known.facts {
@@ -344,26 +364,21 @@ fn show_about(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<
         apps = free(facts.apps_free_kilobytes);
     }
     let [commit, radio, hardware, region, case, serial] = texts;
-    let (flow, flows) = &written.flow;
     let first = [
         (DEBUG_MODE, DEBUG_ON.of(language)),
         (NAME, name(settings, known)),
         (VERSION, env!("CARGO_PKG_VERSION")),
-        (BATTERY, written.charge.as_str()),
-        (HEALTH, written.health.as_str()),
-        (VOLTAGE, written.voltage.as_str()),
-        (*flow, flows.as_str()),
-        (OXIFLIPPER, UNOFFICIAL.of(language)),
         (MADE_ON, made.as_str()),
-        (COMMIT, commit),
-        (FOR_AGENTS, agents.as_str()),
-        (RADIO_STACK, radio),
+        (OXIFLIPPER, UNOFFICIAL.of(language)),
         (HARDWARE, hardware),
         (REGION, region),
         (CASE, case),
         (SERIAL, serial),
         (OWN_MEMORY, own.as_str()),
         (FOR_APPS, apps.as_str()),
+        (COMMIT, commit),
+        (FOR_AGENTS, agents.as_str()),
+        (RADIO_STACK, radio),
     ];
     let mut facts = facts::<{ KNOWN + MARKS.len() }>(&first, language);
     for (fact, (name, value)) in facts[KNOWN..].iter_mut().zip(&MARKS) {
@@ -371,7 +386,9 @@ fn show_about(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<
     }
     // Debug mode is told only while it is on, and before all else: it is what makes this device other than it should be.
     let facts = &facts[usize::from(!settings.system.debug)..];
-    let action = sight.has(INTRO).then(|| Action::press(SEE_INTRO.of(language)));
+    // Held upright, the whole of it has no room at the foot.
+    let see_the_start = if settings.turn == Turn::Portrait { SEE_INTRO } else { SEE_THE_START };
+    let action = sight.has(INTRO).then(|| Action::press(see_the_start.of(language)));
     let content = Content::Details(Details { facts, scroll });
     to.view("about", &View { action, ..View::new(ABOUT.of(language), content) });
 }
@@ -395,7 +412,7 @@ fn show_speeds(speeds: &Speeds, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sig
         *fact = Fact::new(name.as_str(), value.as_str());
     }
     let content = Content::Details(Details { facts: &facts, scroll });
-    let action = Some(Action::press(say(TRY_AGAIN)).commits());
+    let action = Some(Action::press(say(REPEAT)).commits());
     to.view("card.speeds", &View { action, ..View::new(say(SPEED), content) });
 }
 
@@ -422,7 +439,8 @@ impl Settings {
                 let time = read(dial);
                 let note = if time.is_some() { "" } else { say(NO_SUCH_TIME) };
                 // Looking at the clock never sets it back.
-                let action = time.filter(|time| Some(*time) != *began).map(|_| ok);
+                let done = Action::press(say(DONE));
+                let action = time.map(|time| if Some(time) == *began { done } else { ok });
                 let content = Content::Dial(Dialing { dial, unit: "", note });
                 return to.view(name, &View { action, ..View::new(say(title), content) });
             }
@@ -441,13 +459,20 @@ impl Settings {
                 let journey = Journey { heading: say(DELETING_ALL), body: say(LEAVE_IT_ON), percent: *percent };
                 return to.view("wiping", &View::new("", Content::Journey(journey)));
             }
-            Screen::Goes(Does::Reset | Does::Restart | Does::Card | Does::Measure, _) => {
+            Screen::Goes(Does::Reset | Does::Restart(_) | Does::Card | Does::Measure, _) => {
                 return to.view("restarting", &View::new("", Content::Loading(say(RESTARTING))));
             }
-            Screen::Guide(scroll) => {
+            Screen::Recovery(scroll) => {
+                let turn = sight.settings.turn;
+                let action = Some(Action::hold(say(RESTART)));
+                let page = Content::Page(Text::new(say(keys::in_the_recovery(turn)), scroll));
+                let title = say(if turn == Turn::Portrait { RECOVERY_SHORT } else { RECOVERY });
+                return to.view("recovery", &View { action, ..View::new(title, page) });
+            }
+            Screen::Rules(scroll) => {
                 let action = Some(Action::press(say(NEXT)));
                 let page = Content::Page(Text::new(say(GUIDE), scroll));
-                return to.view("lock.passcode.about", &View { action, ..View::new(say(PASSCODE), page) });
+                return to.view("lock.passcode.more", &View { action, ..View::new(say(PASSCODE), page) });
             }
             Screen::Code(asking) => return asking.show(to, sight),
             Screen::Out => {
@@ -458,7 +483,11 @@ impl Settings {
             Screen::Speed(Some(percent)) => (&MEASURES, Some(*percent)),
             Screen::Goes(Does::Format, percent) => (&IS_FORMATTING, Some(*percent)),
             Screen::Ready { puts_back } => (if *puts_back { &IS_READY_AND_BARE } else { &IS_READY }, None),
-            Screen::Trouble(does, why) => (trouble(*does, *why), None),
+            Screen::Trouble(does, why) => match trouble(*does, *why) {
+                Ok(notice) => (notice, None),
+                Err(start) => return show_not_restarted(start, to, sight),
+            },
+            Screen::Guide => (&WHAT_IT_IS, None),
             Screen::Saved => (&IS_SAVED, None),
             Screen::Removed => (&IS_REMOVED, None),
         };
@@ -526,8 +555,10 @@ impl Settings {
                 let words = say(if has_no_card { ALL_WITHOUT_CARD } else { ALL_AND_CARD });
                 (&WIPES, "wipe", Over { thing, words, by: "" })
             }
-            Asks::Usb => (&OPENS_USB, "lock.link", Over { thing: say(USB), ..Over::default() }),
-            Asks::Bluetooth => (&OPENS_BLUETOOTH, "lock.link", Over { thing: say(BLUETOOTH), ..Over::default() }),
+            Asks::Usb => (&OPENS_USB, "lock.link", Over { thing: say(USB), words: say(WORKS_WHILE_LOCKED), by: "" }),
+            Asks::Bluetooth => {
+                (&OPENS_BLUETOOTH, "lock.link", Over { thing: say(BLUETOOTH), words: say(WORKS_WHILE_LOCKED), by: "" })
+            }
             Asks::EraseAfterTen => {
                 (&ERASES_AFTER_TEN, "lock.erase", Over { thing: say(CARD_AND_ALL), ..Over::default() })
             }

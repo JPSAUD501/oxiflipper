@@ -67,6 +67,9 @@ const ALARM_PAGE: &str = "settings.clock";
 const PASSCODE_PAGE: &str = "settings.lock.passcode";
 const DOLPHIN_PAGE: &str = "settings.dolphin";
 const REPAIR_PAGE: &str = "update.repair";
+const MENUS_PAGE: &str = "look.menus";
+/// How long a menu waits for the person who only wanted to see it, in milliseconds.
+const TRIED_FOR: u32 = 60_000;
 const TURN_OFF_PAGE: &str = "settings.battery.off";
 
 #[derive(Stays)]
@@ -96,6 +99,8 @@ pub struct Home {
     turn: Turn,
     /// What came with an update was shown, and is still on the card.
     sweeps: bool,
+    /// Since when nothing was done in a menu that the person only wants to see. Back goes to the list of the styles then.
+    tried: Option<u32>,
 }
 
 impl Default for Home {
@@ -191,6 +196,7 @@ impl Home {
             tabs_from: None,
             turn: Turn::Landscape,
             sweeps: false,
+            tried: None,
         }
     }
 
@@ -623,9 +629,15 @@ impl Area for Home {
         let from = Under::Tabs;
         let mut tab = Tab::Favorites;
         let mut edits = None;
+        let is_tried = (entry, about) == ("more", "look");
         let screen = match entry {
             "" => Screen::First,
             "dolphin" => Screen::Dolphin,
+            // For who is choosing a style: see `tried`.
+            _ if is_tried => {
+                tab = Tab::More;
+                menu::style(around.settings().look.menu).map_or(Screen::Tabs, |style| Screen::Menu { style })
+            }
             "clock" => Screen::Clock { from },
             "passport" => Screen::Passport { from, shows_all: false },
             "record" => Screen::Record { is_read: false, scroll: Scroll::default() },
@@ -642,6 +654,10 @@ impl Area for Home {
         };
         self.begin_on(screen);
         self.tab = tab;
+        if let Screen::Menu { style } = self.screen {
+            self.open_menu(style);
+        }
+        self.tried = is_tried.then_some(around.now);
         self.brings_rows(around.settings().home_rows);
         match edits {
             Some(what) => {
@@ -651,7 +667,7 @@ impl Area for Home {
             None if matches!(self.screen, Screen::Tabs) => {
                 self.selected[tab as usize] = row.unwrap_or(self.selected[tab as usize]);
                 // Whoever saved something leads here to it.
-                if let Some(path) = Line::whole(about).filter(|_| !about.is_empty()) {
+                if let Some(path) = Line::whole(about).filter(|_| !about.is_empty() && !is_tried) {
                     self.about = Some(Target::Thing(path));
                     self.rows.seeks = true;
                 }
@@ -746,6 +762,12 @@ impl Area for Home {
         }
         self.begin(around);
         let is_back = touch == Touch::Press(Key::Back);
+        // Who opened something from the menu, or left it for a while, is not choosing any more.
+        let is_trying = self.tried.take().is_some_and(|since| around.now.wrapping_sub(since) < TRIED_FOR);
+        if is_trying && is_back && around.has(MENUS_PAGE) {
+            return Step::Go(Route::Spot(Spot::new(MENUS_PAGE).about(Line::of("look"))));
+        }
+        self.tried = (is_trying && !is_ok).then_some(around.now);
         match &mut self.screen {
             Screen::First | Screen::Tabs => self.touch_tabs(touch, is_ok, around),
             Screen::Dolphin => self.touch_dolphin(touch, around),

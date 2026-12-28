@@ -178,7 +178,12 @@ impl<A: App> Shell<A> {
         match self.keeper.erase {
             Erase::No => {}
             Erase::Going => locked.erases(0),
-            Erase::Over(erased) => locked.has_erased(erased),
+            Erase::Over(erased) => {
+                locked.has_erased(erased);
+                // Nobody is glad of it, and whoever comes back to the device has to know.
+                let pattern = Signal::Attention.pattern();
+                (self.saying, self.started) = (Some((pattern, self.now)), Some(pattern));
+            }
         }
     }
 

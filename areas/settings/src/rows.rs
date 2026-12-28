@@ -3,7 +3,7 @@
 //! The pages that are lists: which rows each one has, when a row is there, and what it says. What a row changes is a
 //! setting of the device, so its words, its values and who may change it come from there.
 
-use oxiflipper_design::{Action, Detail, Label, Name, Row, Text};
+use oxiflipper_design::{Action, Detail, Icon, Label, Name, Row, Text};
 use oxiflipper_ports::machine::CardIs;
 use oxiflipper_ui::{
     By, Dolphin, Groups, Language, Mood, Settings as Device, Sight, Stays, Target, Words,
@@ -23,7 +23,7 @@ pub(crate) enum Page {
     Lock,
     LockShows,
     Passcode,
-    /// How many steps a new one gets.
+    /// How many keys a new one has.
     Length,
     Home,
     Card,
@@ -41,6 +41,8 @@ pub(crate) enum Page {
     Line,
     Dolphin,
     Sound,
+    /// What other areas have to set about what they send, and about the pins.
+    Signals,
     Advanced,
     Name,
     Language,
@@ -217,7 +219,7 @@ const VIBRATION: &str = "vibration.on";
 
 impl Page {
     /// Those that open by name.
-    const ENTRIES: [Self; 17] = [
+    const ENTRIES: [Self; 18] = [
         Self::Lock,
         Self::LockShows,
         Self::Home,
@@ -231,6 +233,7 @@ impl Page {
         Self::Line,
         Self::Dolphin,
         Self::Sound,
+        Self::Signals,
         Self::Advanced,
         Self::Name,
         Self::Language,
@@ -262,6 +265,7 @@ impl Page {
             Self::Line => "line",
             Self::Dolphin => "dolphin",
             Self::Sound => "sound",
+            Self::Signals => "signals",
             Self::Advanced => "advanced",
             Self::Name => "name",
             Self::Language => "language",
@@ -285,6 +289,7 @@ impl Page {
             Self::Line => "settings.line",
             Self::Dolphin => "settings.dolphin",
             Self::Sound => "settings.sound",
+            Self::Signals => "settings.signals",
             Self::Advanced => "settings.advanced",
             Self::Name => "settings.name",
             Self::Language => "settings.language",
@@ -297,7 +302,7 @@ impl Page {
             Self::Lock => LOCK,
             Self::LockShows => WHAT_IT_SHOWS,
             Self::Passcode => PASSCODE,
-            Self::Length => HOW_MANY_STEPS,
+            Self::Length => HOW_MANY_KEYS,
             Self::Home => HOME,
             Self::Card => CARD,
             Self::Clock => CLOCK,
@@ -308,9 +313,10 @@ impl Page {
             Self::Days => REPEATS,
             Self::Display => DISPLAY,
             Self::Battery | Self::Off => BATTERY,
-            Self::Line => STATUS_LINE,
+            Self::Line => TOP_BAR,
             Self::Dolphin => DOLPHIN,
             Self::Sound => SOUND,
+            Self::Signals => SIGNALS_AND_PINS,
             Self::Advanced => ADVANCED,
             Self::Name => NAME,
             Self::Language => LANGUAGE,
@@ -320,28 +326,27 @@ impl Page {
     /// All rows that it can have.
     pub const fn items(self, order: DateOrder) -> &'static [Item] {
         match self {
+            // What a person comes for most often is first.
             Self::Index => &[
-                Item::Area(Beyond::Connection),
-                Item::Area(Beyond::Find),
-                Item::Open(Self::Lock),
-                Item::Open(Self::Home),
-                Item::Open(Self::Card),
-                Item::Open(Self::Clock),
                 Item::Open(Self::Display),
-                Item::Open(Self::Battery),
-                Item::Open(Self::Line),
-                Item::Open(Self::Dolphin),
-                Item::Area(Beyond::Look),
-                Item::Area(Beyond::InfraredOptions),
-                Item::Area(Beyond::SubghzRadio),
-                Item::Area(Beyond::PinsModules),
                 Item::Open(Self::Sound),
-                Item::Open(Self::Advanced),
+                Item::Open(Self::Lock),
+                Item::Open(Self::Battery),
+                Item::Open(Self::Clock),
+                Item::Area(Beyond::Connection),
+                Item::Open(Self::Card),
+                Item::Open(Self::Home),
+                Item::Area(Beyond::Look),
                 Item::Open(Self::Language),
                 Item::Area(Beyond::Update),
-                Item::Area(Beyond::Diagnostics),
+                Item::Area(Beyond::Find),
+                Item::Open(Self::Signals),
+                Item::Open(Self::Advanced),
                 Item::About,
             ],
+            Self::Signals => {
+                &[Item::Area(Beyond::InfraredOptions), Item::Area(Beyond::SubghzRadio), Item::Area(Beyond::PinsModules)]
+            }
             Self::Lock => &[
                 Item::Passcode,
                 Item::Set(Named::LockAfter),
@@ -456,10 +461,10 @@ impl Page {
             ],
             Self::Sound => &[
                 Item::Set(Named::DeviceSound),
+                Item::Set(Named::SpeakerVolume),
+                Item::Set(Named::VibrationOn),
                 Item::Set(Named::VibrationKeys),
                 Item::Set(Named::VibrationWhen),
-                Item::Set(Named::VibrationOn),
-                Item::Set(Named::SpeakerVolume),
                 Item::Favorite,
             ],
             Self::Advanced => &[
@@ -469,6 +474,7 @@ impl Page {
                 Item::Set(Named::AdvancedLongNames),
                 Item::Set(Named::AdvancedCaseColor),
                 Item::Recovery,
+                Item::Area(Beyond::Diagnostics),
                 Item::Reset,
                 Item::Wipe,
                 Item::Favorite,
@@ -522,11 +528,13 @@ impl Seen<'_> {
         let card = self.known.card.as_ref();
         match item {
             Item::Area(area) => (self.has)(area.name()),
+            Item::Open(Page::Signals) => self.rows(Page::Signals).next().is_some(),
             Item::Set(Named::DeviceSound) => settings.sound.is_some(),
             Item::Set(Named::VibrationWhen) => settings.vibration.keys.get() > 0,
             Item::Set(Named::ClockMidnight) => settings.clock.hours == Hours::H12,
             Item::Set(Named::IdentityAddress) => settings.identity.name.get().is_some(),
-            Item::Set(Named::LockAsks)
+            // Without a passcode there is nothing that it would do without.
+            Item::Set(Named::LockAsks | Named::LockTurnsOff)
             | Item::Person(Named::LockAtStart)
             | Item::Person(Named::LockEraseAfterTen)
             | Item::LockKeys
@@ -572,13 +580,13 @@ pub(crate) fn is_number(settings: &Device, name: &str) -> bool {
     is_number
 }
 
-fn number(name: &str, now: i32, language: Language) -> Short {
+fn number(name: &str, now: i32, off: &str, language: Language) -> Short {
     match name {
         CONTRAST if now < 0 => short!("−{}", now.unsigned_abs()),
         CONTRAST if now > 0 => short!("+{now}"),
         CONTRAST => short!("0"),
         KEYS_VIBRATE if now > 0 => short!("{now} {} 9", OF.of(language)),
-        _ if now == 0 => Short::of(OFF.of(language)),
+        _ if now == 0 => Short::of(off),
         _ => say::percent(now),
     }
 }
@@ -601,10 +609,50 @@ pub(crate) fn change_new_names(settings: &mut Device, steps: i32) {
     (settings.names.by, settings.names.word_first, _) = WAYS_TO_NAME[next];
 }
 
+/// What tells the pages apart in the list of them. All else here has none, because its value needs the room.
+const fn icon(item: Item) -> Option<Icon> {
+    Some(match item {
+        Item::Open(Page::Display) => Icon::Light,
+        Item::Open(Page::Sound) => Icon::Sound,
+        Item::Open(Page::Lock) => Icon::Lock,
+        Item::Open(Page::Battery) => Icon::Battery,
+        Item::Open(Page::Clock) => Icon::Clock,
+        Item::Open(Page::Card) => Icon::SdCard,
+        Item::Open(Page::Home) => Icon::House,
+        Item::Open(Page::Language) => Icon::Globe,
+        Item::Open(Page::Signals) => Icon::Radio,
+        Item::Open(Page::Advanced) => Icon::Tools,
+        Item::About => Icon::Info,
+        Item::Area(Beyond::Connection) => Icon::Devices,
+        Item::Area(Beyond::Look) => Icon::Eye,
+        Item::Area(Beyond::Update) => Icon::Update,
+        Item::Area(Beyond::Find) => Icon::Fob,
+        _ => return None,
+    })
+}
+
 /// What a row is called while the device is held upright and it is not the selected one, which has room for all of its
 /// name. Each of these is whole and has the word that tells it from the rows beside it.
 fn short_name(item: Item) -> Option<Word> {
     Some(match item {
+        Item::Area(Beyond::FilesOptions) => FILE_LIST_SHORT,
+        Item::Area(Beyond::Find) => FIND,
+        Item::Open(Page::Signals) => SIGNALS,
+        Item::Favorite => FAVORITE,
+        Item::Set(Named::DisplayStaysLit) => LIT,
+        Item::Set(Named::DisplayLight) => LIGHT,
+        Item::Set(Named::DisplayStatusLight) => STATUS,
+        Item::Set(Named::PowerOffAfter) => OFF_BY_ITSELF,
+        Item::Set(Named::PowerChargeUpTo) => UP_TO,
+        Item::Set(Named::LockAfter) => AFTER,
+        Item::Set(Named::AdvancedUnits) => UNITS,
+        Item::Set(Named::AdvancedLongNames) => NAMES,
+        Item::Set(Named::AdvancedCaseColor) => CASE,
+        Item::Set(Named::ClockDate) => ORDER,
+        Item::Set(Named::VibrationKeys) => KEYS,
+        Item::Person(Named::ModsSend) => MODS,
+        Item::Recovery => RECOVERY_SHORT,
+        Item::Reset => RESET_SHORT,
         Item::Set(Named::LockAsks) => ASK_FOR_IT,
         Item::Set(Named::LockWaitsForLink) => STAY_OPEN,
         Item::Person(Named::LockAtStart) => AT_START,
@@ -615,7 +663,7 @@ fn short_name(item: Item) -> Option<Word> {
         Item::Person(Named::LockEraseAfterTen) => TEN_WRONG,
         Item::LockKeys => KEYS_ONLY,
         Item::LockAndTurnOff => AND_TURN_OFF,
-        Item::Set(Named::LockShowsLine) => STATUS,
+        Item::Set(Named::LockShowsLine) => TOP_BAR_SHORT,
         Item::Set(Named::LockShowsHint) => HINT,
         Item::Set(Named::LockShowsDolphin) => DOLPHIN,
         Item::Set(Named::LockShowsMotion) => IT_MOVES,
@@ -623,6 +671,24 @@ fn short_name(item: Item) -> Option<Word> {
         Item::Set(Named::LineDarkBand) => BAND,
         Item::Set(Named::DolphinAngrierAfter) => ANGRIER,
         Item::Set(Named::DolphinAlwaysHappy) => HAPPY,
+        _ => return None,
+    })
+}
+
+/// The same for the value of a setting, by its key.
+fn short_value(name: &str, value: &str) -> Option<Word> {
+    Some(match (name, value) {
+        ("mods.send", "each_time") => ASKS,
+        ("mods.send", "once") => ONCE_SHORT,
+        ("advanced.long_names", "line_by_line") => LINES,
+        ("advanced.long_names", "go_around") => ROUND,
+        ("advanced.long_names", "to_and_fro") => SWAY,
+        ("advanced.units", "metric") => CELSIUS,
+        ("advanced.units", "imperial") => FAHRENHEIT,
+        // Only the order is told.
+        (DATE_ORDER, "day_first") => DAY_FIRST,
+        (DATE_ORDER, "month_first") => MONTH_FIRST,
+        (DATE_ORDER, "year_first") => YEAR_FIRST,
         _ => return None,
     })
 }
@@ -673,13 +739,17 @@ pub(crate) struct Rows<'a> {
     pub alarm: usize,
     /// For the row that is selected.
     pub note: Note<'a>,
-    /// See [`short_name`].
+    /// See [`short_name`] and [`short_value`].
     pub is_short: bool,
 }
 
 impl Rows<'_> {
     fn is_favorite(&self) -> bool {
         self.sight.favorites.row(&self.page.target()).is_some()
+    }
+
+    fn off(&self) -> &'static str {
+        self.sight.say(if self.is_short { OFF_SHORT } else { OFF })
     }
 
     /// What the device is called.
@@ -700,6 +770,8 @@ impl Rows<'_> {
             Item::Set(name) | Item::Person(name) => {
                 return self.show_setting(name.name(), &mut |row| self.finish(item, row, show));
             }
+            // Held upright, beside its icon, the name of the language has no room.
+            Item::Open(Page::Language) if self.is_short => (LANGUAGE, OPENS, Says::Nothing),
             Item::Open(Page::Language) => (LANGUAGE, OPENS, Says::Text(language.name().into())),
             Item::Open(Page::Name) => (NAME, OPENS, Says::Text(Name(self.name()).into())),
             Item::Open(Page::Alarms) => {
@@ -707,12 +779,10 @@ impl Rows<'_> {
                 text = next.map_or(Short::of(say(NONE)), |(hour, minute)| say::time(hour, minute, &settings.clock));
                 (ALARMS, OPENS, Says::It)
             }
-            // Held upright its whole name has no room.
-            Item::Open(Page::Line) => (LINE_UPRIGHT, OPENS, Says::More),
             Item::Open(page) => (page.title(), OPENS, Says::More),
             Item::About => (ABOUT, OPENS, Says::More),
             Item::Area(area) => (area.words(), OPENS, Says::More),
-            Item::Favorite => (FAVORITE, CHANGES, Says::Switch(self.is_favorite())),
+            Item::Favorite => (IN_FAVORITES, CHANGES, Says::Switch(self.is_favorite())),
             Item::Language(one) => {
                 name = Some(one.name().into());
                 (LANGUAGE, Does::Press(USE), Says::Chosen(one == language))
@@ -725,7 +795,8 @@ impl Rows<'_> {
             }
             Item::Date => {
                 if let Some(now) = now {
-                    text = say::date(now, settings.clock.date);
+                    let date = if self.is_short { say::day_and_month } else { say::date };
+                    text = date(now, settings.clock.date);
                 }
                 (DATE, OPENS, Says::News)
             }
@@ -750,7 +821,9 @@ impl Rows<'_> {
                         again = short!("{} {}", say(RINGS), say::time(hour, minute, &settings.clock).as_str());
                         again.as_str()
                     }
-                    None => say(if alarm.is_on { say::repeats(alarm.days).0 } else { OFF }),
+                    None if !alarm.is_on => self.off(),
+                    None if self.is_short => say(say::repeats_shortly(alarm.days)),
+                    None => say(say::repeats(alarm.days).0),
                 };
                 (ALARM, OPENS, Says::Text(when.into()))
             }
@@ -793,6 +866,8 @@ impl Rows<'_> {
             Item::TakeOut => (TAKE_IT_OUT, Does::ThisWrites, Says::Nothing),
             // It writes a file.
             Item::Speed => (SPEED, Does::Writes(MEASURE), Says::Nothing),
+            // Upright, a whole name has no room beside it.
+            Item::NewNames if self.is_short => (NEW_NAMES, CHANGES, Says::Nothing),
             Item::NewNames => (NEW_NAMES, CHANGES, Says::Choice(say(WAYS_TO_NAME[new_names(settings)].2))),
             Item::Format => (FORMAT, Does::This, Says::Nothing),
             Item::RealName => {
@@ -801,13 +876,14 @@ impl Rows<'_> {
             }
             Item::TypeName => {
                 let typed = settings.identity.name.get().map_or(Says::Nothing, |name| Says::Text(Name(name).into()));
-                (TYPE_IT, OPENS, typed)
+                (ANOTHER_NAME, OPENS, typed)
             }
-            Item::Recovery => (RECOVERY, Does::ThisHeld, Says::Nothing),
-            Item::Reset => (RESET, Does::This, Says::Nothing),
+            Item::Recovery => (RECOVERY, OPENS, Says::Nothing),
+            // At the foot its whole name has no room.
+            Item::Reset => (RESET, Does::Press(RESET_SHORT), Says::Nothing),
             Item::Wipe => (DELETE_ALL, Does::This, Says::Nothing),
             Item::Passcode if settings.code.is_some() => (PASSCODE, OPENS, Says::More),
-            Item::Passcode => (PASSCODE, OPENS, Says::Text(say(NONE).into())),
+            Item::Passcode => (PASSCODE, OPENS, Says::Text(say(if self.is_short { NO } else { NONE }).into())),
             Item::NewPasscode => (NEW_PASSCODE, OPENS, Says::Nothing),
             Item::RemovePasscode => (REMOVE, Does::This, Says::Nothing),
             Item::LockKeys => (LOCK_THE_KEYS_ONLY, Does::Press(LOCK_IT), Says::Nothing),
@@ -833,8 +909,9 @@ impl Rows<'_> {
                     Mood::Calm => CALM,
                     Mood::Angry => ANGRY,
                 };
-                text = short!("{}, {}", dolphin.anger(), say(mood));
-                (ANGER, Does::Nothing, if settings.dolphin.always_happy { Says::It } else { Says::Number })
+                // The number too, because not every step is another mood.
+                text = short!("{}, {}", say(mood), dolphin.anger());
+                (MOOD, Does::Nothing, if settings.dolphin.always_happy { Says::It } else { Says::Number })
             }
         };
         let words = say(words);
@@ -868,6 +945,11 @@ impl Rows<'_> {
         if let Some(short) = short_name(item).filter(|_| self.is_short) {
             row.name = self.sight.say(short).into();
         }
+        // Each row of such a list opens another one, so nothing has to say so.
+        if let Some(icon) = icon(item) {
+            row = row.icon(icon);
+            row.detail = if let Detail::More = row.detail { Detail::None } else { row.detail };
+        }
         match self.note {
             Some(note) => show(row.detail(Detail::Text(note.of(self.sight.language()).into()))),
             None => show(row),
@@ -884,9 +966,7 @@ impl Rows<'_> {
                 Kind::Switch if name == VIBRATION && is_idle => {
                     show(Row::fact(words, self.sight.say(PIN_IN_USE)));
                 }
-                Kind::Switch if is_idle => {
-                    show(Row::fact(words, self.sight.say(if self.is_short { OFF_SHORT } else { OFF })))
-                }
+                Kind::Switch if is_idle => show(Row::fact(words, self.off())),
                 Kind::Switch => show(change.detail(Detail::Switch(setting.now == "on"))),
                 Kind::Choice(give) => {
                     let value = (0..).map_while(give).find(|(key, _)| *key == setting.now);
@@ -895,10 +975,12 @@ impl Rows<'_> {
                     let today = self.known.now.filter(|_| name == DATE_ORDER);
                     let today = today.map(|now| say::date(now, settings.clock.date));
                     let value = today.as_ref().map_or(value, Short::as_str);
+                    let short = short_value(name, setting.now).filter(|_| self.is_short);
+                    let value = short.map_or(value, |words| words.of(language));
                     show(if is_idle { Row::fact(words, value) } else { change.detail(Detail::Choice(value.into())) });
                 }
                 Kind::Number { .. } => {
-                    let value = number(name, setting.now.parse().unwrap_or(0), language);
+                    let value = number(name, setting.now.parse().unwrap_or(0), self.off(), language);
                     // OK does nothing with it, because there is no next one to go to.
                     let row = Row::fact(words, if is_idle { value.as_str() } else { "" });
                     show(if is_idle { row } else { row.detail(Detail::Choice(value.as_str().into())) });

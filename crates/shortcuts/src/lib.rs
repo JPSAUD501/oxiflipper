@@ -89,7 +89,7 @@ pub const PAGES: [Place; 17] = [
     place("settings.sound", Both("Sound", "Som"), Icon::Settings),
     place("settings.lock", Both("Lock", "Bloqueio"), Icon::Settings),
     place("settings.home", Both("Home", "Início"), Icon::Settings),
-    place("settings.line", Both("Status line", "Linha de estado"), Icon::Settings),
+    place("settings.line", Both("Top bar", "Barra do topo"), Icon::Settings),
     place("settings.dolphin", Both("Dolphin", "Golfinho"), Icon::Settings),
     place("look", Both("Look", "Visual"), Icon::Settings),
     place("look.animations", Both("Animations", "Animações"), Icon::Settings),

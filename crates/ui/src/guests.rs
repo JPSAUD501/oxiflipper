@@ -98,6 +98,7 @@ pub trait Guest: Sync {
     }
 
     /// Which of the rows shows more about it, for a question that nobody should answer without that. OK there is no answer.
+    /// The one after the last is Down, for a message that says so with its `more`.
     fn details(&self) -> Option<usize> {
         None
     }
@@ -471,7 +472,8 @@ impl Guests {
         let Some((on, arrival)) = self.here() else { return Next::Leaves };
         if on.stage == Stage::Details && touch != Touch::Hold(Key::Back) {
             if touch == Touch::Press(Key::Back) {
-                let selected = arrival.guest.details().unwrap_or(0);
+                let guest = arrival.guest;
+                let selected = guest.details().unwrap_or(0).min(guest.count().saturating_sub(1));
                 self.on = Some(On { since: now, stage: Stage::Asks { selected }, ..on });
                 return Next::Asks;
             }
@@ -500,7 +502,11 @@ impl Guests {
                 }
                 self.leave()
             }
-            _ if is_ok && guest.details() == Some(selected) => {
+            _ if guest.details().is_some_and(|row| match touch {
+                Touch::Press(Key::Down) => row >= count,
+                _ => is_ok && row == selected,
+            }) =>
+            {
                 self.scroll = Scroll::default();
                 self.on = Some(On { stage: Stage::Details, ..on });
                 Next::Says

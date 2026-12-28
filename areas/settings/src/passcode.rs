@@ -13,6 +13,8 @@ pub(crate) struct Asking {
     stage: Stage,
     steps: [Key; Code::LONGEST],
     given: usize,
+    /// When the last one was.
+    touched: u32,
     /// The two times were not the same.
     is_different: bool,
 }
@@ -46,7 +48,7 @@ pub(crate) enum Given {
 
 impl Asking {
     const fn new(stage: Stage) -> Self {
-        Self { stage, steps: [Key::Ok; Code::LONGEST], given: 0, is_different: false }
+        Self { stage, steps: [Key::Ok; Code::LONGEST], given: 0, touched: 0, is_different: false }
     }
 
     /// What was wrong is counted in the settings, as it is for the lock, so leaving is no way around the wait.
@@ -56,6 +58,13 @@ impl Asking {
 
     pub const fn chosen(length: usize) -> Self {
         Self::new(Stage::New { length })
+    }
+
+    /// With this many of its steps given just now.
+    pub fn with(mut self, steps: &[Key]) -> Self {
+        self.steps.iter_mut().zip(steps).for_each(|(place, step)| *place = *step);
+        self.given = steps.len();
+        self
     }
 
     /// What the one that there is was asked for.
@@ -77,7 +86,7 @@ impl Asking {
         if is_over { 0 } else { self.given }
     }
 
-    pub fn touch(&mut self, touch: Touch, settings: &mut Device) -> Given {
+    pub fn touch(&mut self, touch: Touch, settings: &mut Device, now: u32) -> Given {
         // A slow OK is a step like any other.
         let (Touch::Press(key) | Touch::Hold(key @ Key::Ok)) = touch else { return Given::Going };
         if key == Key::Back || self.after().is_some() && !settings.tries.takes() {
@@ -87,7 +96,7 @@ impl Asking {
         let length = self.length(settings);
         if let Some(step) = self.steps.get_mut(self.given) {
             *step = key;
-            self.given += 1;
+            (self.given, self.touched) = (self.given + 1, now);
         }
         if self.given < length {
             return Given::Going;
@@ -133,6 +142,9 @@ impl Asking {
         };
         let refused_for = tries.refused_for().filter(|_| is_current);
         let (heading, hint) = (sight.say(heading), hint.as_str());
-        to.passcode(name, &Passcode { heading, length, given, refused_for, hint });
+        // Who makes one up sees what was pressed. The one that there is stays a secret.
+        let last = given.checked_sub(1).and_then(|at| self.steps.get(at)).map(|key| (*key, self.touched));
+        let last = last.filter(|_| self.after().is_none());
+        to.passcode(name, &Passcode { heading, length, given, last, refused_for, hint });
     }
 }

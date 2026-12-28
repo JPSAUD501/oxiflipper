@@ -116,7 +116,7 @@ What of Momentum has a place here, and what does not. The names are in [`pieces.
 | `Fonts/Secondary` | the regular letters |
 | `Fonts/BigNumbers` | the numerals |
 | `Fonts/Keyboard`, `Fonts/BatteryPercent` | the letters on the keys of the keyboard, and the number of the battery. Without them, `Secondary` is there too |
-| 17 icons of up to 10 by 10 dots | 14 of our 56 icons |
+| 17 icons of up to 10 by 10 dots | 14 of our 58 icons |
 | the other 255 icons, and the 15 that move | nothing |
 | `Anims` | the animations of the home screen |
 

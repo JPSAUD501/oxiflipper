@@ -62,7 +62,7 @@ choices! {
     /// When another animation takes the place of the one that plays.
     NextOne {
         /// After the time that its author gave it.
-        Due = "due" Both("When it is due", "Na hora dela"),
+        Due = "due" Both("By itself", "Automático"),
         Never = "never" common::NEVER,
         Seconds15 = "15s" Both("In 15 s", "Em 15 s"),
         Seconds30 = "30s" Both("In 30 s", "Em 30 s"),

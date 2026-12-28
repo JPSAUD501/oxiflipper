@@ -3,7 +3,7 @@
 //! What comes by itself about the settings and the device as a whole: the three things that a program may ask for and
 //! never does alone, how an erase of everything went, and what a card brought.
 
-use oxiflipper_design::{Action, Content, Details, Fact, Icon, Name, Question as Asking, Scroll, Signal, View};
+use oxiflipper_design::{Action, Content, Details, Fact, Icon, Name, Question as Asking, Scroll, Signal, Text, View};
 use oxiflipper_ports::machine::Trouble;
 use oxiflipper_protocol::oxi::{Operation, ProblemCode};
 use oxiflipper_storage::Error;
@@ -190,14 +190,15 @@ impl Guest for Asks {
 
     fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>, language: Language) {
         let say = |words: Word| words.of(language);
-        let what = match arrival.number {
-            1 => Short::of(say(ONE_SETTING_OF_IT)),
-            count => crate::say::short!("{count} {}", say(SETTINGS_OF_IT)),
+        let what: Text<48> = match (arrival.number, language) {
+            (1, _) => Text::of(say(USE_THE_ONE)),
+            (count, Language::English) => Text::from_format(format_args!("Use the {count} that came with it?")),
+            (count, Language::Portuguese) => Text::from_format(format_args!("Usar os {count} que vieram nele?")),
         };
         let answers = [Action::press(say(NO)), Action::press(say(DETAILS)), Action::press(say(USE)).commits()];
         let thing = Name(what.as_str());
         let question = Asking { icon: Icon::Settings, thing, words: "", by: "", answers: &answers, selected };
-        to.view("card.asks", &View::new(say(USE_THEM), Content::Question(question)));
+        to.view("card.asks", &View::new(say(SETTINGS_ON_CARD), Content::Question(question)));
     }
 
     fn show_details(
@@ -278,13 +279,8 @@ impl Guest for Told {
     fn show(&self, arrival: &Arrival, _: usize, to: &mut Shown<'_>, language: Language) {
         match self {
             Self::Unreadable => {
-                let name = NOW_IN.of(language);
-                let facts = [Fact::new(name, arrival.thing.as_str())];
-                let details = Details { facts: &facts, scroll: &Scroll::default() };
-                let action = Some(Action::press(GOT_IT.of(language)));
-                let title = SETTINGS_NOT_READ.of(language);
-                let view = View::new(title, Content::Details(details));
-                to.view("card.unreadable", &View { action, ..view });
+                let notice = Notice::new("card.unreadable", Icon::File, CARD, SETTINGS_NOT_READ, KEPT_THE_FILE);
+                notice.ok(GOT_IT, false).more(SEE_WHERE).show(None, to, language);
             }
             Self::NotSaved => {
                 let reasons = [
@@ -301,6 +297,24 @@ impl Guest for Told {
                 notice.show(None, to, language);
             }
         }
+    }
+
+    /// Under the only row, which is OK.
+    fn details(&self) -> Option<usize> {
+        if let Self::Unreadable = self { Some(1) } else { None }
+    }
+
+    fn show_details(
+        &self,
+        arrival: &Arrival,
+        scroll: &Scroll,
+        _: Everything<'_>,
+        to: &mut Shown<'_>,
+        language: Language,
+    ) {
+        let facts = [Fact::new(NOW_IN.of(language), arrival.thing.as_str())];
+        let details = Details { facts: &facts, scroll };
+        to.view("card.unreadable.where", &View::new(SETTINGS_NOT_READ.of(language), Content::Details(details)));
     }
 
     fn scene(&'static self) -> Arrival {
