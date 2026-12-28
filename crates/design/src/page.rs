@@ -258,8 +258,14 @@ impl<'a> Read<'a> {
         match self.written {
             Written::Words => cut_words(self.rest(start), self.room, Weight::Regular),
             Written::Exactly(exactly) => exactly.cut(self.rest(start), self.goes_on(start)),
-            Written::Evenly { cells } => cut_even(self.rest(start), cells),
+            Written::Evenly { cells } => cut_even(self.rest(start), cells - self.indent(start)),
         }
+    }
+
+    /// How many letters further to the right a line begins that goes on from the one over it, so that it looks like none of
+    /// its own.
+    fn indent(&self, start: usize) -> i32 {
+        self.goes_on(start).into()
     }
 
     /// Whether the line that starts here goes on from the one over it, and is none of the text itself.
@@ -284,7 +290,7 @@ impl<'a> Read<'a> {
                 }
                 canvas.write_exactly(&line, if line.goes_on { 2 + exactly.further } else { 2 }, y, Weight::Regular);
             }
-            Written::Evenly { .. } if of > 0 => canvas.write_even(line, 1, y),
+            Written::Evenly { .. } if of > 0 => canvas.write_even(line, 1 + CELL * self.indent(start), y),
             _ => canvas.write(line.trim_end(), 2, y, Align::Left, Weight::Regular),
         }
     }
