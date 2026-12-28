@@ -89,7 +89,15 @@ fn memory() -> Result<String, Box<dyn Error>> {
         return Err("memory.x does not start the flash where the chip does".into());
     }
     let is_behind = env::var_os("OXIFLIPPER_BEHIND_RESIDENT").is_some();
-    Ok(if is_behind { memory.replace(FIRST, BEHIND_RESIDENT) } else { memory })
+    let memory = if is_behind { memory.replace(FIRST, BEHIND_RESIDENT) } else { memory };
+    // An example that has most of the platform in it and no areas needs more that is always there, and less of the arena.
+    println!("cargo::rerun-if-env-changed=OXIFLIPPER_LARGE_EXAMPLE");
+    if env::var_os("OXIFLIPPER_LARGE_EXAMPLE").is_none() {
+        return Ok(memory);
+    }
+    Ok(memory
+        .replace("0x20000000, LENGTH = 56K", "0x20000000, LENGTH = 88K")
+        .replace("0x2000E000, LENGTH = 136K", "0x20016000, LENGTH = 104K"))
 }
 
 fn modules(folder: &Path) -> Result<String, Box<dyn Error>> {

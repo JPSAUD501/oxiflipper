@@ -33,7 +33,7 @@ use crate::{
     files::Home,
     package::{Allowed, Package, load},
 };
-use counter::Question;
+use counter::{Question, Wanted};
 use grants::{Grants, HomeName};
 use index::Index;
 
@@ -68,6 +68,7 @@ pub trait Machine: Door {
 pub struct Opening<'a> {
     card: &'a dyn Card,
     path: &'a str,
+    file: Option<&'a str>,
     folder: &'a HomeName,
     allowed: Allowed,
     memory: Layout,
@@ -84,6 +85,11 @@ impl<'a> Opening<'a> {
         self.allowed
     }
 
+    /// What the person opened it with, from `/ext` on.
+    pub fn file(&self) -> Option<&'a str> {
+        self.file
+    }
+
     /// What it takes while it is open.
     pub fn memory(&self) -> Layout {
         self.memory
@@ -98,7 +104,7 @@ impl<'a> Opening<'a> {
 
     /// Its files, and the rest of the card as far as the person allowed it.
     pub fn home(&self) -> Result<Home<'a>, Trouble> {
-        let home = Home::new(Files::new(self.card), self.folder.as_str(), self.allowed.rights(), None);
+        let home = Home::new(Files::new(self.card), self.folder.as_str(), self.allowed.rights(), self.file);
         home.ok_or(Trouble::Refused(Refusal::Damaged))
     }
 }
@@ -116,9 +122,9 @@ pub struct Keeper<'a, M> {
     grants: Grants,
     machine: M,
     index: Index,
-    /// How the last one ended while nobody waited for it. Whoever asks for the same one hears this, and does not open it
-    /// again.
-    ended: Option<(Key, Result<(), Trouble>)>,
+    /// How the last one ended while nobody waited for it. Whoever asks for the same one, with the same file, hears
+    /// this, and does not open it again.
+    ended: Option<(Wanted, Result<(), Trouble>)>,
 }
 
 /// What is read of a mod before it opens.
@@ -147,8 +153,8 @@ impl<'a, M: Machine> Keeper<'a, M> {
     pub async fn serve(&mut self) {
         let mut waits = None;
         while let Some((counter, question)) = waits.take().or_else(|| self.counters.question()) {
-            if let Question::Open(key) = question {
-                waits = apart(|| self.open(counter, key)).await;
+            if let Question::Open(wanted) = question {
+                waits = apart(|| self.open(counter, wanted)).await;
                 continue;
             }
             self.ended = None;
@@ -169,13 +175,13 @@ impl<'a, M: Machine> Keeper<'a, M> {
     }
 
     /// Gives the question that comes next, when the mod had to close for it.
-    async fn open(&mut self, counter: &'a Counter, key: Key) -> Option<(&'a Counter, Question)> {
-        if let Some((_, end)) = self.ended.take_if(|(ended, _)| *ended == key) {
+    async fn open(&mut self, counter: &'a Counter, wanted: Wanted) -> Option<(&'a Counter, Question)> {
+        if let Some((_, end)) = self.ended.take_if(|(ended, _)| *ended == wanted) {
             counter.finish(end.map(|()| Answer::Done));
             return None;
         }
         self.ended = None;
-        let prepared = match select(apart(|| self.prepare(&key)), counter.given_up()).await {
+        let prepared = match select(apart(|| self.prepare(&wanted.key)), counter.given_up()).await {
             Either::First(Ok(prepared)) => prepared,
             Either::First(Err(trouble)) => {
                 counter.finish(Err(trouble));
@@ -187,7 +193,9 @@ impl<'a, M: Machine> Keeper<'a, M> {
             }
         };
         let Prepared { path, folder, allowed, memory } = &prepared;
-        let opening = Opening { card: self.card, path: path.as_str(), folder, allowed: *allowed, memory: *memory };
+        let file = wanted.file.as_ref().map(Line::as_str);
+        let opening =
+            Opening { card: self.card, path: path.as_str(), file, folder, allowed: *allowed, memory: *memory };
         let mut running = pin!(apart(|| self.machine.run(opening)));
         let mut waits = Some(counter);
         let mut next = None;
@@ -202,20 +210,22 @@ impl<'a, M: Machine> Keeper<'a, M> {
                 Either3::First(end) => {
                     match waits {
                         Some(counter) => counter.finish(end.map(|()| Answer::Done)),
-                        None if next.is_none() => self.ended = Some((key, end)),
+                        None if next.is_none() => self.ended = Some((wanted.clone(), end)),
                         None => {}
                     }
                     // It may have changed what is on the card.
                     self.index.look_again();
                     return next;
                 }
-                Either3::Second((other, question)) => match question {
-                    Question::Open(wanted) if wanted == key && waits.is_none() && next.is_none() => waits = Some(other),
-                    question if self.counters.is_front(other) => {
-                        self.machine.with(|visit| visit.close(self.machine.time()));
-                        next = Some((other, question));
+                Either3::Second((asker, question)) => match question {
+                    Question::Open(other) if other == wanted && waits.is_none() && next.is_none() => {
+                        waits = Some(asker)
                     }
-                    _ => other.finish(Err(Trouble::Busy)),
+                    question if self.counters.is_front(asker) => {
+                        self.machine.with(|visit| visit.close(self.machine.time()));
+                        next = Some((asker, question));
+                    }
+                    _ => asker.finish(Err(Trouble::Busy)),
                 },
                 Either3::Third(()) => {
                     if let Some(counter) = waits.take() {

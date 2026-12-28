@@ -60,5 +60,5 @@ pub use door::{
 pub use failure::Failure;
 pub use files::FileCommands;
 pub use keys::{Move, Pressing, Watching, key_for};
-pub use messages::Messages;
+pub use messages::{Messages, Round};
 pub use path::{LONGEST_PATH, Path};

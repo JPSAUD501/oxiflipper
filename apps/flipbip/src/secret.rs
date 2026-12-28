@@ -16,19 +16,28 @@ impl<const BYTES: usize> Secret<BYTES> {
 
     /// Adds all of it, or nothing when there is no room.
     pub fn push(&mut self, text: &str) -> bool {
-        let Some(place) = self.bytes[self.length..].get_mut(..text.len()) else { return false };
-        place.copy_from_slice(text.as_bytes());
-        self.length += text.len();
-        true
+        push(&mut self.bytes, &mut self.length, text)
     }
 
     pub fn as_str(&self) -> &str {
-        str::from_utf8(&self.bytes[..self.length]).unwrap_or_default()
+        start(&self.bytes, self.length)
     }
 
     pub const fn is_empty(&self) -> bool {
         self.length == 0
     }
+}
+
+/// These two are there once, and not for each length that a secret has.
+fn push(bytes: &mut [u8], length: &mut usize, text: &str) -> bool {
+    let Some(place) = bytes.get_mut(*length..).and_then(|rest| rest.get_mut(..text.len())) else { return false };
+    place.copy_from_slice(text.as_bytes());
+    *length += text.len();
+    true
+}
+
+fn start(bytes: &[u8], length: usize) -> &str {
+    bytes.get(..length).and_then(|bytes| str::from_utf8(bytes).ok()).unwrap_or_default()
 }
 
 impl<const BYTES: usize> Default for Secret<BYTES> {

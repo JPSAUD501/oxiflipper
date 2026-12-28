@@ -21,6 +21,7 @@ repository = "https://github.com/JPSAUD501/oxiflipper"
 publish = false
 
 [workspace.dependencies]
+oxiflipper-animations = { path = "crates/animations" }
 oxiflipper-app = { path = "crates/app" }
 oxiflipper-app-air = { path = "crates/app-air" }
 oxiflipper-app-bluetooth = { path = "crates/app-bluetooth" }
@@ -59,12 +60,14 @@ oxiflipper-link = { path = "crates/link" }
 oxiflipper-modules = { path = "crates/modules" }
 oxiflipper-old-settings = { path = "crates/old-settings" }
 oxiflipper-oracle = { path = "tools/oracle/compare" }
+oxiflipper-packages = { path = "crates/packages" }
 oxiflipper-packs = { path = "crates/packs" }
 oxiflipper-pack = { path = "tools/modules" }
 oxiflipper-parts = { path = "crates/parts" }
 oxiflipper-player = { path = "crates/player" }
 oxiflipper-ports = { path = "crates/ports" }
 oxiflipper-pretend = { path = "crates/pretend" }
+oxiflipper-programs = { path = "crates/programs" }
 oxiflipper-protocol = { path = "crates/protocol" }
 oxiflipper-qr = { path = "crates/qr" }
 oxiflipper-rescue = { path = "crates/rescue" }
@@ -83,6 +86,7 @@ oxiflipper-synth = { path = "crates/synth" }
 oxiflipper-table = { path = "crates/table" }
 oxiflipper-tags = { path = "crates/tags" }
 oxiflipper-terminal = { path = "crates/terminal" }
+oxiflipper-themes = { path = "crates/themes" }
 oxiflipper-theme = { path = "crates/theme" }
 oxiflipper-timepiece = { path = "crates/timepiece" }
 oxiflipper-tones = { path = "crates/tones" }
@@ -92,6 +96,7 @@ oxiflipper-turns = { path = "crates/turns" }
 oxiflipper-typist = { path = "crates/typist" }
 oxiflipper-ui = { path = "crates/ui" }
 oxiflipper-update = { path = "crates/update" }
+oxiflipper-updating = { path = "crates/updating" }
 oxiflipper-usb = { path = "crates/usb" }
 oxiflipper-viewer = { path = "crates/viewer" }
 oxiflipper-voice = { path = "crates/voice" }
@@ -146,6 +151,47 @@ lto = "fat"
 codegen-units = 1
 debug = 2
 
+# All of the firmware together has to fit, and with "s" it is more than 100 KB larger. What cannot be late is done by the
+# timers and the DMA, and not by the speed of a loop.
+[profile.release.package.oxiflipper-firmware]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-ui]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-design]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-area-home]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-area-settings]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-catalog]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-foreman]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-animations]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-storage]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-card]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-files]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-ports]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-services]
+opt-level = "z"
+
 # Scripts wait for people and for radios, and the engine is one of the largest pieces.
 [profile.release.package.oxiflipper-script]
 opt-level = "z"
@@ -168,6 +214,13 @@ opt-level = "z"
 [profile.release.package.oxiflipper-kept]
 opt-level = "z"
 
+# They wait for the card and for the pages of the flash, at the start and when a card comes in.
+[profile.release.package.oxiflipper-choices]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-old-settings]
+opt-level = "z"
+
 # It goes through a theme when the person chooses one, and once at the start.
 [profile.release.package.oxiflipper-theme]
 opt-level = "z"
@@ -177,6 +230,13 @@ opt-level = "z"
 opt-level = "z"
 
 [profile.release.package.k256]
+opt-level = "z"
+
+# For the library that `cargo apps` links every package from. All of an app is in memory while it is open, and this way its
+# code takes a sixth less. What is only for a debugger would make the library ten times as large.
+[profile.apps]
+inherits = "release"
+debug = false
 opt-level = "z"
 
 # They wait for the card or for a person, whatever they do.
@@ -189,6 +249,25 @@ opt-level = "z"
 # Every part is checked while a person waits for its first picture, and most of that wait is this sum.
 [profile.release.package.oxiflipper-hash]
 opt-level = 3
+
+# A program waits for the cable and for the card, and never for these.
+[profile.release.package.oxiflipper-console]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-device]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-led]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-link]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-programs]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-protocol]
+opt-level = "z"
 
 # For the two programs of `firmware/rescue`: one has six pages of the flash, and the other shares the RAM with its work.
 [profile.rescue]

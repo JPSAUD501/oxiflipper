@@ -21,10 +21,11 @@ use embassy_sync::{
     signal::Signal,
 };
 use embassy_time::Timer;
-use oxiflipper_design::Frame;
+use oxiflipper_design::{Frame, HEIGHT, WIDTH};
 use oxiflipper_parts::{
     glass::Glass,
     identity::{Panel, Voltages},
+    panel,
 };
 
 use crate::{
@@ -33,29 +34,9 @@ use crate::{
     turns::Turns,
 };
 
-const SPEED: Hertz = Hertz::mhz(4);
+const SPEED: Hertz = Hertz::khz(panel::KILOHERTZ);
 /// To set DMA up takes longer than these many bytes do.
 const SHORT: usize = 16;
-
-mod command {
-    pub const RESET: u8 = 0xe2;
-    /// 1/9, or 1/7 with the last bit.
-    pub const BIAS: u8 = 0xa2;
-    pub const COLUMNS_NORMAL: u8 = 0xa0;
-    pub const ROWS_REVERSED: u8 = 0xc8;
-    pub const FIRST_LINE_0: u8 = 0x40;
-    /// The resistor ratio in the last three bits.
-    pub const RESISTOR_RATIO: u8 = 0x20;
-    /// The contrast is the next byte, from 0 to 63.
-    pub const CONTRAST: u8 = 0x81;
-    pub const POWER_ON: u8 = 0x2f;
-    pub const SHOW_MEMORY: u8 = 0xa4;
-    pub const DISPLAY_ON: u8 = 0xaf;
-    /// The strip in the last four bits.
-    pub const STRIP: u8 = 0xb0;
-    /// The first column, with its upper half in the last four bits of this one, and its lower half in those of the next.
-    pub const COLUMN: [u8; 2] = [0x10, 0x00];
-}
 
 /// What it has for itself.
 pub struct Wires {
@@ -84,8 +65,6 @@ static IS_LATE: AtomicBool = AtomicBool::new(false);
 static NEW: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// All that was there is done.
 static DONE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
-/// There is a picture that a program does not have yet.
-static DRAWN: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
@@ -110,20 +89,20 @@ pub async fn show(frame: &Frame) {
         PICTURES.store(PICTURES.load(Relaxed).wrapping_add(1), Relaxed);
         IS_LATE.store(true, Relaxed);
         NEW.signal(());
-        DRAWN.signal(());
     }
 }
 
-/// Waits for another picture after the last one that this told of. For one program that shows it too.
-#[allow(dead_code, reason = "only a program sees it")]
-pub async fn drawn() {
-    DRAWN.wait().await;
-}
+/// The bytes that the display has.
+pub type Picture = [u8; WIDTH * HEIGHT / 8];
 
-/// Gives the bytes of the last picture. The next one waits meanwhile.
+/// The last picture, without waiting. It gives nothing while that goes out: see [`is_free`].
 #[allow(dead_code, reason = "only a program sees it")]
-pub async fn picture<T>(with: impl FnOnce(&[u8]) -> T) -> T {
-    with(GLASS.lock().await.picture())
+pub fn look(give: impl FnOnce(&Picture)) {
+    if let Ok(glass) = GLASS.try_lock()
+        && let Some(picture) = glass.picture().as_array()
+    {
+        give(picture);
+    }
 }
 
 /// Waits until the last picture is on the display. Who draws the next one only then never draws one that nobody sees.
@@ -173,12 +152,10 @@ async fn follow(wires: &mut Wires, bus: &Turns<DisplayAndCard>, panel: Panel) ->
     {
         let mut turn = bus.take().await;
         let mut link = Link::new(&mut wires.data, &mut turn);
-        link.command(&[command::RESET, command::COLUMNS_NORMAL, command::ROWS_REVERSED, command::FIRST_LINE_0])?;
-        link.adjust(has)?;
-        link.command(&[command::POWER_ON])?;
+        link.command(&panel::start(has))?;
         GLASS.lock().await.forget();
         link.catch_up().await?;
-        link.command(&[command::SHOW_MEMORY, command::DISPLAY_ON])?;
+        link.command(&panel::ON)?;
     }
     loop {
         NEW.wait().await;
@@ -186,7 +163,7 @@ async fn follow(wires: &mut Wires, bus: &Turns<DisplayAndCard>, panel: Panel) ->
         let mut link = Link::new(&mut wires.data, &mut turn);
         let wanted = wanted(panel);
         if wanted != has {
-            link.adjust(wanted)?;
+            link.command(&panel::adjust(wanted))?;
             has = wanted;
         }
         link.catch_up().await?;
@@ -215,18 +192,11 @@ impl<'t> Link<'t> {
         Self { spi, select: &mut bus.display, data }
     }
 
-    fn adjust(&mut self, Voltages { contrast, ratio, is_bias_seventh }: Voltages) -> Result<(), Error> {
-        let bias = command::BIAS | u8::from(is_bias_seventh);
-        let ratio = command::RESISTOR_RATIO | ratio & 0b111;
-        self.command(&[bias, ratio, command::CONTRAST, contrast.min(Voltages::MOST)])
-    }
-
     /// Sends all that is late.
     async fn catch_up(&mut self) -> Result<(), Error> {
         let mut glass = GLASS.lock().await;
         while let Some((strip, column, pixels)) = glass.next() {
-            let [upper, lower] = command::COLUMN;
-            self.command(&[command::STRIP | strip, upper | column >> 4, lower | column & 0xf])?;
+            self.command(&panel::place(strip, column))?;
             self.pixels(pixels).await?;
             glass.has(strip);
         }

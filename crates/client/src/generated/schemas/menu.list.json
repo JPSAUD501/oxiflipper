@@ -2,7 +2,6 @@
   "name": "menu.list",
   "description": "Lists the rows of the menu \"More\", a few at a time.",
   "effect": "READS",
-  "isPlanned": true,
   "tool": "home_read",
   "inputSchema": {
     "type": "object",

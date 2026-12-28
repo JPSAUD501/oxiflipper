@@ -67,8 +67,8 @@ pub const SCENES: &[Scene] = &[
     Scene { name: "over", card: PLAYED, steps: &[DOWN, DOWN, OK, OK, LOSE, OK, LOSE, OK, LOSE] },
     Scene {
         name: "over, with a best that is not on the card",
-        card: Card::Out,
-        steps: &[DOWN, DOWN, OK, OK, LOSE, OK, LOSE, OK, LOSE, UP],
+        card: EMPTY,
+        steps: &[DOWN, DOWN, OK, OK, Step::PullCard, LOSE, OK, LOSE, OK, LOSE, UP],
     },
     Scene { name: "a game that is paused in the list", card: EMPTY, steps: &[OK, OK, BACK, BACK] },
     Scene { name: "another table would end it", card: EMPTY, steps: &[OK, OK, BACK, BACK, DOWN, DOWN, OK] },

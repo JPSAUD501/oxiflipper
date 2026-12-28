@@ -31,7 +31,7 @@ use crate::{
         store::Store,
     },
     power, radios,
-    rooms::Shelves,
+    rooms::{Rooms, Shelves},
     shared::Shared,
     sleep, watch,
 };
@@ -104,8 +104,9 @@ fn make_first(shared: &'static Shared) -> First {
     let arena = arena();
     let store = store(shared, arena);
     let shelves = Shelves::start(arena, &crate::made::MANIFEST);
+    let begun = App::begin(Rooms(shelves));
     let place = defmt::unwrap!(beside!(Shell<App>, arena));
-    First { arena, store, shelves, shell: interface::shell(place, shelves, store) }
+    First { arena, store, shelves, shell: interface::shell(place, begun, store) }
 }
 
 /// Apart from what is made with it, which would need the room for a second one on the stack.
@@ -157,7 +158,7 @@ async fn begin(parts: Parts, first: First) {
     let (finder, links) = air(roles, store, arena);
     presence::start(tasks, shared, roles, store, desks.pairings, &ports::clock::Ticking);
     let country = country(identity.region, arena);
-    let choices = choices(store, arena);
+    let choices = choices(store);
     platform::settings::start(tasks, keeper, desks.settings, choices, country);
     let given = Given {
         shared,
@@ -220,14 +221,14 @@ fn card_keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena
 
 /// As the owners.
 #[inline(never)]
-fn choices(store: &'static Store, arena: &'static Arena) -> &'static Choices {
-    defmt::unwrap!(beside!(Choices, arena)).write(Choices::new(store))
+fn choices(store: &'static Store) -> &'static Choices {
+    defmt::unwrap!(cortex_m::singleton!(: Choices = Choices::new(store)))
 }
 
 /// As the owners.
 #[inline(never)]
 fn country(factory: Option<Region>, arena: &'static Arena) -> &'static Country {
-    defmt::unwrap!(beyond!(Country, arena)).write(Country::new(factory))
+    defmt::unwrap!(beside!(Country, arena)).write(Country::new(factory))
 }
 
 /// What goes on by itself in the second core's radio, and who is there. The beacon that the person left on goes out from

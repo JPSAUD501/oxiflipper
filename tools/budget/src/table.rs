@@ -4,10 +4,11 @@
 
 use std::cmp::Reverse;
 
+use oxiflipper_pack::{number, stack::Depth};
+
 use crate::FLASH;
 use crate::measure::{Crates, Measure, Part, Ways};
 use crate::parts::{PLANNED, kind_of};
-use crate::stack::Depth;
 
 /// With what changed since `before`, when there is one.
 pub fn write(now: &Measure, before: Option<&Measure>) -> String {
@@ -91,18 +92,6 @@ pub fn crates(now: &Crates, before: Option<&Crates>) -> String {
     let gone = before.into_iter().flatten().filter(|(name, _)| !now.contains_key(*name));
     lines.extend(gone.map(|(name, bytes)| row([name, &cell(0, Some(*bytes))])));
     lines.join("\n")
-}
-
-pub fn number(number: u64) -> String {
-    let digits = number.to_string();
-    let mut text = String::new();
-    for (at, digit) in digits.chars().enumerate() {
-        if at > 0 && (digits.len() - at).is_multiple_of(3) {
-            text.push(',');
-        }
-        text.push(digit);
-    }
-    text
 }
 
 fn line_of(name: &str, now: &Part, arena: u64, before: Option<&Part>) -> String {

@@ -95,6 +95,7 @@ impl<A: App> Shell<A> {
     /// The same for the screens, without the command line on the cable, which uses none of them.
     fn is_acting_here(&self) -> bool {
         self.acted.is_some()
+            || self.is_lent_in_front()
             || self.is_beside_acting()
             || self.opens_for_program()
             || self.pending.as_ref().is_some_and(|pending| pending.by == By::Agent)
@@ -111,6 +112,9 @@ impl<A: App> Shell<A> {
     ///
     /// All of that is over when this returns. So no later Back finds anything of the program that would spend it again.
     pub(super) fn stop_program(&mut self) -> bool {
+        if self.take_lent_back() {
+            return true;
+        }
         // What breaks when it stops halfway goes on, but not what still waits for the job before it.
         if !self.is_covered() && self.app.nature().says == Says::Critical && self.pending.is_none() {
             return false;

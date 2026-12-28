@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{
-    Battery, Canvas, Content, Gauge, Mark, Status, View,
+    Battery, Canvas, Content, Gauge, Label, Launcher, Mark, Progress, Status, Turn, View,
     system::{Lock, Passcode, Prompt},
 };
 
@@ -9,6 +9,7 @@ use crate::{
     arrows::AtHome,
     beside::{Goes, Marks},
     condition::Condition,
+    guests::Arrival,
     sdcard::SdCard,
     settings::Settings,
 };
@@ -31,13 +32,22 @@ impl<'a> Known<'a> {
         self.marks_with(settings, false, false)
     }
 
+    /// The marks that also come over a screen without a line of its own: that somebody looks along, and what goes on.
+    pub(crate) fn marks_beside(&self) -> Marks {
+        self.add_beside(Marks::default())
+    }
+
+    fn add_beside(&self, marks: Marks) -> Marks {
+        let is_watched = self.condition.is_some_and(|condition| condition.programs.is_watching);
+        marks.add(is_watched.then_some(Mark::Watched)).goes(self.goes)
+    }
+
     pub(crate) fn marks_with(&self, settings: &Settings, is_locked: bool, is_waiting: bool) -> Marks {
         // Whoever holds it has to know that a cable can use it, whatever the line is to show.
         let is_open = is_locked && (settings.lock.usb || settings.lock.bluetooth);
-        let marks = Marks::default()
-            .add(is_waiting.then_some(Mark::Waiting))
-            .add(is_open.then_some(Mark::OpenWhileLocked))
-            .goes(self.goes);
+        let marks =
+            Marks::default().add(is_waiting.then_some(Mark::Waiting)).add(is_open.then_some(Mark::OpenWhileLocked));
+        let marks = self.add_beside(marks);
         if !settings.line.marks {
             return marks;
         }
@@ -47,11 +57,14 @@ impl<'a> Known<'a> {
             None | Some(SdCard::Ready { .. }) => None,
         };
         let is_connected = self.condition.is_some_and(|condition| condition.is_connected);
+        let programs = self.condition.map(|condition| condition.programs).unwrap_or_default();
         marks
             .add(is_locked.then_some(Mark::Locked))
             .add(card)
             .add((settings.sound == Some(false)).then_some(Mark::Silent))
             .add(is_connected.then_some(Mark::Connected))
+            .add(programs.by_cable.then_some(Mark::Cable))
+            .add(programs.by_module.then_some(Mark::Module))
     }
 
     /// The line at the top, with these marks. While nobody knows the time and the battery it has nothing else in it, and
@@ -72,6 +85,17 @@ pub(crate) enum Seen<'a> {
     Prompt(&'a Prompt<'a>),
     Lock(&'a Lock<'a>),
     Passcode(&'a Passcode<'a>),
+    Launcher {
+        title: &'a str,
+        launcher: &'a Launcher<'a>,
+        turn: Turn,
+    },
+    /// A picture with words in it, which nobody could read from the picture.
+    Speaking {
+        view: &'a View<'a>,
+        words: Label<'a>,
+        passes: bool,
+    },
 }
 
 /// Whoever looks at it.
@@ -86,19 +110,37 @@ pub struct Shown<'a> {
     eye: &'a mut dyn Eye,
     area: &'static str,
     known: Known<'a>,
+    left: Option<u8>,
 }
 
 impl<'a> Shown<'a> {
     pub(crate) fn to(eye: &'a mut dyn Eye, known: Known<'a>) -> Self {
-        Self { eye, area: "", known }
+        Self { eye, area: "", known, left: None }
     }
 
     pub const fn known(&self) -> Known<'a> {
         self.known
     }
 
+    /// For a [`Guest`](crate::Guest) that counts down: how much of its time is left, as its picture shows it.
+    pub fn left(&self) -> Option<Progress> {
+        self.left.map(Progress::Left)
+    }
+
     pub fn view(&mut self, name: &'static str, view: &View<'_>) {
         self.eye.see(self.area, name, Seen::View(view));
+    }
+
+    /// The main menu in the style of the person, who holds the device this way. A program reads it as a list, whatever
+    /// it looks like, and the title is for that one.
+    pub fn launcher(&mut self, name: &'static str, title: &str, launcher: &Launcher<'_>, turn: Turn) {
+        self.eye.see(self.area, name, Seen::Launcher { title, launcher, turn });
+    }
+
+    /// A picture of its own that says something, such as the dolphin with its bubble. `passes` is for words that come and
+    /// go by themselves, so that they make no other screen for a program that reads it.
+    pub fn speaking(&mut self, name: &'static str, view: &View<'_>, words: Label<'_>, passes: bool) {
+        self.eye.see(self.area, name, Seen::Speaking { view, words, passes });
     }
 
     pub fn prompt(&mut self, name: &'static str, prompt: &Prompt<'_>) {
@@ -113,7 +155,12 @@ impl<'a> Shown<'a> {
 
     /// For a screen of this area. The registry gives it.
     pub fn of(&mut self, area: &'static str) -> Shown<'_> {
-        Shown { eye: self.eye, area, known: self.known }
+        Shown { eye: self.eye, area, known: self.known, left: None }
+    }
+
+    /// For a guest that came at `since`.
+    pub(crate) fn of_guest(&mut self, arrival: &Arrival, since: u32, now: u32) -> Shown<'_> {
+        Shown { left: arrival.percent_left(since, now), ..self.of(arrival.guest().area()) }
     }
 }
 
@@ -149,10 +196,13 @@ impl Painter<'_, '_> {
 impl Eye for Painter<'_, '_> {
     fn see(&mut self, _: &'static str, _: &'static str, seen: Seen<'_>) {
         match seen {
-            Seen::View(view) => self.view(view),
+            Seen::View(view) | Seen::Speaking { view, .. } => self.view(view),
             Seen::Prompt(prompt) => prompt.draw(self.canvas),
             Seen::Lock(lock) => lock.draw(self.canvas),
             Seen::Passcode(passcode) => passcode.draw(self.canvas),
+            Seen::Launcher { title, launcher, .. } => {
+                self.view(&View::new(title, Content::Drawing(&|canvas| launcher.draw(canvas))));
+            }
         }
     }
 }

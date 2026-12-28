@@ -16,7 +16,7 @@ mod tests;
 
 use oxiflipper_design::{
     Action, Canvas, Content, Detail, Icon, Key, Line, List, Message, Name, Page, Picture, Question, Row, Scroll, Touch,
-    View, step,
+    Turn, View, step,
 };
 use oxiflipper_files::Kind;
 use oxiflipper_kit::{
@@ -41,10 +41,14 @@ static KEPT: Kept<1> = Kept {
 pub struct VideoPlayer {
     screen: Screen,
     home: usize,
-    film: Option<Film>,
+    film: Film,
+    /// There is one in `film`.
+    has_film: bool,
     volume: u8,
     /// What the card has of it.
     saved: u8,
+    /// In portrait, whether a wide video has the whole display and lies along it.
+    is_whole: bool,
     /// Which list the last video came from.
     is_from_card: bool,
     /// It was opened with a file, so there is no first screen to go back to.
@@ -83,11 +87,15 @@ enum Home {
 const HOME: [Home; 4] = [Home::GoOn, Home::Videos, Home::Card, Home::How];
 
 impl Film {
-    fn open(file: &str, with: &mut With<'_>) -> Result<Self, Wrong> {
-        let mut reel = Reel::open(with.files, file)?;
-        reel.go_to(0, file, with);
-        let file = Line::from_format(format_args!("{file}"));
-        Ok(Self { file, reel, wakes: with.now, place_until: None, volume_until: None })
+    const NONE: Self = Self { file: Line::EMPTY, reel: Reel::EMPTY, wakes: 0, place_until: None, volume_until: None };
+
+    /// Takes the place of the one that was here, when it is a video. All of it is too large to be there twice.
+    fn open(&mut self, file: &str, with: &mut With<'_>) -> Result<(), Wrong> {
+        self.reel.open(with.files, file)?;
+        self.reel.go_to(0, file, with);
+        self.file = Line::from_format(format_args!("{file}"));
+        (self.wakes, self.place_until, self.volume_until) = (with.now, None, None);
+        Ok(())
     }
 
     fn play(&mut self, with: &mut With<'_>) {
@@ -122,12 +130,19 @@ impl Film {
 }
 
 impl VideoPlayer {
+    fn film(&self) -> Option<&Film> {
+        self.has_film.then_some(&self.film)
+    }
+
+    fn film_mut(&mut self) -> Option<&mut Film> {
+        self.has_film.then_some(&mut self.film)
+    }
+
     fn load(&mut self, file: &str, with: &mut With<'_>) -> Change {
-        self.screen = match Film::open(file, with) {
-            Ok(mut film) => {
-                film.play(with);
-                self.film = Some(film);
-                self.home = 0;
+        self.screen = match self.film.open(file, with) {
+            Ok(()) => {
+                self.film.play(with);
+                (self.has_film, self.home) = (true, 0);
                 Screen::Player
             }
             Err(wrong) => Screen::Problem(wrong),
@@ -136,7 +151,7 @@ impl VideoPlayer {
     }
 
     fn again(&mut self, from: Option<u32>, with: &mut With<'_>) -> Change {
-        let Some(film) = &mut self.film else { return Change::Stay };
+        let Some(film) = self.film_mut() else { return Change::Stay };
         if let Some(from) = from {
             film.reel.go_to(from, film.file.as_str(), with);
         }
@@ -146,7 +161,7 @@ impl VideoPlayer {
     }
 
     fn stop(&mut self, with: &mut With<'_>) {
-        if let Some(film) = &mut self.film {
+        if let Some(film) = self.film_mut() {
             film.pause(with);
         }
         // What it could not save is not worth an interruption.
@@ -156,13 +171,13 @@ impl VideoPlayer {
     }
 
     fn rows(&self) -> &'static [Home] {
-        if self.film.is_some() { &HOME } else { &HOME[1..] }
+        if self.has_film { &HOME } else { &HOME[1..] }
     }
 
     fn browse(&mut self, is_from_card: bool, words: &'static Words) -> Change {
         self.is_from_card = is_from_card;
         Change::Ask(if is_from_card {
-            let at = self.film.as_ref().map(|film| film.file.clone());
+            let at = self.film().map(|film| film.file.clone());
             Ask::Browse { title: words.card, ends: &[ENDS], empty: words.nothing, top: "/ext", at }
         } else {
             Ask::File { title: words.videos, ends: ENDS, empty: words.no_videos }
@@ -188,8 +203,15 @@ impl VideoPlayer {
     }
 
     fn touch_player(&mut self, touch: Touch, with: &mut With<'_>) -> Change {
-        let Some(film) = &mut self.film else { return Change::Stay };
+        let Some(film) = self.has_film.then_some(&mut self.film) else { return Change::Stay };
+        let can_turn = with.turn == Turn::Portrait && film.reel.video.is_wide();
+        if can_turn && touch == Touch::Hold(Key::Ok) {
+            self.is_whole = !self.is_whole;
+            return Change::Moved;
+        }
         let (Touch::Press(key) | Touch::Repeat(key)) = touch else { return Change::Stay };
+        // The person turned the device to see it, and the keys with it.
+        let key = if can_turn && self.is_whole { with.turn.pressed(key) } else { key };
         match key {
             Key::Up | Key::Down => {
                 self.volume =
@@ -211,7 +233,7 @@ impl VideoPlayer {
         let rows = self.rows();
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match rows[at] {
             Home::GoOn => {
-                let Some(film) = &self.film else { return };
+                let Some(film) = self.film() else { return };
                 let name = Name(name_of(film.file.as_str(), ENDS));
                 let at = time(film.reel.video.seconds(film.reel.at()));
                 show(
@@ -259,6 +281,12 @@ impl App for VideoPlayer {
             steps: &[OK, OK, Step::Hold(Key::Down), Step::Hold(Key::Right), Step::Hold(Key::Down)],
         },
         Scene { name: "in its pause", card: FILMS, steps: &[OK, OK, OK] },
+        Scene { name: "over the whole display", card: FILMS, steps: &[OK, OK, WHOLE, Step::Wait(700)] },
+        Scene {
+            name: "it goes further there",
+            card: FILMS,
+            steps: &[OK, OK, WHOLE, Step::Hold(Key::Left), Step::Press(Key::Down)],
+        },
         Scene { name: "to go on with it", card: FILMS, steps: &[OK, OK, Step::Press(Key::Back)] },
         Scene { name: "at its end", card: FILMS, steps: &[OK, OK, Step::Wait(5_000)] },
         Scene { name: "how to make one", card: FILMS, steps: &[Step::Press(Key::Up), OK] },
@@ -270,21 +298,30 @@ impl App for VideoPlayer {
         Scene { name: "the card is pulled out", card: FILMS, steps: &[OK, OK, Step::PullCard, Step::Wait(4_000)] },
     ];
 
-    fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
+    const CLOSED: Option<Self> = Some(Self {
+        screen: Screen::Home,
+        home: 0,
+        film: Film::NONE,
+        has_film: false,
+        volume: LOUDEST,
+        saved: LOUDEST,
+        is_whole: false,
+        is_from_card: false,
+        has_no_home: false,
+    });
+
+    fn begin(&mut self, file: Option<&str>, with: &mut With<'_>) {
         let volume = KEPT.read(with.files)[0].min(LOUDEST);
-        let has_no_home = file.is_some();
-        let (screen, saved) = (Screen::Home, volume);
-        let mut app = Self { screen, home: 0, film: None, volume, saved, is_from_card: false, has_no_home };
+        (self.volume, self.saved, self.has_no_home) = (volume, volume, file.is_some());
         if let Some(file) = file {
-            app.load(file, with);
+            self.load(file, with);
         }
-        app
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
         let words = WORDS.of(language);
-        let name = self.film.as_ref().map_or("", |film| name_of(film.file.as_str(), ENDS));
-        match (&self.screen, &self.film) {
+        let name = self.film().map_or("", |film| name_of(film.file.as_str(), ENDS));
+        match (&self.screen, self.film()) {
             (Screen::Home, _) => self.show_home(words, show),
             (Screen::How(scroll), _) => {
                 show(&View::new(words.help, Content::Page(Page::new(words.how, scroll))));
@@ -300,6 +337,8 @@ impl App for VideoPlayer {
                     volume: self.volume,
                     shows_place: !plays || film.place_until.is_some(),
                     shows_volume: film.volume_until.is_some(),
+                    is_whole: self.is_whole && film.reel.video.is_wide(),
+                    hint: words.whole,
                 };
                 show(&View::new(Name(name), Content::Drawing(&|canvas: &mut Canvas<'_>| player.draw(canvas))));
             }
@@ -354,7 +393,8 @@ impl App for VideoPlayer {
         if self.has_no_home || matches!(self.screen, Screen::Home) {
             return None;
         }
-        if let (Screen::Over { .. }, Some(film)) = (&self.screen, &mut self.film) {
+        if let (Screen::Over { .. }, true) = (&self.screen, self.has_film) {
+            let film = &mut self.film;
             // The first screen offers it from its start.
             film.reel.go_to(0, film.file.as_str(), with);
         }
@@ -370,13 +410,13 @@ impl App for VideoPlayer {
     }
 
     fn wakes(&self) -> Option<u32> {
-        let film = self.film.as_ref()?;
+        let film = self.film()?;
         let looks = film.place_until.is_some() || film.volume_until.is_some();
         (film.reel.is_playing() || looks).then_some(film.wakes)
     }
 
     fn wake(&mut self, with: &mut With<'_>) -> Change {
-        let Some(film) = &mut self.film else { return Change::Stay };
+        let Some(film) = self.has_film.then_some(&mut self.film) else { return Change::Stay };
         film.wakes = with.now.wrapping_add(film.reel.pace());
         let has_cleared = film.clear(with.now);
         if film.reel.is_playing() {
@@ -389,7 +429,7 @@ impl App for VideoPlayer {
                 }
                 Err(trouble) => {
                     film.reel.stop(with);
-                    self.film = None;
+                    self.has_film = false;
                     self.screen = Screen::Problem(Wrong::Card(trouble));
                     return Change::Opened;
                 }
@@ -401,7 +441,7 @@ impl App for VideoPlayer {
 
     fn samples(&mut self, into: &mut [i16], with: &mut With<'_>) -> usize {
         let volume = self.volume;
-        self.film.as_mut().map_or(0, |film| film.reel.give(into, volume, film.file.as_str(), with))
+        self.film_mut().map_or(0, |film| film.reel.give(into, volume, film.file.as_str(), with))
     }
 
     fn pause(&mut self, with: &mut With<'_>) {
@@ -413,11 +453,13 @@ impl App for VideoPlayer {
     }
 
     fn keeps_light(&self) -> bool {
-        self.film.as_ref().is_some_and(|film| film.reel.is_playing())
+        self.film().is_some_and(|film| film.reel.is_playing())
     }
 }
 
 const OK: Step = Step::Press(Key::Ok);
+/// In portrait. In landscape it has the whole display from the start.
+const WHOLE: Step = Step::Hold(Key::Ok);
 
 const FILMS: Card = Card::In(&[("Ball.bnd", example::BALL), ("Trip.bnd", example::BALL)]);
 const OTHER: Card = Card::In(&[("Film.bnd", "This is what a text looks like")]);

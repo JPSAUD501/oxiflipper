@@ -41,6 +41,7 @@ mod machine;
 mod memory;
 mod near;
 mod packets;
+mod parts;
 mod radio;
 mod tasks;
 mod things;
@@ -61,6 +62,7 @@ pub use links::Links;
 pub use machine::Machine;
 pub use memory::{Heap, Small};
 pub use near::Near;
+pub use parts::Parts;
 pub use radio::Radio;
 pub use tasks::{Pause, Tasks, run};
 pub use things::{Backlight, Battery, Beacons, Person, Random, Said, Speaker, Store};
@@ -86,6 +88,7 @@ pub struct Device {
     pub disk: Disk,
     pub cable: Cable,
     pub machine: Machine,
+    pub parts: Parts,
     pub beacons: Beacons,
     pub header: Header,
     pub backlight: Backlight,
@@ -95,10 +98,10 @@ pub struct Device {
 
 impl Device {
     pub fn new() -> Self {
-        let clock = Clock::new();
-        let ear = Ear::new();
+        let (clock, card, ear) = (Clock::new(), Card::new(), Ear::new());
         Self {
-            card: Card::new(),
+            parts: Parts::new(card.clone()),
+            card,
             contacts: Contacts::new(ear.clone()),
             ear,
             emitter: Emitter::new(clock.clone()),

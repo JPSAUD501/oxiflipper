@@ -137,12 +137,12 @@ mod made {
 
 use areas::App;
 use arena::Arena;
+use beside::beside;
 use board::Board;
 use interface::Around;
-use beside::beside;
 use platform::{chosen::Keepers, jobs::Foreman, presence, region::Country};
 use ports::store::Store;
-use rooms::Shelves;
+use rooms::{Rooms, Shelves};
 use shared::Shared;
 
 const HEARD: usize = 128;
@@ -209,7 +209,7 @@ fn around(shared: &'static Shared, keeper: &'static card::Keeper, identity: &Ide
     let shelves = Shelves::start(arena, &made::MANIFEST);
     let place = defmt::unwrap!(beside!(Shell<App>, arena));
     Around {
-        shell: interface::shell(place, shelves, store),
+        shell: interface::shell(place, App::begin(Rooms(shelves)), store),
         foreman: defmt::unwrap!(cortex_m::singleton!(: Foreman = Foreman::new())),
         settings,
         keeper,

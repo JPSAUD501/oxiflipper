@@ -3,21 +3,32 @@
 //! The area of files from the key to the blocks of the card, with keys and with a program. The card is a pretend one with
 //! a real file system on it, and who does each work is what runs on the device.
 
-use std::cell::{Cell, RefCell};
+use std::{
+    cell::{Cell, RefCell},
+    future::Future as _,
+    pin::pin,
+    rc::Rc,
+    task::{Context, Poll, Waker},
+};
 
 use oxiflipper_app::{Job, Needs, News, Runner};
-use oxiflipper_area_files::{Found as Fact, Worker};
+use oxiflipper_area_files::{self as area, Found as Fact, Worker};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
-use oxiflipper_ports::{Desk, Slot, serve};
-use oxiflipper_pretend::{Device as Hardware, Tasks};
-use oxiflipper_protocol::oxi::{Effect, FileDelete, JobFound, ProblemCode, Request, ScreenContent, ScreenRow};
-use oxiflipper_storage::Storage;
+use oxiflipper_ports::{Desk, Slot, mods::Mods, serve};
+use oxiflipper_pretend::{Device as Hardware, Tasks, run};
+use oxiflipper_protocol::oxi::{
+    Effect, FileCopy, FileDelete, JobFound, OnTaken, ProblemCode, Request, ScreenContent, ScreenRow,
+};
+use oxiflipper_storage::{BLOCK, Block, Blocks, Fault, Storage};
 use oxiflipper_ui::{App as _, Ending, Language, Order, SdCard, Told};
+use oxiflipper_update::Workspace;
 
 mod device;
+mod shelf;
 
 use device::{Device, Held, System};
+use shelf::{Item, Pretend, item};
 
 struct Port {
     device: Device,
@@ -26,6 +37,7 @@ struct Port {
 
 struct World {
     hardware: Hardware,
+    mods: Pretend,
     jobs: u32,
     /// What did not end yet: it waits for a card.
     going: Option<Order<Work>>,
@@ -59,7 +71,22 @@ impl World {
 
     /// Does it until it ends, or until only something from outside can help.
     fn work(&mut self, order: &Order<Work>, held: &mut Held) -> (Vec<Told<Found>>, Option<Ending>) {
-        let (Work::Files(work), Held::Files(held)) = (&order.work, held) else { panic!("nothing else has any work") };
+        let (work, held) = match (&order.work, held) {
+            (Work::Files(work), Held::Files(held)) => (work, held),
+            (Work::Mods(work), _) => {
+                let mut told = Vec::new();
+                let tell = &mut |one: Told<_>| {
+                    if let Told::Found(found) = one {
+                        told.push(Told::Found(Found::Mods(found)));
+                    }
+                };
+                let mut mods = Mods::new(&self.mods);
+                let ended = pin!(work.run(&mut mods, None, tell)).poll(&mut Context::from_waker(Waker::noop()));
+                let Poll::Ready(ending) = ended else { panic!("the pretend one answers at once") };
+                return (told, Some(ending));
+            }
+            _ => panic!("nothing else has any work"),
+        };
         let Hardware { card, clock, .. } = &self.hardware;
         let (desk, runner) = (Desk::new(), Runner::<(), Fact, 4>::new());
         let (told, ending) = (RefCell::new(Vec::new()), Cell::new(None));
@@ -77,7 +104,8 @@ impl World {
                 let (running, ()) = runner.next().await;
                 let tell = running.tell();
                 let worker = Worker { card: &desk, clock, stop: running.stop(), tell: &tell };
-                ending.set(running.run(clock, || worker.run(work, held, order.permit.as_ref())).await);
+                let mut space = Box::new(Workspace::new());
+                ending.set(running.run(clock, || worker.run(work, held, order.permit.as_ref(), &mut space)).await);
             });
             tasks.add(async {
                 loop {
@@ -99,7 +127,7 @@ impl Port {
     fn new(files: &[(&str, &[u8])]) -> Self {
         let hardware = Hardware::new();
         files.iter().for_each(|(path, bytes)| hardware.card.put(path, bytes));
-        let world = World { hardware, jobs: 0, going: None };
+        let world = World { hardware, mods: Pretend::new(), jobs: 0, going: None };
         let device = Device::new(System::default(), Turn::Landscape, Language::English);
         let mut port = Self { device, world };
         port.device.shell.favorites.fill(std::iter::empty());
@@ -301,6 +329,23 @@ fn a_favorite_stays_one_under_another_name_and_in_a_new_folder() {
 }
 
 #[test]
+fn a_script_keeps_its_keyboard_under_another_name() {
+    let kept = "Filetype: Oxiflipper Script Keyboards\nVersion: 1\n/a.txt: pt-BR\n/b.txt: de-DE\n";
+    let list = "badusb/.oxi.keyboards";
+    let mut port = Port::new(&[("badusb/a.txt", b"STRING a"), ("badusb/b.txt", b""), (list, kept.as_bytes())]);
+    port.choose("badusb");
+    port.choose("a.txt");
+    port.choose("Rename");
+    port.press(Key::Ok);
+    port.save();
+    port.wait(1500);
+    assert_eq!(port.names("badusb"), [".oxi.keyboards", "aa.txt", "b.txt"]);
+    let now = port.world.hardware.card.file(list).expect("it is there");
+    let now = String::from_utf8(now).expect("text");
+    assert_eq!(now, kept.replace("/a.txt: pt-BR\n", "") + "/aa.txt: pt-BR\n");
+}
+
+#[test]
 fn a_card_that_is_pulled_out_is_asked_for_and_the_list_is_there_when_it_is_back() {
     let mut port = Port::new(&[("infrared/TV.ir", b"tv")]);
     port.world.hardware.card.pull_out();
@@ -314,11 +359,256 @@ fn a_card_that_is_pulled_out_is_asked_for_and_the_list_is_there_when_it_is_back(
 }
 
 #[test]
+fn a_folder_shows_as_the_options_say() {
+    let mut port = Port::new(&[(".int/level", b"1"), ("notes/b/deep.txt", b"b"), ("notes/a.txt", b"a")]);
+    let rows = |port: &mut Port| port.device.rows().into_iter().map(|(words, _)| words).collect::<Vec<_>>();
+    // From the folder to the options and back, with these keys there.
+    let change = |port: &mut Port, words, times| {
+        port.choose("More");
+        port.choose("Options");
+        port.choose(words);
+        (1..times).for_each(|_| port.press(Key::Ok));
+        port.press(Key::Back);
+        while port.screen() != "files.list" {
+            port.press(Key::Back);
+        }
+    };
+    let title = |port: &mut Port| {
+        port.device.shell.look(0).lend(|screen| screen.title.map(|title| title.text.to_owned())).unwrap_or_default()
+    };
+    assert_eq!(rows(&mut port), ["notes", "More"]);
+    change(&mut port, "Hidden", 1);
+    assert_eq!(rows(&mut port), [".int", "notes", "More"]);
+    port.choose(".int");
+    assert_eq!(rows(&mut port), ["level", "More"]);
+    port.press(Key::Back);
+
+    port.choose("notes");
+    assert_eq!(
+        (title(&mut port).as_str(), rows(&mut port)),
+        ("notes", ["b", "a.txt", "More"].map(String::from).into())
+    );
+    change(&mut port, "Order", 1);
+    assert_eq!(rows(&mut port), ["a.txt", "b", "More"]);
+    for shown in ["/e/notes", "/ext/notes", "Files"] {
+        change(&mut port, "Path", 1);
+        assert_eq!(title(&mut port), shown);
+    }
+}
+
+/// The blocks of a disk image.
+#[derive(Clone)]
+struct Disk(Rc<RefCell<Vec<Block>>>);
+
+impl Disk {
+    /// One of 1 MB with this file in it.
+    fn image_with(path: &str, bytes: &[u8]) -> Vec<u8> {
+        let disk = Self(Rc::new(RefCell::new(vec![[0; BLOCK]; 2048])));
+        let mut computer = Storage::new(disk.clone());
+        run(async {
+            computer.format("DISK", 1, &mut |_| {}).await?;
+            let mut save = computer.save(path).await?;
+            save.write(bytes).await?;
+            save.finish().await?;
+            computer.unmount().await
+        })
+        .expect("room for it");
+        disk.0.borrow().concat()
+    }
+
+    fn file_in(image: &[u8], path: &str) -> Option<Vec<u8>> {
+        let disk = Self(Rc::new(RefCell::new(image.as_chunks().0.to_vec())));
+        let mut computer = Storage::new(disk);
+        run(async {
+            computer.mount().await.expect("a disk");
+            let mut file = computer.open(path).await.ok()?;
+            let mut bytes = vec![0; file.size() as usize];
+            computer.read(&mut file, 0, &mut bytes).await.expect("the whole file");
+            Some(bytes)
+        })
+    }
+}
+
+impl Blocks for Disk {
+    async fn start(&mut self) -> Result<(), Fault> {
+        Ok(())
+    }
+
+    fn count(&self) -> u32 {
+        self.0.borrow().len() as u32
+    }
+
+    async fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
+        into.copy_from_slice(&self.0.borrow()[first as usize..][..into.len()]);
+        Ok(())
+    }
+
+    async fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
+        self.0.borrow_mut()[first as usize..][..from.len()].copy_from_slice(from);
+        Ok(())
+    }
+
+    async fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
+        self.0.borrow_mut()[first as usize..][..count as usize].fill([0; BLOCK]);
+        Ok(())
+    }
+}
+
+#[test]
+fn a_disk_image_is_a_folder_that_things_go_into_and_out_of() {
+    const PACK: &[u8] = include_bytes!("../../update/tests/momentum/package/resources.tar.gz");
+    let image = Disk::image_with("LEIAME.TXT", b"old");
+    let files = [("Old.img", &image[..]), ("nfc/Casa.nfc", b"card"), ("bad.img", b"nothing"), ("pack.tgz", PACK)];
+    let mut port = Port::new(&files);
+    port.choose("Old.img");
+    port.choose("Open");
+    assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "LEIAME.TXT"));
+    port.choose("LEIAME.TXT");
+    port.choose("Copy");
+    port.choose("nfc");
+    port.choose("Copy here");
+    port.wait(1500);
+    assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "LEIAME.TXT"));
+    assert_eq!(port.world.hardware.card.file("nfc/LEIAME.TXT").as_deref(), Some(&b"old"[..]));
+
+    port.press(Key::Up);
+    port.choose("Casa.nfc");
+    port.choose("Move to");
+    port.choose("Old.img");
+    port.choose("Put here");
+    port.wait(1500);
+    assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "Casa.nfc"));
+    let file = |port: &Port| Disk::file_in(&port.world.hardware.card.file("Old.img").expect("the image"), "Casa.nfc");
+    assert_eq!((file(&port).as_deref(), port.names("nfc")), (Some(&b"card"[..]), vec!["LEIAME.TXT".to_owned()]));
+
+    // There is no trash in it.
+    port.choose("Casa.nfc");
+    port.choose("Delete");
+    port.choose("Delete");
+    port.wait(1500);
+    assert_eq!((port.selected().as_str(), file(&port)), ("LEIAME.TXT", None));
+    port.press(Key::Back);
+    assert_eq!(port.selected(), "Old.img");
+    port.choose("pack.tgz");
+    port.choose("Unpack");
+    port.choose("Old.img");
+    port.choose("Unpack here");
+    port.wait(1500);
+    assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "pack"));
+    let image = port.world.hardware.card.file("Old.img").expect("the image");
+    let remote = Disk::file_in(&image, "pack/infrared/assets/tv.ir");
+    assert_eq!(remote, Some(b"Filetype: IR library file\nVersion: 1\n# Model\n".repeat(40)));
+    port.press(Key::Back);
+    port.choose("bad.img");
+    port.choose("Open");
+    assert_eq!(port.screen(), "files.not-read");
+}
+
+#[test]
+fn a_copy_waits_for_the_card_and_goes_on_with_it() {
+    let (one, two) = (vec![1; 40_000], vec![2; 40_000]);
+    let files = [("nfc/1.nfc", &one[..]), ("nfc/2.nfc", &two)];
+    let file = |port: &Port, path| port.world.hardware.card.file(path);
+    let port = copy_with_the_card_out(&files, "/ext/new");
+    assert_eq!((file(&port, "new/1.nfc"), file(&port, "new/2.nfc")), (Some(one.clone()), Some(two.clone())));
+
+    let image = Disk::image_with("a", b"");
+    let port = copy_with_the_card_out(&[files[0], files[1], ("a.img", &image)], "/ext/a.img/new");
+    let image = file(&port, "a.img").expect("the image");
+    assert_eq!((Disk::file_in(&image, "new/1.nfc"), Disk::file_in(&image, "new/2.nfc")), (Some(one), Some(two)));
+}
+
+/// A program copies "nfc" to this place. The card goes out in the middle, and is back later.
+fn copy_with_the_card_out(files: &[(&str, &[u8])], to: &str) -> Port {
+    let mut port = Port::new(files);
+    let request = FileCopy { path: "/ext/nfc", to, on_taken: OnTaken::Refuse };
+    let order = port.device.ask(100, &Request::FileCopy(request), None).expect("it is there");
+    let shell = &mut port.device.shell;
+    let Work::Files(work) = &order.work else { panic!("it is a work of files") };
+
+    let hardware = port.world.hardware.clone();
+    let Hardware { card, clock, .. } = &hardware;
+    let (desk, runner) = (Desk::new(), Runner::<(), Fact, 4>::new());
+    let (told, ending) = (RefCell::new(Vec::new()), Cell::new(None));
+    let job = Job { number: 100, effect: Effect::Reads, needs: Needs::NOTHING, work: () };
+    runner.start(job).expect("nothing else goes on");
+    let mut tasks = Tasks::new();
+    tasks.add(async {
+        let storage = RefCell::new(Storage::new(card.clone()));
+        serve(async || storage.borrow_mut(), &[&desk], Box::leak(Box::default()), clock).await
+    });
+    tasks.add(async {
+        Slot::new(&desk).mount().await.expect("a card");
+        // In the second file.
+        card.fail_after(120, Fault::Gone);
+        let (running, ()) = runner.next().await;
+        let tell = running.tell();
+        let worker = Worker { card: &desk, clock, stop: running.stop(), tell: &tell };
+        let (mut space, mut held) = (Box::new(Workspace::new()), area::Held::default());
+        ending.set(running.run(clock, || worker.run(work, &mut held, order.permit.as_ref(), &mut space)).await);
+    });
+    tasks.add(async {
+        loop {
+            match runner.news().await.1 {
+                News::Fact(found) => told.borrow_mut().push(Told::Found(Found::Files(found))),
+                News::Progress(_) => {}
+                News::Ended(_) => break,
+            }
+        }
+    });
+    let mut hear = |ending: Option<Ending>| {
+        for told in told.take().into_iter().chain(ending.map(Told::Over)) {
+            shell.tell(100, told);
+        }
+        shell.look(0).lend(|screen| format!("{:?}", screen.content))
+    };
+    tasks.run_for(clock, 5000);
+    assert_eq!(ending.get(), None);
+    let out = hear(None);
+    assert!(out.contains("SD card taken out") && out.contains("Put it back"), "{out}");
+
+    card.heal();
+    tasks.add(async { Slot::new(&desk).mount().await.map(drop).expect("the card is back") });
+    tasks.run_for(clock, 1000);
+    assert_eq!(ending.get(), Some(Ending::Done));
+    let done = hear(ending.get());
+    assert!(done.contains("Copied"), "{done}");
+    drop(tasks);
+    port
+}
+
+#[test]
+fn a_file_of_a_mod_opens_with_whoever_is_installed() {
+    let mut port = Port::new(&[("som.wav", b"RIFF"), ("subghz/playlist/Casa.txt", b"sub: a")]);
+    let opened = |port: &Port| port.world.mods.opened.take();
+    port.choose("som.wav");
+    port.choose("Open");
+    let said = port.device.shell.look(0).lend(|screen| format!("{:?}", screen.content));
+    assert!(port.screen() == "files.no-mod" && said.contains("WAV Player"), "{said}");
+    port.press(Key::Back);
+
+    let player = |name, files| Item { files, ..item("Media", name) };
+    port.world.mods.items.borrow_mut().push(player("One", &[".wav"]));
+    port.choose("Open");
+    assert_eq!((opened(&port), port.screen().as_str()), (vec!["One with /ext/som.wav".into()], "files.item"));
+
+    port.world.mods.items.borrow_mut().push(player("Two", &["subghz/playlist/*.txt", ".WAV"]));
+    port.choose("Open");
+    assert_eq!((opened(&port).len(), port.screen().as_str(), port.selected().as_str()), (0, "mods.with", "One"));
+    port.choose("Two");
+    assert_eq!((opened(&port), port.screen().as_str()), (vec!["Two with /ext/som.wav".into()], "files.item"));
+    port.press(Key::Back);
+    ["subghz", "playlist", "Casa.txt", "Open"].into_iter().for_each(|row| port.choose(row));
+    assert_eq!(opened(&port), ["Two with /ext/subghz/playlist/Casa.txt"]);
+}
+
+#[test]
 fn a_program_deletes_with_a_way_back_and_hears_its_number() {
-    let mut port = Port::new(&[("nfc/Casa.nfc", b"card")]);
+    let mut port = Port::new(&[("nfc/Casa.nfc", b"card"), (".int/nfc/Casa.nfc", b"old")]);
     let mut delete = |path| {
         let number = port.world.jobs + 1;
         let request = Request::FileDelete(FileDelete { path, for_good: false });
+        port.device.shell.acts_for("Claude");
         let order = port.device.ask(number, &request, None)?;
         port.world.jobs = number;
         port.world.going = Some(order);
@@ -331,6 +621,10 @@ fn a_program_deletes_with_a_way_back_and_hears_its_number() {
     };
     let id = delete("/ext/nfc/Casa.nfc").expect("it is there").expect("it went");
     assert_eq!(delete("/ext"), Err(ProblemCode::Protected));
-    assert!(port.names("nfc").is_empty());
+    assert!(delete("/int/nfc/Casa.nfc").is_ok_and(|number| number.is_some()));
+    assert!(port.names("nfc").is_empty() && port.names(".int/nfc").is_empty());
     assert!(port.names(".trash").contains(&id.to_string()));
+    let records = port.names(".trash").into_iter().filter(|name| name.contains("."));
+    let mut records = records.filter_map(|name| port.world.hardware.card.file(&format!(".trash/{name}")));
+    assert!(records.any(|record| String::from_utf8_lossy(&record).contains("Who: Claude")));
 }

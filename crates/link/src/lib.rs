@@ -14,12 +14,13 @@
 #![forbid(unsafe_code)]
 
 use oxiflipper_protocol::{
-    Broken, Envelope, Frame, Full, Inbox,
+    Broken, Envelope, Frame, Full, Inbox, Kept,
     app::{AppState, AppStateResponse, DataExchangeRequest},
     gui::{InputKey, InputType, ScreenFrame, SendInputEventRequest},
     oxi::{
-        ActorWay, Effect, EventsFollowResult, HeardMessage, HelloResult, HistoryReadResult, HistoryReadResultEntry,
-        JobFound, JobState, PairResult, Problem, ProblemCode, ProblemRetry, RadioUsed, Reply, Request, SaidMessage,
+        ActorWay, Effect, EventHomeChangedList, EventsFollowResult, HeardMessage, HelloResult, HistoryReadResult,
+        HistoryReadResultEntry, JobFound, JobState, Operation, PairResult, Problem, ProblemCode, ProblemRetry,
+        RadioUsed, Reply, Request, SaidMessage,
     },
     pb::{CommandStatus, HeardMain, HeardMainContent, OXI, STORAGE_WRITE_REQUEST, SaidMainContent},
     read, system,
@@ -70,6 +71,8 @@ const SEEN_FOR: u64 = 2_000;
 const ROOM_TO_ANSWER: usize = 400;
 
 const WAYS: usize = 5;
+/// How many bytes a picture for the display has: 128 by 64 dots, row by row, with the first dot in the lowest bit.
+pub const PICTURE: usize = 1024;
 const KEYS: [InputKey; 6] =
     [InputKey::Up, InputKey::Down, InputKey::Right, InputKey::Left, InputKey::Ok, InputKey::Back];
 
@@ -133,7 +136,8 @@ pub struct Question {
 /// What the device has to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Order<'a> {
-    /// Do it and answer. What it carries is only here until the link is touched again, so take what you need.
+    /// Do it and answer. What it carries is only here until the link is touched again, so take what you need, or
+    /// [`Link::keep`] it. One of ours that was kept is answered with [`Link::answer`].
     ///
     /// A file comes in parts. The same ticket comes back with each, and [`Link::go_on`] asks for the next one.
     /// Keys are pressed and let go in the order in which they come here, together with [`Order::Release`].
@@ -155,7 +159,8 @@ pub enum Order<'a> {
     /// Nobody leads the app any more, also one that is still starting. It stops what it does and closes, and says so with
     /// [`Link::app_is`].
     LeaveApp,
-    /// Show a picture on the display that a program has. While the device is locked its own screen stays in front.
+    /// Show a picture on the display that a program has. It has [`PICTURE`] bytes, and each row is whole before the next
+    /// one, unlike in what [`Link::show_picture`] sends. While the device is locked its own screen stays in front.
     Draw(ScreenFrame<'a>),
     /// The display is the device's again.
     EndDisplay,
@@ -187,8 +192,10 @@ pub struct Link<'a, const SESSIONS: usize> {
     inboxes: [&'a mut Inbox; SESSIONS],
     /// The one whose message is in the hands of who asked for the last order.
     given: Option<(usize, Step)>,
-    /// The same for an order that cannot be done yet: see [`Link::keep`].
-    kept: Option<(usize, Step)>,
+    /// The same for an order that cannot be done yet: see [`Link::put_off`].
+    is_put_off: Option<(usize, Step)>,
+    /// Those whose message stays where it is until it is done, and whether more parts of it come.
+    kept: [Option<(Ticket, bool)>; SESSIONS],
     state: State<'a, SESSIONS>,
 }
 
@@ -208,7 +215,7 @@ struct State<'a, const SESSIONS: usize> {
     /// Whom the person stopped.
     stops: Stops<'a>,
     jobs: Jobs<'a>,
-    news: News,
+    news: &'a mut News,
     history: History<'a>,
     boot: u32,
     is_locked: bool,
@@ -253,6 +260,8 @@ struct Hold {
 struct Display {
     hold: Hold,
     wants_keys: bool,
+    /// The keys that its program heard go down, and not come up.
+    is_down: [bool; KEYS.len()],
 }
 
 /// A program as the person can stop it. It outlives the session.
@@ -313,7 +322,8 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
         Self {
             inboxes: fill(&mut room.inboxes, Inbox::new),
             given: None,
-            kept: None,
+            is_put_off: None,
+            kept: [None; SESSIONS],
             state: State {
                 sessions: fill(&mut room.sessions, Session::new),
                 areas,
@@ -325,7 +335,7 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
                 refused: [false; WAYS],
                 stops: Stops::new(&mut room.stops),
                 jobs: Jobs::new(&mut room.jobs),
-                news: News::new(),
+                news: room.news.write(News::new()),
                 history: History::new(&mut room.history),
                 boot,
                 is_locked: false,
@@ -360,7 +370,8 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
         }
         self.state.serial += 1;
         let opened = self.state.serial;
-        self.kept.take_if(|(kept, _)| *kept == index);
+        self.is_put_off.take_if(|(other, _)| *other == index);
+        self.kept[index] = None;
         self.inboxes[index].clear();
         *self.state.sessions[index] = Session::open(opened, way, manners);
         Some(SessionId { index, opened })
@@ -405,53 +416,101 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
     /// The order that [`Link::next`] just gave cannot be done yet, because the code for it comes from the card first. Its
     /// message stays here, and nothing more is heard of its program, until [`Link::again`] gives it once more. It is
     /// answered or ended like any other when that never happens.
-    pub fn keep(&mut self) {
-        self.kept = self.given.take();
+    pub fn put_off(&mut self) {
+        self.is_put_off = self.given.take();
     }
 
-    /// The order that was kept, as it was. None when nobody waits for it any more.
+    /// The order that was put off, as it was. None when nobody waits for it any more.
     pub fn again(&mut self) -> Option<Order<'_>> {
         self.release();
-        self.drop_kept();
-        let (index, step) = self.kept.take()?;
+        let (index, step) = self.is_put_off.take()?;
         Some(self.give(index, step))
     }
 
     fn give(&mut self, index: usize, step: Step) -> Order<'_> {
         self.given = Some((index, step));
-        let mut main = HeardMain::default();
-        if let Frame::Whole(message) = self.inboxes[index].frame() {
-            // It was read a moment ago, to know what to do with it.
-            let _ = read(message, &mut main);
-        }
-        let ours = match main.content {
-            HeardMainContent::Oxi(HeardMessage::Request(request)) => request,
-            _ => Request::Unknown,
-        };
+        // It was read a moment ago, to know what to do with it.
+        let asked = asked(&*self.inboxes[index]).unwrap_or(Asked::Ours(Request::Unknown));
+        let ours = if let Asked::Ours(request) = asked { request } else { Request::Unknown };
         match step {
-            Step::Do { ticket, who, has_more } => {
-                let asked = if ours == Request::Unknown { Asked::Old(main.content) } else { Asked::Ours(ours) };
-                Order::Do { ticket, who, asked, has_more }
-            }
+            Step::Do { ticket, who, has_more } => Order::Do { ticket, who, asked, has_more },
             Step::Start { job, who, .. } => Order::Start { job, who, asked: ours },
-            Step::Draw { .. } => match main.content {
-                HeardMainContent::GuiScreenFrame(picture) => Order::Draw(picture),
+            Step::Draw { .. } => match asked {
+                Asked::Old(HeardMainContent::GuiScreenFrame(picture)) => Order::Draw(picture),
                 _ => Order::Draw(ScreenFrame::default()),
             },
             Step::Other(order) => order,
         }
     }
 
+    /// Leaves the request of this [`Order::Do`] where it is, for whoever takes a while with it: a file that goes to the
+    /// card comes from there, and nobody holds the link meanwhile. [`Link::kept`] reads it, until [`Link::let_go`] or until
+    /// nobody waits for it any more. Nothing else of that program is heard before.
+    pub fn keep(&mut self, ticket: Ticket, has_more: bool) {
+        if let Some((index, _)) = self.given.take_if(|(index, _)| *index == ticket.session.index) {
+            self.kept[index] = Some((ticket, has_more));
+        }
+    }
+
+    /// What [`Link::keep`] kept of the program in this place, and whether another part of it comes.
+    pub fn kept(&self, place: usize) -> Option<(Ticket, Asked<'_>, bool)> {
+        let (ticket, has_more) = (*self.kept.get(place)?)?;
+        let asked = asked(&*self.inboxes[place])?;
+        self.waits_for(ticket).then_some((ticket, asked, has_more))
+    }
+
+    /// Answers a request of ours that was kept, with all that it carries at hand. `answer` hears who asked, and gives the
+    /// answer once. It is not called before there is room for the longest one, so it does what was asked for only once.
+    /// True when there was such a request, and then it is over.
+    pub fn answer(&mut self, place: usize, answer: impl FnOnce(Who, &Request<'_>, &mut dyn FnMut(Reply<'_>))) -> bool {
+        let Some((ticket, _)) = self.kept.get(place).copied().flatten() else { return false };
+        if !self.waits_for(ticket) || !self.state.sessions[place].outbox.is_empty() {
+            return false;
+        }
+        let Some(Asked::Ours(request)) = asked(&*self.inboxes[place]) else { return false };
+        let who = self.state.who(place);
+        let state = &mut self.state;
+        let mut result = Err(NotSaid::TooLong);
+        answer(who, &request, &mut |reply| result = state.reply(ticket, reply));
+        if result == Err(NotSaid::TooLong) {
+            // What does not fit in any message is a mistake of the device, and its program does not wait for it forever.
+            let _ = self.state.reply(ticket, Reply::Problem(problem(ProblemCode::Failed)));
+        }
+        self.let_go(ticket);
+        true
+    }
+
+    /// What was kept of this request was used, and the next one of that program can come once this one is answered.
+    pub fn let_go(&mut self, ticket: Ticket) {
+        let place = ticket.session.index;
+        if self.kept[place].take_if(|(kept, _)| *kept == ticket).is_some() {
+            self.inboxes[place].clear();
+        }
+    }
+
+    /// Whether anybody still waits for the answer, or for the next part of the file.
+    pub fn waits_for(&self, ticket: Ticket) -> bool {
+        self.state.waits_for(ticket)
+    }
+
     fn release(&mut self) {
         if let Some((index, _)) = self.given.take() {
             self.inboxes[index].clear();
         }
+        self.drop_kept();
     }
 
-    /// Lets go of the message of an order that was kept and has its end.
+    /// Lets go of the messages that were kept or put off and have their end.
     fn drop_kept(&mut self) {
-        if let Some((index, _)) = self.kept.take_if(|(_, step)| !self.state.is_wanted(step)) {
+        if let Some((index, _)) = self.is_put_off.take_if(|(_, step)| !self.state.is_wanted(step)) {
             self.inboxes[index].clear();
+        }
+        for place in 0..SESSIONS {
+            if let Some((ticket, _)) = self.kept[place]
+                && !self.waits_for(ticket)
+            {
+                self.let_go(ticket);
+            }
         }
     }
 
@@ -461,14 +520,12 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
                 return Some(Step::Other(order));
             }
             self.drop_kept();
-            let kept = self.kept.map(|(index, _)| index);
             let mut went_on = false;
             for offset in 0..SESSIONS {
                 let index = (self.state.turn + offset) % SESSIONS;
-                if kept == Some(index) {
-                    continue;
-                }
-                let heard = self.state.hear(index, self.inboxes[index].frame()).unwrap_or(Heard::Waits);
+                let stays = self.kept[index].is_some() || self.is_put_off.is_some_and(|(other, _)| other == index);
+                let frame = if stays { Frame::Coming } else { self.inboxes[index].frame() };
+                let heard = self.state.hear(index, frame).unwrap_or(Heard::Waits);
                 match heard {
                     Heard::Waits => continue,
                     Heard::Done => self.inboxes[index].clear(),
@@ -541,24 +598,19 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
     }
 
     /// Answers a request of ours, in any order.
-    pub fn reply(&mut self, ticket: Ticket, mut reply: Reply<'_>) -> Result<(), NotSaid> {
-        let is_locked = self.state.is_locked;
-        let job = self.state.jobs.running().map_or(0, |job| job.number);
+    pub fn reply(&mut self, ticket: Ticket, reply: Reply<'_>) -> Result<(), NotSaid> {
+        self.state.reply(ticket, reply)
+    }
+
+    /// Answers with a reply that was written down first, because what was asked for lies in the memory of the link until
+    /// it is answered: the bytes of a [`Reply`]. A problem goes through [`Link::reply`], or the record would not have it.
+    pub fn reply_kept(&mut self, ticket: Ticket, reply: Kept<'_>) -> Result<(), NotSaid> {
         let session = self.state.session(ticket.session).ok_or(NotSaid::Gone)?;
-        if let Reply::Status(status) = &mut reply {
-            let is_shut_out = session.is_shut_out(is_locked);
-            status.is_locked = is_locked;
-            status.job = if is_shut_out { 0 } else { job };
-            status.has_card &= !is_shut_out;
-        }
         if !session.pending.contains(&Some(ticket)) {
             return Err(NotSaid::Gone);
         }
-        session.reply(ticket.command_id, reply).map_err(|full| session.not_said(full))?;
+        session.reply_kept(ticket.command_id, reply).map_err(|full| session.not_said(full))?;
         session.finish(ticket);
-        if let Reply::Problem(problem) = reply {
-            self.state.history.went_wrong(ticket.entry, problem.code);
-        }
         Ok(())
     }
 
@@ -584,6 +636,33 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
         self.say_unasked(start.session, SaidMainContent::AppDataExchangeRequest(DataExchangeRequest { data }))
     }
 
+    /// The app does something for the program that leads it, and goes on with it after its answer: it holds a button, or
+    /// is a card. It is a job of that program like any other, so it ends when the person stops the program, when the
+    /// device locks and, if it sends, with the connection. Without a longest time it goes on until something ends it.
+    ///
+    /// [`ProblemCode::Busy`] is that another one is not over yet, and [`ProblemCode::Stopped`] that nobody leads the app
+    /// any more.
+    pub fn begin_for_app(
+        &mut self,
+        start: Ticket,
+        operation: Operation,
+        longest_ms: Option<u32>,
+    ) -> Result<u32, ProblemCode> {
+        if !self.is_led(start) {
+            return Err(ProblemCode::Stopped);
+        }
+        let state = &mut self.state;
+        if state.jobs.running().is_some() {
+            return Err(ProblemCode::Busy);
+        }
+        let by = state.actor(start.session.index);
+        // What the program asked for is in the record already, in its own words.
+        let (job, lost) = state.jobs.start(operation, by, 0, longest_ms, state.now);
+        state.news.lose(lost);
+        state.job_changed(job);
+        Ok(job)
+    }
+
     fn is_led(&self, start: Ticket) -> bool {
         self.state.app.is_some_and(|hold| hold.since == start.serial)
     }
@@ -599,7 +678,7 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
     /// Tell how it goes with [`Link::progress`] and [`Link::end`], as with any other. A program can ask to stop it, which
     /// comes as an [`Order::Stop`], unless it is [`Effect::Critical`]. Back, the lock and a key that is let go are not of
     /// the link to know.
-    pub fn begin(&mut self, operation: &'static str, effect: Effect) -> Result<u32, u32> {
+    pub fn begin(&mut self, operation: &str, effect: Effect) -> Result<u32, u32> {
         let state = &mut self.state;
         if let Some(job) = state.jobs.running() {
             return Err(job.number);
@@ -700,8 +779,9 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
     ///
     /// False when there was nothing to stop, and then Back is a key like any other. So it is for a program that was stopped
     /// already, whose time only starts again when it still ends its job or tried a moment ago: it must not keep the key
-    /// from the person. And so it is for an old program that never said what it is: an app that it leads has Back on its
-    /// own screen, and [`Link::key`] says what Back does while it has the display.
+    /// from the person. And so it is for an old program that never said what it is, unless it has a job: an app that it leads
+    /// has Back on its own screen. Only the display is taken from that one too, as nothing else on it would say how to
+    /// get it back.
     pub fn stop(&mut self, now: u64) -> bool {
         let state = &mut self.state;
         state.now = now;
@@ -755,6 +835,41 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
         self.state.news.card(has_card, self.state.now);
     }
 
+    /// The favorites, the menu or the arrows are other ones, whoever changed them.
+    pub fn home_changed(&mut self, list: EventHomeChangedList, revision: u32) {
+        let number = self.state.news.next();
+        self.state.news.home.list(number, self.state.now, list, revision);
+    }
+
+    /// The dolphin has another level, or waits to go up to the next one.
+    pub fn dolphin_changed(&mut self, level: u8, is_ready: bool) {
+        let number = self.state.news.next();
+        self.state.news.home.dolphin(number, self.state.now, level, is_ready);
+    }
+
+    /// A notice with a screen of this name waits for the person, or does not any more.
+    pub fn notice_changed(&mut self, name: &str, is_there: bool) {
+        let number = self.state.news.next();
+        let lost = self.state.news.home.notice(number, self.state.now, name, is_there);
+        self.state.news.lose(lost);
+    }
+
+    /// The battery has so much, in percent. Whoever has the gauge says it when the number is another one.
+    pub fn battery_changed(&mut self, percent: u8, is_charging: bool) {
+        let number = self.state.news.next();
+        self.state.news.home.battery(number, self.state.now, percent, is_charging);
+    }
+
+    /// A setting has this value now, and stays there.
+    pub fn setting_changed(&mut self, key: &str, value: &str) {
+        self.state.news.setting(key, value, self.state.now);
+    }
+
+    /// An alarm rings, set to this hour and minute, or none does. Also when the list of them is another one.
+    pub fn alarms_changed(&mut self, rings: Option<(u8, u8)>) {
+        self.state.news.alarms(rings, self.state.now);
+    }
+
     /// There is a new picture on the display, also one that says the same.
     pub fn drawn(&mut self) {
         self.state.drawn += 1;
@@ -777,22 +892,78 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
         }
     }
 
-    /// A key of the device, for the program that has the display. True when it was for that, and then it is not for the
-    /// device. While the device is locked every key is the device's, or the passcode would go to the program. Back that is
-    /// held is not for the program either: it takes the display from it, also when it hears nothing any more.
+    /// A key of the device, for the program that has the display and wants the keys. True when it was for that, and then it
+    /// is not for the device. While the device is locked every key is the device's, or the passcode would go to the program:
+    /// it only hears that a key came up that it saw go down. Back is never for it, as that takes the display from it with
+    /// [`Link::stop`].
     pub fn key(&mut self, key: InputKey, r#type: InputType) -> Result<bool, NotSaid> {
-        let state = &mut self.state;
-        let Some(display) = state.display.filter(|_| !state.is_locked) else { return Ok(false) };
-        if (key, r#type) == (InputKey::Back, InputType::Long) {
-            state.display = None;
-            state.is_display_over = true;
-        } else if display.wants_keys {
-            let event = SendInputEventRequest { key, r#type };
-            self.say_unasked(display.hold.session, SaidMainContent::GuiSendInputEventRequest(event))?;
-        } else {
+        let Some(display) = self.state.display.filter(|display| display.wants_keys) else { return Ok(false) };
+        let is_end = r#type == InputType::Release && display.is_down[key as usize];
+        if key == InputKey::Back || self.state.is_locked && !is_end {
             return Ok(false);
         }
+        let event = SendInputEventRequest { key, r#type };
+        self.say_unasked(display.hold.session, SaidMainContent::GuiSendInputEventRequest(event))?;
+        if let Some(display) = &mut self.state.display {
+            display.is_down[key as usize] = r#type != InputType::Release;
+        }
         Ok(true)
+    }
+
+    /// Whether a program is connected this way, for the marks of the status line.
+    pub fn is_connected(&self, way: ActorWay) -> bool {
+        self.state.sessions.iter().any(|session| session.is_open && !session.is_ending && session.way == way)
+    }
+
+    /// Whether the person let whoever is there act, as long as the cable is in. It is a program that cannot say who it is.
+    pub fn is_allowed(&self, way: ActorWay) -> bool {
+        self.state.strangers[way as usize] == Some(true)
+    }
+
+    /// The person takes that yes back. What those programs do ends now, and the next one has to ask.
+    pub fn disallow(&mut self, way: ActorWay) {
+        self.ask_again(way);
+        for index in 0..SESSIONS {
+            let session = &self.state.sessions[index];
+            if session.is_open && session.way == way && session.paired.is_none() && session.manners.asks {
+                self.state.revoke(index, ProblemCode::NotPaired);
+            }
+        }
+    }
+
+    /// How the program in this session calls itself, or how it did when the person let it in. None when it never said it.
+    pub fn program(&self, session: SessionId) -> Option<Program> {
+        let index = self.state.sessions.iter().position(|open| open.is(session))?;
+        Some(self.state.who(index).program).filter(|program| !program.is_empty())
+    }
+
+    /// The way by which the program with this place in [`Link::pairings`] is connected, if it is.
+    pub fn way_of(&self, pairing: usize) -> Option<ActorWay> {
+        let is_it =
+            |session: &Session| session.is_open && !session.is_ending && session.paired == Some(Paired(pairing));
+        self.state.sessions.iter().find(|session| is_it(session)).map(|session| session.way)
+    }
+
+    /// Whether a job of the program with this name is not over yet.
+    pub fn has_job(&self, program: &str) -> bool {
+        self.state.jobs.running().and_then(|job| job.by).is_some_and(|by| by.who.program.as_str() == program)
+    }
+
+    /// Whether what an [`Entry`] tells of still goes on.
+    pub fn goes_on(&self, entry: &Entry) -> bool {
+        self.state.jobs.running().is_some_and(|job| job.entry == entry.number)
+    }
+
+    /// Whether a program wants to hear when something changes, such as the screen.
+    pub fn is_followed(&self) -> bool {
+        self.state.sessions.iter().any(|session| session.is_open && session.follows.is_some())
+    }
+
+    /// Whether a program gets the pictures of the display as they come. The person has to see that.
+    pub fn is_watched(&self) -> bool {
+        let is_locked = self.state.is_locked;
+        let watches = |session: &Session| session.mirrors.is_some() && !session.is_shut_out(is_locked);
+        self.state.sessions.iter().any(|session| session.is_open && !session.is_ending && watches(session))
     }
 
     /// What was done from outside, or went wrong, after an [`Entry::change`], in the order in which that came. It is how
@@ -807,6 +978,27 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
         self.sessions.get_mut(id.index).map(|session| &mut **session).filter(|session| session.is(id))
     }
 
+    fn reply(&mut self, ticket: Ticket, mut reply: Reply<'_>) -> Result<(), NotSaid> {
+        let is_locked = self.is_locked;
+        let job = self.jobs.running().map_or(0, |job| job.number);
+        let session = self.session(ticket.session).ok_or(NotSaid::Gone)?;
+        if let Reply::Status(status) = &mut reply {
+            let is_shut_out = session.is_shut_out(is_locked);
+            status.is_locked = is_locked;
+            status.job = if is_shut_out { 0 } else { job };
+            status.has_card &= !is_shut_out;
+        }
+        if !session.pending.contains(&Some(ticket)) {
+            return Err(NotSaid::Gone);
+        }
+        session.reply(ticket.command_id, reply).map_err(|full| session.not_said(full))?;
+        session.finish(ticket);
+        if let Reply::Problem(problem) = reply {
+            self.history.went_wrong(ticket.entry, problem.code);
+        }
+        Ok(())
+    }
+
     fn id(&self, index: usize) -> SessionId {
         SessionId { index, opened: self.sessions[index].opened }
     }
@@ -818,13 +1010,15 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
         Who { way: session.way, program: accepted.unwrap_or(session.program) }
     }
 
+    fn waits_for(&self, ticket: Ticket) -> bool {
+        let session = &self.sessions[ticket.session.index];
+        session.is(ticket.session) && session.tickets().contains(&Some(ticket))
+    }
+
     /// Whether somebody still waits for this.
     fn is_wanted(&self, step: &Step) -> bool {
         match step {
-            Step::Do { ticket, .. } => {
-                let session = &self.sessions[ticket.session.index];
-                session.is_open && session.tickets().contains(&Some(*ticket))
-            }
+            Step::Do { ticket, .. } => self.waits_for(*ticket),
             Step::Start { job, .. } => self.jobs.get(*job).is_some_and(|job| job.state == JobState::Running),
             Step::Draw { .. } | Step::Other(_) => false,
         }
@@ -1184,10 +1378,15 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
         if self.answer_old(index, main)? {
             return Ok(Heard::Done);
         }
-        if let HeardMainContent::GuiScreenFrame(_) = main.content {
-            // Without a display to draw on it is ignored, as upstream does.
+        if let HeardMainContent::GuiScreenFrame(picture) = main.content {
+            // Without a display to draw on it is ignored, as upstream does. One of another size is too: no program waits
+            // for the answer to a picture.
             let has_display = self.display.is_some_and(|display| display.hold.session == id);
-            return Ok(if has_display { Heard::Order(Step::Draw { index }) } else { Heard::Done });
+            return Ok(if has_display && picture.data.len() == PICTURE {
+                Heard::Order(Step::Draw { index })
+            } else {
+                Heard::Done
+            });
         }
 
         let ticket = match goes_on {
@@ -1212,7 +1411,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
             }
             HeardMainContent::AppStartRequest(asked) if asked.args == LED => self.app = self.app.or(Some(hold)),
             HeardMainContent::GuiStartVirtualDisplayRequest(asked) => {
-                self.display = Some(Display { hold, wants_keys: asked.send_input });
+                self.display = Some(Display { hold, wants_keys: asked.send_input, is_down: [false; _] });
             }
             _ => {}
         }
@@ -1260,6 +1459,11 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
             HeardMainContent::GuiStopScreenStreamRequest => {
                 session.status(command_id, CommandStatus::Ok)?;
                 session.mirrors = None;
+            }
+            HeardMainContent::GuiStartVirtualDisplayRequest(asked)
+                if asked.first_frame.is_some_and(|picture| ![0, PICTURE].contains(&picture.data.len())) =>
+            {
+                session.status(command_id, CommandStatus::ErrorInvalidParameters)?;
             }
             HeardMainContent::GuiStartVirtualDisplayRequest(_) if self.display.is_some() => {
                 session.status(command_id, CommandStatus::ErrorVirtualDisplayAlreadyStarted)?;
@@ -1349,7 +1553,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
             }
             let entry = self.write_down(index, &meaning);
             let by = self.actor(index);
-            let (job, lost) = self.jobs.start(operation, by, entry, self.now);
+            let (job, lost) = self.jobs.start(operation, by, entry, operation.longest_ms(), self.now);
             self.news.lose(lost);
             self.job_changed(job);
             if let Some(started) = self.jobs.get(job) {
@@ -1483,7 +1687,9 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
             | Request::UpdateLast
             | Request::SettingsSave(_)
             | Request::SettingsRestore(_)
-            | Request::DeviceRecovery
+            | Request::DeviceRecovery(_)
+            | Request::PartsList
+            | Request::PartsRepair(_)
             | Request::FindRead
             | Request::FindStart
             | Request::FindStop
@@ -1531,6 +1737,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
             | Request::TrashList(_)
             | Request::TrashRestore(_)
             | Request::TrashEmpty(_)
+            | Request::FilePack(_)
             | Request::LookThemes(_)
             | Request::LookCheck(_)
             | Request::LookUse(_)
@@ -1673,9 +1880,12 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
             && !session.is_shut_out(self.is_locked)
     }
 
-    /// Who acts, and whether Back stops it. One that it can stop comes first, so that a program that takes its time to end
-    /// does not keep the person from the next one.
+    /// Who acts, and whether Back stops it. Before all others is the one that the person sees, as it has the display. Then
+    /// comes one that Back can stop, so that a program that takes its time to end does not keep the person from the next.
     fn acting(&self) -> Option<(Actor, bool)> {
+        if let Some(display) = &self.display {
+            return Some((self.actor(display.hold.session.index), true));
+        }
         let mut first = None;
         for place in 0..SESSIONS + 3 {
             let Some((by, is_over)) = self.acting_at(place) else { continue };
@@ -1776,6 +1986,17 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
     }
 }
 
+/// What is in there, once all of it came.
+fn asked(inbox: &Inbox) -> Option<Asked<'_>> {
+    let Frame::Whole(message) = inbox.frame() else { return None };
+    let mut main = HeardMain::default();
+    read(message, &mut main).ok()?;
+    Some(match main.content {
+        HeardMainContent::Oxi(HeardMessage::Request(request)) => Asked::Ours(request),
+        content => Asked::Old(content),
+    })
+}
+
 /// A name that can be shown in a question. One that is empty, or that has letters that look like others, cannot.
 fn name(program: &str) -> Option<Program> {
     let is_plain =
@@ -1783,7 +2004,8 @@ fn name(program: &str) -> Option<Program> {
     is_plain.then(|| Program::end_of(program))
 }
 
-pub(crate) const fn problem(code: ProblemCode) -> Problem {
+/// Why something was not done, with whether it is worth asking again.
+pub const fn problem(code: ProblemCode) -> Problem {
     let retry = match code {
         ProblemCode::None
         | ProblemCode::Unsupported

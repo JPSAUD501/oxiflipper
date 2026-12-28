@@ -4,8 +4,9 @@
 //! be done.
 
 use core::{
-    future::{Future, pending},
+    future::{Future, pending, poll_fn},
     mem::MaybeUninit,
+    task::{Context, Poll},
 };
 
 use embassy_futures::select::{Either, Either3, Either4, select, select3, select4};
@@ -18,10 +19,10 @@ use oxiflipper_parts::{
 };
 use oxiflipper_rescue::Mode;
 use oxiflipper_services::battery::Notice;
-use oxiflipper_ui::Shell;
+use oxiflipper_ui::{Begun, Shell};
 
 use crate::{
-    areas::App,
+    areas::{App, Areas},
     calendar,
     card::Keeper,
     display, feedback,
@@ -111,14 +112,15 @@ pub async fn run(wires: Wires, around: Around) {
         let rests = Duration::from_millis(shell.rests_for().into());
         let next = now + if shell.is_due() { SETTLES } else { rests };
         let next = if contacts.is_at_rest() { next } else { next.min(looked + SETTLES) };
+        let (is_due, is_locked) = (shell.is_due(), shell.is_locked());
         let came = select4(
-            only_if(shell.is_due(), display::is_free()),
+            only_if(is_due, display::is_free()),
             only_if(contacts.is_at_rest(), keys.close()),
             // The keys go before the news, or a job with much to say would keep them waiting.
-            select3(TYPED.wait(), foreman.news(), select(shelves.news(), slot.next())),
-            select(Timer::at(next), only_if(!shell.is_locked(), chosen.news())),
-        );
-        let came = came.await;
+            select3(TYPED.wait(), poll_fn(|cx| hear(foreman, shell, cx)), select(shelves.news(), slot.next())),
+            select(Timer::at(next), only_if(!is_locked, chosen.news())),
+        )
+        .await;
         if let Either4::First(()) = came {
             if has_drawn {
                 trial.shows(Instant::now());
@@ -135,10 +137,7 @@ pub async fn run(wires: Wires, around: Around) {
                 is_typed = true;
                 false
             }
-            Either4::Third(Either3::Second(news)) => {
-                shell.tell(news.number, news.told);
-                true
-            }
+            Either4::Third(Either3::Second(())) => true,
             Either4::Third(Either3::Third(Either::First(how))) => {
                 shell.arrived(how);
                 true
@@ -220,15 +219,24 @@ pub async fn run(wires: Wires, around: Around) {
     }
 }
 
+/// Tells the shell what a job says. Everything that the shell does is on top of the loop, and what a job says is large, so
+/// the loop does not get it.
+#[inline(never)]
+fn hear(foreman: &Foreman, shell: &mut Shell<App>, cx: &mut Context<'_>) -> Poll<()> {
+    foreman.poll_news(cx).map(|news| {
+        shell.tell(news.number, news.told);
+    })
+}
+
 /// There is one of them. A second one is on the stack for a moment while it is made, so a task that did this would need the
 /// room for that each time that it runs.
 #[inline(never)]
 pub fn shell(
     place: &'static mut MaybeUninit<Shell<App>>,
-    shelves: &'static Shelves,
+    begun: Begun<Areas, Rooms>,
     store: &Store,
 ) -> &'static mut Shell<App> {
-    let shell = Shell::new_in(place, || App::new(Rooms(shelves)), chosen::first(store));
+    let shell = Shell::new_in(place, || App::with(begun), chosen::first(store));
     (shell.has.volume, shell.has.light, shell.has.turn_off) = (true, true, true);
     shell
 }

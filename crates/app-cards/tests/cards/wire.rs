@@ -19,7 +19,12 @@ pub fn chip(pin: Pin) -> WireUse<'static> {
         Command { code: 0x44, takes: 0, says: &[], is_addressed: false },
         Command { code: 0xBE, takes: 0, says: &[0x50, 0x05], is_addressed: false },
     ];
-    WireUse::Be { pin, number: number(5), knows_overdrive: false, commands: Commands::new(COMMANDS).expect("there are two") }
+    WireUse::Be {
+        pin,
+        number: number(5),
+        knows_overdrive: false,
+        commands: Commands::new(COMMANDS).expect("there are two"),
+    }
 }
 
 /// The answer is as it crosses.

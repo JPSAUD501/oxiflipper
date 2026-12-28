@@ -115,6 +115,23 @@ async fn an_agent_sees_the_display_as_an_image() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_agent_makes_a_theme_and_sees_it_without_a_flipper() {
+    let bench = Bench::new("model-theme", false);
+    let folder = bench.home.join("Rain");
+    let icons = folder.join("Icons/Archive");
+    std::fs::create_dir_all(&icons).expect("there is room");
+    std::fs::write(icons.join("dir_10px.bmx"), [8, 0, 0, 0, 1, 0, 0, 0, 0, 0x81]).expect("there is room");
+    let agent = Agent::new(&bench).await;
+    let checked = agent.call("theme_check", json!({ "folder": folder, "preview": true })).await;
+    assert!(checked.content.iter().any(|part| part.as_image().is_some()), "{checked:?}");
+    let packed = agent.call("theme_pack", json!({ "folder": folder })).await;
+    let said = packed.structured_content.expect("it was made");
+    let made = said["themes"][0]["saved"].as_str().expect("it says where").to_owned();
+    std::fs::write(format!("{made}/mine.txt"), "mine").expect("there is room");
+    assert_eq!(agent.call("theme_pack", json!({ "folder": folder })).await.is_error, Some(true));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_agent_hears_how_far_it_is_and_what_came_of_it() {
     let (bench, _) = Bench::paired("model-progress", true);
     let mut agent = Agent::new(&bench).await;

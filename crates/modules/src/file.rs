@@ -2,12 +2,13 @@
 
 use oxiflipper_hash::Sha256;
 
+/// Where the modules are on the card. Each is there by its name, which ends with `.mod`.
+pub const FOLDER: &str = "oxiflipper/parts";
+
 /// How a module starts, whatever build it is of.
 const MARK: [u8; 8] = *b"OXIFLIP\0";
 /// The mark, the build, the version and two bytes that say nothing.
 pub const HEADER: usize = MARK.len() + 16 + 8;
-/// Where the modules are on the card.
-pub const FOLDER: &str = "oxiflipper/parts";
 /// Where an image may start: at any multiple of this.
 pub const ALIGN: usize = 8;
 
@@ -74,6 +75,11 @@ pub fn header(build: Build, version: Version) -> [u8; HEADER] {
     let places = numbers.as_chunks_mut().0;
     places.iter_mut().zip(version).for_each(|(place, number)| *place = number.to_le_bytes());
     header
+}
+
+/// Whether a file that starts like this is of this build.
+pub fn is_from(header: &[u8; HEADER], build: Build) -> bool {
+    origin(header).is_some_and(|(its, _)| its == build)
 }
 
 /// The build and the version that a header names, when it is one.

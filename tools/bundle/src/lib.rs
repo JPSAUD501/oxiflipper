@@ -18,6 +18,10 @@ pub struct Parts {
     pub updater: Vec<u8>,
     /// The files for the card, by their paths.
     pub resources: Option<BTreeMap<String, Vec<u8>>>,
+    /// What is new, in English and in Portuguese.
+    pub news: [Option<String>; 2],
+    /// A slideshow, as Momentum's `slideshow.py` makes one.
+    pub pictures: Option<Vec<u8>>,
     /// In seconds since 1970, for the list of those files.
     pub time: u64,
 }
@@ -35,11 +39,19 @@ impl Parts {
             resources = "resources.tar.gz";
             files.insert(resources.to_owned(), gzip(&archive(&listed(entries, self.time))));
         }
+        for (name, text) in ["news.en.txt", "news.pt.txt"].into_iter().zip(&self.news) {
+            files.extend(text.iter().map(|text| (name.to_owned(), text.clone().into_bytes())));
+        }
+        let mut pictures = "";
+        if let Some(bytes) = &self.pictures {
+            pictures = "splash.bin";
+            files.insert(pictures.to_owned(), bytes.clone());
+        }
         let sum = Crc::of(&self.updater).to_le_bytes().map(|byte| format!("{byte:02X}")).join(" ");
         let text = format!(
             "Filetype: Flipper firmware upgrade configuration\nVersion: 2\nInfo: {}\nTarget: 7\nLoader: updater.bin\n\
              Loader CRC: {sum}\nFirmware: {firmware}\nRadio: \nRadio address: 00 00 00 00\n\
-             Radio version: 00 00 00 00 00 00\nRadio CRC: 00 00 00 00\nResources: {resources}\n",
+             Radio version: 00 00 00 00 00 00\nRadio CRC: 00 00 00 00\nResources: {resources}\nSplashscreen: {pictures}\n",
             self.info
         );
         files.insert(oxiflipper_rescue::DESCRIPTION.to_owned(), text.into_bytes());

@@ -2,6 +2,8 @@
 
 use core::{fmt, ops::Range};
 
+use oxiflipper_kit::{Files, Trouble};
+
 /// The longest text and the longest result, in bytes. It is the same for both, so whatever a method makes goes in
 /// again. It is ten times what Momentum's app takes, because the cipher of Bacon writes five letters for one.
 pub const LONGEST: usize = 2560;
@@ -66,6 +68,20 @@ impl Bytes {
 
     pub fn extend(&mut self, bytes: &[u8]) {
         bytes.iter().for_each(|byte| self.push(*byte));
+    }
+
+    /// All of a file, or as much of it as there is room for.
+    pub fn add_file(&mut self, name: &str, files: &mut dyn Files) -> Result<(), Trouble> {
+        let mut from = 0;
+        loop {
+            let mut piece = [0; 128];
+            let count = files.read(name, from, &mut piece)?;
+            self.extend(&piece[..count]);
+            if count == 0 || self.is_cut {
+                return Ok(());
+            }
+            from += count as u32;
+        }
     }
 
     pub fn push_letter(&mut self, letter: char) {

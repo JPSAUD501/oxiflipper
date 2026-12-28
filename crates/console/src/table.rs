@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::{Arguments, Effect, Heard, Page};
+use crate::{Arguments, Effect, Heard, Operation, Page};
 
 /// What a person reads about a command, and when it can run.
 #[derive(Clone, Copy, Debug)]
@@ -150,6 +150,11 @@ pub trait Commands {
 
     fn effect(run: &Self::Run) -> Effect;
 
+    /// What the person is asked for on the display each time, whatever they allowed before.
+    fn needs_yes(_: &Self::Run) -> Option<Operation> {
+        None
+    }
+
     fn hears(_: &Self::Run) -> Hears {
         Hears::Stop
     }
@@ -196,6 +201,13 @@ impl<A: Commands, B: Commands> Commands for (A, B) {
         match run {
             Either::First(run) => A::effect(run),
             Either::Second(run) => B::effect(run),
+        }
+    }
+
+    fn needs_yes(run: &Self::Run) -> Option<Operation> {
+        match run {
+            Either::First(run) => A::needs_yes(run),
+            Either::Second(run) => B::needs_yes(run),
         }
     }
 

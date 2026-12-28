@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Heard, Hears, List, Next, Page, Wrong};
+use oxiflipper_console::{
+    Arguments, Around, Command, Commands, Effect, Heard, Hears, List, Next, Operation, Page, Wrong,
+};
 use oxiflipper_protocol::gui::{InputKey, InputType};
 
 use crate::{
@@ -542,6 +544,10 @@ impl<D: Device> Commands for DeviceCommands<D> {
             Run::Reset { .. } => Effect::Critical,
             _ => Effect::Open,
         }
+    }
+
+    fn needs_yes(run: &Run) -> Option<Operation> {
+        matches!(run, Run::Reset { .. }).then_some(Operation::DeviceReset)
     }
 
     fn hears(run: &Run) -> Hears {

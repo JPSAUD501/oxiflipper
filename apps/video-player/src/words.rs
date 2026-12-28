@@ -13,6 +13,8 @@ pub struct Words {
     pub help: &'static str,
     pub read: &'static str,
     pub how: &'static str,
+    /// In portrait, for a video that is wider than the display.
+    pub whole: &'static str,
     pub over: &'static str,
     pub again: &'static str,
     pub other: &'static str,
@@ -36,6 +38,7 @@ pub const WORDS: Both<Words> = Both {
               github.com/LTVA1/flipper_video_player.\n\
               Put the file on the SD card, in apps_data/video_player.\n\
               While it plays, OK stops it and goes on. Left and Right wind it. Up and Down set how loud it is.",
+        whole: "Hold OK for\nfull size",
         over: "It is over",
         again: "Play again",
         other: "Another video",
@@ -57,6 +60,7 @@ pub const WORDS: Both<Words> = Both {
               github.com/LTVA1/flipper_video_player.\n\
               Coloque o arquivo no cartão SD, em apps_data/video_player.\n\
               Enquanto ele toca, OK para e continua. Esquerda e Direita avançam e voltam. Cima e Baixo mudam o volume.",
+        whole: "Segure OK:\ntela cheia",
         over: "Acabou",
         again: "De novo",
         other: "Outro vídeo",

@@ -25,9 +25,10 @@ use oxiflipper_area_mods::Mods;
 use oxiflipper_area_pins::{self as pins, Pins};
 use oxiflipper_area_subghz::{self as subghz, Subghz};
 use oxiflipper_area_update::{self as update, Update};
+use oxiflipper_packages as packages;
 use oxiflipper_ports::{Card, Clock, Permit};
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{By, Ending};
+use oxiflipper_ui::Ending;
 use oxiflipper_update::Workspace;
 
 pub use entry::{Begun, Head, Job, Panicked, Part, Works, ended};
@@ -47,10 +48,10 @@ parts! {
         0, "ibutton.mod";
         1, "ibutton-copy.mod";
     }
-    Files, for<'p> (&'p dyn Card, &'p dyn Clock) {
+    Files, for<'p> (&'p dyn Card, &'p dyn Clock, &'p mut Workspace) {
         0, "files.mod", |job| async {
-            let (card, clock) = job.ports;
-            files::Worker { card, clock, stop: job.stop, tell: &job.tell }.run(job.work, job.held, job.permit).await
+            let (card, clock, space) = job.ports;
+            files::Worker { card, clock, stop: job.stop, tell: &job.tell }.run(job.work, job.held, job.permit, space).await
         };
     }
     Badusb, for<'p> badusb::Ports<'p> {
@@ -79,11 +80,11 @@ parts! {
             }
         };
     }
-    Update, for<'p> (update::Ports<'p>, &'p mut Workspace) {
+    Update, for<'p> (packages::Ports<'p>, &'p mut Workspace) {
         0, "update.mod", |job| async {
             let (ports, space) = job.ports;
-            let is_program = job.permit.is_some_and(|permit| permit.by() == By::Agent);
-            let asker = update::Asker { permit: job.permit.map(|permit| permit as &dyn Permit), is_program };
+            let program = job.permit.and_then(|permit| permit.program()).map(|name| name.as_str());
+            let asker = packages::Asker { permit: job.permit.map(|permit| permit as &dyn Permit), program };
             update::work(job.work, ports, asker, space, job.stop, &job.tell).await
         };
     }

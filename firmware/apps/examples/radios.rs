@@ -5,7 +5,6 @@
 //! `firmware/examples/air_test.rs`.
 
 #![no_std]
-#![no_main]
 
 use core::hint::black_box;
 
@@ -19,7 +18,7 @@ use oxiflipper_kit::{
     subghz::Preset,
 };
 
-app!(Radios, stack: 12288);
+app!(radios, Radios);
 
 const CARRIER: Carrier = Carrier { frequency: 38_000, duty: 330_000 };
 const ON: Tuning = Tuning::new(433_940_000, Preset::Am650);

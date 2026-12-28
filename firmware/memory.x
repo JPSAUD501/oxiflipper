@@ -8,8 +8,8 @@
    comes and goes. Two regions of the memory protection can cover it to the byte: see docs/architecture/modules.md. Its end
    is also the stack of crash.rs, when nothing else goes on any more.
 
-   The shell holds no area: each has its place in ARENA, the first screen too. It is there twice while it is made, which
-   takes more of the stack than anything later. */
+   The shell holds no area: each has its place in ARENA, the first screen too, and is made there. The shell itself is on
+   the stack while it is made, before the first task needs much of it. */
 MEMORY
 {
   FLASH : ORIGIN = 0x08000000, LENGTH = 784K

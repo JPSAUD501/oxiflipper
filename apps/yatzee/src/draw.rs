@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Align, Area, Canvas, LINE, Line, ROW, Weight};
-use oxiflipper_table::{Mark, draw_die, draw_foot, draw_mark};
+use oxiflipper_kit::{Mark, draw_foot, draw_mark};
+use oxiflipper_table::draw_die;
 
 use crate::{
     Yatzee,

@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, LINE, Line, Weight, numerals_width};
+use oxiflipper_design::{Align, Area, Canvas, Drawing, HEIGHT, Ink, LINE, Line, Turn, WIDTH, Weight};
 
 use crate::{
     art::{BANG, COIN, FLYING, MARK, ROCKET, RUNNING, SCIENTIST, SCIENTIST_DOWN},
-    words::Words,
     world::{FLYER, IN_SIGHT, OnWall, Place, World},
 };
 
-/// As high as the display is when it lies.
-const HEIGHT: i32 = 64;
 const CEILING: i32 = 6;
 const FLOOR: i32 = 56;
 /// From one pillar of the wall to the next.
@@ -19,10 +16,13 @@ pub struct Scene<'a> {
     pub world: &'a World,
     pub is_up: bool,
     pub has_crashed: bool,
-    /// The farthest of all games, in metres.
-    pub best: u32,
     /// What to do, while the picture waits for it.
     pub hint: Option<&'a str>,
+}
+
+/// How much higher the hall is than Momentum's, so that it fills the display.
+pub const fn higher(turn: Turn) -> i32 {
+    if matches!(turn, Turn::Portrait) { (WIDTH - HEIGHT) as i32 } else { 0 }
 }
 
 pub fn meters(count: u32) -> Line {
@@ -39,45 +39,25 @@ pub fn count(count: u32) -> Line {
 }
 
 impl Scene<'_> {
-    pub fn draw(&self, words: &Words, canvas: &mut Canvas<'_>) {
-        if canvas.is_portrait() { self.draw_tall(words, canvas) } else { self.draw_wide(canvas) }
-    }
-
-    fn draw_wide(&self, canvas: &mut Canvas<'_>) {
-        self.draw_wall(0, canvas);
-        self.draw_harmless(0, canvas);
+    /// Upright the flyer is close to the left edge, where there is less to see than behind a rocket that comes. The mark of
+    /// one stays until it is there.
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        let is_portrait = canvas.is_portrait();
+        let (width, before) = (canvas.width(), if is_portrait { 29 } else { 0 });
+        self.draw_wall(before, canvas);
+        self.draw_harmless(before, canvas);
         // A coin may be behind the numbers, but a rocket is never hidden.
-        write_boxed(meters(self.world.meters()).as_str(), 125, 1, Align::Right, canvas);
+        write_boxed(meters(self.world.meters()).as_str(), width - 3, 1, Align::Right, canvas);
         write_boxed(count(self.world.coins).as_str(), 12, 1, Align::Left, canvas);
         draw_solid(&COIN, 3, 1, false, canvas);
-        self.write_hint(Area::new(0, 20, canvas.width(), LINE), canvas);
-        self.draw_rockets_and_flyer(0, canvas);
+        let hint = if is_portrait { Area::new(1, 22, width - 2, 2 * LINE) } else { Area::new(0, 20, width, LINE) };
+        self.write_hint(hint, canvas);
+        self.draw_rockets_and_flyer(before, canvas);
     }
 
-    /// The flyer is close to the left edge, where there is less to see than behind a rocket that comes. The mark of one
-    /// stays until it is there.
-    fn draw_tall(&self, words: &Words, canvas: &mut Canvas<'_>) {
-        const BEFORE: i32 = 29;
-        const EDGE: i32 = 2;
-        let (width, height) = (canvas.width(), canvas.height());
-        let distance = count(self.world.meters());
-        let right = width - EDGE;
-        let unit = Weight::Bold.width("m") + 2;
-        canvas.write("m", right, 9, Align::Right, Weight::Bold);
-        canvas.write_numerals(distance.as_str(), right - unit - numerals_width(distance.as_str()), 2);
-        let coins = count(self.world.coins);
-        for (name, value, y) in [(words.coins, coins, 24), (words.best, meters(self.best), 36)] {
-            let value = value.as_str();
-            canvas.write(name, EDGE, y, Align::Left, Weight::Regular);
-            // A long one goes under its name.
-            let is_long = Weight::Regular.width(name) + Weight::Bold.width(value) + 3 > right - EDGE;
-            canvas.write(value, right, if is_long { y + LINE } else { y }, Align::Right, Weight::Bold);
-        }
-        let field = &mut canvas.part(Area::new(0, height - HEIGHT, width, HEIGHT));
-        self.draw_wall(BEFORE, field);
-        self.draw_harmless(BEFORE, field);
-        self.write_hint(Area::new(1, CEILING + 3, width - 2, 2 * LINE), field);
-        self.draw_rockets_and_flyer(BEFORE, field);
+    /// Where a place of the world is on the display, without its first dots.
+    const fn on_display(&self, Place { x, y }: Place, before: i32) -> (i32, i32) {
+        (x - before, y + self.world.higher)
     }
 
     fn write_hint(&self, area: Area, canvas: &mut Canvas<'_>) {
@@ -87,49 +67,52 @@ impl Scene<'_> {
         }
     }
 
-    /// Without the first dots of the display.
     fn draw_wall(&self, before: i32, canvas: &mut Canvas<'_>) {
-        let width = canvas.width();
+        let (width, floor) = (canvas.width(), FLOOR + self.world.higher);
         canvas.fill(Area::new(0, CEILING, width, 1), Ink::Dark);
-        canvas.fill(Area::new(0, FLOOR, width, 2), Ink::Dark);
+        canvas.fill(Area::new(0, floor, width, 2), Ink::Dark);
         let gone = (self.world.distance % PANEL as u32) as i32 + before;
         for x in (-gone..width).step_by(PANEL as usize) {
-            draw_pillar(x, canvas);
+            draw_pillar(x, floor, canvas);
         }
         for (kind, x) in self.world.on_wall() {
             let x = x - before;
             match kind {
+                // As far from the ceiling as Momentum's, and as far from the floor.
                 OnWall::Vent => draw_vent(x, kind, canvas),
-                OnWall::Door => draw_door(x, kind, canvas),
+                OnWall::Door => draw_door(x, kind.top() + self.world.higher, kind, canvas),
             }
         }
     }
 
     fn draw_harmless(&self, before: i32, canvas: &mut Canvas<'_>) {
-        for Place { x, y } in self.world.coins_in_sight() {
-            draw_solid(&COIN, x - before, y, false, canvas);
+        for coin in self.world.coins_in_sight() {
+            let (x, y) = self.on_display(coin, before);
+            draw_solid(&COIN, x, y, false, canvas);
         }
         for scientist in self.world.scientists() {
-            let Place { x, y } = scientist.place();
+            let (x, y) = self.on_display(scientist.place(), before);
             let drawing = if scientist.is_down { &SCIENTIST_DOWN } else { &SCIENTIST[self.beat(6)] };
-            draw_solid(drawing, x - before, y, !scientist.is_down && !scientist.looks_right(), canvas);
+            draw_solid(drawing, x, y, !scientist.is_down && !scientist.looks_right(), canvas);
         }
-        for Place { x, y } in self.world.smoke() {
-            canvas.fill(Area::new(x - before, y, 1, 4), Ink::Dark);
+        for smoke in self.world.smoke() {
+            let (x, y) = self.on_display(smoke, before);
+            canvas.fill(Area::new(x, y, 1, 4), Ink::Dark);
         }
     }
 
     fn draw_rockets_and_flyer(&self, before: i32, canvas: &mut Canvas<'_>) {
-        for Place { x, y } in self.world.rockets() {
-            if x <= IN_SIGHT.min(before + canvas.width()) {
-                draw_solid(&ROCKET, x - before, y, false, canvas);
-            } else if (2 * IN_SIGHT - x) / 16 % 2 == 0 {
+        for rocket in self.world.rockets() {
+            let (x, y) = self.on_display(rocket, before);
+            if rocket.x <= IN_SIGHT.min(before + canvas.width()) {
+                draw_solid(&ROCKET, x, y, false, canvas);
+            } else if (2 * IN_SIGHT - rocket.x) / 16 % 2 == 0 {
                 // A third of a second there, and a third away, from the moment it comes.
                 draw_solid(&MARK, canvas.width() - MARK.width() - 2, y, false, canvas);
             }
         }
-        let (x, y) = (FLYER - before, self.world.y);
-        let is_on_floor = y == 49 && !self.is_up;
+        let (x, y) = self.on_display(Place { x: FLYER, y: self.world.y }, before);
+        let is_on_floor = self.world.y == 49 && !self.is_up;
         draw_solid(if is_on_floor { &RUNNING[self.beat(4)] } else { &FLYING }, x, y, false, canvas);
         if self.has_crashed {
             draw_solid(&BANG, x + 1, y + 2, false, canvas);
@@ -165,15 +148,15 @@ fn draw_solid(drawing: &Drawing, x: i32, y: i32, is_mirrored: bool, canvas: &mut
 }
 
 /// Between two panels, each with round corners.
-fn draw_pillar(x: i32, canvas: &mut Canvas<'_>) {
+fn draw_pillar(x: i32, floor: i32, canvas: &mut Canvas<'_>) {
     const WIDTH: i32 = 15;
-    let height = FLOOR + 2 - CEILING;
+    let height = floor + 2 - CEILING;
     canvas.fill(Area::new(x, CEILING, WIDTH, height), Ink::Clear);
     for (edge, inward) in [(x + 2, -1), (x + WIDTH - 3, 1)] {
         canvas.fill(Area::new(edge, CEILING + 3, 1, height - 7), Ink::Dark);
         for aside in 1..=2 {
             canvas.dot(edge + inward * aside, CEILING + 3 - aside, Ink::Dark);
-            canvas.dot(edge + inward * aside, FLOOR - 2 + aside, Ink::Dark);
+            canvas.dot(edge + inward * aside, floor - 2 + aside, Ink::Dark);
         }
     }
 }
@@ -186,8 +169,8 @@ fn draw_vent(x: i32, kind: OnWall, canvas: &mut Canvas<'_>) {
     }
 }
 
-fn draw_door(x: i32, kind: OnWall, canvas: &mut Canvas<'_>) {
-    let area = Area::new(x, kind.top(), kind.width(), 26);
+fn draw_door(x: i32, top: i32, kind: OnWall, canvas: &mut Canvas<'_>) {
+    let area = Area::new(x, top, kind.width(), 26);
     draw_frame(area, canvas);
     let middle = x + area.width / 2;
     canvas.fill(Area::new(middle, area.y, 1, area.height), Ink::Dark);

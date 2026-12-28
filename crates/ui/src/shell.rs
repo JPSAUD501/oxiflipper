@@ -36,12 +36,14 @@ use crate::{
     settings::{Lock, Settings},
     shown::{Eye, Known, Painter, Seen, Shown},
     words::{self, common},
-    work::{By, Order, Permit, Place, Told, Work, is_same, needs_permit},
+    work::{By, Order, Permit, Place, Program, Told, Work, is_same, needs_permit},
 };
 
 mod agent;
 mod doer;
+mod home;
 mod kept;
+mod lent;
 mod locked;
 mod over;
 mod pace;
@@ -51,6 +53,7 @@ mod whose;
 
 pub use doer::Waited;
 pub use kept::Unchanged;
+pub use lent::{LENT_PICTURE, Lent};
 use locked::Keeper;
 use over::Answered;
 pub use over::Lets;
@@ -62,6 +65,8 @@ use whose::Askers;
 const SETTINGS: &str = "settings";
 /// The one that [`Shell::welcome`] opens.
 const FIRST_START: &str = "home.start";
+/// What an update brought, over the first screen. It is as that one while there is nothing.
+const NEWS: &str = "home.news";
 /// The place of the second use of OK in what the keys do.
 const HELD: usize = Key::ALL.len();
 /// How loud it is now.
@@ -198,6 +203,8 @@ pub struct Shell<A: App> {
     acted: Option<u32>,
     /// What the command line on the cable does, or did a moment ago.
     typed: Option<terminal::Typed>,
+    /// The one that did.
+    program: Program,
     /// When the person stopped a program with Back. None does anything for [`REFUSED_FOR`] after that.
     refused: Option<u32>,
     /// The number of the screen as programs know it, and what it said then, in short.
@@ -210,6 +217,8 @@ pub struct Shell<A: App> {
     keeper: Keeper,
     /// A mod is on its way, or did not open.
     opening: Option<Opening>,
+    /// A program has the display, and [`App::lent`] is what there is of it.
+    is_lent: bool,
     said_to_opening: Option<Said>,
     /// What the screen says, and since when.
     saying: Option<(Pattern, u32)>,
@@ -282,15 +291,16 @@ impl<A: App> Shell<A> {
 
     /// The same where there is no room on the stack for one that is moved to its place. The app is made in there too.
     pub fn new_in(place: &mut MaybeUninit<Self>, app: impl FnOnce() -> A, settings: Settings) -> &mut Self {
-        let shell = Self::put_in(place, app, settings);
+        // The app opens its first screen, and the shell is not on the stack yet while it does.
+        let shell = Self::put_in(place, app(), settings);
         shell.first_look();
         shell
     }
 
     /// What this takes on the stack is free again before the shell does anything.
     #[inline(never)]
-    fn put_in(place: &mut MaybeUninit<Self>, app: impl FnOnce() -> A, settings: Settings) -> &mut Self {
-        place.write(Self::closed(app(), settings, 0))
+    fn put_in(place: &mut MaybeUninit<Self>, app: A, settings: Settings) -> &mut Self {
+        place.write(Self::closed(app, settings, 0))
     }
 
     /// For the pictures of the documentation and the checks that go over all of them: with a scene in it, which may be of
@@ -332,6 +342,7 @@ impl<A: App> Shell<A> {
             askers: Askers::NONE,
             acted: None,
             typed: None,
+            program: Program::default(),
             refused: None,
             revision: 0,
             said: None,
@@ -340,6 +351,7 @@ impl<A: App> Shell<A> {
             locked: None,
             keeper: Keeper::default(),
             opening: None,
+            is_lent: false,
             said_to_opening: None,
             saying: None,
             once: None,
@@ -415,11 +427,16 @@ impl<A: App> Shell<A> {
         self.scene = Some((Scene::Start, self.now));
     }
 
-    /// The first start goes on where the person left it. Whoever keeps the settings says it once they are back.
+    /// The first start goes on where the person left it, and after that this is where they hear of an update. Whoever
+    /// keeps the settings says it once they are back.
     pub fn welcome(&mut self) {
-        if self.settings.home.start != Number::near(i32::MAX)
-            && self.with(|app, device| app.go(&Spot::new(FIRST_START), device)).is_ok()
-        {
+        let is_over = self.settings.home.start == Number::near(i32::MAX);
+        // Whoever opened something already did not wait for news.
+        if is_over && self.app.place() != Place::default() {
+            return;
+        }
+        let screen = if is_over { NEWS } else { FIRST_START };
+        if self.with(|app, device| app.go(&Spot::new(screen), device)).is_ok() {
             self.follow(Change::Opened);
         }
     }
@@ -526,6 +543,9 @@ impl<A: App> Shell<A> {
         let is_spent = key == Key::Back && (self.stop_program() || self.stop_opening());
         self.comes_before_program();
         let meant = self.fingers.touch(key, self.settings.turn, now);
+        if self.press_lent(key) {
+            return;
+        }
         if matches!(key, Key::Ok | Key::Back) {
             // The person does not wait for what is left of the keys before.
             self.fingers.forget();
@@ -660,6 +680,7 @@ impl<A: App> Shell<A> {
     #[inline(never)]
     pub fn up(&mut self, key: Key, now: u32) {
         (self.now, self.used) = (now, now);
+        self.lift_lent(key);
         self.check_pending();
         let is_dark = !self.is_awake();
         self.light_with(key);
@@ -755,6 +776,7 @@ impl<A: App> Shell<A> {
         if !self.is_covered() && !self.guests.is_on() {
             self.go_on();
         }
+        self.go_on_lent();
         self.receive();
         self.tell_of_card();
         self.fingers.guards.tick(now);
@@ -791,6 +813,9 @@ impl<A: App> Shell<A> {
             }
         } else if is_late {
             self.lock_by_itself();
+        }
+        if self.scene.is_none() && nature.off_after.is_some_and(|after| now.wrapping_sub(self.used) >= after) {
+            self.turn_off();
         }
     }
 
@@ -831,6 +856,11 @@ impl<A: App> Shell<A> {
             && self.fingers.guards.is_down(Key::Back)
     }
 
+    /// The time that it was told last.
+    pub const fn now(&self) -> u32 {
+        self.now
+    }
+
     /// What it runs. Only [`Shell::happened`] changes it from outside.
     pub fn app(&self) -> &A {
         &self.app
@@ -865,7 +895,8 @@ impl<A: App> Shell<A> {
 
     /// What to vibrate and to play, once, as it begins. There is nothing in silent mode, except for an alarm.
     pub fn started(&mut self) -> Option<Pattern> {
-        self.started.take().filter(|_| self.settings.sound != Some(false) || self.is_ringing())
+        let started = self.started.take();
+        started.filter(|pattern| pattern.insists || self.settings.sound != Some(false) || self.is_ringing())
     }
 
     /// Whether anything may be sent right now, to a radio, a reader or a computer. [`Shell::wants`] goes by it. What a
@@ -928,7 +959,7 @@ impl<A: App> Shell<A> {
         self.is_stale = true;
         let place = self.app.place();
         self.given = Some(Given { number, work: work.clone(), place, by, is_command, done: 0, is_wanted: true });
-        let permit = needs_permit(&work).then(|| Permit::new(by, work.effect()));
+        let permit = needs_permit(&work).then(|| Permit::new(by, work.effect(), &self.program));
         Order { number, work, by, permit, place, beside: None }
     }
 
@@ -946,7 +977,7 @@ impl<A: App> Shell<A> {
         let given = self.given.as_mut().filter(|given| !given.is_command && given.work != work)?;
         given.work = work.clone();
         self.app.changes(&work);
-        let permit = needs_permit(&work).then(|| Permit::new(given.by, work.effect()));
+        let permit = needs_permit(&work).then(|| Permit::new(given.by, work.effect(), &self.program));
         Some(Order { number, work, by: given.by, permit, place: given.place, beside: None })
     }
 
@@ -979,7 +1010,7 @@ impl<A: App> Shell<A> {
         // Back on what came over it, or on what it asks itself, is a no and does not stop it.
         let is_stopping = self.is_stopping() && self.nature().says != Says::Asking;
         !self.is_covered()
-            && !self.is_locked()
+            && !self.is_behind()
             && !is_stopping
             && self.app.work().is_some_and(|now| is_same(work, &now))
     }
@@ -1094,7 +1125,8 @@ impl<A: App> Shell<A> {
 
     fn is_covered(&self) -> bool {
         let is_under = self.locked.is_some() || self.opening.is_some();
-        self.panel.is_some() || is_under && !self.is_ringing() || self.scene.is_some()
+        let is_lent = self.is_lent && !self.guests.is_on();
+        self.panel.is_some() || is_under && !self.is_ringing() || is_lent || self.scene.is_some()
     }
 
     /// Whatever was going on stops first. The person finds the screen as it was then.
@@ -1189,7 +1221,7 @@ impl<A: App> Shell<A> {
         }
         let change = self.with(event);
         self.take_back(change);
-        if self.guests.is_on() && !self.is_covered() && !self.is_locked() {
+        if self.guests.is_on() && !self.is_covered() && !self.is_behind() {
             return self.go_on_behind(change);
         }
         if matches!(change, Change::Stay | Change::Progress) {
@@ -1494,8 +1526,9 @@ impl<A: App> Shell<A> {
                 && self.meanings()[HELD].is_none();
         let is_guest = self.guests.is_on() && !self.is_covered();
         let mut change = if is_guest { self.touch_guest(touch, does, by) } else { Change::Stay };
-        // It is a no, and does what it always does as well. Only the lock waits for a key of its own.
-        let is_done = is_guest && (touch != Touch::Hold(Key::Back) || self.is_locked());
+        // It is a no, and does what it always does as well. Only the lock, and a program that has the display, wait for a
+        // key of their own.
+        let is_done = is_guest && (touch != Touch::Hold(Key::Back) || self.is_behind());
         if is_done {
             // Nothing under it hears of this key.
         } else if matches!(self.scene, Some((Scene::Forgot, _))) {
@@ -1521,6 +1554,8 @@ impl<A: App> Shell<A> {
             }
         } else if touch == Touch::Hold(Key::Back) {
             self.open_panel();
+        } else if self.is_lent {
+            // The program gets the keys before they are touches.
         } else if let Some(opening) = &mut self.opening {
             match opening.touch(touch, is_ok) {
                 opening::Next::Stay => {}
@@ -1679,7 +1714,8 @@ impl<A: App> Shell<A> {
         self.names_read = NamesRead::NONE;
         self.is_stale = true;
         self.fingers.guards.uncover(self.now);
-        if core::mem::take(&mut self.is_unseen) {
+        // Under the lock there may still be a program that has the display.
+        if !self.is_lent && core::mem::take(&mut self.is_unseen) {
             self.settle();
             self.follow(Change::Opened);
         } else {
@@ -1877,7 +1913,8 @@ impl<A: App> Shell<A> {
     /// The same in the place of another picture.
     #[inline(never)]
     fn draw_in(&self, frame: &mut Frame, by: By) {
-        *frame = Frame::new();
+        // As a constant it goes straight to its place. One that is made here would be 1 KB more of the stack.
+        *frame = const { Frame::new() };
         let is_program = by == By::Agent;
         let (too_early, armed) = if is_program { ([false; 6], None) } else { self.marks() };
         let down_for =
@@ -1889,6 +1926,7 @@ impl<A: App> Shell<A> {
             now: self.now,
             age: self.now.wrapping_sub(self.changed),
             ok_down_for: if is_for_held { down_for(Key::Ok) } else { 0 },
+            ok_held_for: self.fingers.keys.ok_held_for(self.now),
             name_late: self.name_late(),
             names_read: self.names_read,
             reads_all: is_program,
@@ -1899,11 +1937,11 @@ impl<A: App> Shell<A> {
                 .map(|tapped| self.now.wrapping_sub(tapped) / BLINK)
                 .is_some_and(|part| part < 4 && part % 2 == 0),
         };
-        let marks = if self.is_covered() { Marks::default() } else { Marks::default().goes(self.goes()) };
+        let marks = if self.is_covered() { Marks::default() } else { self.known().marks_beside() };
         self.paint(frame, moment, marks);
         // The marks are the first to go where the screen needs all of its room.
         if !marks.all().is_empty() && frame.fit() == Fit::Broken {
-            *frame = Frame::new();
+            *frame = const { Frame::new() };
             self.paint(frame, moment, Marks::default());
         }
     }
@@ -1945,9 +1983,12 @@ impl<A: App> Shell<A> {
             let down_for = holding.map_or(0, |(_, time)| time);
             let (settings, known) = (&self.settings, self.known());
             let (is_waiting, turns_off) = (self.is_waiting(), self.has.turn_off);
-            locked.show(eye, &lock::State { settings, known, is_waiting, down_for, turns_off });
+            let behind = self.backdrop();
+            locked.show(eye, &lock::State { settings, known, is_waiting, down_for, turns_off, behind });
         } else if let Some(selected) = self.panel {
             self.show_panel(eye, selected);
+        } else if let Some(lent) = self.app.lent() {
+            self.show_lent(eye, lent);
         } else if let Some(opening) = &self.opening {
             opening.show(eye, self.settings.language);
         } else {

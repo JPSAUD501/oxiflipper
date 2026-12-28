@@ -1,0 +1,89 @@
+{
+  "name": "parts.list",
+  "description": "Looks at the parts of this version that are on the SD card. Most areas, such as \"nfc\", are parts: without them the device has only its first screen, its settings, the connection and the page that puts them back.",
+  "effect": "READS",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "files_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "version": {
+        "type": "string",
+        "maxLength": 16,
+        "description": "The version in use, such as \"1.3.0\". The parts have to be of the same one."
+      },
+      "parts": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many there are to be, and how many of them can be used."
+      },
+      "here": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "not_here": {
+        "type": "string",
+        "maxLength": 480,
+        "description": "Those that cannot, one area in each line: its name, a tab, and \"missing\", \"older\", \"newer\", \"other\" or \"damaged\". \"other\" is one of another firmware that does not say its version, or that has the same number."
+      },
+      "card_version": {
+        "type": "string",
+        "maxLength": 16,
+        "description": "The version that is on the SD card in their place, such as \"1.2.0\". Empty when there is none, or it is not known."
+      },
+      "package": {
+        "type": "string",
+        "maxLength": 100,
+        "description": "The description of the package that \"parts.repair\" would use, such as \"/ext/update/oxiflipper-1.3.0/update.fuf\". Empty when there is none: copy that of `version` to a folder of its own under \"/ext/update\"."
+      },
+      "problem": {
+        "type": "object",
+        "properties": {
+          "step": {
+            "type": "string",
+            "maxLength": 16,
+            "description": "Such as \"check\"."
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 16,
+            "description": "Such as \"damaged\"."
+          },
+          "file": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "Which file it was about, or empty."
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 8,
+            "description": "The number of the step and the percentage, as Momentum shows them for the same."
+          }
+        },
+        "required": [
+          "step",
+          "reason",
+          "file",
+          "code"
+        ],
+        "description": "What is wrong with the package of this version, when `package` is empty and there is one. Its `code` is empty."
+      }
+    },
+    "required": [
+      "version",
+      "parts",
+      "here",
+      "not_here",
+      "card_version",
+      "package"
+    ]
+  }
+}

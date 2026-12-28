@@ -20,6 +20,8 @@ pub mod factory_keys;
 #[expect(dead_code, reason = "nobody opens home yet")]
 pub mod home;
 pub mod jobs;
+#[expect(dead_code, reason = "whoever has the shell makes no turn of it yet")]
+pub mod link;
 #[expect(dead_code, reason = "nothing starts it yet")]
 pub mod lock;
 #[expect(dead_code, reason = "nobody lets their screens come yet")]

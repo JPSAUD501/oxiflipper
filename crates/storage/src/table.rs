@@ -277,7 +277,7 @@ impl<B: Blocks> Storage<B> {
 
     /// Whether a call in pieces went through enough of a long work, which it began when the card had done `from`.
     pub(crate) fn is_enough(&self, from: u32) -> bool {
-        self.in_pieces && self.cache.work.wrapping_sub(from) >= PIECE
+        self.is_in_pieces() && self.cache.work.wrapping_sub(from) >= PIECE
     }
 
     /// Free clusters in a row, up to as many as are wanted, that `last` can lead to: soon after `near`, or anywhere.
@@ -286,9 +286,20 @@ impl<B: Blocks> Storage<B> {
             return Err(Error::Full);
         }
         let end = shape.clusters + 2;
+        if shape.is_split(last) {
+            // Of the free ones only a few will do. The others are still for whoever comes next, so where this search
+            // was is not kept. The table of FAT12 has a few blocks, and needs no pieces.
+            let near = if shape.has(near) { near } else { 2 };
+            for cluster in (near..end).chain(2..near) {
+                if shape.can_lead(last, cluster) && self.is_free(shape, cluster).await? {
+                    return Ok((cluster, self.count_row(shape, cluster, wanted).await?));
+                }
+            }
+            return Err(Error::Full);
+        }
         if shape.has(near) && near != self.near {
             for cluster in near..end.min(near.saturating_add(NEAR)) {
-                if shape.can_lead(last, cluster) && self.is_free(shape, cluster).await? {
+                if self.is_free(shape, cluster).await? {
                     let count = self.count_row(shape, cluster, wanted).await?;
                     if self.seen == 0 {
                         self.near = cluster + count;
@@ -301,25 +312,20 @@ impl<B: Blocks> Storage<B> {
             self.near = 2;
         }
         let from = self.cache.work;
-        let mut is_barred = false;
         while self.seen < shape.clusters {
             let cluster = self.near;
             if self.is_free(shape, cluster).await? {
-                if shape.can_lead(last, cluster) {
-                    let count = self.count_row(shape, cluster, wanted).await?;
-                    (self.near, self.seen) = (cluster + count, self.seen + count);
-                    return Ok((cluster, count));
-                }
-                is_barred = true;
+                let count = self.count_row(shape, cluster, wanted).await?;
+                (self.near, self.seen) = (cluster + count, self.seen + count);
+                return Ok((cluster, count));
             }
             self.near = if cluster + 1 == end { 2 } else { cluster + 1 };
             self.seen += 1;
-            // The table of FAT12 has a few blocks, and only there a free cluster can be one that this chain cannot have.
-            if shape.system != System::Fat12 && self.is_enough(from) {
+            if self.is_enough(from) {
                 return Err(Error::Unfinished);
             }
         }
-        (self.is_full, self.seen) = (!is_barred, 0);
+        (self.is_full, self.seen) = (true, 0);
         Err(Error::Full)
     }
 
@@ -431,7 +437,7 @@ impl<B: Blocks> Storage<B> {
                 return Ok(());
             }
             self.freeing.step = if chain.solid {
-                let count = if self.in_pieces { chain.count.min(SOLID_STRIDE) } else { chain.count };
+                let count = if self.is_in_pieces() { chain.count.min(SOLID_STRIDE) } else { chain.count };
                 let rest = Chain { first: chain.first + count, count: chain.count - count, solid: true };
                 Some((chain.first, count, rest))
             } else {
@@ -445,7 +451,7 @@ impl<B: Blocks> Storage<B> {
     }
 
     async fn next_to_free(&mut self, shape: &Shape, chain: Chain) -> Result<Option<(u32, u32, Chain)>, Error> {
-        let stride = if self.in_pieces { SHORT_STRIDE } else { STRIDE };
+        let stride = if self.is_in_pieces() { SHORT_STRIDE } else { STRIDE };
         let mut count = 0;
         loop {
             let cluster = chain.first + count;
@@ -470,6 +476,9 @@ impl<B: Blocks> Storage<B> {
     /// Writes the links of clusters in a row that go on to another one. The card still says that they are in a row, so
     /// nobody reads the table for them yet.
     pub(crate) async fn link_solid(&mut self, shape: &Shape, chain: Chain, next: u32) -> Result<(), Error> {
+        if !B::IS_SHARED {
+            return self.write_links(shape, chain.first, chain.count, Link::To(next)).await;
+        }
         let from = self.cache.work;
         if self.linked.first != chain.first {
             self.linked = Linked { first: chain.first, count: 0 };

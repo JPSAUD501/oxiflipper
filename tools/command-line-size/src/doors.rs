@@ -224,8 +224,8 @@ mod secrets {
 
 mod subghz {
     use oxiflipper_device::subghz::{
-        ChatTrouble, Decoded, FileTrouble, Keys, Listening, Loaded, NoChat, NotEncrypted, Plain, Pulse, Radio, SimpleKey,
-        SubGhz,
+        ChatTrouble, Decoded, FileTrouble, Keys, Listening, Loaded, NoChat, NotEncrypted, Plain, Pulse, Radio,
+        SimpleKey, SubGhz,
     };
 
     use super::Chip;

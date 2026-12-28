@@ -7,7 +7,6 @@
 use std::{
     env,
     error::Error,
-    ffi::OsString,
     fmt::Write as _,
     fs,
     path::{Path, PathBuf},
@@ -15,13 +14,18 @@ use std::{
     thread,
 };
 
-use object::{Object, ObjectSymbol, SymbolKind, read::archive::ArchiveFile};
+use object::SymbolKind;
 use oxiflipper_hash::sha256;
 use oxiflipper_modules::{Build, Version, header};
 
-use crate::{Program, TARGET, Workspace, hex, run};
+use crate::{
+    Program, TARGET, Workspace, hex,
+    linker::{Linker, names},
+    run,
+};
 
 const PACKAGE: &str = "oxiflipper-firmware-modules";
+const SCRIPT: &str = "firmware/modules/module.x";
 /// How the name of each part ends, and that of nothing else in the library.
 const END: &str = ".mod";
 /// Where each part is linked a second time. For most of its addresses, the lower half carries there. Where none does, a
@@ -79,8 +83,8 @@ impl Workspace {
     pub fn parts(&self) -> Result<Parts, Box<dyn Error>> {
         let folder = self.parts_folder();
         let library = self.library()?;
-        let names = names(&fs::read(&library)?)?;
-        let linker = Linker::find(self)?;
+        let names = names(&fs::read(&library)?, END, SymbolKind::Data)?;
+        let linker = Linker::find(self, SCRIPT)?;
         let made = thread::scope(|scope| {
             let link = |name| linker.part(name, &library, &folder).map_err(|why| format!("{name}: {why}"));
             let threads: Vec<_> = names.iter().map(|name| scope.spawn(move || link(name))).collect();
@@ -116,8 +120,9 @@ impl Workspace {
     /// The same with what the compiler wrote for a debugger. That makes it so large that only
     /// whoever asks for it gets it.
     pub fn described(&self, name: &str) -> Result<PathBuf, Box<dyn Error>> {
-        let into = self.parts_folder().join("described").join(name.trim_end_matches(END));
-        Linker::find(self)?.link(name, &self.library()?, 0, &into, &[])?;
+        let stem = name.trim_end_matches(END);
+        let into = self.parts_folder().join("described").join(stem);
+        Linker::find(self, SCRIPT)?.link(stem, &self.library()?, &[("_base", 0)], &into, &[])?;
         Ok(into)
     }
 
@@ -131,57 +136,12 @@ impl Workspace {
     }
 }
 
-/// The parts that are in the library.
-fn names(library: &[u8]) -> Result<Vec<String>, Box<dyn Error>> {
-    let mut names = Vec::new();
-    for member in ArchiveFile::parse(library)?.members() {
-        // Not every member is a program.
-        let Ok(file) = object::File::parse(member?.data(library)?) else { continue };
-        let heads = file.symbols().filter(|symbol| symbol.is_definition() && symbol.kind() == SymbolKind::Data);
-        names.extend(heads.filter_map(|head| head.name().ok()).filter(|name| name.ends_with(END)).map(str::to_owned));
-    }
-    names.sort();
-    Ok(names)
-}
-
-/// The one that comes with the compiler, and that links the firmware too.
-struct Linker {
-    program: PathBuf,
-    script: String,
-}
-
 impl Linker {
-    fn find(workspace: &Workspace) -> Result<Self, Box<dyn Error>> {
-        let ask = |arguments: &[&str]| -> Result<String, Box<dyn Error>> {
-            let rustc = env::var_os("RUSTC").unwrap_or("rustc".into());
-            let answer = Command::new(rustc).current_dir(&workspace.root).args(arguments).output()?;
-            Ok(String::from_utf8(answer.stdout)?)
-        };
-        let about = ask(&["-vV"])?;
-        let host = about.lines().find_map(|line| line.strip_prefix("host: "));
-        let host = host.ok_or("rustc does not say where it runs")?;
-        let home = ask(&["--print", "sysroot"])?;
-        let program = Path::new(home.trim()).join("lib/rustlib").join(host).join("bin/rust-lld");
-        let script = fs::read_to_string(workspace.root.join("firmware/modules/module.x"))?;
-        Ok(Self { program, script })
-    }
-
-    fn link(&self, name: &str, library: &Path, base: u32, into: &Path, more: &[&str]) -> Result<(), Box<dyn Error>> {
-        fs::create_dir_all(into.parent().ok_or("it has no folder")?)?;
-        let script = into.with_extension("x");
-        fs::write(&script, self.script.replace("PART", name))?;
-        let mut with_script = OsString::from("-T");
-        with_script.push(&script);
-        let mut linker = Command::new(&self.program);
-        linker.args(["-flavor", "gnu", "--gc-sections", "--icf=all", "--emit-relocs"]).args(more);
-        run(linker.arg(format!("--defsym=_base={base}")).arg(with_script).arg("-o").arg(into).arg(library))
-    }
-
-    /// One part, still without its header, and what comes after that.
+    /// The part of this name, still without its header, and what comes after that.
     fn part(&self, name: &str, library: &Path, folder: &Path) -> Result<(Part, Vec<u8>), String> {
         let read = |base: u32| -> Result<Program, Box<dyn Error>> {
-            let into = folder.join(format!("at-{base:x}")).join(name.trim_end_matches(END));
-            self.link(name, library, base, &into, &["--strip-debug"])?;
+            let into = folder.join(format!("at-{base:x}")).join(name);
+            self.link(name, library, &[("_base", base)], &into, &["--strip-debug"])?;
             Ok(Program::read(&fs::read(into)?, &[base])?)
         };
         let both = read(0).and_then(|program| Ok((program, read(ELSEWHERE)?)));
@@ -193,7 +153,7 @@ impl Linker {
         let work = placed.image.first_chunk().ok_or("there is nothing in it")?;
         let body = [&placed.image[..], &placed.moves].concat();
         let part = Part {
-            name: name.to_owned(),
+            name: format!("{name}{END}"),
             file: Vec::new(),
             hash: [0; 32],
             image: placed.image.len(),

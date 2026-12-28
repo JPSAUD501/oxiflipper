@@ -9,7 +9,8 @@ use std::{
 };
 
 use oxiflipper_console::{
-    Arguments, Around, Command, Commands, Effect, Greeting, Hears, LONGEST_LINE, List, Next, Shell, Trust, Work, Wrong,
+    Arguments, Around, Command, Commands, Effect, Greeting, Hears, LONGEST_LINE, List, Next, Operation, Shell, Trust,
+    Work, Wrong,
 };
 
 const STOPPED: &str = "the person pressed Back on the Flipper";
@@ -19,6 +20,7 @@ const STOPPED: &str = "the person pressed Back on the Flipper";
 struct Some {
     lamp: bool,
     mark: bool,
+    wipes: usize,
 }
 
 enum Run {
@@ -26,6 +28,7 @@ enum Run {
     Lamp,
     Glow,
     Mark,
+    Wipe,
     Stuck,
     Take { left: usize },
     Say(String),
@@ -36,6 +39,7 @@ const COMMANDS: List = List::These(&[
     Command::new("count", "<last>", "Counts, one each second"),
     Command::new("lamp", "", "Has a light on until Ctrl+C").alone(),
     Command::new("mark", "", "Makes a mark"),
+    Command::new("wipe", "", "Erases it all"),
     Command::new("stuck", "", "Has a light on, and waits for a chip that does not answer"),
     Command::new("take", "<bytes>", "Takes raw bytes"),
     Command::new("say", "<text>", "Says it").words(&["hello", "help me", "no"]),
@@ -56,6 +60,7 @@ impl Commands for Some {
             ("lamp", _) => Run::Lamp,
             ("glow", _) => Run::Glow,
             ("mark", _) => Run::Mark,
+            ("wipe", _) => Run::Wipe,
             ("stuck", _) => Run::Stuck,
             ("take", _) => Run::Take { left: arguments.number().ok_or(Wrong::Say("how many?"))? as usize },
             ("say", None) => Run::Say(arguments.rest().into()),
@@ -68,8 +73,13 @@ impl Commands for Some {
         match run {
             Run::Lamp | Run::Glow | Run::Mark | Run::Stuck => Effect::Changes,
             Run::Take { .. } => Effect::Reads,
+            Run::Wipe => Effect::Critical,
             _ => Effect::Open,
         }
+    }
+
+    fn needs_yes(run: &Run) -> Option<Operation> {
+        matches!(run, Run::Wipe).then_some(Operation::DeviceWipe)
     }
 
     fn hears(run: &Run) -> Hears {
@@ -98,6 +108,10 @@ impl Commands for Some {
             }
             Run::Mark => {
                 self.mark = true;
+                Next::Done
+            }
+            Run::Wipe => {
+                self.wipes += 1;
                 Next::Done
             }
             Run::Stuck => {
@@ -399,6 +413,28 @@ fn a_question_that_nobody_answers_goes_away() {
     // It was not an answer.
     terminal.types("lamp\r");
     assert_eq!(terminal.work, Work::Ask(Effect::Changes));
+}
+
+#[test]
+fn what_erases_asks_each_time_and_its_answer_is_for_nothing_else() {
+    let mut terminal = Terminal::ready();
+    for (answer, wipes) in [(Trust::Yes, 1), (Trust::No, 1), (Trust::Yes, 2)] {
+        terminal.types("wipe\r");
+        assert_eq!(terminal.work, Work::AskFor(Operation::DeviceWipe));
+        terminal.shell.decide(answer);
+        terminal.see();
+        assert_eq!(terminal.commands.wipes, wipes);
+    }
+    terminal.types("wipe\r");
+    terminal.after(60_000);
+    assert_eq!((terminal.work, terminal.shell.trust()), (Work::AskNoMore, Trust::Yes));
+
+    let mut terminal = Terminal::open(Trust::Asks);
+    terminal.after(100);
+    terminal.types("wipe\r");
+    terminal.shell.decide(Trust::Yes);
+    terminal.see();
+    assert_eq!((terminal.commands.wipes, terminal.shell.trust()), (1, Trust::Asks));
 }
 
 #[test]

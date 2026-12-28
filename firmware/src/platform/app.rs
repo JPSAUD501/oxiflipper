@@ -216,7 +216,7 @@ impl Machine for &'static Host {
             Kept::new(host.arena, || Guest::new(cage, home, voice, hands, visit.screen())).ok_or(TOO_BIG)?;
         let _opened = Opened::new(host, &visit);
         let world = Outside { around: &host.around, voice, body: &body };
-        let app = apart(|| run(&mut guest, &visit, &world, None, u32::from_le_bytes(start)));
+        let app = apart(|| run(&mut guest, &visit, &world, opening.file(), u32::from_le_bytes(start)));
         match select4(app, voice.run(&host.shared.speaker, samples), body.blink(), body.vibrate()).await {
             // Nobody opens yet what the app asks for as it closes.
             Either4::First(Ok(_)) => Ok(()),
