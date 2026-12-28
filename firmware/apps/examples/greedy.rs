@@ -52,6 +52,8 @@ impl App for Greedy {
     fn answered(&mut self, answer: Answer<'_>, _: &mut With<'_>) -> Change {
         if let Answer::File(line) = answer {
             self.line = line.clone();
+            // A key sends nothing under a text that is cut, and what came of the last one can be long.
+            self.said = Text::default();
         }
         Change::Returned
     }

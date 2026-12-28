@@ -42,18 +42,24 @@ const ELSEWHERE: u32 = 0x2001_E000;
 
 /// The app that is up to no good.
 const HOSTILE: &str = "hostile";
-/// The apps that are only for a trial in the emulator, and never for the card of a person.
-const FOR_TRIALS: [&str; 10] = [
-    HOSTILE,
-    "cards",
-    "greedy",
-    "hostile_cards",
-    "locker",
-    "nfc_hostile",
-    "nfc_own_reader",
-    "nfc_reads",
-    "radios",
-    "wires",
+/// What an example of the firmware opens in the emulator.
+struct Trial {
+    example: &'static str,
+    /// These are only for it, and never for the card of a person.
+    own: &'static [&'static str],
+    /// These are among the ones that a person has.
+    others: &'static [&'static str],
+}
+/// Each gets no more than it opens, because all of it goes into the flash with the example.
+const TRIALS: [Trial; 7] = [
+    Trial { example: "air_test", own: &["radios"], others: &[] },
+    Trial { example: "app_cards_test", own: &["cards", "hostile_cards"], others: &[] },
+    Trial { example: "app_nfc_test", own: &["nfc_hostile", "nfc_own_reader", "nfc_reads"], others: &[] },
+    Trial { example: "app_secrets_test", own: &["locker"], others: &[] },
+    // Of each kind of app one.
+    Trial { example: "app_test", own: &[HOSTILE], others: &["barcode_app", "counter", "qrcode", "tetris"] },
+    Trial { example: "mods_test", own: &[HOSTILE], others: &[] },
+    Trial { example: "wires_test", own: &["greedy", "wires"], others: &[] },
 ];
 /// How many functions that are only called through a pointer can be on the stack at a time. A screen goes through two: the
 /// one that it is given to, and the drawing or the row that is in it. Whichever is the deepest one counts this often.
@@ -98,13 +104,16 @@ impl Workspace {
         self.packages_of(&["--lib", "--features", "every", "--crate-type", "staticlib"], &self.packages_folder())
     }
 
-    /// Makes a folder with only the packages that a trial opens, which are these and [`FOR_TRIALS`].
-    pub fn trial(&self, ids: &[&str]) -> Result<PathBuf, Box<dyn Error>> {
-        let (all, folder) = (self.packages_folder(), self.packages_folder().join("trial"));
-        for name in FOR_TRIALS {
+    /// Makes a folder with only the packages that this example of the firmware opens. Each example has a folder of its own, so
+    /// that nothing of another one is in it.
+    pub fn trial(&self, example: &str) -> Result<PathBuf, Box<dyn Error>> {
+        let trial = TRIALS.iter().find(|trial| trial.example == example);
+        let trial = trial.ok_or_else(|| format!("no packages are listed for the example {example}"))?;
+        let (all, folder) = (self.packages_folder(), self.packages_folder().join("trial").join(example));
+        for name in trial.own {
             self.packages_of(&["--example", name], &folder)?;
         }
-        for file in ids.iter().map(|id| format!("{id}.oxi")) {
+        for file in trial.others.iter().map(|id| format!("{id}.oxi")) {
             write(&folder.join(&file), &fs::read(all.join(&file))?)?;
         }
         Ok(folder)

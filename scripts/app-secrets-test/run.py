@@ -4,7 +4,7 @@
 until the person deletes everything.
 
     cargo apps --example app_secrets_test
-    run.py target/thumbv7em-none-eabihf/release/examples/app_secrets_test target/apps/trial/locker.oxi EMULATOR
+    run.py target/thumbv7em-none-eabihf/release/examples/app_secrets_test target/apps/trial/app_secrets_test/locker.oxi EMULATOR
 
 EMULATOR is a folder where scripts/emulator/setup.sh built one. It makes a card with the package, and with another one that
 says the same of itself, down to its folder. The chip has a key in slot 12, as after Momentum's TOTP. The first start locks
@@ -28,7 +28,7 @@ from trial import NoEmulator, Trial, follow, tell
 NAME, SECRET = b"app-secret", 32
 """As in firmware/src/ports/store/table.rs. The value comes right after its name."""
 STORE = slice(0xD1000, 0xD7000)
-HEAD, HASHED = 64, 32
+HEAD, HASHED = 68, 36
 """Of a package, and how much of its head its hash is of, as in crates/sandbox/src/package.rs."""
 OLD_KEY = bytes([12, *range(1, 32)])
 """The one that OLD in firmware/apps/examples/locker.rs was locked with."""

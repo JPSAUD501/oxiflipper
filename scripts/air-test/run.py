@@ -4,7 +4,7 @@
 the keys that it waits for, and compares what was in the air with what the app gave.
 
     cargo apps --example air_test
-    run.py target/thumbv7em-none-eabihf/release/examples/air_test target/apps/trial EMULATOR
+    run.py target/thumbv7em-none-eabihf/release/examples/air_test target/apps/trial/air_test EMULATOR
 
 EMULATOR is a folder where scripts/emulator/setup.sh built one. Its patches tell what the timer of the light does. It needs
 mkfs.vfat and mtools. It ends with 0 when all was right, 1 when it was not, and 4 when the emulator did not run.
