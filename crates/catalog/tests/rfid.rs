@@ -586,6 +586,33 @@ fn a_locked_t5577_is_unlocked_by_its_password() {
     assert_eq!(result.password, &password, "it says which one opened it");
 }
 
+/// The number that comes back says nothing about a password when the card had it before.
+#[test]
+fn a_password_is_said_to_be_on_a_card_only_when_it_took_it() {
+    use oxiflipper_pretend::{Chip, T5577};
+
+    const OLD: [u8; 4] = [1, 2, 3, 4];
+    const NEW: [u8; 4] = [5, 6, 7, 8];
+    for (said, end, has) in [(&[][..], TagCopyResultEnd::NoChange, OLD), (&OLD, TagCopyResultEnd::Copied, NEW)] {
+        let locked_with = |password| T5577::new(t5577_blocks(&a_card())).with_password(u32::from_be_bytes(password));
+        let mut port = Port::new();
+        port.world.hold_chip(locked_with(OLD));
+        let request = Request::TagCopy(TagCopy {
+            path: "",
+            kind: "EM4100",
+            uid: &NUMBER,
+            part: TagCopyPart::Number,
+            over: &NUMBER,
+            password: said,
+            lock: &NEW,
+        });
+        let JobFound::TagCopy(result) = port.ask(&request, 30_000).expect("it ends") else { panic!("not a copy") };
+        assert_eq!(result.end, end);
+        let Some(Chip::T5577(chip)) = port.world.room.pretend.coil.chip() else { panic!("it is still there") };
+        assert_eq!(chip.blocks(), locked_with(has).blocks());
+    }
+}
+
 #[test]
 fn a_card_that_has_no_password_is_left_as_it_is() {
     use oxiflipper_pretend::T5577;

@@ -2,7 +2,7 @@
 
 use core::ops::ControlFlow;
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Heard, Hears, List, Next, Page, Wrong};
+use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Ends, Heard, Hears, List, Next, Page, Wrong};
 use oxiflipper_hash::Md5;
 use oxiflipper_storage::{BLOCK, Blocks, Entry, File, Info, Place, Storage, System};
 
@@ -683,6 +683,14 @@ impl<C: Card> Commands for FileCommands<C> {
             Run::Write { .. } | Run::WriteChunk { .. } | Run::ReadChunks { .. } => Hears::All,
             Run::Format(Formatting::Asks | Formatting::Waits) => Hears::All,
             _ => Hears::Stop,
+        }
+    }
+
+    fn ends(run: &Run<C::Format>) -> Ends {
+        match run {
+            // Before the yes there is nothing to break.
+            Run::Format(Formatting::Asks | Formatting::Waits) => Ends::WithPort,
+            _ => Ends::of(Self::effect(run), Self::hears(run)),
         }
     }
 

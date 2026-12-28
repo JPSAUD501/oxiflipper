@@ -89,10 +89,10 @@ async fn work(room: &Room) {
                 };
                 running.run(clock, || job::serve(parts, insists, stop, &tell)).await;
             }
-            Work::Login(login::Work::Make { instead }) => {
+            Work::Login(login::Work::Make { start }) => {
                 let permit = permit.expect("a key of the person began it");
                 assert_eq!(permit.effect(), Effect::Changes);
-                running.run(clock, || job::make(files, &mut chip, clock, hid.room(), instead, &permit, &tell)).await;
+                running.run(clock, || job::make(files, &mut chip, clock, hid.room(), start, &permit, &tell)).await;
                 *room.chip.borrow_mut() = chip.clone();
             }
             other => panic!("nobody asked for {}", other.name()),
@@ -552,6 +552,26 @@ fn a_key_that_does_not_open_is_never_lost_without_a_yes() {
     assert!(room.device.card.file(KEY) != before);
     stage.connect();
     stage.is_added_to(GITHUB);
+}
+
+#[test]
+fn a_count_that_does_not_open_costs_no_login() {
+    const COUNT: &str = "u2f/cnt.u2f";
+    let mut room = Room::new();
+    room.device.cable.plug_in();
+    let mut stage = Stage::new(&room);
+    stage.press(Key::Ok);
+    let key = room.device.card.file(KEY);
+    drop(stage);
+    room.restarts();
+    room.device.card.put(COUNT, b"Filetype: Flipper U2F Counter File\nVersion: 3\n");
+    let mut stage = Stage::new(&room);
+    assert_eq!(stage.sees(), "login.broken");
+    stage.wait(100);
+    stage.press(Key::Ok);
+    assert_eq!(stage.sees(), "login");
+    assert!(key.is_some() && room.device.card.file(KEY) == key);
+    assert!(room.device.card.file("u2f/cnt.u2f.old").is_some());
 }
 
 #[test]

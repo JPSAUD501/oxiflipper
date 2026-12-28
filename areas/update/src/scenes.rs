@@ -201,8 +201,10 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
     give("", on(Screen::Unsaved));
     give("", on(Screen::AskRestore { name: Text::of("settings-2026-12-25"), selected: 0 }));
     give("", on(Screen::Restore { from: Text::of("backup/settings-2026-12-25.tar") }));
-    give("", on(Screen::Restored));
+    give("", on(Screen::Restored { has_own: true }));
+    give("other", on(Screen::Restored { has_own: false }));
     give("damaged", on(Screen::NotRestored(ProblemCode::Invalid)));
+    give("newer", on(Screen::NotRestored(ProblemCode::Unsupported)));
     give("", on(Screen::NotRestored(ProblemCode::Failed)));
 
     let mut names = Names::default();

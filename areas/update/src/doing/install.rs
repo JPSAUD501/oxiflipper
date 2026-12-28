@@ -85,7 +85,7 @@ async fn begin(
                     rest,
                     speed: Some(speed),
                 };
-                if leave_word(card, place, word).await.is_err() {
+                if leave_word(card, place, word, ports.own).await.is_err() {
                     tell.fact(Found::Refused(Step::Package.problem(Reason::CardWrite))).await;
                     return Ok(Next::Nothing);
                 }

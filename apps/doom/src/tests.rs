@@ -90,11 +90,24 @@ fn a_card_that_is_back_gets_what_it_missed() {
     stage.press(Key::Ok);
     stage.change_slot(|slot| *slot = Slot::new(Card::Out));
     stage.press(Key::Back);
-    assert_eq!(stage.app().trouble, Some(Trouble::NoCard));
+    assert_eq!(stage.app().trouble, Some(NotSaved::Card(Trouble::NoCard)));
     stage.change_slot(|slot| *slot = Slot::new(Card::In(&[])));
     stage.press(Key::Back);
     assert!(stage.has_left());
     assert_eq!(again(&stage).app().world.number, 2);
+}
+
+#[test]
+fn a_game_that_the_card_did_not_tell_of_stays_on_it() {
+    let mut slot = Slot::new(LAST);
+    slot.trouble = Some(Trouble::Damaged);
+    let mut stage = Stage::<Doom>::new(slot, Language::English, Turn::Landscape);
+    stage.change_slot(|slot| slot.trouble = None);
+    let before = stage.slot().text("game.txt").map(str::to_owned);
+    stage.press(Key::Ok);
+    stage.press(Key::Back);
+    assert_eq!(stage.app().trouble, Some(NotSaved::Another));
+    assert_eq!(stage.slot().text("game.txt"), before.as_deref());
 }
 
 /// Somebody changes the file, or half of it is of another game.

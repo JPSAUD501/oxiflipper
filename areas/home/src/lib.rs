@@ -25,8 +25,8 @@ mod words;
 mod work;
 
 use oxiflipper_design::{
-    Action, Content, Cue, Details, Face, Icon, Key, Label, Line, Message, Name, Picture, Portrait, Progress,
-    Scroll, Signal, Style, Text, Touch, Turn, View, system::cross, within,
+    Action, Content, Cue, Details, Face, Icon, Key, Label, Line, Message, Name, Picture, Portrait, Progress, Scroll,
+    Signal, Style, Text, Touch, Turn, View, system::cross, within,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::{Action as Does, List, Place, find, label};

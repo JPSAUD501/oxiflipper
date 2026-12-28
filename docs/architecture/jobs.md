@@ -22,7 +22,7 @@ Nothing here ran on a device yet. Which driver is behind which port is said in o
 
 ## The end of the device
 
-**There is one way to turn off, to start again and to erase, whoever asks:** the person, an empty battery, nobody at the keys, an update. [`Ending`](../../crates/whole/src/ending.rs) has the order and the limits, and [`ending.rs`](../../firmware/src/platform/ending.rs) of the firmware the parts. Each step begins when the one before it is over, or took too long. So what hangs costs its limit and nothing else, and the device is off after 11 seconds at the latest, or after 68 when something critical hangs.
+**There is one way to turn off, to start again and to erase, whoever asks:** the person, an empty battery, nobody at the keys, an update. [`Ending`](../../crates/whole/src/ending.rs) has the order and the limits, and [`ending.rs`](../../firmware/src/platform/ending.rs) of the firmware the parts. Each step begins when the one before it is over, or took too long. So what hangs costs its limit and nothing else, and the device is off after 11 seconds at the latest, or after 68 when something critical hangs. A restart also waits until OK and Left are up, for ten seconds at most, because they choose how the device starts.
 
 | Step | At most |
 | --- | ---: |

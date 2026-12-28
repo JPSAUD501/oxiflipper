@@ -6,6 +6,8 @@
 //! - All settings are one value in the store, with a [record](form) for each that is not as on a new device.
 //! - The files of Momentum's own settings are taken over once, and never written. What the person chose here stays, and
 //!   what is as on a new device with Momentum was no choice.
+//! - A copy of the settings has all that was set here too, in [a file of ours](oxiflipper_update::OWN). It is read only
+//!   when the copy came back. Then everything is as it was when the copy was made, also what was as on a new device.
 //! - Two files are of both firmwares, so each reads what the other writes: the options of BadUSB and the name of the
 //!   remote. When only one side changed since they were the same, that side counts. When both did, it is the choice that
 //!   was made here.
@@ -30,15 +32,16 @@ use core::{
     cell::{Cell, RefCell},
     future::poll_fn,
     mem,
-    task::Poll,
+    task::{Context, Poll},
 };
 
 use oxiflipper_design::Text;
 use oxiflipper_old_settings::{File as OldFile, Old};
-use oxiflipper_ports::{Store, Unkept, WakerSlot};
+use oxiflipper_ports::{Chosen, Store, Unkept, WakerSlot};
 use oxiflipper_ui::{App, Arrival, Guest, Reply, Shell};
 
-use kept::{Asks, Kept};
+use form::{About, Named, Piece};
+use kept::{Asks, Kept, Whose};
 use shared::Shared;
 
 pub use card::{Said, Why};
@@ -68,6 +71,9 @@ pub struct Choices {
     is_gone: Cell<bool>,
     /// What is in the store does not count any more, whatever the shell says.
     is_stale: Cell<bool>,
+    /// Somebody waits until the store has all that was chosen, and is woken then.
+    is_awaited: Cell<bool>,
+    copier: WakerSlot,
     /// The number in the name that each file got when it was put aside, until the person knows. 0 is for none.
     unreadable: RefCell<[u8; FILES]>,
     question: RefCell<Question>,
@@ -93,14 +99,17 @@ struct Question {
     has_more: bool,
     /// The files were all gone through.
     is_whole: bool,
+    /// What our own file had so far. The rest was as on a new device.
+    named: Named,
 }
 
 impl Question {
     const fn after(asks: Asks, is_rest: bool) -> Self {
-        Self { asks, is_rest, arrival: None, count: 0, until: 0, has_more: false, is_whole: false }
+        let named = Named::NONE;
+        Self { asks, is_rest, arrival: None, count: 0, until: 0, has_more: false, is_whole: false, named }
     }
 
-    const NONE: Self = Self::after(Asks { answered: 0, wins: false }, false);
+    const NONE: Self = Self::after(Asks { answered: 0, of: Whose::Old { wins: false } }, false);
 
     /// The next one that only the person may change. `counts` is whether a yes would change anything.
     fn meet(&mut self, name: &str, value: &str, counts: bool, guest: Option<&'static dyn Guest>) {
@@ -141,7 +150,7 @@ enum Desk {
 }
 
 enum Offer {
-    /// The files of old settings come next, with `is_rest` only for what they still ask.
+    /// The files of old settings come next, or our own, with `is_rest` only for what they still ask.
     Begins {
         asks: Asks,
         is_rest: bool,
@@ -149,6 +158,10 @@ enum Offer {
     Old(Old),
     /// The files of old settings were all gone through, and these are they, in short.
     Taken(u32),
+    /// Some of what a copy had of ours.
+    Own(Piece),
+    /// That was all of it.
+    OwnEnds,
     Shared {
         which: Which,
         theirs: Option<Shared>,
@@ -172,6 +185,8 @@ impl Choices {
             why: Cell::new(None),
             is_gone: Cell::new(false),
             is_stale: Cell::new(false),
+            is_awaited: Cell::new(false),
+            copier: WakerSlot::new(),
             unreadable: RefCell::new([0; FILES]),
             question: RefCell::new(Question::NONE),
             visits: Cell::new(Visits::NONE),
@@ -190,7 +205,7 @@ impl Choices {
         poll_fn(|cx| {
             self.shell.register(cx.waker());
             let is_offered = matches!(&*self.desk.borrow(), Desk::Offered(_));
-            if is_offered || self.is_gone.get() { Poll::Ready(()) } else { Poll::Pending }
+            if is_offered || self.is_gone.get() || self.is_awaited.get() { Poll::Ready(()) } else { Poll::Pending }
         })
         .await;
     }
@@ -211,8 +226,9 @@ impl Choices {
                 self.visit(shell, store, guests);
             }
         }
-        let changed = shell.has_settings_to_keep();
+        let changed = if self.is_awaited.get() { shell.settings_to_keep_now() } else { shell.has_settings_to_keep() };
         if !self.is_stale.get() && changed.is_none() {
+            self.all_is_kept();
             return Ok(());
         }
         let result = kept::keep(store, &self.kept.borrow(), shell);
@@ -229,7 +245,14 @@ impl Choices {
         if is_news {
             self.read_again(Why::Changed);
         }
+        self.all_is_kept();
         result
+    }
+
+    fn all_is_kept(&self) {
+        if self.is_awaited.take() {
+            self.copier.wake();
+        }
     }
 
     fn answer_card<A: App>(&self, shell: &mut Shell<A>, guests: Option<&Guests>) {
@@ -245,22 +268,35 @@ impl Choices {
             }
             Offer::Old(old) => {
                 let mut question = self.question.borrow_mut();
-                old::each_choice(&old, &mut |name, value| {
-                    let wanted = Wanted::of(shell, name, value, question.asks.wins);
-                    if wanted.is_only_for_person {
-                        question.meet(name, value, wanted.counts, guests.map(|guests| guests.asks));
-                    } else if wanted.counts && !question.is_rest {
-                        shell.bring_back(name, value);
-                        self.is_stale.set(true);
-                    }
+                old::each_choice(&old, &mut |name, value| self.take(shell, &mut question, name, value, guests));
+                None
+            }
+            Offer::Own(piece) => {
+                let mut question = self.question.borrow_mut();
+                piece.each(&mut |record| {
+                    let Some(about) = About::find(shell, &record) else { return };
+                    record.say(about.kind, &mut |value| {
+                        question.named.add(about.at);
+                        self.take(shell, &mut question, about.name.as_str(), value, guests);
+                    });
                 });
                 None
             }
-            Offer::Taken(what) => {
+            Offer::OwnEnds => {
                 let mut question = self.question.borrow_mut();
-                question.is_whole = true;
-                let is_open = question.arrival.is_some() || question.has_more;
-                self.went_through(Some(what), is_open.then_some(question.asks));
+                let mut from = 0;
+                while let Some((at, name, first)) = question.named.next_other(shell, from) {
+                    self.take(shell, &mut question, name.as_str(), first.as_str(), guests);
+                    from = at + 1;
+                }
+                drop(question);
+                // The files of Momentum came back too, and are not to be taken over on top of this.
+                let old = self.kept.borrow().old.unwrap_or(0);
+                self.end_question(old);
+                None
+            }
+            Offer::Taken(what) => {
+                self.end_question(what);
                 None
             }
             Offer::Shared { which, theirs } => self.meet(shell, which, theirs.as_ref()),
@@ -271,6 +307,32 @@ impl Choices {
         };
         self.desk.replace(Desk::Answered(answer));
         self.card.wake();
+    }
+
+    /// Takes one setting of a card, or puts it into the question.
+    fn take<A: App>(
+        &self,
+        shell: &mut Shell<A>,
+        question: &mut Question,
+        name: &str,
+        value: &str,
+        guests: Option<&Guests>,
+    ) {
+        let wanted = Wanted::of(shell, name, value, question.asks.of.wins());
+        if wanted.is_only_for_person {
+            question.meet(name, value, wanted.counts, guests.map(|guests| guests.asks));
+        } else if wanted.counts && !question.is_rest {
+            shell.bring_back(name, value);
+            self.is_stale.set(true);
+        }
+    }
+
+    /// All files were gone through, and `old` are those of Momentum in short.
+    fn end_question(&self, old: u32) {
+        let mut question = self.question.borrow_mut();
+        question.is_whole = true;
+        let is_open = question.arrival.is_some() || question.has_more;
+        self.went_through(Some(old), is_open.then_some(question.asks));
     }
 
     /// Makes both sides the same, and gives what the card needs for it.
@@ -400,6 +462,22 @@ impl Choices {
         if has_more {
             self.read_again(Why::Card);
         }
+    }
+}
+
+impl Chosen for Choices {
+    fn keep_now(&self) {
+        self.is_awaited.set(true);
+        self.shell.wake();
+    }
+
+    fn poll_kept(&self, cx: &mut Context<'_>) -> Poll<()> {
+        self.copier.register(cx.waker());
+        if self.is_awaited.get() { Poll::Pending } else { Poll::Ready(()) }
+    }
+
+    fn restored(&self) {
+        self.read_again(Why::Restored);
     }
 }
 

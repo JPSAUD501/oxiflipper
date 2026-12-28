@@ -30,7 +30,7 @@ pub trait Wire {
     /// Ends when the computer took all that was sent, as far as the device can know.
     fn settle(&mut self) -> impl Future<Output = ()>;
 
-    /// The lamps, once they are other than `known`.
+    /// The lamps, once the computer says others than `known`. The first that it says are news, also when all are off.
     fn lamps(&self, known: Option<Lamps>) -> impl Future<Output = Lamps>;
 }
 

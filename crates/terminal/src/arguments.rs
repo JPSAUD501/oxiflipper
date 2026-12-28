@@ -57,9 +57,9 @@ impl<'a> Arguments<'a> {
     pub fn number_in(&mut self, base: u32) -> Option<u32> {
         let text = self.0.trim_ascii_start();
         let text = text.strip_prefix('+').unwrap_or(text);
-        // The mark of a base is no part of the number, whatever base was asked for.
-        let digits = match text.as_bytes() {
-            [b'0', b'x' | b'X' | b'b' | b'B', ..] => &text[2..],
+        // The mark of a base is no part of the number. In base 16 the B of `0B12` is a digit.
+        let digits = match (base, text.as_bytes()) {
+            (16, [b'0', b'x' | b'X', ..]) | (2, [b'0', b'b' | b'B', ..]) => &text[2..],
             _ => text,
         };
         let length = digits.bytes().take_while(|byte| char::from(*byte).is_digit(base)).count();
@@ -182,6 +182,7 @@ mod tests {
         let numbers = [read("255"), read("0xfF"), read("0b11"), read("017"), read("0"), read("+7x")];
         assert_eq!(numbers, [Some(255), Some(255), Some(3), Some(15), Some(0), Some(7)]);
         assert_eq!([read("-1"), read(""), read("x"), read("4294967296"), read("0x")], [None; 5]);
+        assert_eq!(Arguments::new("0B12").number_in(16), Some(0x0B12));
     }
 
     #[test]

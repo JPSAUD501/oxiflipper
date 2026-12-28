@@ -201,7 +201,7 @@ pub async fn run(wires: Wires, around: Around) {
                 Timer::after_millis(20).await;
             }
             keys.close().await;
-            restart(Mode::Normal);
+            restart(Mode::Normal).await;
         }
     }
 }

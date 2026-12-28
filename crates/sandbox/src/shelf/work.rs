@@ -232,7 +232,7 @@ impl<M: Machine> Keeper<'_, M> {
         make_way(&mut files, OWN).await.map_err(trouble)?;
         let each = &mut |done: u64| counter.show(Item::Progress(u32::try_from(done).unwrap_or(total), total));
         let watch = Watch { stop: &Stop::new(), each, has_begun: &Cell::new(false) };
-        copy(Between::One(&mut files), from, NEW, &[], watch).await.map_err(trouble)?;
+        copy(Between::One(&mut files), from, NEW, &[], None, watch).await.map_err(trouble)?;
         let mut file = Reader::open(self.card, path(NEW).map_err(trouble)?).await.map_err(trouble)?;
         let copied = Checked::new(&mut file, &mut room).await.map_err(file::refused)?;
         if !copied.package().is(&wanted) {

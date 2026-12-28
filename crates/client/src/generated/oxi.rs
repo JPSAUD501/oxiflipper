@@ -3757,6 +3757,9 @@ pub mod login_result {
         CardFull = 7,
         /// Nothing can be saved on the card.
         CardLocked = 8,
+        /// The file with the count of the logins does not open. The key is good, and the person can go on with it on the
+        /// Flipper.
+        Count = 9,
     }
     impl Trouble {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -3774,6 +3777,7 @@ pub mod login_result {
                 Self::CardNotRead => "CARD_NOT_READ",
                 Self::CardFull => "CARD_FULL",
                 Self::CardLocked => "CARD_LOCKED",
+                Self::Count => "COUNT",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -3788,6 +3792,7 @@ pub mod login_result {
                 "CARD_NOT_READ" => Some(Self::CardNotRead),
                 "CARD_FULL" => Some(Self::CardFull),
                 "CARD_LOCKED" => Some(Self::CardLocked),
+                "COUNT" => Some(Self::Count),
                 _ => None,
             }
         }

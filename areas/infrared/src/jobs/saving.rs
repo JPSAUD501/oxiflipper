@@ -152,7 +152,7 @@ pub(super) async fn remotes(files: &mut Files<'_>, folder: Folder, tell: &Tell<'
 }
 
 /// The name in this path, or the first one like it that no other file has.
-async fn free_like(files: &mut Files<'_>, path: &str) -> Result<Line> {
+pub(super) async fn free_like(files: &mut Files<'_>, path: &str) -> Result<Line> {
     let is_there = async |path: &str| match files.stat(path_of(path)?).await {
         Ok(_) => Ok::<_, Failure>(true),
         Err(Error::NotFound) => Ok(false),

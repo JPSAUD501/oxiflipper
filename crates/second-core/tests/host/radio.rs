@@ -221,9 +221,14 @@ fn done(command: u16, rest: &[u8]) -> Vec<u8> {
     answer(command, 0, rest)
 }
 
-/// An event of ST's own about the link.
+/// An event of ST's own about the link, which it names first.
 pub fn of_st(kind: u16, rest: &[u8]) -> Vec<u8> {
     [&[0xFF, rest.len() as u8 + 4][..], &kind.to_le_bytes(), &LINK.to_le_bytes(), rest].concat()
+}
+
+/// Something that says no more than that it came.
+pub fn bare_of_st(kind: u16) -> Vec<u8> {
+    [&[0xFF, 2][..], &kind.to_le_bytes()].concat()
 }
 
 pub fn connected(interval: u16) -> Vec<u8> {

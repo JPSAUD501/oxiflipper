@@ -50,6 +50,8 @@ enum Stage {
     Count(Now),
     Write(Now, Option<[u8; 3]>),
     Verify(Now),
+    /// The card refused it after an answer that was lost. When it did it the first time, the count in the proof was old.
+    Doubt(Now),
     Over,
     Fail(Trouble),
 }
@@ -107,6 +109,7 @@ impl<'a> Writing<'a> {
         self.stage = match (self.stage, blocks(rest)) {
             (Stage::Write(now, _), _) => match *rest {
                 [first, second] if is_done([first, second]) => Stage::Verify(now),
+                [_, _] if self.tries > 0 => Stage::Doubt(now),
                 [_, _] => self.done(now, false),
                 _ => return false,
             },
@@ -117,8 +120,8 @@ impl<'a> Writing<'a> {
             // It can still take what it does not show.
             (Stage::Compare(now), Some(Ok([_]) | Err(_))) => self.write(now),
             (Stage::Count(now), Some(Ok([[a, b, c, ..]]))) => Stage::Write(now, Some([*a, *b, *c])),
-            (Stage::Count(now), Some(Err(_))) => self.done(now, false),
-            (Stage::Verify(now), Some(Ok([theirs]))) => self.done(now, *theirs == now.data),
+            (Stage::Count(now) | Stage::Doubt(now), Some(Err(_))) => self.done(now, false),
+            (Stage::Verify(now) | Stage::Doubt(now), Some(Ok([theirs]))) => self.done(now, *theirs == now.data),
             // The card said that it did it, and does not show it.
             (Stage::Verify(now), Some(Err(_))) => self.done(now, true),
             _ => return false,
@@ -133,7 +136,7 @@ impl Dialog<Identity> for Writing<'_> {
             _ if card.kind() != Kind::Lite || self.from.kind() != Kind::Lite => Stage::Fail(Trouble::OtherKind),
             Stage::Start => self.block(0),
             // Nobody knows whether it did that before it forgot who is there.
-            Stage::Count(now) | Stage::Write(now, _) | Stage::Verify(now) => Stage::Compare(now),
+            Stage::Count(now) | Stage::Write(now, _) | Stage::Verify(now) | Stage::Doubt(now) => Stage::Compare(now),
             stage => stage,
         };
         self.card = *card;
@@ -167,7 +170,7 @@ impl Dialog<Identity> for Writing<'_> {
                 }
                 return Ask::Send(Question::new(card.wait(Work::Write, 2)));
             }
-            Stage::Compare(now) | Stage::Verify(now) => {
+            Stage::Compare(now) | Stage::Verify(now) | Stage::Doubt(now) => {
                 read(question, card.idm, LITE_READ, &[now.block.number()]);
             }
             Stage::Count(_) => read(question, card.idm, LITE_READ, &[LiteBlock::Wcnt.number()]),

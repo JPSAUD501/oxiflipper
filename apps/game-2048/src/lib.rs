@@ -14,7 +14,7 @@ mod words;
 use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Row, Touch, View, step, within};
 use oxiflipper_kit::{
     About, App, AtEnd, Both, Card, Change, Deed, GameOver, Group, Language, License, NotSaved, OldFile, Origin, Scene,
-    Step, Trouble, With,
+    Seen, Step, With,
 };
 
 use draw::{draw, number};
@@ -30,6 +30,7 @@ pub struct Game2048 {
     game: Game,
     /// The game as the card has it.
     kept: Game,
+    seen: Seen,
     /// The place of the tile that came last.
     newest: Option<usize>,
     /// The best that there was to beat. A game that had beaten it when the app opened does not know it, and that is 0.
@@ -39,7 +40,7 @@ pub struct Game2048 {
     /// When to save, or when to say that the game is over.
     next: Option<u32>,
     /// Why the card does not have it.
-    trouble: Option<Trouble>,
+    trouble: Option<NotSaved>,
 }
 
 enum Sheet {
@@ -54,7 +55,7 @@ enum Entry {
     Score,
     Best,
     Moves,
-    NotSaved(Trouble),
+    NotSaved(NotSaved),
 }
 
 impl Game2048 {
@@ -62,11 +63,7 @@ impl Game2048 {
         if self.game == self.kept {
             return;
         }
-        // The card may have come in after the game began, with a better one.
-        if let Some(other) = save::read(with.files) {
-            self.game.best = self.game.best.max(other.best);
-        }
-        self.trouble = save::write(with.files, &self.game).err();
+        self.trouble = save::write(with.files, &mut self.seen, &self.game).err();
         if self.trouble.is_none() {
             self.kept = self.game.clone();
         }
@@ -124,7 +121,7 @@ impl Game2048 {
             Some(Entry::Score) => show(Row::fact(words.score, number(game.score).as_str())),
             Some(Entry::Best) => show(Row::fact(words.best, number(game.best).as_str())),
             Some(Entry::Moves) => show(Row::fact(words.moves, number(game.moves).as_str())),
-            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
+            Some(Entry::NotSaved(trouble)) => show(trouble.row(language)),
             None => {}
         };
         let list = List { count: self.entries().count(), selected, row: &row, empty: None };
@@ -168,7 +165,8 @@ impl App for Game2048 {
     ];
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        let (game, newest) = match save::read(with.files) {
+        let (saved, seen) = save::open(with.files);
+        let (game, newest) = match saved {
             Some(game) => (game, None),
             None => {
                 let (game, newest) = Game::new(0, with.random);
@@ -177,7 +175,7 @@ impl App for Game2048 {
         };
         let next = is_over(&game.tiles).then_some(with.now.wrapping_add(READ));
         let before = if game.best > game.score { game.best } else { 0 };
-        Self { kept: game.clone(), game, newest, before, sheet: None, next, trouble: None }
+        Self { kept: game.clone(), game, seen, newest, before, sheet: None, next, trouble: None }
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
@@ -188,7 +186,7 @@ impl App for Game2048 {
                 let rows = self.entries().count();
                 return match ending.more(rows) {
                     Some(selected) => self.show_list(GameOver::more_title(language), selected, language, show),
-                    None => ending.show("2048", rows, self.trouble.map(NotSaved::Card), language, show),
+                    None => ending.show("2048", rows, self.trouble, language, show),
                 };
             }
             None => {}

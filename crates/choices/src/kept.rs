@@ -3,7 +3,7 @@
 //! What is in the store: the settings, and a few things of our own whose names have no group, so that none of them can be
 //! a setting. They are one value because what was taken and that it was taken are kept at once or not at all.
 
-use oxiflipper_ports::{Store, Unkept};
+use oxiflipper_ports::{CHOSEN, Store, Unkept};
 use oxiflipper_ui::{App, Shell, options::Listed};
 
 use crate::{
@@ -12,7 +12,7 @@ use crate::{
 };
 
 /// The name of all of it in the store.
-pub const NAME: &str = "settings";
+pub const NAME: &str = CHOSEN;
 
 /// What the store gets after the person took all settings back. Otherwise the old ones of a card would come again.
 pub const AFTER_RESET: &[u8] = &{
@@ -32,24 +32,61 @@ pub const fn longest<O: Listed>() -> usize {
     1 + OWN.len() * (HEAD + SUM) + form::longest::<O>(&OWN)
 }
 
-/// How far the person is with what the old settings of a card ask them. The card has the rest, so nothing of that is here.
+/// How far the person is with what the settings on a card ask them. The card has the rest, so nothing of that is here.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Asks {
     /// Of those that only the person may change, how many they answered for, from the first one that the card has.
     pub answered: u16,
-    /// The card counts more than what was chosen here.
-    pub wins: bool,
+    pub of: Whose,
+}
+
+/// Which files ask.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Whose {
+    /// Those of Momentum. `wins` is whether they count more than what was chosen here.
+    Old { wins: bool },
+    /// The one of ours that came back from a copy. It always wins, and with these bits of its sum it is not taken for
+    /// another one.
+    Own(u32),
+}
+
+impl Whose {
+    const SUM: u32 = 0x1f_ffff;
+
+    pub const fn own(sum: u32) -> Self {
+        Self::Own(sum & Self::SUM)
+    }
+
+    pub const fn wins(self) -> bool {
+        match self {
+            Self::Old { wins } => wins,
+            Self::Own(_) => true,
+        }
+    }
 }
 
 impl Asks {
+    /// There are never more settings than this.
+    const ANSWERED: u32 = 0x3ff;
+
+    /// A number below zero is about our own file: 21 bits of its sum, and 10 for how many.
     const fn of(number: i32) -> Self {
-        Self { answered: (number >> 1) as u16, wins: number & 1 == 1 }
+        if number >= 0 {
+            return Self { answered: (number >> 1) as u16, of: Whose::Old { wins: number & 1 == 1 } };
+        }
+        let bits = number.cast_unsigned();
+        Self { answered: (bits & Self::ANSWERED) as u16, of: Whose::own(bits >> 10) }
     }
 
     const fn number(self) -> i32 {
-        (self.answered as i32) << 1 | self.wins as i32
+        match self.of {
+            Whose::Old { wins } => (self.answered as i32) << 1 | wins as i32,
+            Whose::Own(sum) => (1 << 31 | sum << 10 | self.answered as u32).cast_signed(),
+        }
     }
 }
+
+const _: () = assert!(form::MOST <= Asks::ANSWERED as usize);
 
 /// What is of our own.
 pub struct Kept {

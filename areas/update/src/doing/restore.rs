@@ -7,7 +7,7 @@ use oxiflipper_packages::{Asker, OnCard, Place, Ports};
 use oxiflipper_ports::Stop;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Ending, card_code};
-use oxiflipper_update::{Files as _, Reason, Workspace, restore_settings};
+use oxiflipper_update::{Files as _, Workspace, restore_settings};
 
 use super::{code_of, save, until};
 use crate::work::{Found, Work};
@@ -34,10 +34,8 @@ async fn begin(
     card.stat(from.as_str()).await.map_err(card_code)?;
     let (place, bytes) = save(card, None, ports).await?;
     tell.fact(Found::Saved { place, bytes }).await;
-    let files = restore_settings(card, from.as_str(), space).await.map_err(|reason| match reason {
-        Reason::Damaged | Reason::NotWhole => ProblemCode::Invalid,
-        reason => code_of(reason),
-    })?;
-    tell.fact(Found::Restored { files }).await;
+    let restored = restore_settings(card, from.as_str(), space).await.map_err(code_of)?;
+    ports.own.chosen.restored();
+    tell.fact(Found::Restored(restored)).await;
     Ok(())
 }

@@ -321,6 +321,23 @@ fn a_script_can_send_a_line_and_leave() {
     }
 }
 
+/// Nobody reads the first one any more, and the second one is still wanted.
+#[test]
+fn a_line_after_one_that_only_reads_is_still_done() {
+    for first in ["long", "count 100", "help"] {
+        for rounds in 0..12 {
+            let mut terminal = Terminal::ready();
+            terminal.shell.feed(format!("{first}\rmark\r").as_bytes());
+            for _ in 0..rounds {
+                wait(terminal.shell.work(&mut terminal.commands, terminal.now));
+                terminal.shell.take(&mut [0; 64]);
+            }
+            assert_eq!(wait(terminal.shell.close(&mut terminal.commands, terminal.now)), None);
+            assert!(terminal.commands.mark, "{first} after {rounds} rounds");
+        }
+    }
+}
+
 #[test]
 fn a_command_can_take_every_byte() {
     let mut terminal = Terminal::ready();
@@ -435,7 +452,7 @@ fn what_a_command_leaves_on_goes_off_with_whoever_wanted_it() {
             terminal.shell.stop(terminal.now);
             terminal.see();
         },
-        &|terminal| wait(terminal.shell.close(&mut terminal.commands, terminal.now)),
+        &|terminal| _ = wait(terminal.shell.close(&mut terminal.commands, terminal.now)),
     ];
     for end in ends {
         let mut terminal = glows();

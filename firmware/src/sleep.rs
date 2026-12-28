@@ -63,8 +63,9 @@ pub fn rest(core: &mut SCB, has_work: impl FnOnce() -> bool) {
 /// The deep sleep. Only the slow crystal goes on, and with it the clock of the tasks and the date. It says whether it
 /// slept.
 fn stop(core: &mut SCB) -> bool {
-    // The other core may be changing the clocks, or need them.
-    let (Some(clocks), Some(sleep)) = (Semaphore::Clocks.try_take(), Semaphore::Sleep.try_take()) else {
+    // The other core may be changing the clocks, or have a radio at work that needs them. It cannot wake up between the
+    // question and the change, because that needs the same semaphore.
+    let Some(clocks) = Semaphore::Clocks.try_take().filter(|_| the_other_sleeps()) else {
         return false;
     };
     // The chip wakes up on HSI, so it has to be there before.
@@ -85,10 +86,13 @@ fn stop(core: &mut SCB) -> bool {
     asm::wfi();
     asm::isb();
     core.clear_sleepdeep();
-    drop(sleep);
 
-    // Nobody else changes the clocks now: the other core waits for this one when it wakes up.
-    let _clocks = Semaphore::Clocks.try_take();
+    // The other core may have come back too, and be on its way to the crystal. That takes less than a millisecond.
+    let _clocks = loop {
+        if let Some(clocks) = Semaphore::Clocks.try_take() {
+            break clocks;
+        }
+    };
     RCC.cr().modify(|w| w.set_hseon(true));
     while !RCC.cr().read().hserdy() {}
     RCC.cr().modify(|w| {
@@ -104,6 +108,12 @@ fn stop(core: &mut SCB) -> bool {
     calendar::slept();
     STOPS.fetch_add(1, Relaxed);
     true
+}
+
+/// Whether the other core sleeps deeply too, or was never let run.
+fn the_other_sleeps() -> bool {
+    // It keeps this one when it falls asleep before we do, so nobody else has it then.
+    !PWR.cr4().read().c2boot() || PWR.extscr().read().c2ds() || Semaphore::Sleep.try_take().is_none()
 }
 
 fn clock_from(source: Sw) {

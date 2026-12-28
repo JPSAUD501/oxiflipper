@@ -4,7 +4,7 @@
 
 use oxiflipper_e0c6s46::{Chip, DISPLAY, Interrupt, MEMORY, REGISTERS, Rom, RomFault, Source, State};
 use oxiflipper_files::{Data, Header, Kind, Line, header};
-use oxiflipper_kit::{Files, Over, Trouble, read_lines, save_lines};
+use oxiflipper_kit::{Files, NotSaved, Over, Seen, Trouble, read_lines, save_lines};
 
 use crate::draw::Layout;
 
@@ -135,7 +135,16 @@ fn put(files: &mut dyn Files, name: &str, bytes: impl IntoIterator<Item = u8>) -
 }
 
 /// Goes on with the pet that is on the card. When there is none the chip stays as it is.
-pub fn open_pet(files: &mut dyn Files, chip: &mut Chip) -> Result<Found, Trouble> {
+pub fn open_pet(files: &mut dyn Files, seen: &mut Seen, chip: &mut Chip) -> Result<Found, Trouble> {
+    let mut found = Err(Trouble::Gone);
+    (_, *seen) = Seen::open(PET, files, |files| {
+        found = read_pet(files, chip);
+        found.map(Some)
+    });
+    found
+}
+
+fn read_pet(files: &mut dyn Files, chip: &mut Chip) -> Result<Found, Trouble> {
     let mut file = [0; LENGTH];
     match fill(files, PET, &mut file) {
         Ok(true) => {}
@@ -158,9 +167,9 @@ pub fn open_pet(files: &mut dyn Files, chip: &mut Chip) -> Result<Found, Trouble
     Ok(Found::Pet)
 }
 
-pub fn keep_pet(files: &mut dyn Files, chip: &Chip) -> Result<(), Trouble> {
-    put(files, PET, pack(chip.state()))?;
-    put(files, SEEN, chip.state().cycles.to_le_bytes().into_iter().chain(*chip.display()))
+pub fn keep_pet(files: &mut dyn Files, seen: &mut Seen, chip: &Chip) -> Result<(), NotSaved> {
+    seen.save_bytes(files, &pack(chip.state()))?;
+    Ok(put(files, SEEN, chip.state().cycles.to_le_bytes().into_iter().chain(*chip.display()))?)
 }
 
 /// The pet that is there goes to another name, over the one that had it.

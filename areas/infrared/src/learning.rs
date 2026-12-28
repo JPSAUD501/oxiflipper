@@ -150,7 +150,8 @@ impl Scenes for Learning {
                     most.is_none() && learned.count() > 0 && !matches!(learned.purpose(), Purpose::Replace(_));
                 let is_added = is_kept && learned.purpose() == Purpose::Add;
                 let path = if is_added { area.path.clone() } else { Line::default() };
-                Some(Work::Learn { hear_as, session, most, learned: is_kept.then(|| learned.clone()), path })
+                let learned = is_kept.then(|| learned.clone());
+                Some(Work::Learn { hear_as, session, most, learned, path, language: area.names.language() })
             }
             Screen::Naming { what, is_looked_up: false, .. } => {
                 area.unnamed(*what).map(|(kind, message)| Work::Name { kind, message })

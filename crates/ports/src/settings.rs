@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::task::{Context, Poll};
+
 use oxiflipper_files::{Field, Line, Reader, Writer, header};
 
 /// Keeps the settings, each area's under its own name. It is on the device and not on the card, so they are there
@@ -19,6 +21,21 @@ pub trait Store {
 
     /// Something is kept here that could not be written down, so it counts only until the device turns off.
     fn is_failing(&self) -> bool;
+}
+
+/// The name that the store has for what the person set, all of it in one value.
+pub const CHOSEN: &str = "settings";
+
+/// Whoever stands between what the person set and the store, for a copy of it on the card.
+pub trait Chosen {
+    /// The store gets now what was set a moment ago, and not only when nobody is at the keys any more.
+    fn keep_now(&self);
+
+    /// Whether the store has it. Before that it says that it will wake whoever asked.
+    fn poll_kept(&self, cx: &mut Context<'_>) -> Poll<()>;
+
+    /// The files of the settings on the card are those of a copy now, and are to count here.
+    fn restored(&self);
 }
 
 /// Why something is not kept. What was there before stays.

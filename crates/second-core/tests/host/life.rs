@@ -10,7 +10,7 @@ use oxiflipper_second_core::{
 
 use crate::{
     momentum::{host, phone},
-    radio::{Radio, answer, connected, disconnected, of_st, pace_changed, paired, written},
+    radio::{Radio, answer, bare_of_st, connected, disconnected, of_st, pace_changed, paired, written},
 };
 
 const LETS_GO: &str = "FC93 010813";
@@ -75,6 +75,15 @@ fn a_wrong_code_ends_the_link_and_the_device_can_be_found_again() {
     assert_eq!(radio.asked, ["seen every 128 to 160, services 028230, name Oracle"]);
 }
 
+/// The phone forgot this device, and the radio stack did not forget the phone.
+#[test]
+fn a_phone_that_forgot_the_device_can_pair_again() {
+    let (mut radio, mut host) = met(6);
+    radio.tell(&mut host, &bare_of_st(0x0405), 0);
+    assert_eq!(radio.asked, ["FC95 0108"]);
+    assert_eq!(radio.tell(&mut host, &paired(0), 0), Some(News::Paired));
+}
+
 /// What ST's core gives as the least and the most, when it is asked for a pace.
 fn paces(radio: &mut Radio) -> Vec<String> {
     let asked = std::mem::take(&mut radio.asked);
@@ -87,7 +96,7 @@ fn it_asks_for_the_fastest_first_and_then_for_what_serves() {
     // 60 ms, which is too slow to leave.
     let (mut radio, mut host) = met(48);
     assert!(paces(&mut radio).is_empty(), "not before the phone starts to pair");
-    radio.tell(&mut host, &of_st(0x0404, &[]), 0);
+    radio.tell(&mut host, &bare_of_st(0x0404), 0);
     assert_eq!(paces(&mut radio), ["06000600"]);
     radio.tell(&mut host, &of_st(0x0800, &NO), 0);
     assert_eq!(paces(&mut radio), ["06002400"]);
@@ -97,7 +106,7 @@ fn it_asks_for_the_fastest_first_and_then_for_what_serves() {
 
     // One that never gives in is left alone.
     let (mut radio, mut host) = met(48);
-    radio.tell(&mut host, &of_st(0x0404, &[]), 0);
+    radio.tell(&mut host, &bare_of_st(0x0404), 0);
     let asked = (0..20).filter(|_| {
         radio.tell(&mut host, &of_st(0x0800, &NO), 0);
         !paces(&mut radio).is_empty()
