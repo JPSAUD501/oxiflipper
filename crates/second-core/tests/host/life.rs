@@ -4,7 +4,8 @@
 
 use oxiflipper_bluetooth::{Address, AddressKind, Beacon, Pace, Power, RootKeys};
 use oxiflipper_second_core::{
-    Channel, Code, Found, Host, Kind, News, Pattern, Role, Speed, Stack, Test, Unfit, Unsupported, Version, Why,
+    Channel, Code, Found, Host, Kind, LocalVersion, News, Pattern, Role, Speed, Stack, Test, Unfit, Unsupported,
+    Version, Why,
 };
 
 use crate::{
@@ -206,6 +207,19 @@ fn a_test_of_the_radio_leaves_the_power_as_it_was() {
     assert_eq!(host.heard(&answer(count.number(), 0, &[0x10, 0x27, 0, 0]), 0), Some(News::Counted(10_000)));
     assert_eq!(radio.asked, ["power 1F, high 1", "FC15 1300", "FC16 ", "power 19, high 1", "2034 13250102"]);
     assert!(host.next(0).is_none());
+}
+
+#[test]
+fn it_reads_which_controller_answers() {
+    let (mut radio, mut host) = with_session();
+    host.ask_version();
+    let asked = host.next(0).expect("the question");
+    assert_eq!(asked.number(), 0x1001);
+    // The numbers of a real one, as Momentum prints them.
+    host.heard(&answer(asked.number(), 0, &[12, 0x35, 0x01, 12, 0x30, 0, 0x01, 0x21]), 0);
+    let version = LocalVersion { status: 0, hci: 12, hci_revision: 309, link: 12, maker: 48, link_revision: 8_449 };
+    assert_eq!(host.take_version(), Some(version));
+    assert_eq!((host.take_version(), radio.talk(&mut host, 0).len()), (None, 0));
 }
 
 /// Upstream looks at the second number alone, and would refuse 2.0.

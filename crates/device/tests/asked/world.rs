@@ -13,7 +13,7 @@ use std::{
 use oxiflipper_device::{
     AboutCommands, DeviceCommands, FileCommands, Moment, Still,
     apps::{AppCommands, Apps, NotOpened, Shelf},
-    bluetooth::{Bluetooth, BluetoothCommands, Test, Version},
+    bluetooth::{Bluetooth, BluetoothCommands, NotTested, Test, Version},
     buzzer::{Buzzer, BuzzerCommands},
     contacts::{ContactCommands, Contacts, Key, KeyKind, NotWritten},
     infrared::{self, Infrared, InfraredCommands, Message, NoRemote, NotDecoded, Protocol, Signal},
@@ -21,7 +21,7 @@ use oxiflipper_device::{
         self, Answer, CardTrouble, Chosen, Counter, Counters, Exchange, Kind, Nfc, NfcCommands, NotLoaded, Place,
         Technology, Ultralight,
     },
-    pins::{Pin, PinCommands, PinMode, Pins},
+    pins::{NotSet, Pin, PinCommands, PinMode, Pins, Pull},
     rfid::{self, LONGEST_TAG, NotRaw, RawHead, Rfid, RfidCommands, Tag, TagKind, Trouble, Wave, Written},
     scripts::{Said, ScriptCommands, Scripts},
     secrets::{NewKey, NotStored, SecretCommands, Secrets},
@@ -190,21 +190,41 @@ impl Pins for Header {
         self.modes[number].unwrap_or(if number == HIGH { PinMode::Input } else { PinMode::Other })
     }
 
-    fn set_mode(&mut self, number: usize, mode: PinMode) {
+    async fn set_mode(&mut self, number: usize, mode: PinMode) -> Result<(), NotSet> {
         self.modes[number] = Some(mode);
         self.world.note(format!("{} {mode:?}", PINS[number].0));
+        Ok(())
     }
 
-    fn is_high(&self, number: usize) -> bool {
-        number == HIGH
+    async fn set_pull(&mut self, number: usize, pull: Pull) -> Result<(), NotSet> {
+        self.world.note(format!("{} pull {pull:?}", PINS[number].0));
+        Ok(())
     }
 
-    fn set_high(&mut self, number: usize, is_high: bool) {
+    async fn is_high(&mut self, number: usize) -> Result<bool, NotSet> {
+        Ok(number == HIGH)
+    }
+
+    async fn set_high(&mut self, number: usize, is_high: bool) -> Result<(), NotSet> {
         self.world.note(format!("{} {is_high}", PINS[number].0));
+        Ok(())
     }
 
-    async fn answers(&mut self, address: u8) -> bool {
-        matches!(address, 0x3c | 0x68)
+    async fn has_power(&mut self) -> bool {
+        false
+    }
+
+    async fn set_power(&mut self, is_on: bool) -> Result<(), NotSet> {
+        self.world.note(format!("5 V {is_on}"));
+        Ok(())
+    }
+
+    fn let_go(&mut self) {
+        self.modes = [None; 15];
+    }
+
+    async fn find_chips(&mut self) -> Option<u128> {
+        Some(1 << 0x3c | 1 << 0x68)
     }
 }
 
@@ -346,25 +366,33 @@ impl Bluetooth for Tester {
         Some(Version { status: 0, hci: 12, hci_revision: 309, link: 12, maker: 48, link_revision: 8_449 })
     }
 
-    async fn test(&mut self, test: Option<Test>) {
-        self.0.sends.set(matches!(test, Some(Test::SendTone { .. } | Test::SendPackets { .. })));
+    fn has_company(&self) -> bool {
+        false
+    }
+
+    async fn begin(&mut self, test: Test) -> Result<(), NotTested> {
+        self.0.sends.set(matches!(test, Test::SendTone { .. } | Test::SendPackets { .. }));
         self.0.note(match test {
-            Some(Test::SendTone { channel, power }) => format!("send a tone {channel} {power}"),
-            Some(Test::SendPackets { channel, pattern, megabits }) => {
-                format!("send packets {channel} {pattern} {megabits}")
-            }
+            Test::SendTone { channel, power } => format!("send a tone {channel} {power}"),
+            Test::SendPackets { channel, pattern, megabits } => format!("send packets {channel} {pattern} {megabits}"),
             // There is no other way to hear a tone.
-            Some(Test::HearTone { channel }) => format!("hear packets {channel} 1"),
-            Some(Test::HearPackets { channel, megabits }) => format!("hear packets {channel} {megabits}"),
-            None => "the test ends".into(),
+            Test::HearTone { channel } => format!("hear packets {channel} 1"),
+            Test::HearPackets { channel, megabits } => format!("hear packets {channel} {megabits}"),
         });
+        Ok(())
     }
 
-    fn strength(&self) -> i32 {
-        -475
+    fn goes_on(&self) -> bool {
+        true
     }
 
-    fn packets(&self) -> u32 {
+    fn strength(&mut self) -> Option<i32> {
+        Some(-475)
+    }
+
+    async fn end(&mut self) -> u32 {
+        self.0.sends.set(false);
+        self.0.note("the test ends");
         1_200
     }
 }

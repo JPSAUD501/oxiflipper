@@ -210,7 +210,7 @@ async fn look(
 #[derive(Debug)]
 enum Trouble {
     Card(Error),
-    File(files::Error),
+    File(Fault),
     Radio(Untuned),
     Barred(Barred),
     Refused(Refused),
@@ -242,7 +242,7 @@ impl From<Error> for Trouble {
 
 impl From<files::Error> for Trouble {
     fn from(error: files::Error) -> Self {
-        Self::File(error)
+        Self::File(fault(error, ""))
     }
 }
 
@@ -268,11 +268,10 @@ impl Trouble {
     async fn tell(self, tell: &Tell<'_, Found>) -> ProblemCode {
         let (found, code) = match self {
             Self::Card(error) => (None, card_code(error)),
-            Self::File(error) => {
-                let fault = fault(error);
+            Self::File(fault) => {
                 let code = match fault.wrong {
                     Wrong::OtherFile | Wrong::Newer | Wrong::Unknown => ProblemCode::Unsupported,
-                    Wrong::Missing | Wrong::Value => ProblemCode::Damaged,
+                    Wrong::Missing | Wrong::Count | Wrong::Value => ProblemCode::Damaged,
                 };
                 (Some(Found::Fault(fault)), code)
             }
@@ -295,13 +294,15 @@ impl Trouble {
     }
 }
 
-fn fault(error: files::Error) -> Fault {
+/// `key` is that of the line, or empty.
+fn fault(error: files::Error, key: &str) -> Fault {
     let (wrong, field) = match error.fault {
         files::Fault::OtherKind => (Wrong::OtherFile, ""),
         files::Fault::OtherVersion(_) => (Wrong::Newer, ""),
         files::Fault::Missing(field) => (Wrong::Missing, field),
-        files::Fault::Unknown => (Wrong::Unknown, ""),
-        _ => (Wrong::Value, ""),
+        files::Fault::Unknown => (Wrong::Unknown, key),
+        files::Fault::TooFew | files::Fault::TooMany => (Wrong::Count, key),
+        _ => (Wrong::Value, key),
     };
     Fault { line: error.line, field: Text::of(field), wrong }
 }
@@ -332,10 +333,10 @@ async fn read(files: &mut Files<'_>, path: &str, bits: &mut BinRaw) -> Result<(S
     let flow = files.read_text(&mut file, Place::START, |part| match reader.read(&part) {
         Ok(false) => ControlFlow::Continue(()),
         Ok(true) => ControlFlow::Break(Ok(())),
-        Err(error) => ControlFlow::Break(Err(error)),
+        Err(error) => ControlFlow::Break(Err(fault(error, part.field.map_or("", |field| field.key)))),
     });
-    if let ControlFlow::Break(Err(error)) = flow.await? {
-        return Err(error.into());
+    if let ControlFlow::Break(Err(fault)) = flow.await? {
+        return Err(Trouble::File(fault));
     }
     Ok((reader.finish()?, file))
 }

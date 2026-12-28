@@ -3572,6 +3572,7 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-area-ibutton",
  "oxiflipper-area-infrared",
+ "oxiflipper-area-pins",
  "oxiflipper-area-rfid",
  "oxiflipper-area-subghz",
  "oxiflipper-catalog",

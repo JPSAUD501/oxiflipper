@@ -130,6 +130,10 @@ impl RadioReader {
             "Custom_preset_data" => {
                 let (bytes, count) = self.registers.get_or_insert(([0; Registers::LONGEST], 0));
                 collect(part, value, bytes, count)?;
+                // Before the preset, nobody knows whether they are wanted.
+                if part.is_last && matches!(self.preset, Some(Err(_))) {
+                    Registers::new(&bytes[..*count]).map_err(|fault| value.error(fault))?;
+                }
             }
             // The other two are how upstream wrote them once.
             "Lat" | "Latitute" => self.latitude = self.latitude.or(value.decimals().one()?),

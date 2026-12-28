@@ -211,6 +211,7 @@ impl Tool for Header {
             };
             return Change::Returned.into();
         }
+        self.is_blind = false;
         let is_debug = around.settings().system.debug;
         match &self.page {
             Page::About(_) if is_ok => return self.control(is_debug),
@@ -246,7 +247,8 @@ impl Tool for Header {
 
     fn stop(&mut self) -> Went {
         if self.rail.take().is_none() {
-            self.is_blind = true;
+            // What it saw is not so for long, and nobody looks again until the person does something here.
+            (self.is_blind, self.look) = (true, Look::default());
         }
         Change::Returned.into()
     }

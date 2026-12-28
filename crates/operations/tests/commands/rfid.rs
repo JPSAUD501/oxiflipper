@@ -23,6 +23,9 @@ pub fn is_near(bench: &mut Bench, line: &str) {
     let coil = bench.room.device.coil.clone();
     let words: Vec<_> = line.split_ascii_whitespace().collect();
     coil.set_reader(matches!(words[..], ["rfid", "emulate" | "raw_emulate", ..]));
+    if line == "rfid raw_emulate /ext/slow.raw\r" {
+        coil.be_late_after(100);
+    }
     match words[..] {
         ["rfid", "read"] | ["rfid", "read", "normal" | "ask"] => coil.hold(em4100()),
         ["rfid", "write", "AWID", _] => coil.hold(em4100().with_password(7)),

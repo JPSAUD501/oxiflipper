@@ -6,8 +6,12 @@
 use oxiflipper_design::Signal;
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 
-use super::{ACTED, App, Shell};
-use crate::work::{By, Permit, Program, Work as _};
+use super::{ACTED, App, Does, Shell};
+use crate::{
+    area::Spot,
+    beside::Beside,
+    work::{By, Permit, Program, Work as _},
+};
 
 /// A command that does more than read, or that did a moment ago.
 pub(super) struct Typed {
@@ -46,6 +50,21 @@ impl<A: App> Shell<A> {
     pub fn permit_terminal(&self) -> Option<Permit> {
         let effect = self.typed.as_ref()?.does.filter(|effect| *effect > Effect::Listens)?;
         Some(Permit::new(By::Agent, effect, &Program::default()))
+    }
+
+    /// Opens the screen that shows what a command does, when nothing is in its way. Nothing is sent by it.
+    pub fn show_typed(&mut self, spot: &Spot) -> Result<(), ProblemCode> {
+        self.begin_for_program(Effect::Listens, None, |app, device| app.go(spot, device))
+    }
+
+    /// Turns a switch of the device for a command, after [`Shell::terminal`] said that it may do that much. It is on until
+    /// somebody turns it off, as with [`Shell::goes_on`], and the Back that stops a program turns it off.
+    pub fn turn_typed(&mut self, beside: Beside, is_on: bool) -> Result<(), ProblemCode> {
+        if is_on && (!beside.lasts() || self.app.lasting(beside).is_none()) {
+            return Err(ProblemCode::Unsupported);
+        }
+        self.turn(beside, is_on, Does { sends: true, ..Does::default() }, By::Agent);
+        Ok(())
     }
 
     /// Something came for the person who typed the command, such as a message from another device.

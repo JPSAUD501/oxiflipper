@@ -686,6 +686,8 @@ pub enum Wrong {
     Missing,
     /// Such as a protocol that nobody here knows.
     Unknown,
+    /// Too many of something, or not enough.
+    Count,
     Value,
 }
 

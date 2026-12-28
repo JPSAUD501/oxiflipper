@@ -38,9 +38,14 @@ pub fn what_happened(bench: &Bench, line: &str) -> Vec<String> {
             let is_it = |rom: &[u8; 8]| rom.iter().map(|byte| format!("{byte:02X}")).collect::<String>() == key;
             now.filter(is_it).map_or(Vec::new(), |rom| say("write DS1990", &rom))
         }
-        ["ikey", "emulate", _, _] => {
+        ["ikey", "emulate", kind, _] => {
             if let Some(rom) = pins.read.pop() {
-                return say("emulate DS1990", &rom.0);
+                let name = match kind {
+                    "Dallas" => "DS1990",
+                    "DSGeneric" => "(non-specific)",
+                    name => name,
+                };
+                return say(&format!("emulate {name}"), &rom.0);
             }
             let mut decoder = Decoder::new();
             match pins.said.drain(..).find_map(|pulse| decoder.feed(pulse)) {
