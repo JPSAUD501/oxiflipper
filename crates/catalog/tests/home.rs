@@ -680,6 +680,19 @@ fn every_arrow_moves_in_every_style_of_the_menu_and_the_other_one_goes_back() {
 }
 
 #[test]
+fn a_person_puts_typing_in_the_menu_by_the_name_that_they_know() {
+    let mut card = Card::with(std::iter::empty());
+    card.run(edit(&mut card.files(), List::Menu, &Edit::Add { at: 0, target: Target::Place(Text::of("badusb")) }))
+        .expect("room");
+    let mut device = card.device();
+    device.shell.open("home.more", None).expect("a screen");
+    device.wait_and(500, &mut |device| card.serve(device));
+    assert_eq!(device.selected(), "BadUSB");
+    card.press(&mut device, &[Key::Ok]);
+    assert_eq!(device.screen(), "badusb");
+}
+
+#[test]
 fn each_place_of_a_long_menu_opens_what_it_says() {
     const ROWS: usize = 41;
     let path = |row: usize| format!("/ext/subghz/Gone {row:02}.sub");
