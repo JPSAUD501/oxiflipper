@@ -1363,11 +1363,11 @@ fn what_was_learned_waits_for_code_that_comes_late() {
     comes(&mut port);
 
     port.choose("Save");
-    port.choose("TV Office");
+    port.choose("Office TV");
     port.wait(2000);
-    let saved = port.world.file("infrared/TV Office.ir").expect("it is saved before anything else is loaded");
+    let saved = port.world.file("infrared/Office TV.ir").expect("it is saved before anything else is loaded");
     comes(&mut port);
-    assert!(port.device.screen() == "infrared.remote" && port.read().contains("TV Office"), "{}", port.read());
+    assert!(port.device.screen() == "infrared.remote" && port.read().contains("Office TV"), "{}", port.read());
     let names: Vec<_> = saved.lines().filter_map(|line| line.strip_prefix("name: ")).collect();
     assert_eq!(names, ["Power", "Vol_up"]);
 }

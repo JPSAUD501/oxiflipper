@@ -5,7 +5,7 @@ use core::task::{Context, Poll, ready};
 use embassy_stm32::gpio::Level;
 use oxiflipper_bridge::chosen;
 use oxiflipper_header::{Line, Pin, Wrong};
-use oxiflipper_ports::{Broken, HeardByte, SerialEar, SerialLine, Taken, Uart};
+use oxiflipper_ports::{Broken, HeardByte, SerialEar, SerialLine, Taken};
 
 use super::pins::wired;
 use crate::header::{
@@ -46,7 +46,7 @@ impl Ear {
 impl SerialEar for Ear {
     fn begin(&mut self, line: &SerialLine, takes_over: bool) -> Result<(), Taken> {
         self.rest();
-        let port = which(line.uart);
+        let port = Which::from(line.uart);
         let beside = Beside {
             turns: line.sends_high.map(|sends_high| (TURNS, level(sends_high))),
             lines: line.lines.map(|pins| pins.map(wired)),
@@ -101,10 +101,3 @@ pub(super) const fn level(is_high: bool) -> Level {
 
 /// For whoever wants the port meanwhile. It is what the case and every tool call it, in both languages.
 const NAME: &str = "UART";
-
-pub(super) const fn which(uart: Uart) -> Which {
-    match uart {
-        Uart::First => Which::Usart,
-        Uart::Second => Which::Lpuart,
-    }
-}
