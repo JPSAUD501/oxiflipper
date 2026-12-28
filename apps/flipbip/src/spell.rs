@@ -5,7 +5,7 @@
 
 use zeroize::Zeroizing;
 
-use crate::phrase::{word, words_from};
+use crate::phrase::{Word, word, words_from};
 
 /// With this many words or fewer, all of them are there to choose from.
 const FEW: usize = 8;
@@ -22,10 +22,10 @@ pub struct Spell {
 }
 
 /// One word, or all of those that begin with these letters.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Choice {
     Word(u16),
-    Letters(&'static str),
+    Letters(Word),
 }
 
 impl Spell {
@@ -39,7 +39,7 @@ impl Spell {
         let is_few = usize::from(to - from) <= FEW;
         let mut before = None;
         for (number, word) in (from..to).zip(words_from(from)) {
-            let letter = word.as_bytes().get(letters).copied();
+            let letter = word.as_str().as_bytes().get(letters).copied();
             if is_few || before != Some(letter) {
                 spell.starts[spell.count] = number;
                 spell.count += 1;
@@ -58,7 +58,7 @@ impl Spell {
         if self.starts[at + 1] - from == 1 {
             Choice::Word(from)
         } else {
-            Choice::Letters(&word(from)[..self.letters + 1])
+            Choice::Letters(word(from).start(self.letters + 1))
         }
     }
 
@@ -72,13 +72,13 @@ impl Spell {
         let here = word(self.starts[0]);
         let mut spell = Self::start();
         for _ in 1..self.letters {
-            spell = spell.go_on(spell.group_of(here));
+            spell = spell.go_on(spell.group_of(here.as_str()));
         }
-        let selected = spell.group_of(here);
+        let selected = spell.group_of(here.as_str());
         (self.letters > 0).then_some((spell, selected))
     }
 
     fn group_of(&self, text: &str) -> usize {
-        (1..self.count).take_while(|at| word(self.starts[*at]) <= text).last().unwrap_or(0)
+        (1..self.count).take_while(|at| word(self.starts[*at]).as_str() <= text).last().unwrap_or(0)
     }
 }

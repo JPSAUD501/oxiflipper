@@ -42,7 +42,7 @@ message Shortcut {
 
 // Lists the favorites, a few at a time.
 message FavoritesList {
-  option (operation) = {effect: READS, tool: HOME_READ, is_planned: true};
+  option (operation) = {effect: READS, tool: HOME_READ};
   // How many to leave out: `next` of the answer before.
   uint32 after = 1;
 }
@@ -57,7 +57,7 @@ message ShortcutList {
 
 // Adds something to the favorites. What is there already stays where it is, and comes back as it is.
 message FavoritesAdd {
-  option (operation) = {effect: CHANGES, tool: HOME_CHANGE, is_planned: true};
+  option (operation) = {effect: CHANGES, tool: HOME_CHANGE};
   Shortcut.Kind kind = 1;
   string to = 2 [(size) = {bytes: 255, is_target: true}];
   // Its place from 1 on. 0 puts it last.
@@ -66,7 +66,7 @@ message FavoritesAdd {
 
 // Puts a favorite in another place.
 message FavoritesMove {
-  option (operation) = {effect: CHANGES, tool: HOME_CHANGE, is_planned: true};
+  option (operation) = {effect: CHANGES, tool: HOME_CHANGE};
   uint32 id = 1;
   uint32 to_id = 2;
   uint32 revision = 3 [(size) = {is_required: true}];
@@ -80,21 +80,21 @@ message ShortcutChanged {
 
 // Takes something out of the favorites. Its file stays.
 message FavoritesRemove {
-  option (operation) = {effect: CHANGES, tool: HOME_CHANGE, is_planned: true};
+  option (operation) = {effect: CHANGES, tool: HOME_CHANGE};
   uint32 id = 1;
   uint32 revision = 2 [(size) = {is_required: true}];
 }
 
 // Lists the rows of the menu "More", a few at a time.
 message MenuList {
-  option (operation) = {effect: READS, tool: HOME_READ, is_planned: true};
+  option (operation) = {effect: READS, tool: HOME_READ};
   // How many to leave out: `next` of the answer before.
   uint32 after = 1;
 }
 
 // Adds a row to the menu. What is there already stays where it is, and comes back as it is.
 message MenuAdd {
-  option (operation) = {effect: CHANGES, tool: HOME_CHANGE, is_planned: true};
+  option (operation) = {effect: CHANGES, tool: HOME_CHANGE};
   Shortcut.Kind kind = 1;
   string to = 2 [(size) = {bytes: 255, is_target: true}];
   // Its place from 1 on. 0 puts it last.
@@ -103,7 +103,7 @@ message MenuAdd {
 
 // Puts a row of the menu in another place.
 message MenuMove {
-  option (operation) = {effect: CHANGES, tool: HOME_CHANGE, is_planned: true};
+  option (operation) = {effect: CHANGES, tool: HOME_CHANGE};
   uint32 id = 1;
   uint32 to_id = 2;
   uint32 revision = 3 [(size) = {is_required: true}];
@@ -111,14 +111,14 @@ message MenuMove {
 
 // Takes a row out of the menu. What it opened stays.
 message MenuRemove {
-  option (operation) = {effect: CHANGES, tool: HOME_CHANGE, is_planned: true};
+  option (operation) = {effect: CHANGES, tool: HOME_CHANGE};
   uint32 id = 1;
   uint32 revision = 2 [(size) = {is_required: true}];
 }
 
 // Gives the menu the rows that it came with.
 message MenuReset {
-  option (operation) = {effect: REPLACES, tool: FILES_REPLACE, is_planned: true};
+  option (operation) = {effect: REPLACES, tool: FILES_REPLACE};
   uint32 revision = 1 [(size) = {is_required: true}];
 }
 
@@ -141,12 +141,14 @@ message Arrow {
   // What it opens when it is held, and not when it is pressed.
   bool is_held = 2;
   Shortcut.Kind kind = 3;
-  string to = 4 [(size) = {bytes: 64}];
+  string to = 4 [(size) = {bytes: 112}];
+  // `to` is longer than what fits here, so it is no path to use.
+  bool is_cut = 5;
 }
 
 // Lists what each arrow opens on the screen of the dolphin, pressed and held.
 message ArrowsList {
-  option (operation) = {effect: READS, tool: HOME_READ, is_planned: true};
+  option (operation) = {effect: READS, tool: HOME_READ};
 }
 
 message ArrowsListResult {
@@ -155,22 +157,22 @@ message ArrowsListResult {
 
 // Says what an arrow opens. NOTHING empties it.
 message ArrowsSet {
-  option (operation) = {effect: CHANGES, tool: HOME_CHANGE, is_planned: true};
+  option (operation) = {effect: CHANGES, tool: HOME_CHANGE};
   Arrow.Key key = 1;
   bool is_held = 2;
   Shortcut.Kind kind = 3;
-  string to = 4 [(size) = {bytes: 64}];
+  string to = 4 [(size) = {bytes: 255}];
 }
 
 // Gives each arrow what it came with.
 message ArrowsReset {
-  option (operation) = {effect: REPLACES, tool: FILES_REPLACE, is_planned: true};
+  option (operation) = {effect: REPLACES, tool: FILES_REPLACE};
 }
 
 // Opens something on the display, where the person sees it. Nothing is sent or used by that, a card included: to use it is
-// an operation of its own.
+// an operation of its own. An action that opens no page, such as "lock", is INVALID.
 message HomeOpen {
-  option (operation) = {effect: CHANGES, tool: HOME_CHANGE, is_planned: true};
+  option (operation) = {effect: CHANGES, tool: HOME_CHANGE};
   Shortcut.Kind kind = 1;
   string to = 2 [(size) = {bytes: 255, is_target: true}];
 }
@@ -290,7 +292,7 @@ message AppSignalResult {
 
 // Says how the lock is.
 message LockRead {
-  option (operation) = {effect: OPEN, tool: STATUS, is_planned: true};
+  option (operation) = {effect: OPEN, tool: STATUS};
 }
 
 message LockState {
@@ -302,7 +304,7 @@ message LockState {
 
 // Locks the device. Without a passcode only the keys can be locked, and anything else is INVALID.
 message LockNow {
-  option (operation) = {effect: CHANGES, tool: HOME_CHANGE, is_planned: true};
+  option (operation) = {effect: CHANGES, tool: HOME_CHANGE};
   // Holding Back opens it, and no passcode is asked for.
   bool keys_only = 1;
   bool turn_off = 2;
@@ -311,7 +313,7 @@ message LockNow {
 // Says whether the device is open. Only the person opens the lock, on the device, so on a locked one this is always refused
 // with LOCKED, also where the person lets this way work while the device is locked.
 message LockOpen {
-  option (operation) = {effect: CHANGES, tool: HOME_CHANGE, is_planned: true};
+  option (operation) = {effect: CHANGES, tool: HOME_CHANGE};
 }
 
 message Dolphin {
@@ -345,12 +347,12 @@ message Dolphin {
 
 // Says how the dolphin is, which grows with what the person does.
 message DolphinRead {
-  option (operation) = {effect: READS, tool: HOME_READ, is_planned: true};
+  option (operation) = {effect: READS, tool: HOME_READ};
 }
 
 // Changes one thing about the dolphin.
 message DolphinSet {
-  option (operation) = {effect: CHANGES, tool: HOME_CHANGE, is_planned: true};
+  option (operation) = {effect: CHANGES, tool: HOME_CHANGE};
   enum What {
     LEVEL = 0;
     POINTS = 1;
@@ -362,17 +364,17 @@ message DolphinSet {
 
 // Goes up to the next level, when the dolphin has the points for it.
 message DolphinGoUp {
-  option (operation) = {effect: CHANGES, tool: HOME_CHANGE, is_planned: true};
+  option (operation) = {effect: CHANGES, tool: HOME_CHANGE};
 }
 
 // Lists the notices that wait for the person. Only a key of the device answers them.
 message NoticeList {
-  option (operation) = {effect: READS, tool: HOME_READ, is_planned: true};
+  option (operation) = {effect: READS, tool: HOME_READ};
 }
 
 message NoticeListResult {
   message Waiting {
-    // The name of its screen, such as "notice.crash".
+    // The name of its screen, such as "home.notice.crash".
     string name = 1 [(size) = {bytes: 32}];
     uint32 since_ms = 2;
   }
@@ -389,7 +391,7 @@ message Crash {
 
 // Lists the records of the problems that made the device start again.
 message CrashList {
-  option (operation) = {effect: READS, tool: HOME_READ, is_planned: true};
+  option (operation) = {effect: READS, tool: HOME_READ};
   // How many to leave out: `next` of the answer before.
   uint32 after = 1;
 }
@@ -402,23 +404,24 @@ message CrashListResult {
 
 // Reads one of those records. The file at `path` has it as text.
 message CrashRead {
-  option (operation) = {effect: READS, tool: HOME_READ, is_planned: true};
+  option (operation) = {effect: READS, tool: HOME_READ};
   uint32 number = 1 [(size) = {is_required: true}];
 }
 
 message CrashReadResult {
   message Fact {
     // Such as "Reason" and "Stack left".
-    string name = 1 [(size) = {bytes: 32}];
-    string value = 2 [(size) = {bytes: 72}];
+    string name = 1 [(size) = {bytes: 24}];
+    string value = 2 [(size) = {bytes: 64}];
   }
   Crash crash = 1;
-  repeated Fact facts = 2 [(size) = {items: 8}];
+  // What does not fit in one is in more than one, with the same name.
+  repeated Fact facts = 2 [(size) = {items: 10}];
 }
 
 // Puts one of those records in the trash.
 message CrashDelete {
-  option (operation) = {effect: REPLACES, tool: FILES_REPLACE, is_planned: true};
+  option (operation) = {effect: REPLACES, tool: FILES_REPLACE};
   uint32 number = 1 [(size) = {is_required: true}];
 }
 

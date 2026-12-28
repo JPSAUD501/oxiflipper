@@ -9,10 +9,10 @@ use oxiflipper_files::{self as text, Change, Data, Line as Written, Update, head
 use oxiflipper_ports::{Files, Folder, Path};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::{Error, Place};
-use oxiflipper_ui::{Area, Kinds, card_code};
+use oxiflipper_ui::{Kinds, card_code};
 
 use crate::{
-    Badusb, FOLDER, OLD_FOLDER,
+    FOLDER, OLD_FOLDER, SCRIPT,
     job::{SCRIPTS, layout, layout_path, next_layout, read_layout},
     keyboards::LayoutName,
     work::{Folders, Found},
@@ -46,7 +46,7 @@ pub async fn look(mut files: Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Pr
 
 /// A folder in it may have some.
 async fn has_scripts(files: &mut Files<'_>, folder: Folder) -> Result<bool, Error> {
-    let kinds = Kinds::new(Badusb::CARD.files).unwrap_or_default();
+    let kinds = Kinds::new(&[SCRIPT]).unwrap_or_default();
     let mut has_one = false;
     let listed = files.list(folder.itself(), Place::START, |listed| {
         let is_one = if listed.info.is_folder { listed.name != ASSETS } else { kinds.have(listed.name) };

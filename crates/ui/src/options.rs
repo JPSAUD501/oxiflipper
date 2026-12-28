@@ -201,6 +201,12 @@ pub trait Options {
     fn set(&mut self, key: &str, to: Option<&str>, by: By) -> Result<(), Unset>;
 }
 
+/// What is known of the settings of an area before there are any. It is not in [`Options`], which is used as a `dyn`.
+pub trait Described {
+    /// Without a value, in the order of [`Options::each`].
+    const ALL: &'static [Setting<'static>];
+}
+
 /// The settings of several groups, each with a name of its own: those of an area have the name of the area.
 /// [`groups!`](crate::groups) makes one from a struct with a field for each.
 pub trait Groups {
@@ -211,10 +217,35 @@ pub trait Groups {
     fn set(&mut self, name: &str, to: Option<&str>, by: By) -> Result<(), Unset>;
 }
 
+/// The settings of a group, as [`Described::ALL`] has them.
+#[derive(Clone, Copy, Debug)]
+pub struct Group {
+    pub name: &'static str,
+    pub settings: &'static [Setting<'static>],
+}
+
+/// All that a [`Groups`] has, for whoever counts what they can take before the program runs.
+pub trait Listed {
+    const GROUPS: &'static [Group];
+}
+
+/// [`Described::ALL`] of a field, whose type a macro does not know.
+#[doc(hidden)]
+pub const fn all_of<S, O: Described>(_: fn(&S) -> &O) -> &'static [Setting<'static>] {
+    O::ALL
+}
+
 /// Says that each of these fields has the settings of one group, whose name is that of the field.
 #[macro_export]
 macro_rules! groups {
     ($name:ident { $($field:ident)* }) => {
+        impl $crate::options::Listed for $name {
+            const GROUPS: &'static [$crate::options::Group] = &[$($crate::options::Group {
+                name: stringify!($field),
+                settings: $crate::options::all_of(|all: &$name| &all.$field),
+            }),*];
+        }
+
         impl $crate::Groups for $name {
             fn each(&self, give: &mut dyn FnMut(&'static str, &$crate::options::Setting<'_>)) {
                 $($crate::Options::each(&self.$field, &mut |setting| give(stringify!($field), setting));)*
@@ -238,6 +269,10 @@ macro_rules! groups {
 /// For an area without settings.
 #[derive(Default, Stays)]
 pub struct NoOptions;
+
+impl Described for NoOptions {
+    const ALL: &'static [Setting<'static>] = &[];
+}
 
 impl Options for NoOptions {
     fn each(&self, _: &mut dyn FnMut(&Setting<'_>)) {}
@@ -319,20 +354,23 @@ macro_rules! options {
             }
         }
 
+        impl $crate::options::Described for $name {
+            const ALL: &'static [$crate::options::Setting<'static>] = &[$($crate::options::Setting {
+                key: stringify!($field),
+                words: $words,
+                kind: <$kind as $crate::options::Value>::KIND,
+                is_only_for_person: $crate::options!(@is_person $($mark)*),
+                page: Self::PAGE,
+                counts: $crate::options!(@counts $($mark)*),
+                now: "",
+                first: "",
+            }),*];
+        }
+
         impl $crate::Options for $name {
             fn each(&self, give: &mut dyn FnMut(&$crate::options::Setting<'_>)) {
-                $({
-                    // All that never changes is one constant, so that each setting is only a few instructions.
-                    let setting = const { &$crate::options::Setting {
-                        key: stringify!($field),
-                        words: $words,
-                        kind: <$kind as $crate::options::Value>::KIND,
-                        is_only_for_person: $crate::options!(@is_person $($mark)*),
-                        page: Self::PAGE,
-                        counts: $crate::options!(@counts $($mark)*),
-                        now: "",
-                        first: "",
-                    } };
+                let mut all = <Self as $crate::options::Described>::ALL.iter();
+                $(if let Some(setting) = all.next() {
                     $crate::options::give::<$kind>(setting, &self.$field, &$first, give);
                 })*
             }

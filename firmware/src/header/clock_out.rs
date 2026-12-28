@@ -12,7 +12,7 @@ use embassy_stm32::{
 use oxiflipper_header::{Divider, Parts, Pin, Source};
 
 use super::{Claim, Header, Refusal, Wire, until, wire};
-use crate::{held::Held, sleep};
+use crate::{clock, held::Held, sleep};
 
 /// The pin has its clock until this is dropped. It would stop in the deep sleep of the chip (Read in RM0434), so there is
 /// none meanwhile.
@@ -48,7 +48,8 @@ impl<'h> ClockOut<'h> {
             RCC.cfgr().modify(|w| w.set_mcopre(Mcopre::from_bits(divider as u8)));
             RCC.cfgr().modify(|w| {
                 w.set_mcosel(match source {
-                    Source::Crystal => Mcosel::Lse,
+                    Source::Crystal if clock::is_exact() => Mcosel::Lse,
+                    Source::Crystal => Mcosel::Lsi1,
                     Source::Core => Mcosel::Sys,
                     _ => Mcosel::Msi,
                 });

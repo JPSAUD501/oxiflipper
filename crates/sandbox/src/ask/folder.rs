@@ -1,0 +1,446 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use core::cmp::Ordering;
+
+use oxiflipper_design::{Line, Text, Touch, is_same_name, leap, within};
+use oxiflipper_kit::{Ask, Entry, Trouble, name_of};
+
+/// How many files are known at once, however many the folder has.
+const WINDOW: usize = 24;
+/// How far from the selected one they have to be known. The display shows no more than that, and Left and Right go less far.
+const NEAR: usize = 9;
+/// How many bytes the names of all chosen files have, together.
+const CHOSEN: usize = 1536;
+
+/// The files to choose from, one folder at a time. The folders come first, and then the files, each by name.
+///
+/// The names are read again and again as the person goes on, because a folder may have thousands of them. What is read is
+/// put in its place at once, so one time through the folder is enough for each part of it.
+pub(crate) struct Folder {
+    /// The one that nobody leaves upwards. The one of the app is "".
+    top: Line,
+    /// The one that is open.
+    path: Line,
+    /// None is for every file.
+    ends: [Text<32>; Ask::ENDS],
+    count: usize,
+    windows: [Window; 2],
+    /// Which of them the person sees. The other one is being read.
+    shown: usize,
+    found: Found,
+    /// By its place among all of them.
+    selected: usize,
+    /// What is to be read next, and what is being read.
+    wanted: Option<Seek>,
+    going: Option<Seek>,
+    /// It opened where the app said, which may not be there any more.
+    is_guess: bool,
+    pub(super) picks: Picks,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Found {
+    Nothing,
+    Files,
+    Trouble(Trouble),
+}
+
+#[derive(Clone)]
+struct Seek {
+    to: To,
+    /// The person sees this folder, and stays where they are in it.
+    is_part: bool,
+}
+
+#[derive(Clone)]
+enum To {
+    First,
+    Last,
+    Around(Item),
+}
+
+#[derive(Clone)]
+pub(super) struct Item {
+    pub name: Text<128>,
+    pub is_folder: bool,
+}
+
+struct Window {
+    /// In their order.
+    items: [Item; WINDOW],
+    count: usize,
+    /// How many of them are before what was looked for.
+    before: usize,
+    /// How many there are before that, in the whole folder.
+    less: usize,
+    total: usize,
+    /// How many there are that an app cannot open, because their names are too long.
+    too_long: usize,
+}
+
+/// Several files, in the order in which they were chosen, one after the other.
+pub(super) struct Picks {
+    /// 0 is that one file is the answer.
+    pub most: usize,
+    bytes: [u8; CHOSEN],
+    ends: [usize; Ask::FILES],
+    pub count: usize,
+    /// The row that hands them over is selected.
+    pub is_on_first: bool,
+}
+
+/// What a touch in the list was for.
+pub(super) enum Chose {
+    Nothing,
+    Moved,
+    /// Another folder is open.
+    Opened,
+    Returned,
+    /// There is nothing over the first one.
+    Left,
+    File,
+    HandOver,
+}
+
+impl Folder {
+    pub(crate) const EMPTY: Self = Self {
+        top: Line::EMPTY,
+        path: Line::EMPTY,
+        ends: [Text::EMPTY; _],
+        count: 0,
+        windows: [Window::EMPTY; _],
+        shown: 0,
+        found: Found::Nothing,
+        selected: 0,
+        wanted: None,
+        going: None,
+        is_guess: false,
+        picks: Picks { most: 0, bytes: [0; _], ends: [0; _], count: 0, is_on_first: false },
+    };
+
+    /// `at` is a file in it, or in a folder under it. `most` is 0 for one file.
+    pub(super) fn open(&mut self, top: &str, ends: &[&str], at: Option<&str>, most: usize) {
+        let top = top.trim_end_matches('/');
+        (self.top, self.count) = (Line::of(top), ends.len().min(Ask::ENDS));
+        for (place, end) in self.ends.iter_mut().zip(ends) {
+            *place = Text::of(end);
+        }
+        (self.picks.most, self.picks.count, self.picks.is_on_first) = (most, 0, false);
+        let under = at.filter(|at| {
+            let rest =
+                at.split_at_checked(top.len()).filter(|(start, _)| is_same_name(start, top)).map(|(_, rest)| rest);
+            rest.is_some_and(|rest| rest.starts_with('/') != top.is_empty())
+        });
+        self.is_guess = under.is_some();
+        match under.map(|at| at.rsplit_once('/').unwrap_or(("", at))) {
+            Some((path, name)) => {
+                self.path = Line::of(path);
+                self.go(To::Around(Item { name: Text::of(name), is_folder: false }));
+            }
+            None => {
+                self.path = self.top.clone();
+                self.go(To::First);
+            }
+        }
+    }
+
+    fn go(&mut self, to: To) {
+        (self.found, self.selected) = (Found::Nothing, 0);
+        self.windows[self.shown].clear();
+        self.wanted = Some(Seek { to, is_part: false });
+    }
+
+    pub(crate) fn wants_more(&self) -> bool {
+        self.wanted.is_some()
+    }
+
+    /// Which folder to read now. Each entry of it goes to [`Folder::take`], and then the end to [`Folder::finish`].
+    pub(crate) fn begin(&mut self) -> Line {
+        self.going = self.wanted.take();
+        self.windows[1 - self.shown].clear();
+        self.path.clone()
+    }
+
+    /// It says whether to go on.
+    pub(crate) fn take(&mut self, entry: Entry<'_>) -> bool {
+        // The person went somewhere else meanwhile.
+        if self.wanted.is_some() {
+            return false;
+        }
+        let ends = &self.ends[..self.count];
+        let is_asked_for = ends.is_empty() || ends.iter().any(|end| name_of(entry.name, end.as_str()) != entry.name);
+        // What comes with the firmware is not what the person looks for.
+        let is_ours = entry.is_folder && !ends.is_empty() && is_same_name(entry.name, "assets");
+        // A computer hides those with a dot, too.
+        if !entry.name.starts_with('.') && !is_ours && (entry.is_folder || is_asked_for) {
+            let window = &mut self.windows[1 - self.shown];
+            let is_short = self.path.as_str().len() + 1 + entry.name.len() <= size_of_line();
+            match Text::whole(entry.name).filter(|_| is_short) {
+                Some(name) => {
+                    let item = Item { name, is_folder: entry.is_folder };
+                    if let Some(Seek { to, .. }) = &self.going {
+                        window.put(item, to);
+                    }
+                }
+                None => window.too_long += 1,
+            }
+        }
+        true
+    }
+
+    /// Whether the picture is another one now.
+    pub(crate) fn finish(&mut self, end: Result<(), Trouble>) -> bool {
+        let Some(Seek { to, is_part }) = self.going.take().filter(|_| self.wanted.is_none()) else { return false };
+        let is_top = is_same_name(self.path.as_str(), self.top.as_str());
+        match end {
+            Err(_) if core::mem::take(&mut self.is_guess) && !is_top => {
+                self.path = self.top.clone();
+                self.go(To::First);
+                return false;
+            }
+            // Nobody made it yet.
+            Err(Trouble::Gone) if is_top => {}
+            Err(trouble) => {
+                self.found = Found::Trouble(trouble);
+                return true;
+            }
+            Ok(()) => {}
+        }
+        self.is_guess = false;
+        self.found = Found::Files;
+        self.shown = 1 - self.shown;
+        let window = &self.windows[self.shown];
+        if !is_part {
+            self.selected = match to {
+                To::First => 0,
+                To::Last => window.rows(),
+                To::Around(_) => window.less,
+            };
+        }
+        self.selected = within(self.selected, window.rows());
+        self.look_ahead();
+        true
+    }
+
+    fn window(&self) -> &Window {
+        &self.windows[self.shown]
+    }
+
+    pub(super) const fn found(&self) -> Found {
+        self.found
+    }
+
+    pub(super) fn too_long(&self) -> usize {
+        self.window().too_long
+    }
+
+    /// The names of files without this at their end, when there is only one that they can have.
+    pub(super) fn end(&self) -> &str {
+        if self.count == 1 { self.ends[0].as_str() } else { "" }
+    }
+
+    /// The folder that is open, when it is not the first one.
+    pub(super) fn inner(&self) -> Option<&str> {
+        let is_top = is_same_name(self.path.as_str(), self.top.as_str());
+        (!is_top).then(|| name_of(self.path.as_str(), ""))
+    }
+
+    /// Those before the first file: the one that hands over what was chosen, as soon as there is anything to choose.
+    pub(super) fn first_rows(&self) -> usize {
+        usize::from(self.picks.most > 0 && (self.window().rows() > 0 || self.picks.count > 0))
+    }
+
+    pub(super) fn rows(&self) -> usize {
+        self.first_rows() + self.window().rows()
+    }
+
+    /// The one that is selected.
+    pub(super) fn row(&self) -> usize {
+        if self.is_on_first() { 0 } else { within(self.first_rows() + self.selected, self.rows()) }
+    }
+
+    fn is_on_first(&self) -> bool {
+        self.picks.is_on_first && self.first_rows() > 0
+    }
+
+    /// None is that it was not read yet, or that it is the last row, which counts those with long names.
+    pub(super) fn item(&self, at: usize) -> Option<&Item> {
+        let window = self.window();
+        window.items[..window.count].get(at.checked_sub(window.first())?)
+    }
+
+    /// As the app takes it.
+    pub(super) fn path_of(&self, item: &Item) -> Line {
+        let between = if self.path.as_str().is_empty() { "" } else { "/" };
+        Line::from_format(format_args!("{}{between}{}", self.path.as_str(), item.name.as_str()))
+    }
+
+    /// The file that is selected, as the app takes it.
+    pub(crate) fn chosen(&self) -> Option<Line> {
+        self.item(self.selected).map(|item| self.path_of(item))
+    }
+
+    /// One of several, and how many come after it.
+    pub(crate) fn pick(&self, at: usize) -> Option<(Line, u16)> {
+        let left = self.picks.count.checked_sub(at + 1)?;
+        Some((Line::of(self.picks.get(at)?), u16::try_from(left).unwrap_or(u16::MAX)))
+    }
+
+    pub(super) fn touch(&mut self, touch: Touch, is_ok: bool, is_back: bool) -> Chose {
+        if is_back {
+            let Some(name) = self.inner().map(Text::of) else { return Chose::Left };
+            let path = self.path.as_str().rsplit_once('/').map_or("", |(path, _)| path);
+            self.path = Line::of(path);
+            self.picks.is_on_first = false;
+            self.go(To::Around(Item { name, is_folder: true }));
+            return Chose::Returned;
+        }
+        if is_ok && self.is_on_first() {
+            return Chose::HandOver;
+        }
+        if is_ok {
+            let Some(item) = self.item(self.selected) else { return Chose::Nothing };
+            let (path, is_folder) = (self.path_of(item), item.is_folder);
+            if is_folder {
+                self.path = path;
+                self.go(To::First);
+                return Chose::Opened;
+            }
+            if self.picks.most == 0 {
+                return Chose::File;
+            }
+            self.picks.turn(path.as_str());
+            return Chose::Moved;
+        }
+        let (before, first) = (self.row(), self.first_rows());
+        let next = leap(before, self.rows(), touch);
+        self.picks.is_on_first = next < first;
+        self.selected = next.saturating_sub(first);
+        self.look_ahead();
+        if next == before { Chose::Nothing } else { Chose::Moved }
+    }
+
+    /// Has the names around the selected one read before anybody sees that they are missing.
+    fn look_ahead(&mut self) {
+        let window = self.window();
+        let known = window.first()..window.first() + window.count;
+        let (from, to) = (self.selected.saturating_sub(NEAR), (self.selected + NEAR + 1).min(window.total));
+        if from >= known.start && to <= known.end || window.total == 0 {
+            return;
+        }
+        let to = match self.item(self.selected) {
+            Some(item) => To::Around(item.clone()),
+            // Up on the first row goes round to the end, and back.
+            None if self.selected == 0 => To::First,
+            None => To::Last,
+        };
+        self.wanted = Some(Seek { to, is_part: true });
+    }
+}
+
+const fn size_of_line() -> usize {
+    4 * oxiflipper_design::LONGEST
+}
+
+impl Window {
+    const EMPTY: Self = Self {
+        items: [const { Item { name: Text::EMPTY, is_folder: false } }; _],
+        count: 0,
+        before: 0,
+        less: 0,
+        total: 0,
+        too_long: 0,
+    };
+
+    fn clear(&mut self) {
+        (self.count, self.before, self.less, self.total, self.too_long) = (0, 0, 0, 0, 0);
+    }
+
+    /// With the one that counts what is not there.
+    fn rows(&self) -> usize {
+        self.total + usize::from(self.too_long > 0)
+    }
+
+    /// The place of the first one that is known, among all of them.
+    fn first(&self) -> usize {
+        self.less - self.before
+    }
+
+    /// Keeps those that are closest to what is looked for.
+    fn put(&mut self, item: Item, to: &To) {
+        self.total += 1;
+        let (is_before, most_before) = match to {
+            To::First => (false, 0),
+            To::Last => (true, WINDOW),
+            To::Around(other) => (item.order(other).is_lt(), WINDOW / 2),
+        };
+        self.less += usize::from(is_before);
+        let known = &self.items[..self.count];
+        let at = known.partition_point(|other| other.order(&item).is_lt());
+        if is_before && self.before == most_before {
+            // It takes the place of the one that is the farthest.
+            if at > 0 {
+                self.items[..at].rotate_left(1);
+                self.items[at - 1] = item;
+            }
+        } else if !is_before && self.count - self.before == WINDOW - most_before {
+            if at < self.count {
+                self.items[at..self.count].rotate_right(1);
+                self.items[at] = item;
+            }
+        } else {
+            self.count += 1;
+            self.before += usize::from(is_before);
+            self.items[at..self.count].rotate_right(1);
+            self.items[at] = item;
+        }
+    }
+}
+
+impl Item {
+    fn order(&self, other: &Self) -> Ordering {
+        // The folders first.
+        other.is_folder.cmp(&self.is_folder).then_with(|| {
+            let (one, two) = (self.name.as_str().chars(), other.name.as_str().chars());
+            one.flat_map(char::to_lowercase).cmp(two.flat_map(char::to_lowercase))
+        })
+    }
+}
+
+impl Picks {
+    fn get(&self, at: usize) -> Option<&str> {
+        let end = *self.ends[..self.count].get(at)?;
+        let start = at.checked_sub(1).map_or(0, |before| self.ends[before]);
+        str::from_utf8(self.bytes.get(start..end)?).ok()
+    }
+
+    pub(super) fn place(&self, file: &str) -> Option<usize> {
+        (0..self.count).find(|at| self.get(*at) == Some(file))
+    }
+
+    /// Whether one more can be chosen, with a path as long as this one.
+    pub(super) fn has_room(&self, file: &str) -> bool {
+        self.count < self.most && self.length() + file.len() <= CHOSEN
+    }
+
+    fn length(&self) -> usize {
+        self.count.checked_sub(1).map_or(0, |last| self.ends[last])
+    }
+
+    /// Chooses it, or not any more.
+    fn turn(&mut self, file: &str) {
+        let length = self.length();
+        if let Some(at) = self.place(file) {
+            let end = self.ends[at];
+            self.bytes.copy_within(end..length, end - file.len());
+            self.ends[at..self.count].rotate_left(1);
+            self.count -= 1;
+            self.ends[at..self.count].iter_mut().for_each(|end| *end -= file.len());
+        } else if self.has_room(file) {
+            let end = length + file.len();
+            self.bytes[length..end].copy_from_slice(file.as_bytes());
+            self.ends[self.count] = end;
+            self.count += 1;
+        }
+    }
+}

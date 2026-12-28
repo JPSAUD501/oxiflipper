@@ -9,6 +9,9 @@ use crate::{Book, bytes, files_in, read, words};
 
 const EXAMPLE: &str = "applications/main/subghz/resources/subghz/assets/setting_user.example";
 
+/// The one that comes with Oxiflipper.
+const OUR_SAMPLE: &str = include_str!("../../../../protocols/subghz/samples/setting_user.example");
+
 const AM_1: &str = "02 0D 03 07 08 32 0B 06 14 00 13 00 12 30 11 32 10 17 18 18 19 18 1D 91 1C 00 1B 07 20 FB 22 11 21 \
     B6 00 00 00 C0 00 00 00 00 00 00";
 
@@ -61,14 +64,16 @@ fn list(numbers: &[u32]) -> String {
 fn settings(oracle: &mut Oracle) -> Vec<Case> {
     const START: &str = "Filetype: Flipper SubGhz Setting File\nVersion: 1\n";
     let example = read(&oracle.momentum(EXAMPLE));
-    let uncommented: String = example
-        .lines()
-        .map(|line| line.strip_prefix('#').filter(|rest| !rest.starts_with(' ')).unwrap_or(line).to_owned() + "\n")
-        .collect();
+    let turn_on = |file: &str| -> String {
+        let line = |line: &str| line.strip_prefix('#').filter(|rest| !rest.starts_with(' ')).unwrap_or(line).to_owned();
+        file.lines().map(|text| line(text) + "\n").collect()
+    };
     let mut cases = Vec::new();
     for (name, file) in [
         ("the example of Momentum", example.clone()),
-        ("the example with all that it has turned on", uncommented),
+        ("the example with all that it has turned on", turn_on(&example)),
+        ("our sample", OUR_SAMPLE.to_owned()),
+        ("our sample with all that it has turned on", turn_on(OUR_SAMPLE)),
         (
             "only what the person wants",
             format!(

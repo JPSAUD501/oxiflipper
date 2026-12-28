@@ -27,6 +27,8 @@ pub(crate) const RIGHT: Both = Both("Right", "Correta");
 pub(crate) const WRONG: Both = Both("Wrong", "Errada");
 pub(crate) const CHECKSUM: Both = Both("Checksum", "Verificação");
 
+/// It takes a while.
+pub(crate) const POWER_COMES: Both = Both("Starting 5 V", "Ligando 5 V");
 pub(crate) const TURN_ON: Both = Both("Turn on", "Ligar");
 pub(crate) const TURN_OFF: Both = Both("Turn off", "Desligar");
 pub(crate) const SAVE: Both = Both("Save", "Salvar");

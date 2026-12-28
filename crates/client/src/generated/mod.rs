@@ -16,7 +16,7 @@ pub mod pb_system;
 /// The name of each operation, and the JSON of what an agent reads about it: `name`, `description`, `effect`,
 /// `longestMs` for a job, `isPlanned` for one that no firmware does yet, `tool` for one that a model gets,
 /// `inputSchema` and `outputSchema`.
-pub const OPERATIONS: [(&str, &str); 194] = [
+pub const OPERATIONS: [(&str, &str); 196] = [
     ("hello", include_str!("schemas/hello.json")),
     ("pair", include_str!("schemas/pair.json")),
     ("status", include_str!("schemas/status.json")),
@@ -60,6 +60,8 @@ pub const OPERATIONS: [(&str, &str); 194] = [
     ("settings.save", include_str!("schemas/settings.save.json")),
     ("settings.restore", include_str!("schemas/settings.restore.json")),
     ("device.recovery", include_str!("schemas/device.recovery.json")),
+    ("parts.list", include_str!("schemas/parts.list.json")),
+    ("parts.repair", include_str!("schemas/parts.repair.json")),
     ("find.read", include_str!("schemas/find.read.json")),
     ("find.start", include_str!("schemas/find.start.json")),
     ("find.stop", include_str!("schemas/find.stop.json")),
@@ -300,7 +302,7 @@ pub const TOOLS: [(&str, &str); 22] = [
 ];
 
 /// Why something was not done, and what a person or a model reads about it.
-pub const PROBLEMS: [(&str, &str); 27] = [
+pub const PROBLEMS: [(&str, &str); 28] = [
     ("UNSUPPORTED", "This device does not know the operation, or cannot do it yet."),
     ("NOT_PAIRED", "Nobody paired this program. Ask with \"pair\"."),
     ("REFUSED", "The person said no. Do not ask again, unless the person says so."),
@@ -346,4 +348,5 @@ pub const PROBLEMS: [(&str, &str); 27] = [
     ),
     ("DAMAGED", "What is in the file is broken, or it is of another kind than its name says."),
     ("PROTECTED", "The file says that it is only for reading."),
+    ("SILENT", "A setting of the person keeps the device silent. Only they change it."),
 ];

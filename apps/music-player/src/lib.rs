@@ -5,6 +5,7 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+mod icon;
 mod player;
 mod song;
 
@@ -35,7 +36,7 @@ const WORDS: Both<Words> = Both {
         title: "Music Player",
         songs: "Songs",
         open: "Open",
-        empty: "Copy songs to this folder: music_player",
+        empty: "Copy songs to the card",
         example: "Ode to Joy",
         play: "Play",
         pause: "Pause",
@@ -44,7 +45,7 @@ const WORDS: Both<Words> = Both {
         title: "Tocador de música",
         songs: "Músicas",
         open: "Abrir",
-        empty: "Copie músicas para esta pasta: music_player",
+        empty: "Copie músicas para o cartão",
         example: "À Alegria",
         play: "Tocar",
         pause: "Pausar",
@@ -237,6 +238,7 @@ impl App for MusicPlayer {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: SONGS, steps: &[] },

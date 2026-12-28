@@ -49,11 +49,18 @@ pub enum State {
 
 impl Default for Names {
     fn default() -> Self {
-        Self { names: [0; NAMES], all: [None; MOST], count: 0, is_cut: false }
+        Self { names: [0; NAMES], all: [const { None }; MOST], count: 0, is_cut: false }
     }
 }
 
 impl Names {
+    /// Only this one, of a library where nobody counted it.
+    pub fn of_group(name: &str) -> Self {
+        let mut names = Self::default();
+        names.push(name, Mark::Group(0));
+        names
+    }
+
     pub fn push(&mut self, name: &str, mark: Mark) {
         let start = self.end(self.count);
         let end = start + name.len();
@@ -187,8 +194,8 @@ impl Learned {
             purpose: Purpose::New,
             has: Buttons::default(),
             climates: Climates::default(),
-            known: [None; Button::OF_TV],
-            more: [None; Self::EXTRA],
+            known: [const { None }; Button::OF_TV],
+            more: [const { None }; Self::EXTRA],
             typed: Line::default(),
         }
     }

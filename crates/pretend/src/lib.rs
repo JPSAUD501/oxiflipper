@@ -32,6 +32,7 @@ mod clock;
 mod coil;
 mod computer;
 mod contacts;
+mod disk;
 mod gps;
 mod header;
 mod keyboard;
@@ -40,6 +41,7 @@ mod machine;
 mod memory;
 mod near;
 mod packets;
+mod parts;
 mod radio;
 mod tasks;
 mod things;
@@ -52,6 +54,7 @@ pub use clock::Clock;
 pub use coil::{Coil, Write};
 pub use computer::{Computer, Other, Told};
 pub use contacts::{AtPins, Contacts, HeldKey};
+pub use disk::Disk;
 pub use gps::Gps;
 pub use header::{Bridge, DoorReader, Header, Modules, Pins, Power, SerialEar, Wires};
 pub use keyboard::Keyboard;
@@ -59,6 +62,7 @@ pub use links::Links;
 pub use machine::Machine;
 pub use memory::{Heap, Small};
 pub use near::Near;
+pub use parts::Parts;
 pub use radio::Radio;
 pub use tasks::{Pause, Tasks, run};
 pub use things::{Backlight, Battery, Beacons, Person, Random, Said, Speaker, Store};
@@ -81,8 +85,10 @@ pub struct Device {
     pub random: Random,
     pub person: Person,
     pub battery: Battery,
+    pub disk: Disk,
     pub cable: Cable,
     pub machine: Machine,
+    pub parts: Parts,
     pub beacons: Beacons,
     pub header: Header,
     pub backlight: Backlight,
@@ -92,9 +98,10 @@ pub struct Device {
 
 impl Device {
     pub fn new() -> Self {
-        let (clock, random, ear) = (Clock::new(), Random::new(), Ear::new());
+        let (clock, card, ear, random) = (Clock::new(), Card::new(), Ear::new(), Random::new());
         Self {
-            card: Card::new(),
+            parts: Parts::new(card.clone()),
+            card,
             contacts: Contacts::new(ear.clone()),
             ear,
             emitter: Emitter::new(clock.clone()),
@@ -108,6 +115,7 @@ impl Device {
             random,
             person: Person::new(),
             battery: Battery::new(),
+            disk: Disk::new(),
             cable: Cable::new(),
             machine: Machine::new(clock.clone()),
             beacons: Beacons::new(),

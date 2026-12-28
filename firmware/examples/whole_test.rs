@@ -19,6 +19,7 @@ use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::join::join;
 use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals::IPCC};
 use embassy_time::{Instant, Timer};
+use oxiflipper_choices::AFTER_RESET;
 use oxiflipper_parts::identity::Identity;
 use oxiflipper_ports::{
     Files, Folder, Path, Permit,
@@ -30,24 +31,33 @@ use oxiflipper_services::{
 };
 use oxiflipper_storage::{Error, Info};
 use oxiflipper_whole::{Kind, Wiped};
-use panic_probe as _;
 
+#[path = "../src/areas.rs"]
+mod areas;
 #[path = "../src/arena.rs"]
 mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
+#[path = "../src/beside.rs"]
+mod beside;
 #[path = "../src/bluetooth.rs"]
 mod bluetooth;
 #[path = "../src/board.rs"]
 mod board;
 #[path = "../src/bus.rs"]
 mod bus;
+#[path = "../src/cage.rs"]
+mod cage;
 #[path = "../src/calendar.rs"]
 mod calendar;
 #[path = "../src/card.rs"]
 mod card;
 #[path = "../src/clock.rs"]
 mod clock;
+#[path = "../src/crash.rs"]
+mod crash;
+#[path = "../src/curve/mod.rs"]
+mod curve;
 #[path = "../src/display.rs"]
 mod display;
 #[path = "../src/feedback.rs"]
@@ -60,8 +70,12 @@ mod gauge;
 mod header;
 #[path = "../src/held.rs"]
 mod held;
+#[path = "../src/interface.rs"]
+mod interface;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
+#[path = "../src/kept.rs"]
+mod kept;
 #[path = "../src/keys.rs"]
 mod keys;
 #[path = "../src/light.rs"]
@@ -82,6 +96,8 @@ mod radios;
 mod random;
 #[path = "../src/restart.rs"]
 mod restart;
+#[path = "../src/rooms.rs"]
+mod rooms;
 #[path = "../src/second_core.rs"]
 mod second_core;
 #[path = "../src/secrets.rs"]
@@ -100,12 +116,17 @@ mod speaker;
 mod strip;
 #[path = "../src/time.rs"]
 mod time;
+#[path = "../src/trial.rs"]
+mod trial;
 #[path = "../src/turns.rs"]
 mod turns;
 #[path = "../src/urgent.rs"]
+#[expect(dead_code, reason = "no radio is a card here")]
 mod urgent;
 #[path = "../src/usb.rs"]
 mod usb;
+#[path = "../src/voice.rs"]
+mod voice;
 #[path = "../src/watch.rs"]
 mod watch;
 
@@ -232,8 +253,9 @@ async fn begin(parts: Parts) {
     let Parts { shared, keeper, identity, mailbox } = parts;
     let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)));
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
-    let machine: &Machine =
-        defmt::unwrap!(cortex_m::singleton!(: Machine = Machine::new(identity, keeper, shared.bluetooth, arena)));
+    let machine: &Machine = defmt::unwrap!(
+        cortex_m::singleton!(: Machine = Machine::new(identity, store, keeper, shared.bluetooth, arena, shared))
+    );
     tasks.spawn(defmt::unwrap!(calendar::run()));
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
@@ -309,7 +331,9 @@ async fn walk(tasks: Spawner, shared: &'static Shared, store: &'static Store, ma
             let wiped = ending::wiped();
             report.same("everything was erased", wiped, Some(Wiped::Whole));
             report.check("and that is told once", ending::wiped().is_none());
-            report.check("no setting is left", store.read(&SETTINGS, &mut [0; 64]).is_none());
+            let mut setting = [0; 128];
+            let length = store.read(&SETTINGS, &mut setting).unwrap_or_default();
+            report.check("no setting is left, and those of a card do not come", &setting[..length] == AFTER_RESET);
             report.check("the date goes on", calendar::now().year == DATE.year);
             card(&whole).await;
             let gone: Result<Info, Error> = Files::new(device.card()).stat(path("gone.txt")).await;
@@ -369,8 +393,9 @@ async fn look_around(report: &mut Report, machine: &Machine, whole: &Whole<'_>) 
 
 async fn take_out_and_format(report: &mut Report, whole: &Whole<'_>) {
     let nothing = &mut |_, _| {};
-    report.same("the card is let go", whole.ask(Ask::Release, nothing).await, Ok(Told::Done));
-    report.same("and it says so", whole.ask(Ask::Card, nothing).await, Ok(Told::Card(CardIs::Released)));
+    let released = Ok(Told::Card(CardIs::Released { is_power_needed: false }));
+    report.same("the card is let go", whole.ask(Ask::Release, nothing).await, released.clone());
+    report.same("and it says so", whole.ask(Ask::Card, nothing).await, released);
     let Ok(Told::Card(CardIs::InUse(card))) = whole.ask(Ask::TakeBack, nothing).await else {
         return report.check("the same card again", false);
     };

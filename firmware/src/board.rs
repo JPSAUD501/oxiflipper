@@ -3,6 +3,8 @@
 //! Which pin and which peripheral does what. This is the only place that takes the chip apart, and it does so once.
 //! What nobody uses yet waits here for its driver.
 
+use core::sync::atomic::AtomicBool;
+
 use embassy_stm32::{
     Peri,
     gpio::{Level, Output, OutputOpenDrain, Speed},
@@ -159,6 +161,7 @@ impl Board {
                 random: Random::new(p.RNG),
                 bluetooth: defmt::unwrap!(cortex_m::singleton!(: Bluetooth = Bluetooth::new())),
                 bus: Bus::new(bus::Wires { i2c: p.I2C1, clock: p.PA9, data: p.PA10 }, bus_speed(&identity)),
+                has_open_app: AtomicBool::new(false),
             },
             identity,
             display: display::Wires {

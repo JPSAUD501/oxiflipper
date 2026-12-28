@@ -6,13 +6,14 @@
 #![forbid(unsafe_code)]
 
 mod beat;
+mod icon;
 mod settings;
 
 use oxiflipper_design::{
     Action, Align, Area, Canvas, Content, Detail, Ink, Key, Line, List, NUMERAL_HEIGHT, Row, Touch, View, Weight,
     numerals_width, step,
 };
-use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, Origin, Scene, Step, With};
+use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, Origin, Rgb, Scene, Step, With};
 use oxiflipper_tones::Foot;
 
 use beat::Beats;
@@ -30,8 +31,6 @@ struct Words {
     signal: &'static str,
     /// In the order of [`Signal`].
     signals: [&'static str; 3],
-    /// Between a number and its half.
-    point: char,
 }
 
 const WORDS: Both<Words> = Both {
@@ -46,7 +45,6 @@ const WORDS: Both<Words> = Both {
         note: "Each one",
         signal: "Signal",
         signals: ["Sound", "Vibration", "Silent"],
-        point: '.',
     },
     portuguese: Words {
         title: "Metrônomo",
@@ -59,9 +57,13 @@ const WORDS: Both<Words> = Both {
         note: "Cada um",
         signal: "Sinal",
         signals: ["Som", "Vibração", "Silencioso"],
-        point: ',',
     },
 };
+
+/// How long the light shows a beat, in milliseconds, and how long the first one of a bar and the others are felt.
+const FLASH: u16 = 50;
+const STRONG: u16 = 50;
+const WEAK: u16 = 25;
 
 #[derive(Clone, Copy)]
 enum Setting {
@@ -83,10 +85,15 @@ pub struct Metronome {
 }
 
 impl Metronome {
-    /// It is heard and seen here, and a vibration is all there is to feel it with. The light of the device belongs in
-    /// the same place: red for the first beat of a bar and green for the others.
-    fn struck(&self) -> Change {
-        if self.settings.signal == Signal::Vibration { Change::Felt } else { Change::Progress }
+    /// A beat began. The first one of a bar stands out for whoever looks and for whoever feels it.
+    fn struck(&self, with: &mut With<'_>) -> Change {
+        let is_first = self.beats.as_ref().is_some_and(|beats| beats.now == Some(0));
+        let (color, long) = if is_first { (Rgb::RED, STRONG) } else { (Rgb::GREEN, WEAK) };
+        with.device.blink(color, FLASH);
+        if self.settings.signal == Signal::Vibration {
+            with.device.vibrate(&[long]);
+        }
+        Change::Progress
     }
 
     fn change(&mut self, setting: Setting, is_back: bool, with: &mut With<'_>) {
@@ -102,7 +109,8 @@ impl Metronome {
         }
     }
 
-    fn draw(&self, words: &Words, canvas: &mut Canvas<'_>) {
+    fn draw(&self, language: Language, canvas: &mut Canvas<'_>) {
+        let words = WORDS.of(language);
         let Settings { tempo, beats, note, signal } = self.settings;
         let is_portrait = canvas.is_portrait();
         let ok = if self.beats.is_some() { words.stop } else { words.start };
@@ -114,7 +122,7 @@ impl Metronome {
         let number = if tempo % 2 == 0 {
             Line::from_format(format_args!("{}", tempo / 2))
         } else {
-            Line::from_format(format_args!("{}{}5", tempo / 2, words.point))
+            language.number(format_args!("{}.5", tempo / 2))
         };
         let top = if is_portrait {
             canvas.write(bar.as_str(), middle, 3, Align::Center, Weight::Bold);
@@ -175,6 +183,7 @@ impl App for Metronome {
             authors: "panki27, xMasterX",
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },
@@ -217,7 +226,7 @@ impl App for Metronome {
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
         let words = WORDS.of(language);
         let Some(selected) = self.options else {
-            return show(&View::new(words.title, Content::Drawing(&|canvas| self.draw(words, canvas))));
+            return show(&View::new(words.title, Content::Drawing(&|canvas| self.draw(language, canvas))));
         };
         let Settings { beats, note, signal, .. } = self.settings;
         let beats = Line::from_format(format_args!("{beats}"));
@@ -253,7 +262,7 @@ impl App for Metronome {
             }
             Touch::Press(Key::Ok) => {
                 self.beats = Some(Beats::new(with.now, &self.settings, with.sound));
-                self.struck()
+                self.struck(with)
             }
             Touch::Press(Key::Down) => {
                 self.options = Some(0);
@@ -284,7 +293,7 @@ impl App for Metronome {
 
     fn wake(&mut self, with: &mut With<'_>) -> Change {
         let Some(beats) = &mut self.beats else { return Change::Stay };
-        if beats.go_on(with.now, &self.settings, with.sound) { self.struck() } else { Change::Stay }
+        if beats.go_on(with.now, &self.settings, with.sound) { self.struck(with) } else { Change::Stay }
     }
 
     /// The beat goes on under the panel, and is heard again after it.

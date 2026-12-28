@@ -293,7 +293,7 @@ fn a_program_takes_no_radio_from_what_goes_on() {
 
     let mut desk = Desk::new();
     desk.device.wait(3000);
-    let send = Request::SignalSend(SignalSend { path: "/ext/subghz/Gate.sub", button: "", times: 0 });
+    let send = Request::SignalSend(SignalSend { path: "/ext/subghz/Gate.sub", button: "", times: 0, is_held: false });
     assert!(ask(&mut desk, 1, LOOK).is_ok());
     let before = desk.screen();
     assert_eq!(ask(&mut desk, 2, send), Err(ProblemCode::Busy));

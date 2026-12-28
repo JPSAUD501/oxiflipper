@@ -11,7 +11,8 @@ use crate::{
     },
     names::{LONGEST_NAME, NUMBERED, Name, PLAN, Short, upper},
     shape::{Chain, Shape, word},
-    table::Link,
+    storage::Spare,
+    table::{Link, Loose, PIECE},
 };
 
 /// The most entries that a folder of FAT has. The one of exFAT is larger than any card needs.
@@ -451,8 +452,9 @@ impl<B: Blocks> Storage<B> {
         if folder.is_fixed(shape) || walk.index >= most {
             return Err(Error::FolderFull);
         }
-        let (cluster, _) = self.take(shape, walk.cluster, 1).await?;
-        self.zero_cluster(shape, cluster).await?;
+        // Whoever came here went through all that the folder has, which takes longer than one more cluster of zeros. So
+        // only the first one is worth to come back for.
+        let cluster = self.take_clean(shape, walk.cluster, folder.chain.count > 0).await?;
         let chain = self.attach(shape, folder.chain, walk.cluster).await?;
         if let Some(home) = folder.home.filter(|_| shape.is_exfat()) {
             let size = u64::from(chain.count) * shape.cluster();
@@ -468,8 +470,37 @@ impl<B: Blocks> Storage<B> {
         Ok(())
     }
 
-    pub(crate) async fn zero_cluster(&mut self, shape: &Shape, cluster: u32) -> Result<(), Error> {
-        let (first, count) = (shape.block_of(cluster), 1 << shape.shift);
+    /// Takes a cluster for a folder, and fills it with zeros. It is loose then, and `last` is as in [`Storage::take`]. In
+    /// pieces a large one is the spare one until it is ready, so that others can use the card.
+    pub(crate) async fn take_clean(&mut self, shape: &Shape, last: u32, in_one: bool) -> Result<u32, Error> {
+        let size = 1 << shape.shift;
+        let in_one = in_one || !self.is_in_pieces();
+        if self.spare().is_none_or(|spare| !shape.can_lead(last, spare.cluster)) {
+            let (cluster, _) = self.take(shape, last, 1).await?;
+            if in_one || size <= PIECE || self.spare().is_some() {
+                self.clean(shape, cluster, 0, size).await?;
+                return Ok(cluster);
+            }
+            (self.loose, self.spare) = (Loose::NOTHING, Some(Spare { cluster, clean: 0 }));
+        }
+        loop {
+            let Some(Spare { cluster, clean }) = self.spare() else { return Err(Error::Corrupt) };
+            if clean == size {
+                let chain = Chain { first: cluster, count: 1, solid: shape.is_exfat() };
+                (self.loose, self.spare) = (Loose::of(chain, cluster), None);
+                return Ok(cluster);
+            }
+            let count = PIECE.min(size - clean);
+            self.clean(shape, cluster, clean, count).await?;
+            self.spare = Some(Spare { cluster, clean: clean + count });
+            if !in_one && clean + count < size {
+                return Err(Error::Unfinished);
+            }
+        }
+    }
+
+    async fn clean(&mut self, shape: &Shape, cluster: u32, from: u32, count: u32) -> Result<(), Error> {
+        let first = shape.block_of(cluster) + from;
         self.cache.forget_blocks(first, count);
         Ok(self.card.zero(first, count).await?)
     }
@@ -492,7 +523,7 @@ impl<B: Blocks> Storage<B> {
             self.write_links(shape, new.first, new.count, Link::End).await?;
         }
         if chain.solid {
-            self.write_links(shape, chain.first, chain.count, Link::To(new.first)).await?;
+            self.link_solid(shape, chain, new.first).await?;
         } else {
             self.plan_link(shape, last, Link::To(new.first)).await?;
         }

@@ -8,7 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-# What waits for a card in an interrupt of the device has a lock, and this is the one of a computer.
+# The lock of the interrupts, as a computer has one.
 critical-section = { version = "1.2", features = ["std"] }
 oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
 oxiflipper-design.workspace = true
@@ -26,6 +26,7 @@ embassy-futures.workspace = true
 oxiflipper-app.workspace = true
 oxiflipper-area-subghz = { path = "../../areas/subghz" }
 oxiflipper-client.workspace = true
+oxiflipper-ears.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-golden.workspace = true
 oxiflipper-infrared = { path = "../../protocols/infrared" }
@@ -33,6 +34,7 @@ oxiflipper-link.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-rfid = { path = "../../protocols/rfid" }
 oxiflipper-subghz = { path = "../../protocols/subghz" }
+oxiflipper-weather = { path = "../../protocols/weather" }
 prost = "0.14.6"
 serde_json = "1"
 

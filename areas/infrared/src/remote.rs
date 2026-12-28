@@ -51,7 +51,7 @@ impl Scenes for Remote {
         match request {
             Request::SignalSend(asked) => {
                 let what = Wanted::Named(whole(asked.button, ProblemCode::NotFound)?);
-                let how = How::Times(asked.times.max(1));
+                let how = if asked.is_held { How::Held } else { How::Times(asked.times.max(1)) };
                 area.is_asked(asked.path, Screen::Sending { what, how })
             }
             Request::InfraredSend(asked) => area.is_asked("", sending(asked)?),

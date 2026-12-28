@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod draw;
+mod icon;
 mod sample;
 mod settings;
 mod words;
@@ -18,8 +19,8 @@ use oxiflipper_design::{
     Action, Canvas, Content, Detail, Icon, Key, Label, Line, List, Message, Name, Picture, Progress, Row, Signal,
     Touch, Turn, View, leap, step,
 };
-use oxiflipper_kit::{About, Answer, App, Ask, Both, Card, Change, DateTime, Group, Language, License, Origin, Over};
-use oxiflipper_kit::{Scene, Step, Trouble, With, name_of};
+use oxiflipper_kit::{About, Answer, App, Ask, Both, Card, Change, Group, Language, License, Origin, Over};
+use oxiflipper_kit::{Scene, Step, Trouble, With, free_file, name_of};
 
 use draw::{Shown, steps};
 use palettes::PALETTES;
@@ -28,6 +29,8 @@ use settings::Settings;
 use words::{WORDS, Words};
 
 const ENDS: &str = ".sav";
+const FOLDER: &str = "photos";
+const PHOTO: Both<&str> = Both { english: "Photo", portuguese: "Foto" };
 /// Where Momentum's app looks first. The list opens as deep in it as there are folders.
 const SAVES: &str = "/ext/apps_data/malveke/rams/";
 
@@ -36,6 +39,8 @@ pub struct GbPhoto {
     album: Option<Album>,
     /// The one that is seen or saved.
     photo: Photo,
+    /// What the images that are saved together are called, before the number of each.
+    name: Line,
     settings: Settings,
     /// As they are on the card.
     kept: Settings,
@@ -92,8 +97,6 @@ struct Job {
     is_read: bool,
     saved: usize,
     total: usize,
-    /// All of them have the same time in their names.
-    time: DateTime,
     due: u32,
 }
 
@@ -140,12 +143,6 @@ impl Album {
     }
 }
 
-/// As Momentum names it.
-fn image_file(time: DateTime, at: usize) -> Line {
-    let ([year, month, day], [hour, minute, second]) = (time.date(), time.time());
-    Line::from_format(format_args!("photos/{year:04}{month:02}{day:02}-{hour:02}{minute:02}{second:02}-{at}.bmp"))
-}
-
 /// Most of them are names that somebody gave them.
 fn colors_name(at: usize, words: &Words) -> Label<'static> {
     words.first_colors.get(at).map_or_else(|| Name(PALETTES[at].name).into(), |name| (*name).into())
@@ -185,10 +182,11 @@ impl GbPhoto {
     }
 
     /// The picture in memory goes to the card.
-    fn save(&mut self, at: usize, time: DateTime, with: &mut With<'_>) -> Result<(), Trouble> {
+    fn save(&mut self, at: usize, with: &mut With<'_>) -> Result<(), Trouble> {
         let mut image = Image::new(&self.photo, &PALETTES[self.settings.palette].colors);
-        // Only the same one can have this name.
-        with.files.save(image_file(time, at).as_str(), Over::Itself, &mut |piece| image.fill(piece))?;
+        let file = Line::from_format(format_args!("{}-{at}.bmp", self.name.as_str()));
+        let file = free_file(with.files, FOLDER, file.as_str())?;
+        with.files.save(file.as_str(), Over::Nothing, &mut |piece| image.fill(piece))?;
         if let Some(album) = &mut self.album {
             album.saved |= 1 << at;
         }
@@ -211,10 +209,11 @@ impl GbPhoto {
         Change::Opened
     }
 
-    fn save_many(&mut self, only_kept: bool, with: &With<'_>) -> Change {
+    fn save_many(&mut self, only_kept: bool, with: &mut With<'_>) -> Change {
         let Some(album) = &self.album else { return Change::Stay };
-        let (total, time) = (album.total(only_kept), with.clock.time);
-        self.screen = Screen::Saving(Job { only_kept, at: 0, is_read: false, saved: 0, total, time, due: with.now });
+        let total = album.total(only_kept);
+        self.name = with.new_name(PHOTO.of(with.language));
+        self.screen = Screen::Saving(Job { only_kept, at: 0, is_read: false, saved: 0, total, due: with.now });
         Change::Opened
     }
 
@@ -230,7 +229,7 @@ impl GbPhoto {
             };
             job.at = next;
         }
-        let result = if job.is_read { self.save(job.at, job.time, with) } else { self.load(job.at, with) };
+        let result = if job.is_read { self.save(job.at, with) } else { self.load(job.at, with) };
         if let Err(trouble) = result {
             // The one that did not work is read and saved again.
             self.problem(trouble, Then::Save(Job { is_read: false, ..job }));
@@ -279,7 +278,8 @@ impl GbPhoto {
             Key::Down => Some(step.map_or(0, |step| (step + 1).min(last))),
             Key::Up => step.and_then(|step| step.min(last).checked_sub(1)),
             Key::Ok if touch == Touch::Press(Key::Ok) => {
-                return match self.save(at, with.clock.time, with) {
+                self.name = with.new_name(PHOTO.of(with.language));
+                return match self.save(at, with) {
                     Ok(()) => Change::Says(Signal::Done),
                     Err(trouble) => self.problem(trouble, Then::See(at)),
                 };
@@ -357,6 +357,7 @@ impl App for GbPhoto {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: CAMERA, steps: &[] },
@@ -446,7 +447,8 @@ impl App for GbPhoto {
         let settings = Settings::load(with.files);
         let has_no_start = file.is_some();
         let (screen, album) = (Screen::Start, None);
-        let mut app = Self { screen, album, photo: Photo::EMPTY, settings, kept: settings, has_no_start };
+        let mut app =
+            Self { screen, album, photo: Photo::EMPTY, name: Line::default(), settings, kept: settings, has_no_start };
         if let Some(file) = file {
             app.open_album(Line::from_format(format_args!("{file}")), with);
         }

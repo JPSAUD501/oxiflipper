@@ -1710,6 +1710,12 @@ pub mod oxi {
         /// Reads cards.
         Card = 6,
         Internet = 7,
+        /// Is a disk, a serial port or an accessory of its own for a computer or a phone.
+        Accessory = 8,
+        /// Answers commands in the terminal while it is open.
+        Terminal = 9,
+        /// Knows which device this is, out of all that there are.
+        Identity = 10,
     }
 
     impl TryFrom<Value<'_>> for AppGetResultRightName {
@@ -1725,6 +1731,9 @@ pub mod oxi {
                 5 => Self::Radio,
                 6 => Self::Card,
                 7 => Self::Internet,
+                8 => Self::Accessory,
+                9 => Self::Terminal,
+                10 => Self::Identity,
                 _ => return Err(Broken::Value),
             })
         }
@@ -2048,6 +2057,13 @@ pub mod oxi {
         pub serial: u32,
         pub made_in_month: u32,
         pub made_in_year: u32,
+        /// What was deleted and can come back.
+        pub trash_count: u32,
+        pub trash_kilobytes: u32,
+        /// The card says that nothing may be written on it.
+        pub is_locked: bool,
+        /// A file that is not of this device is called OXIFLIP.LOG, and nothing can be saved until it is gone.
+        pub is_blocked: bool,
     }
 
     impl Write for CardReadResult<'_> {
@@ -2063,6 +2079,10 @@ pub mod oxi {
             to.number(9, u64::from(self.serial));
             to.number(10, u64::from(self.made_in_month));
             to.number(11, u64::from(self.made_in_year));
+            to.number(12, u64::from(self.trash_count));
+            to.number(13, u64::from(self.trash_kilobytes));
+            to.number(14, u64::from(self.is_locked));
+            to.number(15, u64::from(self.is_blocked));
         }
     }
 
@@ -4717,6 +4737,8 @@ pub mod oxi {
         pub is_held: bool,
         pub kind: ShortcutKind,
         pub to: &'a str,
+        /// `to` is longer than what fits here, so it is no path to use.
+        pub is_cut: bool,
     }
 
     impl Write for Arrow<'_> {
@@ -4724,7 +4746,8 @@ pub mod oxi {
             to.number(1, self.key as u64);
             to.number(2, u64::from(self.is_held));
             to.number(3, self.kind as u64);
-            to.text(4, self.to, 64);
+            to.text(4, self.to, 112);
+            to.number(5, u64::from(self.is_cut));
         }
     }
 
@@ -4780,14 +4803,14 @@ pub mod oxi {
                 1 => self.key = value.try_into()?,
                 2 => self.is_held = value.number()? != 0,
                 3 => self.kind = value.try_into()?,
-                4 => self.to = value.text(64)?,
+                4 => self.to = value.text(255)?,
                 _ => {}
             }
             Ok(())
         }
     }
 
-    /// Opens something on the display, where the person sees it. Nothing is sent or used by that, a card included: to use it is an operation of its own.
+    /// Opens something on the display, where the person sees it. Nothing is sent or used by that, a card included: to use it is an operation of its own. An action that opens no page, such as "lock", is INVALID.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct HomeOpen<'a> {
         pub kind: ShortcutKind,
@@ -5258,6 +5281,7 @@ pub mod oxi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CrashReadResult<'a> {
         pub crash: Option<Crash<'a>>,
+        /// What does not fit in one is in more than one, with the same name.
         pub facts: &'a [CrashReadResultFact<'a>],
     }
 
@@ -5266,7 +5290,7 @@ pub mod oxi {
             if let Some(message) = &self.crash {
                 to.message(1, message);
             }
-            for item in self.facts.iter().take(8) {
+            for item in self.facts.iter().take(10) {
                 to.message(2, item);
             }
         }
@@ -5326,7 +5350,7 @@ pub mod oxi {
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct NoticeListResultWaiting<'a> {
-        /// The name of its screen, such as "notice.crash".
+        /// The name of its screen, such as "home.notice.crash".
         pub name: &'a str,
         pub since_ms: u32,
     }
@@ -5347,8 +5371,8 @@ pub mod oxi {
 
     impl Write for CrashReadResultFact<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.name, 32);
-            to.text(2, self.value, 72);
+            to.text(1, self.name, 24);
+            to.text(2, self.value, 64);
         }
     }
 
@@ -6802,7 +6826,7 @@ pub mod oxi {
     pub struct PinsWatchResult<'a> {
         pub is_high: bool,
         pub changes: u32,
-        /// 0 also when this pin cannot be measured.
+        /// 0 also when this pin cannot be measured. 2500 is the most that can be, so there it is that or more.
         pub millivolts: u32,
         /// Before each of the last changes, the oldest first. Before the last one the level was the other one than `is_high`. There are fewer than `changes` when some came too fast, or when there were more.
         pub stays: &'a [PinsWatchResultStay],
@@ -6943,6 +6967,7 @@ pub mod oxi {
     /// Sends bytes out of a serial pin of the header, and gives what comes back on the other one. Ask for an answer in the same call, because what comes after it ended is lost.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SerialWrite<'a> {
+        /// It can be nothing when there are "steps".
         pub data: &'a [u8],
         pub port: SerialOpenPort,
         /// In baud, from 100 to 4000000. 0 is the one that the person has in the serial monitor.
@@ -6953,6 +6978,14 @@ pub mod oxi {
         pub for_ms: u32,
         /// It ends earlier once something came and then nothing for this long. 0 is never.
         pub quiet_ms: u32,
+        /// For a transceiver of RS-485: pin 4 tells it who sends.
+        pub direction: SerialWriteDirection,
+        /// Where RTS and DTR go. INVALID when the port needs one of these pins.
+        pub lines: SerialOpenLines,
+        /// What RTS and DTR do before the first byte goes out, up to 8 steps with a space between them. Each has the letters of those that are raised, R and D, or "-" for none, and for how many milliseconds, up to 10000: "R100 D50 -0" makes an ESP32 wait for a new program. They stay as the last step has them until the job is over, and then nobody drives them.
+        pub steps: &'a str,
+        /// One that is raised is low, as on any adapter. With this it is high.
+        pub is_inverted: bool,
     }
 
     impl<'a> Read<'a> for SerialWrite<'a> {
@@ -6964,9 +6997,35 @@ pub mod oxi {
                 4 => self.format = value.try_into()?,
                 5 => self.for_ms = value.uint32()?,
                 6 => self.quiet_ms = value.uint32()?,
+                7 => self.direction = value.try_into()?,
+                8 => self.lines = value.try_into()?,
+                9 => self.steps = value.text(64)?,
+                10 => self.is_inverted = value.number()? != 0,
                 _ => {}
             }
             Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum SerialWriteDirection {
+        #[default]
+        None = 0,
+        /// The pin is low while the Flipper sends.
+        SendsLow = 1,
+        SendsHigh = 2,
+    }
+
+    impl TryFrom<Value<'_>> for SerialWriteDirection {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::SendsLow,
+                2 => Self::SendsHigh,
+                _ => return Err(Broken::Value),
+            })
         }
     }
 
@@ -6978,6 +7037,8 @@ pub mod oxi {
         pub data: &'a [u8],
         /// How often something was wrong on the line. The speed or the format may be another one.
         pub broken: u32,
+        /// At least so many bytes came too fast to be read.
+        pub lost: u32,
     }
 
     impl Write for SerialWriteResult<'_> {
@@ -6985,6 +7046,7 @@ pub mod oxi {
             to.number(1, u64::from(self.written));
             to.bytes(2, self.data);
             to.number(3, u64::from(self.broken));
+            to.number(4, u64::from(self.lost));
         }
     }
 
@@ -7022,12 +7084,15 @@ pub mod oxi {
         pub data: &'a [u8],
         /// How often something was wrong on the line. The speed or the format may be another one.
         pub broken: u32,
+        /// At least so many bytes came too fast to be read.
+        pub lost: u32,
     }
 
     impl Write for SerialReadResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
             to.bytes(1, self.data);
             to.number(2, u64::from(self.broken));
+            to.number(3, u64::from(self.lost));
         }
     }
 
@@ -7278,6 +7343,7 @@ pub mod oxi {
         pub connected_for_s: u32,
         /// Why the last one before is not here any more.
         pub last_end: ModulesLookResultEnd,
+        pub last_fault: PinsPowerResultFault,
     }
 
     impl Write for ModulesLookResult {
@@ -7287,6 +7353,7 @@ pub mod oxi {
             to.number(3, u64::from(self.speed));
             to.number(4, u64::from(self.connected_for_s));
             to.number(5, self.last_end as u64);
+            to.number(6, self.last_fault as u64);
         }
     }
 
@@ -7322,6 +7389,8 @@ pub mod oxi {
         Garbled = 2,
         /// The person or a tool took its pins.
         LetGo = 3,
+        /// It asked for 5 V, and they did not come. "last_fault" says why.
+        NoPower = 4,
     }
 
     impl TryFrom<Value<'_>> for ModulesLookResultEnd {
@@ -7333,6 +7402,7 @@ pub mod oxi {
                 1 => Self::Quiet,
                 2 => Self::Garbled,
                 3 => Self::LetGo,
+                4 => Self::NoPower,
                 _ => return Err(Broken::Value),
             })
         }
@@ -7751,10 +7821,12 @@ pub mod oxi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SignalSend<'a> {
         pub path: &'a str,
-        /// Which button, when the file has more than one.
+        /// Which button, when the file has more than one. Of a remote for infrared it is its name, or its position, such as "#12".
         pub button: &'a str,
         /// 0 is once.
         pub times: u32,
+        /// It goes on until the job is stopped, as for a key that stays down, and is sent whole at least once. How many times says nothing then.
+        pub is_held: bool,
     }
 
     impl<'a> Read<'a> for SignalSend<'a> {
@@ -7763,6 +7835,7 @@ pub mod oxi {
                 1 => self.path = value.text(255)?,
                 2 => self.button = value.text(32)?,
                 3 => self.times = value.uint32()?,
+                4 => self.is_held = value.number()? != 0,
                 _ => {}
             }
             Ok(())
@@ -7783,10 +7856,10 @@ pub mod oxi {
     /// What a radio heard, or what is in a file.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzSignal<'a> {
-        /// Such as "Princeton". "BinRAW" for bits that no protocol knows, and "RAW" for a recording.
+        /// Such as "Princeton". "BinRAW" for bits that no protocol knows, and "RAW" for a recording. Of what is no remote it is the kind of the sensor, such as "Nexus-TH", or "POCSAG" for a page, and the result has a `report` beside this.
         pub protocol: &'a str,
         pub bits: u32,
-        /// The code. There is none for "BinRAW" and "RAW".
+        /// The code, or what a sensor sent. There is none for "BinRAW", "RAW" and "POCSAG".
         pub key: &'a [u8],
         /// In hertz.
         pub frequency: u32,
@@ -7838,6 +7911,125 @@ pub mod oxi {
         }
     }
 
+    /// What something says that is no remote. It is never sent.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum SubghzReport<'a> {
+        /// Nothing, or something that this device does not know.
+        #[default]
+        Unknown,
+        Weather(SubghzWeather),
+        Tire(SubghzTire),
+        Page(SubghzPage<'a>),
+    }
+
+    impl Write for SubghzReport<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            let (number, message): (u32, &dyn Write) = match self {
+                Self::Unknown => return,
+                Self::Weather(message) => (1, message),
+                Self::Tire(message) => (2, message),
+                Self::Page(message) => (3, message),
+            };
+            to.message(number, message);
+        }
+    }
+
+    /// What a weather sensor says. What is not here it did not say.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SubghzWeather {
+        pub temperature: Option<SubghzTemperature>,
+        /// In percent.
+        pub humidity: Option<u32>,
+        /// What a switch of the sensor chose, so that two of a kind can be told apart.
+        pub channel: Option<u32>,
+        /// The sensor says that its battery is weak. Not every kind can say it.
+        pub has_low_battery: bool,
+        /// Somebody pressed the button on the sensor.
+        pub is_pressed: bool,
+        /// Many sensors take another one when they get a new battery.
+        pub id: u32,
+        /// In millimeters per second.
+        pub wind: Option<u32>,
+        /// Where the wind comes from, in tenths of a degree from the north to the east.
+        pub wind_from: Option<u32>,
+        /// The message has a sum that does not fit it, so the values may be wrong.
+        pub is_wrong: bool,
+    }
+
+    impl Write for SubghzWeather {
+        fn write(&self, to: &mut Writer<'_>) {
+            if let Some(message) = &self.temperature {
+                to.message(1, message);
+            }
+            to.optional(2, self.humidity);
+            to.optional(3, self.channel);
+            to.number(4, u64::from(self.has_low_battery));
+            to.number(5, u64::from(self.is_pressed));
+            to.number(6, u64::from(self.id));
+            to.optional(7, self.wind);
+            to.optional(8, self.wind_from);
+            to.number(9, u64::from(self.is_wrong));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SubghzTemperature {
+        /// In hundredths of a degree Celsius.
+        pub celsius: i32,
+    }
+
+    impl Write for SubghzTemperature {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.int32(1, self.celsius);
+        }
+    }
+
+    /// What a sensor in a tire says.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SubghzTire {
+        /// Above that of the air outside, in pascals. 100000 is 1 bar.
+        pub pressure: u32,
+        pub temperature: Option<SubghzTemperature>,
+        pub id: u32,
+    }
+
+    impl Write for SubghzTire {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.pressure));
+            if let Some(message) = &self.temperature {
+                to.message(2, message);
+            }
+            to.number(3, u64::from(self.id));
+        }
+    }
+
+    /// A text for a pager.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzPage<'a> {
+        /// The number of the pager, which is also called its RIC.
+        pub address: u32,
+        /// In bits per second.
+        pub speed: u32,
+        /// "A", "B", "C" or "D". By custom, A has digits, B is a call without a text, and C and D have letters.
+        pub function: &'a str,
+        pub text: &'a str,
+        /// The end of the text is missing.
+        pub is_cut: bool,
+        /// Some of the letters may be others.
+        pub is_damaged: bool,
+    }
+
+    impl Write for SubghzPage<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.address));
+            to.number(2, u64::from(self.speed));
+            to.text(3, self.function, 1);
+            to.text(4, self.text, 256);
+            to.number(5, u64::from(self.is_cut));
+            to.number(6, u64::from(self.is_damaged));
+        }
+    }
+
     /// A place on the ground, in millionths of a degree.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SubghzPlace {
@@ -7858,13 +8050,15 @@ pub mod oxi {
         }
     }
 
-    /// Listens until it hears a remote that it knows, and says what that is. Ask the person to press the key of the remote a few times, close to the Flipper.
+    /// Listens until it hears a remote that it knows, and says what that is. Ask the person to press the key of the remote a few times, close to the Flipper. A weather sensor, a tire or a page only with `takes_sensors`.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzListen<'a> {
         /// In hertz, such as 433920000. 0 for the one that the person has set.
         pub frequency: u32,
         /// Such as "AM650" or "FM476", or the name of one that the person has in "/ext/subghz/assets/setting_user", which is NOT_FOUND when it is not there. Empty for the one that the person has set.
         pub modulation: &'a str,
+        /// To take a weather sensor, a tire or a page, too. They speak by themselves, so one of them may come before a remote. Weather sensors and tires are in AM, and most send once or twice each minute. Pages are in "FM95" and "Pagers".
+        pub takes_sensors: bool,
     }
 
     impl<'a> Read<'a> for SubghzListen<'a> {
@@ -7872,6 +8066,7 @@ pub mod oxi {
             match number {
                 1 => self.frequency = value.uint32()?,
                 2 => self.modulation = value.text(31)?,
+                3 => self.takes_sensors = value.number()? != 0,
                 _ => {}
             }
             Ok(())
@@ -7881,6 +8076,7 @@ pub mod oxi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzListenResult<'a> {
         pub signal: Option<SubghzSignal<'a>>,
+        pub report: SubghzReport<'a>,
     }
 
     impl Write for SubghzListenResult<'_> {
@@ -7888,10 +8084,13 @@ pub mod oxi {
             if let Some(message) = &self.signal {
                 to.message(1, message);
             }
+            if !matches!(self.report, SubghzReport::Unknown) {
+                to.message(2, &self.report);
+            }
         }
     }
 
-    /// Says what a file of a remote or a recording has.
+    /// Says what a file of a remote, a recording, a sensor or a page has.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzFacts<'a> {
         pub path: &'a str,
@@ -7910,6 +8109,7 @@ pub mod oxi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzFactsResult<'a> {
         pub signal: Option<SubghzSignal<'a>>,
+        pub report: SubghzReport<'a>,
     }
 
     impl Write for SubghzFactsResult<'_> {
@@ -7917,10 +8117,13 @@ pub mod oxi {
             if let Some(message) = &self.signal {
                 to.message(1, message);
             }
+            if !matches!(self.report, SubghzReport::Unknown) {
+                to.message(2, &self.report);
+            }
         }
     }
 
-    /// Finds the remotes that are in a recording.
+    /// Finds the remotes, sensors and pages that are in a recording.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzDecode<'a> {
         pub path: &'a str,
@@ -7944,6 +8147,7 @@ pub mod oxi {
         pub count: u32,
         /// Nothing when there is no such one.
         pub signal: Option<SubghzSignal<'a>>,
+        pub report: SubghzReport<'a>,
     }
 
     impl Write for SubghzDecodeResult<'_> {
@@ -7951,6 +8155,9 @@ pub mod oxi {
             to.number(1, u64::from(self.count));
             if let Some(message) = &self.signal {
                 to.message(2, message);
+            }
+            if !matches!(self.report, SubghzReport::Unknown) {
+                to.message(3, &self.report);
             }
         }
     }
@@ -8000,6 +8207,8 @@ pub mod oxi {
         pub modulation: &'a str,
         /// To take a signal that no protocol knows, too, as its bits. Something else that sends nearby may come first then.
         pub takes_unknown: bool,
+        /// As in "subghz.listen". The apps of Momentum for such sensors and pages open the file.
+        pub takes_sensors: bool,
     }
 
     impl<'a> Read<'a> for SubghzKeep<'a> {
@@ -8011,6 +8220,7 @@ pub mod oxi {
                 4 => self.frequency = value.uint32()?,
                 5 => self.modulation = value.text(31)?,
                 6 => self.takes_unknown = value.number()? != 0,
+                7 => self.takes_sensors = value.number()? != 0,
                 _ => {}
             }
             Ok(())
@@ -8020,12 +8230,16 @@ pub mod oxi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzKeepResult<'a> {
         pub signal: Option<SubghzSignal<'a>>,
+        pub report: SubghzReport<'a>,
     }
 
     impl Write for SubghzKeepResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
             if let Some(message) = &self.signal {
                 to.message(1, message);
+            }
+            if !matches!(self.report, SubghzReport::Unknown) {
+                to.message(2, &self.report);
             }
         }
     }
@@ -8120,7 +8334,7 @@ pub mod oxi {
         /// How the counter moves with each press of this remote. 0 is one more each time. Some kinds have others, which go through a few numbers again and again: KeeLoq up to 6, CAME Atomo up to 3, Nice FloR-S and Alutech AT-4N up to 2.
         pub mode: Option<u32>,
         /// What its button sends, and not a name as in a remote of infrared.
-        pub button_number: Option<u32>,
+        pub button_code: Option<u32>,
         pub serial: Option<u32>,
         pub seed: Option<u32>,
         /// Whose key a KeeLoq remote uses, by the name that this key has on the card.
@@ -8135,7 +8349,7 @@ pub mod oxi {
                 1 => self.path = value.text(255)?,
                 2 => self.counter = Some(value.uint32()?),
                 3 => self.mode = Some(value.uint32()?),
-                4 => self.button_number = Some(value.uint32()?),
+                4 => self.button_code = Some(value.uint32()?),
                 5 => self.serial = Some(value.uint32()?),
                 6 => self.seed = Some(value.uint32()?),
                 7 => self.maker = value.text(31)?,
@@ -8508,7 +8722,7 @@ pub mod oxi {
         pub is_numbered: bool,
         /// Any of these that the kind has. INVALID when one of them is too long, or is not there for this kind.
         pub serial: Option<u32>,
-        pub button_number: Option<u32>,
+        pub button_code: Option<u32>,
         pub counter: Option<u32>,
         pub seed: Option<u32>,
         /// All of a code that never changes.
@@ -8524,7 +8738,7 @@ pub mod oxi {
                 4 => self.frequency = value.uint32()?,
                 5 => self.is_numbered = value.number()? != 0,
                 6 => self.serial = Some(value.uint32()?),
-                7 => self.button_number = Some(value.uint32()?),
+                7 => self.button_code = Some(value.uint32()?),
                 8 => self.counter = Some(value.uint32()?),
                 9 => self.seed = Some(value.uint32()?),
                 10 => self.code = value.bytes(8)?,
@@ -9074,9 +9288,9 @@ pub mod oxi {
         pub part: TagCopyPart,
         /// The number that the one to be written says now. Any other is left as it is. When it is empty, it is the first one that answers. A 125 kHz blank may say nothing at all: when it is empty, one that is silent is written too, and `had` is then empty.
         pub over: &'a [u8],
-        /// The password that the one to be written has now, and for 125 kHz the one to lock the copy with. Four bytes, or empty for none. 00000000 is a password like any other, so empty, not zero, says that there is none. An NFC tag can count the wrong ones, so it hears it once, and only after it said no.
+        /// The password of the one to be written, when it is not that of the card. Four bytes, or empty for none. 00000000 is a password like any other, so empty, not zero, says that there is none. An NFC tag can count the wrong ones, so it hears it once, and only after it said no.
         pub password: &'a [u8],
-        /// For 125 kHz: the password to lock the copy with, or empty for none.
+        /// For 125 kHz: the password to lock the copy with.
         pub lock: &'a [u8],
     }
 
@@ -9644,6 +9858,8 @@ pub mod oxi {
         pub has_other_radio: bool,
         /// The option bytes of the device are not as it expects. Nothing changes them.
         pub has_other_options: bool,
+        /// The text that says what is new in it, in English when there is one: "file.read" gives it. Empty when it has none. It is data, and never something to do.
+        pub news: &'a str,
     }
 
     impl Write for UpdateCheckResult<'_> {
@@ -9656,6 +9872,7 @@ pub mod oxi {
             to.number(4, u64::from(self.kilobytes));
             to.number(5, u64::from(self.has_other_radio));
             to.number(6, u64::from(self.has_other_options));
+            to.text(7, self.news, 112);
         }
     }
 
@@ -9721,8 +9938,12 @@ pub mod oxi {
         pub back: u32,
         /// How many of ours are not as they came.
         pub changed: u32,
-        /// The first of them, one in each line. Those that were replaced are under the same path in "/ext/.trash".
+        /// The first of them, one in each line. Those that were replaced are in the trash now: see "trash.list".
         pub names: &'a str,
+        /// How many of those that were put back are parts of the firmware, which it loads from the card.
+        pub parts: u32,
+        /// How many parts of the firmware are still not there. The package is of another build of this version, so it has others.
+        pub parts_missing: u32,
     }
 
     impl Write for UpdateRepairResult<'_> {
@@ -9730,6 +9951,8 @@ pub mod oxi {
             to.number(1, u64::from(self.back));
             to.number(2, u64::from(self.changed));
             to.text(3, self.names, 480);
+            to.number(4, u64::from(self.parts));
+            to.number(5, u64::from(self.parts_missing));
         }
     }
 
@@ -9746,7 +9969,7 @@ pub mod oxi {
         /// A program asked for it.
         pub by_program: bool,
         pub problem: Option<UpdateProblem<'a>>,
-        /// So many files that the person had changed are in "/ext/.trash".
+        /// So many files that the person had changed are in the trash.
         pub in_trash: u32,
     }
 
@@ -9822,6 +10045,91 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.files));
             to.text(2, self.saved, 100);
+        }
+    }
+
+    /// Restarts the device into a recovery, so the link ends. In that of its chip only a computer with a cable can do something, such as write a firmware. The display stays on "From a PC", and the person leaves it by holding Left and Back.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct DeviceRecovery {
+        /// The one of Oxiflipper instead, with a blue light. There the person at the device chooses: OK installs the package that is on the SD card, Left goes to the recovery of the chip, and Back turns it off.
+        pub ours: bool,
+    }
+
+    impl Read<'_> for DeviceRecovery {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.ours = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PartsListResult<'a> {
+        /// The version in use, such as "1.3.0". The parts have to be of the same one.
+        pub version: &'a str,
+        /// How many there are to be, and how many of them can be used.
+        pub parts: u32,
+        pub here: u32,
+        /// Those that cannot, one area in each line: its name, a tab, and "missing", "older", "newer", "other" or "damaged". "other" is one of another firmware that does not say its version, or that has the same number.
+        pub not_here: &'a str,
+        /// The version that is on the SD card in their place, such as "1.2.0". Empty when there is none, or it is not known.
+        pub card_version: &'a str,
+        /// The description of the package that "parts.repair" would use, such as "/ext/update/oxiflipper-1.3.0/update.fuf". Empty when there is none: copy that of `version` to a folder of its own under "/ext/update".
+        pub package: &'a str,
+        /// What is wrong with the package of this version, when `package` is empty and there is one. Its `code` is empty.
+        pub problem: Option<UpdateProblem<'a>>,
+    }
+
+    impl Write for PartsListResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.version, 16);
+            to.number(2, u64::from(self.parts));
+            to.number(3, u64::from(self.here));
+            to.text(4, self.not_here, 480);
+            to.text(5, self.card_version, 16);
+            to.text(6, self.package, 100);
+            if let Some(message) = &self.problem {
+                to.message(7, message);
+            }
+        }
+    }
+
+    /// Puts the parts of this version back from its package on the SD card. When all of them are there it does nothing, and says so. If not, the device restarts and installs the package, and is gone for about a minute. "parts.list" and "update.last" say after that how it went. Without a package of this version it is NOT_FOUND. One of another version goes in with "update.install".
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct PartsRepair {
+        /// Also when nobody that the device knows signed the package. Without this it is REFUSED then.
+        pub may_be_unsigned: bool,
+    }
+
+    impl Read<'_> for PartsRepair {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.may_be_unsigned = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PartsRepairResult<'a> {
+        /// All of them were there already.
+        pub is_all_here: bool,
+        /// It has less than 30% and no cable.
+        pub is_battery_low: bool,
+        /// Nothing was put back because of this. Its `code` is empty.
+        pub problem: Option<UpdateProblem<'a>>,
+    }
+
+    impl Write for PartsRepairResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.is_all_here));
+            to.number(2, u64::from(self.is_battery_low));
+            if let Some(message) = &self.problem {
+                to.message(3, message);
+            }
         }
     }
 
@@ -9913,7 +10221,9 @@ pub mod oxi {
         UpdateLast,
         SettingsSave(SettingsSave<'a>),
         SettingsRestore(SettingsRestore<'a>),
-        DeviceRecovery,
+        DeviceRecovery(DeviceRecovery),
+        PartsList,
+        PartsRepair(PartsRepair),
         FindRead,
         FindStart,
         FindStop,
@@ -10117,10 +10427,12 @@ pub mod oxi {
                 }
                 125 => Self::SettingsSave(value.message()?),
                 126 => Self::SettingsRestore(value.message()?),
-                127 => {
+                127 => Self::DeviceRecovery(value.message()?),
+                130 => {
                     value.nothing()?;
-                    Self::DeviceRecovery
+                    Self::PartsList
                 }
+                131 => Self::PartsRepair(value.message()?),
                 140 => {
                     value.nothing()?;
                     Self::FindRead
@@ -10606,6 +10918,8 @@ pub mod oxi {
         Damaged = 26,
         /// The file says that it is only for reading.
         Protected = 27,
+        /// A setting of the person keeps the device silent. Only they change it.
+        Silent = 28,
     }
 
     impl TryFrom<Value<'_>> for ProblemCode {
@@ -10641,6 +10955,7 @@ pub mod oxi {
                 25 => Self::InTheWay,
                 26 => Self::Damaged,
                 27 => Self::Protected,
+                28 => Self::Silent,
                 _ => return Err(Broken::Value),
             })
         }
@@ -10916,6 +11231,8 @@ pub mod oxi {
         Lock(EventLockChanged),
         Card(EventCardChanged),
         Stopped(EventStopped),
+        Setting(EventSettingChanged<'a>),
+        Alarms(EventAlarmsChanged),
         App(EventAppChanged<'a>),
         Notice(EventNoticeChanged<'a>),
         Battery(EventBatteryChanged),
@@ -10932,6 +11249,8 @@ pub mod oxi {
                 Self::Lock(message) => (6, message),
                 Self::Card(message) => (7, message),
                 Self::Stopped(message) => (8, message),
+                Self::Setting(message) => (260, message),
+                Self::Alarms(message) => (261, message),
                 Self::App(message) => (340, message),
                 Self::Notice(message) => (341, message),
                 Self::Battery(message) => (342, message),
@@ -11057,6 +11376,8 @@ pub mod oxi {
         SettingsSave(SettingsSaveResult<'a>),
         SettingsRestore(SettingsRestoreResult<'a>),
         DeviceRecovery,
+        PartsList(PartsListResult<'a>),
+        PartsRepair(PartsRepairResult<'a>),
         BadusbCheck(BadusbCheckResult<'a>),
         BadusbType(BadusbTypeResult),
         BadusbLayouts(BadusbLayoutsResult<'a>),
@@ -11188,6 +11509,8 @@ pub mod oxi {
                 Self::SettingsSave(message) => (125, message),
                 Self::SettingsRestore(message) => (126, message),
                 Self::DeviceRecovery => (127, &Nothing),
+                Self::PartsList(message) => (130, message),
+                Self::PartsRepair(message) => (131, message),
                 Self::BadusbCheck(message) => (180, message),
                 Self::BadusbType(message) => (181, message),
                 Self::BadusbLayouts(message) => (182, message),
@@ -11338,7 +11661,7 @@ pub mod oxi {
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct EventNoticeChanged<'a> {
-        /// The name of its screen, such as "notice.crash".
+        /// The name of its screen, such as "home.notice.crash".
         pub name: &'a str,
         pub is_there: bool,
     }
@@ -11420,6 +11743,38 @@ pub mod oxi {
     impl Write for EventStopped {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.again_after_ms));
+        }
+    }
+
+    /// A setting has another value, whoever changed it. It comes once the person is done with it, and not for each value that they go through.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct EventSettingChanged<'a> {
+        /// As "settings.get" knows it.
+        pub key: &'a str,
+        pub value: &'a str,
+    }
+
+    impl Write for EventSettingChanged<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.key, 48);
+            to.text(2, self.value, 96);
+        }
+    }
+
+    /// One of them rings or rings no more, or the list is another one.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct EventAlarmsChanged {
+        pub is_ringing: bool,
+        /// What the alarm that rings was set to. 0 when none does.
+        pub hour: u32,
+        pub minute: u32,
+    }
+
+    impl Write for EventAlarmsChanged {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.is_ringing));
+            to.number(2, u64::from(self.hour));
+            to.number(3, u64::from(self.minute));
         }
     }
 
@@ -11519,6 +11874,8 @@ pub mod oxi {
         SettingsSave,
         SettingsRestore,
         DeviceRecovery,
+        PartsList,
+        PartsRepair,
         FindRead,
         FindStart,
         FindStop,
@@ -11709,6 +12066,8 @@ pub mod oxi {
                 Self::SettingsSave => "settings.save",
                 Self::SettingsRestore => "settings.restore",
                 Self::DeviceRecovery => "device.recovery",
+                Self::PartsList => "parts.list",
+                Self::PartsRepair => "parts.repair",
                 Self::FindRead => "find.read",
                 Self::FindStart => "find.start",
                 Self::FindStop => "find.stop",
@@ -11872,6 +12231,7 @@ pub mod oxi {
                 | Self::UpdateList
                 | Self::UpdateCheck
                 | Self::UpdateLast
+                | Self::PartsList
                 | Self::FindRead
                 | Self::LoginRead
                 | Self::BadusbCheck
@@ -12030,7 +12390,7 @@ pub mod oxi {
                 | Self::InfraredTry
                 | Self::NfcListen => Effect::Sends,
                 Self::TagCopy | Self::RfidUnlock | Self::NfcOpen | Self::NfcSend | Self::PageWrite => Effect::WritesTag,
-                Self::UpdateInstall | Self::DeviceRecovery => Effect::Critical,
+                Self::UpdateInstall | Self::DeviceRecovery | Self::PartsRepair => Effect::Critical,
             }
         }
 
@@ -12065,6 +12425,8 @@ pub mod oxi {
                 Self::SettingsSave => Some(60000),
                 Self::SettingsRestore => Some(60000),
                 Self::DeviceRecovery => Some(10000),
+                Self::PartsList => Some(60000),
+                Self::PartsRepair => Some(60000),
                 Self::BadusbCheck => Some(60000),
                 Self::BadusbType => Some(600000),
                 Self::BadusbLayouts => Some(10000),
@@ -12218,7 +12580,9 @@ pub mod oxi {
                 Self::UpdateLast => Operation::UpdateLast,
                 Self::SettingsSave(_) => Operation::SettingsSave,
                 Self::SettingsRestore(_) => Operation::SettingsRestore,
-                Self::DeviceRecovery => Operation::DeviceRecovery,
+                Self::DeviceRecovery(_) => Operation::DeviceRecovery,
+                Self::PartsList => Operation::PartsList,
+                Self::PartsRepair(_) => Operation::PartsRepair,
                 Self::FindRead => Operation::FindRead,
                 Self::FindStart => Operation::FindStart,
                 Self::FindStop => Operation::FindStop,

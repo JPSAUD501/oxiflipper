@@ -188,7 +188,7 @@ impl<'p> Shelf<'p> {
                             self.written[book as usize] = Some(Written { file: sum, here: sum_of(sheet) });
                             self.keep_written().err()
                         }
-                        Err(Unkept) => Some(Unkept),
+                        Err(why) => Some(why),
                     };
                     return Ok((Some(keys), trouble.map(|_| Trouble::Unkept(book))));
                 }

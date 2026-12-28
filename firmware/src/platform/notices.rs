@@ -84,6 +84,7 @@ impl Notices {
                 match reply {
                     Reply::Yes(_) => power::turn_off(),
                     Reply::No => power::answer(Answer::Hide),
+                    Reply::Right => power::answer(Answer::Stay),
                     // `power.rs` counts by itself.
                     Reply::NotAnswered | Reply::Locked | Reply::NotDone(_) => {}
                 }

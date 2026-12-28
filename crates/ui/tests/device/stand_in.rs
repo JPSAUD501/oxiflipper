@@ -74,7 +74,7 @@ pub mod front {
 
         /// What is on the right is for the person alone.
         fn nature(&self) -> Nature {
-            Nature { is_only_for_person: self.tab == 1, ..Nature::STILL }
+            Nature { is_only_for_person: self.tab == 1, keeps_notices: self.tab == 1, ..Nature::STILL }
         }
 
         fn show(&self, to: &mut Shown<'_>, _: &Sight<'_, NoOptions>) {
@@ -232,7 +232,7 @@ pub mod things {
             self.heard = match with {
                 Returned::Left => Line::of("left"),
                 Returned::Answer(Answer::Yes) => Line::of("free"),
-                Returned::Answer(Answer::Path(path)) => path.clone(),
+                Returned::Answer(Answer::Path(path) | Answer::Folder(path)) => path.clone(),
                 Returned::Answer(Answer::Picked(_)) => Line::of("picked"),
                 Returned::Answer(Answer::Trashed(number)) => Line::from_format(format_args!("trash {number}")),
                 Returned::Answer(Answer::Deleted) => Line::of("deleted"),
@@ -1204,14 +1204,17 @@ pub struct Comes {
     answers: &'static [&'static str],
     opens: Option<&'static str>,
     operation: Option<Operation>,
+    /// How many seconds are left when it comes, of the ninety that it counts down. It has a third answer then.
+    seconds: Option<u32>,
 }
 
 const fn comes(name: &'static str, rank: Rank, answers: &'static [&'static str]) -> Comes {
-    Comes { name, rank, answers, opens: None, operation: None }
+    Comes { name, rank, answers, opens: None, operation: None, seconds: None }
 }
 
 pub static PAIRING: Comes = comes("pairing", Rank::Question, &["Allow"]);
 pub static NEWS: Comes = Comes { opens: Some("things"), ..comes("news", Rank::Notice, &["See"]) };
+pub static GOES_OFF: Comes = Comes { seconds: Some(60), ..comes("goes-off", Rank::Notice, &["Now"]) };
 pub static ALARM: Comes = comes("alarm", Rank::Alarm, &["Stop"]);
 pub static FORMAT: Comes =
     Comes { operation: Some(Operation::CardFormat), ..comes("format", Rank::Question, &["Keep", "Format"]) };
@@ -1239,6 +1242,23 @@ impl Guest for Comes {
 
     fn opens(&self, _: &Arrival) -> Option<Spot> {
         self.opens.map(Spot::new)
+    }
+
+    fn lasts(&self) -> Option<u32> {
+        match (self.rank, self.seconds) {
+            (_, Some(_)) => Some(90_000),
+            (Rank::Notice, None) => None,
+            (Rank::Question, None) => Some(60_000),
+            (Rank::Alarm, None) => Some(600_000),
+        }
+    }
+
+    fn left(&self, _: &Arrival) -> Option<u32> {
+        self.seconds.map(|seconds| seconds * 1000)
+    }
+
+    fn takes_right(&self) -> bool {
+        self.seconds.is_some()
     }
 
     fn operation(&self) -> Option<Operation> {

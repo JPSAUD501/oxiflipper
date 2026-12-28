@@ -164,7 +164,8 @@ pub enum What {
         path: Line,
         place: Place,
     },
-    /// The first one with this name. Without a name it is the only one there.
+    /// The first one with this name, or "#12" for the twelfth one, when none is called that. Without a name it is the
+    /// only one there.
     Named {
         path: Line,
         name: Text<NAME>,
@@ -247,7 +248,7 @@ impl<const ROOM: usize> Lengths<ROOM> {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum How {
-    /// For as long as the key is down, and at least once.
+    /// For as long as it is wanted, as while a key is down, and at least once.
     Held,
     Times(u32),
     /// As if a key was down for so many milliseconds.
@@ -327,11 +328,11 @@ impl oxiflipper_ui::Work for Work {
             | Self::List { .. }
             | Self::Libraries { .. }
             | Self::Remotes
-            | Self::Packs
-            | Self::Decode { .. }
             | Self::Waits
             // Whoever has pin 2 gives it, or not.
             | Self::Module
+            | Self::Packs
+            | Self::Decode { .. }
             | Self::Name { .. }
             | Self::Draft { .. }
             | Self::Save { .. }

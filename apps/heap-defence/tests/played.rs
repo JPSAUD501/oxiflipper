@@ -1,9 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Key, Turn};
+use oxiflipper_design::{Key, Signal, Turn};
 use oxiflipper_heap_defence::HeapDefence;
 use oxiflipper_kit::{App, Card, Language};
 use oxiflipper_stage::{Slot, Stage};
+
+#[test]
+fn the_end_is_a_failure_with_the_field_still_there() {
+    let mut stage = Stage::<HeapDefence>::new(Slot::new(Card::In(&[])), Language::English, Turn::Landscape);
+    stage.press(Key::Ok);
+    while stage.said().is_empty() {
+        stage.wait(10);
+    }
+    assert_eq!(stage.said(), [Signal::Failed.pattern()]);
+    assert!(stage.app().is_playing());
+    stage.wait(2_000);
+    assert!(!stage.app().is_playing());
+}
 
 #[test]
 fn a_best_that_was_not_saved_is_saved_once_there_is_a_card() {

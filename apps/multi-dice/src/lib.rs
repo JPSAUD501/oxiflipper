@@ -7,12 +7,13 @@
 #![forbid(unsafe_code)]
 
 mod draw;
+mod icon;
 mod kind;
 mod score;
 mod words;
 
-use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Row, Touch, View, step};
-use oxiflipper_kit::{About, App, Both, Card, Change, Clock, Group, Language, Origin, Scene, Step, With};
+use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Row, Touch, View, step, within};
+use oxiflipper_kit::{About, App, Both, Card, Change, Clock, Group, Language, NotSaved, Origin, Scene, Step, With};
 use oxiflipper_table::{GAME, Keeper, Kept};
 
 use draw::{draw, name};
@@ -151,6 +152,7 @@ impl App for MultiDice {
         old_folder: None,
         origin: Origin::Behavior { source: "https://github.com/RogueMaster/flipperzero-dice", authors: "RogueMaster" },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },
@@ -188,11 +190,15 @@ impl App for MultiDice {
                 self.list = Some(step(selected, self.rows(), touch));
                 return Change::Moved;
             }
-            match selected {
+            match within(selected, self.rows()) {
                 0 => {}
                 1 => {
                     (self.score, self.last) = (Score::NEW, None);
                     self.keep(with);
+                }
+                4 => {
+                    self.keep(with);
+                    return NotSaved::tried_again(self.keeper.not_saved().is_none());
                 }
                 _ => return Change::Stay,
             }
@@ -282,7 +288,7 @@ const UNSAVED: &[Step] = &[RIGHT, RIGHT, OK, OK, OK, RIGHT, BACK, DOWN, DOWN, DO
 mod tests {
     use super::*;
     use oxiflipper_design::{Fit, Frame, Moment, Turn};
-    use oxiflipper_kit::{Battery, Hours, NoHardware, Random, Units};
+    use oxiflipper_kit::{Battery, Hours, Naming, NoHardware, Random, Units};
     use oxiflipper_stage::{CLOCK, Silence, Slot, Still};
 
     /// Chance decides which of the words there are, so no picture of a scene shows that all of them fit.
@@ -298,11 +304,13 @@ mod tests {
             turn,
             clock: CLOCK,
             battery: Battery::default(),
+            naming: Naming::default(),
             random: &mut random,
             files: &mut slot,
             sound: &mut Silence,
             device: &mut Still,
             hardware: &mut NoHardware,
+            room: &mut [],
         };
         let mut app = MultiDice::open(None, &mut with);
         app.score = Score([score::MOST, 999]);

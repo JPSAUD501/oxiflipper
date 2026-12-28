@@ -70,8 +70,9 @@ The person never has to know these. The pieces and the shell keep them, and nobo
 | 500 ms | OK or Back goes down | A hold. The action fills with black |
 | 700 ms | A key lights the display, going down or coming up, a question comes, or a script ended | What `commits`: ○ in the place of ● |
 | 1 s | Each line of a name that is too long | What OK does to it: a line that grows over dots |
-| 30 s | The last key | The light goes off, except during work that `is_awaited` |
+| 30 s | The last key, of a finger or typed on a computer | The light goes off, except during work that `is_awaited` |
 | 1 minute, or as it is set | The last key | The device locks, except while something goes on |
+| 1 hour | The last key | The device turns off on what came by itself, `off_after`, such as the first start |
 
 ## Principles
 
@@ -86,7 +87,7 @@ The person never has to know these. The pieces and the shell keep them, and nobo
 - **Things stay where they were put.** A list never reorders itself, and each tab remembers its place. Only the person moves a favorite, and leaving without putting it down, also through "Home", puts it back. One taken out by mistake goes back to where it was.
 - **Say only what the device knows.** "Sent", never "Opened": the gate does not answer. An air conditioner does not either, so "Turn on" and "Turn off" are two rows, and not one that guesses.
 - **Good defaults before settings.** A person should rarely need one. Every option upstream has is still there, out of the way.
-- **Never a dead end.** An empty list says how to fill it, and an error says what to try.
+- **Never a dead end.** An empty list says how to fill it, and an error says what to try. Where that takes a file from a computer, Down says in which folder of the card.
 
 ## Keys
 
@@ -97,7 +98,7 @@ The person never has to know these. The pieces and the shell keep them, and nobo
 | **OK**, while it is down | Sends, on the screen of what is sent to |
 | **OK**, held | The shortcut where the mark is a dot with a track: sends from the list, clears, turns off. Until it is done only Back is the way out, and the arrows do nothing |
 | **Back** | Goes one step back. While something goes on, it stops that first, and keeps what was found. A script pauses, as with Right, which also goes on with it. OK ends it, running or paused |
-| **Back**, held | Opens the quick panel: lock, sound, volume, turn, display light, settings, Bluetooth, turn off. What this device cannot do is not there |
+| **Back**, held | Opens the quick panel: lock, sound, volume, turn, display light, settings, Bluetooth, closing what is open, turn off. What this device cannot do is not there |
 | **Up**, **Down** | Go through what is on the screen, or change its value. Down opens the details where the screen says so |
 | An arrow, held | Goes on. On a `Pad` with `Side::held` it acts for as long as it is down, and two of them act together. On a `Drawing` that asks for it with `Canvas::hold_arrows`, it is another shortcut, and a press answers as the key comes up |
 | **Left**, **Right** | Go to the tab beside this one, or change the selected setting. In a long list with neither, go over five rows, and in a text over a page. Right does more where the foot of the screen says so |
@@ -118,16 +119,16 @@ Pick by what the person is doing.
 | Using a remote | `Pad` | The keys, each with what it does. `Adjust` for more and less of one thing, `Pair` for two different ones, or only one when the remote has no other. Each `Side` of a `Pair` says whether its key sends `once`, such as Power, sends `repeated` while it is down, acts for as long as it is `held`, or only `shows` other keys, and the shell keeps to that. Until the name of the remote was read, a bar is in the place of OK and no arrow is there |
 | Setting one amount | `Value` | It is sent as it changes, and the screen says so. All four directions are taken, so OK opens a list with the rest. Whatever the values become, the keys stay: what has no room gives up its air, then its bold letters, and at last its middle, with "…", the one that Left and Right change after all the others. `pressed` shows the key that was used, also when the number is at its end |
 | Setting an exact number | `Dial` | Digit by digit. A sign at the start is a place too, and so is a word after the digits, such as AM or PM, which `with_words` gives. Digits that have no room as large ones are written small. The number is a part of what OK does: a key that went down for one never sends another. While the number cannot be used, a note says why and there is nothing on OK |
-| Waiting, or being told something | `Message` | One picture, one heading, one sentence, and how far it is. A held OK is for every word there, so what counts by itself goes in `progress`, never in the words. `Invite` is the same for how to use what is in the title. Both can have `more`, which Down opens. In landscape there is no room for it beside both Back and OK. A `Message` can have `right`, too, for what Right does. In the place of the icon there can be a `Picture::Number`, for a code to type somewhere else or for the time that an alarm rings, `Picture::Pins`, for which wire goes to which pin, and `Picture::Moving`, which shows the person what to do with their hands |
+| Waiting, or being told something | `Message` | One picture, one heading, one sentence, and how far it is. A held OK is for every word there, so what counts by itself goes in `progress`, never in the words: a bar that fills, or one that gets shorter when time runs out. `Invite` is the same for how to use what is in the title. Both can have `more`, which Down opens. In landscape there is no room for it beside both Back and OK. A `Message` can have `right`, too, for what Right does. In the place of the icon there can be a `Picture::Portrait` of the dolphin, a `Picture::Number`, for a code to type somewhere else or for the time that an alarm rings, `Picture::Pins`, for which wire goes to which pin, and `Picture::Moving`, which shows the person what to do with their hands |
 | Opening by its name a screen that writes or sends | `Message` or `Invite` | Nothing begins by itself. Its first state says that there is nothing yet, "Not measured yet", and what begins it is on OK, with a verb: "Measure" |
 | Waiting for something that is there in a moment | `Loading` | One short sentence. For the first 300 ms there is only the title, so what is quick does not flash |
 | Waiting for a long job with an end | `Journey` | An update, or anything that takes most of a minute. It says what is being done, and what not to do |
 | Deciding | `Question` | The title says what cannot be taken back, and the thing is under it by its name. At most three answers, and the first is the safe one. The others wait for the end of a long name. `words` is for a sentence when the title and the thing do not say it all, such as what stays, and `by` is for who asked, when that was not the person. In landscape there is room for two lines of words over two answers, for one line when `by` is there, and for none over three answers |
 | Something was just read or heard | `Found` | It looks the same and decides nothing: each action does what it does anywhere else |
-| Reading what is known | `Details` | A long value goes under its name, line by line. On this and on a `Page` the arrows only read: Up and Down go line by line, and Left and Right page by page. The last line of a page is the first one of the next, so nobody goes over a line that was not there. The names are ours, and a value can come from anywhere. Where OK writes or sends them, no two values look the same, as in a `Page` that OK runs. A name that takes more than one line breaks the picture, wherever the person is in it |
+| Reading what is known | `Details` | A long value goes under its name, line by line. On this and on a `Page` the arrows only read: Up and Down go line by line, and Left and Right page by page. The last line of a page is the first one of the next, so nobody goes over a line that was not there. The names are ours, and a value can come from anywhere. Where OK writes or sends them, no two values look the same, as in a `Page` that OK runs. A long name takes the lines that it needs, with its value under it. A word of a name that has no room on a line breaks the picture, wherever the person is in it. A number and its unit stay on one line: U+00A0 is the space between them |
 | Reading a text, a file, or what a script prints | `Page` | `Reading::Words` is for our words and for a text that OK runs. `Reading::Columns` has letters that are all as wide, and `Reading::Bytes` has the bytes themselves, so a screen offers one from the other on OK, and the place stays. A file can be of any size: the page gets the part around `Scroll::place`. With `Scroll::end` it stays at what comes last until the person goes up. `notes` are what we say about the text, over a line that the text cannot draw, `mark` is where a script stopped, and `state` says what is out of sight. When OK runs it, no two texts look the same: a line that goes on from the one over it starts with an arrow, spaces that could be missed are drawn, and a letter we do not have has its number. Its arrows only read, as those of `Details` do |
 | Watching something live | `Graph`, which can have `more` and `right` as a `Message` does, and marks of time that go with it, or a `List` with `Strength` or `News` | What changes several times a second is `News`: a held key gets to its end while it does. A number that OK sends has to rest first, so stop the work and then offer to use what was found. New rows go to the end, and the selection stays on its row |
-| Typing | `Keyboard` | Offer names first: most of the time nobody has to type. What only has some lengths says so with `with_lengths`, and is not saved with another. The `Alphabet` says which letters there are: a place whose letter cannot be used is empty, and the others stay where they always are. A file that gets a new name has the cursor before its ending, by `with_cursor` |
+| Typing | `Keyboard` | Offer names first: most of the time nobody has to type. What only has some lengths says so with `with_lengths`, and is not saved with another. What may be left out can be saved empty, by `or_nothing`. The `Alphabet` says which letters there are: a place whose letter cannot be used is empty, and the others stay where they always are. A file that gets a new name has the cursor before its ending, by `with_cursor` |
 | Working a computer from here | `Typewriter` | Its letters are where those of `Keyboard` are, but each OK is a key that goes down there and comes up with the finger, so nothing is saved and nothing is at the end. Shift, Ctrl, Alt and Cmd go with the next key, or stay down after a second OK, and a third one lets go. They are in sight on every page, so no line says which are down. A sign that the layout of the computer does not have is not there. `Typewriter::numbers` is its number pad |
 | Opening a thing from the main menu, in the style that they chose | `Launcher` | The one place where things are looked at for fun, so nothing else uses it: everywhere else it is a `List`. Every style moves with the four arrows, goes round, and shows the whole name of the one that is selected, over its neighbors if it has to. Those are hidden whole, never cut in half. `short` is for a name of ours that a tile has no room for. In portrait the tiles are pictures, with one name under all of them |
 | Using buttons that a script or an app from elsewhere placed | `Panel` | It is always upright, because it was made for 64 by 128 dots, and the keys turn with it. While the device lies down, a mark in a free corner says to turn it. A remote of ours is a `Pad` |
@@ -171,6 +172,7 @@ A name is never taken for another one:
 
 - A taken name gets a number, before the type of a file: "Garage 2", "gate 2.sub". A number that was there never changes, because "Casa 13" may be another house: the second "Casa 12" is "Casa 12 2".
 - When the name was typed, Save puts the number in the field, the keyboard says "Name in use" until the next key, and the next OK saves it. That is a `Change::Corrected`.
+- A text that cannot be saved as it is stays in the field, and `Keyboard::refuse` puts the reason in the place of the letters until the next key: what is wanted, and not that it is wrong. "Only A to Z and 2 to 7".
 - What was only heard can be sent too, so its name has the last four digits of its code: "Princeton 3F01". The same remote heard again is the same row, with its strength brought up to date.
 
 **The picture knows when this fails.** Every [`Frame`](../../crates/design/src/frame.rs) says how its words fit, and `cargo screens` and `cargo gallery` refuse one where our words are missing, split in the middle, in letters we do not have, or over something else. When a new piece can hold more than it shows, give it a place among the [extremes](../../crates/gallery/src/poses.rs). No other text moves: the person should not have to wait to read, and this display smears.
@@ -196,17 +198,17 @@ A picture is drawn in one go, and nothing else in the same task gets its turn be
 
 **A text is laid out once for each picture, and nothing is kept for the next one.** That one pass goes through the whole text, says how long it is, and remembers where some of its lines start. Pages and the lines in sight begin again from the closest of them. To keep it from one picture to the next would not help the first one, which is the one that a person waits for. It would also need a place for it in every text that scrolls, and a way to know that the text is still the same.
 
-[`pictures_test`](../../firmware/examples/pictures_test.rs) counts it for 33 kinds of screen, with 25 texts in up to seven places and in every way to hold the device: `scripts/pictures-test/run.py`. In the emulator, at 16 ns for each instruction and not on a chip, which also waits for its flash:
+[`pictures_test`](../../firmware/examples/pictures_test.rs) counts it for 33 kinds of screen, with 25 texts in up to seven places, in every way to hold the device, in our letters and in those of a theme: `scripts/pictures-test/run.py`. In the emulator, at 16 ns for each instruction and not on a chip, which also waits for its flash:
 
 | | With what is mostly there | With the hardest texts |
 | --- | --- | --- |
-| Lists, menus and the launcher | 0.9 to 2.0 ms | 3.5 to 7.1 ms |
-| Messages, questions and what was found | 0.5 to 1.4 ms | 3.6 to 6.6 ms |
-| Pages and details to read | 1.1 to 2.1 ms | 4.6 to 7.5 ms |
-| Pages and details that OK runs or writes | 1.5 ms | 16.3 ms |
-| A number with facts, and a pad | 1.3 to 1.7 ms | 14.2 ms |
-| Words of several kinds in a bubble, and one along the edge | 2.3 ms | 16.1 ms |
-| Everything else | 0.1 to 2.9 ms | 0.1 to 7.9 ms |
+| Lists, menus and the launcher | 1.1 to 2.4 ms | 3.5 to 7.2 ms |
+| Messages, questions and what was found | 0.6 to 1.7 ms | 3.6 to 6.6 ms |
+| Pages and details to read | 1.1 to 2.2 ms | 4.6 to 7.7 ms |
+| Pages and details that OK runs or writes | 1.5 ms | 16.6 ms |
+| A number with facts, and a pad | 1.3 to 1.7 ms | 14.3 ms |
+| Words of several kinds in a bubble, and one along the edge | 2.7 ms | 16.4 ms |
+| Everything else | 0.1 to 2.9 ms | 0.1 to 8.0 ms |
 
 A shape as large as the picture takes from 0.4 ms for a box to 2.6 ms for a triangle, and ten of them together 11 ms.
 
@@ -245,8 +247,17 @@ Turning the picture keeps everything: the screen, the selection, what was typed,
 They are 9 by 9 dots. Each stands for one thing everywhere, and a picture on a message is the same icon at twice the size, smoothed by the code.
 
 - An icon in a row is there to tell things and places apart. When all would have the same one, there is none. A setting has none either, because its value needs the room.
-- What a mod, a script or a theme brings goes in the same place with `Row::picture`. A larger one is cut at the edges of that place.
+- Each external app has a picture of its own, drawn by the rules of [app icons](app-icons.md). It, and what a mod, a script or a theme brings, goes in the same place with `Row::picture`. A larger one is cut at the edges of that place.
 - An icon never stands alone, except on a tab, and there the title says its name.
+
+## Themes
+
+A theme has letters and icons that a person chose for their Flipper, out of an [asset pack](../architecture/packs.md). It changes how a picture looks, and nothing else.
+
+- **Our words always fit.** Where a line breaks, what is shortened and what a key does are always measured in our letters. A text is then written in those of the theme when it has all of its letters and they have room, and all of that text is in ours when not. So Portuguese has its accents with any theme, and a screen can have both kinds of letters.
+- **A theme never decides what a person is told.** A question, a passcode, a pairing and a permission are always in our letters and with our icons, and so is a row or a screen where OK sends, saves or deletes. An icon of a theme could be a check where it should warn.
+- **What is read letter by letter is in ours:** a page, a script, and the text that is being typed.
+- **Nobody has to do anything for it.** Whoever draws takes an icon by its name, with `Canvas::icon`, and writes with `Canvas::write`. Only a screen that decides something says so, with `Canvas::plain`.
 
 ## Drawing
 
@@ -289,6 +300,9 @@ A game, or a tool whose picture is its own, has a `Drawing`, and this is what th
 | A card with an arrow | The card is being read, and stays in |
 | A lock, closed or open | The device is locked. Open, a cable or Bluetooth can still use it |
 | The rune of Bluetooth | A phone or a computer is connected |
+| A plug | A program on the cable is connected |
+| A box with pins | A module on the pins is connected |
+| An eye | A program sees the display. It is there whatever the person hides |
 | A mark of exclamation in a circle | Something came that the person has not seen |
 | 18 dots in a line, some of them large | The pins, as one sees them, and the ones to connect. Their numbers are bold |
 | Small marks under a graph | One for each second, or as it says |
@@ -325,9 +339,11 @@ The same few signals everywhere, so that a person can use the device without loo
 | **A byte** out, in, or broken, on a line between two other things | Blue, green or red, a blink | None | None |
 | **Asking**, only the firmware, and no mod can give it | White, steady | Short, then long | One note |
 
+Every color stays for at least 100 ms, so that it is seen, also when what it says is over sooner. An app that sets the light itself has its own rhythm.
+
 No signal is the only one to say something: the screen says it too. Silent mode turns off sound and vibration, never the light or the screen. The alarm is the exception, because the person asked to be called: its pattern `insists`, so its vibration and its notes come again with each round, and the display blinks with the light. No area has one yet.
 
-The light of the display goes off half a minute after the last key, and not while the person waits for work that has an end. Listening goes on in the dark, and so does a badge in use, until the person stops it. What a radio hears, a screen that opens by itself and what comes behind the lock light it again. A key lights it and does what it says, because the picture is there without the light: a gate opens in the dark. Only what `commits` waits, and while something goes on only what sends and Back do anything: who looks how far a script is does not end it.
+The light of the display goes off half a minute after the last key, also one that a computer sent, and not while the person waits for work that has an end. Listening goes on in the dark, and so does a badge in use, until the person stops it. What a radio hears, a screen that opens by itself and what comes behind the lock light it again. A key lights it and does what it says, because the picture is there without the light: a gate opens in the dark. Only what `commits` waits, and while something goes on only what sends and Back do anything: who looks how far a script is does not end it.
 
 ## Motion
 
@@ -342,6 +358,7 @@ The display takes a moment to change a dot, so motion is in few and large steps,
 | A job whose end is known | A glint goes through what is done, and then a gap along the edge of what is not, so nobody takes a slow one for one that stopped | While it lasts |
 | Sending, or answering a reader | Waves go out from the picture | While it lasts |
 | Listening, or waiting for something to come near | Waves come in | While it lasts |
+| OK is held on the passport | The dolphin goes down and up with the water, and blinks | While OK is held |
 | It worked | The check is written, and shines | 0.4 s |
 | It did not, or the passcode is wrong | The warning, or the passcode, shakes | 0.3 s |
 | The first start, an empty list, the end of a long job | The dolphin goes around its circle once | 0.4 s |
@@ -364,17 +381,31 @@ An app moves a picture with an [`Animation`](../../crates/design/src/animation.r
 A mod can draw a picture of anything, so what protects the person is not how a screen looks. It is what a mod cannot get:
 
 - **Back always ends what is sent, and held it always opens the quick panel.** Neither reaches a mod. A short Back goes to it only while nothing is sent, and then it goes one step back in the mod, or closes it when there is none.
-- **The passcode is only asked after Back.** The real lock takes no other key, and asks for it with the display of the firmware. A mod can draw a false lock and hear a short Back on it, so whoever is not sure holds Back: over a mod that is the quick panel, and never a lock. After three wrong ones in a row, none is taken for 30 seconds, and for twice as long each time after that, up to four minutes. One that was begun and left for 10 seconds has to begin again.
+- **The passcode is only asked after Back.** The real lock takes no other key, and asks for it with the display of the firmware. A mod can draw a false lock and hear a short Back on it, so whoever is not sure holds Back: over a mod that is the quick panel, and never a lock. One that was begun and left for 10 seconds has to begin again.
+- **A wrong passcode costs a try, whatever is done to the device.** After three in a row none is taken for 30 seconds, and after each three more for twice as long, up to four minutes. There is one count, for the lock and for the settings, which ask for the passcode before it is changed. [The shell](shell.md#behind-the-panel-and-the-lock) says how it outlives a battery that is pulled out.
 - **A permission is given by the firmware,** on a screen of its own, with the mod stopped. It takes a held key pressed after the question came up, or a press for what is asked again each time, such as a login. Back is always no. The firmware writes the sentence, which says "always" when it is for good, and says who asks, with a picture of its own for each: the name of the mod, or the address of the site. So a mod called "github.com" still looks like a mod. While either cannot be read whole, or has letters or spaces that could be taken for others, there is no way to say yes. So a mod has a name of at most 30 letters, and such a sentence is at most 40.
 - **A mod asks for a signal to be sent, and the person sends it,** with OK on the firmware's screen.
 
 The device locks itself after a minute without a key, or as the person sets it, but not while something goes on. Only Back wakes it: a press asks for the passcode and, when there is none, Back has to be held. That is what protects it in a pocket. The person finds the screen as it was. While the passcode is typed, Back takes one step of it away, and leaves when none is left. With a passcode, Back held on the lock opens a small panel, for turning the device off and for silence.
 
+If the person chose it, ten wrong passcodes in a row delete everything. The lock says so before the tenth, shows how far it is, and says at the end what is gone, until somebody reads it.
+
+## The first start
+
+A person who never saw Oxiflipper goes through six short pages: the language, how they hold it, that it is unofficial, what the arrows and OK do, what Back does, and where their things are. The clock is one more when nobody set it. The language is first, because all others are in it, and what they hold is second, because the pictures of the keys are turned with it.
+
+- **Back leaves all of it at once,** on every page, and it never comes back by itself. A person who turns the device off halfway goes on where they were.
+- **OK and Right go on, and Left goes back a page.**
+- **It says only what nobody would find alone.** What a screen says by itself when it is there has no page here.
+- **It is there again** in Settings, About, and then it changes nothing about where the person was.
+
+What an update brought comes in the same way, once and with Back to leave it: see [Update](../architecture/update.md#what-the-person-sees-after-it). A picture of a package is drawn whole in portrait too, for the person to turn the device, because half its size could not be read.
+
 ## The dolphin
 
 It leaps when the device starts and along an update, and it is on the lock, at the first start, where a list is still empty, and at the end of a long job. Never beside a list, a failure or a question.
 
-It also has a screen of its own at home, one Back behind the favorites, with nothing beside it but the line of the clock and the battery. Each arrow opens what the person chose for it there, pressed and held. The first visit says so, because the picture cannot. What the person does with the device makes the dolphin grow, and its passport shows how far.
+It also has a screen of its own at home, one Back behind the favorites, with nothing beside it but the line of the clock and the battery. Each arrow opens what the person chose for it there, pressed and held. The first visit says so, because the picture cannot. What the person does with the device makes the dolphin grow, and its passport shows how far. It has [a portrait](../../crates/design/src/portrait.rs) there: a calf up to level 10, grown up to level 20, and then old, with a bite out of its fin. The eye and the mouth say whether it is happy, calm or angry, which the words say too. It lives in water, is a dark dolphin as the one of the mark, and faces right as that one. The portrait stands still until OK is held, because it is beside words.
 
 ## Words
 

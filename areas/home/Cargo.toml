@@ -11,12 +11,15 @@ publish.workspace = true
 oxiflipper-animations.workspace = true
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
+oxiflipper-packages.workspace = true
 oxiflipper-packs = { path = "../../crates/packs" }
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-shortcuts.workspace = true
 oxiflipper-storage.workspace = true
+oxiflipper-trash.workspace = true
 oxiflipper-ui.workspace = true
+oxiflipper-update.workspace = true
 
 [lints]
 workspace = true

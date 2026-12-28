@@ -7,12 +7,13 @@
 
 mod count;
 mod draw;
+mod icon;
 mod save;
 mod words;
 
-use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Row, Touch, View, step};
+use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Row, Touch, View, step, within};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With,
+    About, App, Both, Card, Change, Group, Language, License, NotSaved, Origin, Scene, Step, Trouble, With,
 };
 
 use count::{Count, Counts, Ended};
@@ -46,11 +47,11 @@ enum Entry {
 impl UmpireIndicator {
     fn keep(&mut self, with: &mut With<'_>) {
         self.next = None;
-        if self.counts != self.kept {
-            self.trouble = save::write(with.files, &self.counts).err();
-            if self.trouble.is_none() {
-                self.kept = self.counts.clone();
-            }
+        // Who took back what the card did not get has nothing to save any more.
+        let is_kept = self.counts == self.kept;
+        self.trouble = if is_kept { None } else { save::write(with.files, &self.counts).err() };
+        if !is_kept && self.trouble.is_none() {
+            self.kept = self.counts.clone();
         }
     }
 
@@ -75,7 +76,8 @@ impl UmpireIndicator {
     }
 
     fn touch_menu(&mut self, at: usize, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
-        match self.entries().nth(at) {
+        let count = self.entries().count();
+        match self.entries().nth(within(at, count)) {
             Some(Entry::GoOn) if is_ok => {
                 self.menu = None;
                 Change::Returned
@@ -87,8 +89,12 @@ impl UmpireIndicator {
                 }
                 Change::Returned
             }
+            Some(Entry::NotSaved(_)) if is_ok => {
+                self.keep(with);
+                NotSaved::tried_again(self.trouble.is_none())
+            }
             _ => {
-                self.menu = Some(step(at, self.entries().count(), touch));
+                self.menu = Some(step(at, count, touch));
                 Change::Moved
             }
         }
@@ -108,9 +114,7 @@ impl UmpireIndicator {
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match self.entries().nth(at) {
             Some(Entry::GoOn) => show(Row::of(Action::press(words.go_on))),
             Some(Entry::Clear) => show(Row::of(Action::press(words.clear))),
-            Some(Entry::NotSaved(trouble)) => {
-                show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
-            }
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             None => {}
         };
         let list = List { count: self.entries().count(), selected, row: &row, empty: None };
@@ -136,6 +140,7 @@ impl App for UmpireIndicator {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },

@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::Drawing;
-use oxiflipper_kit::{App, Both, Group, License, OldFile, Origin, Rights};
+use oxiflipper_kit::{App, Both, Command, Group, License, OldFile, Origin, Right, Rights, Word};
 
-use crate::wire::{Bad, Reader, crosses_as};
+use crate::{
+    nfc::Families,
+    wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole},
+};
 
 /// In bytes.
 pub const LONGEST_CARD: usize = 1024;
@@ -35,6 +38,19 @@ pub struct Card<'a> {
     pub license: Option<License>,
     pub rights: Rights,
     pub icon: Option<Drawing<'a>>,
+    /// The kinds of cards of 13.56 MHz of which it says what is on them. It is [`App::EXPLAINS`].
+    pub explains: Families,
+    /// Whether a line in the terminal opens it, and then what the help says.
+    pub command: Option<CardCommand<'a>>,
+    /// It is [`App::IS_LED`].
+    pub is_led: bool,
+}
+
+/// An [`App::COMMAND`] of an app that may not be there any more when somebody types it.
+#[derive(Clone, Copy, Debug)]
+pub struct CardCommand<'a> {
+    pub word: Word<'a>,
+    parts: &'a [u8],
 }
 
 /// A [`Card`] as the packer finds it in the program: the compiler wrote it.
@@ -68,13 +84,42 @@ impl Written {
         };
         let [low, high] = A::RIGHTS.bits().to_le_bytes();
         let card = card.byte(low).byte(high);
-        match A::ICON {
+        let card = match A::ICON {
             None => card.byte(0),
             Some(icon) => {
                 assert!(icon.width() == ICON && icon.height() == ICON, "an icon has 9 by 9 dots");
                 card.byte(1).byte(ICON as u8).byte(ICON as u8).bytes(icon.bits())
             }
+        };
+        let [low, high] = Families::of(A::EXPLAINS).bits().to_le_bytes();
+        let card = card.byte(low).byte(high);
+        let card = match A::COMMAND {
+            None => card.byte(0),
+            Some(command) => {
+                assert!(A::RIGHTS.has(Right::Terminal), "a command takes the right");
+                card.byte(1).command(&command)
+            }
+        };
+        card.byte(A::IS_LED as u8)
+    }
+
+    const fn command(self, command: &Command) -> Self {
+        let mut card = self.word(&command.word).byte(0).byte(0);
+        let start = card.length;
+        let mut at = 0;
+        while at < command.parts.len() {
+            card = card.word(&command.parts[at]);
+            at += 1;
         }
+        let [low, high] = (card.length - start).to_le_bytes();
+        card.bytes[start as usize - 2] = low;
+        card.bytes[start as usize - 1] = high;
+        card
+    }
+
+    const fn word(self, word: &Word<'_>) -> Self {
+        assert!(is_word(word), "a word has 1 to 20 letters, and all that is said of it is plain English");
+        self.text(word.name).text(word.takes).text(word.about)
     }
 
     const fn byte(mut self, byte: u8) -> Self {
@@ -105,7 +150,7 @@ impl Written {
     const fn old_file(self, file: Option<OldFile>) -> Self {
         match file {
             Some(OldFile { from, to }) => {
-                assert!(is_path(from) && is_path(to), "it is not the name of a file");
+                assert!(is_old(from) && is_path(to), "it is not the name of a file");
                 self.byte(1).text(from).text(to)
             }
             None => self.byte(0),
@@ -138,6 +183,23 @@ const fn is_name(name: &str) -> bool {
     letters > 0 && letters <= LONGEST_NAME && bytes[0] != b' ' && bytes[bytes.len() - 1] != b' '
 }
 
+/// Whether the help of the terminal can show it. A byte that is no letter could tell the terminal to do something.
+const fn is_word(word: &Word<'_>) -> bool {
+    word.is_right() && is_line(word.takes) && is_line(word.about)
+}
+
+const fn is_line(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut at = 0;
+    while at < bytes.len() {
+        if !matches!(bytes[at], b' '..=b'~') {
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
 /// Whether each part of it is the name of a file or of a folder, so that it leads to nothing outside of where it starts.
 const fn is_path(path: &str) -> bool {
     let mut rest = path.as_bytes();
@@ -154,6 +216,27 @@ const fn is_path(path: &str) -> bool {
         }
     }
     is_plain_part(rest)
+}
+
+/// Where an older version kept its file. One of them put it in the root of the card with a dot in front:
+/// `.blackjack.settings`. The folders of the firmware have such a dot too, and no ending, and neither they nor what is in
+/// them is an app's.
+const fn is_old(path: &str) -> bool {
+    match path.as_bytes() {
+        [b'.', rest @ ..] => is_plain_part(rest) && has_ending(rest),
+        _ => is_path(path),
+    }
+}
+
+const fn has_ending(bytes: &[u8]) -> bool {
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] == b'.' {
+            return true;
+        }
+        at += 1;
+    }
+    false
 }
 
 /// Whether it names a file or a folder and nothing else, on any card.
@@ -238,13 +321,43 @@ impl<'a> Card<'a> {
             license: from.take()?,
             rights: Rights::from_bits(from.take()?).ok_or(Bad)?,
             icon: from.take()?,
+            explains: from.take()?,
+            command: from.take()?,
+            is_led: from.take()?,
         };
         from.finish()?;
         let is_icon = card.icon.is_none_or(|icon| (icon.width(), icon.height()) == (ICON, ICON));
         let is_right = [card.name.english, card.name.portuguese].into_iter().all(is_name)
             && [card.id, card.folder].into_iter().all(is_plain)
-            && card.old_file.is_none_or(|(from, to)| is_path(from) && is_path(to))
-            && is_icon;
+            && card.old_file.is_none_or(|(from, to)| is_old(from) && is_path(to))
+            && is_icon
+            && (card.command.is_none() || card.rights.has(Right::Terminal));
         if is_right { Ok(card) } else { Err(Bad) }
+    }
+}
+
+crosses_whole!(Word<'a> { name, takes, about });
+
+impl<'a> CardCommand<'a> {
+    /// What the first word after it can be. There may be none.
+    pub fn parts(self) -> impl Iterator<Item = Word<'a>> {
+        let mut from = Reader::new(self.parts);
+        core::iter::from_fn(move || from.take().ok())
+    }
+}
+
+impl<'a> Crosses<'a> for CardCommand<'a> {
+    fn write(&self, to: &mut Writer<'_>) {
+        to.put(self.word);
+        to.put(self.parts);
+    }
+
+    fn read(from: &mut Reader<'a>) -> Result<Self, Bad> {
+        let told = Self { word: from.take()?, parts: from.take()? };
+        let mut parts = Reader::new(told.parts);
+        while !parts.rest().is_empty() {
+            parts.take::<Word<'_>>()?;
+        }
+        if is_word(&told.word) && told.parts().all(|word| is_word(&word)) { Ok(told) } else { Err(Bad) }
     }
 }

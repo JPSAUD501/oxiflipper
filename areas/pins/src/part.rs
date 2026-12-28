@@ -35,8 +35,9 @@ pub(crate) trait Tools {
     fn tool(current: &Current) -> Option<&dyn Tool>;
     fn tool_mut(current: &mut Current) -> Option<&mut dyn Tool>;
 
-    /// The screen for what a program wants, and when its work is over. Only debug mode has what can break the device.
-    fn ask(request: &Request<'_>, options: &Options, is_debug: bool) -> Result<(Current, Until), ProblemCode>;
+    /// Puts the screen for what a program wants in place of this tool, and says when its work is over. Only debug mode
+    /// has what can break the device.
+    fn ask(request: &Request<'_>, options: &Options, is_debug: bool, tool: &mut Current) -> Result<Until, ProblemCode>;
 
     /// What a program brings for the work that goes on.
     fn takes(_: &Request<'_>, _: &mut Current) -> Option<Result<(), ProblemCode>> {
@@ -90,19 +91,19 @@ impl<T: Tools> Door<Pins> for Part<T> {
     fn open(&self, pins: &mut Pins, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
         let options = &*around.options;
         let To::Screen(At { entry, about: "", row }) = to else { return None };
-        pins.tool = match entry {
-            "" => Current::Home(Home::new(row.unwrap_or(0))),
+        match entry {
+            "" => pins.tool = Current::Home(Home::new(row.unwrap_or(0))),
             // Only a key that says so makes it begin.
-            "serial" => Current::Serial(Serial::new(options)),
-            "pin" => Current::open(Place::Control, options),
-            "chips" => Current::open(Place::Chips, options),
-            "header" => Current::Header(row.map_or_else(Header::first, Header::new)),
-            "monitor" => Current::open(Place::Monitor, options),
-            "door" => Current::open(Place::Door, options),
-            "sfp" => Current::open(Place::Sfp, options),
-            "modules" => Current::open(Place::Modules, options),
+            "serial" => pins.tool = Current::Serial(Serial::new(options)),
+            "pin" => pins.tool.opens(Place::Control, options),
+            "chips" => pins.tool.opens(Place::Chips, options),
+            "header" => pins.tool = Current::Header(row.map_or_else(Header::first, Header::new)),
+            "monitor" => pins.tool.opens(Place::Monitor, options),
+            "door" => pins.tool.opens(Place::Door, options),
+            "sfp" => pins.tool.opens(Place::Sfp, options),
+            "modules" => pins.tool.opens(Place::Modules, options),
             _ => return None,
-        };
+        }
         pins.is_direct = !entry.is_empty();
         Some(())
     }
@@ -253,7 +254,7 @@ impl<T: Tools> Door<Pins> for Part<T> {
         around: &mut Around<'_, '_, Options>,
     ) -> Result<(), ProblemCode> {
         let is_debug = around.settings().system.debug;
-        (pins.tool, pins.until) = T::ask(request, around.options, is_debug)?;
+        pins.until = T::ask(request, around.options, is_debug, &mut pins.tool)?;
         if let Request::PinsPower(PinsPower { is_on, rail: PinsPowerRail::FiveVolts }) = request {
             // The work of the screen says what came of it, and the switch keeps it so.
             around.turns(Beside::FiveVolts, *is_on);

@@ -22,6 +22,7 @@ use embassy_sync::{
     signal::Signal,
 };
 use embassy_time::{Instant, Timer};
+use oxiflipper_design::Signal as Says;
 use oxiflipper_rescue::Notes;
 use oxiflipper_services::{
     alarm::{Alarm, Alarms, Bell, COUNT, Days},
@@ -30,7 +31,10 @@ use oxiflipper_services::{
     log::Level,
 };
 
-use crate::{clock::Saved, feedback, light, log};
+use crate::{
+    clock::{self, Saved},
+    feedback, light, log,
+};
 
 /// The line that wakes the chip when the alarm rings.
 const LINE: usize = 17;
@@ -76,6 +80,10 @@ pub fn system() -> System {
     System(kept(register::SYSTEM))
 }
 
+pub fn keep_system(system: System) {
+    keep(register::SYSTEM, system.0);
+}
+
 /// Every setting that is kept with the date is as on a new device, and no alarm turns this one on. The date stays, and so
 /// does what the resident part counts of the starts of this firmware.
 pub fn forget() {
@@ -92,6 +100,10 @@ pub fn start(_clock: Peri<'static, peripherals::RTC>, saved: Option<Saved>) {
     if saved.is_some() {
         log::say!(Level::Error, "date", "the slow crystal had stopped, so the date is late");
     }
+    if !clock::is_exact() {
+        log::say!(Level::Error, "date", "the slow crystal does not start, so the clock is not exact");
+        light::say(Some(Says::Failed.pattern()));
+    }
     for (register, value) in saved.iter().flat_map(|saved| saved.kept.iter().enumerate()) {
         keep(register, *value);
     }
@@ -103,7 +115,7 @@ pub fn start(_clock: Peri<'static, peripherals::RTC>, saved: Option<Saved>) {
     keep(register::FAULT, 0);
 
     let rate = RTC.prer().read();
-    let is_fresh = RTC.cr().read().fmt() != Fmt::TwentyFourHour || (rate.prediv_a(), rate.prediv_s()) != RATE;
+    let is_fresh = RTC.cr().read().fmt() != Fmt::TwentyFourHour || (rate.prediv_a(), rate.prediv_s()) != beats();
     let saved = saved.and_then(|saved| Registers { time: saved.time, date: saved.date }.stamp());
     if is_fresh || saved.is_some() {
         put(saved);
@@ -155,8 +167,10 @@ const fn digits_of(tens: u8, ones: u8) -> u8 {
     number((tens as u32) << 4 | ones as u32)
 }
 
-/// 32,768 beats of the crystal are a second.
-const RATE: (u8, u16) = (127, 255);
+/// How the beats of a second are divided, less one each: 32,768 of the crystal, or 32,000 without it.
+fn beats() -> (u8, u16) {
+    (127, if clock::is_exact() { 255 } else { 249 })
+}
 
 /// Called right after a deep sleep, with the interrupts off.
 pub fn slept() {
@@ -190,7 +204,7 @@ fn moment() -> u32 {
 }
 
 /// Changes the date, and says whether the chip can. It knows the years from 2000 to 2099.
-#[expect(dead_code, reason = "the settings come later")]
+#[allow(dead_code, reason = "only a program sets it yet")]
 pub fn set(stamp: Stamp) -> bool {
     let Some(moment) = seconds(stamp) else { return false };
     put(Some(stamp));
@@ -206,10 +220,11 @@ fn put(stamp: Option<Stamp>) {
     unlocked(|| RTC.isr().modify(|w| w.set_init(true)));
     // Two beats of the crystal at most, too long to keep the interrupts off.
     while !RTC.isr().read().initf() {}
+    let beats = beats();
     unlocked(|| {
         // The first of these divides by less, and the chip wants two writes.
-        RTC.prer().modify(|w| w.set_prediv_s(RATE.1));
-        RTC.prer().modify(|w| w.set_prediv_a(RATE.0));
+        RTC.prer().modify(|w| w.set_prediv_s(beats.1));
+        RTC.prer().modify(|w| w.set_prediv_a(beats.0));
         RTC.cr().modify(|w| w.set_fmt(Fmt::TwentyFourHour));
         if let Some(registers) = stamp.and_then(Registers::from_stamp) {
             RTC.tr().write_value(Tr(registers.time));

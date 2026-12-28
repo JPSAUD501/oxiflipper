@@ -39,7 +39,7 @@ mod work;
 
 use card::{Does, folder, numbers};
 pub use card::{InHand, Kind};
-pub use job::{Ports, work, work_copying, work_tools};
+pub use job::{Ports, work, work_commands, work_copying, work_tools};
 use rest::Rest;
 use screen::{Hand, Part, Place, Recordings, Screen, Then, Way};
 pub use work::{
@@ -117,7 +117,7 @@ impl Rfid {
             draft: None,
             names,
             asked: None,
-            id: Text::new(),
+            id: Text::EMPTY,
             done: Done::Nothing,
             opened: None,
             fault: None,
@@ -447,28 +447,22 @@ fn pick_card() -> Step {
 
 /// The bytes of a card, on the keyboard.
 fn bytes_of(card: &Badge) -> Screen {
-    /// Two digits for each byte of the types that there are.
-    const LENGTHS: [usize; 13] = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24];
     let text = card::hex(card.data());
     let mut digits = Line::default();
     text.as_str().split(' ').flat_map(str::chars).for_each(|digit| _ = digits.push(digit));
-    let size = card.data().len();
-    let keyboard = Keyboard::new(Alphabet::Hex, 2 * size).with_lengths(LENGTHS.get(size..=size).unwrap_or_default());
-    Screen::Bytes { keyboard: keyboard.clone().with_text(digits.as_str()).unwrap_or(keyboard) }
+    digits_of(digits.as_str(), None)
 }
 
-/// What leads to a part, and the kinds of card that are ours.
-const LEADS: [(Lead, u8); WAYS.len() + Protocol::ALL.len()] = {
-    let mut leads = [(Lead::Kind(""), 0); _];
-    let mut at = 0;
-    while at < leads.len() {
-        leads[at] = if at < WAYS.len() { WAYS[at] } else { (Lead::Kind(Protocol::ALL[at - WAYS.len()].name()), 0) };
-        at += 1;
-    }
-    leads
-};
+/// As many digits as there are now, in base 16, for the number at this place or for all that the card says.
+fn digits_of(digits: &str, at: Option<usize>) -> Screen {
+    /// Two digits for each byte of the types that there are.
+    const LENGTHS: [usize; 13] = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24];
+    let size = digits.len() / 2;
+    let keyboard = Keyboard::new(Alphabet::Hex, 2 * size).with_lengths(LENGTHS.get(size..=size).unwrap_or_default());
+    Screen::Bytes { keyboard: keyboard.clone().with_text(digits).unwrap_or(keyboard), at }
+}
 
-const WAYS: [(Lead, u8); 15] = [
+const OWN: [(Lead, u8); 15] = [
     (Lead::Tag(TagReadTechnology::Rfid), Part::Reading as u8),
     (Lead::Entry("tools"), Part::Tools as u8),
     (Lead::Entry("new"), Part::Tools as u8),
@@ -485,6 +479,20 @@ const WAYS: [(Lead, u8); 15] = [
     (Lead::Operation(Operation::RfidSend), Part::Tools as u8),
     (Lead::Operation(Operation::RfidAnalyze), Part::Tools as u8),
 ];
+
+/// What leads here, with the kinds of card that are ours.
+const LEADS: [(Lead, u8); OWN.len() + Protocol::ALL.len()] = {
+    let mut leads = [OWN[0]; _];
+    let mut at = 0;
+    while at < leads.len() {
+        leads[at] = match at.checked_sub(OWN.len()) {
+            None => OWN[at],
+            Some(kind) => (Lead::Kind(Protocol::ALL[kind].name()), Part::Reading as u8),
+        };
+        at += 1;
+    }
+    leads
+};
 
 impl Area for Rfid {
     const CARD: Card = Card {

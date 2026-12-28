@@ -3,8 +3,7 @@
 //! Shows the codes that a login asks for after the password, and types them on a computer. Its file is the one of
 //! Momentum's Authenticator, locked in the same way, so the accounts of a person open here and there.
 //!
-//! What only the device can give is behind [`device::Device`], and the lines of a terminal come in through
-//! [`Totp::command`].
+//! The lines of a terminal come in through [`Authenticator::command`].
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -12,7 +11,8 @@
 mod draw;
 mod editor;
 mod faces;
-mod hand;
+mod hash;
+mod icon;
 mod options;
 mod scenes;
 mod uri;
@@ -21,7 +21,7 @@ mod words;
 pub mod codes;
 pub mod command;
 pub mod config;
-pub mod device;
+pub mod keys;
 pub mod lock;
 pub mod typing;
 
@@ -30,28 +30,27 @@ use oxiflipper_design::{
     View, step,
 };
 use oxiflipper_kit::{
-    About, Answer, App, Both, Change, Fault, Group, Language, License, NoRandom, Note, Origin, Pitch, Rgb, Right,
-    Rights, Scene, With,
+    About, Answer, App, Ask, Both, Change, End, Fault, Group, Language, License, NoKey, NoRandom, Note, Origin, Pitch,
+    Rgb, Right, Rights, Scene, Stroke, Through, Trouble, With,
 };
 use oxiflipper_qr::Code as Qr;
 
 use codes::Code;
 use command::Session;
 use config::{Account, Backup, Book, Counts, Job, Settings};
-use device::{Device, Here, Refusal, Slot};
 use draw::{Arrows, Home, Under};
 use editor::{Asked, Draft};
-use hand::Hand;
+use keys::Slot;
 use lock::{Arrow, Lock, Pin, Scheme};
+use typing::strokes;
 use words::{Told, WORDS, Words};
-
-pub type Authenticator = Totp<Here>;
 
 /// After this long without a key the PIN is asked for again.
 const LOCKS_AFTER: u32 = 60_000;
 
-pub struct Totp<D: Device> {
-    device: D,
+pub struct Authenticator {
+    /// The number of this chip.
+    id: [u8; 8],
     /// None is that there is no file yet, or that it does not open.
     book: Option<Book>,
     /// None is that the secrets are closed.
@@ -72,7 +71,8 @@ pub struct Totp<D: Device> {
     /// Where the account goes when its menu closes.
     place: usize,
     work: Option<Work>,
-    hand: Option<Hand>,
+    /// A code is on its way to a computer.
+    is_typing: bool,
     qr: Option<Qr>,
     session: Option<Session>,
     last_key: u32,
@@ -119,8 +119,6 @@ enum Way {
 enum Screen {
     /// The first time: whether there is a PIN.
     Welcome(usize),
-    /// The device has no key for new secrets.
-    MakeKey(Way),
     Pin(Purpose),
     Home,
     Menu(usize),
@@ -132,7 +130,6 @@ enum Screen {
     /// Before the code itself, which gives the secret away.
     Warning,
     Qr,
-    Typing,
     Working,
     Done(Done),
     Problem(Wrong, Way),
@@ -168,10 +165,12 @@ enum Done {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Wrong {
     File(Fault),
-    Device(Refusal),
+    Key(NoKey),
     NoRandom(NoRandom),
     /// Its secrets were locked by another device, or this one lost its key.
     OtherDevice,
+    /// They were locked with a key that no app gets here.
+    OldKey,
     LongSecret,
     BadSecret,
     NoComputer,
@@ -182,7 +181,7 @@ impl From<config::Problem> for Wrong {
     fn from(problem: config::Problem) -> Self {
         match problem {
             config::Problem::File(fault) => Self::File(fault),
-            config::Problem::Device(refusal) => Self::Device(refusal),
+            config::Problem::Key(none) => Self::Key(none),
             config::Problem::LongSecret => Self::LongSecret,
         }
     }
@@ -194,15 +193,15 @@ impl From<Fault> for Wrong {
     }
 }
 
-impl From<oxiflipper_kit::Trouble> for Wrong {
-    fn from(trouble: oxiflipper_kit::Trouble) -> Self {
+impl From<Trouble> for Wrong {
+    fn from(trouble: Trouble) -> Self {
         Self::File(trouble.into())
     }
 }
 
-impl From<Refusal> for Wrong {
-    fn from(refusal: Refusal) -> Self {
-        Self::Device(refusal)
+impl From<NoKey> for Wrong {
+    fn from(none: NoKey) -> Self {
+        Self::Key(none)
     }
 }
 
@@ -218,9 +217,9 @@ impl Wrong {
         let (icon, (heading, body)) = match self {
             Self::File(fault) => return show(&View::new(words.title, Content::Message(fault.message(language)))),
             Self::NoRandom(none) => return show(&View::new(words.title, Content::Message(none.message(language)))),
-            Self::Device(Refusal::NotReady) => (Icon::Key, words.not_ready),
-            Self::Device(_) => (Icon::Warning, words.failed),
+            Self::Key(none) => return show(&View::new(words.title, Content::Message(none.message(language)))),
             Self::OtherDevice => (Icon::Lock, words.other_device),
+            Self::OldKey => (Icon::Lock, words.old_key),
             Self::LongSecret => (Icon::Warning, words.long_secret),
             Self::BadSecret => (Icon::Warning, words.bad_secret),
             Self::NoComputer => (Icon::Warning, words.no_computer),
@@ -249,6 +248,8 @@ enum Deed {
 /// What is under the codes.
 #[derive(Clone, Copy)]
 enum More {
+    /// What else can be done with one that has no secret to use, where OK adds it.
+    Account,
     New,
     Settings,
     Lock,
@@ -273,11 +274,7 @@ fn aside(at: usize, count: usize, touch: Touch, is_ok: bool) -> Option<usize> {
     }
 }
 
-impl<D: Device> Totp<D> {
-    pub fn device(&self) -> &D {
-        &self.device
-    }
-
+impl Authenticator {
     fn count(&self) -> usize {
         self.book.as_ref().map_or(0, |book| book.count)
     }
@@ -303,8 +300,9 @@ impl<D: Device> Totp<D> {
         ]
     }
 
-    fn more(&self) -> [(More, bool); 3] {
-        [(More::New, true), (More::Settings, true), (More::Lock, self.settings.has_pin)]
+    fn more(&self) -> [(More, bool); 4] {
+        let lacks_secret = self.count() > 0 && self.shown.code.is_none();
+        [(More::Account, lacks_secret), (More::New, true), (More::Settings, true), (More::Lock, self.settings.has_pin)]
     }
 
     fn go(&mut self, screen: Screen) -> Change {
@@ -334,8 +332,9 @@ impl<D: Device> Totp<D> {
     }
 
     fn look(&mut self, with: &mut With<'_>) -> Result<Change, Wrong> {
-        // A firmware that has no way to the keys says so before anything else is asked.
-        self.device.has_key(Slot::USUAL)?;
+        self.id = keys::number_of_chip(with.device).ok_or(Trouble::NotAllowed)?;
+        // A device that gives no key says so before anything else is asked.
+        Slot::OWN.has_key(with.device)?;
         self.book = Book::open(with.files)?;
         let settings = self.book.as_ref().map(|book| book.settings.clone()).unwrap_or_default();
         self.settings = settings;
@@ -343,8 +342,8 @@ impl<D: Device> Totp<D> {
         if mark.is_none() {
             return Ok(self.go(Screen::Welcome(0)));
         }
-        if salt.is_none() || !self.device.has_key(slot)? {
-            return Err(Wrong::OtherDevice);
+        if salt.is_none() || !slot.has_key(with.device)? {
+            return Err(if slot.is_of_factory() { Wrong::OldKey } else { Wrong::OtherDevice });
         }
         if has_pin {
             self.typed = Pin::default();
@@ -357,8 +356,8 @@ impl<D: Device> Totp<D> {
         let Settings { scheme, slot, salt: Some(salt), mark: Some(mark), .. } = self.settings else {
             return Err(Wrong::OtherDevice);
         };
-        let lock = Lock::new(scheme, slot, self.device.id(), &pin, &salt);
-        if !lock.fits(&mut self.device, &mark)? {
+        let lock = Lock::new(scheme, slot, self.id, &pin, &salt);
+        if !lock.fits(with.device, &mark)? {
             if !self.settings.has_pin {
                 return Err(Wrong::OtherDevice);
             }
@@ -372,7 +371,7 @@ impl<D: Device> Totp<D> {
             self.typed = Pin::default();
             return self.come_back(with);
         }
-        if scheme < Scheme::Third || !slot.is_ours() {
+        if scheme < Scheme::Third {
             self.lock = Some(lock);
             return self.change_lock(pin, Way::Close, with);
         }
@@ -402,15 +401,11 @@ impl<D: Device> Totp<D> {
         way_back: Way,
         with: &mut With<'_>,
     ) -> Result<Change, Wrong> {
-        let slot = if self.settings.slot.is_ours() { self.settings.slot } else { Slot::USUAL };
-        if !self.device.has_key(slot)? {
-            self.typed = pin;
-            return Ok(self.go(Screen::MakeKey(way_back)));
-        }
-        let mut salt = [0; device::BLOCK];
+        let slot = self.slot(with)?;
+        let mut salt = [0; keys::BLOCK];
         with.device.random_bytes(&mut salt)?;
-        let new = Lock::new(Scheme::Third, slot, self.device.id(), &pin, &salt);
-        let mark = new.mark(&mut self.device)?;
+        let new = Lock::new(Scheme::Third, slot, self.id, &pin, &salt);
+        let mark = new.mark(with.device)?;
         let settings = Settings {
             scheme: Scheme::Third,
             slot,
@@ -429,12 +424,14 @@ impl<D: Device> Totp<D> {
         Ok(self.run(job, After::Open(new, done), way_back))
     }
 
-    /// Goes on where the missing key stopped it.
-    fn make_key(&mut self, way_back: Way, with: &mut With<'_>) -> Result<Change, Wrong> {
-        let slot = if self.settings.slot.is_ours() { self.settings.slot } else { Slot::USUAL };
-        self.device.make_key(slot)?;
-        let pin = core::mem::take(&mut self.typed);
-        self.change_lock(pin, way_back, with)
+    /// The key for new secrets. With the one that Momentum's app made in this device they open there too.
+    fn slot(&self, with: &mut With<'_>) -> Result<Slot, Wrong> {
+        for slot in [self.settings.slot, Slot::USUAL] {
+            if slot.has_key(with.device)? {
+                return Ok(slot);
+            }
+        }
+        Ok(Slot::OWN)
     }
 
     /// The secrets get a new lock because the old one is of an older version, or for a new PIN or none. The file from
@@ -459,7 +456,7 @@ impl<D: Device> Totp<D> {
 
     fn work(&mut self, with: &mut With<'_>) -> Change {
         let Some(work) = &mut self.work else { return Change::Stay };
-        match work.job.step(with.files, &mut self.device) {
+        match work.job.step(with.files, with.device) {
             Ok(false) => Change::Progress,
             Ok(true) => {
                 let Some(Work { job, after, .. }) = self.work.take() else { return Change::Stay };
@@ -510,7 +507,7 @@ impl<D: Device> Totp<D> {
     }
 
     /// Says whether there is a new code.
-    fn refresh(&mut self, with: &With<'_>) -> Result<bool, Wrong> {
+    fn refresh(&mut self, with: &mut With<'_>) -> Result<bool, Wrong> {
         let Self { shown, lock: Some(lock), .. } = self else { return Ok(false) };
         let account = &shown.account;
         let counter = match account.counts {
@@ -525,7 +522,7 @@ impl<D: Device> Totp<D> {
         if shown.code.is_some() && shown.counter == counter {
             return Ok(false);
         }
-        let secret = account.secret.open(lock, &mut self.device)?;
+        let secret = account.secret.open(lock, with.device)?;
         shown.code = secret.map(|secret| account.algorithm.code(&secret, counter, account.digits));
         shown.counter = counter;
         Ok(shown.code.is_some())
@@ -559,6 +556,10 @@ impl<D: Device> Totp<D> {
         }
         // On a drawing it is the drawing that says what OK does.
         match touch {
+            Touch::Press(Key::Ok) if self.shown.code.is_none() => {
+                self.draft = Draft::of(self.index, &self.shown.account);
+                Ok(self.go(Screen::Editor(Draft::SECRET)))
+            }
             Touch::Press(Key::Ok) => {
                 self.place = self.index;
                 Ok(self.go(Screen::Menu(0)))
@@ -597,8 +598,8 @@ impl<D: Device> Totp<D> {
 
     fn act(&mut self, deed: Deed, with: &mut With<'_>) -> Result<Change, Wrong> {
         match deed {
-            Deed::Cable => self.take_cable(with),
-            Deed::Bluetooth => self.take_bluetooth(with),
+            Deed::Cable => Ok(self.type_code(Through::Cable, with)),
+            Deed::Bluetooth => Ok(self.type_code(Through::Bluetooth, with)),
             Deed::Next => self.count_on(with),
             Deed::Edit => {
                 self.draft = Draft::of(self.index, &self.shown.account);
@@ -610,7 +611,10 @@ impl<D: Device> Totp<D> {
         }
     }
 
+    // What makes a job is not a part of what calls it: a job is a kilobyte, and it would be on the stack for every key.
+
     /// The next code of an account that counts its uses.
+    #[inline(never)]
     fn count_on(&mut self, with: &mut With<'_>) -> Result<Change, Wrong> {
         let Some(book) = &self.book else { return Ok(Change::Stay) };
         let mut account = self.shown.account.clone();
@@ -619,22 +623,48 @@ impl<D: Device> Totp<D> {
         Ok(self.run(job, After::Show(self.index), Way::Home))
     }
 
+    #[inline(never)]
     fn shift(&mut self, after: After, with: &mut With<'_>) -> Result<Change, Wrong> {
         let Some(book) = &self.book else { return Ok(Change::Stay) };
         let job = Job::shift(with.files, book, self.index, self.place)?;
         Ok(self.run(job, after, Way::Home))
     }
 
+    #[inline(never)]
     fn delete(&mut self, index: usize, with: &mut With<'_>) -> Result<Change, Wrong> {
         let Some(book) = &self.book else { return Ok(Change::Stay) };
         let job = Job::delete(with.files, book, index)?;
         Ok(self.run(job, After::Deleted, Way::Home))
     }
 
-    fn show_qr(&mut self) -> Result<Change, Wrong> {
+    fn give_strokes(&self, give: &mut dyn FnMut(Stroke)) {
+        if let Some(code) = self.shown.code {
+            strokes(code, self.settings.layout, self.shown.account.ends, self.settings.delay, give);
+        }
+    }
+
+    fn type_code(&mut self, through: Through, with: &With<'_>) -> Change {
+        self.is_typing = true;
+        let mut count = 0;
+        self.give_strokes(&mut |_| count += 1);
+        Change::Ask(Ask::Type { title: WORDS.of(with.language).type_it, through, count })
+    }
+
+    /// The computer has the code, or it does not.
+    fn end_typing(&mut self, end: End, with: &mut With<'_>) -> Change {
+        self.is_typing = false;
+        match end {
+            End::Whole | End::Stopped => self.go_home(with),
+            End::Lost => self.fail(Wrong::NoComputer, Way::Home),
+            End::NotAllowed => self.fail(Trouble::NotAllowed.into(), Way::Home),
+        }
+    }
+
+    #[inline(never)]
+    fn show_qr(&mut self, with: &mut With<'_>) -> Result<Change, Wrong> {
         let Some(lock) = &self.lock else { return Ok(Change::Stay) };
         let account = &self.shown.account;
-        let secret = account.secret.open(lock, &mut self.device)?;
+        let secret = account.secret.open(lock, with.device)?;
         self.qr = Some(secret.and_then(|secret| uri::code(account, &secret)).ok_or(Wrong::LongCode)?);
         Ok(self.go(Screen::Qr))
     }
@@ -647,6 +677,10 @@ impl<D: Device> Totp<D> {
     fn touch_more(&mut self, selected: usize, touch: Touch, is_ok: bool) -> Change {
         let rows = self.more();
         match row_at(&rows, selected) {
+            Some(More::Account) if is_ok => {
+                self.place = self.index;
+                self.go(Screen::Menu(0))
+            }
             Some(More::New) if is_ok => self.new_account(),
             Some(More::Settings) if is_ok => self.go(Screen::Settings(0)),
             Some(More::Lock) if is_ok => {
@@ -769,7 +803,7 @@ impl<D: Device> Totp<D> {
 
     /// When the accounts close by themselves. While the person types, or something is done, they do not.
     fn locks_at(&self) -> Option<u32> {
-        let is_busy = self.asked.is_some() || self.hand.is_some() || self.work.is_some() || self.session.is_some();
+        let is_busy = self.asked.is_some() || self.is_typing || self.work.is_some() || self.session.is_some();
         (self.settings.has_pin && self.lock.is_some() && !is_busy).then(|| self.last_key.wrapping_add(LOCKS_AFTER))
     }
 
@@ -781,8 +815,6 @@ impl<D: Device> Totp<D> {
         let ticks = ticks.then(|| with.now.wrapping_add(with.clock.until_next(1)));
         self.wakes = if self.work.is_some() {
             Some(with.now)
-        } else if let Some(hand) = &self.hand {
-            Some(hand.next)
         } else {
             let left = |then: &u32| then.wrapping_sub(with.now) as i32;
             [ticks, self.locks_at()].into_iter().flatten().min_by_key(left)
@@ -809,7 +841,7 @@ impl<D: Device> Totp<D> {
                 Counts::Time => Under::Time { left: self.shown.left, of: account.seconds, unit: words.left },
                 Counts::Uses => Under::Count { word: words.uses, counter: self.shown.counter },
             },
-            use_it: words.use_it,
+            action: if self.shown.code.is_some() { words.use_it } else { words.add_secret },
             more: words.more,
         };
         show(&View::new(Name(name), Content::Drawing(&|canvas: &mut Canvas<'_>| home.draw(canvas))));
@@ -840,10 +872,12 @@ impl<D: Device> Totp<D> {
         let rows = self.more();
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let Some(more) = row_at(&rows, at) else { return };
+            // With an icon the longest of them would be cut on a device that is held upright.
             show(match more {
-                More::New => Row::new(words.new_account, Action::press(words.add)).icon(Icon::Plus),
-                More::Settings => Row::new(words.settings, Action::press(words.open)).icon(Icon::Settings),
-                More::Lock => Row::of(Action::press(words.lock_now)).icon(Icon::Lock),
+                More::Account => Row::new(words.this_account, Action::press(words.open)),
+                More::New => Row::new(words.new_account, Action::press(words.add)),
+                More::Settings => Row::new(words.settings, Action::press(words.open)),
+                More::Lock => Row::of(Action::press(words.lock_now)),
             });
         };
         let list = List { count: count_rows(&rows), selected, row: &row, empty: None };
@@ -903,7 +937,7 @@ impl<D: Device> Totp<D> {
     }
 }
 
-impl<D: Device> App for Totp<D> {
+impl App for Authenticator {
     const ABOUT: About = About {
         id: "totp",
         name: Both { english: "Authenticator", portuguese: "Autenticador" },
@@ -921,14 +955,18 @@ impl<D: Device> App for Totp<D> {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
-    const RIGHTS: Rights = Rights::NONE.with(Right::Keyboard);
+    /// The lock of the secrets has the number of the chip in it.
+    const RIGHTS: Rights = Rights::NONE.with(Right::Keyboard).with(Right::Identity);
+
+    const HAS_LINKS: bool = false;
 
     const SCENES: &'static [Scene] = scenes::SCENES;
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        let mut app = Self {
-            device: D::default(),
+        Self {
+            id: [0; 8],
             book: None,
             lock: None,
             settings: Settings::default(),
@@ -943,15 +981,17 @@ impl<D: Device> App for Totp<D> {
             asked: None,
             place: 0,
             work: None,
-            hand: None,
+            is_typing: false,
             qr: None,
             session: None,
             last_key: with.now,
             wakes: None,
-        };
-        app.begin(with);
-        app.plan(with);
-        app
+        }
+    }
+
+    fn opened(&mut self, _file: Option<&str>, with: &mut With<'_>) {
+        self.begin(with);
+        self.plan(with);
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
@@ -968,10 +1008,6 @@ impl<D: Device> App for Totp<D> {
                     selected,
                 };
                 show(&View::new(words.protect, Content::Question(question)));
-            }
-            Screen::MakeKey(_) => {
-                let view = View::new(words.title, message(Picture::Icon(Icon::Key), words.make_key));
-                show(&View { action: Some(Action::hold(words.make).commits()), ..view });
             }
             Screen::Pin(purpose) => self.show_pin(purpose, words, show),
             Screen::Home => self.show_home(words, show),
@@ -992,12 +1028,11 @@ impl<D: Device> App for Totp<D> {
             Screen::Qr => {
                 let picture = |canvas: &mut Canvas<'_>| {
                     if let Some(code) = &self.qr {
-                        draw::draw_qr(canvas, code);
+                        code.draw(self.name(words), "", canvas);
                     }
                 };
                 show(&View::new(Name(self.name(words)), Content::Drawing(&picture)));
             }
-            Screen::Typing => self.show_hand(words, show),
             Screen::Working => self.show_work(words, show),
             Screen::Done(done) => Self::show_done(done, words, show),
             Screen::Problem(wrong, _) => wrong.show(language, show),
@@ -1019,10 +1054,6 @@ impl<D: Device> App for Totp<D> {
             Screen::Welcome(selected) => {
                 self.screen = Screen::Welcome(step(selected, 2, touch));
                 Change::Moved
-            }
-            Screen::MakeKey(way_back) if is_ok => {
-                let made = self.make_key(way_back, with);
-                self.settle(made, way_back)
             }
             Screen::Pin(purpose) => {
                 let tried = self.touch_pin(purpose, touch, with);
@@ -1055,14 +1086,12 @@ impl<D: Device> App for Totp<D> {
             },
             Screen::Sure(doubt, selected) => self.touch_sure(doubt, selected, is_ok, touch, with),
             Screen::Warning if is_ok => {
-                let tried = self.show_qr();
+                let tried = self.show_qr(with);
                 self.settle(tried, Way::Home)
             }
             Screen::Done(_) if matches!(touch, Touch::Press(_)) => self.go_home(with),
-            Screen::MakeKey(_)
-            | Screen::Warning
+            Screen::Warning
             | Screen::Qr
-            | Screen::Typing
             | Screen::Working
             | Screen::Done(_)
             | Screen::Problem(..)
@@ -1104,10 +1133,6 @@ impl<D: Device> App for Totp<D> {
                 self.screen = self.before(doubt);
                 Change::Returned
             }
-            Screen::Typing => {
-                self.drop_hand();
-                self.go_home(with)
-            }
             Screen::Working => {
                 let work = self.work.take();
                 if let Some(work) = &work {
@@ -1117,7 +1142,7 @@ impl<D: Device> App for Totp<D> {
                 self.place = self.index;
                 self.return_to(work.map_or(Way::Home, |work| work.way_back), with)?
             }
-            Screen::MakeKey(way) | Screen::Problem(_, way) => self.return_to(way, with)?,
+            Screen::Problem(_, way) => self.return_to(way, with)?,
             Screen::Menu(_) | Screen::More(_) | Screen::Editor(_) | Screen::Warning | Screen::Qr | Screen::Done(_) => {
                 self.qr = None;
                 self.go_home(with)
@@ -1129,11 +1154,38 @@ impl<D: Device> App for Totp<D> {
 
     fn answered(&mut self, answer: Answer<'_>, with: &mut With<'_>) -> Change {
         self.last_key = with.now;
-        if let Some(asked) = self.asked.take() {
-            self.draft.take(asked, answer);
-        }
+        let change = if let Answer::Typed(typed) = answer {
+            self.end_typing(typed.end, with)
+        } else {
+            if let Some(asked) = self.asked.take() {
+                self.draft.take(asked, answer);
+            }
+            Change::Returned
+        };
         self.plan(with);
-        Change::Returned
+        change
+    }
+
+    fn strokes(&mut self, from: u32, into: &mut [Stroke], with: &mut With<'_>) -> usize {
+        if from == 0 {
+            // Time went by while it waited for the computer, so this is the code of now. What went wrong is told after it.
+            if self.refresh(with).is_err() {
+                return 0;
+            }
+            if self.settings.sound {
+                with.sound.play(&[74, 64, 53].map(|key| Note::new(Pitch::key(key), 50)));
+            }
+        }
+        let (mut at, mut count) = (0, 0);
+        self.give_strokes(&mut |stroke| {
+            if at >= from
+                && let Some(place) = into.get_mut(count)
+            {
+                (*place, count) = (stroke, count + 1);
+            }
+            at += 1;
+        });
+        count
     }
 
     fn wakes(&self) -> Option<u32> {
@@ -1144,9 +1196,6 @@ impl<D: Device> App for Totp<D> {
         let is_late = self.locks_at().is_some_and(|then| then.wrapping_sub(with.now) as i32 <= 0);
         let change = if self.work.is_some() {
             self.work(with)
-        } else if self.hand.is_some() {
-            let moved = self.move_hand(with);
-            self.settle(moved, Way::Home)
         } else if is_late {
             // The QR code is gone with the lock, so it is asked for again.
             self.behind = Some(if matches!(self.screen, Screen::Qr) { Screen::Warning } else { self.screen });
@@ -1167,18 +1216,7 @@ impl<D: Device> App for Totp<D> {
         change
     }
 
-    /// Nobody sees what it types under something else.
-    fn pause(&mut self, with: &mut With<'_>) {
-        if self.hand.is_some() {
-            self.drop_hand();
-            self.go_home(with);
-            self.plan(with);
-        }
-    }
-
     fn leave(&mut self, with: &mut With<'_>) {
-        self.drop_hand();
-        self.device.disconnect();
         if let Some(Work { job, after: After::Open(..), .. }) = &self.work {
             // Whoever closes the app does not wait for a new lock, and the old one is still good.
             return job.cancel(with.files);
@@ -1191,7 +1229,7 @@ impl<D: Device> App for Totp<D> {
             let _ = self.shift(After::Show(self.place), with);
         }
         let Some(Work { job, .. }) = &mut self.work else { return };
-        while let Ok(false) = job.step(with.files, &mut self.device) {}
+        while let Ok(false) = job.step(with.files, with.device) {}
     }
 
     /// Whoever reads the QR code needs the light, for as long as it takes.

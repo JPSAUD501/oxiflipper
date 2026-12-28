@@ -2,13 +2,18 @@
 
 //! Reads a PNG of any kind into dots.
 
+use oxiflipper_archive::{Zlib, ZlibFault};
+
 use crate::{
     album::{LONGEST_SIDE, Size},
-    inflate::{Stop, inflate},
-    read::Fault,
+    read::{Fault, Source},
 };
 
 pub const SIGNATURE: [u8; 8] = *b"\x89PNG\r\n\x1a\n";
+
+/// What came of the rows of a large picture while it is read. A PNG may copy from 32 KB before, which is more than there is
+/// memory for.
+const ROWS: &str = "rows.part";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Color {
@@ -121,13 +126,13 @@ fn next_chunk(bytes: &mut dyn Iterator<Item = u8>) -> Option<(u32, [u8; 4])> {
 }
 
 /// What is in all chunks of the picture, one after the other.
-struct Body<'a> {
-    bytes: &'a mut dyn Iterator<Item = u8>,
+struct Body<'b, 'a> {
+    bytes: &'b mut Source<'a>,
     left: u32,
     has_ended: bool,
 }
 
-impl Iterator for Body<'_> {
+impl Iterator for Body<'_, '_> {
     type Item = u8;
 
     fn next(&mut self) -> Option<u8> {
@@ -148,7 +153,7 @@ impl Iterator for Body<'_> {
 
 /// Reads what comes after the [`SIGNATURE`]. The dots go to the start of `free`, and the rest of it is for the work.
 /// Says whether the file was whole. Of one that is not, there is what came before the fault.
-pub fn read(bytes: &mut dyn Iterator<Item = u8>, free: &mut [u8], rule: Rule) -> Result<(Size, bool), Fault> {
+pub fn read(bytes: &mut Source<'_>, free: &mut [u8], rule: Rule) -> Result<(Size, bool), Fault> {
     let header = Header::read(bytes)?;
     let size = header.size;
     if !size.fits(1) {
@@ -190,18 +195,59 @@ pub fn read(bytes: &mut dyn Iterator<Item = u8>, free: &mut [u8], rule: Rule) ->
     before.fill(0);
     let mut rows = Rows { header, clear, palette, dots, now, before, filter: None, at: 0, pass: 0, y: 0, rule };
     rows.settle();
-    let mut is_known = true;
-    let result = inflate(&mut Body { bytes, left, has_ended: false }, window, &mut |byte| {
-        let goes_on = !rows.is_full();
-        is_known &= !goes_on || rows.give(byte);
-        goes_on && is_known
-    });
-    let is_whole = match result {
-        Ok(()) | Err(Stop::Cut | Stop::Enough) => rows.is_full() && is_known,
-        Err(Stop::Wrong) => false,
-        Err(Stop::NoRoom) => return Err(Fault::NoRoom),
-    };
-    Ok((size, is_whole))
+    // Nothing is there but after a reset, and what is not there cannot be deleted.
+    _ = bytes.files.delete(ROWS);
+    let is_whole = unpack(&mut Body { bytes, left, has_ended: false }, window, &mut rows);
+    _ = bytes.files.delete(ROWS);
+    Ok((size, is_whole?))
+}
+
+/// Says whether all rows were there.
+fn unpack(body: &mut Body<'_, '_>, window: &mut [u8], rows: &mut Rows<'_>) -> Result<bool, Fault> {
+    let mut stream = Zlib::new();
+    let (mut piece, mut old) = ([0; 64], [0; 64]);
+    // How many bytes are on the card, when not all of them are in the window until the end.
+    let mut kept = (rows.length() > window.len()).then_some(0_u32);
+    loop {
+        let mut count = 0;
+        for (place, byte) in piece.iter_mut().zip(&mut *body) {
+            *place = byte;
+            count += 1;
+        }
+        if count == 0 || stream.is_over() {
+            return Ok(rows.is_full());
+        }
+        let mut packed = &piece[..count];
+        loop {
+            let new = match stream.next(&mut packed, window) {
+                Ok([]) => break,
+                Ok(new) => new,
+                Err(ZlibFault::Damaged) => return Ok(false),
+                Err(ZlibFault::NoRoom) => {
+                    let (Some((back, count)), Some(kept)) = (stream.wants(window), kept) else {
+                        return Err(Fault::NoRoom);
+                    };
+                    let Some(from) = kept.checked_sub(back as u32) else { return Ok(false) };
+                    let old = &mut old[..count.min(64)];
+                    if body.bytes.files.read(ROWS, from, old) != Ok(old.len()) {
+                        return Err(Fault::NoRoom);
+                    }
+                    stream.give(old, window);
+                    old
+                }
+            };
+            // Without room on the card it opens as long as nothing is copied from there.
+            kept = kept.filter(|_| body.bytes.files.add(ROWS, new).is_ok()).map(|kept| kept + new.len() as u32);
+            for byte in new {
+                if rows.is_full() {
+                    return Ok(true);
+                }
+                if !rows.give(*byte) {
+                    return Ok(false);
+                }
+            }
+        }
+    }
 }
 
 /// Takes the filters off, and draws each row as it is there.
@@ -225,6 +271,14 @@ struct Rows<'a> {
 impl Rows<'_> {
     const fn is_full(&self) -> bool {
         self.pass >= if self.header.is_interlaced { INTERLACED.len() } else { WHOLE.len() }
+    }
+
+    /// How many bytes all rows have at most, with their filters.
+    fn length(&self) -> usize {
+        let Size { width, height } = self.header.size;
+        // A row of an interlaced picture ends with a whole byte too, and there are at most twice as many.
+        let rows = usize::from(height) * if self.header.is_interlaced { 2 } else { 1 };
+        (usize::from(width) * self.header.bits()).div_ceil(8) * usize::from(height) + 2 * rows
     }
 
     /// How many dots the pass has across, and how many down.

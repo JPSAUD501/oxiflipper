@@ -17,8 +17,6 @@
 
 mod measure;
 mod parts;
-mod program;
-mod stack;
 mod table;
 
 use std::env;
@@ -28,15 +26,17 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use measure::{Measure, Programs, Ways};
+use oxiflipper_pack::number;
 use oxiflipper_rescue::{PAGE, Page};
-use table::number;
 
-/// What happens when the firmware is larger than its limits. The first one that has the skeleton of the platform in it is
-/// not linked yet, and after that this is `Gate::Fails`.
-const FIRMWARE: Gate = Gate::Warns;
+/// What happens when the firmware is larger than its limits.
+const FIRMWARE: Gate = Gate::Fails;
 
 /// Flash for the firmware: from behind the part that starts it to before what it keeps, as in `firmware/memory.x`.
 const FLASH: u64 = (Page::THEME.start - Page::FIRMWARE) as u64 * PAGE as u64;
+/// What has to be left for the stack, whatever the way through the calls says, which knows nothing of the calls through a
+/// pointer. The emulator saw it 11.4 KB deep so far.
+const STACK: u64 = 14 * 1024;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Gate {
@@ -104,8 +104,13 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
 
 fn too_large(now: &Measure) -> Vec<(Gate, String)> {
     let image = &now.image;
-    let firmware = [("flash", image.flash, FLASH), ("stack", image.stack.all().bytes, image.room)]
-        .map(|(what, takes, most)| (FIRMWARE, format!("The {what} of the firmware"), takes, most));
+    let always = (image.memory + image.room).saturating_sub(STACK);
+    let firmware = [
+        ("flash", image.flash, FLASH),
+        ("stack", image.stack.all().bytes, image.room),
+        ("memory from the start", image.memory, always),
+    ]
+    .map(|(what, takes, most)| (FIRMWARE, format!("The {what} of the firmware"), takes, most));
     let parts = now.parts.iter().map(|(name, part)| {
         (Gate::Fails, format!("The part `{name}`"), part.memory, parts::kind_of(name).most(image.arena))
     });

@@ -36,7 +36,7 @@ mod subghz;
 mod taking;
 
 pub use buzzer::BuzzerDoor;
-pub use chat::Chat;
+pub use chat::Talk;
 pub use contacts::ContactsDoor;
 pub use infrared::InfraredDoor;
 pub use nfc::{Nfc, NfcDoor};
@@ -52,8 +52,8 @@ use oxiflipper_area_infrared as area_infrared;
 use oxiflipper_area_rfid as area_rfid;
 use oxiflipper_area_subghz as area_subghz;
 use oxiflipper_console::Effect;
+use oxiflipper_ports::codes::Step;
 use oxiflipper_ports::{Limits, Tone};
-use oxiflipper_subghz::Step;
 use oxiflipper_ui::{Ending, Work as _};
 
 /// What the person chose on the screens that a command follows too.
@@ -96,7 +96,7 @@ pub(crate) enum Work {
     Rfid(area_rfid::Work),
     Ibutton(area_ibutton::Work),
     Subghz(area_subghz::Work),
-    Chat(Chat),
+    Talk(Talk),
     Tone(Tone),
     Nfc(Nfc),
 }
@@ -108,7 +108,7 @@ impl Work {
             Self::Rfid(work) => work.effect(),
             Self::Ibutton(work) => work.effect(),
             Self::Subghz(work) => work.effect(),
-            Self::Chat(_) => Effect::Sends,
+            Self::Talk(_) => Effect::Sends,
             Self::Tone(_) => Effect::Changes,
             Self::Nfc(work) => work.effect(),
         }
@@ -122,10 +122,15 @@ pub(crate) enum Found {
     Rfid(area_rfid::Found),
     Ibutton(contacts::Touched),
     Subghz(area_subghz::Found),
-    Chat(chat::Talk),
     Nfc(nfc::Heard),
     /// The last one of each job that nobody stopped.
     Over(Ending),
+}
+
+impl From<Talk> for Work {
+    fn from(talk: Talk) -> Self {
+        Self::Talk(talk)
+    }
 }
 
 impl From<Tone> for Work {
@@ -155,7 +160,6 @@ areas! {
     Rfid: area_rfid::Work, area_rfid::Found;
     Ibutton: area_ibutton::Work, contacts::Touched;
     Subghz: area_subghz::Work, area_subghz::Found;
-    Chat: Chat, chat::Talk;
     Nfc: Nfc, nfc::Heard;
 }
 

@@ -49,7 +49,7 @@ impl Files {
                 self.type_name(Naming::NewFolder(Some(act)), "");
                 Change::Opened.into()
             }
-            (_, Picked::Front | Picked::Last) => Step::Give(Answer::Path(self.folder.clone())),
+            (_, Picked::Front | Picked::Last) => Step::Give(Answer::Folder(self.folder.clone())),
             (Kind::Pick, Picked::Thing(ThingAt { name, is_folder: false, .. })) => {
                 match join(self.folder.as_str(), name.as_str()) {
                     Some(path) => Step::Give(Answer::Path(path)),

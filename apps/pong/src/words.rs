@@ -14,7 +14,6 @@ pub struct Words {
     pub never: &'static str,
     pub change: &'static str,
     pub you: &'static str,
-    pub not_saved: &'static str,
 }
 
 pub const WORDS: Both<Words> = Both {
@@ -29,7 +28,6 @@ pub const WORDS: Both<Words> = Both {
         never: "Never",
         change: "Change",
         you: "You",
-        not_saved: "Not saved",
     },
     portuguese: Words {
         play: "Jogar",
@@ -42,6 +40,5 @@ pub const WORDS: Both<Words> = Both {
         never: "Nunca",
         change: "Mudar",
         you: "Você",
-        not_saved: "Não salvo",
     },
 };

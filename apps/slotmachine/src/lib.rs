@@ -7,15 +7,20 @@
 
 mod draw;
 mod game;
+mod icon;
 mod saved;
 mod words;
 
-use oxiflipper_design::{Action, Canvas, Content, Detail, Key, Line, List, Page, Row, Scroll, Touch, View, step};
-use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, OldFile, Origin, Scene, Step, Trouble, With};
-use oxiflipper_table::{GAME, Keeper, NotSaved};
+use oxiflipper_design::{
+    Action, Canvas, Content, Detail, Key, Line, List, Page, Row, Scroll, Touch, View, step, within,
+};
+use oxiflipper_kit::{
+    About, App, Both, Card, Change, Group, Language, NotSaved, OldFile, Origin, Scene, Step, Trouble, With,
+};
+use oxiflipper_table::{GAME, Keeper};
 
 use game::{BET_STEP, Game, PARTS, PICTURE, REELS, Spin, Symbol, lasts};
-use words::{WORDS, Words};
+use words::WORDS;
 
 pub struct SlotMachine {
     game: Game,
@@ -72,7 +77,8 @@ impl SlotMachine {
     }
 
     /// `space` goes before an amount.
-    fn says(&self, words: &Words, space: char) -> Option<Line> {
+    fn says(&self, language: Language, space: char) -> Option<Line> {
+        let words = WORDS.of(language);
         if self.turning.is_some() {
             return None;
         }
@@ -88,7 +94,7 @@ impl SlotMachine {
                 if cents == 0 || win >= 1_000_000 * PARTS {
                     Line::from_format(format_args!("{start}{space}{}", win / PARTS))
                 } else {
-                    Line::from_format(format_args!("{start}{space}{}{}{cents:02}", win / PARTS, words.point))
+                    language.number(format_args!("{start}{space}{}.{cents:02}", win / PARTS))
                 }
             }
         })
@@ -197,7 +203,7 @@ impl SlotMachine {
             self.screen = Screen::List { selected: step(selected, count, touch) };
             return Change::Moved;
         }
-        match self.entries().nth(selected) {
+        match self.entries().nth(within(selected, count)) {
             Some(Entry::GoOn) => {
                 self.screen = Screen::Machine;
                 Change::Returned
@@ -213,6 +219,10 @@ impl SlotMachine {
                     (self.best, self.is_new_best) = (0, false);
                 }
                 Change::Moved
+            }
+            Some(Entry::NotSaved(_)) => {
+                self.keep(with);
+                NotSaved::tried_again(self.trouble.is_none() && self.keeper.not_saved().is_none())
             }
             _ => Change::Stay,
         }
@@ -256,6 +266,7 @@ impl App for SlotMachine {
             authors: "Daniel-dev-s",
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const OLD_FILE: Option<OldFile> = Some(OldFile { from: "apps/Games/slotmachine.save", to: "slotmachine.save" });
 
@@ -294,7 +305,7 @@ impl App for SlotMachine {
         let words = WORDS.of(language);
         match &self.screen {
             Screen::Machine => {
-                let picture = |canvas: &mut Canvas<'_>| draw::draw(self, words, GAME.of(language), canvas);
+                let picture = |canvas: &mut Canvas<'_>| draw::draw(self, language, canvas);
                 let title = Line::from_format(format_args!(
                     "{}, {}: {}, {}: {}",
                     words.name,

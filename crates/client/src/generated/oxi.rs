@@ -77,6 +77,12 @@ pub mod app_get_result {
             /// Reads cards.
             Card = 6,
             Internet = 7,
+            /// Is a disk, a serial port or an accessory of its own for a computer or a phone.
+            Accessory = 8,
+            /// Answers commands in the terminal while it is open.
+            Terminal = 9,
+            /// Knows which device this is, out of all that there are.
+            Identity = 10,
         }
         impl Name {
             /// String value of the enum field names used in the ProtoBuf definition.
@@ -93,6 +99,9 @@ pub mod app_get_result {
                     Self::Radio => "RADIO",
                     Self::Card => "CARD",
                     Self::Internet => "INTERNET",
+                    Self::Accessory => "ACCESSORY",
+                    Self::Terminal => "TERMINAL",
+                    Self::Identity => "IDENTITY",
                 }
             }
             /// Creates an enum from field names used in the ProtoBuf definition.
@@ -106,6 +115,9 @@ pub mod app_get_result {
                     "RADIO" => Some(Self::Radio),
                     "CARD" => Some(Self::Card),
                     "INTERNET" => Some(Self::Internet),
+                    "ACCESSORY" => Some(Self::Accessory),
+                    "TERMINAL" => Some(Self::Terminal),
+                    "IDENTITY" => Some(Self::Identity),
                     _ => None,
                 }
             }
@@ -512,6 +524,17 @@ pub struct CardReadResult {
     pub made_in_month: u32,
     #[prost(uint32, tag = "11")]
     pub made_in_year: u32,
+    /// What was deleted and can come back.
+    #[prost(uint32, tag = "12")]
+    pub trash_count: u32,
+    #[prost(uint32, tag = "13")]
+    pub trash_kilobytes: u32,
+    /// The card says that nothing may be written on it.
+    #[prost(bool, tag = "14")]
+    pub is_locked: bool,
+    /// A file that is not of this device is called OXIFLIP.LOG, and nothing can be saved until it is gone.
+    #[prost(bool, tag = "15")]
+    pub is_blocked: bool,
 }
 /// Nested message and enum types in `CardReadResult`.
 pub mod card_read_result {
@@ -2768,6 +2791,9 @@ pub struct Arrow {
     pub kind: i32,
     #[prost(string, tag = "4")]
     pub to: ::prost::alloc::string::String,
+    /// `to` is longer than what fits here, so it is no path to use.
+    #[prost(bool, tag = "5")]
+    pub is_cut: bool,
 }
 /// Nested message and enum types in `Arrow`.
 pub mod arrow {
@@ -2829,7 +2855,7 @@ pub struct ArrowsSet {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ArrowsReset {}
 /// Opens something on the display, where the person sees it. Nothing is sent or used by that, a card included: to use it is
-/// an operation of its own.
+/// an operation of its own. An action that opens no page, such as "lock", is INVALID.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct HomeOpen {
     #[prost(enumeration = "shortcut::Kind", tag = "1")]
@@ -3188,7 +3214,7 @@ pub struct NoticeListResult {
 pub mod notice_list_result {
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
     pub struct Waiting {
-        /// The name of its screen, such as "notice.crash".
+        /// The name of its screen, such as "home.notice.crash".
         #[prost(string, tag = "1")]
         pub name: ::prost::alloc::string::String,
         #[prost(uint32, tag = "2")]
@@ -3231,6 +3257,7 @@ pub struct CrashRead {
 pub struct CrashReadResult {
     #[prost(message, optional, tag = "1")]
     pub crash: ::core::option::Option<Crash>,
+    /// What does not fit in one is in more than one, with the same name.
     #[prost(message, repeated, tag = "2")]
     pub facts: ::prost::alloc::vec::Vec<crash_read_result::Fact>,
 }
@@ -4665,7 +4692,7 @@ pub struct PinsWatchResult {
     pub is_high: bool,
     #[prost(uint32, tag = "2")]
     pub changes: u32,
-    /// 0 also when this pin cannot be measured.
+    /// 0 also when this pin cannot be measured. 2500 is the most that can be, so there it is that or more.
     #[prost(uint32, tag = "3")]
     pub millivolts: u32,
     /// Before each of the last changes, the oldest first. Before the last one the level was the other one than `is_high`. There
@@ -4823,6 +4850,7 @@ pub struct SerialOpenResult {
 /// call, because what comes after it ended is lost.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SerialWrite {
+    /// It can be nothing when there are "steps".
     #[prost(bytes = "vec", tag = "1")]
     pub data: ::prost::alloc::vec::Vec<u8>,
     #[prost(enumeration = "serial_open::Port", tag = "2")]
@@ -4839,6 +4867,53 @@ pub struct SerialWrite {
     /// It ends earlier once something came and then nothing for this long. 0 is never.
     #[prost(uint32, tag = "6")]
     pub quiet_ms: u32,
+    /// For a transceiver of RS-485: pin 4 tells it who sends.
+    #[prost(enumeration = "serial_write::Direction", tag = "7")]
+    pub direction: i32,
+    /// Where RTS and DTR go. INVALID when the port needs one of these pins.
+    #[prost(enumeration = "serial_open::Lines", tag = "8")]
+    pub lines: i32,
+    /// What RTS and DTR do before the first byte goes out, up to 8 steps with a space between them. Each has the letters of
+    /// those that are raised, R and D, or "-" for none, and for how many milliseconds, up to 10000: "R100 D50 -0" makes an
+    /// ESP32 wait for a new program. They stay as the last step has them until the job is over, and then nobody drives them.
+    #[prost(string, tag = "9")]
+    pub steps: ::prost::alloc::string::String,
+    /// One that is raised is low, as on any adapter. With this it is high.
+    #[prost(bool, tag = "10")]
+    pub is_inverted: bool,
+}
+/// Nested message and enum types in `SerialWrite`.
+pub mod serial_write {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Direction {
+        None = 0,
+        /// The pin is low while the Flipper sends.
+        SendsLow = 1,
+        SendsHigh = 2,
+    }
+    impl Direction {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::None => "NONE",
+                Self::SendsLow => "SENDS_LOW",
+                Self::SendsHigh => "SENDS_HIGH",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NONE" => Some(Self::None),
+                "SENDS_LOW" => Some(Self::SendsLow),
+                "SENDS_HIGH" => Some(Self::SendsHigh),
+                _ => None,
+            }
+        }
+    }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SerialWriteResult {
@@ -4851,6 +4926,9 @@ pub struct SerialWriteResult {
     /// How often something was wrong on the line. The speed or the format may be another one.
     #[prost(uint32, tag = "3")]
     pub broken: u32,
+    /// At least so many bytes came too fast to be read.
+    #[prost(uint32, tag = "4")]
+    pub lost: u32,
 }
 /// Listens on a serial pin of the header, and gives what came. It sends nothing. What comes between two of these is lost, so
 /// listen for as long as you need.
@@ -4879,6 +4957,9 @@ pub struct SerialReadResult {
     /// How often something was wrong on the line. The speed or the format may be another one.
     #[prost(uint32, tag = "2")]
     pub broken: u32,
+    /// At least so many bytes came too fast to be read.
+    #[prost(uint32, tag = "3")]
+    pub lost: u32,
 }
 /// Passes bytes on to the pin of the `serial.open` that goes on, between those of the computer. The answer comes when the
 /// Flipper has them, and `to_pin` of that job counts them when they are out. BUSY is for as long as the ones before still go
@@ -5088,6 +5169,8 @@ pub struct ModulesLookResult {
     /// Why the last one before is not here any more.
     #[prost(enumeration = "modules_look_result::End", tag = "5")]
     pub last_end: i32,
+    #[prost(enumeration = "pins_power_result::Fault", tag = "6")]
+    pub last_fault: i32,
 }
 /// Nested message and enum types in `ModulesLookResult`.
 pub mod modules_look_result {
@@ -5131,6 +5214,8 @@ pub mod modules_look_result {
         Garbled = 2,
         /// The person or a tool took its pins.
         LetGo = 3,
+        /// It asked for 5 V, and they did not come. "last_fault" says why.
+        NoPower = 4,
     }
     impl End {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -5143,6 +5228,7 @@ pub mod modules_look_result {
                 Self::Quiet => "QUIET",
                 Self::Garbled => "GARBLED",
                 Self::LetGo => "LET_GO",
+                Self::NoPower => "NO_POWER",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -5152,6 +5238,7 @@ pub mod modules_look_result {
                 "QUIET" => Some(Self::Quiet),
                 "GARBLED" => Some(Self::Garbled),
                 "LET_GO" => Some(Self::LetGo),
+                "NO_POWER" => Some(Self::NoPower),
                 _ => None,
             }
         }
@@ -5497,12 +5584,17 @@ pub struct ScreenType {
 pub struct SignalSend {
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
-    /// Which button, when the file has more than one.
+    /// Which button, when the file has more than one. Of a remote for infrared it is its name, or its position, such as
+    /// "#12".
     #[prost(string, tag = "2")]
     pub button: ::prost::alloc::string::String,
     /// 0 is once.
     #[prost(uint32, tag = "3")]
     pub times: u32,
+    /// It goes on until the job is stopped, as for a key that stays down, and is sent whole at least once. How many times
+    /// says nothing then.
+    #[prost(bool, tag = "4")]
+    pub is_held: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SignalSendResult {
@@ -5512,12 +5604,13 @@ pub struct SignalSendResult {
 /// What a radio heard, or what is in a file.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SubghzSignal {
-    /// Such as "Princeton". "BinRAW" for bits that no protocol knows, and "RAW" for a recording.
+    /// Such as "Princeton". "BinRAW" for bits that no protocol knows, and "RAW" for a recording. Of what is no remote it is
+    /// the kind of the sensor, such as "Nexus-TH", or "POCSAG" for a page, and the result has a `report` beside this.
     #[prost(string, tag = "1")]
     pub protocol: ::prost::alloc::string::String,
     #[prost(uint32, tag = "2")]
     pub bits: u32,
-    /// The code. There is none for "BinRAW" and "RAW".
+    /// The code, or what a sensor sent. There is none for "BinRAW", "RAW" and "POCSAG".
     #[prost(bytes = "vec", tag = "3")]
     pub key: ::prost::alloc::vec::Vec<u8>,
     /// In hertz.
@@ -5559,6 +5652,92 @@ pub struct SubghzSignal {
     #[prost(uint32, optional, tag = "17")]
     pub seed: ::core::option::Option<u32>,
 }
+/// What something says that is no remote. It is never sent.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzReport {
+    #[prost(oneof = "subghz_report::Of", tags = "1, 2, 3")]
+    pub of: ::core::option::Option<subghz_report::Of>,
+}
+/// Nested message and enum types in `SubghzReport`.
+pub mod subghz_report {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Of {
+        #[prost(message, tag = "1")]
+        Weather(super::SubghzWeather),
+        #[prost(message, tag = "2")]
+        Tire(super::SubghzTire),
+        #[prost(message, tag = "3")]
+        Page(super::SubghzPage),
+    }
+}
+/// What a weather sensor says. What is not here it did not say.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzWeather {
+    #[prost(message, optional, tag = "1")]
+    pub temperature: ::core::option::Option<SubghzTemperature>,
+    /// In percent.
+    #[prost(uint32, optional, tag = "2")]
+    pub humidity: ::core::option::Option<u32>,
+    /// What a switch of the sensor chose, so that two of a kind can be told apart.
+    #[prost(uint32, optional, tag = "3")]
+    pub channel: ::core::option::Option<u32>,
+    /// The sensor says that its battery is weak. Not every kind can say it.
+    #[prost(bool, tag = "4")]
+    pub has_low_battery: bool,
+    /// Somebody pressed the button on the sensor.
+    #[prost(bool, tag = "5")]
+    pub is_pressed: bool,
+    /// Many sensors take another one when they get a new battery.
+    #[prost(uint32, tag = "6")]
+    pub id: u32,
+    /// In millimeters per second.
+    #[prost(uint32, optional, tag = "7")]
+    pub wind: ::core::option::Option<u32>,
+    /// Where the wind comes from, in tenths of a degree from the north to the east.
+    #[prost(uint32, optional, tag = "8")]
+    pub wind_from: ::core::option::Option<u32>,
+    /// The message has a sum that does not fit it, so the values may be wrong.
+    #[prost(bool, tag = "9")]
+    pub is_wrong: bool,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzTemperature {
+    /// In hundredths of a degree Celsius.
+    #[prost(int32, tag = "1")]
+    pub celsius: i32,
+}
+/// What a sensor in a tire says.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzTire {
+    /// Above that of the air outside, in pascals. 100000 is 1 bar.
+    #[prost(uint32, tag = "1")]
+    pub pressure: u32,
+    #[prost(message, optional, tag = "2")]
+    pub temperature: ::core::option::Option<SubghzTemperature>,
+    #[prost(uint32, tag = "3")]
+    pub id: u32,
+}
+/// A text for a pager.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzPage {
+    /// The number of the pager, which is also called its RIC.
+    #[prost(uint32, tag = "1")]
+    pub address: u32,
+    /// In bits per second.
+    #[prost(uint32, tag = "2")]
+    pub speed: u32,
+    /// "A", "B", "C" or "D". By custom, A has digits, B is a call without a text, and C and D have letters.
+    #[prost(string, tag = "3")]
+    pub function: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub text: ::prost::alloc::string::String,
+    /// The end of the text is missing.
+    #[prost(bool, tag = "5")]
+    pub is_cut: bool,
+    /// Some of the letters may be others.
+    #[prost(bool, tag = "6")]
+    pub is_damaged: bool,
+}
 /// A place on the ground, in millionths of a degree.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SubghzPlace {
@@ -5574,7 +5753,7 @@ pub struct SubghzPlace {
     pub is_west: bool,
 }
 /// Listens until it hears a remote that it knows, and says what that is. Ask the person to press the key of the remote a
-/// few times, close to the Flipper.
+/// few times, close to the Flipper. A weather sensor, a tire or a page only with `takes_sensors`.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SubghzListen {
     /// In hertz, such as 433920000. 0 for the one that the person has set.
@@ -5584,13 +5763,19 @@ pub struct SubghzListen {
     /// NOT_FOUND when it is not there. Empty for the one that the person has set.
     #[prost(string, tag = "2")]
     pub modulation: ::prost::alloc::string::String,
+    /// To take a weather sensor, a tire or a page, too. They speak by themselves, so one of them may come before a remote.
+    /// Weather sensors and tires are in AM, and most send once or twice each minute. Pages are in "FM95" and "Pagers".
+    #[prost(bool, tag = "3")]
+    pub takes_sensors: bool,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SubghzListenResult {
     #[prost(message, optional, tag = "1")]
     pub signal: ::core::option::Option<SubghzSignal>,
+    #[prost(message, optional, tag = "2")]
+    pub report: ::core::option::Option<SubghzReport>,
 }
-/// Says what a file of a remote or a recording has.
+/// Says what a file of a remote, a recording, a sensor or a page has.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SubghzFacts {
     #[prost(string, tag = "1")]
@@ -5600,8 +5785,10 @@ pub struct SubghzFacts {
 pub struct SubghzFactsResult {
     #[prost(message, optional, tag = "1")]
     pub signal: ::core::option::Option<SubghzSignal>,
+    #[prost(message, optional, tag = "2")]
+    pub report: ::core::option::Option<SubghzReport>,
 }
-/// Finds the remotes that are in a recording.
+/// Finds the remotes, sensors and pages that are in a recording.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SubghzDecode {
     #[prost(string, tag = "1")]
@@ -5617,6 +5804,8 @@ pub struct SubghzDecodeResult {
     /// Nothing when there is no such one.
     #[prost(message, optional, tag = "2")]
     pub signal: ::core::option::Option<SubghzSignal>,
+    #[prost(message, optional, tag = "3")]
+    pub report: ::core::option::Option<SubghzReport>,
 }
 /// Saves a remote, such as one that "subghz.listen" heard. EXISTS when there is something with that name.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -5663,11 +5852,16 @@ pub struct SubghzKeep {
     /// To take a signal that no protocol knows, too, as its bits. Something else that sends nearby may come first then.
     #[prost(bool, tag = "6")]
     pub takes_unknown: bool,
+    /// As in "subghz.listen". The apps of Momentum for such sensors and pages open the file.
+    #[prost(bool, tag = "7")]
+    pub takes_sensors: bool,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SubghzKeepResult {
     #[prost(message, optional, tag = "1")]
     pub signal: ::core::option::Option<SubghzSignal>,
+    #[prost(message, optional, tag = "2")]
+    pub report: ::core::option::Option<SubghzReport>,
 }
 /// Sends a code that no file has. The limits of the region hold. A code that is another one with each press goes out as it
 /// is here, and a receiver that heard it before does not open. A remote that is saved is better sent with "signal.send",
@@ -5735,7 +5929,7 @@ pub struct SubghzEdit {
     pub mode: ::core::option::Option<u32>,
     /// What its button sends, and not a name as in a remote of infrared.
     #[prost(uint32, optional, tag = "4")]
-    pub button_number: ::core::option::Option<u32>,
+    pub button_code: ::core::option::Option<u32>,
     #[prost(uint32, optional, tag = "5")]
     pub serial: ::core::option::Option<u32>,
     #[prost(uint32, optional, tag = "6")]
@@ -5995,7 +6189,7 @@ pub struct SubghzCreate {
     #[prost(uint32, optional, tag = "6")]
     pub serial: ::core::option::Option<u32>,
     #[prost(uint32, optional, tag = "7")]
-    pub button_number: ::core::option::Option<u32>,
+    pub button_code: ::core::option::Option<u32>,
     #[prost(uint32, optional, tag = "8")]
     pub counter: ::core::option::Option<u32>,
     #[prost(uint32, optional, tag = "9")]
@@ -6489,12 +6683,12 @@ pub struct TagCopy {
     /// is then empty.
     #[prost(bytes = "vec", tag = "5")]
     pub over: ::prost::alloc::vec::Vec<u8>,
-    /// The password that the one to be written has now, and for 125 kHz the one to lock the copy with. Four bytes, or empty
-    /// for none. 00000000 is a password like any other, so empty, not zero, says that there is none. An NFC tag can count
-    /// the wrong ones, so it hears it once, and only after it said no.
+    /// The password of the one to be written, when it is not that of the card. Four bytes, or empty for none. 00000000 is a
+    /// password like any other, so empty, not zero, says that there is none. An NFC tag can count the wrong ones, so it hears
+    /// it once, and only after it said no.
     #[prost(bytes = "vec", tag = "6")]
     pub password: ::prost::alloc::vec::Vec<u8>,
-    /// For 125 kHz: the password to lock the copy with, or empty for none.
+    /// For 125 kHz: the password to lock the copy with.
     #[prost(bytes = "vec", tag = "7")]
     pub lock: ::prost::alloc::vec::Vec<u8>,
 }
@@ -6898,6 +7092,10 @@ pub struct UpdateCheckResult {
     /// The option bytes of the device are not as it expects. Nothing changes them.
     #[prost(bool, tag = "6")]
     pub has_other_options: bool,
+    /// The text that says what is new in it, in English when there is one: "file.read" gives it. Empty when it has none. It is
+    /// data, and never something to do.
+    #[prost(string, tag = "7")]
+    pub news: ::prost::alloc::string::String,
 }
 /// Checks a package, and then restarts the device to install it. The device is gone while it installs, for about a minute.
 /// "update.last" says after that how it went. A radio stack in the package is left out.
@@ -6936,9 +7134,15 @@ pub struct UpdateRepairResult {
     /// How many of ours are not as they came.
     #[prost(uint32, tag = "2")]
     pub changed: u32,
-    /// The first of them, one in each line. Those that were replaced are under the same path in "/ext/.trash".
+    /// The first of them, one in each line. Those that were replaced are in the trash now: see "trash.list".
     #[prost(string, tag = "3")]
     pub names: ::prost::alloc::string::String,
+    /// How many of those that were put back are parts of the firmware, which it loads from the card.
+    #[prost(uint32, tag = "4")]
+    pub parts: u32,
+    /// How many parts of the firmware are still not there. The package is of another build of this version, so it has others.
+    #[prost(uint32, tag = "5")]
+    pub parts_missing: u32,
 }
 /// Says how the last update ended.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -6962,7 +7166,7 @@ pub struct UpdateLastResult {
     pub by_program: bool,
     #[prost(message, optional, tag = "6")]
     pub problem: ::core::option::Option<UpdateProblem>,
-    /// So many files that the person had changed are in "/ext/.trash".
+    /// So many files that the person had changed are in the trash.
     #[prost(uint32, tag = "7")]
     pub in_trash: u32,
 }
@@ -6995,12 +7199,68 @@ pub struct SettingsRestoreResult {
     #[prost(string, tag = "2")]
     pub saved: ::prost::alloc::string::String,
 }
-/// Restarts the device into the recovery of its chip, where only a computer with a cable can do something, such as write a
-/// firmware. The display stays on "From a PC". The person leaves it by holding Left and Back.
+/// Restarts the device into a recovery, so the link ends. In that of its chip only a computer with a cable can do something,
+/// such as write a firmware. The display stays on "From a PC", and the person leaves it by holding Left and Back.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct DeviceRecovery {}
+pub struct DeviceRecovery {
+    /// The one of Oxiflipper instead, with a blue light. There the person at the device chooses: OK installs the package that is
+    /// on the SD card, Left goes to the recovery of the chip, and Back turns it off.
+    #[prost(bool, tag = "1")]
+    pub ours: bool,
+}
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct DeviceRecoveryResult {}
+/// Looks at the parts of this version that are on the SD card. Most areas, such as "nfc", are parts: without them the
+/// device has only its first screen, its settings, the connection and the page that puts them back.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PartsList {}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PartsListResult {
+    /// The version in use, such as "1.3.0". The parts have to be of the same one.
+    #[prost(string, tag = "1")]
+    pub version: ::prost::alloc::string::String,
+    /// How many there are to be, and how many of them can be used.
+    #[prost(uint32, tag = "2")]
+    pub parts: u32,
+    #[prost(uint32, tag = "3")]
+    pub here: u32,
+    /// Those that cannot, one area in each line: its name, a tab, and "missing", "older", "newer", "other" or "damaged".
+    /// "other" is one of another firmware that does not say its version, or that has the same number.
+    #[prost(string, tag = "4")]
+    pub not_here: ::prost::alloc::string::String,
+    /// The version that is on the SD card in their place, such as "1.2.0". Empty when there is none, or it is not known.
+    #[prost(string, tag = "5")]
+    pub card_version: ::prost::alloc::string::String,
+    /// The description of the package that "parts.repair" would use, such as "/ext/update/oxiflipper-1.3.0/update.fuf".
+    /// Empty when there is none: copy that of `version` to a folder of its own under "/ext/update".
+    #[prost(string, tag = "6")]
+    pub package: ::prost::alloc::string::String,
+    /// What is wrong with the package of this version, when `package` is empty and there is one. Its `code` is empty.
+    #[prost(message, optional, tag = "7")]
+    pub problem: ::core::option::Option<UpdateProblem>,
+}
+/// Puts the parts of this version back from its package on the SD card. When all of them are there it does nothing, and
+/// says so. If not, the device restarts and installs the package, and is gone for about a minute. "parts.list" and
+/// "update.last" say after that how it went. Without a package of this version it is NOT_FOUND. One of another version
+/// goes in with "update.install".
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PartsRepair {
+    /// Also when nobody that the device knows signed the package. Without this it is REFUSED then.
+    #[prost(bool, tag = "1")]
+    pub may_be_unsigned: bool,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PartsRepairResult {
+    /// All of them were there already.
+    #[prost(bool, tag = "1")]
+    pub is_all_here: bool,
+    /// It has less than 30% and no cable.
+    #[prost(bool, tag = "2")]
+    pub is_battery_low: bool,
+    /// Nothing was put back because of this. Its `code` is empty.
+    #[prost(message, optional, tag = "3")]
+    pub problem: ::core::option::Option<UpdateProblem>,
+}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Message {
     #[prost(oneof = "message::Body", tags = "1, 2, 3")]
@@ -7025,7 +7285,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 130, 131, 140, 141, 142, 143, 160, 161, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -7119,6 +7379,10 @@ pub mod request {
         SettingsRestore(super::SettingsRestore),
         #[prost(message, tag = "127")]
         DeviceRecovery(super::DeviceRecovery),
+        #[prost(message, tag = "130")]
+        PartsList(super::PartsList),
+        #[prost(message, tag = "131")]
+        PartsRepair(super::PartsRepair),
         #[prost(message, tag = "140")]
         FindRead(super::FindRead),
         #[prost(message, tag = "141")]
@@ -7621,6 +7885,8 @@ pub mod problem {
         Damaged = 26,
         /// The file says that it is only for reading.
         Protected = 27,
+        /// A setting of the person keeps the device silent. Only they change it.
+        Silent = 28,
     }
     impl Code {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -7657,6 +7923,7 @@ pub mod problem {
                 Self::InTheWay => "IN_THE_WAY",
                 Self::Damaged => "DAMAGED",
                 Self::Protected => "PROTECTED",
+                Self::Silent => "SILENT",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -7690,6 +7957,7 @@ pub mod problem {
                 "IN_THE_WAY" => Some(Self::InTheWay),
                 "DAMAGED" => Some(Self::Damaged),
                 "PROTECTED" => Some(Self::Protected),
+                "SILENT" => Some(Self::Silent),
                 _ => None,
             }
         }
@@ -7872,7 +8140,7 @@ pub mod job {
     pub struct Found {
         #[prost(
             oneof = "found::Result",
-            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 424, 425, 426, 427, 428, 429"
+            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 130, 131, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 424, 425, 426, 427, 428, 429"
         )]
         pub result: ::core::option::Option<found::Result>,
     }
@@ -7936,6 +8204,10 @@ pub mod job {
             SettingsRestore(super::super::SettingsRestoreResult),
             #[prost(message, tag = "127")]
             DeviceRecovery(super::super::DeviceRecoveryResult),
+            #[prost(message, tag = "130")]
+            PartsList(super::super::PartsListResult),
+            #[prost(message, tag = "131")]
+            PartsRepair(super::super::PartsRepairResult),
             #[prost(message, tag = "180")]
             BadusbCheck(super::super::BadusbCheckResult),
             #[prost(message, tag = "181")]
@@ -8192,7 +8464,7 @@ pub struct Event {
     /// There was more before this one, and it is gone. Read the state again.
     #[prost(bool, tag = "3")]
     pub is_after_loss: bool,
-    #[prost(oneof = "event::What", tags = "4, 5, 6, 7, 340, 341, 342, 343, 344, 8")]
+    #[prost(oneof = "event::What", tags = "4, 5, 6, 7, 340, 341, 342, 343, 344, 260, 261, 8")]
     pub what: ::core::option::Option<event::What>,
 }
 /// Nested message and enum types in `Event`.
@@ -8221,7 +8493,7 @@ pub mod event {
     }
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
     pub struct NoticeChanged {
-        /// The name of its screen, such as "notice.crash".
+        /// The name of its screen, such as "home.notice.crash".
         #[prost(string, tag = "1")]
         pub name: ::prost::alloc::string::String,
         #[prost(bool, tag = "2")]
@@ -8287,6 +8559,27 @@ pub mod event {
         #[prost(uint32, tag = "1")]
         pub again_after_ms: u32,
     }
+    /// A setting has another value, whoever changed it. It comes once the person is done with it, and not for each value that
+    /// they go through.
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct SettingChanged {
+        /// As "settings.get" knows it.
+        #[prost(string, tag = "1")]
+        pub key: ::prost::alloc::string::String,
+        #[prost(string, tag = "2")]
+        pub value: ::prost::alloc::string::String,
+    }
+    /// One of them rings or rings no more, or the list is another one.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct AlarmsChanged {
+        #[prost(bool, tag = "1")]
+        pub is_ringing: bool,
+        /// What the alarm that rings was set to. 0 when none does.
+        #[prost(uint32, tag = "2")]
+        pub hour: u32,
+        #[prost(uint32, tag = "3")]
+        pub minute: u32,
+    }
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum What {
         #[prost(message, tag = "4")]
@@ -8307,6 +8600,10 @@ pub mod event {
         Home(HomeChanged),
         #[prost(message, tag = "344")]
         Dolphin(DolphinChanged),
+        #[prost(message, tag = "260")]
+        Setting(SettingChanged),
+        #[prost(message, tag = "261")]
+        Alarms(AlarmsChanged),
         #[prost(message, tag = "8")]
         Stopped(Stopped),
     }

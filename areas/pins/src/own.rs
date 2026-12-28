@@ -52,17 +52,23 @@ impl Tools for Own {
         }
     }
 
-    fn ask(request: &Request<'_>, _: &Options, is_debug: bool) -> Result<(Current, Until), ProblemCode> {
+    fn ask(request: &Request<'_>, _: &Options, is_debug: bool, tool: &mut Current) -> Result<Until, ProblemCode> {
         Ok(match request {
-            Request::PinsLook => (Current::Header(Header::first()), Until::Once),
-            Request::PinsSet(set) => (Current::Control(Control::driving(drives(set, is_debug)?)), lasts(set.for_ms)),
+            Request::PinsLook => {
+                *tool = Current::Header(Header::first());
+                Until::Once
+            }
+            Request::PinsSet(set) => {
+                *tool = Current::Control(Control::driving(drives(set, is_debug)?));
+                lasts(set.for_ms)
+            }
             Request::PinsPower(power) => {
-                let tool = match power.rail {
+                *tool = match power.rail {
                     PinsPowerRail::FiveVolts => Current::Home(Home::turning(power.is_on)),
                     PinsPowerRail::ThreeVolts if is_debug => Current::Header(Header::turning(power.is_on)),
                     PinsPowerRail::ThreeVolts => return Err(ProblemCode::Invalid),
                 };
-                (tool, Until::Stopped)
+                Until::Stopped
             }
             Request::PinsWatch(PinsWatch { pin, pull, for_ms }) => {
                 let pin = numbered(*pin, is_debug).ok_or(ProblemCode::Invalid)?;
@@ -72,9 +78,13 @@ impl Tools for Own {
                     PinsWatchPull::Down => Pull::Down,
                 };
                 let until = if *for_ms == 0 { Until::Once } else { Until::After(*for_ms) };
-                (Current::Control(Control::watching(Input { pin, pull, times: *for_ms != 0 })), until)
+                *tool = Current::Control(Control::watching(Input { pin, pull, times: *for_ms != 0 }));
+                until
             }
-            Request::ModulesLook => (Current::Modules(Modules::new()), Until::Once),
+            Request::ModulesLook => {
+                *tool = Current::Modules(Modules::new());
+                Until::Once
+            }
             _ => return Err(ProblemCode::Unsupported),
         })
     }
@@ -157,6 +167,11 @@ impl Tools for Own {
                         Some(ModuleEnd::Quiet) => ModulesLookResultEnd::Quiet,
                         Some(ModuleEnd::Garbled) => ModulesLookResultEnd::Garbled,
                         Some(ModuleEnd::LetGo) => ModulesLookResultEnd::LetGo,
+                        Some(ModuleEnd::NoPower(_)) => ModulesLookResultEnd::NoPower,
+                    },
+                    last_fault: match now.last_end {
+                        Some(ModuleEnd::NoPower(why)) => fault(Supply::Failed(why)),
+                        _ => PinsPowerResultFault::None,
                     },
                 })
             }
@@ -215,7 +230,7 @@ const fn does(now: Use) -> PinsLookResultDoes {
 
 const fn fault(supply: Supply) -> PinsPowerResultFault {
     match supply {
-        Supply::Off | Supply::On => PinsPowerResultFault::None,
+        Supply::Off | Supply::Comes | Supply::On => PinsPowerResultFault::None,
         Supply::Failed(Fault::TooMuchCurrent) => PinsPowerResultFault::TooMuchCurrent,
         Supply::Failed(Fault::BatteryLow) => PinsPowerResultFault::BatteryLow,
         Supply::Failed(Fault::Charging) => PinsPowerResultFault::Charging,

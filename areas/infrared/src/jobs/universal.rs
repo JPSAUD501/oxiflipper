@@ -61,7 +61,7 @@ pub async fn run_universal(
     ending(result, tell).await
 }
 
-async fn open(files: &mut Files<'_>, path: &str, held: &mut Held, tell: &Tell<'_, Found>) -> Result<()> {
+pub(super) async fn open(files: &mut Files<'_>, path: &str, held: &mut Held, tell: &Tell<'_, Found>) -> Result<()> {
     let mut file = files.open(path_of(path)?).await?;
     if kind(files, &mut file).await? == Kind::Remote {
         return buttons(files, &mut file, held, tell).await;
@@ -217,7 +217,7 @@ async fn model_at(files: &mut Files<'_>, file: &mut File, at: u32) -> Result<Lin
     Ok(said.break_value().flatten().unwrap_or_default())
 }
 
-async fn go_through(
+pub(super) async fn go_through(
     files: &mut Files<'_>,
     unlit: Unlit<'_>,
     mut signals: Signals<'_>,

@@ -3,9 +3,10 @@
 use core::ops::Range;
 
 use oxiflipper_design::{
-    Action, Animation, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Fact, Found, Frame,
-    Graph, HEIGHT, Icon, Journey, LINE, Label, List, Marks, Message, Moment, Name, Pad, Page, Picture, Progress,
-    Question, ROW, Reached, Reading, Row, Scroll, Side, SideDoes, Tabs, Takes, Text, Turn, Value, View, WIDTH, within,
+    Action, Animation, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Face, Fact, Found, Frame,
+    Graph, Grown, HEIGHT, Icon, Journey, LINE, Label, List, Marks, Message, Moment, Name, Pad, Page, Picture, Portrait,
+    Progress, Question, ROW, Reached, Reading, Row, Scroll, Side, SideDoes, Tabs, Takes, Text, Turn, Value, View,
+    WIDTH, within,
 };
 
 use crate::VERSION;
@@ -25,7 +26,7 @@ const MOST_ROWS: usize = WIDTH / ROW as usize;
 const PICTURE: usize = WIDTH * HEIGHT / 8;
 
 /// The place of an icon here is its number, so a new one goes to the end.
-pub(crate) const ICONS: [Icon; 56] = [
+pub(crate) const ICONS: [Icon; 57] = [
     Icon::Star,
     Icon::Read,
     Icon::All,
@@ -82,10 +83,11 @@ pub(crate) const ICONS: [Icon; 56] = [
     Icon::Program,
     Icon::File,
     Icon::Disk,
+    Icon::App,
 ];
 /// How many of them each version has, from the first on. An older firmware does not know an icon that came later, so it has
 /// to know that the app is too new for it.
-pub(crate) const ICONS_OF: [usize; VERSION as usize] = [56];
+pub(crate) const ICONS_OF: [usize; VERSION as usize] = [57];
 const _: () = {
     assert!(ICONS.len() == Icon::ALL.len(), "a new icon goes to the end of `ICONS` too");
     assert!(ICONS.len() == ICONS_OF[ICONS_OF.len() - 1], "a new icon is a new version of the calls");
@@ -104,7 +106,10 @@ crosses_as!(Detail<'a> {
     7 => Carried,
     8 => Strength(level),
 });
-crosses_as!(Progress { 0 => Known(percent), 1 => Paused(percent), 2 => Unknown });
+crosses_as!(Progress { 0 => Known(percent), 1 => Paused(percent), 2 => Unknown, 3 => Left(percent) });
+crosses_as!(Grown { 0 => Calf, 1 => Adult, 2 => Old });
+crosses_as!(Face { 0 => Happy, 1 => Calm, 2 => Angry });
+crosses_whole!(Portrait { grown, face });
 crosses_whole!(Journey<'a> { heading, body, percent });
 crosses_whole!(Fact<'a> { name, value, sideways });
 crosses_whole!(Graph<'a> { number, unit, samples, threshold, marks });
@@ -308,6 +313,10 @@ fn put_message(to: &mut Writer<'_>, message: &Message<'_>) {
             to.put::<u8>(7);
             to.put(animation);
         }
+        Picture::Portrait(portrait) => {
+            to.put::<u8>(8);
+            to.put(portrait);
+        }
     }
     to.put(message.heading);
     to.put(message.body);
@@ -335,6 +344,7 @@ enum Shown<'a> {
     /// So many of the pins beside it.
     Pins(usize),
     Moving(Animation<'a>),
+    Portrait(Portrait),
 }
 
 impl<'a> Told<'a> {
@@ -349,6 +359,7 @@ impl<'a> Told<'a> {
             5 => Shown::Number(from.take()?),
             6 => Shown::Pins(from.many(&mut pins)?.len()),
             7 => Shown::Moving(from.take()?),
+            8 => Shown::Portrait(from.take()?),
             _ => return Err(Bad),
         };
         Ok(Self { picture, pins, heading: from.take()?, body: from.take()?, progress: from.take()? })
@@ -364,6 +375,7 @@ impl<'a> Told<'a> {
             Shown::Number(number) => Picture::Number(number),
             Shown::Pins(count) => Picture::Pins(&self.pins[..*count]),
             Shown::Moving(animation) => Picture::Moving(*animation),
+            Shown::Portrait(portrait) => Picture::Portrait(*portrait),
         };
         Message { picture, heading: self.heading, body: self.body, progress: self.progress }
     }
@@ -617,6 +629,13 @@ pub(crate) fn put_view(to: &mut Writer<'_>, view: &View<'_>, turn: Turn, now: u3
     }
 }
 
+/// Does this in a call of its own. The stack is small, and the compiler would give one function the room of all kinds of
+/// screens at once.
+#[inline(never)]
+fn apart<T>(work: impl FnOnce() -> T) -> T {
+    work()
+}
+
 /// Gives the screen that these bytes are to whoever draws it. All of them are looked at first, so when it is no screen
 /// nothing is given.
 ///
@@ -634,24 +653,24 @@ pub fn show(bytes: &[u8], scroll: &Scroll, show: &mut dyn FnMut(&View<'_>)) -> R
     };
     let (action, back, more) = (from.take()?, from.take()?, from.take()?);
     let (right, left, held) = (from.take()?, from.take()?, from.take()?);
-    let mut show = |from: &Reader<'_>, content| {
+    let mut show = |from: &Reader<'_>, content: Content<'_>| {
         from.clone().finish()?;
         show(&View { title, tabs, status: None, content, action, back, more, right, left, held });
         Ok(())
     };
     match from.take::<u8>()? {
-        kind @ (0 | 1) => {
+        kind @ (0 | 1) => apart(|| {
             let listed = Listed::read(from)?;
             let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| listed.show(at, show);
             let empty = listed.empty.as_ref().map(Told::message);
             let list = List { count: listed.count, selected: listed.selected, row: &row, empty };
             show(from, if kind == 0 { Content::List(list) } else { Content::Menu(list) })
-        }
-        kind @ (2 | 3) => {
+        }),
+        kind @ (2 | 3) => apart(|| {
             let told = Told::read(from)?;
             let message = told.message();
             show(from, if kind == 2 { Content::Message(message) } else { Content::Invite(message) })
-        }
+        }),
         4 => {
             let journey = from.take()?;
             show(from, Content::Journey(journey))
@@ -660,47 +679,47 @@ pub fn show(bytes: &[u8], scroll: &Scroll, show: &mut dyn FnMut(&View<'_>)) -> R
             let words = from.take()?;
             show(from, Content::Loading(words))
         }
-        6 => {
+        6 => apart(|| {
             let (icon, thing, words, by) = (from.take()?, Name(from.take()?), from.take()?, from.take()?);
             let (selected, mut answers) = (take_count(from)?, [Action::press(""); MOST_ACTIONS]);
             let answers = from.many(&mut answers)?;
             show(from, Content::Question(Question { icon, thing, words, by, answers, selected }))
-        }
-        7 => {
+        }),
+        7 => apart(|| {
             let (icon, thing) = (from.take()?, Name(from.take()?));
             let (selected, mut actions) = (take_count(from)?, [Action::press(""); MOST_ACTIONS]);
             let actions = from.many(&mut actions)?;
             show(from, Content::Found(Found { icon, thing, actions, selected }))
-        }
+        }),
         8 => {
             let pad = from.take()?;
             show(from, Content::Pad(pad))
         }
-        9 => {
+        9 => apart(|| {
             let (number, state, sends, pressed) = (from.take()?, from.take()?, from.take()?, from.take()?);
             let mut facts = [Fact::new("", ""); MOST_FACTS];
             let facts = from.many(&mut facts)?;
             show(from, Content::Value(Value { number, facts, state, sends, pressed }))
-        }
-        10 => {
+        }),
+        10 => apart(|| {
             let (text, mut words) = (from.take()?, [""; DIAL_WORDS]);
             let words = from.many(&mut words)?;
             let (selected, at) = (take_count(from)?, take_count(from)?);
             let dial = match words {
                 [] => Dial::new(text),
                 [one, other] => Dial::new(text).with_words(&[one, other], selected),
-                _ => return Err(Bad),
+                [_] | [_, _, _, ..] => return Err(Bad),
             };
             let dial = dial.on(at).ok_or(Bad)?;
             let (unit, note) = (from.take()?, from.take()?);
             show(from, Content::Dial(Dialing { dial: &dial, unit, note }))
-        }
-        11 => {
+        }),
+        11 => apart(|| {
             let mut facts = [Fact::new("", ""); MOST_FACTS];
             let facts = from.many(&mut facts)?;
             show(from, Content::Details(Details { facts, scroll }))
-        }
-        12 => {
+        }),
+        12 => apart(|| {
             let (notes, Size(before), Size(after)) = (from.take()?, from.take()?, from.take()?);
             let (mark, state) = (from.take::<Option<Size>>()?.map(|Size(mark)| mark), from.take()?);
             let (near, byte, name);
@@ -717,7 +736,7 @@ pub fn show(bytes: &[u8], scroll: &Scroll, show: &mut dyn FnMut(&View<'_>)) -> R
                 _ => return Err(Bad),
             };
             show(from, Content::Page(Page { reading, scroll, notes, before, after, mark, state }))
-        }
+        }),
         13 => {
             let graph = from.take()?;
             show(from, Content::Graph(graph))

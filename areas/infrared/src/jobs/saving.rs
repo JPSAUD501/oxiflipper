@@ -116,7 +116,6 @@ impl Entry {
     }
 }
 
-/// Gives the name of each file of signals in a folder.
 pub(super) async fn remotes(files: &mut Files<'_>, folder: Folder, tell: &Tell<'_, Found>) -> Result<()> {
     let mut from = Entries::default();
     loop {

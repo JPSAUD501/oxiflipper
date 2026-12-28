@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Drawing, LONGEST, Line, Signal, Touch, Turn, View};
+use oxiflipper_design::{Drawing, Fact, LONGEST, Line, Signal, Touch, Turn, View};
 
 use crate::{
-    About, Battery, Clock, Device, Files, Hardware, Language, News, Random, Rights, Scene, Sound, Stroke, Through,
-    Typed, Units,
+    About, Battery, Clock, Command, Device, Family, Files, Hardware, Language, Naming, News, Next, Part, Random,
+    Rights, Scene, Shipped, Sound, Stroke, Through, Typed, Units, signal::Pulse,
 };
 
 /// An external app. Its state is all it has: no heap, and nothing of the device.
@@ -14,15 +14,52 @@ pub trait App: Sized {
     const ABOUT: About;
     /// What it asks the person for. An app that only has screens and files of its own asks for nothing.
     const RIGHTS: Rights = Rights::NONE;
-    /// Its picture in the list of apps, 9 by 9 dots. Without one it has that of its [`Group`](crate::Group).
+    /// Whether it uses [`Usb`](crate::Usb) or [`Bluetooth`](crate::Bluetooth) itself. An app that only types with
+    /// [`Ask::Type`] does not, and then nothing of them is in its program, their news neither.
+    const HAS_LINKS: bool = true;
+    /// Its picture in the list of apps, 9 by 9 dots, drawn as docs/design/app-icons.md says. An app of somebody else may
+    /// have none, and then it has that of its [`Group`](crate::Group). Each of ours has one, which `crates/apps` checks.
     const ICON: Option<Drawing<'static>> = None;
     /// A file of Momentum's app from before it had a folder.
     const OLD_FILE: Option<OldFile> = None;
+    /// How many bytes it has in [`With::room`], for what is too large to be a part of its state, such as an archive that is
+    /// unpacked. They count as its memory, so an app that is too large for what is free does not open.
+    const ROOM: usize = 0;
     /// Every screen it has, and each one again when it is empty, too full or went wrong.
     const SCENES: &'static [Scene];
+    /// The files that come with it, which are not in memory while it runs.
+    const FILES: &'static [Shipped] = &[];
+    /// What a person can type in the terminal for it, with [`Right::Terminal`](crate::Right::Terminal). The line comes as a
+    /// [`News::Command`](crate::News::Command), without the word. When the app is not open, the device opens it for that one
+    /// line, with no screen, and closes it when it is [`done`](crate::Terminal::done) or the person pressed Ctrl+C. There
+    /// nobody presses a key, so nothing begins that takes one.
+    const COMMAND: Option<Command> = None;
+    /// Whether a program that the person paired can open it and lead it: see [`Leader`](crate::Leader). The device refuses
+    /// that for every other app.
+    const IS_LED: bool = false;
+
+    /// What it is before it opens, for an app that keeps more than a few kilobytes, together with [`App::begin`].
+    ///
+    /// Whatever [`App::open`] gives back is on the stack before it is in its place, two or three times over, and that stack
+    /// is a part of the app's memory for as long as it is open. This is in its place from the start.
+    const CLOSED: Option<Self> = None;
 
     /// `file` is one that the person chose elsewhere, to open with this app. Its name starts with `/`.
-    fn open(file: Option<&str>, with: &mut With<'_>) -> Self;
+    ///
+    /// An app has this one, or [`App::CLOSED`] and [`App::begin`].
+    fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
+        const { assert!(is_closed_known::<Self>(), "an app has `open`, or `CLOSED` and `begin`") };
+        let Some(mut app) = Self::CLOSED else { unreachable!() };
+        app.begin(file, with);
+        app
+    }
+
+    /// Opens the app that [`App::CLOSED`] is, with the file of [`App::open`]. It is called once, before anything else.
+    fn begin(&mut self, _file: Option<&str>, _with: &mut With<'_>) {}
+
+    /// Comes once, right after [`App::open`] and before anything is shown, when the state is in its place. What fills a
+    /// large state belongs here: what `open` changes in it before it gives it back is in memory twice.
+    fn opened(&mut self, _file: Option<&str>, _with: &mut With<'_>) {}
 
     /// Gives what is on the screen to `show`, once. It may be asked at any time, so it changes nothing.
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>));
@@ -89,9 +126,27 @@ pub trait App: Sized {
         Change::Stay
     }
 
+    /// Gives the next marks and pauses of the signal that [`SubGhz::send_made`](crate::SubGhz::send_made) or
+    /// [`Infrared::send_made`](crate::Infrared::send_made) began on this part, and says how many: up to as many as `into`
+    /// has room for, which is at most [`MADE`](crate::MADE). None is the end, and once they are all out it is
+    /// [`News::Ended`]. A mark is high, and two of the same level in a row are one that is longer.
+    ///
+    /// It is asked again and again while the ones before go out, less than 50 ms ahead of them, so what the person does is
+    /// in the signal at once. It takes 40 ms at most: a signal cannot wait, so an app that is late ends it, with
+    /// [`Refusal::NotPossible`](crate::Refusal::NotPossible). As in [`App::samples`], nothing changes on the screen.
+    fn pulses(&mut self, _part: Part, _into: &mut [Pulse], _with: &mut With<'_>) -> usize {
+        0
+    }
+
     /// Somebody set the clock, or the person writes the time in another way now: [`With::clock`] is not what it was.
     /// [`With::now`] goes on as before, so an app that waits for a time of the day works out anew when it wakes.
     fn clock_set(&mut self, _with: &mut With<'_>) -> Change {
+        Change::Stay
+    }
+
+    /// A card was put in or taken out, or the one that is there cannot be read any more. [`With::files`] says which it is.
+    /// It comes as [`App::clock_set`] does, so an app that shows what is on the card looks again.
+    fn card_changed(&mut self, _with: &mut With<'_>) -> Change {
         Change::Stay
     }
 
@@ -109,7 +164,29 @@ pub trait App: Sized {
     fn keeps_light(&self) -> bool {
         false
     }
+
+    /// The kinds of cards of 13.56 MHz that this app can explain, such as the tickets of a city. When one of them was read,
+    /// the device asks [`App::explain`] and shows the answer with the card, so the person has it without opening the app.
+    const EXPLAINS: &'static [Family] = &[];
+
+    /// What is on the card in this `.nfc` file, in the language of the person and with what matters most first: the
+    /// balance, and then the last trip. Whoever does not know the card says nothing, and then others are asked.
+    ///
+    /// The app is not open for this. It has at most [`MOST_FACTS`] facts, with about 900 bytes of words together, and what
+    /// is more is left out. Only the file is there: every use of the [`Hardware`] is refused.
+    fn explain(_file: &str, _with: &mut With<'_>, _tell: &mut dyn FnMut(Fact<'_>)) {}
 }
+
+/// Whether the app has an [`App::CLOSED`].
+pub const fn is_closed_known<A: App>() -> bool {
+    let closed = A::CLOSED;
+    let is_known = closed.is_some();
+    core::mem::forget(closed);
+    is_known
+}
+
+/// How many facts [`App::explain`] can give.
+pub const MOST_FACTS: usize = 24;
 
 /// What an app has to work with, each time that it is called.
 pub struct With<'a> {
@@ -124,11 +201,15 @@ pub struct With<'a> {
     pub turn: Turn,
     pub clock: Clock,
     pub battery: Battery,
+    /// For [`With::new_name`].
+    pub naming: Naming,
     pub random: &'a mut Random,
     pub files: &'a mut dyn Files,
     pub sound: &'a mut dyn Sound,
     pub device: &'a mut dyn Device,
     pub hardware: &'a mut dyn Hardware,
+    /// [`App::ROOM`] bytes that are the app's alone. They are zeros when it opens, and keep what it puts there.
+    pub room: &'a mut [u8],
 }
 
 /// One file that an older version of Momentum's app kept somewhere else on the card. When it is there and the app does
@@ -165,6 +246,17 @@ pub enum Change {
     /// The firmware asks the person for this, on a screen of its own, and then calls [`App::answered`]. There is one
     /// question at a time: another one takes the place of the one that is there, and only the last is answered.
     Ask(Ask),
+    /// Only from [`App::answered`]: this answer will not do, and here is why, in a sentence of at most two lines: "Only A
+    /// to Z and 2 to 7". The question stays on the screen with what the person gave, so they change a letter and do not
+    /// begin again. It is for what a question cannot say by itself.
+    /// A chosen file is not refused like this, nor what was typed on a computer: after those it is a
+    /// [`Change::Returned`].
+    Refused(&'static str),
+    /// The app closes, as when [`App::back`] has nothing to go back to, and [`App::leave`] is called.
+    Leave,
+    /// The same, and then the firmware opens this. It has to come from what the person did: from [`App::touch`],
+    /// [`App::back`] or [`App::answered`]. From anywhere else it is [`Change::Moved`], and the app stays.
+    Open(Next),
 }
 
 /// What the firmware asks a person for. It has the keyboard and the list of files, so they are the same everywhere and
@@ -182,7 +274,8 @@ pub enum Ask {
     /// soon as [`App::answered`] is over. So the app takes what it needs there.
     Secret { title: &'static str, longest: usize },
     /// A name for a file, without `ends`, which every file of the app has: ".txt". The person is offered another when
-    /// it is taken, so a file is never lost to one with the same name. `name` is there to be changed. `own` is the file
+    /// it is taken, so a file is never lost to one with the same name. `name` is there to be taken with one key or to be
+    /// changed, and a new thing gets one from [`With::new_name`]. `own` is the file
     /// on the card that has it now, as [`Answer::File`] gave it, when there is one. The new name is looked for in the
     /// folder of that file, and not taken by it. For a new file outside of the folder of the app `own` is only the
     /// folder there, with a `/` at its end: `/ext/lfrfid/`. [`file_named`](crate::file_named) puts the file together.
@@ -194,7 +287,7 @@ pub enum Ask {
     /// is for every file. With one of them the person sees the names without it. `top` is the folder that they cannot
     /// leave upwards: `/ext/subghz`, or `/ext` for all of them. `at` is a file from before, and the list opens in its
     /// folder and on it, when both are still there. What the person chooses may be read, whatever the rights of the app
-    /// are.
+    /// are. A list for certain endings leaves out the folders called `assets`, which have what comes with the firmware.
     Browse {
         title: &'static str,
         ends: &'static [&'static str],
@@ -219,6 +312,15 @@ pub enum Ask {
     /// [`App::touch`] gives for a key whose [`Action`](oxiflipper_design::Action) `sends` on the picture. From anywhere
     /// else nothing is typed, and the answer is [`End::NotAllowed`](crate::End::NotAllowed).
     Type { title: &'static str, through: Through, count: u32 },
+    /// As [`Ask::Text`], for what a person may leave out: the phone of a contact. An empty answer is an
+    /// [`Answer::Text`] too, and [`Answer::Nothing`] is still that they went back.
+    Optional { title: &'static str, longest: usize, text: Line },
+    /// Year, month and day, in the order in which this person writes them. `date` is there to be changed. The answer is
+    /// a day that the calendar has, as [`is_day`](crate::is_day) says.
+    Date { title: &'static str, date: [u16; 3] },
+    /// Hour and minute, as this person writes them. `time` is there to be changed, and goes from 0:00 to 23:59, as the
+    /// answer does.
+    Time { title: &'static str, time: [u8; 2] },
 }
 
 impl Ask {
@@ -241,10 +343,11 @@ pub struct Bytes {
 
 impl Bytes {
     pub const MOST: usize = LONGEST / 2;
+    pub const EMPTY: Self = Self { bytes: [0; Self::MOST], count: 0 };
 
     /// None is that there are more than [`Bytes::MOST`].
     pub fn new(bytes: &[u8]) -> Option<Self> {
-        let mut new = Self { count: bytes.len(), ..Self::default() };
+        let mut new = Self { count: bytes.len(), ..Self::EMPTY };
         new.bytes.get_mut(..bytes.len())?.copy_from_slice(bytes);
         Some(new)
     }
@@ -277,6 +380,10 @@ pub enum Answer<'a> {
     /// From [`Ask::Secret`].
     Secret(&'a str),
     Typed(Typed),
+    /// Year, month and day.
+    Date([u16; 3]),
+    /// Hour and minute.
+    Time([u8; 2]),
     /// The person went back.
     Nothing,
 }

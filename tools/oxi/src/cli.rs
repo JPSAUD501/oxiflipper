@@ -9,18 +9,20 @@ use std::{
     io::{self, IsTerminal, Write},
     path::PathBuf,
     process::ExitCode,
+    time::Duration,
 };
 
 use clap::{Arg, ArgAction, ArgMatches, Command, builder::PossibleValuesParser, value_parser};
 use oxiflipper_client::{
     Device, Done, Error, Found, Keys, Operation, Save, Wait, address, event, find, operations,
     oxi::{Job, job::State, problem::Code, problem::Retry},
+    pb_gui::{InputKey, InputType},
 };
 use serde_json::{Map, Value, json};
 
 use crate::{
     find as finder, log, mcp,
-    picture::Picture,
+    picture::{self, Picture},
     simulate::{Act, Clock, Simulator, WORDS},
     text, theme,
 };
@@ -54,6 +56,9 @@ const UDEV: &str = include_str!("../udev.rules");
 const SKILL: &str = include_str!("../skill/SKILL.md");
 /// Where a simulated device is when nobody says it.
 const PORT: &str = "4242";
+
+/// How often it looks whether a display is still its own.
+const GLANCE: Duration = Duration::from_millis(500);
 
 /// Does what the command line says, and gives the exit code.
 pub fn run(line: impl IntoIterator<Item = OsString>) -> ExitCode {
@@ -126,6 +131,7 @@ pub fn command() -> Command {
             "files" => vec![get(), put()],
             "find" => vec![finder::keys()],
             "log" => vec![log::command().hide(of_group.clone().all(|known| known.is_planned))],
+            "screen" => vec![draw()],
             _ => Vec::new(),
         };
         let is_planned = by_hand.iter().all(Command::is_hide_set) && of_group.clone().all(|known| known.is_planned);
@@ -205,6 +211,21 @@ fn put() -> Command {
         Arg::new("path").required(true).help("The whole path on the Flipper"),
         Arg::new("over").long("over").action(ArgAction::SetTrue).help("Writes over the file that is there"),
     ])
+}
+
+fn draw() -> Command {
+    Command::new("draw")
+        .about("Shows a picture on the display, and prints the keys, until Back or Ctrl+C")
+        .long_about(
+            "Shows a picture on the display, and prints the keys that the person presses, until Ctrl+C. The Flipper first \
+             says who has the display. Back takes it back there, and then this ends with exit code 5.",
+        )
+        .arg(
+            Arg::new("picture")
+                .required(true)
+                .value_parser(value_parser!(PathBuf))
+                .help("A PNG of 128 by 64 dots. What is dark is drawn"),
+        )
 }
 
 fn words() -> String {
@@ -330,12 +351,13 @@ fn obey(matches: &ArgMatches, is_json: bool) -> Result<Option<Code>, Error> {
         ("skill", _) => print(SKILL.trim_end()),
         ("udev", _) => print(UDEV.trim_end()),
         ("theme", Some((action, typed))) => {
-            let (made, text, is_useful) = theme::obey(action, typed)?;
-            say(&made, is_json, &text);
-            return Ok((!is_useful).then_some(Code::Failed));
+            let answer = theme::obey(action, typed)?;
+            say(&answer.value, is_json, &answer.text);
+            return Ok((!answer.is_right).then_some(Code::Failed));
         }
         ("files", Some(("get", typed))) => copy_here(&device()?, typed, is_json)?,
         ("files", Some(("put", typed))) => copy_there(&device()?, typed, is_json)?,
+        ("screen", Some(("draw", typed))) => show_there(device, typed, is_json)?,
         ("find", Some(("keys", typed))) => {
             let (made, text) = finder::make(typed, device)?;
             say(&made, is_json, &text);
@@ -522,6 +544,28 @@ fn copy_there(device: &Device, typed: &ArgMatches, is_json: bool) -> Result<(), 
     Ok(())
 }
 
+/// It only comes back when the display was taken, or could not be had.
+fn show_there(device: impl FnOnce() -> Result<Device, Error>, typed: &ArgMatches, is_json: bool) -> Result<(), Error> {
+    let from = typed.get_one::<PathBuf>("picture").cloned().unwrap_or_default();
+    let read = fs::read(&from).and_then(|file| picture::from_png(&file));
+    let picture = read.map_err(|why| Error::Here { path: from, why })?;
+    let display = device()?.lend(&picture)?;
+    loop {
+        let Some((key, r#type)) = display.key(GLANCE)? else { continue };
+        let name = key.as_str_name();
+        match r#type {
+            _ if is_json => print(&json!({ "key": name, "type": r#type.as_str_name() }).to_string()),
+            InputType::Short => print(&name.to_lowercase()),
+            InputType::Long => print(&format!("hold {}", name.to_lowercase())),
+            InputType::Press | InputType::Release | InputType::Repeat => {}
+        }
+        // On another firmware nothing else would give the person their display back.
+        if (key, r#type) == (InputKey::Back, InputType::Short) {
+            return Ok(());
+        }
+    }
+}
+
 fn given<'a>(typed: &'a ArgMatches, name: &str) -> &'a str {
     typed.get_one::<String>(name).map(String::as_str).unwrap_or_default()
 }
@@ -625,7 +669,7 @@ mod tests {
         let (_, group) = typed.subcommand().expect("a group");
         let (_, action) = group.subcommand().expect("an action");
         let operation = |name| operations().iter().find(|known| known.name == name).expect("an operation");
-        let expected = json!({ "path": "/ext/tv.ir", "button": "Power", "times": 2 });
+        let expected = json!({ "path": "/ext/tv.ir", "button": "Power", "times": 2, "is_held": false });
         assert_eq!(arguments(operation("signal.send"), action), expected);
 
         let typed = command().get_matches_from(["oxi", "tag", "read", "--technology", "nfc"]);

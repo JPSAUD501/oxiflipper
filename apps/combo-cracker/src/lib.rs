@@ -6,6 +6,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod icon;
 mod words;
 
 pub mod lock;
@@ -16,7 +17,7 @@ use oxiflipper_design::{
 use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, License, Origin, Scene, Step, With};
 
 use lock::{Code, Dial, HALVES, Lock, NUMBERS};
-use words::{WORDS, Words};
+use words::WORDS;
 
 pub struct ComboCracker {
     lock: Lock,
@@ -76,9 +77,9 @@ fn turn(number: u8, count: u8, touch: Touch) -> u8 {
 }
 
 impl ComboCracker {
-    fn code(&self, [first, second, third]: Code) -> Line {
+    fn code(&self, [first, second, third]: Code, language: Language) -> Line {
         let [first, second, third] = [first, second, third].map(|number| self.dial.number(number));
-        Line::from_format(format_args!("{} - {} - {}", first.as_str(), second.as_str(), third.as_str()))
+        language.number(format_args!("{} - {} - {}", first.as_str(), second.as_str(), third.as_str()))
     }
 
     fn touch_felt(&mut self, selected: usize, touch: Touch, is_ok: bool) -> Change {
@@ -107,11 +108,12 @@ impl ComboCracker {
         Change::Moved
     }
 
-    fn show_felt(&self, selected: usize, words: &Words, show: &mut dyn FnMut(&View<'_>)) {
+    fn show_felt(&self, selected: usize, language: Language, show: &mut dyn FnMut(&View<'_>)) {
+        let words = WORDS.of(language);
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let set = |name, value: &Line, show: &mut dyn FnMut(Row<'_>)| {
                 let row = Row::new(name, Action::press(words.change));
-                show(row.detail(Detail::Choice(value.as_str().into())));
+                show(row.detail(Detail::Choice(language.number(value.as_str()).as_str().into())));
             };
             match FELT[at] {
                 Felt::Groove(at) => set(words.grooves[at], &self.dial.number(self.lock.grooves[at]), show),
@@ -128,9 +130,10 @@ impl ComboCracker {
         show(&View::new(words.title, Content::List(list)));
     }
 
-    fn show_thirds(&self, selected: usize, words: &Words, show: &mut dyn FnMut(&View<'_>)) {
+    fn show_thirds(&self, selected: usize, language: Language, show: &mut dyn FnMut(&View<'_>)) {
+        let words = WORDS.of(language);
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-            let third = self.lock.thirds().nth(at).map(|third| self.dial.number(third));
+            let third = self.lock.thirds().nth(at).map(|third| language.number(self.dial.number(third).as_str()));
             let name = third.as_ref().map_or(words.cannot_tell, Line::as_str);
             show(Row::new(name, Action::press(words.choose)));
         };
@@ -138,10 +141,11 @@ impl ComboCracker {
         show(&View::new(words.which_third, Content::List(list)));
     }
 
-    fn show_codes(&self, third: Option<u8>, selected: usize, words: &Words, show: &mut dyn FnMut(&View<'_>)) {
+    fn show_codes(&self, third: Option<u8>, selected: usize, language: Language, show: &mut dyn FnMut(&View<'_>)) {
+        let words = WORDS.of(language);
         let count = self.lock.codes(third).count();
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match self.lock.codes(third).nth(at) {
-            Some(code) => show(Row::new(self.code(code).as_str(), Action::press(words.dial_it))),
+            Some(code) => show(Row::new(self.code(code, language).as_str(), Action::press(words.dial_it))),
             None => show(Row::new(words.none_opened, Action::press(words.see))),
         };
         let title = Line::from_format(format_args!("{count} {}", words.codes));
@@ -168,6 +172,7 @@ impl App for ComboCracker {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::Out, steps: &[] },
@@ -204,14 +209,14 @@ impl App for ComboCracker {
             show(&View { action, ..View::new(words.title, Content::Message(message)) });
         };
         match &self.screen {
-            Screen::Felt { selected } => self.show_felt(*selected, words, show),
+            Screen::Felt { selected } => self.show_felt(*selected, language, show),
             Screen::HowTo(scroll) => {
                 show(&View::new(words.help, Content::Page(Page::new(words.how_to, scroll))));
             }
-            Screen::Thirds { selected } => self.show_thirds(*selected, words, show),
-            Screen::Codes { third, selected } => self.show_codes(*third, *selected, words, show),
+            Screen::Thirds { selected } => self.show_thirds(*selected, language, show),
+            Screen::Codes { third, selected } => self.show_codes(*third, *selected, language, show),
             Screen::Dialing { code, scroll, .. } => {
-                let [first, second, third] = code.map(|number| self.dial.number(number));
+                let [first, second, third] = code.map(|number| language.number(self.dial.number(number).as_str()));
                 let [to_first, to_second, to_third, end] = words.steps;
                 let text = Line::from_format(format_args!(
                     "{to_first}{}{to_second}{}{to_third}{}{end}",
@@ -220,7 +225,7 @@ impl App for ComboCracker {
                     third.as_str()
                 ));
                 let page = Page::new(text.as_str(), scroll);
-                show(&View::new(self.code(*code).as_str(), Content::Page(page)));
+                show(&View::new(self.code(*code, language).as_str(), Content::Page(page)));
             }
             Screen::NoneOpened { .. } => tell(words.measure_again, words.measure_again_body),
             Screen::NoCode => tell(words.no_code, words.no_code_body),

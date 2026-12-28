@@ -36,10 +36,38 @@ pub const fn repair(header: u32) -> Option<[u32; COUNT]> {
 pub struct System(pub u32);
 
 impl System {
+    const LOG: u32 = 0b1111;
+    const DEBUG: u32 = 1 << 8;
+    const LOCK: u32 = 1 << 10;
     const HAND: u32 = 1 << 12;
     const LIGHT_SLEEP: u32 = 1 << 13;
     const SILENT: u32 = 1 << 14;
+    const HEAP: u32 = 0b11 << 20;
+    const IMPERIAL: u32 = 1 << 22;
     const TWELVE_HOURS: u32 = 1 << 23;
+
+    const fn with(self, flag: u32, is_on: bool) -> Self {
+        Self(if is_on { self.0 | flag } else { self.0 & !flag })
+    }
+
+    /// The number of the start, as upstream counts them.
+    pub const fn boot_number(self) -> u8 {
+        (self.0 >> 16) as u8 & 0b1111
+    }
+
+    /// The person wants to see what is for developers.
+    pub const fn is_debug(self) -> bool {
+        self.0 & Self::DEBUG != 0
+    }
+
+    pub const fn with_debug(self, is_debug: bool) -> Self {
+        self.with(Self::DEBUG, is_debug)
+    }
+
+    /// It was locked when it turned off, and starts so again.
+    pub const fn is_locked(self) -> bool {
+        self.0 & Self::LOCK != 0
+    }
 
     /// The person holds it with the left hand.
     pub const fn is_left_handed(self) -> bool {
@@ -51,8 +79,30 @@ impl System {
         self.0 & Self::LIGHT_SLEEP != 0
     }
 
+    pub const fn with_light_sleep(self, is_light: bool) -> Self {
+        self.with(Self::LIGHT_SLEEP, is_light)
+    }
+
     pub const fn is_silent(self) -> bool {
         self.0 & Self::SILENT != 0
+    }
+
+    /// Whose memory upstream counts, from nobody to all. It means nothing without a heap, and is kept for that firmware.
+    pub const fn heap_track(self) -> u8 {
+        (self.0 >> 20) as u8 & 0b11
+    }
+
+    pub const fn with_heap_track(self, track: u8) -> Self {
+        Self(self.0 & !Self::HEAP | (track as u32) << 20 & Self::HEAP)
+    }
+
+    pub const fn is_imperial(self) -> bool {
+        self.0 & Self::IMPERIAL != 0
+    }
+
+    /// 0 has the day first, 1 the month, and 2 the year.
+    pub const fn date_order(self) -> u8 {
+        (self.0 >> 24) as u8 & 0b11
     }
 
     /// The time of day has AM and PM.
@@ -62,7 +112,11 @@ impl System {
 
     /// The most that the log takes, as [`Level`](crate::log::Level) counts. 0 leaves it to the firmware.
     pub const fn log_level(self) -> u8 {
-        self.0 as u8 & 0b1111
+        (self.0 & Self::LOG) as u8
+    }
+
+    pub const fn with_log_level(self, level: u8) -> Self {
+        Self(self.0 & !Self::LOG | level as u32 & Self::LOG)
     }
 
     pub const fn log_port(self) -> LogPort {
@@ -101,6 +155,13 @@ mod tests {
         assert_eq!((system.log_level(), system.log_port()), (5, LogPort::LowPowerSerial(115_200)));
         assert!(system.is_left_handed() && system.is_silent() && system.has_twelve_hours());
         assert!(!system.sleeps_lightly());
+
+        // Debug, locked, all of the heap, miles, and the year first.
+        let system = System(0b0101 << 8 | 3 << 20 | 1 << 22 | 2 << 24);
+        assert!(system.is_debug() && system.is_locked() && system.is_imperial());
+        assert_eq!((system.heap_track(), system.date_order(), system.boot_number()), (3, 2, 0));
+        let changed = system.with_debug(false).with_light_sleep(true).with_heap_track(1).with_log_level(6);
+        assert_eq!(changed, System(6 | 0b0010_0100 << 8 | 1 << 20 | 1 << 22 | 2 << 24));
     }
 
     #[test]

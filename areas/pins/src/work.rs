@@ -4,7 +4,8 @@
 
 use oxiflipper_design::{Line, Text};
 pub use oxiflipper_ports::{
-    Bridge, Broken, Computer, Fault, Holder, ModuleEnd, Passed, Pin, PinSet, Pull, SerialLine, Supply, Taken, Uart, Use,
+    Bridge, Broken, Computer, Fault, Holder, ModuleEnd, Passed, Pin, PinSet, Pull, SerialLine, Supply, Taken, Uart,
+    Unread, Use,
 };
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_ui::options::{Rgb, Value};
@@ -132,6 +133,8 @@ impl Drive {
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Talk {
     pub line: SerialLine,
+    /// What RTS and DTR do before that, one after the other. They stay as the last one has them.
+    pub steps: [Option<Raised>; Self::STEPS],
     /// It can be nothing.
     pub says: Many<{ Self::MOST }>,
     /// In milliseconds, from when all was said. Without one it goes on.
@@ -140,8 +143,22 @@ pub struct Talk {
     pub quiet: Option<u32>,
 }
 
+/// Which of the two lines are raised, and for how many milliseconds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+pub struct Raised {
+    pub rts: bool,
+    pub dtr: bool,
+    pub ms: u16,
+}
+
 impl Talk {
     pub const MOST: usize = 512;
+    pub const STEPS: usize = 8;
+
+    /// Whether the other side sees anything of it.
+    pub fn is_sending(&self) -> bool {
+        !self.says.bytes().is_empty() || self.steps.iter().any(Option::is_some)
+    }
 }
 
 /// Some registers of a chip.
@@ -207,7 +224,7 @@ impl oxiflipper_ui::Work for Work {
             Does::FindChips | Does::ReadChip(_) | Does::FindSfp => Effect::Listens,
             Does::Drive(drive) if !drive.is_driving() => Effect::Listens,
             Does::Hear { echoes: false, .. } | Does::HearDoor { gives_power: false } => Effect::Listens,
-            Does::Talk(talk) if talk.says.bytes().is_empty() => Effect::Listens,
+            Does::Talk(talk) if !talk.is_sending() => Effect::Listens,
             Does::Power { .. } | Does::Drive(_) | Does::Bridge { .. } | Does::WriteChip { .. } => Effect::Sends,
             Does::Hear { .. } | Does::Talk(_) | Does::HearDoor { .. } => Effect::Sends,
             Does::FiveVolts | Does::LowRail { .. } => Effect::Sends,
@@ -229,14 +246,14 @@ impl oxiflipper_ui::Work for Work {
                     .filter(is_used)
                     .map(of)
                     .chain(waves)
-                    .chain(drive.reads.map(|input| of(input.pin))))
+                    .chain(drive.reads.map(|input| heard(input.pin))))
             }
-            Does::Bridge { how, .. } => {
-                let selects = how.sends_high.map(|_| Pin::A4);
-                let pins = how.lines.into_iter().flatten().chain(selects);
-                all([port(how.uart)].into_iter().chain(pins.map(of)))
+            Does::Bridge { how: Bridge { uart, lines, sends_high, .. }, .. }
+            | Does::Hear { line: SerialLine { uart, lines, sends_high, .. }, .. }
+            | Does::Talk(Talk { line: SerialLine { uart, lines, sends_high, .. }, .. }) => {
+                let turns = sends_high.map(|_| Needs::PIN_A4);
+                all([port(*uart)].into_iter().chain(lines.iter().flatten().copied().map(of)).chain(turns))
             }
-            Does::Hear { line, .. } | Does::Talk(Talk { line, .. }) => port(line.uart),
             Does::FindChips | Does::ReadChip(_) | Does::WriteChip { .. } | Does::FindSfp => Needs::I2C,
             // One of its wires is the contact of the iButton.
             Does::HearDoor { .. } => all([Needs::IBUTTON, Needs::PIN_A7, Needs::PIN_A4]),
@@ -298,6 +315,15 @@ const fn of(pin: Pin) -> Needs {
     }
 }
 
+/// The same, for one that somebody listens to.
+const fn heard(pin: Pin) -> Needs {
+    match pin {
+        // What says that it changed is the bench's, and without it most changes go by unseen.
+        Pin::B2 => Needs::EDGES_B2,
+        pin => of(pin),
+    }
+}
+
 const fn port(uart: Uart) -> Needs {
     match uart {
         Uart::First => Needs::SERIAL,
@@ -305,8 +331,9 @@ const fn port(uart: Uart) -> Needs {
     }
 }
 
+/// What two of them share is in the first one.
 fn all(needs: impl IntoIterator<Item = Needs>) -> Needs {
-    needs.into_iter().fold(Needs::NOTHING, Needs::or)
+    needs.into_iter().fold(Needs::NOTHING, |all, one| all.and(one).unwrap_or(all))
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
@@ -348,6 +375,8 @@ pub enum Found {
     /// There is none while nothing is there, or what is there makes no sense.
     Sfp(Result<Module, NoModule>),
     Code(Code),
+    /// Something came from the reader of doors, and it is no code.
+    Unread(Unread),
     Modules(Expansion),
     FreeName(Line),
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{
-    Animation, Drawing, Icon,
+    Animation, Drawing, Icon, Portrait,
     action::{Action, ROW},
     brand::MARK,
     canvas::{Area, Canvas},
@@ -38,6 +38,8 @@ pub enum Picture<'a> {
     /// The same for one that moves: what the person has to do with the device, or what it is doing now. It goes on for
     /// as long as it is there.
     Moving(Animation<'a>),
+    /// The dolphin of the person, as old as it is by now.
+    Portrait(Portrait),
     /// The one number that all of it is about, with the words under it: a code to type somewhere else, the time that an
     /// alarm is for. Unlike the others it does not give way to the words, because it is what the person came for.
     Number(&'a str),
@@ -53,6 +55,9 @@ pub enum Progress {
     Known(u8),
     /// The same for a job that stands still, because the person stopped it.
     Paused(u8),
+    /// What is left of a time that goes by, from 100 to 0. It gets shorter, and nothing goes through it, because nothing
+    /// is being done.
+    Left(u8),
     Unknown,
 }
 
@@ -92,6 +97,7 @@ impl Picture<'_> {
             Self::Dolphin => (MARK.width(), MARK.height()),
             Self::Large(drawing) => (drawing.width(), drawing.height()),
             Self::Moving(animation) => (animation.width(), animation.height()),
+            Self::Portrait(_) => (Portrait::SIZE, Portrait::SIZE),
             Self::Number(number) => (numerals_width(number), NUMERAL_HEIGHT),
             Self::Pins(_) => (0, 0),
         }
@@ -117,16 +123,17 @@ impl Picture<'_> {
             Self::Icon(Icon::Warning) => {
                 // It shakes its head.
                 let aside = [2, -2, 1].get((canvas.moment().age / STEP) as usize).copied().unwrap_or(0);
-                canvas.draw_large(Icon::Warning.drawing(), x + aside, y);
+                canvas.draw_large(&canvas.icon(Icon::Warning), x + aside, y);
             }
-            Self::Icon(icon) => canvas.draw_large(icon.drawing(), x, y),
+            Self::Icon(icon) => canvas.draw_large(&canvas.icon(*icon), x, y),
             Self::Dolphin => motion::draw_mark(canvas, x, y, canvas.moment().age),
             Self::Large(drawing) => canvas.draw(drawing, x, y),
             Self::Moving(animation) => canvas.draw(&animation.at(canvas.moment().age), x, y),
+            Self::Portrait(portrait) => portrait.draw(canvas, x, y),
             // They are over their words, and not beside them: see `Message::draw_under`.
             Self::Number(_) | Self::Pins(_) => {}
             Self::Emitting(icon) | Self::Receiving(icon) => {
-                canvas.draw_large(icon.drawing(), x, y);
+                canvas.draw_large(&canvas.icon(*icon), x, y);
                 let comes_in = matches!(self, Self::Receiving(_));
                 let step = (canvas.moment().age / (3 * STEP) % 3) as i32;
                 // The one beside the picture, both, and the one far from it. It is the other way round when they come
@@ -150,7 +157,8 @@ impl Picture<'_> {
 fn draw_check(canvas: &mut Canvas<'_>, x: i32, y: i32) {
     let step = (canvas.moment().age / STEP) as i32;
     let seen = [7, 13].get(step as usize).copied().unwrap_or(2 * Icon::SIZE);
-    canvas.part(Area::new(x, y, seen, 2 * Icon::SIZE)).draw_large(Icon::Check.drawing(), 0, 0);
+    let check = canvas.icon(Icon::Check);
+    canvas.part(Area::new(x, y, seen, 2 * Icon::SIZE)).draw_large(&check, 0, 0);
     if (2..5).contains(&step) {
         for (left, top, dx, dy) in BURST {
             for at in step - 2..step {
@@ -213,7 +221,7 @@ impl Message<'_> {
         canvas.write_lines(self.body, words, Align::Center, Weight::Regular);
     }
 
-    fn draw_progress(&self, canvas: &mut Canvas<'_>, area: &mut Area) {
+    pub(crate) fn draw_progress(&self, canvas: &mut Canvas<'_>, area: &mut Area) {
         if let Some(progress) = self.progress {
             // Two dots under it, and one over it, which with the air of the last line of text is as much.
             let place = area.take_bottom(ROW - 1).inset(4, 0);
@@ -264,6 +272,8 @@ impl Message<'_> {
                 _ if area.height >= 36 => 44,
                 // With a wave on each side.
                 Picture::Emitting(_) | Picture::Receiving(_) => 32,
+                // Its beak would touch the words.
+                Picture::Portrait(_) => Portrait::SIZE + 6,
                 _ => 28,
             });
             let room = place.width;
@@ -283,7 +293,7 @@ impl Message<'_> {
 
 impl Progress {
     pub(crate) fn draw(self, canvas: &mut Canvas<'_>) {
-        let (Self::Known(percent) | Self::Paused(percent)) = self else {
+        let (Self::Known(percent) | Self::Paused(percent) | Self::Left(percent)) = self else {
             return motion::swim(canvas, canvas.moment().age);
         };
         canvas.outline(canvas.area());
@@ -305,8 +315,9 @@ impl Progress {
 }
 
 impl Journey<'_> {
+    /// Without a [`View`](crate::View), for a program that has no room for one.
     #[inline(never)]
-    pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
         [self.heading, self.body].into_iter().for_each(|words| canvas.aim_with_words(words));
         let portrait = canvas.is_portrait();
         let mut area = canvas.area().inset(2, 0);

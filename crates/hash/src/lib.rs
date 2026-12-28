@@ -1,17 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! SHA-256, for the security key, for the keys of a tag that is looked for and for the modules of the firmware. The chip
+//! The sums of a whole file: [`Sha256`], [`Sha512`], [`Sha1`], [`Md5`], [`Crc32`] and [`Adler32`]. The bytes come in pieces of any size. Of
+//! something short, [`sha256`], [`ripemd160`] and [`keccak256`] take all of it at once. The short sums at the end of a message are in `crates/signal`.
+//!
+//! SHA-256 is for the security key, for the keys of a tag that is looked for and for the modules of the firmware. The chip
 //! has no peripheral for it, and the usual crate takes 7 KB there because it writes out every round. It does not branch on
 //! what it is given.
-//!
-//! And MD5, which only tells files apart: see [`Md5`].
 
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod adler32;
+mod crc32;
+mod keccak256;
 mod md5;
+mod ripemd160;
+mod sha1;
+mod sha512;
 
+pub use adler32::Adler32;
+pub use crc32::Crc32;
+pub use keccak256::keccak256;
 pub use md5::Md5;
+pub use ripemd160::ripemd160;
+pub use sha1::Sha1;
+pub use sha512::Sha512;
 
 const START: [u32; 8] =
     [0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A, 0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19];
@@ -28,6 +41,7 @@ const ROUNDS: [u32; 64] = [
 ];
 
 /// A hash of bytes that come in pieces.
+#[derive(Clone)]
 pub struct Sha256 {
     state: [u32; 8],
     block: [u8; 64],

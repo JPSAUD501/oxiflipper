@@ -24,7 +24,7 @@
         "maximum": 4294967295,
         "description": "How the counter moves with each press of this remote. 0 is one more each time. Some kinds have others, which go through a few numbers again and again: KeeLoq up to 6, CAME Atomo up to 3, Nice FloR-S and Alutech AT-4N up to 2."
       },
-      "button_number": {
+      "button_code": {
         "type": "integer",
         "minimum": 0,
         "maximum": 4294967295,
@@ -66,7 +66,7 @@
           "protocol": {
             "type": "string",
             "maxLength": 32,
-            "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording."
+            "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording. Of what is no remote it is the kind of the sensor, such as \"Nexus-TH\", or \"POCSAG\" for a page, and the result has a `report` beside this."
           },
           "bits": {
             "type": "integer",
@@ -77,7 +77,7 @@
             "type": "string",
             "contentEncoding": "base64",
             "maxLength": 12,
-            "description": "The code. There is none for \"BinRAW\" and \"RAW\"."
+            "description": "The code, or what a sensor sent. There is none for \"BinRAW\", \"RAW\" and \"POCSAG\"."
           },
           "frequency": {
             "type": "integer",

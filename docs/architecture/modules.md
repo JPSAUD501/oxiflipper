@@ -63,6 +63,8 @@ A file begins with a mark, the number of its build and the version of the firmwa
 | `Unread` | The card gave an error, which comes with it. |
 | `Unknown` | This firmware has no module of that name. |
 
+What a person sees then, and how the files come back, is in [Update and recovery](update.md#the-parts-on-the-card).
+
 Until every byte is right, nothing of the file runs, and after a refusal its memory is free. The hash is also there to find a mistake of a card. It does not keep out someone who can write to flash.
 
 **While a module loads, everything else goes on.** The loader gives way after each 512 bytes, also when the file never makes it wait. To hash that many takes 50,000 instructions, so other work waits for about a millisecond at most, however large the module is. Back can stop it there, and then its memory is free too.
@@ -71,7 +73,7 @@ Until every byte is right, nothing of the file runs, and after a refusal its mem
 
 ## Memory
 
-[`memory.x`](../../firmware/memory.x) gives the first 80 KB of RAM to what is always there, with the stack at their end. The other 112 KB are the arena, for modules and for what an open area holds, whether its code is in flash or not. Each thing gets the lowest gap that it fits in and stays there, because it has addresses of itself. Today what is always there takes 46 KB without the stack, and 22 of them are the shell with the first screen and room for the areas that show today. The deepest that the stack gets is while the shell is made, because it is there once more until it is in its place. When the shell holds only the areas that are open, the arena gets 24 KB of this back.
+[`memory.x`](../../firmware/memory.x) gives the first 56 KB of RAM to what is always there, with the stack at their end. The other 136 KB are the arena, for modules and for what an open area holds, whether its code is in flash or not. Each thing stays where it is, because it has addresses of itself. What the person opens gets the lowest gap that it fits in. What works beside it, such as a serial port or the session of a program, gets the highest, so that what they leave free stays in one piece. [What the border rests on](overview.md#decisions) says why it is there and not elsewhere.
 
 **The last 3 KB of the arena are the stack of who writes down a crash.** Nothing goes on after that, so it costs no memory of its own, and whatever was there is lost. An app can have closed that memory with the protection, and DMA can still write a signal there, so [`crash.rs`](../../firmware/src/crash.rs) turns off the protection and every channel of DMA before it puts anything on that stack.
 
@@ -79,7 +81,8 @@ The arena is where it is so that the memory protection of the chip can cover it 
 
 | Region | Size | Eighths that are left out | What it covers |
 | --- | --- | --- | --- |
-| `0x20010000` | 64 KB | the first two | 48 KB, from `0x20014000` |
+| `0x2000C000` | 16 KB | the first four | 8 KB, from `0x2000E000` |
+| `0x20010000` | 64 KB | none | 64 KB, from `0x20010000` |
 | `0x20020000` | 128 KB | the last four, which are the second core's | 64 KB, to `0x20030000` |
 
 With three, the arena can start at any multiple of 2 KB from `0x2000C000` to `0x20010000`, and of 4 KB from there to `0x20018000`.
@@ -116,6 +119,8 @@ The call itself costs the same everywhere. A generic one carries its drivers wit
 
 To hear a pulse takes 2,503 instructions with the protocols at hand and 2,501 through the port. What they remember while they listen, 1,104 bytes, is made by whoever starts the job, so it is no `static`. A screen never asks them: what a protocol says about a code comes along with the code, from the work that found it.
 
+What hears weather sensors, tires and pages is behind [`Ears`](../../crates/ears/src/lib.rs) for the same reason. It is 14,896 bytes in the flash of the firmware and 848 bytes beside the job, and what the area does while it listens went from 115,288 to 105,464 bytes with it. It is a port of its own because these are never sent, and few works listen for them.
+
 **A screen crosses as a [`View`](../../crates/design/src/view.rs),** lent to whoever draws it. A module that draws by itself has a copy of all that `design` can draw: 70,000 bytes more.
 
 **An area opens with its `Default`, and not from a constant.** A constant is in the file whole, with every zero of a list that is still empty. It was 4 KB of infrared.
@@ -126,6 +131,6 @@ To hear a pulse takes 2,503 instructions with the protocols at hand and 2,501 th
 
 - **In flash:** the loader takes 3.3 KB, and what the firmware knows of a part some 90 bytes. 560 of them are the SHA-256 of `crates/hash`, which others use too.
 - **In time:** 100 instructions for each byte, so at least 130 ms on the chip for Bad USB, and then the card, which nobody has measured.
-- **In RAM:** the list of Bad USB takes 68,488 bytes and a script 73,632, the pins alone 57,016 and what is wired to them 81,096. Those of NFC take from 35,509 to 92,226. A work takes at most 4,312 more while it goes on. With 112 KB of arena a part may take 71,424, so `cargo budget` finds the second of Bad USB and of Pins too large, and 28 of NFC. With 136 KB it may take 96,000, and all of them fit.
+- **In RAM:** the list of Bad USB takes 68,944 bytes and a script 74,032, the pins alone 59,760 and what is wired to them 84,960. Those of NFC take from 35,509 to 92,226. A work takes at most 3,256 more while it goes on. A part may take 96,000 of the arena, and `cargo budget` stops at one that takes more.
 - **On the card:** the 34 parts of NFC take 2.8 MB, because the picture of a screen and the reader of a file are in each. Fewer and larger ones do not fit in memory.
 - **To open it again** nothing is loaded while the part is still there, and its state is not in it but in the room of the area. Once it is gone it comes from the card anew, with nothing of before.

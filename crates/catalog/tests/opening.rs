@@ -14,16 +14,18 @@ use oxiflipper_area_home as home;
 use oxiflipper_area_subghz as subghz;
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Line, Turn};
-use oxiflipper_ports::{Desk, Files, ImageSlot, Slot, serve};
+use oxiflipper_ports::{Desk, Files, ImageSlot, Slot, mods::Mods, serve};
 use oxiflipper_pretend::{Device as Hardware, Small, Tasks};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode, Request, ScreenContent, SignalSend};
 use oxiflipper_storage::{Stamp, Storage};
 use oxiflipper_subghz::{Code, Engine, Protocol, Secret};
 use oxiflipper_ui::{By, Ending, Language, Order, Target, Told, Waited};
 
-mod device;
+use crate::device;
+use crate::shelf;
 
 use device::{Device, Held, System};
+use shelf::Pretend;
 
 const GATE: &str = "/ext/subghz/Gate.sub";
 
@@ -51,7 +53,13 @@ impl World {
             let mut tasks = Tasks::new();
             tasks.add(async {
                 let storage = RefCell::new(Storage::new(self.hardware.card.clone()));
-                serve(async || storage.borrow_mut(), &[&self.desks[0], &self.desks[1]], &self.hardware.clock).await
+                serve(
+                    async || storage.borrow_mut(),
+                    &[&self.desks[0], &self.desks[1]],
+                    Box::leak(Box::default()),
+                    &self.hardware.clock,
+                )
+                .await
             });
             tasks.add(async {
                 Slot::new(&self.desks[1]).mount().await.expect("a card");
@@ -90,8 +98,9 @@ impl World {
         let (told, ending) = match &order.work {
             Work::Home(work) => {
                 let mut told = Vec::new();
-                let mut files = Files::new(&self.desks[0]);
-                let done = self.on_card(home::run(&mut files, work, &System::has_screen, &mut |found| {
+                let shelf = Pretend::new();
+                let (files, mods) = (&mut Files::new(&self.desks[0]), &mut Mods::new(&shelf));
+                let done = self.on_card(home::run(files, mods, work, &System::has_screen, &mut |found| {
                     told.push(Found::Home(found))
                 }));
                 (told, done.map_or_else(Ending::Failed, |()| Ending::Done))
@@ -149,7 +158,7 @@ impl World {
             let mut tasks = Tasks::new();
             tasks.add(async {
                 let storage = RefCell::new(Storage::new(self.hardware.card.clone()));
-                serve(async || storage.borrow_mut(), &[&self.desks[0]], clock).await
+                serve(async || storage.borrow_mut(), &[&self.desks[0]], Box::leak(Box::default()), clock).await
             });
             tasks.add(async {
                 Slot::new(&self.desks[0]).mount().await.expect("a card");
@@ -309,7 +318,7 @@ fn a_part_that_does_not_come_is_said_and_tried_again() {
 
 #[test]
 fn an_operation_waits_for_its_part() {
-    let request = Request::SignalSend(SignalSend { path: GATE, button: "", times: 2 });
+    let request = Request::SignalSend(SignalSend { path: GATE, button: "", times: 2, is_held: false });
     let mut port = Port::new();
     port.world.memory.takes(400);
     let number = 1000;
@@ -350,7 +359,7 @@ fn an_errand_comes_back_to_who_asked() {
     port.wait(300);
     port.device.shell.open("infrared", None).expect("it is there");
     port.wait(3000);
-    port.press(Key::Ok);
+    port.choose("Saved ones");
     assert_eq!(port.device.screen(), "files.pick");
     port.choose("TV.ir");
     assert_eq!(port.world.remote.as_ref().map(Line::as_str), Some("/ext/infrared/TV.ir"));
@@ -375,7 +384,10 @@ fn one_question_loads_at_most_one_part() {
     for card in System::cards() {
         opens(card.name, None);
         card.entries.iter().for_each(|entry| opens(&format!("{}.{}", card.name, entry.name), None));
-        card.files.iter().for_each(|ending| opens("", Some(&format!("/ext/apps/A{ending}"))));
+        card.files.iter().for_each(|files| {
+            let (folder, ending) = files.split_once('*').unwrap_or(("apps/", files));
+            opens("", Some(&format!("/ext/{folder}A{ending}")));
+        });
     }
     // What nobody has is nobody's.
     let mut port = Port::new();

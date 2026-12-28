@@ -141,6 +141,7 @@ pub fn kind_of(path: &str) -> Option<Kind> {
         (".ir", kind(Both("Infrared remote", "Controle remoto"), Icon::Remote)),
         (".wav", of_mod(Both("Sound", "Som"), Icon::Sound, "WAV Player")),
         (".fuf", kind(Both("Firmware", "Firmware"), Icon::Update)),
+        (".oxi", kind(Both("Mod", "Mod"), Icon::App)),
         (".fap", kind(Both("Mod of others", "Mod de outros"), Icon::Mod)),
         (IMAGE, kind(Both("Disk image", "Imagem de disco"), Icon::Disk)),
         (".js", kind(Both("Script", "Script"), Icon::Program)),

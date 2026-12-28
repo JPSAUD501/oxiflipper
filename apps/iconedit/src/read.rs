@@ -4,12 +4,12 @@
 
 use core::iter::Peekable;
 
-use oxiflipper_design::Line;
+use oxiflipper_archive::expand;
+use oxiflipper_design::{Line, cut};
 use oxiflipper_kit::{Files, Trouble, file_named};
 
 use crate::{
     album::{Album, FIRST_RATE, LONGEST_SIDE, RATES, Size, trim},
-    packed::open_icon,
     png::{self, Rule, SIGNATURE},
     store::{Format, SPEED},
 };
@@ -116,7 +116,7 @@ fn read_bmx(head: [u8; 8], source: &mut Source<'_>, free: &mut [u8]) -> Result<F
     }
     let rows = &mut free[..size.bytes()];
     rows.fill(0);
-    let is_whole = open_icon(&mut source, rows);
+    let is_whole = expand(&mut source, rows) == Some(rows.len());
     trim(size, rows);
     Ok(single(Format::Bmx, size, is_whole))
 }
@@ -145,7 +145,7 @@ fn read_code(source: &mut Source<'_>, free: &mut [u8]) -> Result<Found, Fault> {
         frame.fill(0);
         let mut list = List { first: tokens.next_list(), tokens: &mut tokens };
         is_whole &= if facts.is_icon {
-            open_icon(&mut list, frame)
+            expand(&mut list, frame) == Some(frame.len())
         } else {
             frame.iter_mut().all(|row| list.next().map(|byte| *row = byte).is_some())
         };
@@ -333,7 +333,7 @@ fn read_speed(files: &mut dyn Files, folder: &str) -> Result<Option<u8>, Fault> 
 fn numbered(name: &str) -> Option<(&str, u32)> {
     let (name, end) = name.split_at_checked(name.len().checked_sub(4)?)?;
     let stem = name.trim_end_matches(|letter: char| letter.is_ascii_digit());
-    let number = name[stem.len()..].parse().ok()?;
+    let number = cut(name, stem.len()..).parse().ok()?;
     end.eq_ignore_ascii_case(Format::Png.ending()).then_some((stem, number))
 }
 
@@ -402,8 +402,8 @@ fn read_folder(
 }
 
 /// A file, byte by byte.
-struct Source<'a> {
-    files: &'a mut dyn Files,
+pub struct Source<'a> {
+    pub(crate) files: &'a mut dyn Files,
     name: &'a str,
     /// Where the next piece starts.
     from: u32,

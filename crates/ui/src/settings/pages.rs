@@ -86,7 +86,7 @@ options! {
         pub hint: bool = true => Both("How to open it", "Como abrir"),
         /// It goes on behind the time.
         pub dolphin: bool = false => Both("Dolphin behind", "Golfinho atrás"),
-        /// A cover comes down.
+        /// The dolphin behind moves, for as long as somebody can see it. Without this it stands still.
         pub motion: bool = true => Both("Motion", "Movimento"),
     }
 }
@@ -116,7 +116,7 @@ options! {
         /// Where the device starts, and where Back ends.
         pub opens_on: OpensOn = OpensOn::Favorites => Both("Opens on", "Abre em"),
         /// How far the first start came. At its end it never comes back by itself.
-        pub start: Number<0, 5> = Number::near(0) => Both("First start", "Primeiro início"),
+        pub start: Number<0, 6> = Number::near(0) => Both("First start", "Primeiro início"),
         /// The person was told what the arrows do on the screen of the dolphin.
         pub knows_arrows: bool = false => Both("Arrows explained", "Setas explicadas"),
     }

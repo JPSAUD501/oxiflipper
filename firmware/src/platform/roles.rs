@@ -22,7 +22,7 @@ use embassy_sync::{
 };
 use embassy_time::{Duration, Timer, with_timeout};
 use oxiflipper_bluetooth::{Beacon, RootKeys};
-use oxiflipper_ports::{LinkTrouble, Silent};
+use oxiflipper_ports::{LinkTrouble, Silent, Unkept};
 use oxiflipper_second_core::{
     About, BeaconOf, Book, Claim, Device, Known as Paired, Me, Role, Roster, Shelf, Table, Taken, Trouble, Use, Wish,
 };
@@ -40,6 +40,8 @@ const WAITING: usize = 6;
 const HEARD_WITHIN: Duration = Duration::from_secs(1);
 /// A role that could not begin is tried again then.
 const AGAIN_AFTER: Duration = Duration::from_secs(1);
+/// How often a book that the store has no room for yet is given to it again, once a second.
+const TRIES: u32 = 5;
 
 pub struct Roles {
     bluetooth: &'static Bluetooth,
@@ -187,6 +189,11 @@ impl Roles {
         let claim = self.change(|now| now.table.take(who, what, takes_over))?;
         self.wake();
         Ok(Hold { roles: self, claim })
+    }
+
+    /// Whether somebody has it, for something else than the phones.
+    pub fn is_taken(&self) -> bool {
+        self.look(|now| now.table.claim().is_some())
     }
 
     /// Takes the radio from who has this name. False when it is not the one that has it.
@@ -436,10 +443,20 @@ impl<D: Fn() -> Stamp> Owner<'_, D> {
 
     /// Keeps an open book, on the device and then on the card.
     async fn keep(&mut self, book: Option<Book>, mut known: Known) {
-        let (Some(book), Some(sheet)) = (book, known.sheet()) else { return };
-        let kept = self.shelf.keep(book, sheet);
-        // The second core waits for it.
-        drop(known);
+        let Some(book) = book else { return };
+        let mut left = TRIES;
+        let kept = loop {
+            let Some(sheet) = known.sheet() else { return };
+            let kept = self.shelf.keep(book, sheet);
+            // The second core waits for it.
+            drop(known);
+            if kept != Err(Unkept::NotYet) || left == 0 {
+                break kept;
+            }
+            left -= 1;
+            Timer::after_secs(1).await;
+            (known, _) = self.giver.sheet().await;
+        };
         match kept {
             Ok(false) => {}
             Ok(true) => self.write(book).await,

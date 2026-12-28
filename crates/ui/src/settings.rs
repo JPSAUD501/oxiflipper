@@ -11,7 +11,7 @@ use oxiflipper_stays::Stays;
 use crate::{
     lock::{Code, Tries},
     options,
-    options::{Choice, Counts, Groups, Number, Options, Setting, Unset, Value, give, read},
+    options::{Choice, Counts, Group, Groups, Listed, Number, Options, Setting, Unset, Value, all_of, give, read},
     words::{self, Both, Language, common},
     work::By,
 };
@@ -477,22 +477,42 @@ const GRIP: &str = "grip";
 const HAND: &str = "left_handed";
 const SOUND: &str = "sound";
 
+const OF_DEVICE: &[Setting<'static>; 4] = &[
+    of_device::<Language>(LANGUAGE, words::LANGUAGE, "settings.language"),
+    of_device::<Turn>(GRIP, words::GRIP, "settings.display"),
+    of_device::<bool>(HAND, words::turn(Turn::LeftHanded), "settings.display"),
+    of_device::<bool>(SOUND, words::SOUND, "settings.sound"),
+];
+
+const fn of_device<V: Value>(key: &'static str, words: Both, page: &'static str) -> Setting<'static> {
+    let (is_only_for_person, counts) = (false, Counts::AtOnce);
+    Setting { key, words, kind: V::KIND, is_only_for_person, page, counts, now: "", first: "" }
+}
+
 impl Settings {
     fn each_of_device(&self, to: &mut dyn FnMut(&'static str, &Setting<'_>)) {
-        fn say<V: Value>(
-            (key, words, page): (&'static str, Both, &'static str),
-            now: &V,
-            first: &V,
-            to: &mut dyn FnMut(&'static str, &Setting<'_>),
-        ) {
-            let (is_only_for_person, counts) = (false, Counts::AtOnce);
-            let setting = Setting { key, words, kind: V::KIND, is_only_for_person, page, counts, now: "", first: "" };
-            give(&setting, now, first, &mut |setting| to(DEVICE, setting));
+        let [language, grip, hand, sound] = OF_DEVICE;
+        let to = &mut |setting: &Setting<'_>| to(DEVICE, setting);
+        give(language, &self.language, &Language::English, to);
+        give(grip, &self.turn, &Turn::Landscape, to);
+        give(hand, &self.is_left_handed, &false, to);
+        self.sound.iter().for_each(|now| give(sound, now, &true, to));
+    }
+
+    /// Gives the one with this name, such as "lock.after". Only its group is made into texts for that, so a list can
+    /// ask for each of its rows in every picture.
+    pub fn find(&self, name: &str, to: &mut dyn FnMut(&Setting<'_>)) {
+        let Some((wanted, key)) = name.split_once('.') else { return };
+        let mut give = |setting: &Setting<'_>| {
+            if setting.key == key {
+                to(setting);
+            }
+        };
+        if wanted == DEVICE {
+            self.each_of_device(&mut |_, setting| give(setting));
+        } else if let Some((_, group)) = self.groups().into_iter().find(|(name, _)| *name == wanted) {
+            group.each(&mut give);
         }
-        say((LANGUAGE, words::LANGUAGE, "settings.language"), &self.language, &Language::English, to);
-        say((GRIP, words::GRIP, "settings.display"), &self.turn, &Turn::Landscape, to);
-        say((HAND, words::turn(Turn::LeftHanded), "settings.display"), &self.is_left_handed, &false, to);
-        self.sound.iter().for_each(|sound| say((SOUND, words::SOUND, "settings.sound"), sound, &true, to));
     }
 
     fn set_of_device(&mut self, key: &str, to: Option<&str>) -> Result<(), Unset> {
@@ -507,56 +527,43 @@ impl Settings {
     }
 }
 
-/// Without the passcode.
-impl Groups for Settings {
-    fn each(&self, to: &mut dyn FnMut(&'static str, &Setting<'_>)) {
-        self.each_of_device(to);
-        self.display.each(&mut |setting| to("display", setting));
-        self.speaker.each(&mut |setting| to("speaker", setting));
-        self.vibration.each(&mut |setting| to("vibration", setting));
-        self.clock.each(&mut |setting| to("clock", setting));
-        self.alarms.each(&mut |setting| to("alarms", setting));
-        self.power.each(&mut |setting| to("power", setting));
-        self.names.each(&mut |setting| to("names", setting));
-        self.identity.each(&mut |setting| to("identity", setting));
-        self.advanced.each(&mut |setting| to("advanced", setting));
-        self.lock.each(&mut |setting| to("lock", setting));
-        self.lock_shows.each(&mut |setting| to("lock_shows", setting));
-        self.line.each(&mut |setting| to("line", setting));
-        self.dolphin.each(&mut |setting| to("dolphin", setting));
-        self.home.each(&mut |setting| to("home", setting));
-        self.mods.each(&mut |setting| to("mods", setting));
-        self.connection.each(&mut |setting| to("connection", setting));
-        self.files.each(&mut |setting| to("files", setting));
-        self.system.each(&mut |setting| to("system", setting));
-        self.log.each(&mut |setting| to("log", setting));
-        self.look.each(&mut |setting| to("look", setting));
-    }
-
-    fn set(&mut self, name: &str, to: Option<&str>, by: By) -> Result<(), Unset> {
-        match name.split_once('.') {
-            Some((DEVICE, key)) => self.set_of_device(key, to),
-            Some(("display", key)) => self.display.set(key, to, by),
-            Some(("speaker", key)) => self.speaker.set(key, to, by),
-            Some(("vibration", key)) => self.vibration.set(key, to, by),
-            Some(("clock", key)) => self.clock.set(key, to, by),
-            Some(("alarms", key)) => self.alarms.set(key, to, by),
-            Some(("power", key)) => self.power.set(key, to, by),
-            Some(("names", key)) => self.names.set(key, to, by),
-            Some(("identity", key)) => self.identity.set(key, to, by),
-            Some(("advanced", key)) => self.advanced.set(key, to, by),
-            Some(("lock", key)) => self.lock.set(key, to, by),
-            Some(("lock_shows", key)) => self.lock_shows.set(key, to, by),
-            Some(("line", key)) => self.line.set(key, to, by),
-            Some(("dolphin", key)) => self.dolphin.set(key, to, by),
-            Some(("home", key)) => self.home.set(key, to, by),
-            Some(("mods", key)) => self.mods.set(key, to, by),
-            Some(("connection", key)) => self.connection.set(key, to, by),
-            Some(("files", key)) => self.files.set(key, to, by),
-            Some(("system", key)) => self.system.set(key, to, by),
-            Some(("log", key)) => self.log.set(key, to, by),
-            Some(("look", key)) => self.look.set(key, to, by),
-            _ => Err(Unset::NotFound),
+/// The group of the device first, and then one for each of these fields, with the name of the field. The passcode is in
+/// none.
+macro_rules! settings {
+    ($($field:ident)*) => {
+        impl Listed for Settings {
+            const GROUPS: &'static [Group] = &[
+                Group { name: DEVICE, settings: OF_DEVICE },
+                $(Group { name: stringify!($field), settings: all_of(|all: &Self| &all.$field) },)*
+            ];
         }
-    }
+
+        impl Settings {
+            fn groups(&self) -> [(&'static str, &dyn Options); <Self as Listed>::GROUPS.len() - 1] {
+                [$((stringify!($field), &self.$field),)*]
+            }
+        }
+
+        impl Groups for Settings {
+            fn each(&self, to: &mut dyn FnMut(&'static str, &Setting<'_>)) {
+                self.each_of_device(to);
+                for (name, group) in self.groups() {
+                    group.each(&mut |setting| to(name, setting));
+                }
+            }
+
+            fn set(&mut self, name: &str, to: Option<&str>, by: By) -> Result<(), Unset> {
+                match name.split_once('.') {
+                    Some((DEVICE, key)) => self.set_of_device(key, to),
+                    $(Some((stringify!($field), key)) => self.$field.set(key, to, by),)*
+                    _ => Err(Unset::NotFound),
+                }
+            }
+        }
+    };
+}
+
+settings! {
+    display speaker vibration clock alarms power names identity advanced lock lock_shows line dolphin home mods
+    connection files system log look
 }

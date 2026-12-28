@@ -256,6 +256,10 @@ impl On<'_> {
         let info = files.stat(Path::named(from)?).await?;
         if merges && info.is_folder && files.stat(Path::named(to)?).await.is_ok_and(|other| other.is_folder) {
             let count = trash::merge(files, from, to).await?;
+            // Nobody knows any more which ones got a number.
+            if count == 0 {
+                self.takes_along(files, from, Some(to)).await;
+            }
             self.tell.fact(Found::Count(count)).await;
             self.now(to, true).await;
             return Ok(());
@@ -265,6 +269,7 @@ impl On<'_> {
             false => self.place_for(files, to, parts, on_taken, permit).await?,
         };
         trash::move_to(files, from, to.as_str(), parts).await?;
+        self.takes_along(files, from, Some(to.as_str())).await;
         self.now(to.as_str(), info.is_folder).await;
         Ok(())
     }

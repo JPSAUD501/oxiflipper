@@ -420,6 +420,11 @@ impl Pad {
         matches!(self.going, Going::Talks | Going::Moves { .. })
     }
 
+    /// Something on the computer stays as this left it: the microphone is on, or the left button is down.
+    pub fn keeps(&self) -> bool {
+        self.is_on || self.layer == Layer::Drags
+    }
+
     pub const fn has_mark(&self) -> bool {
         self.pressed.is_some() && !self.is_held()
     }

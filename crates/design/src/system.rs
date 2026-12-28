@@ -5,7 +5,7 @@
 //! Back, and a permission is given by the firmware itself.
 
 use crate::{
-    Icon,
+    Drawing, Icon,
     action::{Action, Foot, ROW, filled},
     brand::MARK,
     canvas::{Area, Canvas},
@@ -64,6 +64,7 @@ pub struct Prompt<'a> {
 
 impl Prompt<'_> {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        let canvas = &mut canvas.plain();
         const BAND: i32 = 17;
         let mut area = canvas.area();
         let band = if canvas.is_portrait() { area.take_top(BAND) } else { area.take_left(BAND) };
@@ -139,23 +140,48 @@ pub fn close(canvas: &mut Canvas<'_>, age: u32) {
 /// A program acts for the person. Dashes go round the edge of whatever picture is there for as long as the program acts.
 /// They are left out where they would touch something of the picture, so no letter and no icon is harder to read.
 pub fn draw_acting(canvas: &mut Canvas<'_>, now: u32) {
-    /// They meet at the corner, because the edge has 380 dots.
-    const DASH: i32 = 5;
     let (right, bottom) = (canvas.width() - 1, canvas.height() - 1);
-    let around = (0..right)
-        .map(|x| (x, 0))
-        .chain((0..bottom).map(|y| (right, y)))
-        .chain((0..right).map(|x| (right - x, bottom)))
-        .chain((0..bottom).map(|y| (0, bottom - y)));
-    let step = (now / STEP % (2 * DASH) as u32) as i32;
-    for ((x, y), at) in around.zip(0..) {
+    for (x, y) in dashes(canvas.width(), canvas.height(), now) {
         let touches = (y - 1..=y + 1)
             .flat_map(|y| (x - 1..=x + 1).map(move |x| (x, y)))
             .any(|(x, y)| (1..right).contains(&x) && (1..bottom).contains(&y) && canvas.is_dark(x, y));
-        if !touches && (at + 2 * DASH - step) / DASH % 2 == 0 {
+        if !touches {
             canvas.dot(x, y, Ink::Dark);
         }
     }
+}
+
+/// The picture of a program that the display was lent to. It stays as it was made, in landscape, however the device is
+/// held. The outermost dots are never the program's: they are clear, and the dashes always go round there. So whatever it
+/// draws, also a lock or a question of ours, nobody takes it for the device.
+pub fn draw_lent(canvas: &mut Canvas<'_>, picture: &Drawing<'_>) {
+    canvas.sideways().draw(picture, 0, 0);
+    let (width, height) = (canvas.width(), canvas.height());
+    for edge in [
+        Area::new(0, 0, width, 1),
+        Area::new(0, height - 1, width, 1),
+        Area::new(0, 0, 1, height),
+        Area::new(width - 1, 0, 1, height),
+    ] {
+        canvas.fill(edge, Ink::Clear);
+    }
+    for (x, y) in dashes(width, height, canvas.moment().now) {
+        canvas.dot(x, y, Ink::Dark);
+    }
+}
+
+/// The dots of the dashes that go round the edge.
+fn dashes(width: i32, height: i32, now: u32) -> impl Iterator<Item = (i32, i32)> {
+    /// They meet at the corner, because the edge has 380 dots.
+    const DASH: i32 = 5;
+    let (right, bottom) = (width - 1, height - 1);
+    let around = (0..right)
+        .map(|x| (x, 0))
+        .chain((0..bottom).map(move |y| (right, y)))
+        .chain((0..right).map(move |x| (right - x, bottom)))
+        .chain((0..bottom).map(move |y| (0, bottom - y)));
+    let step = (now / STEP % (2 * DASH) as u32) as i32;
+    around.zip(0..).filter(move |(_, at)| (at + 2 * DASH - step) / DASH % 2 == 0).map(|(dot, _)| dot)
 }
 
 /// The locked device.
@@ -171,7 +197,8 @@ pub struct Lock<'a> {
     /// How to open it. Empty where nothing opens it from here, and where the person knows.
     pub hint: &'a str,
     pub status: Option<Status<'a>>,
-    /// What goes on behind the words, over the whole display. The dolphin is there without it.
+    /// What goes on behind the words: over the whole display, and upright over all that is above them. Our mark is there
+    /// without it.
     pub behind: Option<&'a dyn Fn(&mut Canvas<'_>)>,
     /// For how long Back is down, in milliseconds, when that opens it. The hint fills as it gets to the end.
     pub down_for: u32,
@@ -185,8 +212,11 @@ impl Lock<'_> {
         if self.status.is_some() {
             area.take_top(LINE);
         }
+        // Upright there is no room beside the seconds for the sign of a clock that is only about right.
+        let clock = Some(self.time).filter(|time| numerals_width(time) <= whole.width - 2);
+        let numerals = clock.unwrap_or(self.time.trim_start_matches('~'));
         // "AM" is after the time, or under it when there is no room for that.
-        let (time, half) = (numerals_width(self.time), Weight::Bold.width(self.half));
+        let (time, half) = (numerals_width(numerals), Weight::Bold.width(self.half));
         let is_beside = time + 3 + half <= whole.width - 2;
         let time = if is_beside && !self.half.is_empty() { time + 3 + half } else { time };
         let clock = if self.time.is_empty() { 0 } else { NUMERAL_HEIGHT + 5 + if is_beside { 0 } else { LINE } };
@@ -211,8 +241,9 @@ impl Lock<'_> {
         };
         let mut place = Area { y, height: tall, ..area };
         if let Some(draw) = self.behind {
-            draw(canvas);
             let ground = Area { y: place.y - 3, height: tall + edge, ..place };
+            // Upright, the words would cover the lower half of it, and over them nothing would be.
+            draw(&mut canvas.part(if portrait { Area { height: ground.y, ..whole } } else { whole }));
             canvas.fill(ground, Ink::Clear);
             canvas.outline(ground);
         } else {
@@ -224,7 +255,7 @@ impl Lock<'_> {
             status.draw_over(canvas);
         }
         let left = place.x + (place.width - time) / 2;
-        canvas.write_numerals(self.time, left, y);
+        canvas.write_numerals_within(numerals, left, y, if is_beside { time } else { place.width });
         if !self.time.is_empty() && is_beside {
             canvas.write(self.half, left + time, y + NUMERAL_HEIGHT - 7, Align::Right, Weight::Bold);
         } else if !self.time.is_empty() {
@@ -252,6 +283,7 @@ pub struct Passcode<'a> {
 
 impl Passcode<'_> {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        let canvas = &mut canvas.plain();
         let whole = canvas.area();
         let x = whole.width / 2;
         const SLOT: i32 = 10;

@@ -8,7 +8,7 @@ use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Reply, Request};
 
 use crate::{
     app::{Change, Nature},
-    area::{Area, Around, Returned, Sight, Spot, Step, To},
+    area::{Area, Around, Backdrop, Returned, Sight, Spot, Step, To},
     beside::Beside,
     sdcard::SdCard,
     shown::Shown,
@@ -62,11 +62,19 @@ pub trait Door<A: Area> {
         Change::Stay.into()
     }
 
+    fn backdrop<'a>(&self, _: &'a A) -> Option<&'a dyn Backdrop> {
+        None
+    }
+
     fn beside(&self, _: &A, _: Beside) -> Option<A::Work> {
         None
     }
 
     fn sd_card(&self, _: &mut A, _: SdCard, _: &mut Around<'_, '_, A::Options>) -> Step {
+        Change::Stay.into()
+    }
+
+    fn lists_changed(&self, _: &mut A, _: &mut Around<'_, '_, A::Options>) -> Step {
         Change::Stay.into()
     }
 
@@ -156,12 +164,20 @@ impl<A: Area> Door<A> for Whole {
         area.stopped(work, done, around)
     }
 
+    fn backdrop<'a>(&self, area: &'a A) -> Option<&'a dyn Backdrop> {
+        area.backdrop()
+    }
+
     fn beside(&self, area: &A, beside: Beside) -> Option<A::Work> {
         area.beside(beside)
     }
 
     fn sd_card(&self, area: &mut A, card: SdCard, around: &mut Around<'_, '_, A::Options>) -> Step {
         area.sd_card(card, around)
+    }
+
+    fn lists_changed(&self, area: &mut A, around: &mut Around<'_, '_, A::Options>) -> Step {
+        area.lists_changed(around)
     }
 
     fn again(&self, area: &mut A, around: &mut Around<'_, '_, A::Options>) -> Step {

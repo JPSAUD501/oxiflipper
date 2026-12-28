@@ -4,7 +4,7 @@ use core::cell::Cell;
 
 use oxiflipper_app::Needs;
 use oxiflipper_area_infrared::{
-    Found as Its, Given, HearAs, Heard, Held, How, Lengths, Piece, Ports, What, Work, run, run_agent, run_universal,
+    Found as Its, Given, HearAs, Heard, Held, How, Lengths, Piece, Ports, What, Work, run_commands,
 };
 use oxiflipper_console::Effect;
 use oxiflipper_design::{Line, is_same_name};
@@ -294,15 +294,7 @@ impl<I: Infrared> Takes for InfraredCommands<I> {
 impl Doing<'_, Work> {
     /// `held` is a room of the area, and what it had is gone after this.
     pub async fn run(&self, ports: Ports<'_>, held: &mut Held, clock: &dyn Clock) {
-        let (work, stop, tell) = (&self.work, self.stop(), &self.tell());
-        self.go(clock, || async {
-            match work {
-                Work::Library { .. } | Work::Try { .. } => run_universal(work, ports, held, stop, tell).await,
-                Work::Send { .. } => run(work, ports, held, stop, tell).await,
-                _ => run_agent(work, ports, held, stop, tell).await,
-            }
-        })
-        .await;
+        self.go(clock, || async { run_commands(&self.work, ports, held, self.stop(), &self.tell()).await }).await;
     }
 
     /// The strongest thing that it does.

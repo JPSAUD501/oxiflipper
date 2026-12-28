@@ -161,8 +161,8 @@ pub fn stops_at(number: u32, has_run: bool, language: Language) -> Line {
 
 pub fn seconds_more(seconds: u32, language: Language) -> Line {
     match language {
-        Language::English => Line::from_format(format_args!("{seconds} s more")),
-        Language::Portuguese => Line::from_format(format_args!("Mais {seconds} s")),
+        Language::English => Line::from_format(format_args!("{seconds}\u{a0}s more")),
+        Language::Portuguese => Line::from_format(format_args!("Mais {seconds}\u{a0}s")),
     }
 }
 

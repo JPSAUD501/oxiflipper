@@ -3,6 +3,7 @@
 //! Which part of which area something opens. It is known without the code of any of them, so the device never loads one to
 //! hear that it is not for it.
 
+use oxiflipper_ports::mods::is_for;
 use oxiflipper_protocol::oxi::{Operation, ProblemCode, Request, TagReadTechnology};
 
 use crate::{
@@ -16,7 +17,7 @@ use crate::{
 pub enum Lead {
     /// One of the [`Entry`](crate::Entry)s of its card: "copy".
     Entry(&'static str),
-    /// The end of the name of a file: ".ir".
+    /// Files, as its card has them: ".ir".
     File(&'static str),
     Operation(Operation),
     /// The same, for one that finds what it is about in a file, when another part waits for it on the air.
@@ -91,7 +92,9 @@ impl Leads {
     /// `area` is empty for whichever opens it.
     pub fn file(self, area: &str, path: &str) -> Option<PartId> {
         let is_it = |one: &Resident| one.card.opens(path) && (area.is_empty() || one.card.name == area);
-        let (number, one) = self.all().find(|(_, one)| is_it(one))?;
+        let finds = |one: &Resident| one.card.finds_who_opens() && (area.is_empty() || one.card.name == area);
+        let (number, one) =
+            self.all().find(|(_, one)| is_it(one)).or_else(|| self.all().find(|(_, one)| finds(one)))?;
         Some(PartId { area: number, part: one.of_file(path).unwrap_or(0) })
     }
 
@@ -119,9 +122,11 @@ impl Leads {
         let is_named = self.all().any(|(_, one)| names(one));
         let mut areas = self.all().filter(|(_, one)| one.card.operations.contains(&operation)).peekable();
         areas.peek().ok_or(ProblemCode::Unsupported)?;
+        // What is done with any file, such as to copy it, is not about who opens it.
+        let is_for_any = operation.name().starts_with("file.");
         let takes = |one: &Resident| match target {
             "" => !is_named || names(one),
-            path => one.card.files.is_empty() || one.card.opens(path),
+            path => is_for_any || one.card.files.is_empty() || one.card.opens(path),
         };
         let (area, one) = areas.find(|(_, one)| takes(one)).ok_or(ProblemCode::Invalid)?;
         Ok(PartId { area, part: one.of_operation(operation, request) })
@@ -159,7 +164,7 @@ impl Resident {
     }
 
     fn of_file(&self, path: &str) -> Option<u8> {
-        self.part(|lead| matches!(lead, Lead::File(end) if crate::area::ends_with(path, end)))
+        self.part(|lead| matches!(lead, Lead::File(files) if is_for(files, path)))
     }
 }
 

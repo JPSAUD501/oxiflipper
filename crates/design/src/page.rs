@@ -8,7 +8,7 @@ use crate::{
     drawing::Drawing,
     frame::{Fit, Ink},
     letters::{Align, CELL, Cut, ExactLine, Exactly, LINE, Weight, after_spaces, cut_even, cut_words},
-    line::Text,
+    line::{Text, cut},
     list::scroll_bar,
     value::{Lines, Place, Scroll, Sight},
 };
@@ -77,7 +77,8 @@ impl<'a> Page<'a> {
             let foot = area.take_bottom(LINE + 1);
             canvas.write_lines(self.state, foot.inset(2, 0), Align::Center, Weight::Regular);
         }
-        let canvas = &mut canvas.part(area);
+        // Its lines are one text, and it is read letter by letter.
+        let canvas = &mut canvas.part(area).in_theme(None);
         match self.reading {
             Reading::Bytes(bytes) => {
                 if is_exact || !self.notes.is_empty() {
@@ -244,12 +245,12 @@ impl<'a> Read<'a> {
     }
 
     fn cut_note(&self, start: usize) -> Cut {
-        cut_words(&self.notes[start..], self.room, Weight::Regular)
+        cut_words(cut(self.notes, start..), self.room, Weight::Regular)
     }
 
     #[inline]
     fn rest(&self, start: usize) -> &'a str {
-        &self.text[start - self.before..]
+        cut(self.text, start - self.before..)
     }
 
     #[inline]
@@ -272,19 +273,22 @@ impl<'a> Read<'a> {
             let area = Area::new(0, y - 1, canvas.width() - BAR - 1, 3);
             return canvas.part(area).rule(1);
         }
-        let (rest, cut) =
-            if of == 0 { (&self.notes[start..], self.cut_note(start)) } else { (self.rest(start), self.cut(start)) };
-        let line = &rest[..cut.end];
+        let (rest, end) = if of == 0 {
+            (cut(self.notes, start..), self.cut_note(start))
+        } else {
+            (self.rest(start), self.cut(start))
+        };
+        let line = cut(rest, ..end.end);
         match self.written {
             Written::Exactly(exactly) if of > 0 => {
-                let line = ExactLine::cut(rest, cut, self.goes_on(start));
+                let line = ExactLine::cut(rest, end, self.goes_on(start));
                 if line.goes_on {
                     canvas.draw(&GOES_ON, 2, y + 1);
                 }
                 canvas.write_exactly(&line, if line.goes_on { 2 + exactly.further } else { 2 }, y, Weight::Regular);
             }
             Written::Evenly { .. } if of > 0 => canvas.write_even(line, 1, y),
-            _ => canvas.write(line.trim_end(), 2, y, Align::Left, Weight::Regular),
+            _ => canvas.write(line.trim_ascii_end(), 2, y, Align::Left, Weight::Regular),
         }
     }
 }

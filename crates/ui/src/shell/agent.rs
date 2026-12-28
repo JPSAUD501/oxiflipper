@@ -16,7 +16,7 @@ use crate::{
     guests::Yes,
     look::{Finder, Look, Reader, Way},
     shown::{Eye, Seen},
-    work::{By, Order, Work as _},
+    work::{By, Order, Place, Program, Work as _},
 };
 
 /// The keyboard that is on the screen.
@@ -40,6 +40,12 @@ enum Press {
 }
 
 impl<A: App> Shell<A> {
+    /// Whose the next thing is that the shell is asked for here. Whoever has the link says it before each one, and what
+    /// that begins has the name in its [`Permit`](crate::Permit).
+    pub fn acts_for(&mut self, program: &str) {
+        self.program = Program::of(program);
+    }
+
     /// The screen as data, with the rows from this one on.
     pub fn look(&mut self, first: usize) -> Look {
         let mut look = Look::new(self.revision(), self.says(), self.is_locked());
@@ -213,6 +219,33 @@ impl<A: App> Shell<A> {
         self.begin_for_program(Effect::Listens, is_shut_out, None, |app, device| app.open(name, file, device))
     }
 
+    /// Presses a button of the app that the program leads. It is the app that knows its buttons, and not the picture.
+    pub fn press_in_app(&mut self, press: impl FnOnce(&mut A) -> Change) -> Result<(), ProblemCode> {
+        self.begin_for_program(Effect::Sends, self.is_locked(), None, |app, _| Ok(press(app)))
+    }
+
+    /// Whether a program may open something now, or do something that opens a screen.
+    pub fn may_begin(&mut self) -> Result<(), ProblemCode> {
+        self.admit(0)?;
+        if self.is_covered() || self.nature().goes_on() { Err(ProblemCode::Busy) } else { Ok(()) }
+    }
+
+    /// What a program opened last stays for as long as it wants, and what it opens next comes over it. This is where.
+    pub fn keep(&mut self) -> Place {
+        self.app.keep();
+        self.app.place()
+    }
+
+    /// Whether that is still there. The person may have left it.
+    pub fn is_open(&self, place: Place) -> bool {
+        self.app.is_open(place)
+    }
+
+    /// The program is done with what it opened there, with [`Shell::open`] or [`Shell::ask`].
+    pub fn close(&mut self, place: Place) {
+        self.go_on_with(|app, device| app.close_for_program(place, device));
+    }
+
     /// What the last work gave.
     pub fn found(&self) -> JobFound<'_> {
         self.app.found()
@@ -225,7 +258,7 @@ impl<A: App> Shell<A> {
     }
 
     /// `is_shut_out` is whether the lock keeps it from this.
-    fn begin_for_program(
+    pub(super) fn begin_for_program(
         &mut self,
         effect: Effect,
         is_shut_out: bool,
@@ -257,6 +290,30 @@ impl<A: App> Shell<A> {
         self.without_a_sound(|shell| shell.follow_touch(change, effect >= Effect::Sends));
         self.pending = None;
         self.settle();
+        Ok(())
+    }
+
+    /// Takes back what came by itself, as [`Shell::withdraw`] does, for a program that answers it: the alarm that rings.
+    pub fn withdraw_for_program(&mut self, number: u32) -> Result<(), ProblemCode> {
+        if self.refused.is_some() {
+            return Err(ProblemCode::StoppedByPerson);
+        }
+        self.withdraw(number);
+        self.acts();
+        Ok(())
+    }
+
+    /// Turns the device off for a program. It ends nothing that goes on, and loses nothing that was not saved.
+    pub fn turn_off_for_program(&mut self) -> Result<(), ProblemCode> {
+        self.admit(0)?;
+        if !self.has.turn_off {
+            return Err(ProblemCode::Unsupported);
+        }
+        if self.app.nature().goes_on() || self.app.is_unsaved() {
+            return Err(ProblemCode::Busy);
+        }
+        self.acts();
+        self.turn_off();
         Ok(())
     }
 
@@ -306,7 +363,8 @@ impl<A: App> Shell<A> {
         }
         let is_awaited = self.is_opening() && !self.opens_for_program();
         let is_critical = self.nature().says == Says::Critical;
-        if self.scene.is_some() || self.fingers.is_any_down() || is_critical || is_awaited {
+        let is_busy = self.scene.is_some() || self.lent.is_some() || self.fingers.is_any_down();
+        if is_busy || is_critical || is_awaited {
             return Err(ProblemCode::Busy);
         }
         if self.is_ringing() { Err(ProblemCode::Refused) } else { Ok(()) }
@@ -386,8 +444,9 @@ impl<A: App> Shell<A> {
         digest.sum()
     }
 
-    pub(super) fn acts(&mut self) {
-        (self.acted, self.is_stale) = (Some(self.now), true);
+    /// A program does something for the person. The picture says so for a moment, with the light on, and Back stops it.
+    pub fn acts(&mut self) {
+        (self.acted, self.used, self.is_stale) = (Some(self.now), self.now, true);
         // A device in a pocket stays dark.
         if !self.is_locked() {
             self.lit = Some(self.now);

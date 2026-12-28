@@ -233,3 +233,21 @@ fn a_password_is_the_one_that_momentum_works_out() {
         assert_eq!(ours.to_vec(), hex(case.get("password")), "{}", case.name());
     }
 }
+
+/// The blank cards that Momentum offers are of this family and of another one.
+#[test]
+fn a_card_says_if_it_may_be_one() {
+    for case in open("nfc/blanks").cases() {
+        let saved = String::from_utf8(case.quoted("saved")).expect("a file is text");
+        let field = |key: &str| {
+            let line = saved.lines().find_map(|line| line.strip_prefix(key)).expect("it says so");
+            hex(&line.replace(' ', ""))
+        };
+        let identity = a::Identity {
+            uid: a::Uid::new(&field("UID: ")).expect("a length that there is"),
+            atqa: field("ATQA: ").try_into().expect("two bytes"),
+            sak: field("SAK: ")[0],
+        };
+        assert_eq!(Card::may_be(&identity), case.get("protocol") == "NTAG/Ultralight", "{}", case.name());
+    }
+}

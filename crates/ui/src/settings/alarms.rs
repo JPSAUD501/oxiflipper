@@ -4,7 +4,7 @@ use oxiflipper_design::Text;
 use oxiflipper_stays::Stays;
 
 use crate::{
-    options::{Counts, Kind, Options, Setting, Unset, Value, give, read},
+    options::{Counts, Described, Kind, Options, Setting, Unset, Value, give, read},
     words::Both,
     work::By,
 };
@@ -16,11 +16,13 @@ pub struct Alarm {
     minute: u16,
     pub days: Days,
     pub is_on: bool,
+    /// The person put it off, and this is when it rings again. It is in no file: it is over in a few minutes.
+    again: Option<u16>,
 }
 
 impl Alarm {
     /// What a new one begins with.
-    pub const FIRST: Self = Self { minute: 7 * 60, days: Days::NONE, is_on: true };
+    pub const FIRST: Self = Self { minute: 7 * 60, days: Days::NONE, is_on: true, again: None };
 
     /// There is no other time in a day.
     pub const fn at(hour: u8, minute: u8) -> Option<Self> {
@@ -42,7 +44,27 @@ impl Alarm {
     /// The same one, at the time of the other.
     #[must_use]
     pub const fn moved_to(self, other: Self) -> Self {
-        Self { minute: other.minute, ..self }
+        Self { minute: other.minute, again: None, ..self }
+    }
+
+    /// On when it was off, and off when it was on, also when it is to ring again soon.
+    #[must_use]
+    pub const fn turned(self) -> Self {
+        Self { is_on: !self.is_on, again: None, ..self }
+    }
+
+    /// The hour and the minute at which one that was put off rings again.
+    pub const fn again(self) -> Option<(u8, u8)> {
+        match self.again {
+            Some(minute) => Some(((minute / 60) as u8, (minute % 60) as u8)),
+            None => None,
+        }
+    }
+
+    /// The same one, put off to this minute of the day, or not any more.
+    #[must_use]
+    pub const fn put_off(self, to: Option<u16>) -> Self {
+        Self { again: to, ..self }
     }
 }
 
@@ -135,24 +157,36 @@ impl Value for Kept {
         let Some(number) = number.checked_sub(1).filter(|number| *number >= 0) else { return Some(Self(None)) };
         let minute = u16::try_from(number / 2 / DAYS).ok()?;
         let days = Days(u8::try_from(number / 2 % DAYS).ok()?);
-        Some(Self(Some(Alarm { minute, days, is_on: number % 2 == 1 })))
+        Some(Self(Some(Alarm { minute, days, is_on: number % 2 == 1, again: None })))
     }
+}
+
+impl Described for Alarms {
+    const ALL: &'static [Setting<'static>] = &{
+        let first = Setting {
+            key: Self::KEYS[0],
+            words: Both("Alarm", "Alarme"),
+            kind: Kept::KIND,
+            is_only_for_person: false,
+            page: Self::PAGE,
+            counts: Counts::AtOnce,
+            now: "",
+            first: "",
+        };
+        let mut all = [first; Self::MOST];
+        let mut at = 1;
+        while at < Self::MOST {
+            all[at].key = Self::KEYS[at];
+            at += 1;
+        }
+        all
+    };
 }
 
 impl Options for Alarms {
     fn each(&self, to: &mut dyn FnMut(&Setting<'_>)) {
-        for (key, alarm) in Self::KEYS.into_iter().zip(self.0) {
-            let setting = Setting {
-                key,
-                words: Both("Alarm", "Alarme"),
-                kind: Kept::KIND,
-                is_only_for_person: false,
-                page: Self::PAGE,
-                counts: Counts::AtOnce,
-                now: "",
-                first: "",
-            };
-            give(&setting, &Kept(alarm), &Kept(None), to);
+        for (setting, alarm) in Self::ALL.iter().zip(self.0) {
+            give(setting, &Kept(alarm), &Kept(None), to);
         }
     }
 

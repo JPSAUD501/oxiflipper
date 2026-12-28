@@ -5,7 +5,7 @@
 mod common;
 
 use std::{
-    fs,
+    fs::{self, File},
     process::{Command, Output},
     thread,
 };
@@ -99,84 +99,82 @@ fn a_file_goes_there_and_comes_back() {
     assert!(oxi(&bench, &["files", "get", "/ext/a.bin", "-"]).stdout == content);
 }
 
-/// A PNG with a letter for each dot: "#" is dark, "." is light, and a blank is not there.
-fn png(rows: &[&str]) -> Vec<u8> {
-    let dots = rows.iter().flat_map(|row| row.bytes()).flat_map(|dot| match dot {
-        b'#' => [0, 0, 0, 255],
-        b'.' => [255; 4],
-        _ => [0; 4],
-    });
+/// A PNG of one row, dark at its ends.
+fn png() -> Vec<u8> {
     let mut file = Vec::new();
-    let mut encoder = png::Encoder::new(&mut file, rows[0].len() as u32, rows.len() as u32);
-    encoder.set_color(png::ColorType::Rgba);
+    let mut encoder = png::Encoder::new(&mut file, 8, 1);
+    encoder.set_color(png::ColorType::Grayscale);
+    encoder.set_depth(png::BitDepth::One);
     let mut writer = encoder.write_header().expect("a header");
-    writer.write_image_data(&dots.collect::<Vec<u8>>()).expect("the dots");
+    writer.write_image_data(&[0b0111_1110]).expect("the dots");
     writer.finish().expect("the end");
     file
 }
 
 #[test]
 fn a_folder_of_pictures_becomes_a_theme() {
-    const LIST: &str = "Filetype: Flipper Animation Manifest\r\nVersion: 1\r\n\r\nName: Wave\r\nMin butthurt: 0\r\n\
-        Max butthurt: 14\r\nMin level: 1\r\nMax level: 30\r\nWeight: 3\r\n";
-    const META: &str = "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 9\nHeight: 2\nPassive frames: 2\n\
-        Active frames: 0\nFrames order: 0 1\nActive cycles: 0\nFrame rate: 2\nDuration: 3600\nActive cooldown: 0\n\n\
-        Bubble slots: 0\n";
     let bench = Bench::new("theme", false);
     let theme = bench.home.join("Rain");
-    let put = |path: &str, bytes: &[u8]| {
-        let path = theme.join(path);
-        fs::create_dir_all(path.parent().expect("a folder")).expect("there is room");
-        fs::write(path, bytes).expect("a file");
-    };
-    let picture = png(&["#.#.#.#.#", "## .    #"]);
-    let letters = oxiflipper_golden::open("packs/letters");
-    let font =
-        letters.cases().iter().find(|case| case.get("path").ends_with("/Secondary.u8f")).expect("it was recorded");
-    let font = font.hex("font");
-    // As in C, where each text has a zero at its end.
-    let text: String =
-        font.strip_suffix(&[0]).unwrap_or(&font).iter().map(|byte| format!("\\{byte:o}\"\n  \"")).collect();
-    put("Fonts/Secondary.c", format!("const uint8_t it[9] U8G2_FONT_SECTION(\"it\") = \n  \"{text}\";\n").as_bytes());
-    put("Icons/Archive/dir_10px.png", &picture);
-    put("Icons/Archive/ir_10px.png", &png(&[&"#".repeat(129)]));
-    put("Icons/Archive/Nfc_10px/frame_rate", b"3\n");
-    put("Icons/Archive/Nfc_10px/frame_2.png", &picture);
-    put("Icons/Archive/Nfc_10px/frame_10.png", &png(&["#########", "#########"]));
-    put("Anims/manifest.txt", LIST.as_bytes());
-    put("Anims/Wave/meta.txt", META.as_bytes());
-    put("Anims/Wave/frame_0.png", &picture);
-    put("Anims/Wave/frame_01.PNG", &picture);
-    put("Anims/Other/meta.txt", META.as_bytes());
-
+    let icons = theme.join("Icons/Archive");
+    fs::create_dir_all(&icons).expect("there is room");
+    fs::write(icons.join("dir_10px.png"), png()).expect("a file");
     let folder = theme.to_string_lossy();
-    let (code, _) = json_of(&bench, &["theme", "pack", &folder]);
-    let to = bench.home.join("asset_packs/Rain");
-    assert!(code == Some(1) && !to.exists(), "nobody said yes");
+    let (code, said) = json_of(&bench, &["theme", "pack", &folder]);
+    let made = bench.home.join("asset_packs/Rain").canonicalize().expect("it was made");
+    let theme = &said["themes"][0];
+    assert_eq!(
+        (code, &theme["saved"], &theme["icons"], &theme["problems"]),
+        (Some(0), &json!(made), &json!(1), &json!([]))
+    );
+    let icon = fs::read(made.join("Icons/Archive/dir_10px.bmx")).expect("it was made");
+    assert_eq!(icon, [8, 0, 0, 0, 1, 0, 0, 0, 0, 0b1000_0001]);
 
-    let expected = json!({
-        "name": "Rain", "letters": 1, "icons": 2, "animations": 1, "unused_icons": 0,
-        "left_out": [
-            { "file": "Anims/Other", "why": "NOT_LISTED" },
-            { "file": "Icons/Archive/ir_10px.png", "why": "TOO_BIG" },
-        ],
+    // Somebody else changes it, and a picture is damaged.
+    fs::write(made.join("Icons/Archive/mine.txt"), "mine").expect("a file");
+    let (code, said) = json_of(&bench, &["theme", "pack", &folder]);
+    assert_eq!((code, said["problem"]["code"].is_string()), (Some(1), true));
+    fs::write(icons.join("ir_10px.png"), &png()[..30]).expect("a file");
+    let (code, said) = json_of(&bench, &["theme", "pack", &folder, "--over"]);
+    let theme = &said["themes"][0];
+    assert_eq!((code, &theme["saved"]), (Some(1), &Value::Null));
+    assert_eq!(theme["problems"][0]["files"], json!(["Icons/Archive/ir_10px.png"]));
+    assert!(made.join("Icons/Archive/mine.txt").exists(), "nothing was made, so what was there stays");
+
+    let picture = bench.home.join("look.png").to_string_lossy().into_owned();
+    let (code, said) = json_of(&bench, &["theme", "check", &made.to_string_lossy(), "--preview", &picture]);
+    assert_eq!((code, &said["preview"]["rows"]), (Some(0), &json!(["icons"])));
+    assert!(fs::read(&picture).expect("it was drawn").starts_with(b"\x89PNG"));
+}
+
+#[test]
+fn a_picture_is_on_the_display_until_back() {
+    let (bench, _) = Bench::paired("draw", false);
+    let path = bench.home.join("half.png");
+    let mut png = png::Encoder::new(File::create(&path).expect("a file"), 128, 64);
+    png.set_color(png::ColorType::Grayscale);
+    let dots: Vec<u8> = (0..128 * 64).map(|at| if at % 128 < 64 { 0 } else { 255 }).collect();
+    png.write_header().and_then(|mut png| png.write_image_data(&dots)).expect("a picture");
+    let path = path.to_string_lossy().into_owned();
+    let middle = || bench.flipper.show().lines().nth(16).unwrap_or_default().to_owned();
+
+    let ended = thread::scope(|scope| {
+        let draws = scope.spawn(|| oxi(&bench, &["--json", "screen", "draw", &path]));
+        bench.sees(|notice| *notice == Notice::Acts("test".into()));
+        assert!(!middle().contains(&"\u{2588}".repeat(60)), "the person reads first who has the display");
+        bench.flipper.act(Act::Press(Key::Up));
+        bench.flipper.pass(2_000);
+        let shown = middle();
+        assert!(shown.contains(&"\u{2588}".repeat(60)) && shown.chars().skip(64).take(60).all(|dot| dot == ' '));
+        bench.flipper.act(Act::Press(Key::Ok));
+        bench.flipper.act(Act::Press(Key::Back));
+        draws.join().expect("it does not panic")
     });
-    assert_eq!(json_of(&bench, &["theme", "check", &folder]), (Some(0), expected.clone()));
-    let (code, said) = json_of(&bench, &["theme", "pack", &folder, "--yes"]);
-    let mut made = expected;
-    made["folder"] = json!(to.canonicalize().expect("it was made"));
-    assert_eq!((code, &said["themes"][0]), (Some(0), &made));
-
-    let file = |path: &str| fs::read(to.join(path)).expect("it was made");
-    let rows = [0b0101_0101, 1, 0b0000_0011, 1];
-    assert_eq!(file("Icons/Archive/dir_10px.bmx"), [&[9, 0, 0, 0, 2, 0, 0, 0, 0][..], &rows].concat());
-    assert_eq!(file("Icons/Archive/Nfc_10px/frame_00.bm"), [&[0][..], &rows].concat());
-    assert_eq!(file("Icons/Archive/Nfc_10px/meta"), [9_u32, 2, 3, 2].map(u32::to_le_bytes).concat());
-    assert_eq!(file("Anims/Wave/frame_1.bm"), [&[0][..], &rows].concat());
-    assert_eq!(file("Anims/manifest.txt"), LIST.replace('\r', "").as_bytes());
-    assert!(file("Fonts/Secondary.u8f") == [font.strip_suffix(&[0]).unwrap_or(&font), &[0]].concat());
-
-    // It is a theme already, so all of it is there again, and nothing is wrong with it.
-    let (code, said) = json_of(&bench, &["theme", "check", &to.to_string_lossy()]);
-    assert_eq!((code, &said["left_out"], &said["animations"]), (Some(0), &json!([]), &json!(1)));
+    assert_eq!(ended.status.code(), Some(5), "{ended:?}");
+    let said = String::from_utf8(ended.stdout).expect("it is text");
+    let said: Vec<Value> = said.lines().map(|line| line.parse().expect("each line is JSON")).collect();
+    let pressed = ["PRESS", "SHORT", "RELEASE"].map(|r#type| json!({ "key": "OK", "type": r#type }));
+    let (last, keys) = said.split_last().expect("it says why it ended");
+    assert_eq!(keys, pressed, "a key that came before the picture is for nobody");
+    assert_eq!(last["problem"]["code"], "STOPPED_BY_PERSON");
+    assert!(!middle().contains(&"\u{2588}".repeat(60)));
 }

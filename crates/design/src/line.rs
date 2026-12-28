@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::fmt;
+use core::{fmt, slice::SliceIndex};
 use oxiflipper_stays::Stays;
+
+/// This part of a text, or nothing when the text has no such part.
+///
+/// Brackets do the same and panic without one. The words of that panic bring 6 KB with them, for how each letter of all
+/// alphabets is written, into every app that has them once. So what an app can reach takes its parts with this.
+pub fn cut(text: &str, part: impl SliceIndex<str, Output = str>) -> &str {
+    text.get(part).unwrap_or_default()
+}
 
 /// The longest text a person can type, in characters.
 pub const LONGEST: usize = 64;
@@ -42,15 +50,15 @@ pub fn free_name(wanted: &str, is_taken: impl Fn(&str) -> bool) -> Option<Line> 
             && end.bytes().any(|byte| byte.is_ascii_alphabetic())
     };
     let (stem, kind) = match wanted.rsplit_once('.') {
-        Some((stem, end)) if !stem.is_empty() && is_type(end) => wanted.split_at(stem.len()),
+        Some((stem, end)) if !stem.is_empty() && is_type(end) => (stem, cut(wanted, stem.len()..)),
         _ => (wanted, ""),
     };
     let longest = wanted.chars().count().max(LONGEST);
     (2u32..).find_map(|number| {
         let end = Text::<24>::from_format(format_args!(" {number}{kind}"));
         let ends = stem.char_indices().map(|(at, letter)| at + letter.len_utf8()).take(longest - end.count());
-        let cut = ends.take_while(|cut| *cut <= 4 * LONGEST - end.length).last().unwrap_or(0);
-        let name = Line::from_format(format_args!("{}{}", stem[..cut].trim_end(), end.as_str()));
+        let length = ends.take_while(|length| *length <= 4 * LONGEST - end.length).last().unwrap_or(0);
+        let name = Line::from_format(format_args!("{}{}", cut(stem, ..length).trim_ascii_end(), end.as_str()));
         (!is_taken(name.as_str())).then_some(name)
     })
 }
@@ -62,15 +70,12 @@ pub fn is_same_name(one: &str, other: &str) -> bool {
 
 impl<const BYTES: usize> Default for Text<BYTES> {
     fn default() -> Self {
-        Self { bytes: [0; BYTES], length: 0 }
+        Self::EMPTY
     }
 }
 
 impl<const BYTES: usize> Text<BYTES> {
-    /// An empty one, for a `const`.
-    pub const fn new() -> Self {
-        Self { bytes: [0; BYTES], length: 0 }
-    }
+    pub const EMPTY: Self = Self { bytes: [0; BYTES], length: 0 };
 
     /// For numbers and names together: `Line::from_format(format_args!("{at}/{of}"))`.
     pub fn from_format(text: fmt::Arguments<'_>) -> Self {
@@ -133,7 +138,7 @@ impl<const BYTES: usize> Text<BYTES> {
     }
 
     /// In bytes.
-    pub(crate) fn room(&self) -> usize {
+    pub fn room(&self) -> usize {
         BYTES - self.length
     }
 

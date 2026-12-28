@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test that cannot go on has failed")]
 
-use std::{cell::Cell, collections::BTreeMap, fs, path::Path, pin::pin};
+use std::{cell::Cell, collections::BTreeMap, fs, future::poll_fn, path::Path, pin::pin};
 
 use embassy_futures::{
     join::join,
@@ -10,13 +10,15 @@ use embassy_futures::{
     select::{Either, select},
 };
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_hid::{Buttons, Key, Keyboard as Keys, Lamps, Mouse, Name, Report, UsbIdentity, usb};
+use oxiflipper_ccid::Atr;
+use oxiflipper_hid::{Buttons, DiskIdentity, Key, Keyboard as Keys, Lamps, Mouse, Name, Report, UsbIdentity, usb};
 use oxiflipper_usb::{
-    AsyncBlockDevice, CardReader, Device, Disk, Ended, GAP, Gone, Keyboard, LineCoding, ParityType, READER, Room,
-    SecurityKey, Serial, SmartCard, StopBits, Unsent,
+    CardReader, CardRooms, Cards, Commands, Device, Disk, GAP, Gone, Keyboard, LineCoding, ParityType, READER, Room,
+    SecurityKey, Serial, StopBits, Unsent,
 };
 
 mod computer;
+mod image;
 
 use computer::{Cable, Driver, Refused, run};
 
@@ -89,19 +91,25 @@ fn a_computer_reads_what_it_reads_from_momentum() {
     run(async {
         let cable = Cable::default();
         let mut room = Room::default();
-        let (mut device, _disk) = Disk::start(Driver(cable.clone()), &mut room, NAME, "small");
+        let mut identity = DiskIdentity::default();
+        identity.usb.name = Name::new("usbmom-1");
+        let (mut device, _disk) = Disk::start(Driver(cable.clone()), &mut room, &identity, &Name::new("small"));
         with(&mut device, cable.set_up()).await;
         assert_eq!(with(&mut device, cable.describe()).await, upstream("disk"));
     });
     run(async {
         let cable = Cable::default();
         let mut room = Room::default();
-        let (mut device, _reader) = CardReader::start(Driver(cable.clone()), &mut room, &READER);
+        let cards = cards(Commands::Short);
+        let (mut device, _reader) = CardReader::start(Driver(cable.clone()), &mut room, &READER, &cards);
         with(&mut device, cable.set_up()).await;
-        // On purpose: nobody named it, it has no serial number, and it gives 5 V.
+        // On purpose: nobody named it, it has no serial number, it gives 5 V, and it has an endpoint for its news.
         let mut wanted = upstream("card-reader");
         wanted.get_mut("device").unwrap()[14..17].fill(0);
-        assert_eq!(std::mem::replace(&mut wanted.get_mut("configuration").unwrap()[23], 1), 0);
+        let configuration = wanted.get_mut("configuration").unwrap();
+        assert_eq!((configuration[2], configuration[13], configuration[23]), (86, 2, 0));
+        (configuration[2], configuration[13], configuration[23]) = (93, 3, 1);
+        configuration.extend([7, 5, 0x83, 3, 8, 0, 16]);
         wanted.insert("languages".to_owned(), vec![4, 3, 9, 4]);
         assert_eq!(with(&mut device, cable.describe()).await, wanted);
     });
@@ -118,7 +126,8 @@ fn a_computer_reads_the_longest_name_whole() {
     run(async {
         let cable = Cable::default();
         let mut room = Room::default();
-        let (mut device, _disk) = Disk::start(Driver(cable.clone()), &mut room, NAME, &image);
+        let (identity, number) = (DiskIdentity::default(), Name::new(&image));
+        let (mut device, _disk) = Disk::start(Driver(cable.clone()), &mut room, &identity, &number);
         with(&mut device, cable.set_up()).await;
         assert_eq!(with(&mut device, cable.describe()).await["serial"], descriptor(&image));
     });
@@ -399,107 +408,20 @@ fn a_security_key_moves_whole_packets() {
     });
 }
 
-/// An image of four blocks.
-struct Image(Vec<u8>);
-
-impl AsyncBlockDevice for Image {
-    type Error = ();
-
-    fn block_size(&self) -> u32 {
-        512
-    }
-
-    fn block_count(&self) -> u32 {
-        4
-    }
-
-    async fn read_blocks(&mut self, first: u32, room: &mut [u8]) -> Result<(), ()> {
-        room.copy_from_slice(&self.0[first as usize * 512..][..room.len()]);
-        Ok(())
-    }
-
-    async fn write_blocks(&mut self, first: u32, data: &[u8]) -> Result<(), ()> {
-        self.0[first as usize * 512..][..data.len()].copy_from_slice(data);
-        Ok(())
-    }
-
-    async fn flush(&mut self) -> Result<(), ()> {
-        Ok(())
-    }
+fn cards(commands: Commands) -> Cards {
+    Cards::new(commands, Box::leak(Box::<CardRooms>::default()))
 }
 
-/// One command to the disk, with what it sends or how much it wants, and what came back.
-async fn command(cable: &Cable, command: &[u8], data: &[u8], wants: usize) -> Vec<u8> {
-    let length = if wants > 0 { wants } else { data.len() } as u32;
-    let mut packet = b"USBC\x01\x02\x03\x04".to_vec();
-    packet.extend(length.to_le_bytes());
-    packet.extend([if wants > 0 { 0x80 } else { 0 }, 0, command.len() as u8]);
-    packet.extend(command);
-    packet.resize(31, 0);
-    cable.write(0x01, &packet).await;
-    for part in data.chunks(64) {
-        cable.write(0x01, part).await;
-    }
-    let mut answer = Vec::new();
-    while answer.len() < wants {
-        answer.extend(cable.read(0x82).await);
-    }
-    assert_eq!(cable.read(0x82).await, b"USBS\x01\x02\x03\x04\0\0\0\0\0", "it did not work out");
-    answer
-}
-
-#[test]
-fn a_disk_is_the_image_until_it_is_ejected() {
-    run(async {
-        let cable = Cable::default();
-        let mut room = Room::default();
-        let (mut device, mut disk) = Disk::start(Driver(cable.clone()), &mut room, NAME, "small");
-        let mut image = Image((0..2048).map(|at| (at / 512) as u8).collect());
-        with(&mut device, async {
-            let computer = async {
-                cable.set_up().await;
-                assert_eq!(
-                    command(&cable, &[0x12, 0, 0, 0, 36, 0], &[], 36).await[8..],
-                    *b"Flipper Mass Storage    0001"
-                );
-                assert_eq!(command(&cable, &[0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0], &[], 8).await, [0, 0, 0, 3, 0, 0, 2, 0]);
-                let read = command(&cable, &[0x28, 0, 0, 0, 0, 1, 0, 0, 2, 0], &[], 1024).await;
-                assert_eq!(read, [[1; 512], [2; 512]].concat());
-                command(&cable, &[0x2A, 0, 0, 0, 0, 3, 0, 0, 1, 0], &[9; 512], 0).await;
-                command(&cable, &[0x1B, 0, 0, 0, 0b10, 0], &[], 0).await;
-            };
-            let (ended, ()) = join(disk.serve(&mut image, &mut [0; 1024]), computer).await;
-            assert_eq!(ended, Ended::Ejected);
-            assert_eq!(image.0[3 * 512..], [9; 512]);
-
-            // The cable goes out in the middle of a read that nobody takes.
-            let pulled = async {
-                let mut packet = b"USBC\x01\x02\x03\x04\0\x04\0\0\x80\0\x0A\x28\0\0\0\0\x01\0\0\x02".to_vec();
-                packet.resize(31, 0);
-                cable.write(0x01, &packet).await;
-                cable.read(0x82).await;
-                cable.sleep();
-            };
-            let (ended, ()) = join(disk.serve(&mut image, &mut [0; 512]), pulled).await;
-            assert_eq!(ended, Ended::Gone);
-        })
-        .await;
-    });
-}
-
-/// Says its command again, and what the longest answer needs besides.
-struct Parrot;
-
-impl SmartCard for Parrot {
-    async fn turn_on(&mut self, room: &mut [u8]) -> usize {
-        room[..2].copy_from_slice(&[0x3B, 0]);
-        2
-    }
-
-    async fn answer(&mut self, command: &[u8], room: &mut [u8]) -> usize {
-        room[..command.len().min(256)].copy_from_slice(&command[..command.len().min(256)]);
-        room[256..].copy_from_slice(&[0x90, 0]);
-        258
+/// Says each command again, and that it went well. One that starts with a 9 takes three seconds and a half.
+async fn be_a_parrot(cards: &Cards) {
+    loop {
+        let mut command = vec![0; 261];
+        let length = poll_fn(|cx| cards.poll_command(cx, &mut command)).await;
+        command.truncate(length.min(256));
+        if command[0] == 9 {
+            Timer::after_millis(3500).await;
+        }
+        cards.answer(&[&command[..], &[0x90, 0]].concat());
     }
 }
 
@@ -509,9 +431,9 @@ fn a_card_reader_answers_whatever_it_is_asked() {
     run(async {
         let cable = Cable::default();
         let mut room = Room::default();
-        let (mut device, mut reader) = CardReader::start(Driver(cable.clone()), &mut room, &READER);
-        let slot = reader.slot();
-        let ask = async |kind: u8, slot: u8, own: u8, data: &[u8]| {
+        let cards = cards(Commands::Short);
+        let (mut device, mut reader) = CardReader::start(Driver(cable.clone()), &mut room, &READER, &cards);
+        let tell = async |kind: u8, slot: u8, own: u8, data: &[u8]| {
             let mut message = vec![kind];
             message.extend((data.len() as u32).to_le_bytes());
             message.extend([slot, 7, own, 0, 0]);
@@ -519,6 +441,8 @@ fn a_card_reader_answers_whatever_it_is_asked() {
             for part in message.chunks(64) {
                 cable.write(0x01, part).await;
             }
+        };
+        let hear = async || {
             let mut answer = cable.read(0x82).await;
             while answer.len().is_multiple_of(64) {
                 answer.extend(cable.read(0x82).await);
@@ -526,36 +450,102 @@ fn a_card_reader_answers_whatever_it_is_asked() {
             assert_eq!((answer[1..5].to_vec(), answer[6]), (((answer.len() - 10) as u32).to_le_bytes().to_vec(), 7));
             (answer[0], answer[7], answer[8], answer[10..].to_vec())
         };
+        let ask = async |kind: u8, slot: u8, own: u8, data: &[u8]| {
+            tell(kind, slot, own, data).await;
+            hear().await
+        };
         let computer = async {
             cable.set_up().await;
             assert_eq!(cable.ask(0xA1, 0x02, 0, 0, 4).await, Ok(16_000_u32.to_le_bytes().to_vec()));
+            assert_eq!(cable.ask(0xA1, 0x03, 0, 0, 4).await, Ok(307_200_u32.to_le_bytes().to_vec()));
             assert_eq!(ask(0x65, 0, 0, &[]).await, (0x81, 2, 0, vec![]), "nothing is there");
             assert_eq!(ask(0x62, 0, 0, &[]).await, (0x80, 0x42, 0xFE, vec![]));
 
-            slot.insert();
+            cards.insert(Atr::read(&[0x3B, 0x02, 0x14, 0x50]).unwrap());
+            assert_eq!(cable.read(0x83).await, [0x50, 3]);
             assert_eq!(ask(0x65, 0, 0, &[]).await, (0x81, 0, 0, vec![]));
-            assert_eq!(ask(0x62, 0, 0, &[]).await, (0x80, 0, 0, vec![0x3B, 0]));
+            assert_eq!(ask(0x62, 0, 0, &[]).await, (0x80, 0, 0, vec![0x3B, 0x02, 0x14, 0x50]));
             assert_eq!(ask(0x61, 0, 0, &[0x11, 0, 0, 10, 0]).await, (0x82, 0, 0, vec![0x11, 0, 0, 10, 0]));
-            // The longest command, and one that ends with its packet.
+            // The longest command, whose answer has no room for all of it, and one that ends with its packet.
             for length in [261, 54] {
-                let command: Vec<_> = (0..length).map(|at| at as u8).collect();
+                let mut command: Vec<_> = (0..length).map(|at| at as u8).collect();
+                (command[4], command[length - 1]) = ((length - 6) as u8, 0);
                 let (kind, has, why, answer) = ask(0x6F, 0, 0, &command).await;
-                assert_eq!((kind, has, why, answer.len()), (0x80, 0, 0, 258));
-                assert!(answer.starts_with(&command[..command.len().min(256)]) && answer.ends_with(&[0x90, 0]));
+                assert_eq!((kind, has, why), (0x80, 0, 0));
+                assert_eq!(answer, [&command[..length.min(256)], &[0x90, 0]].concat());
             }
 
             assert_eq!(ask(0x61, 0, 1, &[0; 7]).await, (0x82, 0x40, 7, vec![]), "T=1");
             assert_eq!(ask(0x6F, 0, 0, &[0; 3000]).await, (0x80, 0x40, 1, vec![]), "too long");
             assert_eq!(ask(0x6F, 1, 0, &[0; 4]).await, (0x80, 0x42, 5, vec![]), "another slot");
-            assert_eq!(ask(0x6B, 0, 0, &[1, 2]).await, (0x81, 0x40, 0, vec![]), "an unknown message");
-            assert_eq!(cable.tell(0x21, 0x01, 0, 0, &[]).await, Err(Refused));
+            assert_eq!(ask(0x6B, 0, 0, &[1, 2]).await, (0x83, 0x40, 0, vec![]), "an unknown message");
 
             assert_eq!(ask(0x63, 0, 0, &[]).await, (0x81, 1, 0, vec![]));
             assert_eq!(ask(0x6F, 0, 0, &[0; 4]).await, (0x80, 0x41, 0xFE, vec![]), "it is off");
-            slot.remove();
+            cards.remove();
+            assert_eq!(cable.read(0x83).await, [0x50, 2]);
             assert_eq!(ask(0x65, 0, 0, &[]).await, (0x81, 2, 0, vec![]));
         };
-        with(&mut device, select(reader.serve(&mut Parrot), computer)).await;
+        with(&mut device, select(join(reader.serve(), be_a_parrot(&cards)), computer)).await;
+    });
+}
+
+#[test]
+fn a_card_that_is_slow_keeps_the_computer_waiting_until_it_is_stopped() {
+    run(async {
+        let cable = Cable::default();
+        let mut room = Room::default();
+        let cards = cards(Commands::Short);
+        let (mut device, mut reader) = CardReader::start(Driver(cable.clone()), &mut room, &READER, &cards);
+        let ask = async |kind: u8, data: &[u8]| {
+            cable.write(0x01, &[&[kind, data.len() as u8, 0, 0, 0, 0, 7, 0, 0, 0], data].concat()).await;
+        };
+        const SLOW: [u8; 5] = [9, 1, 2, 3, 0];
+        let computer = async {
+            // It was put in before the cable was.
+            cards.insert(Atr::SHORTEST);
+            cable.set_up().await;
+            assert_eq!(cable.read(0x83).await, [0x50, 3]);
+            ask(0x6F, &SLOW).await;
+            for _ in 0..3 {
+                assert_eq!(cable.read(0x82).await, [0x80, 0, 0, 0, 0, 0, 7, 0x80, 1, 0], "it asks for more time");
+            }
+            assert_eq!(cable.read(0x82).await[10..], [9, 1, 2, 3, 0, 0x90, 0]);
+
+            // Stopped by the request and the message, in either order.
+            for is_told_first in [true, false] {
+                ask(0x6F, &SLOW).await;
+                Timer::after_millis(10).await;
+                if is_told_first {
+                    ask(0x72, &[]).await;
+                    Timer::after_millis(10).await;
+                }
+                cable.tell(0x21, 0x01, 0x0700, 0, &[]).await.unwrap();
+                if !is_told_first {
+                    ask(0x72, &[]).await;
+                }
+                assert_eq!(cable.read(0x82).await, [0x81, 0, 0, 0, 0, 0, 7, 0, 0, 0]);
+                // What the card says to the old command does not become the answer to the next one.
+                ask(0x6F, &[1, 1, 1, 1, 0]).await;
+                let mut answer = cable.read(0x82).await;
+                while answer[7] == 0x80 {
+                    answer = cable.read(0x82).await;
+                }
+                assert_eq!(answer[10..], [1, 1, 1, 1, 0, 0x90, 0]);
+            }
+
+            // The computer sleeps in the middle of a command, and starts from the beginning when it wakes.
+            ask(0x6F, &SLOW).await;
+            Timer::after_millis(10).await;
+            cable.sleep();
+            Timer::after_secs(5).await;
+            cable.wake();
+            assert_eq!(cable.read(0x83).await, [0x50, 3]);
+            ask(0x65, &[]).await;
+            assert_eq!(cable.read(0x82).await, [0x81, 0, 0, 0, 0, 0, 7, 0, 0, 0]);
+            assert_eq!(cable.tell(0x21, 0x01, 0x0701, 0, &[]).await, Err(Refused), "there is no such slot");
+        };
+        with(&mut device, select(join(reader.serve(), be_a_parrot(&cards)), computer)).await;
     });
 }
 

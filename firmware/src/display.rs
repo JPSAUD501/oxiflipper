@@ -8,36 +8,24 @@ use embassy_stm32::{
     spi::{Config, Error, Spi, mode::Master},
     time::Hertz,
 };
-use embassy_sync::blocking_mutex::CriticalSectionMutex;
+use embassy_sync::{
+    blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
+    mutex::{Mutex, MutexGuard},
+    signal::Signal,
+};
 use embassy_time::Timer;
-use oxiflipper_design::Frame;
-use oxiflipper_parts::identity::{Panel, Voltages};
+use oxiflipper_design::{Frame, HEIGHT, WIDTH};
+use oxiflipper_parts::{
+    identity::{Panel, Voltages},
+    panel,
+};
 
 use crate::{shared::DisplayAndCard, turns::Turns};
 
 /// SPI2, while the display has it.
 type Turn<'t> = crate::turns::Turn<'t, DisplayAndCard>;
 
-const SPEED: Hertz = Hertz::mhz(4);
-
-mod command {
-    pub const RESET: u8 = 0xe2;
-    /// 1/9, or 1/7 with the last bit.
-    pub const BIAS: u8 = 0xa2;
-    pub const COLUMNS_NORMAL: u8 = 0xa0;
-    pub const ROWS_REVERSED: u8 = 0xc8;
-    pub const FIRST_LINE_0: u8 = 0x40;
-    /// The resistor ratio in the last three bits.
-    pub const RESISTOR_RATIO: u8 = 0x20;
-    /// The contrast is the next byte, from 0 to 63.
-    pub const CONTRAST: u8 = 0x81;
-    pub const POWER_ON: u8 = 0x2f;
-    pub const SHOW_MEMORY: u8 = 0xa4;
-    pub const DISPLAY_ON: u8 = 0xaf;
-    /// The strip in the last four bits.
-    pub const STRIP: u8 = 0xb0;
-    pub const COLUMN_0: [u8; 2] = [0x10, 0x00];
-}
+const SPEED: Hertz = Hertz::khz(panel::KILOHERTZ);
 
 /// What it has for itself.
 pub struct Wires {
@@ -62,6 +50,25 @@ struct Wanted {
 }
 
 static WANTED: CriticalSectionMutex<Wanted> = CriticalSectionMutex::new(Wanted { contrast: 0, trial: None });
+
+/// The bytes that the display has.
+pub type Picture = [u8; WIDTH * HEIGHT / 8];
+
+/// What was drawn last, for a program that shows it too. Nobody waits while they have it.
+static PICTURE: Mutex<CriticalSectionRawMutex, Picture> = Mutex::new([0; _]);
+static DRAWN: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+/// Waits for a picture after the last one that this told of.
+#[allow(dead_code, reason = "only a program sees it")]
+pub async fn drawn() {
+    DRAWN.wait().await;
+}
+
+/// The last picture. Never wait for anything else while you have it.
+#[allow(dead_code, reason = "only a program sees it")]
+pub async fn picture() -> MutexGuard<'static, CriticalSectionRawMutex, Picture> {
+    PICTURE.lock().await
+}
 
 /// More is darker. It counts from the next picture on, or from [`Display::adjust`].
 pub fn set_contrast(contrast: i8) {
@@ -88,19 +95,20 @@ impl Display {
         let mut turn = bus.take().await;
         let mut link = Link::new(&mut wires.data, &mut turn);
         let voltages = wanted(panel);
-        link.send(
-            Level::Low,
-            &[command::RESET, command::COLUMNS_NORMAL, command::ROWS_REVERSED, command::FIRST_LINE_0],
-        )?;
-        link.adjust(voltages)?;
-        link.send(Level::Low, &[command::POWER_ON])?;
+        link.send(Level::Low, &panel::start(voltages))?;
         link.clear()?;
-        link.send(Level::Low, &[command::SHOW_MEMORY, command::DISPLAY_ON])?;
+        link.send(Level::Low, &panel::ON)?;
         drop(link);
         Ok(Self { wires, panel, voltages })
     }
 
     pub fn show(&mut self, mut turn: Turn<'_>, frame: &Frame) -> Result<(), Error> {
+        if let Ok(mut picture) = PICTURE.try_lock() {
+            for (kept, strip) in picture.as_chunks_mut().0.iter_mut().zip(frame.strips()) {
+                *kept = *strip;
+            }
+        }
+        DRAWN.signal(());
         self.catch_up(&mut turn)?.draw(frame)
     }
 
@@ -149,15 +157,13 @@ impl<'t> Link<'t> {
         self.draw(&Frame::new())
     }
 
-    fn adjust(&mut self, Voltages { contrast, ratio, is_bias_seventh }: Voltages) -> Result<(), Error> {
-        let bias = command::BIAS | u8::from(is_bias_seventh);
-        let ratio = command::RESISTOR_RATIO | ratio & 0b111;
-        self.send(Level::Low, &[bias, ratio, command::CONTRAST, contrast.min(Voltages::MOST)])
+    fn adjust(&mut self, voltages: Voltages) -> Result<(), Error> {
+        self.send(Level::Low, &panel::adjust(voltages))
     }
 
     fn draw(&mut self, frame: &Frame) -> Result<(), Error> {
-        for (strip, pixels) in (command::STRIP..).zip(frame.strips()) {
-            self.send(Level::Low, &[strip, command::COLUMN_0[0], command::COLUMN_0[1]])?;
+        for (strip, pixels) in (0..).zip(frame.strips()) {
+            self.send(Level::Low, &panel::strip(strip))?;
             self.send(Level::High, pixels)?;
         }
         Ok(())

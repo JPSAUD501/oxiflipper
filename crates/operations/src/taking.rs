@@ -68,7 +68,7 @@ impl<C: Takes> Commands for Taking<'_, C> {
             if let Some(needs) = needs
                 && let Err(why) = self.station.begin(C::effect(&run.run), needs).await
             {
-                say_refused(why, page);
+                say_refused(why, self.station.holder().as_str(), page);
                 return Next::Done;
             }
             run.is_on = true;
@@ -115,11 +115,9 @@ impl<C: Takes> Commands for Taking<'_, C> {
     }
 }
 
-fn say_refused(why: Refused, page: &mut Page<'_>) {
+fn say_refused(why: Refused, holder: &str, page: &mut Page<'_>) {
     match why {
-        Refused::By(name) => {
-            _ = page.text("The device is busy with ").text(name.as_str()).text(". Stop that there first.\r\n")
-        }
+        Refused::ByJob => _ = page.text("The device is busy with ").text(holder).text(". Stop that there first.\r\n"),
         Refused::ByService => {
             _ = page.text("Something that runs beside on the device has it. Turn that off first.\r\n")
         }

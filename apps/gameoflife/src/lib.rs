@@ -6,12 +6,13 @@
 #![forbid(unsafe_code)]
 
 mod field;
+mod icon;
 mod settings;
 mod words;
 
-use oxiflipper_design::{Action, Canvas, Content, Detail, Ink, Key, Line, List, Row, Touch, View, step};
+use oxiflipper_design::{Action, Canvas, Content, Detail, Ink, Key, Line, List, Row, Touch, View, step, within};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Fault, Group, Language, License, Origin, Random, Scene, Step, Trouble, With,
+    About, App, Both, Card, Change, Group, Language, License, NotSaved, Origin, Random, Scene, Step, Trouble, With,
 };
 
 use field::Field;
@@ -89,7 +90,8 @@ impl GameOfLife {
             Touch::Press(Key::Right) => Some(true),
             _ => is_ok.then_some(true),
         };
-        match (self.entries().nth(at), turned) {
+        let count = self.entries().count();
+        match (self.entries().nth(within(at, count)), turned) {
             (Some(Entry::GoOn), _) if is_ok => {
                 (self.menu, self.next) = (None, with.now);
                 Change::Returned
@@ -112,8 +114,12 @@ impl GameOfLife {
                 };
                 self.keep(with)
             }
+            (Some(Entry::NotSaved(_)), _) if is_ok => {
+                self.keep(with);
+                NotSaved::tried_again(self.trouble.is_none())
+            }
             _ => {
-                self.menu = Some(step(at, self.entries().count(), touch));
+                self.menu = Some(step(at, count, touch));
                 Change::Moved
             }
         }
@@ -146,9 +152,7 @@ impl GameOfLife {
             Some(Entry::Seed) => show(choice(words.seed, seed(self.settings.seed, words))),
             Some(Entry::Age) => show(Row::fact(words.age, number(self.age).as_str())),
             Some(Entry::Alive) => show(Row::fact(words.alive, number(self.field.count()).as_str())),
-            Some(Entry::NotSaved(trouble)) => {
-                show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
-            }
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             None => {}
         };
         let list = List { count: self.entries().count(), selected, row: &row, empty: None };
@@ -193,6 +197,7 @@ impl App for GameOfLife {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },

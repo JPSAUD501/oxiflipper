@@ -23,7 +23,7 @@ use oxiflipper_protocol::oxi::{
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Beside, Ending, Language, Order, Place, SdCard, Told, Work as _};
 
-mod device;
+use crate::device;
 
 use device::{Device, Held, System};
 
@@ -144,7 +144,8 @@ impl<'r> Stage<'r> {
         let mut tasks = Tasks::new();
         tasks.add(async {
             let storage = RefCell::new(Storage::new(room.device.card.clone()));
-            serve(async || storage.borrow_mut(), &room.desks.each_ref(), &room.device.clock).await
+            serve(async || storage.borrow_mut(), &room.desks.each_ref(), Box::leak(Box::default()), &room.device.clock)
+                .await
         });
         tasks.add(async { Slot::new(&room.desks[2]).mount().await.map(|_| ()) });
         tasks.add(room.work(FRONT));
@@ -371,6 +372,27 @@ fn power_stays_on_or_says_why_not() {
     stage.device.shell.lock();
     stage.wait(1000);
     assert!(power.is_on());
+}
+
+#[test]
+fn power_that_ends_while_its_area_is_closed_says_why() {
+    let room = Room::new();
+    let power = &room.device.header.power;
+    let mut stage = Stage::at(&room, "pins");
+    stage.choose("5 V output");
+    // The first one is for the program that opened it.
+    stage.press(&[Key::Back]);
+    stage.wait(1000);
+    stage.press(&[Key::Back]);
+    stage.wait(1000);
+    assert!(power.is_on() && !stage.device.screen().starts_with("pins"));
+    power.fail(Some(Fault::BatteryLow));
+    stage.wait(1000);
+    stage.shows("pins.notice.power", &["The battery is too low"]);
+    assert!(!stage.device.shell.goes_on(Beside::FiveVolts));
+    stage.press(&[Key::Ok]);
+    stage.shows("pins", &[]);
+    assert!(!power.is_on(), "only the switch turns it on");
 }
 
 #[test]

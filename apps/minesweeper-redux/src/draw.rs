@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, Line, Weight, drawing};
+use oxiflipper_kit::{Mark, draw_key};
 
 use crate::{
     field::Field,
@@ -102,7 +103,7 @@ impl Look<'_> {
         let (middle, right, words) = (canvas.width() / 2, canvas.width() - 1, self.words);
         let time = clock(self.seconds);
         let note = match self.moment {
-            Moment::Over => Line::from_format(format_args!("{}", words.ok)),
+            Moment::Over => Line::default(),
             Moment::Making => Line::from_format(format_args!("{}", words.makes)),
             Moment::Playing => place.unwrap_or_default(),
         };
@@ -115,7 +116,10 @@ impl Look<'_> {
         } else {
             0
         };
-        canvas.write(note.as_str(), middle + shift, line, Align::Center, Weight::Regular);
+        canvas.write(note.as_str(), middle, line, Align::Center, Weight::Regular);
+        if is_over {
+            draw_key(canvas, (Mark::Ok, words.ok), middle + shift, line, Align::Center);
+        }
         if is_over && canvas.is_portrait() {
             return canvas.write(result, middle, 0, Align::Center, Weight::Bold);
         }

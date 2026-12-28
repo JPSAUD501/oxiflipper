@@ -22,6 +22,9 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+#[cfg(test)]
+extern crate std;
+
 mod about;
 mod commands;
 mod door;
@@ -29,7 +32,7 @@ mod facts;
 mod failure;
 mod files;
 mod kept;
-mod md5;
+mod keys;
 mod messages;
 mod part;
 mod path;
@@ -51,10 +54,11 @@ pub mod updates;
 pub use about::AboutCommands;
 pub use commands::DeviceCommands;
 pub use door::{
-    Boot, Card, DateOrder, Device, End, Facts, Firmware, Gauge, HeapTrack, Hours, Light, LogLevel, Memory, Moment,
-    Power, PowerDebug, Radio, Rail, Setting, Settings, State, Still, Task, Units, Unpacked,
+    Boot, Card, DateOrder, Device, End, Facts, Firmware, Gauge, HeapTrack, Hours, Keys, Light, LogLevel, Memory,
+    Moment, Power, PowerDebug, Radio, Rail, Setting, Settings, State, Still, Task, Units, Unpacked,
 };
 pub use failure::Failure;
 pub use files::FileCommands;
+pub use keys::{Move, Pressing, Watching, key_for};
 pub use messages::Messages;
 pub use path::{LONGEST_PATH, Path};

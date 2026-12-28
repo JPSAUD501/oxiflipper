@@ -10,10 +10,10 @@ use oxiflipper_storage::Storage;
 use oxiflipper_update::{Reason, Workspace, restore_settings, save_settings};
 
 fn save(card: &Card, to: &str, leave_out: &str) -> Result<u64, Reason> {
-    let (mut storage, mut work) = (Storage::new(card.clone()), Box::new(Workspace::new()));
+    let mut storage = Storage::new(card.clone());
     finish(async {
         storage.mount().await.expect("a card");
-        save_settings(&mut storage, to, |name| name == leave_out, &mut work).await
+        save_settings(&mut storage, to, |name| name == leave_out, &mut [0; 512]).await
     })
 }
 

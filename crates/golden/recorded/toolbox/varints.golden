@@ -1,0 +1,62 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[0]
+plain: 00
+signed: 00
+
+[1]
+plain: 01
+signed: 02
+
+[63]
+plain: 3F
+signed: 7E
+
+[64]
+plain: 40
+signed: 8001
+
+[127]
+plain: 7F
+signed: FE01
+
+[128]
+plain: 8001
+signed: 8002
+
+[300]
+plain: AC02
+signed: D804
+
+[16383]
+plain: FF7F
+signed: FEFF01
+
+[16384]
+plain: 808001
+signed: 808002
+
+[2147483647]
+plain: FFFFFFFF07
+
+[2147483648]
+plain: 8080808008
+
+[4294967295]
+plain: FFFFFFFF0F
+
+[-1]
+signed: 01
+
+[-64]
+signed: 7F
+
+[-65]
+signed: 8101
+
+[-300]
+signed: D704
+
+[-1073741823]
+signed: FDFFFFFF07

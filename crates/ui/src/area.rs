@@ -7,7 +7,8 @@
 use core::fmt::Write as _;
 use oxiflipper_stays::Stays;
 
-use oxiflipper_design::{Icon, Label, Line, Name, Status, Text, Touch};
+use oxiflipper_design::{Canvas, Icon, Label, Line, Name, Status, Text, Touch};
+use oxiflipper_ports::mods::is_for;
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 
 use crate::{
@@ -18,7 +19,7 @@ use crate::{
     dolphin::Deed,
     door::{Door, Whole},
     favorites::{Favorites, Target},
-    guests::Guest,
+    guests::{Arrival, Guest},
     leads::Lead,
     options::{NoOptions, Options},
     sdcard::{CardTrouble, SdCard},
@@ -38,7 +39,9 @@ pub struct Card {
     pub is_in_menu: bool,
     /// What can be done with it without going through its screens: a shortcut, a script and a program open these by name.
     pub entries: &'static [Entry],
-    /// The ends of the names of the files that it opens: ".ir".
+    /// The files that it opens, as [`is_for`] has them: ".ir", or "badusb/*.txt" for an end that means something only in
+    /// one folder. One area has [`Kinds::ANY`] beside its own: it finds out by itself who opens what no other area does,
+    /// or says [`Step::NotOpened`].
     pub files: &'static [&'static str],
     /// What a program can ask of it by name. Two areas may have the same one, each for its own files.
     pub operations: &'static [Operation],
@@ -57,11 +60,16 @@ pub struct Entry {
 impl Card {
     /// Whether it opens this file.
     pub fn opens(&self, path: &str) -> bool {
-        self.files.iter().any(|end| ends_with(path, end))
+        self.files.iter().any(|files| is_for(files, path))
+    }
+
+    /// Whether it is asked for the files that no area opens.
+    pub fn finds_who_opens(&self) -> bool {
+        self.files.contains(&Kinds::ANY)
     }
 }
 
-pub(crate) fn ends_with(path: &str, end: &str) -> bool {
+fn ends_with(path: &str, end: &str) -> bool {
     let (path, end) = (path.as_bytes(), end.as_bytes());
     path.len().checked_sub(end.len()).is_some_and(|start| path[start..].eq_ignore_ascii_case(end))
 }
@@ -129,7 +137,7 @@ pub enum To<'a> {
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the paths in")]
 pub enum Errand {
-    /// The person picks a file or a folder: [`Answer::Path`].
+    /// The person picks a file, which is an [`Answer::Path`], or a folder: [`Answer::Folder`].
     Pick(Pick),
     /// The person picks one of the mods, or a script among them: [`Answer::Picked`].
     PickMod,
@@ -287,6 +295,11 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
         has(self.cards, screen)
     }
 
+    /// The area of a screen that only its name is known of, such as one from a file.
+    pub fn area_of(&self, screen: &str) -> Option<&'static Card> {
+        area_of(self.cards, screen)
+    }
+
     /// What the device does over every screen, once this touch is over.
     pub const fn asks(&mut self, wish: Wish) {
         self.device.asks(wish);
@@ -313,6 +326,11 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
     pub fn menu(&self) -> impl Iterator<Item = &'static Card> + Clone + use<O> {
         menu(self.cards)
     }
+}
+
+/// A picture behind something else to read. It fills the canvas it gets, which upright is the part over the words.
+pub trait Backdrop {
+    fn draw(&self, canvas: &mut Canvas<'_>);
 }
 
 /// What an area has at hand when it is shown.
@@ -373,6 +391,11 @@ impl<'a, O> Sight<'a, O> {
         has(self.cards, screen)
     }
 
+    /// The area of a screen that only its name is known of, such as one from a file.
+    pub fn area_of(&self, screen: &str) -> Option<&'static Card> {
+        area_of(self.cards, screen)
+    }
+
     /// In the language of the person.
     pub const fn say(&self, words: Both) -> &'static str {
         words.of(self.settings.language)
@@ -394,6 +417,11 @@ pub(crate) fn has(cards: &[&Card], screen: &str) -> bool {
     cards.iter().any(|card| card.name == area && has_entry(card))
 }
 
+fn area_of(cards: &'static [&'static Card], screen: &str) -> Option<&'static Card> {
+    let (area, _) = screen.split_once('.').unwrap_or((screen, ""));
+    cards.iter().copied().find(|card| card.name == area && !area.is_empty())
+}
+
 fn menu(cards: &'static [&'static Card]) -> impl Iterator<Item = &'static Card> + Clone {
     cards.iter().copied().filter(|card| card.is_in_menu)
 }
@@ -406,6 +434,8 @@ pub enum Step {
     Leave,
     /// The same, with what came of the [`Errand`] that it was opened for.
     Give(Answer),
+    /// It cannot be what it was opened for after all, and whoever opened it hears [`Returned::NotOpened`].
+    NotOpened(ProblemCode),
     /// Another area comes over this one, which hears with [`Area::returned`] what came of it. Nothing may go on here.
     /// It only comes of a touch or of an [`Answer`], because nothing opens over what the person sees by itself.
     Go(Route),
@@ -445,8 +475,10 @@ impl Route {
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the path in")]
 pub enum Answer {
     Yes,
-    /// Of what they picked, or where the thing is now.
+    /// Of the file that they picked, or where the thing is now.
     Path(Line),
+    /// The folder that they picked.
+    Folder(Line),
     /// What a favorite, a row of the menu or an arrow leads to.
     Picked(Target),
     /// It is in the trash, under this number, and can come back.
@@ -565,6 +597,12 @@ pub trait Area: Default + Stays + Sized {
         None
     }
 
+    /// What is behind the words of the lock, when the person wants something there. Only the first screen is asked, because
+    /// it is always open. What makes it move is its work for [`Beside::Lock`].
+    fn backdrop(&self) -> Option<&dyn Backdrop> {
+        None
+    }
+
     /// What a [`Beside`] that [lasts](Beside::lasts) does while it is on, whether the area is open or not. Another setting
     /// gives another value. One area has each of them.
     fn lasting(_: Beside, _: &Self::Options) -> Option<Self::Work> {
@@ -574,6 +612,12 @@ pub trait Area: Default + Stays + Sized {
     /// The card went in or out, on every area that is open. The screens for that come by themselves with [`Step::Card`], so
     /// this is for what the area keeps, such as how much room there was. Under another area only its own state may change.
     fn sd_card(&mut self, _: SdCard, _: &mut Around<'_, '_, Self::Options>) -> Step {
+        Change::Stay.into()
+    }
+
+    /// A program changed the favorites, the menu or the arrows, on every area that is open. Under another area only its own
+    /// state may change.
+    fn lists_changed(&mut self, _: &mut Around<'_, '_, Self::Options>) -> Step {
         Change::Stay.into()
     }
 
@@ -624,6 +668,12 @@ pub trait Area: Default + Stays + Sized {
     /// The last thing that such a work found, for the program.
     fn gave(_: &Self::Found) -> JobFound<'_> {
         JobFound::Unknown
+    }
+
+    /// What to tell the person of this find of a [`Beside`] that [lasts](Beside::lasts), when the area is not open: that it
+    /// went off by itself, and why.
+    fn unheard(_: &Self::Found) -> Option<Arrival> {
+        None
     }
 
     /// Takes what a program brings for the work that it asked for and that goes on, such as bytes for the port that is

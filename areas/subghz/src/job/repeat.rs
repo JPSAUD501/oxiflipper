@@ -9,7 +9,7 @@ use oxiflipper_signal::{Carrier, Pulse};
 
 use super::air::{Catcher, Caught, LONGEST_UNKNOWN, There, Tuner, keep, keep_bits, late, whole};
 use super::{Trouble, secret};
-use crate::{Found, Held, Moment, Of, Repeating, Repeats, WhenFull, held::is_same_press};
+use crate::{Found, Held, Moment, Of, Repeating, Repeats, WhenFull, held::is_same_press, report::Senses};
 
 /// Whatever says the same so soon after we did is an echo of it, in milliseconds.
 const ECHO: u64 = 100;
@@ -47,7 +47,7 @@ pub async fn repeat(
     held.forget(Of::Repeated);
     let ends = how.seconds.map(|seconds| clock.now() + u64::from(seconds) * 1_000);
     let mut pulses = [Pulse::low(0); LONGEST_UNKNOWN];
-    let mut catcher = Catcher::new(codes, how.setting.frequency, Selection::ALL, true, &mut pulses);
+    let mut catcher = Catcher::new(codes, how.setting.frequency, Selection::ALL, Senses::default(), true, &mut pulses);
     if let Some(over) = how.hop {
         // Where it may not send there is nothing to repeat.
         let may_send = |frequency| radio.may_send(frequency, how.limits).is_ok();
@@ -62,8 +62,8 @@ pub async fn repeat(
     let mut echo = Echo { code: None, until: 0 };
     let sent = Cell::new(0);
     loop {
-        tuner.go(radio, catcher.frequency).await?;
-        let mut there = There::new(radio, clock);
+        let used = tuner.go(radio, catcher.frequency).await?;
+        let mut there = There::new(radio, clock, used);
         let caught = loop {
             let Ok(caught) = stop.race(|| catcher.next(codes, &mut there)).await else { return Ok(()) };
             if ends.is_some_and(|ends| clock.now() >= ends) {
@@ -73,7 +73,7 @@ pub async fn repeat(
                 && match &caught {
                     Caught::Code(code) => echo.code.is_some_and(|last| is_same_press(codes, &last, code)),
                     Caught::Bits => echo.code.is_none(),
-                    Caught::Elsewhere | Caught::Nothing => false,
+                    Caught::Report(_) | Caught::Elsewhere | Caught::Nothing => false,
                 };
             if !is_echo && !matches!(caught, Caught::Nothing) {
                 break caught;
@@ -89,7 +89,7 @@ pub async fn repeat(
         };
         drop(there);
         let out = match caught {
-            Caught::Elsewhere | Caught::Nothing => None,
+            Caught::Report(_) | Caught::Elsewhere | Caught::Nothing => None,
             Caught::Code(code) => {
                 keep(codes, &code, &moment, Repeats::OneRow, WhenFull::RemoveOld, held, tell).await;
                 // One that we hear and cannot say is only in the list.

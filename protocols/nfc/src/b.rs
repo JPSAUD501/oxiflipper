@@ -8,8 +8,8 @@ use oxiflipper_stays::Stays;
 use crate::file::{Head, Load, Stored};
 use crate::tag::reply;
 use crate::{
-    Card, Checksum, Choice, Chosen, Cycles, Frame, Heard, Listen, Protocol, Reaction, Receive, Reply, Session, Tag,
-    Technology, Told, Trouble,
+    Card, Checksum, Choice, Chosen, Cycles, Frame, Heard, Listen, Protocol, Rates, Reaction, Receive, Reply, Session,
+    Tag, Technology, Terms, Told, Trouble, terms,
 };
 
 const ASK: u8 = 0x05;
@@ -47,6 +47,18 @@ impl Identity {
     /// Whether it says that it talks ISO14443-4.
     pub fn has_blocks(&self) -> bool {
         self.protocol[1] & 0x0F == 1
+    }
+
+    /// How one may talk to it.
+    pub fn terms(&self) -> Terms {
+        let [rates, longest, wait] = self.protocol;
+        Terms {
+            longest: terms::longest(longest >> 4),
+            wait: terms::wait(wait >> 4),
+            rates: Rates::new(rates),
+            takes_numbers: wait & 0x01 != 0,
+            takes_addresses: wait & 0x02 != 0,
+        }
     }
 
     /// Its part of a file.

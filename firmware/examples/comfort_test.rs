@@ -21,12 +21,14 @@ use oxiflipper_kit::{Note, Pitch, SAMPLES, Sound as _};
 use oxiflipper_parts::{identity::Panel, light::ADDRESS};
 use oxiflipper_ports::{Backlight as _, Person as _};
 use oxiflipper_services::{
-    colors::{Look, Rgb},
+    colors::{Look, ORANGE},
     glow,
 };
 use oxiflipper_signal::Pulse;
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -68,6 +70,8 @@ mod ports {
     pub mod backlight;
     pub mod person;
 }
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/random.rs"]
 mod random;
 #[path = "trial/report.rs"]
@@ -205,6 +209,15 @@ async fn see(shared: &Shared, found: &mut Findings) {
     found.is("and all is quiet when it is gone", !is_vibrating());
     found.check("with the light of the screen", number(lights(shared).await), number([0, 102, 0, 127]));
 
+    // It comes and goes before anybody could see it, and stays long enough all the same.
+    Timer::after(SETTLED).await;
+    light::wish(light::Wish { color: Some(Color::Red), is_display_lit: true });
+    light::wish(light::Wish { color: Some(Color::Green), is_display_lit: true });
+    Timer::after_millis(80).await;
+    found.check("a color that was only there for a moment", number(lights(shared).await), number([102, 0, 0, 127]));
+    Timer::after_millis(40).await;
+    found.check("and the one after it", number(lights(shared).await), number([0, 102, 0, 127]));
+
     light::lend(glow::Guest { color: Some([9, 8, 7].into()), display: Some(10), is_alone: true });
     Timer::after(SETTLED).await;
     found.check("a test has both lights to itself", number(lights(shared).await), number([9, 8, 7, 10]));
@@ -252,11 +265,11 @@ async fn feel(shared: &Shared, found: &mut Findings) {
 }
 
 async fn color(shared: &Shared, found: &mut Findings) {
-    let look = [Rgb::ORANGE, [0, 0, 255].into(), [255, 255, 255].into()];
-    apply(&Comfort { colors: Some(Look::Still(look)), ..dimmer() });
+    let look = Look::Still([ORANGE, [0, 0, 255].into(), [255, 255, 255].into()]);
+    apply(&Comfort { colors: Some(look), ..dimmer() });
     Timer::after(SETTLED).await;
     let sent = || strip::SENT.lock(|sent| *sent);
-    let dimmed = look.map(|light| light.dimmed(127));
+    let dimmed = look.shown(0, 127);
     found.is("the three LEDs show what was chosen", sent() == Some(dimmed));
     found.check("in the place of the white one", number(lights(shared).await), number([0, 102, 0, 0]));
     feedback::play(Signal::Done.pattern());

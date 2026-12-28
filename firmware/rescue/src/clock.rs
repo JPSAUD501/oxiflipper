@@ -2,7 +2,7 @@
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use cortex_m::asm;
+use cortex_m::{asm, peripheral::DWT};
 use stm32_metapac::{
     FLASH, RCC,
     rcc::vals::{Hpre, Pllm, Plln, Pllr, Pllsrc, Ppre, Sw},
@@ -19,6 +19,24 @@ pub fn wait(micros: u32) {
         asm::delay(1000 * speed);
     }
     asm::delay(micros % 1000 * speed + 1);
+}
+
+/// For [`beats`], which stands still before this.
+pub fn count_beats() {
+    if let Some(mut core) = cortex_m::Peripherals::take() {
+        core.DCB.enable_trace();
+        core.DWT.enable_cycle_counter();
+    }
+}
+
+/// The beats since some moment, up to a minute and around again.
+pub fn beats() -> u32 {
+    DWT::cycle_count()
+}
+
+/// How many of them these milliseconds have.
+pub fn beats_of(milliseconds: u32) -> u32 {
+    milliseconds * 1000 * SPEED.load(Ordering::Relaxed)
 }
 
 /// 16 MHz without a crystal, whatever ran before. The flash still answers at once at this speed.

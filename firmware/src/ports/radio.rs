@@ -13,12 +13,11 @@ use core::{
     task::{Context, Poll},
 };
 
-use oxiflipper_cc1101::{
-    self as cc1101, Airtime, Direct, Frequency, Place, Preset, Range, Refusal, Rules, Station, Trouble,
-};
+use embassy_time::{Duration, Instant};
+use oxiflipper_cc1101::{self as cc1101, Direct, Frequency, Law, Preset, Refusal, Station, Trouble};
 use oxiflipper_ports::{
-    Antenna, Band, Barred, Ear, Emitter, LONGEST_PACKET, Limits, Meter, Packet, Packets, Radio, RadioGone, Region,
-    Tuning, Unheard, Untuned, Used,
+    Antenna, Band, Barred, Ear, Emitter, LONGEST_PACKET, Limits, Meter, Packet, Packets, Radio, Region, Tuning,
+    Unheard, Untuned, Used, packets::Gone,
 };
 
 pub mod half;
@@ -26,20 +25,11 @@ pub mod wire;
 
 use half::Side;
 
-/// What both sides ask before they send. The time is the one of the device, whichever of the two is on the air.
-#[derive(Clone, Copy)]
-pub struct Law<'b> {
-    pub region: Option<&'b cc1101::Region>,
-    pub airtime: &'b Airtime,
-}
-
-impl<'b> Law<'b> {
-    fn rules(&self, limits: Limits) -> Rules<'b> {
-        match limits {
-            Limits::Region => Rules { range: Range::Usual, place: Place::of(self.region) },
-            Limits::Beyond => Rules { range: Range::Usual, place: Place::Ignored },
-            Limits::Wider => Rules { range: Range::Extended, place: Place::Ignored },
-        }
+const fn asked(limits: Limits) -> cc1101::Limits {
+    match limits {
+        Limits::Region => cc1101::Limits::Region,
+        Limits::Beyond => cc1101::Limits::Beyond,
+        Limits::Wider => cc1101::Limits::Wider,
     }
 }
 
@@ -58,16 +48,24 @@ pub struct SubGhz<'b> {
     outside: Option<&'b mut dyn Side>,
     /// Which one the last tuning was for. The other one rests.
     used: Used,
-    law: Law<'b>,
-    /// What the job last asked [`Radio::may_send`] about. Nothing else tells how far the person lets it go, and who never
-    /// asks has the narrowest.
+    /// The one of the device, whichever of the two is on the air.
+    law: &'b Law,
+    /// What the job last asked [`Radio::may_send`] about. Nothing else tells how far it wants to go, and who never asks has
+    /// the narrowest.
     limits: Cell<Limits>,
+    /// Until then nobody asks the module again, unless it is the only one that will do.
+    asks_at: Instant,
 }
 
+/// How long after a module did not answer. It is 2 ms each time that nobody does, and who looks at one frequency after
+/// another would lose them at each.
+const ASKS_AGAIN: Duration = Duration::from_millis(250);
+
 impl<'b> SubGhz<'b> {
-    /// `outside` is there while the header is this job's.
-    pub fn new(inside: &'b mut dyn Side, outside: Option<&'b mut dyn Side>, law: Law<'b>) -> Self {
-        Self { inside, outside, used: Used::Inside, law, limits: Cell::new(Limits::Region) }
+    /// `outside` is there while the header is this job's, also when no module is.
+    pub fn new(inside: &'b mut dyn Side, outside: Option<&'b mut dyn Side>, law: &'b Law) -> Self {
+        let limits = Cell::new(Limits::Region);
+        Self { inside, outside, used: Used::Inside, law, limits, asks_at: Instant::MIN }
     }
 
     fn side(&mut self) -> &mut (dyn Side + 'b) {
@@ -83,7 +81,12 @@ impl<'b> SubGhz<'b> {
         from: Antenna,
         tune: impl Fn(&mut (dyn Side + 'b)) -> Result<(), Trouble>,
     ) -> Result<Used, Untuned> {
-        if from != Antenna::Inside {
+        let is_asked = match from {
+            Antenna::Automatic => Instant::now() >= self.asks_at,
+            Antenna::Inside => false,
+            Antenna::Outside => true,
+        };
+        if is_asked {
             match self.go(Used::Outside, &tune) {
                 Err(Untuned::NoModule) if from == Antenna::Automatic => {}
                 other => return other,
@@ -100,13 +103,14 @@ impl<'b> SubGhz<'b> {
             self.side().off();
             self.used = to;
         }
-        tune(self.side()).map(|()| to).map_err(|trouble| {
-            defmt::warn!("the radio is not tuned: {}", defmt::Debug2Format(&trouble));
-            match (to, trouble) {
-                (Used::Outside, Trouble::Absent | Trouble::Stranger) => Untuned::NoModule,
-                _ => Untuned::NoRadio,
-            }
-        })
+        let Err(trouble) = tune(self.side()) else { return Ok(to) };
+        if to == Used::Outside && matches!(trouble, Trouble::Absent | Trouble::Stranger) {
+            // It is what most devices are like, so it is no news.
+            self.asks_at = Instant::now() + ASKS_AGAIN;
+            return Err(Untuned::NoModule);
+        }
+        defmt::warn!("the radio is not tuned: {}", defmt::Debug2Format(&trouble));
+        Err(Untuned::NoRadio)
     }
 }
 
@@ -129,11 +133,11 @@ impl Radio for SubGhz<'_> {
     fn may_send(&self, hertz: u32, limits: Limits) -> Result<(), Barred> {
         self.limits.set(limits);
         let frequency = Frequency::new(hertz).ok_or(Barred::OutOfReach)?;
-        self.law.airtime.allows(&self.law.rules(limits), frequency).map_err(barred)
+        self.law.allows(frequency, asked(limits)).map_err(barred)
     }
 
     fn region(&self) -> Option<Region> {
-        let region = self.law.region?;
+        let region = self.law.region()?;
         let mut bands = [None; Region::BANDS];
         for (place, band) in bands.iter_mut().zip(region.bands()) {
             let cc1101::Band { from, to, power, duty } = *band;
@@ -147,7 +151,9 @@ impl Radio for SubGhz<'_> {
     }
 
     fn has_module(&mut self) -> bool {
-        self.outside.as_mut().is_some_and(|outside| outside.answers())
+        let has_module = self.outside.as_mut().is_some_and(|outside| outside.answers());
+        self.asks_at = if has_module { Instant::MIN } else { Instant::now() + ASKS_AGAIN };
+        has_module
     }
 
     fn emitter(&mut self) -> &mut dyn Emitter {
@@ -162,15 +168,19 @@ impl Packets for SubGhz<'_> {
         self.choose(to.from, |side| side.listen_for_packets(&station))
     }
 
-    fn poll_hear(&mut self, cx: &mut Context<'_>, into: &mut [u8; LONGEST_PACKET]) -> Poll<Result<Packet, RadioGone>> {
+    fn poll_hear(&mut self, cx: &mut Context<'_>, into: &mut [u8; LONGEST_PACKET]) -> Poll<Result<Packet, Gone>> {
         self.side().poll_packet(cx, into)
+    }
+
+    fn is_hearing(&mut self) -> bool {
+        self.side().is_hearing()
     }
 
     fn send(&mut self, bytes: &[u8], limits: Limits) -> Result<(), Unheard> {
         self.side().send_packet(bytes, limits)
     }
 
-    fn poll_gone(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), RadioGone>> {
+    fn poll_gone(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Gone>> {
         self.side().poll_gone(cx)
     }
 

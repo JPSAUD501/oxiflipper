@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use core::cell::Cell;
+
+use oxiflipper_design::{DELAY, Key, REPEAT, Touch};
+use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
+use oxiflipper_ui::{
+    App, Change, Device, Favorites, Groups, Guest as Card, Nature, Place, Settings, Shell, Shown, Spot, Told,
+};
+
+use crate::visit::{News, Visit};
+
+/// The way to the app that is open. The firmware has the app, and the shell only comes to it through this.
+pub trait Door {
+    /// None is that no app is open.
+    fn with<T>(&self, act: impl FnOnce(&Visit<'_>) -> T) -> Option<T>;
+}
+
+/// The system, with the app that is open over it. The app is over the screen that opened it, and nothing else: a person who
+/// goes on to another area from the quick panel finds it when they come back.
+pub struct Beside<A, D> {
+    system: A,
+    door: D,
+    /// Where it opened. None is that there is none, or that it has no screen yet.
+    at: Cell<Option<Place>>,
+}
+
+impl<A: App, D: Door> Beside<A, D> {
+    pub const fn new(system: A, door: D) -> Self {
+        Self { system, door, at: Cell::new(None) }
+    }
+
+    pub const fn system(&self) -> &A {
+        &self.system
+    }
+
+    /// Does something in the app, if its screen is the one that is there.
+    fn front<T>(&self, act: impl FnOnce(&Visit<'_>) -> T) -> Option<T> {
+        let is_there = self.at.get().is_some_and(|at| at == self.system.place());
+        is_there.then(|| self.door.with(act)).flatten()
+    }
+
+    /// Whether each key goes to a game as it is pressed.
+    pub fn is_playing(&self) -> bool {
+        self.front(|visit| visit.is_playing()) == Some(true)
+    }
+
+    /// The clock was set, or the person wants to read it in another way.
+    pub fn clock_set(&self) {
+        self.door.with(|visit| visit.clock_set());
+    }
+}
+
+/// Takes to the shell what the app did since the last time. Whoever has the shell calls it when the app woke them.
+pub fn catch_up<A: App, D: Door>(shell: &mut Shell<Beside<A, D>>) {
+    let beside = shell.app();
+    let Some(News { change, is_answer, is_first, said }) = beside.door.with(|visit| visit.take_news()) else {
+        if beside.at.take().is_some() {
+            shell.went_on(|_| Change::Returned);
+        }
+        return;
+    };
+    if is_first && beside.has_mod() {
+        beside.at.set(Some(beside.system.place()));
+    }
+    if beside.at.get() != Some(beside.system.place()) {
+        return;
+    }
+    if let Some(change) = change {
+        if is_answer { shell.answered(|_| change) } else { shell.went_on(|_| change) }
+    }
+    if let Some(signal) = said {
+        shell.went_on(|_| Change::Heard(signal));
+    }
+}
+
+impl<A: App, D: Door> App for Beside<A, D> {
+    type Work = A::Work;
+    type Found = A::Found;
+    type Picture = A::Picture;
+
+    fn nature(&self) -> Nature {
+        self.front(|visit| visit.nature()).unwrap_or_else(|| self.system.nature())
+    }
+
+    fn show(&self, to: &mut Shown<'_>, settings: &Settings, favorites: &Favorites) {
+        if self.front(|visit| visit.show(to, settings)).is_none() {
+            self.system.show(to, settings, favorites);
+        }
+    }
+
+    fn touch(&mut self, touch: Touch, is_ok: bool, device: &mut Device<'_>) -> Change {
+        match self.front(|visit| visit.touch(touch, is_ok, device)) {
+            Some(change) => change,
+            None => self.system.touch(touch, is_ok, device),
+        }
+    }
+
+    fn end(&mut self, device: &mut Device<'_>) -> Change {
+        match self.front(|visit| visit.cover()) {
+            Some(()) => Change::Stay,
+            None => self.system.end(device),
+        }
+    }
+
+    /// An app never says that it is at work, so this is about the work that opened it.
+    fn stop(&mut self, device: &mut Device<'_>) -> Change {
+        self.system.stop(device)
+    }
+
+    fn home(&mut self, device: &mut Device<'_>) {
+        self.door.with(|visit| visit.close(device.now));
+        self.at.set(None);
+        self.system.home(device);
+    }
+
+    fn has_mod(&self) -> bool {
+        self.door.with(|visit| visit.is_open() && !visit.is_closing()) == Some(true) || self.system.has_mod()
+    }
+
+    fn close_mod(&mut self, device: &mut Device<'_>) {
+        if self.door.with(|visit| visit.close(device.now)).is_none() {
+            self.system.close_mod(device);
+        }
+    }
+
+    fn work(&self) -> Option<A::Work> {
+        self.system.work()
+    }
+
+    fn place(&self) -> Place {
+        self.system.place()
+    }
+
+    fn begins(&mut self, work: &A::Work) {
+        self.system.begins(work);
+    }
+
+    fn heard(&mut self, work: &A::Work, told: Told<A::Found>, device: &mut Device<'_>) -> Change {
+        let change = self.system.heard(work, told, device);
+        // The person sees the app, and not the screen under it.
+        if self.front(|_| ()).is_some() { Change::Stay } else { change }
+    }
+
+    fn place_for_picture(&mut self) -> Option<A::Picture> {
+        self.system.place_for_picture()
+    }
+
+    fn ask(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
+        self.system.ask(request, device)
+    }
+
+    fn open(&mut self, screen: &str, file: Option<&str>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
+        self.system.open(screen, file, device)
+    }
+
+    fn go(&mut self, spot: &Spot, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
+        self.system.go(spot, device)
+    }
+
+    fn has(&self, area: &str) -> bool {
+        self.system.has(area)
+    }
+
+    fn question(&self, operation: Operation) -> Option<&'static dyn Card> {
+        self.system.question(operation)
+    }
+
+    fn options(&self) -> &dyn Groups {
+        self.system.options()
+    }
+
+    fn options_mut(&mut self) -> Option<&mut dyn Groups> {
+        self.system.options_mut()
+    }
+
+    fn found(&self) -> JobFound<'_> {
+        self.system.found()
+    }
+}
+
+/// The keys of a game, which go to it as they are pressed. Whoever has the keys gives them to this, in the place of the
+/// shell.
+#[derive(Default)]
+pub struct Game {
+    /// When each key that is down says so again, by the key that the person means.
+    held: [Option<u32>; Key::ALL.len()],
+}
+
+impl Game {
+    /// A key goes down. It is named as it is on the device, in landscape.
+    pub fn down<A: App, D: Door>(&mut self, shell: &mut Shell<Beside<A, D>>, key: Key, now: u32) {
+        // Who only lights the display does not play yet, and Back is never a key of the game.
+        let meant = shell.settings.turn.key(key);
+        let is_for_game = shell.app().is_playing() && shell.is_lit() && meant != Key::Back;
+        shell.down(key, now);
+        if is_for_game && play(shell, Touch::Press(meant)) {
+            self.held[meant as usize] = Some(now.wrapping_add(DELAY));
+        }
+    }
+
+    pub fn up<A: App, D: Door>(&mut self, shell: &mut Shell<Beside<A, D>>, key: Key, now: u32) {
+        shell.up(key, now);
+        let meant = shell.settings.turn.key(key);
+        if self.held[meant as usize].take().is_some() {
+            play(shell, Touch::Release(meant));
+        }
+    }
+
+    /// Call it as often as [`Shell::tick`], which it calls.
+    pub fn tick<A: App, D: Door>(&mut self, shell: &mut Shell<Beside<A, D>>, now: u32) {
+        shell.tick(now);
+        if !shell.app().is_playing() {
+            // The keys that were down as the game stopped are for nothing that comes after it.
+            self.held = [None; _];
+        }
+        for key in Key::ALL {
+            let next = &mut self.held[key as usize];
+            if next.is_some_and(|next| now.wrapping_sub(next) as i32 >= 0) {
+                *next = Some(now.wrapping_add(REPEAT));
+                play(shell, Touch::Repeat(key));
+            }
+        }
+    }
+}
+
+fn play<A: App, D: Door>(shell: &Shell<Beside<A, D>>, touch: Touch) -> bool {
+    shell.app().front(|visit| visit.play(touch)) == Some(true)
+}

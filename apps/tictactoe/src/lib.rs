@@ -7,12 +7,13 @@
 
 mod draw;
 mod game;
+mod icon;
 mod save;
 mod words;
 
-use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Row, Touch, View, step};
+use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Row, Touch, View, step, within};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With,
+    About, App, Both, Card, Change, Deed, Group, Language, License, NotSaved, Origin, Scene, Step, Trouble, With,
 };
 
 use draw::{Side, draw};
@@ -63,6 +64,9 @@ impl TicTacToe {
             self.game.next_round();
             self.cursor = CENTER;
         } else if self.game.is_free(self.cursor) {
+            if self.game.board.iter().all(Option::is_none) {
+                with.device.did(Deed::Played);
+            }
             self.game.take(self.cursor);
             self.ended = self.game.end().map(|_| with.now.wrapping_add(READ));
         } else {
@@ -93,7 +97,8 @@ impl TicTacToe {
     }
 
     fn touch_menu(&mut self, at: usize, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
-        match self.entries().nth(at) {
+        let count = self.entries().count();
+        match self.entries().nth(within(at, count)) {
             Some(Entry::GoOn) if is_ok => {
                 self.menu = None;
                 Change::Returned
@@ -103,8 +108,12 @@ impl TicTacToe {
                 self.keep(with);
                 Change::Opened
             }
+            Some(Entry::NotSaved(_)) if is_ok => {
+                self.keep(with);
+                NotSaved::tried_again(self.trouble.is_none())
+            }
             _ => {
-                self.menu = Some(step(at, self.entries().count(), touch));
+                self.menu = Some(step(at, count, touch));
                 Change::Moved
             }
         }
@@ -142,9 +151,7 @@ impl TicTacToe {
                 };
                 show(Row::fact(save::name(mark), Line::from_format(format_args!("{won}")).as_str()));
             }
-            Some(Entry::NotSaved(trouble)) => {
-                show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
-            }
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             None => {}
         };
         let list = List { count: self.entries().count(), selected, row: &row, empty: None };
@@ -170,6 +177,7 @@ impl App for TicTacToe {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },

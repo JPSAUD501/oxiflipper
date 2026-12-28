@@ -225,7 +225,8 @@ mod secrets {
 
 mod subghz {
     use oxiflipper_device::subghz::{
-        Decoded, FileTrouble, Keys, Listening, Loaded, NoChat, NotEncrypted, Plain, Pulse, Radio, SimpleKey, SubGhz,
+        ChatTrouble, Decoded, FileTrouble, Keys, Listening, Loaded, NoChat, NotEncrypted, Plain, Pulse, Radio, SimpleKey,
+        SubGhz,
     };
 
     use super::Chip;
@@ -252,6 +253,7 @@ mod subghz {
             async fn start_chat(&mut self, radio: Radio, frequency: u32) -> Result<(), NoChat>;
             fn say(&mut self, text: &[u8]) -> bool;
             fn hear(&mut self, into: &mut [u8]) -> usize;
+            fn chat_trouble(&mut self) -> Option<ChatTrouble>;
             async fn encrypt(&mut self, what: Plain, from: &str, to: &str, iv: &[u8; 16]) -> Result<(), NotEncrypted>;
         }
     }

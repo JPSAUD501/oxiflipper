@@ -16,7 +16,7 @@ use oxiflipper_protocol::oxi::{FindSave, FindStateOwner, ProblemCode, Reply, Req
 use oxiflipper_storage::{Fault, Stamp, Storage};
 use oxiflipper_ui::{Beside, Ending, Language, Order, SdCard, Ticket, Told};
 
-mod device;
+use crate::device;
 
 use device::{Device, System};
 
@@ -61,7 +61,13 @@ impl Room {
             let mut tasks = Tasks::new();
             tasks.add(async {
                 let storage = RefCell::new(Storage::new(self.parts.card.clone()));
-                serve(async || storage.borrow_mut(), &[&self.desks[0], &self.desks[1]], &self.parts.clock).await
+                serve(
+                    async || storage.borrow_mut(),
+                    &[&self.desks[0], &self.desks[1]],
+                    Box::leak(Box::default()),
+                    &self.parts.clock,
+                )
+                .await
             });
             tasks.add(async {
                 // Some tests have no card.

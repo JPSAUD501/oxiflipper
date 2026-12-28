@@ -127,6 +127,22 @@ fn what_has_no_room_leaves_the_one_that_waited() {
     assert_eq!(put(&mut waiting, "a", &[3; 201]), Err(Unkept::TooLong));
 }
 
+/// Two of the longest do not fit beside each other, and a change is still never refused.
+#[test]
+fn the_one_of_before_gives_its_room_to_the_new_one() {
+    for (length, others) in (0..=200).flat_map(|length| [(length, 0), (length, 40), (length, 100)]) {
+        let mut waiting = Desk::new();
+        put(&mut waiting, "a", &[1; 170]).expect("room for it");
+        put(&mut waiting, "b", &vec![2; others]).expect("room for it");
+        let new: Vec<_> = (0..length).map(|at| at as u8).collect();
+        put(&mut waiting, "a", &new).expect("room for the longest");
+        let ticket = waiting.find(&key("a")).map(|(_, bytes)| bytes.to_vec());
+        assert_eq!(ticket, Some(new), "{length} beside {others}");
+        assert_eq!(waiting.find(&key("b")).map(|(_, bytes)| bytes.to_vec()), Some(vec![2; others]));
+        assert_eq!(waiting.each().count(), 2);
+    }
+}
+
 #[test]
 fn an_erase_waits_for_the_person_and_everything_waits_for_what_is_timed() {
     let mut waiting = Desk::new();

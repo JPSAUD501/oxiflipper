@@ -128,7 +128,7 @@ message PinsWatchResult {
   }
   bool is_high = 1;
   uint32 changes = 2;
-  // 0 also when this pin cannot be measured.
+  // 0 also when this pin cannot be measured. 2500 is the most that can be, so there it is that or more.
   uint32 millivolts = 3;
   // Before each of the last changes, the oldest first. Before the last one the level was the other one than `is_high`. There
   // are fewer than `changes` when some came too fast, or when there were more.
@@ -185,7 +185,14 @@ message SerialOpenResult {
 // call, because what comes after it ended is lost.
 message SerialWrite {
   option (operation) = {effect: SENDS, is_job: true, longest_ms: 600000, tool: SEND, is_planned: true};
-  bytes data = 1 [(size) = {bytes: 512, is_required: true}];
+  enum Direction {
+    NONE = 0;
+    // The pin is low while the Flipper sends.
+    SENDS_LOW = 1;
+    SENDS_HIGH = 2;
+  }
+  // It can be nothing when there are "steps".
+  bytes data = 1 [(size) = {bytes: 512}];
   SerialOpen.Port port = 2;
   // In baud, from 100 to 4000000. 0 is the one that the person has in the serial monitor.
   uint32 speed = 3;
@@ -195,6 +202,16 @@ message SerialWrite {
   uint32 for_ms = 5;
   // It ends earlier once something came and then nothing for this long. 0 is never.
   uint32 quiet_ms = 6;
+  // For a transceiver of RS-485: pin 4 tells it who sends.
+  Direction direction = 7;
+  // Where RTS and DTR go. INVALID when the port needs one of these pins.
+  SerialOpen.Lines lines = 8;
+  // What RTS and DTR do before the first byte goes out, up to 8 steps with a space between them. Each has the letters of
+  // those that are raised, R and D, or "-" for none, and for how many milliseconds, up to 10000: "R100 D50 -0" makes an
+  // ESP32 wait for a new program. They stay as the last step has them until the job is over, and then nobody drives them.
+  string steps = 9 [(size) = {bytes: 64}];
+  // One that is raised is low, as on any adapter. With this it is high.
+  bool is_inverted = 10;
 }
 
 message SerialWriteResult {
@@ -204,6 +221,8 @@ message SerialWriteResult {
   bytes data = 2 [(size) = {bytes: 512}];
   // How often something was wrong on the line. The speed or the format may be another one.
   uint32 broken = 3;
+  // At least so many bytes came too fast to be read.
+  uint32 lost = 4;
 }
 
 // Listens on a serial pin of the header, and gives what came. It sends nothing. What comes between two of these is lost, so
@@ -226,6 +245,8 @@ message SerialReadResult {
   bytes data = 1 [(size) = {bytes: 512}];
   // How often something was wrong on the line. The speed or the format may be another one.
   uint32 broken = 2;
+  // At least so many bytes came too fast to be read.
+  uint32 lost = 3;
 }
 
 // Passes bytes on to the pin of the `serial.open` that goes on, between those of the computer. The answer comes when the
@@ -365,6 +386,8 @@ message ModulesLookResult {
     GARBLED = 2;
     // The person or a tool took its pins.
     LET_GO = 3;
+    // It asked for 5 V, and they did not come. "last_fault" says why.
+    NO_POWER = 4;
   }
   bool is_connected = 1;
   Listens listens = 2;
@@ -373,4 +396,5 @@ message ModulesLookResult {
   uint32 connected_for_s = 4;
   // Why the last one before is not here any more.
   End last_end = 5;
+  PinsPowerResult.Fault last_fault = 6;
 }

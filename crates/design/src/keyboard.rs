@@ -8,8 +8,9 @@ use crate::{
     canvas::{Area, Canvas},
     frame::Ink,
     keys::{Key, Touch, Turn},
-    letters::{Align, LINE, MORE, Name, Weight, more, number_of, started},
+    letters::{ABOVE, Align, LINE, MORE, Name, Weight, more, number_of, started},
     line::{LONGEST, Line, Number, Text},
+    theme::{Face, Room},
 };
 use oxiflipper_stays::Stays;
 
@@ -74,7 +75,7 @@ pub struct Commands<'a> {
     pub erase: &'a str,
     /// What a held OK on `erase` takes away: "All".
     pub all: &'a str,
-    /// Why there is a number after the name now: "Name in use". See [`Keyboard::offer`].
+    /// Why there is a number after the name now: "Name in use". Or why the text was refused. See [`Keyboard::offer`].
     pub taken: &'a str,
 }
 
@@ -92,6 +93,8 @@ pub struct Keyboard {
     longest: usize,
     /// How many letters it may have, a bit for each number of them. None is set when every number will do.
     lengths: u128,
+    /// Nothing is an answer too.
+    may_be_empty: bool,
     /// Where the next letter goes, counted in letters.
     cursor: usize,
     alphabet: Alphabet,
@@ -103,6 +106,8 @@ pub struct Keyboard {
     new_letter: Option<u32>,
     /// The name that was typed has another thing, and this is one that is free.
     is_offered: bool,
+    /// The text cannot be saved as it is.
+    is_refused: bool,
     /// Nobody typed this text, and all of it is selected: see [`Keyboard::with_suggestion`].
     is_suggested: bool,
 }
@@ -158,6 +163,7 @@ impl Keyboard {
             text: Line::default(),
             longest: longest.min(MOST),
             lengths: 0,
+            may_be_empty: false,
             cursor: 0,
             alphabet,
             page: if alphabet.is_of_names() { Page::Capital } else { Page::Lower },
@@ -165,6 +171,7 @@ impl Keyboard {
             accents: None,
             new_letter: None,
             is_offered: false,
+            is_refused: false,
             is_suggested: false,
         }
     }
@@ -175,6 +182,11 @@ impl Keyboard {
         let longest = lengths.last().map_or(self.longest, |last| (*last).min(MOST));
         let lengths = lengths.iter().filter(|length| **length < 128).fold(0, |all, length| all | 1 << length);
         Self { lengths, longest, ..self }
+    }
+
+    /// For what a person may leave out, such as the phone of a contact: it can be saved with nothing in it.
+    pub fn or_nothing(self) -> Self {
+        Self { may_be_empty: true, ..self }
     }
 
     /// To change a text that is already there. The cursor is at its end. One that is longer than what is typed here
@@ -213,12 +225,18 @@ impl Keyboard {
 
     /// When another thing has the name that was to be saved: this one from [`free_name`](crate::free_name) takes its
     /// place, and the keyboard says why until the next key. OK is still on "Save", so whoever runs it takes no key
-    /// until there was time to see the name. For anything else that keeps a text from being saved, offer the same text
-    /// again, with that reason in [`Commands::taken`].
+    /// until there was time to see the name. For anything else that keeps a text from being saved there is
+    /// [`Keyboard::refuse`].
     pub fn offer(&mut self, name: &str) {
         if let Some(changed) = self.clone().with_text(name) {
             *self = Self { is_offered: true, ..changed };
         }
+    }
+
+    /// This text cannot be saved. It stays as it was typed, and [`Commands::taken`] says why in the place of the letters
+    /// until the next key, so there is room for a sentence.
+    pub const fn refuse(&mut self) {
+        self.is_refused = true;
     }
 
     pub fn text(&self) -> &str {
@@ -247,7 +265,7 @@ impl Keyboard {
     fn can_save(&self) -> bool {
         let has_any =
             if self.alphabet == Alphabet::Exact { !self.text().is_empty() } else { !self.text().trim().is_empty() };
-        has_any && self.may_have(self.text.count())
+        (has_any || self.may_be_empty) && self.may_have(self.text.count())
     }
 
     /// As it is saved: see [`Alphabet::is_tidied`].
@@ -349,15 +367,16 @@ impl Keyboard {
     /// Says whether it did: not when the text is full, or cannot have it.
     pub fn type_letter(&mut self, letter: char, now: u32) -> bool {
         let letter = if self.alphabet == Alphabet::Hex { letter.to_ascii_uppercase() } else { letter };
-        let is_typed = if Touch::Letter(letter) == Touch::ERASE {
-            self.erase()
-        } else {
-            self.alphabet.takes(letter) && !letter.is_control() && self.put(letter, now)
-        };
-        if !is_typed {
+        let count = self.text.count();
+        if Touch::Letter(letter) == Touch::ERASE {
+            self.erase();
+        } else if self.alphabet.takes(letter) && !letter.is_control() {
+            self.put(letter, now);
+        }
+        if self.text.count() == count {
             return false;
         }
-        (self.accents, self.is_offered) = (None, false);
+        (self.accents, self.is_offered, self.is_refused) = (None, false, false);
         self.place = if self.can_save() {
             Place::Command(self.commands().len() - 1)
         } else {
@@ -382,28 +401,25 @@ impl Keyboard {
         self.begin_again();
     }
 
-    /// Says whether there was room for it.
-    fn put(&mut self, letter: char, now: u32) -> bool {
+    fn put(&mut self, letter: char, now: u32) {
         if self.is_suggested && letter != ' ' {
             self.clear();
         }
         self.is_suggested = false;
-        if self.is_full() || !self.text.insert(self.cursor, letter) {
-            return false;
+        if !self.is_full() && self.text.insert(self.cursor, letter) {
+            self.cursor += 1;
+            self.new_letter = Some(now);
+            if self.page == Page::Capital {
+                self.page = Page::Lower;
+            }
         }
-        self.cursor += 1;
-        self.new_letter = Some(now);
-        if self.page == Page::Capital {
-            self.page = Page::Lower;
-        }
-        true
     }
 
     /// `is_ok` is whether the touch does what the picture says OK does. Only then it saves, or clears everything.
     pub fn touch(&mut self, touch: Touch, is_ok: bool, turn: Turn, now: u32) -> Typing {
         // Letting go of the key that gave a capital is not another touch.
         if !matches!(touch, Touch::Release(_)) {
-            (self.new_letter, self.is_offered) = (None, false);
+            (self.new_letter, self.is_offered, self.is_refused) = (None, false, false);
         }
         if let Touch::Letter(letter) = touch {
             self.type_letter(letter, now);
@@ -436,9 +452,7 @@ impl Keyboard {
                 match self.accents_of(letter) {
                     Some(_) => self.accents = Some((letter, 0)),
                     // One without accents gives its capital, so a slow press is never lost.
-                    None => {
-                        self.put(capital(letter), now);
-                    }
+                    None => self.put(capital(letter), now),
                 }
             }
             (Touch::Press(key) | Touch::Repeat(key), _) => self.go(key, turn == Turn::Portrait),
@@ -475,17 +489,14 @@ impl Keyboard {
         }
     }
 
-    /// Takes away the letter before the cursor, or all of a name that is only suggested. Says whether there was one.
-    fn erase(&mut self) -> bool {
+    fn erase(&mut self) {
         if self.is_suggested {
             self.clear();
-            return true;
+        } else if let Some(before) = self.cursor.checked_sub(1) {
+            self.text.remove(before);
+            self.cursor = before;
+            self.begin_again();
         }
-        let Some(before) = self.cursor.checked_sub(1) else { return false };
-        self.text.remove(before);
-        self.cursor = before;
-        self.begin_again();
-        true
     }
 
     fn run(&mut self, at: usize, now: u32) -> Typing {
@@ -496,8 +507,8 @@ impl Keyboard {
                 }
                 return Typing::Saved;
             }
-            Some(Command::Space) => _ = self.put(' ', now),
-            Some(Command::Erase) => _ = self.erase(),
+            Some(Command::Space) => self.put(' ', now),
+            Some(Command::Erase) => self.erase(),
             Some(Command::Case) => {
                 self.page = match self.page {
                     Page::Lower => Page::Capital,
@@ -617,20 +628,21 @@ impl Keyboard {
             }
         }
         let hint = if self.is_offered { Some(Held::Nothing(words.taken)) } else { hint };
-        let is_whole = self.field(&mut canvas.part(field), name, hint.as_ref());
+        // What is typed, what is saved and what is erased are read in our letters. A theme has the keys.
+        let is_whole = self.field(&mut canvas.part(field).in_theme(None), name, hint.as_ref());
 
         let commands = if canvas.is_portrait() {
             let commands = area.take_bottom((self.commands().len() as i32 + 1) / 2 * ROW);
             // As wide as the field over it.
             let place = area.take_top(12).inset(1, 0);
-            self.hint(&mut canvas.part(place), hint.as_ref());
+            self.hint(&mut canvas.part(place).in_theme(None), hint.as_ref());
             let grid = area.take_top(((area.height - 1) / ROWS as i32).min(13) * ROWS as i32);
-            self.middle(&mut canvas.part(grid), is_whole);
+            self.middle(&mut canvas.part(grid), is_whole, words.taken);
             canvas.rule(commands.y - 1);
             commands
         } else {
             let commands = area.take_right(38);
-            self.middle(&mut canvas.part(area), is_whole);
+            self.middle(&mut canvas.part(area), is_whole, words.taken);
             for y in (area.y + 2..area.bottom()).step_by(2) {
                 canvas.dot(commands.x, y, Ink::Dark);
             }
@@ -644,13 +656,17 @@ impl Keyboard {
     }
 
     /// The letters and, on Save, all of a text that the field has no room for: nobody keeps what they could not read. A
-    /// password is never there.
-    fn middle(&self, canvas: &mut Canvas<'_>, is_whole: bool) {
+    /// password is never there. Why it is refused comes before all of that.
+    fn middle(&self, canvas: &mut Canvas<'_>, is_whole: bool, refusal: &str) {
+        if self.is_refused {
+            canvas.write_lines(refusal, canvas.area().inset(2, 1), Align::Left, Weight::Regular);
+            return;
+        }
         if is_whole || !self.is_on(Command::Save) || self.alphabet == Alphabet::Password {
             return self.grid(canvas);
         }
         let room = canvas.area().inset(2, 1);
-        canvas.write_target(Name(self.text()).into(), room, Align::Left, Weight::Regular);
+        canvas.plain().write_target(Name(self.text()).into(), room, Align::Left, Weight::Regular);
     }
 
     /// Whether there was room for all of the text.
@@ -862,7 +878,10 @@ impl Keyboard {
             if *command == Command::Save && canvas.name_passed().is_some() {
                 draw_wait(canvas, Area { y: key.y + height / 2 - 3, height: 7, ..key }.inset(4, 0));
             } else {
-                canvas.write(label, key.x + width / 2, key.y + height / 2 - 3, Align::Center, Weight::Regular);
+                let canvas = &mut canvas.plain_if(matches!(command, Command::Save | Command::Erase));
+                let own = Weight::Regular.width(label);
+                let left = key.x + width / 2 - own / 2;
+                write_key(canvas, label, own, left, key.y + height / 2 - 3, width - 2);
             }
             if self.place == Place::Command(at as usize) {
                 // The rows are a dot short in landscape, and the next one starts with a dot of air.
@@ -880,11 +899,18 @@ impl Keyboard {
     }
 }
 
+/// What is on a key, with how wide it is in our letters. It is alone in the middle of it, where a theme has this much room.
+fn write_key(canvas: &mut Canvas<'_>, text: &str, own: i32, left: i32, y: i32, most: i32) {
+    let room = Room { x: left + own / 2, align: Align::Center, top: y - ABOVE, own, most };
+    if !canvas.write_in_theme(text.chars(), Face::Keys, room) {
+        canvas.write_ours(text, left, y, Align::Left, Weight::Regular);
+    }
+}
+
 fn key_cap(canvas: &mut Canvas<'_>, area: Area, letter: char, selected: bool) {
-    let mut text = Line::default();
-    text.push(letter);
-    let x = area.x + (area.width - Weight::Regular.width(text.as_str())) / 2;
-    canvas.write(text.as_str(), x, area.y + 2, Align::Left, Weight::Regular);
+    let own = Weight::Regular.width_of(letter);
+    let left = area.x + (area.width - own) / 2;
+    write_key(canvas, letter.encode_utf8(&mut [0; 4]), own, left, area.y + 2, area.width - 2);
     if selected {
         canvas.select(area);
     }

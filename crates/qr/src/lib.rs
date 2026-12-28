@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 mod draw;
+mod picture;
 mod words;
 
 use draw::Sheet;

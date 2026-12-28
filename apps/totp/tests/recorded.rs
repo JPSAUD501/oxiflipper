@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_golden::Case;
+use oxiflipper_kit::Rights;
+use oxiflipper_stage::Body;
 use oxiflipper_totp::codes::{Algorithm, Digits, Encoding, Plain};
 use oxiflipper_totp::config::Zone;
-use oxiflipper_totp::device::{Device, Here, Slot};
+use oxiflipper_totp::keys::Slot;
 use oxiflipper_totp::lock::{Arrow, Lock, Pin, Scheme};
 
 fn bytes(case: &Case, key: &str) -> Vec<u8> {
@@ -61,22 +63,25 @@ fn a_secret_is_locked_and_opened_in_the_same_way() {
             let arrows = [Arrow::Up, Arrow::Left, Arrow::Right, Arrow::Down];
             pin.push(arrows.into_iter().find(|known| *known as u8 == arrow).expect("an arrow"));
         }
-        let mut here = Here::default();
-        let slot = Slot::new(number(case, "slot")).expect("a slot");
-        here.make_key(slot).expect("a key");
+        // The key that the recording has in this slot, as the app's own: only the chip can use the first ones.
+        let slot: u8 = number(case, "slot");
+        let mut body = Body::default();
+        body.own_key = Some(std::array::from_fn(|at| if at == 0 { slot } else { at as u8 }));
+        let mut device = body.device(Rights::NONE);
         let scheme = Scheme::new(number(case, "scheme")).expect("a scheme");
         let salt = bytes(case, "salt").try_into().expect("16 bytes");
-        let lock = Lock::new(scheme, slot, here.id(), &pin, &salt);
+        let id = [0x80, 0xE1, 0x26, 0x00, 0x12, 0x34, 0x56, 0x78];
+        let lock = Lock::new(scheme, Slot::OWN, id, &pin, &salt);
         let mark = bytes(case, "mark").try_into().expect("16 bytes");
-        assert_eq!(lock.mark(&mut here), Ok(mark), "{}", case.name());
-        assert_eq!(lock.fits(&mut here, &mark), Ok(true), "{}", case.name());
+        assert_eq!(lock.mark(&mut device), Ok(mark), "{}", case.name());
+        assert_eq!(lock.fits(&mut device, &mark), Ok(true), "{}", case.name());
 
         let (secret, locked) = (bytes(case, "secret"), bytes(case, "locked"));
         let mut both = secret.clone();
         both.resize(locked.len(), 0);
-        lock.close(&mut here, &mut both).expect("a key");
+        lock.close(&mut device, &mut both).expect("a key");
         assert_eq!(both, locked, "{}", case.name());
-        lock.open(&mut here, &mut both).expect("a key");
+        lock.open(&mut device, &mut both).expect("a key");
         assert_eq!(both[..secret.len()], secret, "{}", case.name());
     });
 }

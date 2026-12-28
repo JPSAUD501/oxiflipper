@@ -3,8 +3,14 @@
 //! What becomes of the pictures and of their files, by the keys that a person presses.
 
 use oxiflipper_design::{Key, Turn};
-use oxiflipper_iconedit::IconEdit;
-use oxiflipper_kit::{Card, Language, Trouble};
+use oxiflipper_iconedit::{
+    IconEdit,
+    album::Album,
+    png::is_dark,
+    read::open,
+    store::{Format, Frames, Part, Target},
+};
+use oxiflipper_kit::{Card, Language, Stroke, Through, Trouble};
 use oxiflipper_stage::{Slot, Stage};
 
 const BACK: Key = Key::Back;
@@ -214,4 +220,29 @@ fn nobody_leaves_without_a_card_and_without_knowing() {
     press(&mut stage, &[OK, BACK]);
     assert!(stage.has_left());
     assert_eq!(names(&stage), ["Unsaved.c"]);
+}
+
+#[test]
+fn an_animation_gets_to_the_computer_whole() {
+    let icon = "const uint8_t _I_Two_0[] = { 0x00, 0x36, 0x7f, 0x7f, 0x3e, 0x1c, 0x08};\n\
+        const uint8_t _I_Two_1[] = { 0x00, 0x00, 0x36, 0x3e, 0x1c, 0x08, 0x00};\n\
+        const Icon I_Two = {.width=7,.height=6,.frame_count=2,.frame_rate=5};\n";
+    let mut stage = stage(&[("Two.c", icon)]);
+    let mut album = Album::NEW;
+    open(&mut stage.slot().clone(), "Two.c", &mut album, is_dark).expect("it opens");
+    let target = Target { album: &album, place: "", name: "Two", format: Format::Png, frames: Frames::All };
+    let mut all = String::new();
+    target.type_out(Part::Picture, &mut |letter| {
+        all.push(letter);
+        true
+    });
+
+    stage.connect(Through::Cable, true);
+    press(&mut stage, &[RIGHT, RIGHT, DOWN, OK, OK, BACK, RIGHT, RIGHT, DOWN, DOWN, OK, DOWN, OK, DOWN, OK]);
+    stage.wait(60_000);
+    let typed = stage.typed().iter().map(|stroke| match stroke {
+        Stroke::Letter(letter) => *letter,
+        other => panic!("{other:?} is no letter"),
+    });
+    assert_eq!(typed.collect::<String>(), all);
 }

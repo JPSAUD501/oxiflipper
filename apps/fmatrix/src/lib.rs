@@ -5,6 +5,7 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+mod icon;
 mod options;
 mod rain;
 
@@ -46,9 +47,10 @@ impl Letters {
         (at % in_row * Self::WIDTH, at / in_row * Self::HEIGHT)
     }
 
-    fn new() -> Self {
-        let mut frame = Frame::new();
-        let mut canvas = Canvas::new(&mut frame, Turn::Landscape, Moment::default());
+    const NONE: Self = Self(Frame::new());
+
+    fn write(&mut self) {
+        let mut canvas = Canvas::new(&mut self.0, Turn::Landscape, Moment::default());
         for letter in Self::FIRST..=Self::LAST {
             let (x, y) = Self::place(letter);
             let text = [letter];
@@ -56,7 +58,6 @@ impl Letters {
             let air = (Self::WIDEST - Weight::Regular.width(text)) / 2;
             canvas.write(text, x + air.max(0), y, Align::Left, Weight::Regular);
         }
-        Self(frame)
     }
 
     /// `x` is where the letter begins, and `foot` the row under it.
@@ -119,6 +120,7 @@ impl Scenery for Rain {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: oxiflipper_design::Drawing<'static> = icon::ICON;
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[WAIT, WAIT, WAIT, WAIT, WAIT, WAIT, WAIT, WAIT] },
         Scene { name: "later", card: Card::In(&[]), steps: &LATER },
@@ -132,11 +134,13 @@ impl Scenery for Rain {
     type Choice = Choice;
     const CHOICES: &'static [Choice] = Choice::ALL;
 
-    fn open(with: &mut With<'_>) -> Self {
-        let options = Options::read(with.files);
-        let mut rain = Self { options, columns: [Column::NONE; _], turn: with.turn, letters: Letters::new() };
-        rain.begin(with.random);
-        rain
+    const CLOSED: Self =
+        Self { options: Options::FIRST, columns: [Column::NONE; _], turn: Turn::Landscape, letters: Letters::NONE };
+
+    fn open(&mut self, with: &mut With<'_>) {
+        (self.options, self.turn) = (Options::read(with.files), with.turn);
+        self.letters.write();
+        self.begin(with.random);
     }
 
     fn name(choice: Choice) -> Both<&'static str> {

@@ -9,6 +9,7 @@
 mod draw;
 mod field;
 mod file;
+mod icon;
 mod solver;
 mod tiles;
 mod words;
@@ -17,10 +18,11 @@ mod words;
 mod tests;
 
 use oxiflipper_design::{
-    Action, Canvas, Content, Detail, Key, Line, List, Page, Row, Scroll, Signal, Touch, Turn, View, step,
+    Action, Canvas, Content, Detail, Key, Line, List, Page, Row, Scroll, Signal, Touch, Turn, View, step, within,
 };
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Group, Language, License, Note, Origin, Pitch, Rgb, Scene, Step, Trouble, With,
+    About, App, AtEnd, Both, Card, Change, GameOver, Group, Language, License, NotSaved, Note, Origin, Pitch, Rgb,
+    Scene, Step, Trouble, With,
 };
 
 use draw::{Look, Moment, clock};
@@ -32,6 +34,8 @@ use words::{WORDS, Words};
 
 /// How often the solver goes over the field in one piece of its work.
 const PASSES: usize = 16;
+/// For how long the field is seen before the end comes. Whoever moves over it then looks for as long as they want.
+const LOOK: u32 = 1_500;
 /// After this many milliseconds without a key the game goes to the card.
 const QUIET: u32 = 5_000;
 
@@ -58,8 +62,10 @@ pub struct MineSweeper {
     /// When the last key was pressed.
     touched: u32,
     times: Times,
-    /// This game is the fastest of its kind.
-    is_best: bool,
+    /// The game that is there is over, and this comes over its field.
+    ending: Option<GameOver>,
+    /// When it does so by itself.
+    ends: Option<u32>,
     /// The card has a game that is not over.
     is_kept: bool,
     /// The game is not on the card as it is now.
@@ -98,7 +104,6 @@ enum Entry {
     Time,
     Best(u32),
     NotSaved(Trouble),
-    Why(Trouble),
 }
 
 /// The rows of the settings, in order.
@@ -142,27 +147,35 @@ const fn next(value: u8, least: u8, most: u8, is_back: bool, is_press: bool) -> 
 }
 
 impl MineSweeper {
-    /// The rows of the menu.
+    /// The rows of the menu. After a game, what there is beside another one.
     fn entries(&self) -> impl Iterator<Item = Entry> + use<> {
-        let (is_over, has_begun) = (self.field.is_over(), self.field.has_begun());
+        let (is_over, has_begun) = (self.ending.is_some(), self.field.has_begun());
         let first = match (has_begun, is_over) {
+            (_, true) => [Some(Entry::Look), None],
             (false, _) => [Some(Entry::Play), None],
-            (true, false) => [Some(Entry::GoOn), Some(Entry::NewGame)],
-            (true, true) => [Some(Entry::NewGame), Some(Entry::Look)],
+            (true, _) => [Some(Entry::GoOn), Some(Entry::NewGame)],
         };
         // A best of this field, or of the next one when this one is not there yet.
         let (plan, no_guess) =
             if has_begun { (self.field.plan, self.no_guess) } else { (self.settings.plan, self.settings.no_guess) };
-        let facts = [has_begun.then_some(Entry::Time), self.times.of(plan, no_guess).map(Entry::Best)];
-        let not_saved = self.trouble.map_or([None; 2], |why| [Some(Entry::NotSaved(why)), Some(Entry::Why(why))]);
+        let facts = if is_over {
+            [None; 2]
+        } else {
+            [has_begun.then_some(Entry::Time), self.times.of(plan, no_guess).map(Entry::Best)]
+        };
         let others = [Some(Entry::Settings), Some(Entry::Help)];
-        // After a game what came of it is next.
-        let (before, after) = if is_over { (facts, others) } else { (others, facts) };
-        first.into_iter().chain(not_saved).chain(before).chain(after).flatten()
+        first.into_iter().chain([self.trouble.map(Entry::NotSaved)]).chain(others).chain(facts).flatten()
+    }
+
+    fn new_game(&mut self, with: &mut With<'_>) -> Change {
+        self.forget(with);
+        self.renew();
+        self.save(with);
+        self.enter(with.now)
     }
 
     fn open_menu(&mut self, selected: usize, change: Change) -> Change {
-        self.state = State::Menu { selected };
+        (self.state, self.ends) = (State::Menu { selected }, None);
         change
     }
 
@@ -194,7 +207,7 @@ impl MineSweeper {
         self.field = Field::new(self.settings.plan);
         self.at = middle(self.settings.plan.size);
         self.no_guess = self.settings.no_guess;
-        (self.counted, self.is_best, self.is_unsaved) = (0, false, false);
+        (self.counted, self.ending, self.ends, self.is_unsaved) = (0, None, None, false);
     }
 
     /// Tries whatever is not on the card as it is now, also what the card did not take before.
@@ -245,19 +258,24 @@ impl MineSweeper {
     }
 
     fn came(&mut self, came: Came, act: Act, with: &mut With<'_>) -> Change {
+        let (plan, no_guess, seconds) = (self.field.plan, self.no_guess, self.seconds());
+        let before = self.times.of(plan, no_guess);
         let signal = match came {
             Came::Nothing => return self.answer(Act::Refused, with),
             Came::Open => return self.answer(act, with),
             Came::Lost => Signal::Failed,
             Came::Won => {
-                let time = Time { plan: self.field.plan, no_guess: self.no_guess, seconds: self.seconds() };
-                self.is_best = self.times.keep(time);
-                self.are_times_unsaved |= self.is_best;
+                self.are_times_unsaved |= self.times.keep(Time { plan, no_guess, seconds });
                 Signal::Done
             }
         };
         self.forget(with);
         self.save(with);
+        // The card may have come only now, with a better one.
+        let before = self.times.of(plan, no_guess).filter(|best| *best < seconds).or(before);
+        self.ending =
+            Some(if came == Came::Won { GameOver::solved(seconds, before) } else { GameOver::lost(seconds, before) });
+        self.ends = Some(with.now.wrapping_add(LOOK));
         if self.settings.has_effects { Change::Says(signal) } else { Change::Keys }
     }
 
@@ -297,6 +315,9 @@ impl MineSweeper {
 
     fn touch_field(&mut self, touch: Touch, with: &mut With<'_>) -> Change {
         (self.touched, self.is_unsaved) = (with.now, true);
+        if !matches!(touch, Touch::Release(_)) {
+            self.ends = None;
+        }
         let is_covered = self.field.is_covered(self.at);
         match touch {
             Touch::Press(Key::Ok) if self.field.is_over() => self.open_menu(0, Change::Opened),
@@ -324,17 +345,23 @@ impl MineSweeper {
     }
 
     fn touch_menu(&mut self, selected: usize, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
-        if !is_ok {
-            let selected = step(selected, self.entries().count(), touch);
-            return self.open_menu(selected, Change::Moved);
-        }
-        match self.entries().nth(selected) {
+        let count = self.entries().count();
+        let at = match &mut self.ending {
+            Some(ending) => match ending.touch(touch, is_ok, count) {
+                AtEnd::NewGame => return self.new_game(with),
+                AtEnd::Row(at) => at,
+                AtEnd::Aside(_) => return Change::Stay,
+                AtEnd::Screen(change) => return change,
+            },
+            None if !is_ok => return self.open_menu(step(selected, count, touch), Change::Moved),
+            None => within(selected, count),
+        };
+        match self.entries().nth(at) {
             Some(Entry::GoOn | Entry::Look) => self.enter(with.now),
-            Some(Entry::Play | Entry::NewGame) => {
-                self.forget(with);
-                self.renew();
+            Some(Entry::Play | Entry::NewGame) => self.new_game(with),
+            Some(Entry::NotSaved(_)) => {
                 self.save(with);
-                self.enter(with.now)
+                NotSaved::tried_again(self.trouble.is_none())
             }
             Some(Entry::Settings) => {
                 self.state = State::Settings { selected: 0 };
@@ -386,29 +413,31 @@ impl MineSweeper {
         Change::Moved
     }
 
-    fn show_menu(&self, selected: usize, words: &Words, show: &mut dyn FnMut(&View<'_>)) {
+    fn show_menu(&self, selected: usize, language: Language, show: &mut dyn FnMut(&View<'_>)) {
+        let words = WORDS.of(language);
+        let count = self.entries().count();
+        let (title, selected) = match &self.ending {
+            Some(ending) => match ending.more(count) {
+                Some(selected) => (GameOver::more_title(language), selected),
+                None => return ending.show(words.title, count, self.trouble.map(NotSaved::Card), language, show),
+            },
+            None if self.field.has_begun() => (words.paused, selected),
+            None => (words.title, selected),
+        };
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match self.entries().nth(at) {
             Some(Entry::GoOn) => show(Row::of(Action::press(words.go_on))),
             Some(Entry::Play) => show(Row::of(Action::press(words.play))),
             // The game that is there would be over.
             Some(Entry::NewGame) => show(Row::of(Action::press(words.new_game).commits())),
-            Some(Entry::Look) => show(Row::of(Action::press(words.look))),
+            Some(Entry::Look) => show(Row::new(words.look, Action::press(words.see))),
             Some(Entry::Settings) => show(Row::of(Action::press(words.settings))),
             Some(Entry::Help) => show(Row::of(Action::press(words.help))),
             Some(Entry::Time) => show(Row::fact(words.time, clock(self.seconds()).as_str())),
             Some(Entry::Best(seconds)) => show(Row::fact(words.best, clock(seconds).as_str())),
-            Some(Entry::NotSaved(why)) => show(Row::fact(words.not_saved(why)[0], "")),
-            Some(Entry::Why(why)) => show(Row::fact(words.not_saved(why)[1], "")),
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             None => {}
         };
-        let title = match &self.field {
-            field if !field.has_begun() => words.title,
-            field if field.is_lost() => words.lost,
-            field if !field.is_over() => words.paused,
-            _ if self.is_best => words.new_best,
-            _ => words.won,
-        };
-        let list = List { count: self.entries().count(), selected, row: &row, empty: None };
+        let list = List { count, selected, row: &row, empty: None };
         show(&View::new(title, Content::List(list)));
     }
 
@@ -476,6 +505,7 @@ impl App for MineSweeper {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },
@@ -486,9 +516,10 @@ impl App for MineSweeper {
         Scene { name: "on a number", card: GOING, steps: &[OK, LEFT] },
         Scene { name: "a field that is larger than the display", card: LARGE, steps: &[OK, OK, Step::Wait(1_000)] },
         Scene { name: "won", card: ALMOST, steps: &[OK, OK] },
-        Scene { name: "after a win", card: ALMOST, steps: &[OK, OK, OK] },
+        Scene { name: "after a win", card: ALMOST, steps: &[OK, OK, Step::Wait(LOOK)] },
+        Scene { name: "what else there is then", card: ALMOST, steps: &[OK, OK, Step::Wait(LOOK), DOWN] },
         Scene { name: "lost", card: WRONG, steps: &[OK, OK] },
-        Scene { name: "after a loss", card: WRONG, steps: &[OK, OK, OK] },
+        Scene { name: "after a loss", card: WRONG, steps: &[OK, OK, Step::Wait(LOOK)] },
         Scene { name: "a game that is not saved", card: GOING, steps: NOT_SAVED },
         Scene { name: "the settings", card: Card::In(&[]), steps: &[DOWN, OK] },
         Scene { name: "the end of the settings", card: Card::In(&[]), steps: &[DOWN, OK, UP] },
@@ -510,7 +541,8 @@ impl App for MineSweeper {
             since: with.now,
             touched: with.now,
             times: file::read_times(with.files).unwrap_or_default(),
-            is_best: false,
+            ending: None,
+            ends: None,
             is_kept: game.is_some(),
             is_unsaved: false,
             are_settings_unsaved: false,
@@ -531,7 +563,7 @@ impl App for MineSweeper {
             State::Field if self.field.is_over() => self.show_field(Moment::Over, words, show),
             State::Field => self.show_field(Moment::Playing, words, show),
             State::Making(_) => self.show_field(Moment::Making, words, show),
-            State::Menu { selected } => self.show_menu(*selected, words, show),
+            State::Menu { selected } => self.show_menu(*selected, language, show),
             State::Settings { selected } => self.show_settings(*selected, words, show),
             State::Help(scroll) => {
                 show(&View::new(words.help, Content::Page(Page::new(words.all_help, scroll))));
@@ -558,7 +590,7 @@ impl App for MineSweeper {
     fn back(&mut self, with: &mut With<'_>) -> Option<Change> {
         self.stop(with);
         match self.state {
-            State::Menu { .. } => None,
+            State::Menu { .. } => self.ending.as_mut()?.back(),
             State::Field | State::Making(_) => Some(self.open_menu(0, Change::Opened)),
             State::Settings { .. } => {
                 if !self.field.has_begun() {
@@ -574,6 +606,9 @@ impl App for MineSweeper {
         if matches!(self.state, State::Making(_)) {
             return Some(self.since);
         }
+        if self.ends.is_some() {
+            return self.ends;
+        }
         self.is_running().then(|| self.since.wrapping_add(1_000 - self.counted % 1_000))
     }
 
@@ -587,6 +622,9 @@ impl App for MineSweeper {
                 return self.came(came, Act::Open, with);
             }
             return Change::Stay;
+        }
+        if self.ends.is_some_and(|ends| with.now.wrapping_sub(ends) as i32 >= 0) {
+            return self.open_menu(0, Change::Opened);
         }
         // Nobody waits for the card between two quick keys.
         if with.now.wrapping_sub(self.touched) >= QUIET {

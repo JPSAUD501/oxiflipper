@@ -87,3 +87,19 @@ fn a_change_without_a_card_is_saved_once_there_is_one() {
     assert_eq!(stage.slot().text("todo.save"), Some(NEW));
     assert_eq!(stage.slot().text("done.save"), Some("Milk\n"));
 }
+
+#[test]
+fn a_long_text_is_changed_whole_and_can_go_again() {
+    let mut slot = Slot::new(Card::In(&[]));
+    slot.put("todo.save", format!("{NEW}\nMilk\nTwo liters").as_bytes());
+    let mut stage = stage(slot);
+    // As long as Momentum lets one be.
+    let long = "Two liters, ".repeat(10) + "or more";
+    assert_eq!(long.len(), 127);
+    [Key::Ok, Key::Ok, Key::Ok].into_iter().for_each(|key| stage.press(key));
+    stage.type_text(&long);
+    assert_eq!(stage.slot().text("todo.save"), Some(format!("{NEW}\nMilk\n{long}").as_str()));
+    [Key::Ok, Key::Ok].into_iter().for_each(|key| stage.press(key));
+    stage.type_text("");
+    assert_eq!(stage.slot().text("todo.save"), Some(format!("{NEW}\nMilk\n").as_str()));
+}

@@ -5,6 +5,8 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+mod icon;
+
 use oxiflipper_kit::{About, Both, Card, Group, License, Origin, Scene};
 use oxiflipper_sketch::{Kind, Sketch, keys};
 
@@ -39,14 +41,14 @@ impl Kind for Paint {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: oxiflipper_design::Drawing<'static> = icon::ICON;
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },
         Scene { name: "with the pencil down", card: Card::In(&[]), steps: keys!(half!()) },
         Scene { name: "with the pencil up", card: Card::In(&[]), steps: keys!(cat!()) },
         Scene { name: "the menu", card: Card::In(&[]), steps: keys!(concat!(cat!(), "b")) },
         Scene { name: "the name of a picture", card: Card::In(&[]), steps: keys!(concat!(cat!(), "bdo")) },
-        Scene { name: "a picture that the card does not keep", card: Card::Out, steps: keys!(concat!(cat!(), "b")) },
-        Scene { name: "why it does not", card: Card::Out, steps: keys!(concat!(cat!(), "bo")) },
+        Scene { name: "a picture that is not saved", card: Card::Out, steps: keys!(concat!(cat!(), "bd")) },
     ];
     const CELL: i32 = 4;
 }

@@ -95,6 +95,7 @@ impl<A: App> Shell<A> {
     /// The same for the screens, without the command line on the cable, which uses none of them.
     fn is_acting_here(&self) -> bool {
         self.acted.is_some()
+            || self.is_lent_in_front()
             || self.is_beside_acting()
             || self.opens_for_program()
             || self.pending.as_ref().is_some_and(|pending| pending.by == By::Agent)
@@ -108,11 +109,14 @@ impl<A: App> Shell<A> {
     }
 
     /// Back goes down. It stops the program that acts, with all that it has here, and none does anything for
-    /// [`REFUSED_FOR`](super::REFUSED_FOR) after that. It says whether one acted: then this Back is spent, and does not
+    /// [`REFUSED_FOR`](crate::REFUSED_FOR) after that. It says whether one acted: then this Back is spent, and does not
     /// leave the screen too. On the lock it is not: it is the only way to open that.
     ///
     /// All of that is over when this returns. So no later Back finds anything of the program that would spend it again.
     pub(super) fn stop_program(&mut self) -> bool {
+        if self.take_lent_back() {
+            return true;
+        }
         // What breaks when it stops halfway goes on, but not what still waits for the job before it.
         let works = !self.is_covered() || self.works_locked();
         if works && self.app.nature().says == Says::Critical && self.pending.is_none() {
@@ -129,7 +133,9 @@ impl<A: App> Shell<A> {
         // What a touch began ends here, and so does what the person does on the screen that the program used: whoever hits
         // Back wants that. What came from under what is over now goes on.
         let is_same = self.app.place() == before.place && self.app.work() == before.work;
-        if was_here && is_same && before.work.is_some() && works {
+        // An app with a screen of its own sends without a work.
+        let is_at_it = before.work.is_some() || self.app.nature().is_sending();
+        if was_here && is_same && is_at_it && works {
             self.answered = None;
             self.stop_here();
         }
@@ -175,7 +181,7 @@ impl<A: App> Shell<A> {
             has_ended = true;
         }
         self.with(A::home);
-        // It begins anew there, as when the device starts.
+        // It begins anew there, as when the device starts: what reads its rows comes from no program.
         self.askers.set(self.app.place(), By::Person);
         true
     }

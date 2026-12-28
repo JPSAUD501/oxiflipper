@@ -13,7 +13,8 @@ use super::stand_in::{Device, FORMAT, Found, script};
 
 /// It runs a script on its screen, which may want to send.
 const RUN: Request<'_> = Request::PinsPower(PinsPower { is_on: true, rail: PinsPowerRail::FiveVolts });
-const SEND: Request<'_> = Request::SignalSend(SignalSend { path: "/ext/subghz/Gate.sub", button: "", times: 0 });
+const SEND: Request<'_> =
+    Request::SignalSend(SignalSend { path: "/ext/subghz/Gate.sub", button: "", times: 0, is_held: false });
 const LOOK: Request<'_> = Request::TagRead(TagRead { technology: TagReadTechnology::Nfc, way: TagReadWay::AnyWay });
 const FORMATS: Request<'_> = Request::CardFormat(CardFormat { serial: 1 });
 

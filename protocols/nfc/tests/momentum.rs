@@ -6,7 +6,7 @@ use oxiflipper_golden::{Case, open};
 use oxiflipper_nfc::blocks::{Answering, Application, Asking, Ats, Introduced, Loading, Message, Next, Talk, Work};
 use oxiflipper_nfc::file::{HeadReader, load};
 use oxiflipper_nfc::{
-    Card, Chosen, Frame, Heard, Protocol, Reaction, Reader, Reply, Step, Tag, Told, Trouble, a, air, b,
+    Card, Chosen, Frame, Heard, Protocol, Rate, Rates, Reaction, Reader, Reply, Step, Tag, Told, Trouble, a, air, b,
 };
 
 fn hex(text: &str) -> Vec<u8> {
@@ -447,4 +447,61 @@ fn our_reader_talks_to_momentums_card() {
     let is_over = air::meet(&mut reader, &mut [(oxiflipper_nfc::Technology::A, &mut card)], |_| air::Harm::None, 50);
     assert_eq!((is_over, reader.result()), (true, Some(Ok(()))));
     assert_eq!(reader.dialog().talk().answers, [hex("00A49000"), hex("019000"), hex("029000")]);
+}
+
+/// Momentum has four things wrong here, and the standard (ISO/IEC 14443-3, 7.9.4, and 14443-4, 5.2) is right:
+///
+/// - It takes the rates of a card of type A for those of the reader, and the other way round, and denies that a card that
+///   can do more than 106 can do 106 too.
+/// - The bit without a meaning takes the meaning from the other rates. It believes them.
+/// - A card that does not say how long it takes, or says it with a code that means nothing yet, has 65,536 cycles.
+/// - A card that says nothing takes 32 bytes, and a code for more than 4096 bytes counts as that.
+#[test]
+fn a_card_is_talked_to_as_it_says() {
+    const RATES: [Rate; 4] = [Rate::K106, Rate::K212, Rate::K424, Rate::K848];
+    for case in open("nfc/terms").cases() {
+        let name = case.name();
+        let (kind, bytes) = name.split_once(' ').expect("a kind and bytes");
+        let is_a = kind == "ats";
+        let terms = if is_a {
+            Ats::new(&hex(bytes)).expect("a whole one").terms()
+        } else {
+            let protocol = hex(bytes).try_into().expect("three bytes");
+            b::Identity { uid: [0; 4], application: [0; 4], protocol }.terms()
+        };
+
+        let longest = match (name, case.get("longest")) {
+            ("ats 01", _) => 32,
+            (_, "0") => 4096,
+            (_, theirs) => theirs.parse().expect("a number"),
+        };
+        assert_eq!(terms.longest, longest, "{name}");
+        let wait = match case.get("wait") {
+            "1620" | "9000" => 65_536,
+            theirs => theirs.parse().expect("a number"),
+        };
+        assert_eq!(terms.wait.0, wait, "{name}");
+        let is = |key: &str| case.get(key) == "true";
+        assert_eq!((terms.takes_addresses, terms.takes_numbers), (is("address"), is("number")), "{name}");
+
+        let theirs: Vec<&str> = case.get("rates").split(' ').collect();
+        let is_unknown = matches!(name, "ats 03150F" | "atqb 0F8152");
+        assert!(terms.rates.allow(Rate::K106, Rate::K106), "{name}");
+        for (rate, number) in RATES.into_iter().zip([106, 212, 424, 848]).skip(1) {
+            let has = |who: &str| !is_unknown && theirs.contains(&format!("{who}-{number}").as_str());
+            let (reader, card) = if is_a { ("card", "reader") } else { ("reader", "card") };
+            let hears = RATES.into_iter().any(|other| terms.rates.allow(rate, other));
+            let talks = RATES.into_iter().any(|other| terms.rates.allow(other, rate));
+            assert_eq!((hears, talks), (has(reader), has(card)), "{name} at {number}");
+        }
+    }
+}
+
+/// The same rate both ways, or any two of those that the card can do.
+#[test]
+fn a_card_that_wants_one_rate_gets_one() {
+    let (any, same) = (Rates::new(0x33), Rates::new(0xB3));
+    assert!(any.allow(Rate::K212, Rate::K424) && any.allow(Rate::K106, Rate::K212));
+    assert!(same.allow(Rate::K424, Rate::K424));
+    assert!(!same.allow(Rate::K212, Rate::K424) && !same.allow(Rate::K106, Rate::K212));
 }

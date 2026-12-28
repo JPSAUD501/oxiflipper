@@ -16,7 +16,7 @@ use oxiflipper_parts::light::{self, ADDRESS};
 use oxiflipper_services::{
     battery::Use,
     colors::{LIGHTS, Look, Rgb, Told},
-    glow::{Comfort, Guest, Layers},
+    glow::{Comfort, Guest, Layers, Seen, Shown},
     log::Level,
 };
 
@@ -33,6 +33,8 @@ struct State {
     layers: Layers,
     /// What a job says over the screen, since when.
     said: Option<(Pattern, Instant)>,
+    /// What both of these have shown.
+    seen: Seen,
     comfort: Comfort,
     /// What the LEDs that the person put there show.
     colors: Option<Look>,
@@ -45,6 +47,7 @@ struct State {
 static STATE: CriticalSectionMutex<State> = CriticalSectionMutex::new(State {
     layers: Layers { screen: None, is_display_lit: false, guest: NO_GUEST, battery: None, alarm: None, is_dark: false },
     said: None,
+    seen: Seen::NOTHING,
     comfort: Comfort::MOST,
     colors: None,
     has_wire: false,
@@ -56,7 +59,11 @@ static CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static WENT_OUT: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 fn change(act: impl FnOnce(&mut State)) {
-    STATE.lock(act);
+    STATE.lock(|state| {
+        act(state);
+        // Now, because it can be gone again before the task looks.
+        look(state, Instant::now());
+    });
     CHANGED.signal(());
 }
 
@@ -68,7 +75,6 @@ pub fn wish(wish: Wish) {
 }
 
 /// How an app that is on the screen sets both, or a test of them.
-#[expect(dead_code, reason = "no app and no test is opened yet")]
 pub fn lend(guest: Guest) {
     change(|state| state.layers.guest = guest);
 }
@@ -108,7 +114,6 @@ pub fn turn_off() {
 /// Waits until that is done, for who restarts the device after it. The LEDs of any color would go on with what they show
 /// through an update and the recovery, which know nothing of them. It takes 0.2 s, and has no end when the part of the
 /// lights does not answer, so it wants a limit.
-#[expect(dead_code, reason = "who ends the device in every way is not here yet")]
 pub async fn went_out() {
     WENT_OUT.wait().await;
 }
@@ -132,6 +137,7 @@ pub fn set_colors(colors: Option<Look>) {
 }
 
 /// They show these for now, and what the settings say again with none. Without the LEDs it does nothing.
+#[expect(dead_code, reason = "no area that is open shows colors to choose from")]
 pub fn try_colors(lights: Option<[Rgb; LIGHTS]>) {
     change(|state| state.trial = lights);
 }
@@ -160,9 +166,12 @@ fn has_more_to_say(now: Instant) -> bool {
     })
 }
 
-fn layers(state: &State, now: Instant) -> Layers {
+/// What all of them show, and when to look again for a color that has to stay until then.
+fn look(state: &mut State, now: Instant) -> (Shown, Option<Instant>) {
     let said = state.said.filter(|(pattern, since)| pattern.is_lit(age(now, *since)));
-    Layers { screen: said.map(|(pattern, _)| pattern.color).or(state.layers.screen), ..state.layers }
+    let wanted = said.map(|(pattern, _)| pattern.color).or(state.layers.screen);
+    let (screen, again) = state.seen.next(wanted, now.as_millis());
+    (Layers { screen, ..state.layers }.shown(), again.map(Instant::from_millis))
 }
 
 fn age(now: Instant, since: Instant) -> u32 {
@@ -183,10 +192,11 @@ async fn shine(bus: &Bus, motor: &Turns<Motor>, told: &mut Told) -> Result<Infal
     loop {
         let now = Instant::now();
         let is_saying = has_more_to_say(now);
-        let (shown, comfort, look, goes_out) = STATE.lock(|state| {
-            let shown = layers(state, now).shown();
+        let (shown, stays, comfort, look, goes_out) = STATE.lock(|state| {
+            let (shown, stays) = look(state, now);
             let look = state.colors.map(|look| state.trial.map_or(look, Look::Still));
-            (shown, if shown.is_forced { Comfort::MOST } else { state.comfort }, look, state.layers.is_dark)
+            let comfort = if shown.is_forced { Comfort::MOST } else { state.comfort };
+            (shown, stays, comfort, look, state.layers.is_dark)
         });
         let newer = light::mixed(shown.color.into(), comfort.status);
         if colors != newer {
@@ -234,7 +244,7 @@ async fn shine(bus: &Bus, motor: &Turns<Motor>, told: &mut Told) -> Result<Infal
             WENT_OUT.signal(());
         }
         // The night may begin or end meanwhile.
-        let look_again = [(!is_done).then_some(now + STEP), has_night.then_some(now + MINUTE), next];
+        let look_again = [(!is_done).then_some(now + STEP), has_night.then_some(now + MINUTE), next, stays];
         match look_again.into_iter().flatten().min() {
             Some(moment) => _ = select(CHANGED.wait(), Timer::at(moment)).await,
             None => CHANGED.wait().await,

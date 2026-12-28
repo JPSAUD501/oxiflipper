@@ -11,11 +11,11 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use super::settle::{Under, WithCard};
 use super::{Doing, Tools};
 use crate::part::{self, Cut};
-use crate::{DRAFT, Found, Held, Origin, Sending, Stream, What, Work};
+use crate::{DRAFT, Found, Held, Origin, Sending, What, Work};
 
-macro_rules! parts {
-    ($on:ident: $($(#[$doc:meta])* $name:ident as $Part:ident { $($work:pat => $does:expr,)+ })+) => {
-        $($(#[$doc])*
+macro_rules! works {
+    ($on:ident: $(#[$doc:meta])* $name:ident { $($work:pat => $does:expr,)+ }) => {
+        $(#[$doc])*
         ///
         /// It goes on to its end, or until it is told to stop. What there is to say about a failure was told before this
         /// gives its code.
@@ -36,6 +36,15 @@ macro_rules! parts {
                 // Stopped, or done.
                 _ => Ok(()),
             }
+        }
+    };
+}
+
+macro_rules! parts {
+    ($on:ident: $($(#[$doc:meta])* $name:ident as $Part:ident { $($work:pat => $does:expr,)+ })+) => {
+        $(works! { $on:
+            $(#[$doc])*
+            $name { $($work => $does,)+ }
         })+
 
         /// The work of a part, for whoever has the code of all of them.
@@ -174,7 +183,6 @@ parts! { on:
     hears_for_program as HearsForProgram {
         Work::Listen(how) => on.catch(how),
         Work::Keep { path, from: Origin::Air(how) } => on.catch_to(path.as_str(), how),
-        Work::Follow { from: Stream::Air(setting), gives } => on.follow(setting, *gives),
         Work::RecordTo { how, path, seconds } => on.record(how, path.as_str(), Some(*seconds)),
     }
     /// A program looks into a recording, or makes a file of what it has already.
@@ -183,13 +191,11 @@ parts! { on:
         Work::Keep { path, from: Origin::Recording { path: from, which } } => {
             on.keep_from(path.as_str(), from.as_str(), *which)
         },
-        Work::Follow { from: Stream::File(path), gives } => on.follow_file(path.as_str(), *gives),
         Work::Make { path, radio, code } => on.make(path.as_str(), radio, code),
         Work::Encrypt { path, from, start, is_numbered } => on.encrypt(path, from.as_str(), *start, *is_numbered),
     }
     /// A program makes a remote.
     makes_for_program as MakesForProgram {
-        Work::LookForMakers => on.look_for_makers(),
         Work::LookForKeys(brand) => on.look_for_keys(*brand),
         Work::Create { path, model, given, is_numbered } => on.create(path, *model, given, *is_numbered),
         Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
@@ -202,5 +208,17 @@ parts! { on:
         Work::ReadRegion => on.read_region(),
         Work::ReadLists => on.read_lists(),
         Work::ChangeLists(edit) => on.change_lists(*edit),
+    }
+}
+
+works! { on:
+    /// What a command of a terminal asks for, which has no screen and is no part.
+    work_commands {
+        Work::Send(how) => on.send_file(how),
+        Work::Watch(how) => on.watch(how),
+        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
+        Work::Follow { from, gives } => on.follow(from, *gives),
+        Work::LookForMakers => on.look_for_makers(),
+        Work::Encrypt { path, from, start, is_numbered } => on.encrypt(path, from.as_str(), *start, *is_numbered),
     }
 }

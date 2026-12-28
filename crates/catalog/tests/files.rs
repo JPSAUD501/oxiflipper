@@ -6,14 +6,17 @@
 use std::{
     cell::{Cell, RefCell},
     convert::Infallible,
+    future::Future as _,
+    pin::pin,
     rc::Rc,
+    task::{Context, Poll, Waker},
 };
 
 use oxiflipper_app::{Job, Needs, News, Runner};
 use oxiflipper_area_files::{self as area, Found as Fact, Worker};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
-use oxiflipper_ports::{Desk, ImageSlot, Slot, serve};
+use oxiflipper_ports::{Desk, ImageSlot, Slot, mods::Mods, serve};
 use oxiflipper_pretend::{Card, Clock, Device as Hardware, Small, Tasks, run};
 use oxiflipper_protocol::oxi::{
     Effect, FileCopy, FileDelete, JobFound, OnTaken, ProblemCode, Request, ScreenContent, ScreenRow,
@@ -22,9 +25,11 @@ use oxiflipper_storage::{BLOCK, Block, Blocks, Fault, Storage};
 use oxiflipper_ui::{App as _, Ending, Language, Order, Permit, SdCard, Told};
 use oxiflipper_update::Workspace;
 
-mod device;
+use crate::device;
+use crate::shelf;
 
 use device::{Device, Held, System};
+use shelf::{Item, Pretend, item};
 
 /// How long a part is on its way.
 const LOADS_MS: u32 = 150;
@@ -37,6 +42,7 @@ struct Port {
 
 struct World {
     hardware: Hardware,
+    mods: Pretend,
     jobs: u32,
     /// What did not end yet: it waits for a card.
     going: Option<Order<Work>>,
@@ -56,12 +62,12 @@ impl Desks {
 
     async fn serve_card(&self, card: &Card, clock: &Clock) -> Infallible {
         let storage = RefCell::new(Storage::new(card.clone()));
-        serve(async || storage.borrow_mut(), &[&self.card, &self.of_image], clock).await
+        serve(async || storage.borrow_mut(), &[&self.card, &self.of_image], Box::leak(Box::default()), clock).await
     }
 
     async fn serve_image(&self, clock: &Clock) -> Infallible {
         let storage = RefCell::new(Storage::new(self.images.blocks(&self.of_image)));
-        serve(async || storage.borrow_mut(), &[self.images.desk()], clock).await
+        serve(async || storage.borrow_mut(), &[self.images.desk()], Box::leak(Box::default()), clock).await
     }
 }
 
@@ -117,7 +123,22 @@ impl World {
 
     /// Does it until it ends, or until only something from outside can help.
     fn work(&mut self, part: u8, order: &Order<Work>, held: &mut Held) -> (Vec<Told<Found>>, Option<Ending>) {
-        let (Work::Files(work), Held::Files(held)) = (&order.work, held) else { panic!("nothing else has any work") };
+        let (work, held) = match (&order.work, held) {
+            (Work::Files(work), Held::Files(held)) => (work, held),
+            (Work::Mods(work), _) => {
+                let mut told = Vec::new();
+                let tell = &mut |one: Told<_>| {
+                    if let Told::Found(found) = one {
+                        told.push(Told::Found(Found::Mods(found)));
+                    }
+                };
+                let mut mods = Mods::new(&self.mods);
+                let ended = pin!(work.run(&mut mods, None, tell)).poll(&mut Context::from_waker(Waker::noop()));
+                let Poll::Ready(ending) = ended else { panic!("the pretend one answers at once") };
+                return (told, Some(ending));
+            }
+            _ => panic!("nothing else has any work"),
+        };
         let Hardware { card, clock, .. } = &self.hardware;
         let (desks, runner) = (Desks::new(), Runner::<(), Fact, 4>::new());
         let (told, ending) = (RefCell::new(Vec::new()), Cell::new(None));
@@ -156,7 +177,7 @@ impl Port {
     fn new(files: &[(&str, &[u8])]) -> Self {
         let hardware = Hardware::new();
         files.iter().for_each(|(path, bytes)| hardware.card.put(path, bytes));
-        let world = World { hardware, jobs: 0, going: None };
+        let world = World { hardware, mods: Pretend::new(), jobs: 0, going: None };
         let memory = Small::default();
         memory.most_codes(1);
         memory.takes(LOADS_MS);
@@ -431,6 +452,23 @@ fn a_favorite_stays_one_under_another_name_and_in_a_new_folder() {
 }
 
 #[test]
+fn a_script_keeps_its_keyboard_under_another_name() {
+    let kept = "Filetype: Oxiflipper Script Keyboards\nVersion: 1\n/a.txt: pt-BR\n/b.txt: de-DE\n";
+    let list = "badusb/.oxi.keyboards";
+    let mut port = Port::new(&[("badusb/a.txt", b"STRING a"), ("badusb/b.txt", b""), (list, kept.as_bytes())]);
+    port.choose("badusb");
+    port.choose("a.txt");
+    port.choose("Rename");
+    port.press(Key::Ok);
+    port.save();
+    port.wait(1500);
+    assert_eq!(port.names("badusb"), [".oxi.keyboards", "aa.txt", "b.txt"]);
+    let now = port.world.hardware.card.file(list).expect("it is there");
+    let now = String::from_utf8(now).expect("text");
+    assert_eq!(now, kept.replace("/a.txt: pt-BR\n", "") + "/aa.txt: pt-BR\n");
+}
+
+#[test]
 fn a_card_that_is_pulled_out_is_asked_for_and_the_list_is_there_when_it_is_back() {
     let mut port = Port::new(&[("infrared/TV.ir", b"tv")]);
     port.world.hardware.card.pull_out();
@@ -662,11 +700,37 @@ fn copy_with_the_card_out(files: &[(&str, &[u8])], to: &str) -> Port {
 }
 
 #[test]
+fn a_file_of_a_mod_opens_with_whoever_is_installed() {
+    let mut port = Port::new(&[("som.wav", b"RIFF"), ("subghz/playlist/Casa.txt", b"sub: a")]);
+    let opened = |port: &Port| port.world.mods.opened.take();
+    port.choose("som.wav");
+    port.choose("Open");
+    let said = port.device.shell.look(0).lend(|screen| format!("{:?}", screen.content));
+    assert!(port.screen() == "files.no-mod" && said.contains("WAV Player"), "{said}");
+    port.press(Key::Back);
+
+    let player = |name, files| Item { files, ..item("Media", name) };
+    port.world.mods.items.borrow_mut().push(player("One", &[".wav"]));
+    port.choose("Open");
+    assert_eq!((opened(&port), port.screen().as_str()), (vec!["One with /ext/som.wav".into()], "files.item"));
+
+    port.world.mods.items.borrow_mut().push(player("Two", &["subghz/playlist/*.txt", ".WAV"]));
+    port.choose("Open");
+    assert_eq!((opened(&port).len(), port.screen().as_str(), port.selected().as_str()), (0, "mods.with", "One"));
+    port.choose("Two");
+    assert_eq!((opened(&port), port.screen().as_str()), (vec!["Two with /ext/som.wav".into()], "files.item"));
+    port.press(Key::Back);
+    ["subghz", "playlist", "Casa.txt", "Open"].into_iter().for_each(|row| port.choose(row));
+    assert_eq!(opened(&port), ["Two with /ext/subghz/playlist/Casa.txt"]);
+}
+
+#[test]
 fn a_program_deletes_with_a_way_back_and_hears_its_number() {
     let mut port = Port::new(&[("nfc/Casa.nfc", b"card"), (".int/nfc/Casa.nfc", b"old")]);
     let mut delete = |path| {
         let number = port.world.jobs + 1;
         let request = Request::FileDelete(FileDelete { path, for_good: false });
+        port.device.shell.acts_for("Claude");
         let order = port.ask(number, &request)?;
         port.world.jobs = number;
         port.world.going = Some(order);
@@ -682,4 +746,7 @@ fn a_program_deletes_with_a_way_back_and_hears_its_number() {
     assert!(delete("/int/nfc/Casa.nfc").is_ok_and(|number| number.is_some()));
     assert!(port.names("nfc").is_empty() && port.names(".int/nfc").is_empty());
     assert!(port.names(".trash").contains(&id.to_string()));
+    let records = port.names(".trash").into_iter().filter(|name| name.contains("."));
+    let mut records = records.filter_map(|name| port.world.hardware.card.file(&format!(".trash/{name}")));
+    assert!(records.any(|record| String::from_utf8_lossy(&record).contains("Who: Claude")));
 }

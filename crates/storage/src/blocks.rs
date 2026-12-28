@@ -24,6 +24,10 @@ pub enum Fault {
 ///   device meanwhile.
 #[allow(async_fn_in_trait, reason = "the device has one core and one executor, so no future is ever sent")]
 pub trait Blocks {
+    /// Whether anybody else waits for the card. If not, nothing is done [in pieces](crate::Storage::in_pieces), and a
+    /// program that has the card for itself is smaller.
+    const IS_SHARED: bool = true;
+
     /// Finds the card that is in the slot now. After [`Fault::Gone`] nothing works until this did.
     async fn start(&mut self) -> Result<(), Fault>;
     fn count(&self) -> u32;

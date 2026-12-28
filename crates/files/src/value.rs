@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::iter::FlatMap;
 use core::num::{IntErrorKind, ParseIntError};
-use core::str::{self, FromStr, SplitAsciiWhitespace, SplitTerminator};
+use core::str::{self, FromStr};
 
 use crate::{Decimal, Error, Fault};
 
@@ -32,7 +31,7 @@ pub struct List<'a, T> {
 /// The words of a list that nobody read yet. They are the same for a list of anything, so this is there once.
 #[derive(Clone, Debug)]
 struct Rest<'a> {
-    words: Words<'a>,
+    text: &'a str,
     trouble: Option<Fault>,
     line: u32,
     is_whole: bool,
@@ -43,7 +42,7 @@ impl<'a> Rest<'a> {
     fn next(&mut self) -> Option<Result<&'a str, Fault>> {
         match self.trouble.take() {
             Some(fault) => Some(Err(fault)),
-            None => self.words.next().map(Ok),
+            None => next_word(&mut self.text).map(Ok),
         }
     }
 
@@ -57,8 +56,6 @@ impl<'a> Rest<'a> {
         Error { line: self.line, fault }
     }
 }
-
-type Words<'a> = FlatMap<SplitAsciiWhitespace<'a>, SplitTerminator<'a, char>, fn(&'a str) -> SplitTerminator<'a, char>>;
 
 /// Whether a word of a list ends with this byte, so that a long line can be cut after it.
 pub(crate) fn ends_word(byte: u8) -> bool {
@@ -94,9 +91,8 @@ impl<'a> Value<'a> {
             Err(_) => ("", Some(Fault::NotText)),
             Ok(text) => (text, None),
         };
-        let words: Words<'a> = text.split_ascii_whitespace().flat_map(|word| word.split_terminator(','));
         let is_whole = self.opens && self.closes;
-        List { words: Rest { words, trouble, line: self.line, is_whole }, read }
+        List { words: Rest { text, trouble, line: self.line, is_whole }, read }
     }
 
     pub fn words(self) -> List<'a, &'a str> {
@@ -144,6 +140,19 @@ impl<'a> Value<'a> {
     pub fn error(self, fault: Fault) -> Error {
         Error { line: self.line, fault }
     }
+}
+
+/// The next word of a list, which goes from the text with what ends it.
+fn next_word<'a>(text: &mut &'a str) -> Option<&'a str> {
+    let left = text.trim_ascii_start();
+    if left.is_empty() {
+        return None;
+    }
+    let end = left.bytes().position(ends_word).unwrap_or(left.len());
+    // An app would carry 3 KB of tables for the panic of `split_at`.
+    let (word, rest) = left.split_at_checked(end)?;
+    *text = rest.get(1..).unwrap_or_default();
+    Some(word)
 }
 
 impl<T> Iterator for List<'_, T> {

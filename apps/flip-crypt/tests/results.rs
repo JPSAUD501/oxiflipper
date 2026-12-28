@@ -2,8 +2,10 @@
 
 //! What comes out, against Momentum's app and against what is published.
 
-use oxiflipper_flip_crypt::{Bytes, Code, Form, Group, Input, Key, Keys, LONGEST, Method, Number, Phrase, Way, Wrong};
-use oxiflipper_kit::Language;
+use oxiflipper_flip_crypt::{
+    Bytes, Code, FlipCrypt, Form, Group, Input, Key, Keys, LONGEST, Method, Number, Phrase, Way, Wrong,
+};
+use oxiflipper_kit::{App, Both, Language, shipped_name};
 
 fn choose(keys: &mut Keys, number: Number, value: u8) {
     let found = (0..=u8::MAX).any(|_| {
@@ -20,9 +22,7 @@ fn keys(method: Method, key: &str) -> Keys {
     for each in method.keys() {
         match each {
             Key::Number(number) => choose(&mut keys, *number, numbers.next().expect("a number").expect("a number")),
-            Key::Phrase(phrase) => {
-                keys.set_phrase(*phrase, oxiflipper_design::Line::from_format(format_args!("{key}")));
-            }
+            Key::Phrase(phrase) => keys.set_phrase(*phrase, key),
         }
     }
     keys
@@ -144,8 +144,11 @@ fn a_lesson_says_what_the_app_gives() {
     ];
     for (method, key, text) in cases {
         let result = give(method, Way::To, key, text).expect("a result");
-        for language in [Language::English, Language::Portuguese] {
-            assert!(method.lesson(language).contains(&result), "{method:?} {result}");
+        let Both { english, portuguese } = method.lesson();
+        for name in [english, portuguese] {
+            let lesson = FlipCrypt::FILES.iter().find(|file| shipped_name(name) == Some(file.name));
+            let lesson = str::from_utf8(lesson.expect("it comes with the app").bytes).expect("a text");
+            assert!(lesson.contains(&result), "{name} {result}");
         }
     }
 }
@@ -157,8 +160,8 @@ fn what_goes_there_comes_back() {
     let longest: String = letters.chars().cycle().take(420).collect();
     let texts: Vec<String> = (1..=30).chain([420]).map(|count| longest.chars().take(count).collect()).collect();
     let mut keys = Keys::default();
-    keys.set_phrase(Phrase::Word, oxiflipper_design::Line::from_format(format_args!("Maçã 1")));
-    keys.set_phrase(Phrase::Secret, oxiflipper_design::Line::from_format(format_args!("Sixteen letters!")));
+    keys.set_phrase(Phrase::Word, "Maçã 1");
+    keys.set_phrase(Phrase::Secret, "Sixteen letters!");
     let loses = |method| matches!(method, Method::Baconian | Method::Playfair | Method::Polybius);
     for method in every_method().filter(|method| method.group() != Group::Hashes && !loses(*method)) {
         // More steps than any number has, so each of them is there.
@@ -181,8 +184,8 @@ fn what_goes_there_comes_back() {
 #[test]
 fn the_longest_result_can_be_read() {
     let mut keys = Keys::default();
-    keys.set_phrase(Phrase::Word, oxiflipper_design::Line::from_format(format_args!("Word")));
-    keys.set_phrase(Phrase::Secret, oxiflipper_design::Line::from_format(format_args!("Sixteen letters!")));
+    keys.set_phrase(Phrase::Word, "Word");
+    keys.set_phrase(Phrase::Secret, "Sixteen letters!");
     let loses = |method| matches!(method, Method::Playfair | Method::Polybius);
     for method in every_method().filter(|method| method.group() != Group::Hashes && !loses(*method)) {
         // The first one that has no room.

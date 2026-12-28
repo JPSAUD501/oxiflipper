@@ -14,7 +14,7 @@ use std::{
 
 use oxiflipper_storage::{
     BLOCK, Block, Fault,
-    sd::{Line, Pace, Slot, Turn},
+    sd::{Cause, Detail, Line, Pace, Slot, Turn},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -96,6 +96,8 @@ pub struct Fake {
     pub writes: usize,
     pub bytes: usize,
     pub faults: Faults,
+    /// What the slot heard of calls that failed.
+    pub causes: Vec<Cause>,
     pub power_cycles: u32,
     /// How often others could use the bus while it was busy.
     pub shared: u32,
@@ -138,6 +140,7 @@ impl Fake {
             writes: 0,
             bytes: 0,
             faults: Faults::default(),
+            causes: vec![],
             power_cycles: 0,
             shared: 0,
         }
@@ -405,6 +408,7 @@ async fn wait(fake: &RefCell<Fake>, micros: u32) -> Result<(), Fault> {
 
 impl Slot for Socket {
     type Turn<'a> = Bus;
+    type Reason = Detail;
 
     async fn turn(&mut self) -> Bus {
         Pause(false).await;
@@ -429,6 +433,10 @@ impl Slot for Socket {
         let is_busy = self.0.borrow().busy > 0;
         self.0.borrow_mut().shared += u32::from(is_busy);
         wait(&self.0, micros).await
+    }
+
+    fn went_wrong(&mut self, cause: Cause) {
+        self.0.borrow_mut().causes.push(cause);
     }
 }
 

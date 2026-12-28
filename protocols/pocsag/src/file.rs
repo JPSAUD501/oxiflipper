@@ -5,8 +5,8 @@
 
 use core::fmt::{self, Write};
 
+use oxiflipper_codes::{Preset, Registers};
 use oxiflipper_files::{Data, Error, Fault, Field, Header, Items, Kind, Line, Part, header};
-use oxiflipper_subghz::{Preset, Registers};
 
 use crate::{Call, Function, Heard, Page, Speed};
 
@@ -240,8 +240,10 @@ impl PageReader {
 
 /// The address and the function in `[P1200]\x1B#RIC: 1234567\x1B# | \x1B#Msg:\x1B# `.
 fn who(ric: &str) -> Option<(u32, Function)> {
-    let (_, ric) = ric.split_once("RIC: ")?;
-    let (address, end) = ric.split_once("\x1B# | ")?;
+    // To look for more than one letter at once takes a kilobyte of the flash.
+    let (_, ric) = ric.split_once(':').filter(|(name, _)| name.ends_with("RIC"))?;
+    let (address, end) = ric.strip_prefix(' ')?.split_once('\x1B')?;
+    let end = end.strip_prefix("# | ")?;
     let function = Function::ALL.into_iter().find(|function| heading(*function).trim_end() == end.trim_end())?;
     Some((address.parse().ok().filter(|address| *address < 1 << 21)?, function))
 }

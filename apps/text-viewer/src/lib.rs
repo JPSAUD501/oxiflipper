@@ -5,6 +5,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod icon;
 pub mod lines;
 
 use oxiflipper_design::{Action, Canvas, Icon, Key, Row, Touch, Turn};
@@ -51,6 +52,7 @@ impl Viewer for Text {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: oxiflipper_design::Drawing<'static> = icon::ICON;
     const SCENES: &'static [Scene] = SCENES;
     const INVITE: Both<&'static str> =
         Both { english: "Choose any file on the SD card", portuguese: "Escolha um no cartão SD" };

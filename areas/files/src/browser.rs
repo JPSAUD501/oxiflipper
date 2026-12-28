@@ -165,7 +165,7 @@ impl Files {
             }
             Do::Open => return Step::Go(Route::File(self.path.clone())),
             Do::Move => {
-                let spot = Spot::new("settings.home.favorites").on_row(favorite.unwrap_or(0));
+                let spot = Spot::new("home.edit.favorites").on_row(favorite.unwrap_or(0));
                 return Step::Go(Route::Spot(spot));
             }
             Do::SdCard => return Step::Go(Route::to("settings.card")),

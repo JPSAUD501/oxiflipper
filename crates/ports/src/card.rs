@@ -10,7 +10,7 @@ use core::task::{Context, Poll};
 
 use oxiflipper_storage::{Error, File, Info, Place, Space, System};
 
-pub use desk::{Desk, ROOM, refuse_late, serve};
+pub use desk::{Desk, DeskOf, ROOM, Sheet, refuse_late, serve};
 pub use files::{Files, Saving, Slot};
 pub use image::{Disk, Image, ImageSlot, Images, with_image};
 pub use path::{Folder, Path};
@@ -37,6 +37,7 @@ pub enum Ask<'a> {
     Read { file: &'a mut File, at: u64, room: usize, into: &'a mut dyn FnMut(&[u8]) },
     Write { file: &'a mut File, at: u64, fill: &'a mut dyn FnMut(&mut [u8]) -> usize },
     Shorten { file: &'a mut File, size: u64 },
+    Lengthen { file: &'a mut File, size: u64 },
     MakeFolder(Path<'a>),
     Delete(Path<'a>),
     Rename { from: Path<'a>, to: Path<'a> },

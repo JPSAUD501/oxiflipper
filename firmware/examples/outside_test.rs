@@ -25,7 +25,7 @@ use embassy_stm32::{
     },
 };
 use embassy_time::Timer;
-use oxiflipper_cc1101::{Identity, Trouble};
+use oxiflipper_cc1101::{Identity, Law, Switches, Trouble};
 use oxiflipper_design::Key;
 use oxiflipper_header::Why;
 use oxiflipper_parts::{identity, keys::Contacts};
@@ -36,6 +36,8 @@ use oxiflipper_signal::{Carrier, Level, Pulse};
 use oxiflipper_subghz::{Preset, SILENCE};
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -72,6 +74,12 @@ mod log;
 mod ports {
     pub mod radio;
 }
+#[path = "../src/platform"]
+mod platform {
+    pub mod region;
+}
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/power.rs"]
 mod power;
 #[path = "../src/radios/mod.rs"]
@@ -112,15 +120,12 @@ mod watch;
 use board::Board;
 use header::owner::Ask;
 use keys::Keys;
-use ports::radio::{
-    Law, SubGhz,
-    half::{Half, Side},
-    wire::DataWire,
-};
+use platform::region;
+use ports::radio::{SubGhz, half::Half, wire::DataWire};
 use radios::{
     outside::{Problem, Select, Socket, open},
     spi::Wires,
-    subghz::{airtime, inside, region},
+    subghz::inside,
 };
 use report::Findings;
 use shared::Shared;
@@ -168,7 +173,7 @@ struct Jobs<'a> {
     shared: &'static Shared,
     select: Select,
     rings: Rings<'static>,
-    law: Law<'a>,
+    law: &'a Law,
 }
 
 impl Jobs<'_> {
@@ -188,10 +193,7 @@ impl Jobs<'_> {
             output: bench.spi_out.reborrow(),
         };
         let (bus, other_bus) = wires.for_both(pins.bus.wires());
-        let (module, found) = match open(other_bus, &mut pins.select, pins.data.pin(), &mut supply).await {
-            Ok((module, identity)) => (Some(module), Ok(identity)),
-            Err(problem) => (None, Err(problem)),
-        };
+        let (module, found) = open(other_bus, &mut pins.select, pins.data.pin(), &mut supply).await;
         let comparator = Comparator::on_header(bench.rfid_comparator.reborrow()).await;
         let lane = Lane::new(Dma {
             first: bench.dma2_channel_1.reborrow(),
@@ -201,10 +203,10 @@ impl Jobs<'_> {
         let outside = (pins.data.pin(), &comparator);
         let (wire, other_wire) =
             DataWire::both(bench.timer_2.reborrow(), bench.subghz_data.reborrow(), outside, &lane, None);
-        let mut inside = Half::new(inside(bus, &mut bench.subghz_select, &mut bench.subghz_antenna), wire, *law);
-        let mut outside = module.map(|module| Half::new(module, other_wire, *law));
-        let outside = outside.as_mut().map(|half| half as &mut dyn Side);
-        job(&mut SubGhz::new(&mut inside, outside, *law), found).await
+        let mut inside =
+            Half::new("inside", inside(bus, &mut bench.subghz_select, &mut bench.subghz_antenna), wire, law);
+        let mut outside = Half::new("outside", module, other_wire, law);
+        job(&mut SubGhz::new(&mut inside, Some(&mut outside), law), found).await
     }
 
     /// What there is to say about the module, and nothing else.
@@ -220,15 +222,14 @@ async fn try_all(shared: &'static Shared, factory: Option<identity::Region>, wir
         : [[AtomicU32; 512]; 2] = [const { [const { AtomicU32::new(0) }; 512] }; 2]
     );
     let mut keys = Keys::new(wires);
-    let airtime = airtime();
-    let region = region(factory, Some(&FILE));
+    let law = &region::law(factory);
+    found.is("the file of the phone is one", law.follow(Some(&FILE)).is_ok());
 
     found.is("it waits with nothing on the pins", true);
     let way = match press(&mut keys, &[Key::Right, Key::Left]).await {
         Key::Left => Select::Pin7,
         _ => Select::Pin4 { has_amplifier: true },
     };
-    let law = Law { region: region.as_ref(), airtime: &airtime };
     let jobs = &mut Jobs { shared, select: way, rings: Rings::new(defmt::unwrap!(memory)), law };
     jobs.run(async |radio, problem| {
         found.is("nobody is there", problem == Err(Problem::Chip(Trouble::Absent)) && !radio.has_module());
@@ -243,8 +244,15 @@ async fn try_all(shared: &'static Shared, factory: Option<identity::Region>, wir
     found.is("it is something else", jobs.look().await == Err(Problem::Chip(Trouble::Stranger)));
     found.is("no pin is left driven", is_at_rest());
 
-    found.is("it waits with the module", true);
-    press(&mut keys, &[Key::Right]).await;
+    jobs.run(async |radio, problem| {
+        found.is("it does not count", problem == Err(Problem::Chip(Trouble::Stranger)) && !radio.has_module());
+        found.is("it waits with the module", true);
+        press(&mut keys, &[Key::Right]).await;
+        found.is("one that is plugged in later is found", radio.has_module());
+        found.is("and tuned", radio.tune(&at(REMOTE, Antenna::Automatic)) == Ok(Used::Outside));
+    })
+    .await;
+    found.is("no pin is left driven", is_at_rest());
     jobs.run(async |radio, module| {
         found.check("the module answers, version", module.map_or(0, |chip| chip.version.into()), 20);
         found.is("also when it is asked again", radio.has_module());
@@ -272,6 +280,8 @@ async fn try_all(shared: &'static Shared, factory: Option<identity::Region>, wir
         found.is("the one inside goes on", radio.tune(&at(REMOTE, Antenna::Automatic)) == Ok(Used::Inside));
         found.is("it waits with the module again", true);
         press(&mut keys, &[Key::Right]).await;
+        // It asks one that did not answer only now and then.
+        Timer::after_millis(300).await;
         found.is("the same job finds it again", radio.tune(&at(REMOTE, Antenna::Automatic)) == Ok(Used::Outside));
     })
     .await;
@@ -319,8 +329,9 @@ async fn try_all(shared: &'static Shared, factory: Option<identity::Region>, wir
 
     found.is("it waits for the last OK", true);
     press(&mut keys, &[Key::Ok]).await;
+    // Only so that the time does not end first. A person has to have turned it on.
+    law.switch(Switches { beyond: true, ..Switches::default() });
     jobs.run(async |radio, _| {
-        // Only so that the time does not end first.
         let _ = radio.may_send(REMOTE, Limits::Beyond);
         let go = async {
             Timer::after_millis(100).await;

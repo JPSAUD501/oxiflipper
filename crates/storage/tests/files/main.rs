@@ -4,12 +4,13 @@
 
 mod card;
 mod look;
+mod pieces;
 
 use std::{collections::BTreeSet, ops::ControlFlow};
 
 use card::{Image, Ram, run, run_for};
 use look::{Look, View, look};
-use oxiflipper_storage::{Error, Fault, Place, Storage, System};
+use oxiflipper_storage::{Blank, Error, Fault, Place, Storage, System};
 
 type Files = Storage<Ram>;
 
@@ -346,6 +347,58 @@ fn a_dropped_call_was_made_or_was_not() {
             }
             assert!(polls > 2, "{name} {change:?} never waited");
         }
+    }
+}
+
+/// Whatever way somebody else takes to it, also with a file that was open before.
+#[test]
+fn a_file_that_somebody_holds_is_of_nobody_else() {
+    for (name, image) in cards() {
+        let (ram, mut files) = mounted(image);
+        let mut before = run(files.open("keep.txt")).unwrap();
+        let mut held = run(files.hold("KEEP.TXT")).unwrap();
+        run(async {
+            let refused = [
+                files.open("keep.txt").await.map(|_| ()),
+                files.hold("last.txt").await.map(|_| ()),
+                files.read(&mut before, 0, &mut [0; 10]).await.map(|_| ()),
+                files.write(&mut before, 0, b"mine").await.map(|_| ()),
+                files.shorten(&mut before, 0).await,
+                files.lengthen(&mut before, 9000).await.map(|_| ()),
+                files.delete("keep.txt").await,
+                files.rename("keep.txt", "dir/other.txt").await,
+                files.replace("keep.txt", "last.txt").await,
+                files.replace("last.txt", "keep.txt").await,
+                save(&mut files, "keep.txt", b"mine").await,
+                files.format("NEW", 1, &mut |_| {}).await.map(|_| ()),
+            ];
+            assert_eq!(refused, [Err(Error::InUse); 12], "{name}");
+            assert_eq!(files.stat("keep.txt").await.unwrap().size, 5000, "{name}");
+            // Whatever else is on the card goes on, and the folder that has it too.
+            files.rename("last.txt", "first.txt").await.unwrap();
+
+            let mut expected = text(1, 5000);
+            let new = text(30, 2048);
+            let count = files.write_over(&mut held, 512, &new).await.unwrap();
+            assert!(count > 0 && count % 512 == 0, "{name}: {count}");
+            expected[512..512 + count].copy_from_slice(&new[..count]);
+            let mut found = vec![0; 6000];
+            assert_eq!(files.read(&mut held, 0, &mut found).await, Ok(5000), "{name}");
+            assert!(found[..5000] == expected, "{name}");
+
+            files.let_go();
+            assert_eq!(files.write(&mut held, 0, b"mine").await, Err(Error::Changed), "{name}");
+            assert_eq!(files.read(&mut before, 0, &mut found).await, Ok(5000), "{name}");
+            // Whoever takes it next is another one, and a card that was away has nobody.
+            let mut next = files.hold("keep.txt").await.unwrap();
+            assert_eq!(files.read(&mut held, 0, &mut found).await, Err(Error::Changed), "{name}");
+            files.unmount().await.unwrap();
+            files.mount().await.unwrap();
+            assert_eq!(files.read(&mut next, 0, &mut found).await, Err(Error::Changed), "{name}");
+            files.delete("keep.txt").await.unwrap();
+            files.rest().await.unwrap();
+        });
+        clean(&ram, name);
     }
 }
 
@@ -955,6 +1008,23 @@ fn a_link_across_two_blocks_leads_nowhere_until_it_is_whole() {
     }
 }
 
+/// A link that lies across two blocks passes over most of the free clusters, and they are still there for the next one.
+#[test]
+fn a_file_that_grows_bit_by_bit_gets_all_the_room() {
+    for (name, image) in cards().filter(|(name, _)| *name != "fat32") {
+        let (_, mut files) = mounted(image);
+        let mut file = run(files.create("long")).unwrap();
+        let bytes = text(1, 512);
+        let error = loop {
+            let end = file.size();
+            if let Err(error) = run(files.write(&mut file, end, &bytes)) {
+                break error;
+            }
+        };
+        assert_eq!((error, run(files.space()).unwrap().free), (Error::Full, 0), "{name}");
+    }
+}
+
 /// When none of the clusters that are left can follow the last one, only what needs that is refused.
 #[test]
 fn a_file_that_cannot_grow_can_still_be_saved_again() {
@@ -1339,6 +1409,35 @@ fn formats_a_card_of_any_size() {
 }
 
 #[test]
+fn an_empty_disk_needs_no_more_than_its_blocks() {
+    for (count, system) in [
+        (Blank::LEAST, System::Fat12),
+        (2880, System::Fat12),
+        (64 * 2048, System::Fat16),
+        (2048 * 2048, System::Fat16),
+        (4095 * 2048, System::Fat32),
+    ] {
+        let blank = Blank::new(count, "Flipper", 0x1234_5678).unwrap();
+        let ram = Ram::new(Image::empty(count));
+        let mut files = Storage::new(ram.clone());
+        for (block, bytes) in blank.blocks() {
+            assert_eq!(run(files.mount()), Err(Error::Unknown), "{count}: it counts before block {block}");
+            ram.0.borrow_mut().image.blocks.insert(block, bytes);
+        }
+        assert_eq!(run(files.mount()), Ok(system), "{count}");
+        assert_eq!(run(files.label()).unwrap().to_string(), "FLIPPER");
+        clean(&ram, "new");
+        let kept = text(1, 20_000);
+        run(files.make_folder("dir")).unwrap();
+        run(save(&mut files, "dir/日本語.txt", &kept)).unwrap();
+        run(files.rest()).unwrap();
+        assert_eq!(clean(&ram, "used").view["/dir/日本語.txt"], Some(kept), "{count}");
+    }
+    assert_eq!(Blank::new(Blank::LEAST - 1, "", 1), Err(Error::Unknown));
+    assert_eq!(Blank::new(64_000 * 2048, "", 1), Err(Error::Unknown));
+}
+
+#[test]
 fn a_format_does_not_go_on_with_another_card() {
     let ram = Ram::new(Image::load(CARDS[1].1));
     let mut files = Storage::new(ram.clone());
@@ -1359,11 +1458,11 @@ fn a_format_goes_on_whoever_looks_at_the_card_meanwhile() {
         let mut format = run(files.start_format("", 1)).unwrap();
         let mut pieces = 0;
         loop {
-            assert_eq!(run(files.stat("")), Err(Error::Gone));
-            assert_eq!(run(files.space()), Err(Error::Gone));
-            assert_eq!(run(files.make_folder("dir")), Err(Error::Gone));
-            assert_eq!(run(files.delete("keep.txt")), Err(Error::Gone));
-            assert_eq!(run(files.rest()), Err(Error::Gone));
+            assert_eq!(run(files.stat("")), Err(Error::InUse));
+            assert_eq!(run(files.space()), Err(Error::InUse));
+            assert_eq!(run(files.make_folder("dir")), Err(Error::InUse));
+            assert_eq!(run(files.delete("keep.txt")), Err(Error::InUse));
+            assert_eq!(run(files.rest()), Err(Error::InUse));
             pieces += 1;
             if run(files.go_on_formatting(&mut format)).unwrap().1.is_some() {
                 break;

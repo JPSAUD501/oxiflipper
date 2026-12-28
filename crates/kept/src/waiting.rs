@@ -5,7 +5,7 @@ use core::cell::RefCell;
 use crate::{Bytes, Changed, Key, Unkept};
 
 /// For how long no key was pressed when pages are erased, in milliseconds. A starting point.
-const QUIET: u64 = 2000;
+pub const QUIET: u64 = 2000;
 
 /// What is to be kept and is not written yet: the newest value of each name. It takes `ROOM` bytes, for at most `MOST`
 /// names.
@@ -106,22 +106,36 @@ impl<'k, const MOST: usize, const ROOM: usize> Waiting<'k, MOST, ROOM> {
     /// From now on this value counts. `fill` writes what comes next at the start of what it gets, and says how much,
     /// until it is none.
     ///
-    /// When there is no room for it beside all that waits, also beside the one of the same name, that one goes on to
-    /// count.
+    /// When there is no room for it beside all that waits, that one goes on to count. The one of before gives its room up
+    /// as soon as there is enough then for the longest value of this name, so whoever has room beside all others always
+    /// has it. Only one that is [too long](Unkept::TooLong) can so lose what waited.
     pub fn keep(&mut self, key: Key<'k>, version: u8, fill: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<(), Unkept> {
-        let room = &mut self.bytes[used(&self.places)..];
-        let most = key.limit().min(room.len());
         let mut length = 0;
-        while length < most {
-            match fill(&mut room[length..most]) {
-                0 => break,
-                count => length = most.min(length + count),
+        loop {
+            let start = used(&self.places);
+            let most = key.limit().min(ROOM - start);
+            while length < most {
+                match fill(&mut self.bytes[start + length..start + most]) {
+                    0 => return self.put(key, version, Some(length)),
+                    count => length = most.min(length + count),
+                }
             }
+            let mut next = [0];
+            if fill(&mut next) == 0 {
+                return self.put(key, version, Some(length));
+            }
+            if length == key.limit() {
+                return Err(Unkept::TooLong);
+            }
+            let before = self.named(&key).ok_or(Unkept::NoRoom)?;
+            let left = ROOM - start + used(&self.places[before..=before]);
+            if left < key.limit() {
+                return Err(Unkept::NoRoom);
+            }
+            self.remove(before);
+            self.bytes[used(&self.places) + length] = next[0];
+            length += 1;
         }
-        if length == most && fill(&mut [0]) > 0 {
-            return Err(if most == key.limit() { Unkept::TooLong } else { Unkept::NoRoom });
-        }
-        self.put(key, version, Some(length))
     }
 
     /// From now on there is no value of this name.
@@ -207,6 +221,16 @@ impl<'k, const MOST: usize, const ROOM: usize> Waiting<'k, MOST, ROOM> {
     /// Those that could not be written get one more chance.
     pub fn try_again(&mut self) {
         self.places.iter_mut().flatten().for_each(|place| place.is_refused = false);
+    }
+
+    /// What waits counts, and the flash did not take it.
+    pub fn is_failing(&self) -> bool {
+        self.places.iter().flatten().any(|place| place.is_refused)
+    }
+
+    /// The name and the length of each value that waits, and no length for one that is to be taken away.
+    pub fn each(&self) -> impl Iterator<Item = (&'k str, Option<usize>)> {
+        self.places.iter().flatten().map(|place| (place.ticket.key.name(), place.ticket.length))
     }
 
     /// Everything is written.

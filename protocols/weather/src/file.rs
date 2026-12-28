@@ -2,8 +2,8 @@
 
 //! The files that keep one message of a sensor.
 
+use oxiflipper_codes::{Radio, RadioReader};
 use oxiflipper_files::{Data, Decimal, Error, Fault, Field, Header, Kind, Line, Part};
-use oxiflipper_subghz::{Radio, RadioReader};
 
 use crate::{Battery, More, Reading, Sensor, Temperature, Tire, TireSensor};
 
@@ -45,9 +45,9 @@ enum Named {
 
 /// Reads a file of a weather or a tire sensor. The fields may come in any order.
 ///
-/// What a sensor said is worked out from its message again, so a value that upstream got wrong is right here. Only a
-/// LaCrosse says the temperature and the humidity in two messages, so for it the values in the file fill in the other
-/// one.
+/// What a sensor said is worked out from its message again, so a value that upstream got wrong is right here. The file
+/// only fills in what its message does not have: the id of an EMOS E601x, and for a LaCrosse, which says the temperature
+/// and the humidity in two messages, the other one.
 #[derive(Debug)]
 pub struct SavedReader {
     /// The first one, which every later answer repeats.
@@ -156,7 +156,9 @@ impl SavedReader {
             Named::Weather(sensor) if sensor.bits().contains(&bits) => {
                 let more = self.more_bits.zip(self.more_data).map(|(bits, data)| More { bits, data });
                 let mut reading = Reading::of(sensor, bits, data, more);
-                reading.id = self.id.unwrap_or(reading.id);
+                if sensor == Sensor::EmosE601x {
+                    reading.id = self.id.unwrap_or(reading.id);
+                }
                 if sensor == Sensor::LacrosseTx {
                     let humidity = self.humidity.and_then(|percent| u8::try_from(percent).ok());
                     reading.temperature = reading.temperature.or(self.temperature);

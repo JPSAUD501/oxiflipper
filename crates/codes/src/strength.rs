@@ -9,6 +9,11 @@ use oxiflipper_stays::Stays;
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Stays)]
 pub struct Strength(pub i16);
 
+/// How well a packet could be read, from 0, which is the best, to 127, as the radio counts it. A loud signal that others
+/// disturb is a bad one, so whoever looks for the best place shows both.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub struct Quality(pub u8);
+
 /// Leaves the silence between two signals out of a recording.
 #[derive(Clone, Copy, Debug)]
 pub struct Gate {

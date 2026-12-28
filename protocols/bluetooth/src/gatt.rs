@@ -79,6 +79,12 @@ impl Properties {
         self.0
     }
 
+    /// None when there is one among them that is not here.
+    pub const fn from_bits(bits: u8) -> Option<Self> {
+        let known = Self::READ.0 | Self::WRITE_WITHOUT_RESPONSE.0 | Self::WRITE.0 | Self::NOTIFY.0 | Self::INDICATE.0;
+        if bits & !known == 0 { Some(Self(bits)) } else { None }
+    }
+
     pub const fn can_be_written(self) -> bool {
         self.has(Self::WRITE) || self.has(Self::WRITE_WITHOUT_RESPONSE)
     }

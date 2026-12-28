@@ -18,13 +18,19 @@ name = "oxiflipper-console"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-protocol",
+ "oxiflipper-terminal",
 ]
+
+[[package]]
+name = "oxiflipper-design"
+version = "0.1.0"
 
 [[package]]
 name = "oxiflipper-device"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-console",
+ "oxiflipper-design",
  "oxiflipper-link",
  "oxiflipper-protocol",
  "oxiflipper-storage",
@@ -43,4 +49,8 @@ version = "0.1.0"
 
 [[package]]
 name = "oxiflipper-storage"
+version = "0.1.0"
+
+[[package]]
+name = "oxiflipper-terminal"
 version = "0.1.0"

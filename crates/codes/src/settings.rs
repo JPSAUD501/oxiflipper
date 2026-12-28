@@ -87,6 +87,14 @@ pub fn is_frequency(frequency: u32) -> bool {
     matches!(frequency, 281_000_000..=361_000_000 | 378_000_000..=481_000_000 | 749_000_000..=962_000_000)
 }
 
+/// What the radio is really tuned to when it is asked for this, in Hz: it moves in steps of 397 Hz, which are its
+/// crystal of 26 MHz divided by 65,536.
+pub const fn real_frequency(frequency: u32) -> u32 {
+    const CRYSTAL: u64 = 26_000_000;
+    let steps = ((frequency as u64) << 16) / CRYSTAL;
+    ((steps * CRYSTAL) >> 16) as u32
+}
+
 /// What there is to choose from, with room for so many frequencies, frequencies to hop through, and presets of the
 /// person.
 #[derive(Clone, Debug)]

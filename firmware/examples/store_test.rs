@@ -35,6 +35,7 @@ mod flash;
 mod log;
 #[path = "../src/ports"]
 mod ports {
+    #[expect(dead_code, reason = "nothing here waits for a quiet moment without having something to write")]
     pub mod store;
 }
 #[path = "../src/second_core.rs"]

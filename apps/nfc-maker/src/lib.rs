@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod draft;
+mod icon;
 mod words;
 
 pub mod message;
@@ -14,12 +15,14 @@ pub mod tag;
 use oxiflipper_design::{
     Action, Content, Detail, Icon, Key, Line, List, Message, Name, Picture, Question, Row, Touch, View, step,
 };
-use oxiflipper_kit::{About, Answer, App, Ask, Both, Bytes, Card, Change, Group, Language, License, Origin, Right};
+use oxiflipper_kit::{
+    About, Answer, App, Ask, Both, Bytes, Card, Change, Group, Language, License, Origin, Right, try_again,
+};
 use oxiflipper_kit::{Rights, Scene, Step, Trouble, With, file_named};
 
 use draft::{Draft, Entry, Field, Kind};
 use message::{Encryption, ROOM, Security};
-use tag::Tag;
+use tag::{Numbers, Tag};
 use words::{WORDS, Words};
 
 /// Where the NFC area has its files.
@@ -40,11 +43,6 @@ enum Screen {
     Form {
         row: usize,
     },
-    /// What to do with a text that need not be there.
-    Text {
-        row: usize,
-        selected: usize,
-    },
     Tags {
         selected: usize,
     },
@@ -63,6 +61,8 @@ enum Problem {
     /// Of this many bytes.
     Small(Tag, usize),
     SmallAll,
+    /// A SLIX cannot have the number that was typed.
+    Number(Tag, [u8; 4]),
 }
 
 /// The one before or after this one, and round at the ends.
@@ -76,8 +76,10 @@ impl NfcMaker {
     fn begin(&mut self, kind: Kind, with: &mut With<'_>) -> Change {
         let mut random = || with.random.below(256) as u8;
         // The number of NXP comes first. The fourth byte may not be 88, and the last starts with 8 in all that were seen.
-        let uid = [4, random(), random(), random() | 1, random(), random(), random() & 0x0F | 0x80];
-        self.draft = Draft::new(kind, uid);
+        let short = [4, random(), random(), random() | 1, random(), random(), random() & 0x0F | 0x80];
+        // How that of a SLIX begins is known when the person chooses one.
+        let slix = [0, 0, 0, 0, random(), random(), random(), random()];
+        self.draft = Draft::new(kind, Numbers { short, slix });
         self.draft.measure(with.language);
         self.screen = Screen::Form { row: 0 };
         // The first thing that the person has to say is asked for at once.
@@ -95,7 +97,7 @@ impl NfcMaker {
         };
         match entry {
             Entry::Address => hex(words.address, &self.draft.address.unwrap_or_default()),
-            Entry::Uid => hex("UID", &self.draft.uid),
+            Entry::Uid => hex("UID", self.draft.numbers.of(self.draft.tag)),
             Entry::Text(field) => {
                 let text = match self.draft.text(field) {
                     "" if field == Field::Phone => "+",
@@ -103,7 +105,9 @@ impl NfcMaker {
                 };
                 let text = Line::from_format(format_args!("{text}"));
                 let (title, longest) = ((words.field)(field), field.longest());
-                Change::Ask(if field.is_exact() {
+                Change::Ask(if !self.draft.is_needed(field) {
+                    Ask::Optional { title, longest, text }
+                } else if field.is_exact() {
                     Ask::Exact { title, longest, text }
                 } else {
                     Ask::Text { title, longest, text }
@@ -159,7 +163,7 @@ impl NfcMaker {
         };
         let folder = Line::from_format(format_args!("{FOLDER}"));
         let saved = file_named(name, ENDS, Some(&folder))
-            .and_then(|file| tag.save(with.files, file.as_str(), self.draft.uid, &message[..length]));
+            .and_then(|file| tag.save(with.files, file.as_str(), self.draft.numbers, &mut message, length));
         match saved {
             Ok(()) => {
                 self.draft.has_changed = false;
@@ -187,10 +191,6 @@ impl NfcMaker {
                 return Change::Opened;
             }
             Some(Entry::Save) if is_ok => return self.save(language),
-            Some(entry @ Entry::Text(field)) if is_ok && self.draft.is_given(entry) && !self.draft.is_needed(field) => {
-                self.screen = Screen::Text { row, selected: 0 };
-                return Change::Opened;
-            }
             Some(entry) if is_ok => return self.ask(entry, language),
             _ => self.screen = Screen::Form { row: step(row, self.draft.count(), touch) },
         }
@@ -202,9 +202,12 @@ impl NfcMaker {
         let Some(entry) = self.draft.entry(row) else { return Change::Returned };
         let was_given = self.draft.is_given(entry);
         match (entry, answer) {
-            // A country's plus is only there to begin with.
-            (Entry::Text(Field::Phone), Answer::Text("+")) => return Change::Returned,
             (Entry::Text(field), Answer::Text(text)) => {
+                // A country's plus is only there to begin with.
+                let text = if field == Field::Phone && text == "+" { "" } else { text };
+                if text.is_empty() && self.draft.is_needed(field) {
+                    return Change::Returned;
+                }
                 self.draft.set(field, text);
                 self.changed(language);
                 if self.is_network_too_long() {
@@ -212,7 +215,14 @@ impl NfcMaker {
                 }
             }
             (Entry::Address, Answer::Hex(bytes)) => self.draft.address = bytes.try_into().ok(),
-            (Entry::Uid, Answer::Hex(bytes)) => self.draft.uid = bytes.try_into().unwrap_or(self.draft.uid),
+            (Entry::Uid, Answer::Hex(bytes)) => {
+                let tag = self.draft.tag;
+                if !self.draft.numbers.set(tag, bytes)
+                    && let Some((tag, start)) = tag.and_then(|tag| Some((tag, tag.start()?)))
+                {
+                    return self.problem(Problem::Number(tag, start));
+                }
+            }
             _ => return Change::Returned,
         }
         self.changed(language);
@@ -249,7 +259,7 @@ impl NfcMaker {
             };
             match entry {
                 Entry::Address => with_bytes(words.address, draft.address.as_ref().map(<[u8; 6]>::as_slice)),
-                Entry::Uid => with_bytes("UID", Some(&draft.uid)),
+                Entry::Uid => with_bytes("UID", Some(draft.numbers.of(draft.tag))),
                 Entry::Text(field) => {
                     let text = Name(draft.text(field));
                     show(Row::new((words.field)(field), action).detail(Detail::Text(text.into())));
@@ -288,7 +298,7 @@ impl NfcMaker {
             }
         };
         let list = List { count: Tag::ALL.len() + 1, selected, row: &rows, empty: None };
-        show(&View::new("NTAG", Content::List(list)));
+        show(&View::new(words.tag, Content::List(list)));
     }
 
     fn show_problem(problem: Problem, language: Language, show: &mut dyn FnMut(&View<'_>)) {
@@ -298,7 +308,10 @@ impl NfcMaker {
             show(&View { action, ..View::new(words.title, Content::Message(message)) });
         };
         match problem {
-            Problem::Card(trouble) => show(&View::new(words.title, Content::Message(trouble.message(language)))),
+            Problem::Card(trouble) => {
+                let view = View::new(words.title, Content::Message(trouble.message(language)));
+                show(&View { action: Some(try_again(language)), ..view });
+            }
             Problem::LongNetwork => tell(words.too_long, words.too_long_body, Some(Action::press(words.change))),
             Problem::Small(tag, takes) => {
                 let ([before, after], tag, room) = (words.too_much_body, tag.name(), tag.room());
@@ -306,6 +319,11 @@ impl NfcMaker {
                 tell(words.too_much, body.as_str(), Some(Action::press(words.choose)));
             }
             Problem::SmallAll => tell(words.too_much_for_all, words.too_much_for_all_body, None),
+            Problem::Number(tag, [a, b, c, d]) => {
+                let ([before, after], tag) = (words.other_number_body, tag.name());
+                let body = Line::from_format(format_args!("{before}{tag}{after}{a:02X} {b:02X} {c:02X} {d:02X}"));
+                tell(words.other_number, body.as_str(), Some(Action::press(words.change)));
+            }
         }
     }
 
@@ -334,6 +352,7 @@ impl App for NfcMaker {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     /// The files are for the NFC area, so they go in its folder.
     const RIGHTS: Rights = Rights::NONE.with(Right::Write);
@@ -386,21 +405,13 @@ impl App for NfcMaker {
                 Step::Press(Key::Up),
             ],
         },
-        Scene { name: "a contact", card: EMPTY, steps: CONTACT },
         Scene {
-            name: "a text that need not be there",
+            name: "the number of a SLIX2",
             card: EMPTY,
-            steps: &[
-                CONTACT[0],
-                CONTACT[1],
-                CONTACT[2],
-                CONTACT[3],
-                CONTACT[4],
-                CONTACT[5],
-                Step::Press(Key::Up),
-                Step::Press(Key::Ok),
-            ],
+            steps: &[SLIX2[0], SLIX2[1], SLIX2[2], SLIX2[3], SLIX2[4], SLIX2[5], SLIX2[6], SLIX2[7]],
         },
+        Scene { name: "a number that no SLIX2 has", card: EMPTY, steps: SLIX2 },
+        Scene { name: "a contact", card: EMPTY, steps: CONTACT },
         Scene { name: "a network", card: EMPTY, steps: NETWORK_STEPS },
         Scene {
             name: "its security",
@@ -504,7 +515,7 @@ impl App for NfcMaker {
     ];
 
     fn open(_file: Option<&str>, _with: &mut With<'_>) -> Self {
-        Self { screen: Screen::Home, home: 0, draft: Draft::new(Kind::Web, [0; 7]) }
+        Self { screen: Screen::Home, home: 0, draft: Draft::new(Kind::Web, Numbers::default()) }
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
@@ -512,15 +523,6 @@ impl App for NfcMaker {
         match self.screen {
             Screen::Home => self.show_home(words, show),
             Screen::Form { row } => self.show_form(row, words, show),
-            Screen::Text { row, selected } => {
-                let Some(Entry::Text(field)) = self.draft.entry(row) else {
-                    return self.show_form(row, words, show);
-                };
-                let answers = [Action::press(words.change), Action::press(words.remove)];
-                let thing = Name(self.draft.text(field));
-                let question = Question { icon: Icon::Pencil, thing, words: "", by: "", answers: &answers, selected };
-                show(&View::new((words.field)(field), Content::Question(question)));
-            }
             Screen::Tags { selected } => self.show_tags(selected, words, show),
             Screen::Sure { selected } => {
                 let answers = [Action::press(words.go_on), Action::press(words.leave)];
@@ -549,25 +551,8 @@ impl App for NfcMaker {
                 Change::Moved
             }
             Screen::Form { row } => self.touch_form(row, touch, is_ok, with.language),
-            Screen::Text { row, selected } if is_ok => {
-                self.screen = Screen::Form { row };
-                match self.draft.entry(row) {
-                    Some(entry) if selected == 0 => self.ask(entry, with.language),
-                    Some(Entry::Text(field)) => {
-                        self.draft.set(field, "");
-                        self.changed(with.language);
-                        Change::Returned
-                    }
-                    _ => Change::Returned,
-                }
-            }
-            Screen::Text { row, selected } => {
-                self.screen = Screen::Text { row, selected: step(selected, 2, touch) };
-                Change::Moved
-            }
             Screen::Tags { selected } if is_ok => {
-                self.draft.tag = selected.checked_sub(1).and_then(|at| Tag::ALL.get(at)).copied();
-                self.draft.has_changed = true;
+                self.draft.choose(selected.checked_sub(1).and_then(|at| Tag::ALL.get(at)).copied());
                 self.return_to(Entry::Tag)
             }
             Screen::Tags { selected } => {
@@ -587,6 +572,10 @@ impl App for NfcMaker {
                 self.screen = Screen::Home;
                 Change::Returned
             }
+            Screen::Problem(Problem::Card(_)) if is_ok => {
+                let name = self.draft.name.clone();
+                self.save_as(name.as_str(), with)
+            }
             Screen::Problem(Problem::Small(..)) if is_ok => {
                 self.screen = Screen::Tags { selected: 0 };
                 Change::Opened
@@ -594,6 +583,10 @@ impl App for NfcMaker {
             Screen::Problem(Problem::LongNetwork) if is_ok => {
                 self.screen = Screen::Form { row: 0 };
                 self.ask(Entry::Text(Field::Network), with.language)
+            }
+            Screen::Problem(Problem::Number(..)) if is_ok => {
+                self.screen = Screen::Form { row: self.draft.row_of(Entry::Uid) };
+                self.ask(Entry::Uid, with.language)
             }
             Screen::Saved | Screen::Problem(_) => Change::Stay,
         }
@@ -608,10 +601,6 @@ impl App for NfcMaker {
             }
             Screen::Form { .. } => {
                 self.screen = Screen::Home;
-                Change::Returned
-            }
-            Screen::Text { row, .. } => {
-                self.screen = Screen::Form { row };
                 Change::Returned
             }
             Screen::Tags { .. } => self.return_to(Entry::Tag),
@@ -639,6 +628,19 @@ const EMPTY: Card = Card::In(&[]);
 const LONG: &str = "The key is under the third stone on the left, beside the old wall. Come in, and mind the dog: she \
                     is asleep in the kitchen. The water is under the sink, and there is wood behind the house.";
 
+/// To the last of the tags, and then a number that a SLIX has.
+const SLIX2: &[Step] = &[
+    Step::Press(Key::Ok),
+    Step::Type("example.org"),
+    Step::Press(Key::Up),
+    Step::Press(Key::Up),
+    Step::Press(Key::Ok),
+    Step::Press(Key::Up),
+    Step::Press(Key::Ok),
+    Step::Press(Key::Down),
+    Step::Press(Key::Ok),
+    Step::Type("E004011012345678"),
+];
 const CONTACT: &[Step] = &[
     Step::Press(Key::Down),
     Step::Press(Key::Down),

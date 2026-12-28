@@ -7,7 +7,11 @@ use oxiflipper_hash::Sha256;
 use oxiflipper_kit::Rights;
 use oxiflipper_modules::{Bytes, Mover, Unfilled, fill};
 
-use crate::{cage::Placed, cover::grain};
+use crate::{
+    cage::Placed,
+    cover::grain,
+    shipped::{List, Shelf},
+};
 
 /// How a package starts. The last byte is the version of the file format, and goes up when a firmware that only knows this
 /// one could not read it.
@@ -19,8 +23,9 @@ const PIECE: usize = 128;
 /// What the core puts there as the app starts takes 104 bytes.
 const LEAST_STACK: u32 = 512;
 
-/// The start of a package. After it come the card, the code, the data and the [moves](oxiflipper_modules::Moves), with
-/// nothing between them. What comes after those is not looked at: there is the place for a signature.
+/// The start of a package. After it come the card, the code, the data, the [moves](oxiflipper_modules::Moves), and the
+/// [`List`] of the files that come with the app and those files, with nothing between them. What comes after those is not
+/// looked at: there is the place for a signature.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Head {
     /// The version of `oxiflipper-calls` that the app was built with.
@@ -28,7 +33,10 @@ pub struct Head {
     /// How long the [`Card`] is.
     pub card: u16,
     pub sizes: Sizes,
-    /// By SHA-256, of all the rest: what is before it, and what comes after it up to the end of the moves.
+    /// How long the [`List`] is, or 0 when no files come with the app.
+    pub list: u32,
+    /// By SHA-256, of all the rest: what is before it, and what comes after it up to the end of the list, which has the
+    /// hash of the files.
     pub hash: [u8; 32],
 }
 
@@ -96,14 +104,14 @@ impl Sizes {
 }
 
 impl Head {
-    pub const LENGTH: usize = 64;
+    pub const LENGTH: usize = 68;
     /// How much of it the hash is of, which comes behind that.
-    pub const HASHED: usize = 32;
+    pub const HASHED: usize = 36;
 
     pub fn write(&self) -> [u8; Self::LENGTH] {
         let Sizes { code, stack, data, zeros, moves } = self.sizes;
         let mut head = [0; Self::LENGTH];
-        let numbers = [u32::from(self.calls) | u32::from(self.card) << 16, code, stack, data, zeros, moves];
+        let numbers = [u32::from(self.calls) | u32::from(self.card) << 16, code, stack, data, zeros, moves, self.list];
         head[..MARK.len()].copy_from_slice(&MARK);
         for (place, number) in head[MARK.len()..].as_chunks_mut().0.iter_mut().zip(numbers) {
             *place = number.to_le_bytes();
@@ -126,7 +134,7 @@ impl Head {
         let mut number = || numbers.next().unwrap_or_default();
         let first = number();
         let sizes = Sizes { code: number(), stack: number(), data: number(), zeros: number(), moves: number() };
-        let head = Self { calls: first as u16, card: (first >> 16) as u16, sizes, hash };
+        let head = Self { calls: first as u16, card: (first >> 16) as u16, sizes, list: number(), hash };
         if head.calls > VERSION {
             return Err(Refusal::TooNew);
         }
@@ -138,6 +146,7 @@ impl Head {
             && sizes.moves.is_multiple_of(2)
             && sizes.code > 0
             && sizes.stack >= LEAST_STACK
+            && (head.list == 0 || head.list as usize >= List::LENGTH)
             && usize::from(head.card) <= LONGEST_CARD;
         if is_right { Ok(head) } else { Err(Refusal::Changed) }
     }
@@ -189,9 +198,21 @@ impl<'a> Package<'a> {
         Ok(Self { card, head, layout })
     }
 
+    /// Whether this is the file that the person allowed, as far as its start says it. [`load`] looks at all of it.
+    pub fn is(&self, allowed: &Allowed) -> bool {
+        self.head.hash == allowed.hash
+    }
+
     /// The memory that it takes while it is open.
     pub fn memory(&self) -> Layout {
         self.layout
+    }
+
+    /// Where the files are that come with the app, for [`Home::with_shipped`](crate::Home::with_shipped).
+    pub fn shelf(&self) -> Option<Shelf> {
+        let Head { card, sizes: Sizes { code, data, moves, .. }, list, .. } = self.head;
+        let start = Head::LENGTH as u64 + u64::from(card) + [code, data, moves].map(u64::from).iter().sum::<u64>();
+        (list > 0).then(|| Shelf(start..start + u64::from(list)))
     }
 }
 
@@ -206,14 +227,26 @@ impl<'a> Checked<'a> {
         let mut hash = Sha256::new();
         let package = Package::next(file, room, &mut hash).await?;
         let Sizes { code, data, moves, .. } = package.head.sizes;
-        let mut left = u64::from(code) + u64::from(data) + u64::from(moves);
-        let mut piece = [0; PIECE];
-        while left > 0 {
-            let piece = &mut piece[..left.min(PIECE as u64) as usize];
-            fill(file, piece, &mut hash).await?;
-            left -= piece.len() as u64;
+        skip(file, u64::from(code) + u64::from(data) + u64::from(moves), &mut hash).await?;
+        let mut files = None;
+        if package.head.list > 0 {
+            let mut list = [0; List::LENGTH];
+            fill(file, &mut list, &mut hash).await?;
+            skip(file, u64::from(package.head.list) - List::LENGTH as u64, &mut hash).await?;
+            files = Some(List::read(&list));
         }
-        if hash.finish() == package.head.hash { Ok(Self(package)) } else { Err(Refusal::Changed) }
+        // It is not read any further when this is wrong, because then nobody knows how much there is.
+        if hash.finish() != package.head.hash {
+            return Err(Refusal::Changed);
+        }
+        if let Some(List { bytes, hash }) = files {
+            let mut found = Sha256::new();
+            skip(file, bytes.into(), &mut found).await?;
+            if found.finish() != hash {
+                return Err(Refusal::Changed);
+            }
+        }
+        Ok(Self(package))
     }
 
     pub fn package(&self) -> &Package<'a> {
@@ -257,8 +290,20 @@ impl Allowed {
     }
 }
 
+/// Goes on by this much, and adds it to the hash.
+async fn skip<B: Bytes>(file: &mut B, bytes: u64, hash: &mut Sha256) -> Result<(), Refusal<B::Error>> {
+    let (mut piece, mut left) = ([0; PIECE], bytes);
+    while left > 0 {
+        let piece = &mut piece[..left.min(PIECE as u64) as usize];
+        fill(file, piece, hash).await?;
+        left -= piece.len() as u64;
+    }
+    Ok(())
+}
+
 /// Puts an app in memory. Every byte is one that the person allowed when this is `Ok`, and until then none of it may run.
-/// Everything else gets its turn while it reads, and it can be dropped there.
+/// Everything else gets its turn while it reads, and it can be dropped there. The files that come with the app are not read
+/// again: they are only for the app, as any file of its own.
 ///
 /// `into` is what [`Package::memory`] asks for, and `base` is the address of the first byte.
 pub async fn load<B: Bytes>(
@@ -279,12 +324,7 @@ pub async fn load<B: Bytes>(
     into.fill(0);
 
     let mut piece = [0; PIECE];
-    let mut left = usize::from(head.card);
-    while left > 0 {
-        let piece = &mut piece[..left.min(PIECE)];
-        fill(file, piece, &mut hash).await?;
-        left -= piece.len();
-    }
+    skip(file, head.card.into(), &mut hash).await?;
     fill(file, &mut into[..code as usize], &mut hash).await?;
     fill(file, &mut into[placed.desk.end as usize..][..data as usize], &mut hash).await?;
     let mut mover = Mover::new(base);
@@ -298,5 +338,6 @@ pub async fn load<B: Bytes>(
         }
         left -= piece.len();
     }
+    skip(file, head.list.into(), &mut hash).await?;
     if is_right && mover.is_done() && hash.finish() == head.hash { Ok(placed) } else { Err(Refusal::Changed) }
 }

@@ -9,13 +9,17 @@
 mod draw;
 mod file;
 mod game;
+mod icon;
 mod words;
 
 use oxiflipper_arcade::{Best, Record, number};
-use oxiflipper_design::{Action, Canvas, Content, Detail, Key, Line, List, Row, Touch, Turn, View, step};
+use oxiflipper_design::{
+    Action, Canvas, Content, Detail, Key, Line, List, Row, Signal, Touch, Turn, View, step, within,
+};
 use oxiflipper_files::Kind;
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Fault, Group, Language, Note, Origin, Pitch, Scene, Step, Trouble, With,
+    About, App, AtEnd, Both, Card, Change, Deed, GameOver, Group, Language, NotSaved, Note, Origin, Pitch, Rgb, Scene,
+    Step, Trouble, With,
 };
 
 use draw::draw;
@@ -30,7 +34,7 @@ const SLOW: u32 = 500;
 /// What is made up for. An arrow that was just held can make the next step late by more, and that is no delay.
 const LATE: u32 = 40;
 const EATEN: Note = Note::new(Pitch::hertz(2093), 50);
-/// Three short ones, for a wall in the endless mode and for the end of a game, a won one too.
+/// Three short ones, for a wall in the endless mode.
 const BUMP: [Note; 5] = [
     Note::new(Pitch::key(63), 10),
     Note::rest(10),
@@ -40,6 +44,10 @@ const BUMP: [Note; 5] = [
 ];
 /// How long the person sees where the snake is before it goes.
 const READY: u32 = 750;
+/// The same for how a game ended, before the end is there.
+const LAST_LOOK: u32 = 1_200;
+/// How long the light is red for a fruit.
+const LIT: u16 = 100;
 
 pub struct Snake20 {
     game: Game,
@@ -61,10 +69,16 @@ pub struct Snake20 {
 }
 
 enum State {
-    Ready { selected: usize },
+    Ready {
+        selected: usize,
+    },
     Playing,
-    Paused { selected: usize },
-    Over { selected: usize },
+    /// It is over, and the field is still there.
+    Ending,
+    Paused {
+        selected: usize,
+    },
+    Over(GameOver),
 }
 
 #[derive(Clone, Copy)]
@@ -84,6 +98,8 @@ enum Entry {
 
 /// What there is to change and to read, once there is a game.
 const ALL: &[Entry] = &[Entry::Endless, Entry::Score, Entry::Done, Entry::Time, Entry::Best];
+/// The same without what the end has said.
+const REST: &[Entry] = &[Entry::Endless, Entry::Done, Entry::Time];
 
 /// The keys as the snake means them. It lies on its side in portrait, so they are those of the display in landscape.
 fn way(key: Key, turn: Turn) -> Option<Way> {
@@ -97,12 +113,12 @@ fn way(key: Key, turn: Turn) -> Option<Way> {
 }
 
 impl Snake20 {
-    /// The rows of the list, when it is not playing.
+    /// The rows of the list, when it is not playing. Once it is over, what there is beside another game.
     fn entries(&self) -> impl Iterator<Item = Entry> + use<> {
         let (first, last): (&[Entry], &[Entry]) = match self.state {
             State::Ready { .. } => (&[Entry::Play], &[Entry::Endless, Entry::Best]),
             State::Paused { .. } => (&[Entry::GoOn, Entry::NewGame], ALL),
-            State::Playing | State::Over { .. } => (&[Entry::NewGame], ALL),
+            State::Playing | State::Ending | State::Over(_) => (&[], REST),
         };
         // Where it is seen at once.
         let not_saved = self.trouble.map(|trouble| match trouble {
@@ -110,6 +126,18 @@ impl Snake20 {
             _ => Entry::NotSaved(trouble),
         });
         first.iter().copied().chain(not_saved).chain(last.iter().copied())
+    }
+
+    fn begin(&mut self, with: &mut With<'_>) -> Change {
+        with.device.did(Deed::Played);
+        self.go_on(with)
+    }
+
+    fn new_game(&mut self, with: &mut With<'_>) -> Change {
+        self.best.count(self.game.score());
+        self.keep(with);
+        (self.game, self.played, self.has_changed) = (Game::new(self.game.is_endless), 0, true);
+        self.begin(with)
     }
 
     fn go_on(&mut self, with: &With<'_>) -> Change {
@@ -144,10 +172,14 @@ impl Snake20 {
     }
 
     fn stop(&mut self, with: &mut With<'_>) {
-        if self.is_playing() {
-            self.count(with.now);
-            self.state = State::Paused { selected: 0 };
-            self.keep(with);
+        match self.state {
+            State::Playing => {
+                self.count(with.now);
+                self.state = State::Paused { selected: 0 };
+                self.keep(with);
+            }
+            State::Ending => self.state = State::Over(self.best.ending(self.game.score())),
+            _ => {}
         }
     }
 
@@ -192,12 +224,10 @@ impl Snake20 {
                 show(Row::new(words.endless, Action::press(words.change)).detail(is_on));
             }
             Some(Entry::Score) => show(Row::fact(words.score, number(self.game.score()).as_str())),
-            Some(Entry::Done) => show(Row::fact(words.done, self.done(words).as_str())),
+            Some(Entry::Done) => show(Row::fact(words.done, self.done(language).as_str())),
             Some(Entry::Time) => show(Row::fact(words.time, self.time().as_str())),
             Some(Entry::Best) => show(Row::fact(words.best, number(self.best.with(self.game.score())).as_str())),
-            Some(Entry::NotSaved(trouble)) => {
-                show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
-            }
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             Some(Entry::Replace) => {
                 let replace = Action::press(words.replace).commits();
                 show(Row::new(words.not_saved, replace).detail(Detail::Text(words.other_game.into())));
@@ -208,9 +238,9 @@ impl Snake20 {
         show(&View::new(title, Content::List(list)));
     }
 
-    fn done(&self, words: &Words) -> Line {
+    fn done(&self, language: Language) -> Line {
         let tenths = self.game.done();
-        Line::from_format(format_args!("{}{}{}%", tenths / 10, words.point, tenths % 10))
+        language.number(format_args!("{}.{}%", tenths / 10, tenths % 10))
     }
 
     fn time(&self) -> Line {
@@ -242,6 +272,7 @@ impl App for Snake20 {
             authors: "Willzvul",
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },
@@ -249,7 +280,8 @@ impl App for Snake20 {
         Scene { name: "paused", card: BEST, steps: PAUSED },
         Scene { name: "the rest of the pause", card: BEST, steps: LAST_ROW },
         Scene { name: "over", card: BEST, steps: &[OK, Step::Wait(8_000)] },
-        Scene { name: "over, and not on the card", card: Card::Out, steps: &[OK, Step::Wait(8_000), DOWN] },
+        Scene { name: "over, and not on the card", card: Card::Out, steps: &[OK, Step::Wait(8_000)] },
+        Scene { name: "what else there is then", card: Card::Out, steps: &[OK, Step::Wait(8_000), DOWN] },
     ];
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
@@ -281,41 +313,47 @@ impl App for Snake20 {
         let words = WORDS.of(language);
         match self.state {
             State::Ready { selected } => self.show_list("Snake 2.0", selected, language, show),
-            State::Playing => {
+            State::Playing | State::Ending => {
                 let picture = |canvas: &mut Canvas<'_>| draw(&self.game, canvas);
                 show(&View::new(self.title(words).as_str(), Content::Drawing(&picture)));
             }
             State::Paused { selected } => self.show_list(words.paused, selected, language, show),
-            State::Over { selected } => {
-                let title = match self.best.is_beaten_by(self.game.score()) {
-                    _ if self.game.is_won() => words.won,
-                    true => words.new_best,
-                    false => words.over,
-                };
-                self.show_list(title, selected, language, show);
+            State::Over(ending) => {
+                let rows = self.entries().count();
+                let title = if self.game.is_won() { words.won } else { "Snake 2.0" };
+                match ending.more(rows) {
+                    Some(selected) => self.show_list(GameOver::more_title(language), selected, language, show),
+                    None => ending.show(title, rows, self.trouble.map(NotSaved::Card), language, show),
+                }
             }
         }
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
         let count = self.entries().count();
-        let (State::Ready { selected } | State::Paused { selected } | State::Over { selected }) = &mut self.state
-        else {
-            return self.play(touch, with);
-        };
-        let at = *selected;
         let is_sideways = matches!(touch, Touch::Press(Key::Left | Key::Right));
-        if !is_ok && !is_sideways {
-            *selected = step(at, count, touch);
-            return Change::Moved;
-        }
+        let at = match &mut self.state {
+            State::Playing => return self.play(touch, with),
+            State::Ending => return Change::Stay,
+            State::Ready { selected } | State::Paused { selected } if !is_ok && !is_sideways => {
+                *selected = step(*selected, count, touch);
+                return Change::Moved;
+            }
+            State::Ready { selected } | State::Paused { selected } => within(*selected, count),
+            State::Over(ending) => match ending.touch(touch, is_ok, count) {
+                AtEnd::NewGame => return self.new_game(with),
+                AtEnd::Row(at) | AtEnd::Aside(at) => at,
+                AtEnd::Screen(change) => return change,
+            },
+        };
         match self.entries().nth(at) {
             Some(Entry::Endless) => {
                 self.game.is_endless = !self.game.is_endless;
                 self.has_changed = true;
                 Change::Moved
             }
-            Some(Entry::Play | Entry::GoOn) if is_ok => self.go_on(with),
+            Some(Entry::Play) if is_ok => self.begin(with),
+            Some(Entry::GoOn) if is_ok => self.go_on(with),
             Some(Entry::Replace) if is_ok => {
                 // Now the person knows of it.
                 self.known = file::mark(with.files).unwrap_or(self.known);
@@ -323,22 +361,24 @@ impl App for Snake20 {
                 self.state = State::Paused { selected: 0 };
                 Change::Moved
             }
-            Some(Entry::NewGame) if is_ok => {
-                self.best.count(self.game.score());
+            Some(Entry::NewGame) if is_ok => self.new_game(with),
+            Some(Entry::NotSaved(_)) if is_ok => {
                 self.keep(with);
-                (self.game, self.played, self.has_changed) = (Game::new(self.game.is_endless), 0, true);
-                self.go_on(with)
+                NotSaved::tried_again(self.trouble.is_none())
             }
             _ => Change::Stay,
         }
     }
 
     fn is_playing(&self) -> bool {
-        matches!(self.state, State::Playing)
+        matches!(self.state, State::Playing | State::Ending)
     }
 
     /// The first one stops the game, also while the snake stands before a wall, and the next one closes the app.
     fn back(&mut self, with: &mut With<'_>) -> Option<Change> {
+        if let State::Over(ending) = &mut self.state {
+            return ending.back();
+        }
         self.is_playing().then(|| {
             self.stop(with);
             Change::Opened
@@ -346,10 +386,19 @@ impl App for Snake20 {
     }
 
     fn wakes(&self) -> Option<u32> {
-        self.is_playing().then(|| self.stepped.wrapping_add(self.pace()))
+        let wait = match self.state {
+            State::Playing => self.pace(),
+            State::Ending => LAST_LOOK,
+            _ => return None,
+        };
+        Some(self.stepped.wrapping_add(wait))
     }
 
     fn wake(&mut self, with: &mut With<'_>) -> Change {
+        if let State::Ending = self.state {
+            self.stop(with);
+            return Change::Opened;
+        }
         // One step, however late it is: a device that was busy does not run the snake into a wall. A little is made up for,
         // or the snake would be slower than it says.
         let due = self.stepped.wrapping_add(self.pace());
@@ -360,6 +409,7 @@ impl App for Snake20 {
             Stepped::On | Stepped::Stopped => Change::Progress,
             Stepped::Ate => {
                 with.sound.play(&[EATEN]);
+                with.device.blink(Rgb::RED, LIT);
                 Change::Felt
             }
             Stepped::Bumped => {
@@ -367,10 +417,9 @@ impl App for Snake20 {
                 Change::Felt
             }
             Stepped::Over => {
-                with.sound.play(&BUMP);
-                self.state = State::Over { selected: 0 };
+                (self.state, self.stepped) = (State::Ending, with.now);
                 self.keep(with);
-                Change::Opened
+                Change::Says(if self.game.is_won() { Signal::Done } else { Signal::Failed })
             }
         }
     }

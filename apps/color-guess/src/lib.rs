@@ -8,17 +8,19 @@
 
 mod colors;
 mod draw;
+mod icon;
 mod left;
 mod saved;
 mod words;
 
 use oxiflipper_design::{
-    Action, Canvas, Content, Detail, Icon, Key, Line, List, Message, Picture, Row, Signal, Touch, View, step,
+    Action, Canvas, Content, Detail, Icon, Key, Line, List, Message, Picture, Row, Signal, Touch, View, step, within,
 };
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Glow, Group, Language, License, Origin, Rgb, Scene, Step, Trouble, With,
+    About, App, Both, Card, Change, Deed, Glow, Group, Language, License, NotSaved, Origin, Rgb, Scene, Step, Trouble,
+    With,
 };
-use oxiflipper_table::{GAME, Keeper, NotSaved};
+use oxiflipper_table::{GAME, Keeper};
 
 use colors::{Guess, Level, closeness, color, distance};
 use draw::{Around, draw};
@@ -27,6 +29,8 @@ use saved::{Chosen, Settings};
 use words::{WORDS, Words};
 
 const SECOND: u32 = 1_000;
+/// How long a guess that is farther is felt, as in Momentum. One that is closer is felt for a moment.
+const FARTHER: u16 = 100;
 
 pub struct ColorGuess {
     settings: Settings,
@@ -136,16 +140,19 @@ impl ColorGuess {
         let guess = Guess::of(if color == 0 { 0xFF_FF_FF } else { 0 });
         self.round = Round { level: self.level, color, guess, time: 0, since: with.now, is_open: true };
         (self.screen, self.home) = (Screen::Playing, 0);
+        with.device.did(Deed::Played);
         Change::Opened
     }
 
-    /// Momentum vibrates for 20 ms when a guess is closer, for 100 ms when it is farther, and four times when it is
-    /// right. An app only has the short one, so what is farther is what is not felt.
-    fn tell(&self, hint: &Hint) -> Change {
+    fn tell(&self, hint: &Hint, with: &mut With<'_>) -> Change {
         match hint {
             Hint::Found if self.settings.vibrates => Change::Says(Signal::Done),
             Hint::Found => Change::Opened,
             Hint::Closer if self.settings.vibrates => Change::Felt,
+            Hint::Farther if self.settings.vibrates => {
+                with.device.vibrate(&[FARTHER]);
+                Change::Moved
+            }
             Hint::Closer | Hint::Farther | Hint::Same => Change::Moved,
         }
     }
@@ -165,13 +172,14 @@ impl ColorGuess {
             0 => {
                 (self.screen, self.round.is_open) = (Screen::Found, false);
                 self.keep(with);
+                with.device.did(Deed::Won);
                 Hint::Found
             }
             after if after < before => Hint::Closer,
             after if after > before => Hint::Farther,
             _ => Hint::Same,
         };
-        self.tell(&hint)
+        self.tell(&hint, with)
     }
 
     fn pause_round(&mut self, with: &mut With<'_>) -> Change {
@@ -218,7 +226,7 @@ impl ColorGuess {
 
     fn touch_home(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
         let is_changed = is_ok || matches!(touch, Touch::Press(Key::Left | Key::Right));
-        match self.rows().nth(self.home) {
+        match self.rows().nth(within(self.home, self.rows().count())) {
             Some(Home::GoOn) if is_ok => return self.go_on(with),
             Some(Home::Guess) if is_ok => return self.start(with),
             Some(Home::Make) if is_ok => {
@@ -237,6 +245,10 @@ impl ColorGuess {
             Some(Home::Light) if is_changed => {
                 self.chosen.is_lit = Some(!self.settings.is_lit);
                 self.save(with);
+            }
+            Some(Home::NotSaved(_)) if is_ok => {
+                self.keep(with);
+                return NotSaved::tried_again(!self.rows().any(|row| matches!(row, Home::NotSaved(_))));
             }
             _ => self.home = step(self.home, self.rows().count(), touch),
         }
@@ -323,6 +335,7 @@ impl App for ColorGuess {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },

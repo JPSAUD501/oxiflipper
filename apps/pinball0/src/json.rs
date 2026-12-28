@@ -4,7 +4,7 @@
 //! many. It is read once, from its start to its end, a piece at a time, so a file never has to be in memory. What is of
 //! another kind than it should be is passed over, and its line is kept.
 
-use oxiflipper_kit::{Files, Trouble};
+use oxiflipper_kit::Trouble;
 
 use crate::point::Point;
 
@@ -15,10 +15,8 @@ const FURTHEST: f32 = 1_000_000.0;
 /// One group in another, and so on.
 const DEEPEST: u32 = 32;
 
-pub enum Source<'a> {
-    Ours(&'a str),
-    File(&'a mut dyn Files, &'a str),
-}
+/// Gives the bytes from a place on, and says how many.
+pub type Source<'a> = &'a mut dyn FnMut(u32, &mut [u8]) -> Result<usize, Trouble>;
 
 /// Why it cannot be read on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -70,7 +68,7 @@ impl Word {
 }
 
 impl<'a> Json<'a> {
-    pub fn new(source: Source<'a>) -> Self {
+    pub const fn new(source: Source<'a>) -> Self {
         Self { source, piece: [0; _], length: 0, read: 0, before: 0, line: 1, first_slip: None }
     }
 
@@ -91,17 +89,7 @@ impl<'a> Json<'a> {
         if self.read == self.length {
             self.before += self.length;
             self.read = 0;
-            self.length = match &mut self.source {
-                Source::Ours(text) => {
-                    let rest = &text.as_bytes()[self.before..];
-                    let count = rest.len().min(self.piece.len());
-                    self.piece[..count].copy_from_slice(&rest[..count]);
-                    count
-                }
-                Source::File(files, name) => {
-                    files.read(name, self.before as u32, &mut self.piece).map_err(Stop::Card)?
-                }
-            };
+            self.length = (self.source)(self.before as u32, &mut self.piece).map_err(Stop::Card)?;
             if self.before + self.length > LONGEST {
                 return Err(Stop::TooLong);
             }
@@ -466,5 +454,20 @@ impl Digits {
             left -= places;
         }
         value
+    }
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::Trouble;
+
+    /// A file with these bytes.
+    pub fn of(bytes: &[u8]) -> impl FnMut(u32, &mut [u8]) -> Result<usize, Trouble> {
+        |from, piece| {
+            let rest = &bytes[from as usize..];
+            let count = rest.len().min(piece.len());
+            piece[..count].copy_from_slice(&rest[..count]);
+            Ok(count)
+        }
     }
 }

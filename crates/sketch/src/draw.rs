@@ -2,6 +2,8 @@
 
 use oxiflipper_design::{Align, Area, Canvas, Ink, LINE, Weight, wrap};
 
+use oxiflipper_kit::{Mark, draw_key, key_width};
+
 use crate::{Board, Grid};
 
 /// How far the picture jumps in each step while it is shaken. After the last one it is gone.
@@ -83,14 +85,19 @@ fn draw_pencil(board: &Board, cell: Area, canvas: &mut Canvas<'_>) {
 }
 
 /// How to draw, in the middle of an empty picture.
-pub fn draw_welcome(name: &str, lines: &[&str], area: Area, canvas: &mut Canvas<'_>) {
+pub fn draw_welcome(name: &str, keys: &[(Mark, &str)], area: Area, canvas: &mut Canvas<'_>) {
     let gap = if canvas.is_portrait() { 6 } else { 1 };
-    let height = |text: &str, weight| wrap(text, area.width, weight).count() as i32 * LINE;
-    let texts = || [(name, Weight::Bold)].into_iter().chain(lines.iter().map(|line| (*line, Weight::Regular)));
-    let all = texts().map(|(text, weight)| height(text, weight) + gap).sum::<i32>() - gap;
+    let head = wrap(name, area.width, Weight::Bold).count() as i32 * LINE;
+    let all = head + keys.len() as i32 * (gap + LINE);
     let mut rest = Area { y: area.y + (area.height - all) / 2, height: all, ..area };
-    for (text, weight) in texts() {
-        canvas.write_lines(text, rest.take_top(height(text, weight)), Align::Center, weight);
+    canvas.write_lines(name, rest.take_top(head), Align::Center, Weight::Bold);
+    // One under the other, so that the words of all three begin at the same place.
+    let mark = keys.iter().map(|key| key_width((key.0, ""))).max().unwrap_or(0);
+    let wide = mark + keys.iter().map(|key| Weight::Regular.width(key.1)).max().unwrap_or(0);
+    let left = rest.x + (rest.width - wide) / 2;
+    for key in keys {
         rest.take_top(gap);
+        let line = rest.take_top(LINE);
+        draw_key(canvas, *key, left + mark - key_width((key.0, "")), line.y, Align::Left);
     }
 }

@@ -14,6 +14,7 @@ oxiflipper-files.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-rfid = { path = "../../protocols/rfid" }
+oxiflipper-rfid-words = { path = "../../crates/rfid-words" }
 oxiflipper-signal.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-tags.workspace = true

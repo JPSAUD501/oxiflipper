@@ -5,9 +5,9 @@
 
 use oxiflipper_design::{
     About, Action, Alphabet, Area, Axis, Battery, Button, Bytes, Canvas, Commands, Content, Dial, Dialing, Drawing,
-    Fixture, Gauge, Graph, Ground, Icon, Ink, Key, Keyboard, LONGEST, Launch, Launcher, List, Mark, Marks, Message,
-    Moment, Name, Pad, Page, Panel, Picture, Question, Reading, Row, Scroll, Side, Status, Style, Tabs, Text, Touch,
-    Turn, Typewriter, TypewriterWords, View, Weight,
+    Face, Fixture, Gauge, Graph, Ground, Grown, Icon, Ink, Key, Keyboard, LONGEST, Launch, Launcher, List, Mark, Marks,
+    Message, Moment, Name, Pad, Page, Panel, Picture, Portrait, Progress, Question, Reading, Row, Scroll, Side, Status,
+    Style, Tabs, Text, Touch, Turn, Typewriter, TypewriterWords, View, Weight,
     brand::MARK,
     system::{Lock, Prompt, Who},
 };
@@ -20,6 +20,7 @@ const START: Moment = Moment {
     age: 0,
     name_late: 0,
     ok_down_for: 0,
+    ok_held_for: None,
     names_read: oxiflipper_design::NamesRead::NONE,
     reads_all: false,
     hides_hold: false,
@@ -28,6 +29,9 @@ const START: Moment = Moment {
 };
 /// OK is on its way to what a held one does.
 const HOLDING: Moment = Moment { ok_down_for: 300, ..START };
+
+/// It was held, and still is. By now the waves took the dolphin down.
+const HELD: Moment = Moment { ok_held_for: Some(480), ..START };
 
 pub const PIECES: &[Extreme] = &[
     ("dial-of-a-clock", START, |canvas, language| {
@@ -44,6 +48,15 @@ pub const PIECES: &[Extreme] = &[
         dial.press(Key::Left);
         let title = say(language, "Hours from London", "Horas de Londres");
         dialing(canvas, title, &dial, "h", "", say(language, "Save", "Salvar"));
+    }),
+    ("dial-of-a-day", START, |canvas, language| {
+        let dial = Dial::new("25/12/2026");
+        dialing(canvas, say(language, "Valid until", "Válido até"), &dial, "", "", say(language, "Save", "Salvar"));
+    }),
+    ("dial-of-no-day", START, |canvas, language| {
+        let note = say(language, "No such day", "Esse dia não existe");
+        let title = say(language, "Valid until", "Válido até");
+        View::new(title, Content::Dial(Dialing { dial: &Dial::new("31/02/2026"), unit: "", note })).draw(canvas);
     }),
     ("dial-of-a-speed", START, |canvas, language| {
         let note = say(language, "From 100 to 4000000", "De 100 a 4000000");
@@ -74,6 +87,37 @@ pub const PIECES: &[Extreme] = &[
     ("typing-letters-and-digits", START, |canvas, language| {
         let keyboard = Keyboard::new(Alphabet::Plain, 8).with_text("Flip");
         keyboard.iter().for_each(|keyboard| typing(canvas, language, keyboard, say(language, "Name", "Nome")));
+    }),
+    ("typing-what-may-be-left-out", START, |canvas, language| {
+        let keyboard = Keyboard::new(Alphabet::Name, LONGEST).or_nothing();
+        typing(canvas, language, &keyboard, say(language, "Phone", "Telefone"));
+    }),
+    ("typing-what-is-refused", START, |canvas, language| {
+        let keyboard = Keyboard::new(Alphabet::Password, LONGEST).with_text("JBSWY3DP1");
+        let turn = canvas.turn();
+        let to_save: &[Key] = if turn == Turn::Portrait { &[Key::Up, Key::Up] } else { &[Key::Up, Key::Up, Key::Left] };
+        keyboard.into_iter().for_each(|mut keyboard| {
+            press(&mut keyboard, to_save, turn);
+            keyboard.refuse();
+            let words = Commands {
+                taken: say(language, "Only A to Z and 2 to 7", "Só de A a Z e de 2 a 7"),
+                ..words(language)
+            };
+            let content = Content::Keyboard { keyboard: &keyboard, words };
+            View::new(say(language, "Key", "Chave"), content).draw(canvas);
+        });
+    }),
+    ("row-that-is-locked", START, |canvas, language| {
+        let open = Action::press(say(language, "Choose", "Escolher"));
+        let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+            show(match at {
+                0 => Row::fact(Name("NTAG213"), say(language, "Too small for it", "Pequeno demais")).icon(Icon::Lock),
+                1 => Row::new(Name("NTAG215"), open).icon(Icon::Card),
+                _ => Row::new(Name("NTAG216"), open).icon(Icon::Card),
+            });
+        };
+        let list = List { count: 3, selected: 0, row: &row, empty: None };
+        View::new(say(language, "Kind of card", "Tipo de cartão"), Content::List(list)).draw(canvas);
     }),
     ("code-to-type", START, |canvas, language| {
         let message = Message {
@@ -202,7 +246,7 @@ pub const PIECES: &[Extreme] = &[
         let battery = Battery { is_limited: true, ..charge(90, Gauge::Bar) };
         let status = Status { battery, marks: &[Mark::OpenWhileLocked, Mark::Connected], ..Status::default() };
         Lock {
-            time: "07:32:40",
+            time: "~07:32:40",
             half: "PM",
             date: say(language, "Friday, 25 December", "Sexta, 25 de dezembro"),
             note: say(language, "Something is waiting", "Algo espera você"),
@@ -240,6 +284,16 @@ pub const PIECES: &[Extreme] = &[
         }
         .draw(canvas);
     }),
+    ("dolphin-young-and-happy", START, |canvas, language| portrait(canvas, language, Grown::Calf, Face::Happy)),
+    ("dolphin-young-and-calm", START, |canvas, language| portrait(canvas, language, Grown::Calf, Face::Calm)),
+    ("dolphin-young-and-angry", START, |canvas, language| portrait(canvas, language, Grown::Calf, Face::Angry)),
+    ("dolphin-grown-up-and-happy", START, |canvas, language| portrait(canvas, language, Grown::Adult, Face::Happy)),
+    ("dolphin-grown-up-and-calm", START, |canvas, language| portrait(canvas, language, Grown::Adult, Face::Calm)),
+    ("dolphin-grown-up-and-angry", START, |canvas, language| portrait(canvas, language, Grown::Adult, Face::Angry)),
+    ("dolphin-old-and-happy", START, |canvas, language| portrait(canvas, language, Grown::Old, Face::Happy)),
+    ("dolphin-old-and-calm", START, |canvas, language| portrait(canvas, language, Grown::Old, Face::Calm)),
+    ("dolphin-old-and-angry", START, |canvas, language| portrait(canvas, language, Grown::Old, Face::Angry)),
+    ("dolphin-under-a-held-ok", HELD, |canvas, language| portrait(canvas, language, Grown::Adult, Face::Happy)),
     ("two-uses-of-ok", START, |canvas, language| things(canvas, language, 0)),
     ("two-uses-of-ok-held", HOLDING, |canvas, language| things(canvas, language, 0)),
     ("two-uses-of-a-long-name", START, |canvas, language| things(canvas, language, 1)),
@@ -295,6 +349,17 @@ pub const PIECES: &[Extreme] = &[
     ("panel-of-buttons", START, |canvas, language| panel(canvas, language, false)),
     ("panel-with-a-button-that-is-down", START, |canvas, language| panel(canvas, language, true)),
 ];
+
+fn portrait(canvas: &mut Canvas<'_>, language: Language, grown: Grown, face: Face) {
+    let message = Message {
+        picture: Picture::Portrait(Portrait { grown, face }),
+        heading: say(language, "Level 14", "Nível 14"),
+        body: say(language, "120 of 300 points", "120 de 300 pontos"),
+        progress: Some(Progress::Known(40)),
+    };
+    let action = Some(Action::press(say(language, "All points", "Todos")));
+    View { action, ..View::new(Name("Tucano"), Content::Message(message)) }.draw(canvas);
+}
 
 /// The place of a name that no style has room for beside others.
 const LONG: usize = 9;
@@ -476,7 +541,7 @@ fn batteries(canvas: &mut Canvas<'_>) {
 
 fn marks(canvas: &mut Canvas<'_>) {
     let battery = charge(70, Gauge::Hidden);
-    for (marks, y) in Mark::ALL.chunks(4).zip([10, 30, 50]) {
+    for (marks, y) in Mark::ALL.chunks(5).zip([10, 30, 50]) {
         let place = Area::new(0, y, canvas.width(), 10);
         Status { battery, marks, ..Status::default() }.draw_over(&mut canvas.part(place));
     }
@@ -493,15 +558,18 @@ fn press(keyboard: &mut Keyboard, keys: &[Key], turn: Turn) {
     }
 }
 
-fn typing(canvas: &mut Canvas<'_>, language: Language, keyboard: &Keyboard, title: &str) {
-    let words = Commands {
+fn words(language: Language) -> Commands<'static> {
+    Commands {
         save: say(language, "Save", "Salvar"),
         space: say(language, "Space", "Espaço"),
         erase: say(language, "Delete", "Apagar"),
         all: say(language, "All", "Tudo"),
         taken: say(language, "Name in use", "Nome em uso"),
-    };
-    View::new(title, Content::Keyboard { keyboard, words }).draw(canvas);
+    }
+}
+
+fn typing(canvas: &mut Canvas<'_>, language: Language, keyboard: &Keyboard, title: &str) {
+    View::new(title, Content::Keyboard { keyboard, words: words(language) }).draw(canvas);
 }
 
 fn ask(canvas: &mut Canvas<'_>, language: Language, thing: &str, words: &str, by: &str, selected: usize) {

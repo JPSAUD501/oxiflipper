@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_codes::SILENCE;
 use oxiflipper_signal::{Decoder, Level, Pulse};
-use oxiflipper_subghz::SILENCE;
 
 use crate::halves::{Ambient, Oregon, OregonV1, Version};
 use crate::pairs::{Frame, Hearing, Pair};

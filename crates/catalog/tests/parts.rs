@@ -1,173 +1,296 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Every key on every screen of every area, when there is room for the code of one part and the next one comes late, or is
-//! on a card that is out.
+//! The screens that put the parts of the firmware back, with whoever does their work, on a pretend device with real files.
+//! The updater runs between one start and the next, so what is checked is the whole way: from a card without the parts to
+//! the area that the person wanted.
 
-use std::thread;
+use std::{
+    cell::{Cell, RefCell},
+    task::{Context, Poll, Waker},
+};
 
-use oxiflipper_catalog::Work;
-use oxiflipper_design::{Key, Turn};
-use oxiflipper_pretend::Small;
-use oxiflipper_ui::{App, Ending, Language, Order, Says, Told, Work as _};
-
-mod device;
-
+use common::{Flipper, ours, package};
 use device::{Device, System};
+use oxiflipper_app::{Job, Needs, News, Runner, Why};
+use oxiflipper_area_parts as parts;
+use oxiflipper_bundle::Parts as Bundle;
+use oxiflipper_catalog::{Found, Work};
+use oxiflipper_design::{Key, Turn};
+use oxiflipper_packages::{Asker, Ports, screen_after};
+use oxiflipper_ports::{self as ports, Desk, Slot, machine::Deed, serve};
+use oxiflipper_pretend::{Device as Pretend, Parts, Tasks};
+use oxiflipper_protocol::oxi::{JobFound, PartsListResult, PartsRepair, Request};
+use oxiflipper_rescue::PAGE;
+use oxiflipper_storage::{Fault, Storage};
+use oxiflipper_ui::{Ending, Language, Order, SdCard, Ticket, Told, Work as _};
 
-/// Long enough to see that it opens, and short enough for what a tap sends.
-const LATE: u32 = 400;
-/// What only says that something is done is gone by then.
-const SEEN: u32 = 4_000;
+use crate::common;
+use crate::device;
 
-struct Stage {
-    device: Device,
-    memory: Small,
-    going: Option<Order<Work>>,
-    jobs: u32,
-    /// Every work that began, and whether a key had to allow it.
-    began: Vec<(String, bool)>,
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+const ASKED: &str = "update/.asked";
+
+/// What lives in a `static` of the firmware.
+struct Room {
+    pretend: Pretend,
+    jobs: Runner<Order<Work>, parts::Found, 2>,
+    desks: [Desk; 2],
+    ending: Cell<Option<Ending>>,
 }
 
-impl Stage {
-    fn new(system: System, language: Language) -> Self {
-        let memory = system.memory().clone();
-        memory.most_codes(1);
-        let mut stage = Self {
-            device: Device::new(system, Turn::Landscape, language),
-            memory,
-            going: None,
-            jobs: 0,
-            began: vec![],
-        };
-        stage.wait(SEEN);
+impl Room {
+    fn new(pretend: &Pretend) -> Self {
+        let desks = [Desk::new(), Desk::new()];
+        Self { pretend: pretend.clone(), jobs: Runner::new(), desks, ending: Cell::new(None) }
+    }
+}
+
+/// The task that has the drivers.
+async fn worker(room: &Room) {
+    let Pretend { clock, battery, machine, parts, .. } = &room.pretend;
+    loop {
+        let (running, Order { work, permit, .. }) = room.jobs.next().await;
+        // The area that opens at the end has work too, and it is not what this is about.
+        let Work::Parts(work) = work else { return };
+        let program = permit.as_ref().and_then(|permit| permit.program()).map(|name| name.as_str());
+        let permit = permit.as_ref().map(|permit| permit as &dyn ports::Permit);
+        let ports = Ports { card: &room.desks[0], clock, battery, machine, parts: &[] };
+        let (stop, tell) = (running.stop(), running.tell());
+        let asker = Asker { permit, program };
+        room.ending.set(running.run(clock, || parts::work(&work, ports, parts, asker, stop, &tell)).await);
+    }
+}
+
+struct Stage<'r> {
+    room: &'r Room,
+    tasks: Tasks<'r>,
+    device: Device,
+    number: u32,
+}
+
+impl<'r> Stage<'r> {
+    fn new(room: &'r Room) -> Self {
+        let mut tasks = Tasks::new();
+        tasks.add(async {
+            let storage = RefCell::new(Storage::new(room.pretend.card.clone()));
+            serve(
+                async || storage.borrow_mut(),
+                &[&room.desks[0], &room.desks[1]],
+                Box::leak(Box::default()),
+                &room.pretend.clock,
+            )
+            .await
+        });
+        tasks.add(worker(room));
+        let device = Device::new(System::default(), Turn::Landscape, Language::English);
+        let mut stage = Self { room, tasks, device, number: 0 };
+        stage.card_is_in();
         stage
     }
 
-    /// Code comes, and works begin. None of them finds anything or ends by itself.
-    fn wait_with(&mut self, milliseconds: u32, key: Option<Key>) {
-        let Self { device, memory, going, jobs, began } = self;
-        let mut meanwhile = |device: &mut Device| {
-            if let Some(how) = memory.news(device.now) {
-                device.shell.arrived(how);
+    fn card_is_in(&mut self) {
+        let room = self.room;
+        self.tasks.add(async { assert!(Slot::new(&room.desks[1]).mount().await.is_ok()) });
+        self.tasks.settle();
+        self.device.shell.sd_card(SdCard::Ready { serial: 1, has_trash: false });
+    }
+
+    /// Does all that there is to do in this moment.
+    fn run(&mut self, device: &mut Device) {
+        let Self { room, tasks, number, .. } = self;
+        loop {
+            if room.jobs.front().is_some_and(|number| !device.shell.wants(number)) {
+                room.jobs.stop(*number, Why::Person);
             }
-            if let Some(order) = going.take_if(|order| !device.shell.wants(order.number)) {
-                device.shell.tell(order.number, Told::Over(Ending::Stopped));
-            }
-            if going.is_none()
-                && let Some(order) = device.next(|_| {
-                    *jobs += 1;
-                    Some(*jobs)
+            let begin = |_: &Ticket| {
+                room.jobs.front().is_none().then(|| {
+                    *number += 1;
+                    *number
                 })
-            {
-                let (name, is_allowed) = (order.work.name().to_owned(), order.permit.is_some());
-                // What listens goes with its code, and begins again. What a key allowed is done once.
-                if is_allowed || began.last().is_none_or(|(last, _)| *last != name) {
-                    began.push((name, is_allowed));
-                }
-                *going = Some(order);
+            };
+            if let Some(order) = device.next(begin) {
+                start(room, order);
             }
-        };
-        if let Some(key) = key {
-            device.press_for(key, 50, &mut meanwhile);
+            tasks.settle();
+            let Poll::Ready((number, news)) = room.jobs.poll_news(&mut Context::from_waker(Waker::noop())) else {
+                return;
+            };
+            let told = match news {
+                News::Fact(found) => Told::Found(Found::Parts(found)),
+                News::Progress(progress) => Told::Progress { done: progress.done, total: progress.total },
+                News::Ended(_) => Told::Over(room.ending.take().unwrap_or(Ending::Stopped)),
+            };
+            device.shell.tell(number, told);
         }
-        device.wait_and(milliseconds, &mut meanwhile);
+    }
+
+    fn with(&mut self, act: impl FnOnce(&mut Device, &mut dyn FnMut(&mut Device))) {
+        let mut device =
+            std::mem::replace(&mut self.device, Device::new(System::default(), Turn::Landscape, Language::English));
+        act(&mut device, &mut |device| {
+            // The time of the shell goes on by itself.
+            let clock = &self.room.pretend.clock;
+            clock.set_time(clock.time() + 10);
+            self.run(device);
+        });
+        self.device = device;
     }
 
     fn wait(&mut self, milliseconds: u32) {
-        self.wait_with(milliseconds, None);
+        self.with(|device, meanwhile| device.wait_and(milliseconds, meanwhile));
     }
 
-    fn press(&mut self, key: Key) {
-        self.wait_with(SEEN, Some(key));
-    }
-
-    fn reads(&mut self) -> String {
-        self.device.shell.look(0).lend(|screen| {
-            format!("{} {:?} {:?} {:?} {:?}", screen.name, screen.says, screen.title, screen.content, screen.ok)
-        })
-    }
-
-    fn is_opening(&self) -> bool {
-        self.device.shell.loading().is_some()
-    }
-
-    fn is_unsaved(&self) -> bool {
-        self.device.shell.app().is_unsaved()
-    }
-
-    fn is_critical(&self) -> bool {
-        self.device.shell.app().nature().says == Says::Critical
-    }
-}
-
-fn scenes(language: Language) -> impl Iterator<Item = Stage> {
-    let mut all = Vec::new();
-    System::scenes(&mut |_, system| all.push(Box::new(system)));
-    all.into_iter().map(move |system| Stage::new(*system, language))
-}
-
-fn with_every_key(play: impl Fn(Key, Language) + Copy + Send + Sync) {
-    thread::scope(|all| {
-        for key in Key::ALL {
-            for language in Language::ALL {
-                all.spawn(move || play(key, language));
-            }
+    fn press(&mut self, keys: &[Key]) {
+        // It is never as fast as a double tap.
+        self.wait(1_000);
+        for key in keys {
+            self.with(|device, meanwhile| device.press_for(*key, 50, meanwhile));
+            self.wait(1_000);
         }
+    }
+
+    fn open(&mut self, name: &str) {
+        self.device.shell.open(name, None).expect("it opens");
+        self.wait(1_000);
+    }
+
+    /// Does what a program asks for. What it found is with the shell then.
+    fn ask(&mut self, request: &Request<'_>) {
+        self.number += 1;
+        let order = self.device.ask(self.number, request, None).expect("it is taken");
+        start(self.room, order);
+        self.wait(1_000);
+    }
+
+    fn screen(&mut self) -> String {
+        self.device.screen()
+    }
+}
+
+fn start(room: &Room, order: Order<Work>) {
+    let (number, effect) = (order.number, order.work.effect());
+    room.jobs.start(Job { number, effect, needs: Needs::NOTHING, work: order }).expect("nothing else runs");
+}
+
+/// A Flipper whose card has the package of its version and none of its parts, and the same card in a device for the
+/// screens.
+fn flipper() -> (Flipper, Pretend) {
+    let flipper = Flipper::new(&ours(2, PAGE));
+    let (paths, file) = (Parts::AREAS.map(Parts::path), Parts::file([0, 1, 0]));
+    let file = str::from_utf8(&file).expect("a text");
+    let files = paths.each_ref().map(|path| (path.as_str(), file));
+    let bundle = Bundle { info: format!("Oxiflipper {VERSION}"), ..package(Some(&ours(2, PAGE)), &files) };
+    flipper.put("mine", &bundle.files());
+    let card = flipper.card.clone();
+    let pretend = Pretend { parts: Parts::new(card.clone()), card, ..Pretend::new() };
+    (flipper, pretend)
+}
+
+/// The person came from infrared. No entry leads to these screens yet, so the test writes that down.
+fn is_for_infrared(pretend: &Pretend) {
+    let asked = String::from_utf8(pretend.card.file(ASKED).expect("who asked")).expect("a text");
+    let changed = asked.replace("For: parts", "For: infrared");
+    assert_ne!(asked, changed, "{asked}");
+    pretend.card.put(ASKED, changed.as_bytes());
+}
+
+/// What the first start after a repair opens.
+fn screen_after_start(pretend: &Pretend) -> &'static str {
+    let (desk, storage) = (Desk::new(), RefCell::new(Storage::new(pretend.card.clone())));
+    let screen = Cell::new(None);
+    let mut tasks = Tasks::new();
+    tasks
+        .add(async { serve(async || storage.borrow_mut(), &[&desk], Box::leak(Box::default()), &pretend.clock).await });
+    tasks.add(async {
+        Slot::new(&desk).mount().await.expect("a card");
+        screen.set(screen_after(&mut oxiflipper_packages::OnCard::new(&desk, None)).await.ok());
     });
+    tasks.settle();
+    drop(tasks);
+    screen.get().expect("a card that is read")
 }
 
 #[test]
-fn a_key_does_the_same_when_its_code_comes_late() {
-    with_every_key(|key, language| {
-        for (mut soon, mut late) in scenes(language).zip(scenes(language)) {
-            let before = soon.reads();
-            late.memory.takes(LATE);
-            [&mut soon, &mut late].into_iter().for_each(|stage| stage.press(key));
-            if late.is_opening() {
-                // One that ended by itself led on only now.
-                late.wait(2 * LATE);
-            }
-            assert_eq!(late.reads(), soon.reads(), "{key:?} on {before}");
-            assert_eq!(late.began, soon.began, "{key:?} on {before}");
-        }
-    });
+fn the_parts_are_put_back_over_a_restart_and_the_person_gets_to_where_they_wanted_to_go() {
+    let (mut flipper, pretend) = flipper();
+    let room = Room::new(&pretend);
+    let mut stage = Stage::new(&room);
+    stage.open("parts");
+    assert_eq!(stage.screen(), "parts.found");
+    // Put back, and that it may be of somebody that nobody knows.
+    stage.press(&[Key::Ok, Key::Down, Key::Ok]);
+    assert_eq!(stage.screen(), "parts.restart");
+    assert_eq!(pretend.machine.deeds(), [Deed::Install]);
+
+    drop(stage);
+    is_for_infrared(&pretend);
+    flipper.update().expect("it is installed");
+    assert_eq!(screen_after_start(&pretend), "parts.done");
+    let room = Room::new(&pretend);
+    let mut stage = Stage::new(&room);
+    stage.open("parts.done");
+    assert_eq!(stage.screen(), "parts.all");
+    stage.press(&[Key::Ok]);
+    assert!(stage.screen().starts_with("infrared"), "{}", stage.screen());
 }
 
-/// Back leads to where the person was, or to where it leads from the screen that did not come, and out of the area when that
-/// one is not there either. What is saved nowhere is not left for that, and goes on once the card is there.
 #[test]
-fn back_leads_out_of_what_does_not_come() {
-    with_every_key(|key, language| {
-        let all = || scenes(language).zip(scenes(language)).filter(|(whole, _)| !whole.is_opening());
-        let is_out_before = all().map(|stages| (stages, true));
-        for ((mut whole, mut stage), is_out_before) in is_out_before.chain(all().map(|stages| (stages, false))) {
-            let before = stage.device.screen();
-            let is_unsaved = stage.is_unsaved();
-            whole.press(key);
-            stage.memory.takes(LATE);
-            stage.memory.has_card(!is_out_before);
-            stage.wait_with(LATE / 2, Some(key));
-            stage.memory.has_card(false);
-            stage.wait(SEEN);
-            if !stage.is_opening() || stage.is_critical() {
-                continue;
-            }
-            [&mut whole, &mut stage].into_iter().for_each(|stage| stage.press(Key::Back));
-            if stage.is_opening() {
-                assert!(stage.is_unsaved(), "Back after {key:?} on {before} does nothing");
-                stage.memory.has_card(true);
-                stage.press(Key::Ok);
-                assert!(!stage.is_opening() && stage.is_unsaved(), "{key:?} on {before}");
-                continue;
-            }
-            let after = stage.device.screen();
-            let area = |screen: &str| screen.split('.').next().map(str::to_owned);
-            let is_out = area(&after) != area(&before);
-            assert!(
-                is_out || after == before || after == whole.device.screen(),
-                "Back after {key:?} on {before} leads to {after}"
-            );
-            assert!(!is_unsaved || stage.is_unsaved() || after != before, "{key:?} on {before} loses something");
-        }
-    });
+fn a_card_that_is_pulled_out_halfway_changes_nothing_and_the_repair_is_offered_again() {
+    let (_, pretend) = flipper();
+    let room = Room::new(&pretend);
+    let mut stage = Stage::new(&room);
+    stage.open("parts");
+    pretend.card.fail_after(6, Fault::Gone);
+    stage.press(&[Key::Ok, Key::Down, Key::Ok]);
+    pretend.card.pull_out();
+    stage.device.shell.sd_card(SdCard::Missing);
+    stage.wait(1_000);
+    assert_eq!(stage.screen(), "sdcard.gone");
+    assert_eq!(pretend.machine.deeds(), []);
+
+    pretend.card.heal();
+    pretend.card.put_in();
+    assert_eq!(pretend.card.file(".fupdate"), None);
+    stage.card_is_in();
+    stage.wait(1_000);
+    assert_eq!(stage.screen(), "parts.found");
+    stage.press(&[Key::Ok, Key::Down, Key::Ok]);
+    assert_eq!(pretend.machine.deeds(), [Deed::Install]);
+}
+
+#[test]
+fn a_part_that_is_damaged_after_the_repair_is_said_and_can_be_put_back_again() {
+    let (mut flipper, pretend) = flipper();
+    let room = Room::new(&pretend);
+    let mut stage = Stage::new(&room);
+    stage.ask(&Request::PartsRepair(PartsRepair { may_be_unsigned: true }));
+    assert_eq!(pretend.machine.deeds(), [Deed::Install]);
+    drop(stage);
+    is_for_infrared(&pretend);
+    flipper.update().expect("it is installed");
+    pretend.card.put(&Parts::path("nfc"), b"half of it");
+
+    let room = Room::new(&pretend);
+    let mut stage = Stage::new(&room);
+    stage.open("parts.done");
+    assert_eq!(stage.screen(), "parts.failed");
+    stage.ask(&Request::PartsList);
+    let list = PartsListResult {
+        version: VERSION,
+        parts: 4,
+        here: 3,
+        not_here: "nfc\tdamaged\n",
+        card_version: "",
+        package: "/ext/update/mine/update.fuf",
+        problem: None,
+    };
+    assert_eq!(stage.device.shell.found(), JobFound::PartsList(list));
+    stage.press(&[Key::Ok, Key::Down, Key::Ok]);
+    assert_eq!(stage.screen(), "parts.restart");
+    drop(stage);
+    flipper.update().expect("it is installed again");
+    let room = Room::new(&pretend);
+    let mut stage = Stage::new(&room);
+    stage.open("parts.done");
+    assert_eq!(stage.screen(), "parts.all");
 }
