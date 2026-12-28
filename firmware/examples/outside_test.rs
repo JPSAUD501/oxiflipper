@@ -245,7 +245,10 @@ async fn try_all(shared: &'static Shared, factory: Option<identity::Region>, wir
     found.is("no pin is left driven", is_at_rest());
 
     jobs.run(async |radio, problem| {
-        found.is("it does not count", matches!(problem, Err(Problem::Chip(Trouble::Stranger { .. }))) && !radio.has_module());
+        found.is(
+            "it does not count",
+            matches!(problem, Err(Problem::Chip(Trouble::Stranger { .. }))) && !radio.has_module(),
+        );
         found.is("it waits with the module", true);
         press(&mut keys, &[Key::Right]).await;
         found.is("one that is plugged in later is found", radio.has_module());

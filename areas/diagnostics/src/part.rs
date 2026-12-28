@@ -9,8 +9,8 @@ use oxiflipper_design::{Icon, Key, Signal, Text, Touch, View};
 use oxiflipper_ports::bench::{Refused, Wrong};
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
 use oxiflipper_ui::{
-    Around, At, Both, CardTrouble, Change, Door, Ending, Language, Nature, Returned, Says, Shown, Sight, Spot, Step, To, Told,
-    words::common,
+    Around, At, Both, CardTrouble, Change, Door, Ending, Language, Nature, Returned, Says, Shown, Sight, Spot, Step,
+    To, Told, words::common,
 };
 
 use crate::{

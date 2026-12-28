@@ -346,18 +346,21 @@ impl Test<'_> {
             };
             return self.go(ports, held, switch.rfid(parts)).await;
         }
-        let chip = nfc::nfc(nfc::Parts {
-            wires: Wires {
-                spi: bench.spi.reborrow(),
-                clock: bench.spi_clock.reborrow(),
-                input: bench.spi_in.reborrow(),
-                output: bench.spi_out.reborrow(),
+        let chip = nfc::nfc(
+            nfc::Parts {
+                wires: Wires {
+                    spi: bench.spi.reborrow(),
+                    clock: bench.spi_clock.reborrow(),
+                    input: bench.spi_in.reborrow(),
+                    output: bench.spi_out.reborrow(),
+                },
+                select: &mut bench.nfc_select,
+                interrupt: bench.nfc_or_rfid.reborrow(),
+                line: bench.line_2.reborrow(),
+                line_interrupt: &mut bench.line_2_interrupt,
             },
-            select: &mut bench.nfc_select,
-            interrupt: bench.nfc_or_rfid.reborrow(),
-            line: bench.line_2.reborrow(),
-            line_interrupt: &mut bench.line_2_interrupt,
-        }, nfc::Clock::new());
+            nfc::Clock::new(),
+        );
         self.go(ports, held, switch.nfc(chip)).await
     }
 }

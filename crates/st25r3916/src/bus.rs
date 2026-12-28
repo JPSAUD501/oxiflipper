@@ -2,8 +2,8 @@
 
 use embedded_hal::spi::{Operation, SpiDevice};
 
-use crate::{Fault, IDENTITY, REVISION};
 use crate::registers::{Command, Interrupts, Register, SECOND_SPACE, fifo};
+use crate::{Fault, IDENTITY, REVISION};
 
 /// The first byte of a transfer says what it is.
 const READ: u8 = 0x40;

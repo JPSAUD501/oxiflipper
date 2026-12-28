@@ -4,7 +4,9 @@
 
 use core::task::{Context, Poll, ready};
 
-use oxiflipper_cc1101::{Direct, Frequency, Law, Limits as Bounds, Path as Route, Preset as Settings, Refusal, Station, Trouble};
+use oxiflipper_cc1101::{
+    Direct, Frequency, Law, Limits as Bounds, Path as Route, Preset as Settings, Refusal, Station, Trouble,
+};
 use oxiflipper_design::Text;
 use oxiflipper_ports::{
     Heard, Late, Limits, Permit, Piece,
@@ -13,10 +15,7 @@ use oxiflipper_ports::{
 use oxiflipper_signal::{Carrier, Pulse};
 use oxiflipper_subghz::{SILENCE, TrialCounter, TrialSignal};
 
-use crate::{
-    ports::radio::half::Side,
-    radios::outside::Problem,
-};
+use crate::{ports::radio::half::Side, radios::outside::Problem};
 
 /// In microseconds. It is longer than any test, and a carrier has to be one pulse: a pin that is high goes on only when
 /// what comes after it is known.

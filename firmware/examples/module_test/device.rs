@@ -109,12 +109,7 @@ impl Bench {
     }
 }
 
-async fn does<A: Part<0> + Part<1>>(
-    arena: &'static Arena,
-    part: u8,
-    code: Option<Loaded>,
-    job: Job<'_, A>,
-) -> Ending {
+async fn does<A: Part<0> + Part<1>>(arena: &'static Arena, part: u8, code: Option<Loaded>, job: Job<'_, A>) -> Ending {
     let Some(module) = code.and_then(Loaded::of::<A>) else {
         return match part {
             0 => <A as Part<0>>::perform(job).await,
