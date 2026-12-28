@@ -42,7 +42,8 @@ pub struct Slides {
     pub pictures: u8,
 }
 
-/// The pictures of an animation for the display held upright, all in one file.
+/// The pictures of an animation, all in one file. Those for the display held upright always are, and so are those of our own
+/// theme for the display held across. A theme of Momentum has a file for each.
 ///
 /// It starts with the place of each of the 256 that there can be, in four bytes, or 0. What is at that place is the same as
 /// in a file of its own.

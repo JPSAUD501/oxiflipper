@@ -612,14 +612,11 @@ impl<'a, 'p, 't> Looking<'a, 'p, 't> {
             self.is_wrong(path, Why::Damaged).await;
         }
         let Some(animation) = animation else { return Ok(false) };
-        let mut together = None;
-        if form == Form::Upright {
-            let Some(path) = join(folder, TOGETHER) else { return Ok(false) };
-            together = self.open(path.as_str()).await?;
-            if together.is_none() {
-                self.is_wrong(path.as_str(), Why::Missing).await;
-                return Ok(false);
-            }
+        let Some(path) = join(folder, TOGETHER) else { return Ok(false) };
+        let mut together = self.open(path.as_str()).await?;
+        if together.is_none() && form == Form::Upright {
+            self.is_wrong(path.as_str(), Why::Missing).await;
+            return Ok(false);
         }
         let steps = usize::from(animation.passive()) + usize::from(animation.active());
         let mut is_whole = true;

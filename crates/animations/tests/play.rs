@@ -41,15 +41,15 @@ impl Room {
         }
     }
 
-    /// The same for the display held upright, where all pictures are in one file.
-    fn put_upright(&self, folder: &str, order: &str, parts: (usize, usize)) {
+    /// The same with all pictures in one file, as those for the display held upright always are.
+    fn put_together(&self, folder: &str, name: &str, order: &str, parts: (usize, usize)) {
         let (mut places, mut pictures) = ([0; Together::PLACES], Vec::new());
-        for (number, file) in self.put_text(folder, "upright", order, parts, "Bubble slots: 0\n") {
+        for (number, file) in self.put_text(folder, name, order, parts, "Bubble slots: 0\n") {
             let place = (Together::PLACES + pictures.len()) as u32;
             places[Together::at(number) as usize..][..Together::PLACE].copy_from_slice(&place.to_le_bytes());
             pictures.extend(file);
         }
-        self.device.card.put(&format!("{folder}/upright/frames.bms"), &[&places[..], &pictures].concat());
+        self.device.card.put(&format!("{folder}/{name}/frames.bms"), &[&places[..], &pictures].concat());
     }
 
     /// Gives the pictures by their numbers.
@@ -193,7 +193,7 @@ fn it_goes_round_until_a_key_and_goes_on_where_it_stood() {
 fn a_turned_display_has_the_pictures_that_were_drawn_for_it() {
     let room = Room::new();
     room.put("dolphin", "Walk", "0 1 5", (2, 1), "Bubble slots: 0\n");
-    room.put_upright("dolphin/Walk", "3 4 6 7", (4, 0));
+    room.put_together("dolphin/Walk", "upright", "3 4 6 7", (4, 0));
     room.list("dolphin", &["Walk"]);
     let mut tasks = all_of(&room);
     // The lowest rows of the display that is held upright are its last ones.
@@ -264,7 +264,11 @@ fn ours_play_only_where_the_card_has_no_others() {
     for (on_card, column) in [(&[][..], None), (&[ours], Some(3)), (&[ours, original], Some(1))] {
         let room = Room::new();
         for (folder, name, order) in on_card {
-            room.put(folder, name, order, (1, 0), "Bubble slots: 0\n");
+            match *folder {
+                // As the package has it.
+                "dolphin" => room.put(folder, name, order, (1, 0), "Bubble slots: 0\n"),
+                _ => room.put_together(folder, name, order, (1, 0)),
+            }
             room.list(folder, &[name]);
         }
         let mut tasks = all_of(&room);
