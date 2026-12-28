@@ -47,7 +47,7 @@ pub use door::{Card as DoorCard, Code, Way};
 use home::Home;
 pub use job::{
     Parts, keep_five_volts, perform,
-    wired::{WiredParts, perform_wired},
+    wired::{WiredParts, look_for_chips, perform_wired},
 };
 use list::Header;
 use modules::Modules;

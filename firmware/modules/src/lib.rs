@@ -39,7 +39,10 @@ use oxiflipper_update::Workspace;
 
 pub use entry::{Begun, Head, Job, Panicked, Part, Works, ended};
 pub use list::Listed;
-pub use ports::{Antenna, BadusbPorts, DiagnosticsPorts, FilesPorts, NfcPorts, PinsPorts};
+pub use ports::{
+    Antenna, BadusbPorts, Contacts, DiagnosticsPorts, FilesPorts, Lent, LentContacts, LentTests, NfcPorts, PinsPorts,
+    Tests,
+};
 
 parts! {
     // An area, and what its works are done with. Below it is a line for each of its parts: the number that `Area::code`

@@ -2,18 +2,23 @@
 
 //! What the works of an area in several parts are done with. Whoever has the drivers gives all of it, whichever part it is.
 
+use core::convert::Infallible;
+
 use oxiflipper_app::Tell;
 use oxiflipper_area_badusb as badusb;
 use oxiflipper_area_diagnostics::job as diagnostics;
 use oxiflipper_area_files as files;
 use oxiflipper_area_nfc as nfc;
 use oxiflipper_area_pins::{self as pins, Work};
+use oxiflipper_device::bluetooth::{Bluetooth, NotTested, Test, Version};
 use oxiflipper_nfc as radio;
 use oxiflipper_ports::{
-    Card, Clock, DoorReader, Ear, Emitter, Files, Guise, Images, Keyboard, Modules, Near, NearFault, Permit, Pins,
-    Power, Random, SerialBridge, SerialEar, Slot, Stop, Ticks, Wires,
+    Answering, Card, Clock, Contact, DoorReader, Ear, Emitter, Fault, Files, Guise, Images, Keyboard, Late, Modules,
+    Near, NearFault, Permit, Pins, Power, Random, SerialBridge, SerialEar, Slot, Stop, Ticks, Wires,
     bench::{Air, Body, Cable, Coil, Inside, Reader},
+    contact::Pull,
 };
+use oxiflipper_signal::Pulse;
 use oxiflipper_update::Workspace;
 
 use crate::Begun;
@@ -83,7 +88,8 @@ pub trait Antenna {
     ) -> Begun<'t, NearFault>;
 }
 
-struct Lent<'p>(&'p mut dyn Antenna);
+/// What a part has of it.
+pub struct Lent<'p>(pub &'p mut dyn Antenna);
 
 impl Near for Lent<'_> {
     async fn talk(&mut self, reader: &mut dyn radio::Reader) -> Result<(), NearFault> {
@@ -92,6 +98,98 @@ impl Near for Lent<'_> {
 
     async fn act(&mut self, permit: &impl Permit, guise: &Guise, card: &mut (dyn radio::Card + Send)) -> NearFault {
         self.0.act(permit, guise, card).await
+    }
+}
+
+/// The pins that a contact key is held to, in the same way.
+pub trait Contacts {
+    fn pull(&mut self, pull: Pull) -> Begun<'_, bool>;
+
+    fn be<'t>(&'t mut self, permit: &'t dyn Permit, key: &'t mut (dyn Answering + Send)) -> Begun<'t, Infallible>;
+
+    fn talk<'t>(
+        &'t mut self,
+        permit: &'t dyn Permit,
+        pulses: &'t mut dyn Iterator<Item = Pulse>,
+    ) -> Begun<'t, Result<(), Late>>;
+
+    fn ear(&mut self) -> &mut dyn Ear;
+
+    fn fault(&self) -> Option<Fault>;
+}
+
+/// What a part has of them.
+pub struct LentContacts<'p>(pub &'p mut dyn Contacts);
+
+impl Contact for LentContacts<'_> {
+    async fn pull(&mut self, pull: Pull) -> bool {
+        self.0.pull(pull).await
+    }
+
+    async fn be<K: Answering + Send>(&mut self, permit: &impl Permit, key: &mut K) -> Infallible {
+        self.0.be(permit, key).await
+    }
+
+    async fn talk(&mut self, permit: &impl Permit, pulses: &mut impl Iterator<Item = Pulse>) -> Result<(), Late> {
+        self.0.talk(permit, pulses).await
+    }
+
+    fn ear(&mut self) -> &mut dyn Ear {
+        self.0.ear()
+    }
+
+    fn fault(&self) -> Option<Fault> {
+        self.0.fault()
+    }
+}
+
+/// The radio of the second core, for the commands that test it.
+pub trait Tests {
+    fn can_test(&self) -> bool;
+
+    fn version(&mut self) -> Begun<'_, Option<Version>>;
+
+    fn has_company(&self) -> bool;
+
+    fn begin(&mut self, test: Test) -> Begun<'_, Result<(), NotTested>>;
+
+    fn goes_on(&self) -> bool;
+
+    fn strength(&mut self) -> Option<i32>;
+
+    fn end(&mut self) -> Begun<'_, u32>;
+}
+
+/// What a part has of it.
+pub struct LentTests<'p>(pub &'p mut dyn Tests);
+
+impl Bluetooth for LentTests<'_> {
+    fn can_test(&self) -> bool {
+        self.0.can_test()
+    }
+
+    async fn version(&mut self) -> Option<Version> {
+        self.0.version().await
+    }
+
+    fn has_company(&self) -> bool {
+        self.0.has_company()
+    }
+
+    async fn begin(&mut self, test: Test) -> Result<(), NotTested> {
+        self.0.begin(test).await
+    }
+
+    fn goes_on(&self) -> bool {
+        self.0.goes_on()
+    }
+
+    fn strength(&mut self) -> Option<i32> {
+        self.0.strength()
+    }
+
+    async fn end(&mut self) -> u32 {
+        self.0.end().await
     }
 }
 

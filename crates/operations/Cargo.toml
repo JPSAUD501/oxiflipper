@@ -8,6 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+embassy-futures.workspace = true
 oxiflipper-app.workspace = true
 oxiflipper-area-ibutton = { path = "../../areas/ibutton" }
 oxiflipper-area-infrared = { path = "../../areas/infrared" }

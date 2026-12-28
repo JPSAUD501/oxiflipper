@@ -4,6 +4,7 @@ use core::cell::Cell;
 use core::future::poll_fn;
 use core::task::Poll;
 
+use embassy_futures::select::{Either, select};
 use oxiflipper_app::Needs;
 use oxiflipper_console::{
     Arguments, Around, Command, Commands, Effect, Ends, Hears, List, Next, Operation, Page, Wrong,
@@ -14,7 +15,7 @@ use oxiflipper_protocol::oxi::ProblemCode;
 
 use crate::{
     PinsDoor, Turns,
-    meeting::{Called, Meeting, Nobody, either},
+    meeting::{Called, Meeting, Nobody},
     turns::Refused,
 };
 
@@ -25,13 +26,29 @@ const LOOK_EVERY: u64 = 50;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Family {
     Infrared,
+    /// The command of that area with the remotes for many devices.
+    InfraredUniversal,
+    /// The command of that area with the signals of a file.
+    InfraredFiles,
     Rfid,
+    /// The command of that area that writes a tag.
+    RfidWrites,
+    /// The command of that area that acts as one.
+    RfidActs,
+    /// The commands of that area with the pulses of a tag.
+    RfidRaw,
     Ibutton,
     Subghz,
     Buzzer,
     Pins,
     Bluetooth,
     Nfc,
+    /// The command of that area that asks a card for all that it is.
+    NfcScan,
+    /// The one with the pages of an Ultralight.
+    NfcPages,
+    /// The commands of that area with a card and its file.
+    NfcFiles,
 }
 
 const RADIOS: List = List::Both(&device::infrared::LIST, &List::Both(&device::rfid::LIST, &CONTACTS));
@@ -51,8 +68,20 @@ impl Family {
         (Self::Nfc, &device::nfc::LIST),
     ];
 
-    fn of(command: &Command) -> Option<Self> {
-        Self::ALL.iter().find(|(_, list)| list.has(command)).map(|(family, _)| *family)
+    fn of(command: &Command, mut arguments: Arguments<'_>) -> Option<Self> {
+        let (family, _) = Self::ALL.iter().find(|(_, list)| list.has(command))?;
+        Some(match (family, command.name, arguments.word()) {
+            // A longer word that starts with one of these is taken for it.
+            (Self::Infrared, _, Some(word)) if word.starts_with("universal") => Self::InfraredUniversal,
+            (Self::Infrared, _, Some(word)) if word.starts_with("decode") => Self::InfraredFiles,
+            (Self::Rfid, _, Some("write")) => Self::RfidWrites,
+            (Self::Rfid, _, Some("emulate")) => Self::RfidActs,
+            (Self::Rfid, _, Some("raw_read" | "raw_emulate" | "raw_analyze")) => Self::RfidRaw,
+            (Self::Nfc, "scanner", _) => Self::NfcScan,
+            (Self::Nfc, "mfu", _) => Self::NfcPages,
+            (Self::Nfc, "dump" | "emulate", _) => Self::NfcFiles,
+            _ => *family,
+        })
     }
 }
 
@@ -75,6 +104,12 @@ pub enum Absent {
     /// It is damaged, or the card did not give it.
     Unread,
     NoRoom,
+    /// This firmware has no file with it.
+    NotYet,
+    /// Somebody else has the card, or took what the command had.
+    Busy,
+    /// The device turns off, or starts again.
+    Ends,
 }
 
 impl Absent {
@@ -91,6 +126,9 @@ impl Absent {
             Self::NoRoom => {
                 "\x1b[31mthere is no memory for this command now. Close what is open on the Flipper first\x1b[0m"
             }
+            Self::NotYet => "\x1b[31mthis firmware cannot do that yet\x1b[0m",
+            Self::Busy => "\x1b[31msomething else on the Flipper has what this command needs. Try it again\x1b[0m",
+            Self::Ends => "\x1b[31mthe Flipper is turning off\x1b[0m",
         }
     }
 }
@@ -173,7 +211,7 @@ impl Calls {
                 if self.number.get() == number { Poll::Pending } else { Poll::Ready(()) }
             });
             self.is_there.set(true);
-            if let Err(absent) = either(is_unwanted, does(wanted)).await {
+            if let Either::Second(absent) = select(is_unwanted, does(wanted)).await {
                 self.absent.set(absent);
                 self.meeting.end();
             }
@@ -255,7 +293,7 @@ impl Commands for Caller<'_> {
     const LIST: &'static List = &List::Both(&RADIOS, &REST);
 
     async fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
-        let family = Family::of(command).ok_or(Wrong::Say(Absent::NoFile.text()))?;
+        let family = Family::of(command, *arguments).ok_or(Wrong::Say(Absent::NoFile.text()))?;
         let calls = self.calls;
         if self.kept.is_some_and(|(kept, _)| kept != family) {
             self.release().await;

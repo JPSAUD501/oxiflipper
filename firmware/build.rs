@@ -102,21 +102,23 @@ fn memory() -> Result<String, Box<dyn Error>> {
         (false, true) => memory.replace(WITH_STORE, WITHOUT_STORE).replace(ENDS_BEFORE, ENDS_WITH_IT),
         (false, false) => memory,
     };
-    // An example that has the whole platform in it needs more that is always there, and less of the arena. The code of the
-    // areas is not on the card yet, and is larger than the flash, and their work with files takes more of the stack than the
-    // chip has. So it only runs in the emulator, which has more of both: see its patch 118.
+    // An example that has the whole platform in it is larger than the flash, has more that is always there, and its work with
+    // files takes more of the stack than the chip has. So it only runs in the emulator, which has more of all: see its patch
+    // 118. The tasks are first in the memory that it adds, but for the two of the programs, and the stack is after them. The
+    // arena is that of the chip.
     const THEME: &str = "THEME : ORIGIN";
     const SECTIONS: &str = "SECTIONS\n{\n";
+    const MORE: &str = "MORE : ORIGIN = 0x08100000, LENGTH = 2M\n  TASKS : ORIGIN = 0x20040000, LENGTH = 36K\n  ";
+    const IN_MORE: &str = "  .more : ALIGN(4) { *(.text*oxiflipper_*) } > MORE
+  .programs (NOLOAD) : ALIGN(8) { _programs_start = .; *(.bss.*run_sessions4POOL*); *(.bss.*run_console4POOL*); \
+. = ALIGN(4); _programs_end = .; } > RAM
+  .tasks (NOLOAD) : ALIGN(8) { _tasks_start = .; *(.bss.*4POOL*); . = ALIGN(4); _tasks_end = .; } > TASKS\n";
     println!("cargo::rerun-if-env-changed=OXIFLIPPER_LARGE_EXAMPLE");
     if !is_given("OXIFLIPPER_LARGE_EXAMPLE") {
         return Ok(memory);
     }
-    Ok(memory
-        .replace("0x20000000, LENGTH = 56K", "0x20000000, LENGTH = 88K")
-        .replace("0x2000E000, LENGTH = 136K", "0x20016000, LENGTH = 104K")
-        .replace(THEME, &format!("MORE : ORIGIN = 0x08100000, LENGTH = 2M\n  {THEME}"))
-        .replace(SECTIONS, &format!("{SECTIONS}  .more : ALIGN(4) {{ *(.text*oxiflipper_*) }} > MORE\n"))
-        + "_stack_end = 0x20040000;\n_stack_start = 0x20050000;\n")
+    Ok(memory.replace(THEME, &format!("{MORE}{THEME}")).replace(SECTIONS, &format!("{SECTIONS}{IN_MORE}"))
+        + "_stack_end = 0x20049000;\n_stack_start = 0x20050000;\n")
 }
 
 fn modules(folder: &Path) -> Result<String, Box<dyn Error>> {

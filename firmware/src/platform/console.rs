@@ -17,10 +17,9 @@ use embassy_futures::{
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, pipe::Pipe, signal::Signal};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_console::{Effect, Greeting, Shell, Trust, Work};
-use oxiflipper_device::{
-    AboutCommands, DeviceCommands, FileCommands, bluetooth::BluetoothCommands, updates::UpdateCommands,
-};
+use oxiflipper_device::{AboutCommands, DeviceCommands, FileCommands, updates::UpdateCommands};
 use oxiflipper_link::Program;
+use oxiflipper_operations::{Caller, Calls};
 use oxiflipper_programs::{Typist, Wants};
 use oxiflipper_protocol::oxi::ActorWay;
 use oxiflipper_usb::Plug;
@@ -34,7 +33,6 @@ use crate::{
     },
     ports::{
         device::{Asked, Files, Own},
-        tester::Tester,
         updating::Updating,
     },
     usb::{self, Serial},
@@ -47,8 +45,8 @@ const GREETING: Greeting = Greeting { drawing: "", firmware: concat!("Oxiflipper
 
 /// All that a person can type. Two that are joined are one again.
 type Commands = (
-    (FileCommands<&'static Files>, DeviceCommands<Asked>),
-    (AboutCommands<Asked, &'static Files>, (BluetoothCommands<Tester>, UpdateCommands<&'static Updating>)),
+    ((FileCommands<&'static Files>, DeviceCommands<Asked>), Caller<'static>),
+    (AboutCommands<Asked, &'static Files>, UpdateCommands<&'static Updating>),
 );
 
 /// All the buffers of a [`Console`], which are too large for a stack. A new one has nothing in it.
@@ -70,12 +68,14 @@ impl Memory {
 pub struct Doors {
     pub own: &'static Own,
     pub files: &'static Files,
-    pub tester: Tester,
     /// It asks the person about a package itself, and [`Console::allow`] is no answer to that.
     pub updating: &'static Updating,
+    /// The commands that are on the card.
+    pub calls: &'static Calls,
 }
 
 pub struct Console {
+    calls: &'static Calls,
     own: &'static Own,
     updating: &'static Updating,
     sessions: &'static Sessions,
@@ -167,10 +167,10 @@ impl Drop for Left<'_> {
 
 impl Console {
     pub fn new(memory: &'static mut Memory, doors: Doors, sessions: &'static Sessions) -> Self {
-        let Doors { own, files, tester, updating } = doors;
+        let Doors { own, files, updating, calls } = doors;
         let commands = (
-            (FileCommands::new(files), DeviceCommands::new(Asked(own))),
-            (AboutCommands::new(Asked(own), files), (BluetoothCommands::new(tester), UpdateCommands::new(updating))),
+            ((FileCommands::new(files), DeviceCommands::new(Asked(own))), Caller::new(calls)),
+            (AboutCommands::new(Asked(own), files), UpdateCommands::new(updating)),
         );
         let talk = Talk {
             shell: memory.shell.write(Shell::new()),
@@ -182,6 +182,7 @@ impl Console {
             asks: None,
         };
         Self {
+            calls,
             own,
             updating,
             sessions,
@@ -222,6 +223,13 @@ impl Console {
     /// The person pressed Back while they act.
     pub fn stop(&self) {
         self.stopped.signal(Stopped::ByBack);
+    }
+
+    async fn stops(&self) -> Stopped {
+        match select(self.stopped.wait(), self.calls.turns.back()).await {
+            Either::First(stopped) => stopped,
+            Either::Second(()) => Stopped::ByBack,
+        }
     }
 
     /// Whether the device is locked.
@@ -322,7 +330,7 @@ impl Console {
                     }
                     true
                 };
-                match select(goes_on, self.stopped.wait()).await {
+                match select(goes_on, self.stops()).await {
                     Either::First(true) => {}
                     Either::First(false) => break,
                     Either::Second(stopped) => talk.stop(stopped),
@@ -349,7 +357,7 @@ impl Console {
             let mut has_moved = count > 0;
             self.show(talk);
             let (mut goes_on, mut wakes_at) = (true, None);
-            match select(talk.shell.work(talk.commands, millis()), self.stopped.wait()).await {
+            match select(talk.shell.work(talk.commands, millis()), self.stops()).await {
                 Either::First(Work::Again) => {}
                 Either::First(Work::Wait(at)) => (goes_on, wakes_at) = (false, at),
                 Either::First(Work::Ask(_)) => talk.asks = Some(Wants::Act),
@@ -404,7 +412,7 @@ impl Console {
                 }
             };
             // Nothing is dropped now, and what stopped is looked at in the next round.
-            match select3(has_room, more, select3(time, self.answered.wait(), self.stopped.wait())).await {
+            match select3(has_room, more, select3(time, self.answered.wait(), self.stops())).await {
                 Either3::First(count) => said.at += count,
                 Either3::Second(count) => (talk.came.at, talk.came.end) = (0, count),
                 Either3::Third(Either3::Third(stopped)) => talk.stop(stopped),

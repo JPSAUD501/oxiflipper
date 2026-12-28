@@ -3172,11 +3172,13 @@ dependencies = [
  "oxiflipper-area-pins",
  "oxiflipper-area-subghz",
  "oxiflipper-area-update",
+ "oxiflipper-device",
  "oxiflipper-nfc",
  "oxiflipper-operations",
  "oxiflipper-packages",
  "oxiflipper-ports",
  "oxiflipper-protocol",
+ "oxiflipper-signal",
  "oxiflipper-ui",
  "oxiflipper-update",
 ]
@@ -3843,6 +3845,7 @@ dependencies = [
 name = "oxiflipper-operations"
 version = "0.1.0"
 dependencies = [
+ "embassy-futures",
  "oxiflipper-app",
  "oxiflipper-area-ibutton",
  "oxiflipper-area-infrared",

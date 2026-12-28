@@ -6,17 +6,20 @@
 use core::future::Future;
 
 use oxiflipper_operations::{
-    BuzzerDrivers, Calls, InfraredDrivers, PinsDrivers, RfidDrivers, serve_buzzer, serve_infrared, serve_pins,
-    serve_rfid,
+    BuzzerDrivers, Calls, ContactsDrivers, InfraredDrivers, NfcDrivers, PinsDrivers, RfidDrivers, serve_bluetooth,
+    serve_buzzer, serve_contacts, serve_infrared, serve_infrared_files, serve_infrared_universal, serve_nfc,
+    serve_nfc_pages, serve_nfc_scan, serve_pins, serve_rfid, serve_rfid_acts, serve_rfid_raw, serve_rfid_writes,
 };
 use oxiflipper_ui::Ending;
 
+#[cfg(feature = "code")]
 use crate::entry::Head;
+use crate::ports::{Lent, LentContacts, LentTests};
 
 /// A family of commands, as the firmware knows it.
 pub trait Family {
     const FILE: &'static str;
-    /// What its job is done with, all of it behind a `dyn`.
+    /// What its job is done with, all of it behind a `dyn`. Most of them are there without any too, only to read a line.
     type Drivers<'d>;
 }
 
@@ -29,8 +32,7 @@ pub trait Serves: Family + Sized {
 /// The time that commands are there, for one line of the person or only to read it.
 pub struct Visit<'v, F: Family> {
     pub calls: &'v Calls,
-    /// None as long as nothing may begin.
-    pub drivers: Option<F::Drivers<'v>>,
+    pub drivers: F::Drivers<'v>,
 }
 
 macro_rules! families {
@@ -60,8 +62,18 @@ macro_rules! families {
 }
 
 families! {
-    Infrared, "infrared-commands.mod", for<'d> InfraredDrivers<'d>, serve_infrared;
-    Rfid, "rfid-commands.mod", for<'d> RfidDrivers<'d>, serve_rfid;
-    Buzzer, "buzzer-commands.mod", for<'d> BuzzerDrivers<'d>, serve_buzzer;
-    Pins, "pins-commands.mod", for<'d> PinsDrivers<'d>, serve_pins;
+    Infrared, "infrared-commands.mod", for<'d> Option<InfraredDrivers<'d>>, serve_infrared;
+    InfraredUniversal, "infrared-universal-commands.mod", for<'d> Option<InfraredDrivers<'d>>, serve_infrared_universal;
+    InfraredFiles, "infrared-files-commands.mod", for<'d> Option<InfraredDrivers<'d>>, serve_infrared_files;
+    Rfid, "rfid-commands.mod", for<'d> Option<RfidDrivers<'d>>, serve_rfid;
+    RfidWrites, "rfid-write-commands.mod", for<'d> Option<RfidDrivers<'d>>, serve_rfid_writes;
+    RfidActs, "rfid-act-commands.mod", for<'d> Option<RfidDrivers<'d>>, serve_rfid_acts;
+    RfidRaw, "rfid-raw-commands.mod", for<'d> Option<RfidDrivers<'d>>, serve_rfid_raw;
+    Ibutton, "ibutton-commands.mod", for<'d> Option<ContactsDrivers<'d, LentContacts<'d>>>, serve_contacts;
+    Nfc, "nfc-commands.mod", for<'d> Option<NfcDrivers<'d, Lent<'d>>>, serve_nfc;
+    NfcScan, "nfc-scan-commands.mod", for<'d> Option<NfcDrivers<'d, Lent<'d>>>, serve_nfc_scan;
+    NfcPages, "nfc-pages-commands.mod", for<'d> Option<NfcDrivers<'d, Lent<'d>>>, serve_nfc_pages;
+    Bluetooth, "bluetooth-commands.mod", for<'d> LentTests<'d>, serve_bluetooth;
+    Buzzer, "buzzer-commands.mod", for<'d> Option<BuzzerDrivers<'d>>, serve_buzzer;
+    Pins, "pins-commands.mod", for<'d> Option<PinsDrivers<'d>>, serve_pins;
 }

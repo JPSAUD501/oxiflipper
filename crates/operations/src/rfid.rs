@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_app::Needs;
-use oxiflipper_area_rfid::{Found as Its, Listen, Ports, What, Work, work_commands};
+use oxiflipper_app::{Needs, Tell};
+use oxiflipper_area_rfid::{
+    Found as Its, Listen, Ports, What, Work, work_act_commands, work_commands, work_raw_commands, work_write_commands,
+};
 use oxiflipper_design::{Line, Text};
 use oxiflipper_device::rfid::{
     LONGEST_TAG, NotRaw, Pulse, RawHead, Rfid, RfidCommands, Run, Tag, TagKind, Trouble, Wave, Written,
 };
-use oxiflipper_ports::{Card as Storage, Clock, Coil, Files, Random};
+use oxiflipper_ports::{Card as Storage, Clock, Coil, Files, Random, Stop};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_rfid::{Card, Demodulation, Facts, Protocol};
 use oxiflipper_tags::Copied;
@@ -27,15 +29,38 @@ pub struct RfidDrivers<'d> {
     pub clock: &'d dyn Clock,
 }
 
-/// The commands for tags of 125 kHz, for as long as this is there. Without drivers they only read a line.
-pub async fn serve_rfid(calls: &Calls, mut drivers: Option<RfidDrivers<'_>>) -> ! {
+/// The command that reads a tag of 125 kHz, for as long as this is there. Without drivers it only reads a line.
+pub async fn serve_rfid(calls: &Calls, drivers: Option<RfidDrivers<'_>>) -> ! {
+    serve(calls, drivers, async |work, ports, stop, tell| work_commands(work, ports, stop, tell).await).await
+}
+
+/// The same for the one that writes a tag. With all of the commands in one part, there is no room for it.
+pub async fn serve_rfid_writes(calls: &Calls, drivers: Option<RfidDrivers<'_>>) -> ! {
+    serve(calls, drivers, async |work, ports, stop, tell| work_write_commands(work, ports, stop, tell).await).await
+}
+
+/// The same for the one that acts as a tag.
+pub async fn serve_rfid_acts(calls: &Calls, drivers: Option<RfidDrivers<'_>>) -> ! {
+    serve(calls, drivers, async |work, ports, stop, tell| work_act_commands(work, ports, stop, tell).await).await
+}
+
+/// The same for those with the pulses of a tag.
+pub async fn serve_rfid_raw(calls: &Calls, drivers: Option<RfidDrivers<'_>>) -> ! {
+    serve(calls, drivers, async |work, ports, stop, tell| work_raw_commands(work, ports, stop, tell).await).await
+}
+
+async fn serve(
+    calls: &Calls,
+    mut drivers: Option<RfidDrivers<'_>>,
+    works: impl AsyncFn(&Work, Ports<'_>, &Stop, &Tell<'_, Its>) -> Result<(), ProblemCode>,
+) -> ! {
     let station = Station::new(&calls.turns);
     let does = async |doing: station::Doing<'_, Work, Its>| {
         let Some(RfidDrivers { card, coil, random, clock }) = &mut drivers else { return };
         let (files, clock) = (Files::new(*card), *clock);
         let ports = Ports { files, coil: &mut **coil, clock, random: *random, permit: doing.permit() };
         let (stop, tell) = (doing.stop(), &doing.tell());
-        doing.go(clock, || async { ended(work_commands(&doing.work, ports, stop, tell).await) }).await;
+        doing.go(clock, || async { ended(works(&doing.work, ports, stop, tell).await) }).await;
     };
     station.serve(calls, RfidCommands::new(RfidDoor::new(&station)), does).await
 }

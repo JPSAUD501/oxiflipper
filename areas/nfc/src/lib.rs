@@ -40,7 +40,7 @@ use card::{Acts, Does, Felica, Find, Lacks, Second, Secrets, folder};
 pub use card::{Classic, InHand, Kind, New, Number, Numbers, Plus, Uid, Unread};
 pub use facts::{Fact, Style, Value, What, Word};
 pub use held::Held;
-pub use job::{Ports, converse, parts, typed, work, work_whole};
+pub use job::{Ports, converse, parts, typed_field, typed_pages, typed_scan, typed_with_file, work, work_whole};
 pub use part::Family;
 use part::{Cut, Deed, Group, has};
 

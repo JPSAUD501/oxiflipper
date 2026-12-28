@@ -3,16 +3,17 @@
 use core::cell::Cell;
 use core::task::{Context, Poll};
 
-use oxiflipper_app::Needs;
+use oxiflipper_app::{Needs, Tell};
 use oxiflipper_area_infrared::{
     Found as Its, Given, HearAs, Heard, Held, How, Lengths, Light, Out, Piece, Ports, What, Work, run_commands,
+    run_file_commands, run_universal_commands,
 };
 use oxiflipper_design::{Line, is_same_name};
 use oxiflipper_device::infrared::{
     Decoded, Infrared, InfraredCommands, Message, NoRemote, NotDecoded, Protocol, Run, Signal, Which,
 };
 use oxiflipper_infrared as protocols;
-use oxiflipper_ports::{self as ports, Card, Clock, Ear, Emitter, Files, Pins, Power, Sender};
+use oxiflipper_ports::{self as ports, Card, Clock, Ear, Emitter, Files, Pins, Power, Sender, Stop};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_signal::{Carrier, Pulse};
 use oxiflipper_ui::Ending;
@@ -58,8 +59,31 @@ impl Ear for Deaf {
     fn rest(&mut self) {}
 }
 
-/// The commands of infrared, for as long as this is there. Without drivers they only read a line.
-pub async fn serve_infrared(calls: &Calls, mut drivers: Option<InfraredDrivers<'_>>) -> ! {
+/// The commands of infrared that hear a signal or send one that was typed, for as long as this is there. Without drivers
+/// they only read a line.
+pub async fn serve_infrared(calls: &Calls, drivers: Option<InfraredDrivers<'_>>) -> ! {
+    serve(calls, drivers, async |work, ports, held, stop, tell| run_commands(work, ports, held, stop, tell).await).await
+}
+
+/// The same for the one that goes through the remotes for many devices. With all of it in one part, there is no room.
+pub async fn serve_infrared_universal(calls: &Calls, drivers: Option<InfraredDrivers<'_>>) -> ! {
+    serve(calls, drivers, async |work, ports, held, stop, tell| {
+        run_universal_commands(work, ports, held, stop, tell).await
+    })
+    .await
+}
+
+/// The same for the one that says what the signals of a file are.
+pub async fn serve_infrared_files(calls: &Calls, drivers: Option<InfraredDrivers<'_>>) -> ! {
+    serve(calls, drivers, async |work, ports, held, stop, tell| run_file_commands(work, ports, held, stop, tell).await)
+        .await
+}
+
+async fn serve(
+    calls: &Calls,
+    mut drivers: Option<InfraredDrivers<'_>>,
+    works: impl AsyncFn(&Work, Ports<'_>, &mut Held, &Stop, &Tell<'_, Its>) -> Ending,
+) -> ! {
     let mut held = Held::default();
     let station = Station::new(&calls.turns);
     let does = async |doing: station::Doing<'_, Work, Its>| {
@@ -80,7 +104,7 @@ pub async fn serve_infrared(calls: &Calls, mut drivers: Option<InfraredDrivers<'
         };
         let ports = Ports { files, ear, out, pins, clock };
         let (stop, tell) = (doing.stop(), &doing.tell());
-        doing.go(clock, || async { run_commands(&doing.work, ports, &mut held, stop, tell).await }).await;
+        doing.go(clock, || works(&doing.work, ports, &mut held, stop, tell)).await;
     };
     station.serve(calls, InfraredCommands::new(InfraredDoor::new(&station)), does).await
 }

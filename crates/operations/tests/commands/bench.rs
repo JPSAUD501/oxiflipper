@@ -20,7 +20,8 @@ use oxiflipper_ears::Listener;
 use oxiflipper_operations::{
     Absent, BuzzerDrivers, Caller, Calls, ContactsDrivers, Family, Host, InfraredDrivers, InfraredLight, NfcDrivers,
     PinsDrivers, RfidDrivers, SubGhzDrivers, Wanted, serve_bluetooth, serve_buzzer, serve_contacts, serve_infrared,
-    serve_nfc, serve_pins, serve_rfid, serve_subghz,
+    serve_infrared_files, serve_infrared_universal, serve_nfc, serve_nfc_files, serve_nfc_pages, serve_nfc_scan,
+    serve_pins, serve_rfid, serve_rfid_acts, serve_rfid_raw, serve_rfid_writes, serve_subghz,
 };
 use oxiflipper_ports::{Clock, Desk, Slot, WakerSlot, serve};
 use oxiflipper_pretend::{Device, Heap, Tasks};
@@ -211,13 +212,18 @@ async fn bring(room: &Room) {
     calls
         .keep(async |Wanted { family, begins, .. }| -> Absent {
             match family {
-                Family::Infrared => {
+                Family::Infrared | Family::InfraredUniversal | Family::InfraredFiles => {
                     let (mut ear, mut emitter) = (device.ear.clone(), device.emitter.clone());
                     let oxiflipper_pretend::Header { mut pins, mut power, .. } = device.header.clone();
                     let light =
                         InfraredLight { ear: &mut ear, emitter: &mut emitter, light: &room.light, power: &mut power };
                     let drivers = InfraredDrivers { card, light: Some(light), pins: &mut pins, clock };
-                    serve_infrared(calls, begins.then_some(drivers)).await
+                    let drivers = begins.then_some(drivers);
+                    match family {
+                        Family::InfraredUniversal => serve_infrared_universal(calls, drivers).await,
+                        Family::InfraredFiles => serve_infrared_files(calls, drivers).await,
+                        _ => serve_infrared(calls, drivers).await,
+                    }
                 }
                 Family::Ibutton => {
                     let (mut contact, mut power) = (device.contacts.clone(), device.header.power.clone());
@@ -239,25 +245,35 @@ async fn bring(room: &Room) {
                     serve_subghz(calls, begins.then_some(drivers)).await
                 }
                 Family::Pins => {
-                    let oxiflipper_pretend::Header { power, wires, bridge, ear, reader, .. } =
-                        &mut device.header.clone();
-                    let drivers = PinsDrivers { card, power, wires, bridge, ear, reader, clock };
+                    let drivers = PinsDrivers { wires: &mut device.header.wires.clone(), clock };
                     serve_pins(calls, begins.then_some(drivers)).await
                 }
                 Family::Buzzer => {
                     let drivers = BuzzerDrivers { speaker: &mut device.speaker.clone(), clock };
                     serve_buzzer(calls, begins.then_some(drivers)).await
                 }
-                Family::Nfc => {
+                Family::Nfc | Family::NfcScan | Family::NfcPages | Family::NfcFiles => {
                     let near = &mut device.near.clone();
                     let drivers = NfcDrivers { card, near, random, clock, ticks: clock.ticks() };
-                    serve_nfc(calls, begins.then_some(drivers)).await
+                    let drivers = begins.then_some(drivers);
+                    match family {
+                        Family::NfcScan => serve_nfc_scan(calls, drivers).await,
+                        Family::NfcPages => serve_nfc_pages(calls, drivers).await,
+                        Family::NfcFiles => serve_nfc_files(calls, drivers).await,
+                        _ => serve_nfc(calls, drivers).await,
+                    }
                 }
-                Family::Rfid => {
+                Family::Rfid | Family::RfidWrites | Family::RfidActs | Family::RfidRaw => {
                     let drivers = RfidDrivers { card, coil: &mut device.coil.clone(), random, clock };
-                    serve_rfid(calls, begins.then_some(drivers)).await
+                    let drivers = begins.then_some(drivers);
+                    match family {
+                        Family::RfidWrites => serve_rfid_writes(calls, drivers).await,
+                        Family::RfidActs => serve_rfid_acts(calls, drivers).await,
+                        Family::RfidRaw => serve_rfid_raw(calls, drivers).await,
+                        _ => serve_rfid(calls, drivers).await,
+                    }
                 }
-                Family::Bluetooth => serve_bluetooth(calls, &mut room.tester.clone()).await,
+                Family::Bluetooth => serve_bluetooth(calls, room.tester.clone()).await,
             }
         })
         .await

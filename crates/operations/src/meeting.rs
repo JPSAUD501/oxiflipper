@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use core::cell::{Cell, RefCell};
-use core::future::{Future, poll_fn};
-use core::pin::pin;
 use core::str;
-use core::task::Poll;
 
 use oxiflipper_app::Needs;
 use oxiflipper_console::{
@@ -225,14 +222,4 @@ impl Meeting {
         };
         started.map_err(|wrong| self.paper.borrow_mut().say_wrong(wrong, left)).ok()
     }
-}
-
-/// Goes on with both until one of them is over.
-pub(crate) async fn either<A, B>(one: impl Future<Output = A>, other: impl Future<Output = B>) -> Result<A, B> {
-    let (mut one, mut other) = (pin!(one), pin!(other));
-    poll_fn(|cx| match one.as_mut().poll(cx) {
-        Poll::Ready(done) => Poll::Ready(Ok(done)),
-        Poll::Pending => other.as_mut().poll(cx).map(Err),
-    })
-    .await
 }

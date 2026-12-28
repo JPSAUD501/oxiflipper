@@ -392,6 +392,8 @@ def run(
                 if failure.code != boot.CRASHED:
                     return failure.code
                 held = False
+                device.log()
+                device.tell_fault()
             except Exception:
                 held = False
                 print(f"  BAD {name}\n{traceback.format_exc()}", flush=True)

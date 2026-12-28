@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_app::Needs;
+use oxiflipper_app::{Needs, Tell};
 use oxiflipper_area_nfc::{
     self as area, As, Chip, Found as Its, Held, How, Method, Paged, Ports, Risk, Room, Secret, Source, Unlocked, Wants,
     Where, Work, Written,
@@ -11,15 +11,15 @@ use oxiflipper_design::{Line, Text};
 use oxiflipper_device::{
     Moment,
     nfc::{
-        Answer, CardKey, CardTrouble, Chosen, Counter, Counters, Exchange, Kind, Nfc as Antenna, NfcCommands,
-        NotLoaded, Place, Protocol as Payloads, Run, Technology, Ultralight, Work as Asked,
+        self as commands, Answer, CardKey, CardTrouble, Chosen, Counter, Counters, Exchange, Has, Kind, Nfc as Antenna,
+        NfcCommands, NotLoaded, Place, Protocol as Payloads, Run, Technology, Ultralight, Work as Asked,
     },
 };
 use oxiflipper_nfc::{Protocol, Scan, Trouble, blocks::Message};
-use oxiflipper_ports::{Card, Clock, Files, Near, Random, Ticks};
+use oxiflipper_ports::{Card, Clock, Files, Near, Random, Stop, Ticks};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_tags::Hearing;
-use oxiflipper_ui::{Ending, Language, Work as _};
+use oxiflipper_ui::{Ending, Language, Permit, Work as _};
 use oxiflipper_ultralight::Outcome;
 
 use crate::{
@@ -116,24 +116,72 @@ pub struct NfcDrivers<'d, N: Near> {
     pub ticks: &'d dyn Ticks,
 }
 
-/// The commands of the antenna for cards, for as long as this is there. Without drivers they only read a line.
-///
-/// The card that they read is here and not where the screens have theirs, which stays as it is.
-pub async fn serve_nfc<N: Near>(calls: &Calls, mut drivers: Option<NfcDrivers<'_, N>>) -> ! {
+/// The most that a command was let do, as its job hears it.
+type Permits<'p> = Option<&'p Permit>;
+
+/// The line of another part of these commands never comes.
+const NOT_HERE: Ending = Ending::Failed(ProblemCode::Unsupported);
+
+/// The commands that say to a card what the person types, and the one with only the field, for as long as this is there.
+/// Without drivers they only read a line.
+pub async fn serve_nfc<N: Near>(calls: &Calls, drivers: Option<NfcDrivers<'_, N>>) -> ! {
+    let line = line::Line::new();
+    let works =
+        async |work: &Nfc, permit: Permits<'_>, ports: Ports<'_, &mut N>, stop: &Stop, tell: &Tell<'_, Its>| match work
+        {
+            Nfc::Talk => area::converse(&line, permit, ports, stop, tell).await,
+            Nfc::Job(Work::Field) => area::typed_field(ports, stop, tell).await,
+            Nfc::Job(_) => NOT_HERE,
+        };
+    serve::<N, commands::Talks>(calls, drivers, &line, works).await
+}
+
+/// The same for the one that asks any card for all that it is.
+pub async fn serve_nfc_scan<N: Near>(calls: &Calls, drivers: Option<NfcDrivers<'_, N>>) -> ! {
+    let works = async |work: &Nfc, _: Permits<'_>, ports: Ports<'_, &mut N>, stop: &Stop, tell: &Tell<'_, Its>| {
+        let Nfc::Job(Work::Scan { seconds }) = work else { return NOT_HERE };
+        area::typed_scan(*seconds, ports, stop, tell).await
+    };
+    serve::<N, commands::Scans>(calls, drivers, &line::Line::new(), works).await
+}
+
+/// The same for `mfu`, which knows the pages of a card. The card that it reads is here and not where the screens have theirs,
+/// which stays as it is.
+pub async fn serve_nfc_pages<N: Near>(calls: &Calls, drivers: Option<NfcDrivers<'_, N>>) -> ! {
     let mut held = Held::default();
-    let (station, line) = (Station::new(&calls.turns), line::Line::new());
+    let works = async |work: &Nfc, permit: Permits<'_>, ports: Ports<'_, &mut N>, stop: &Stop, tell: &Tell<'_, Its>| {
+        let Nfc::Job(work) = work else { return NOT_HERE };
+        area::typed_pages(work, permit, ports, &mut held, stop, tell).await
+    };
+    serve::<N, commands::Pages>(calls, drivers, &line::Line::new(), works).await
+}
+
+/// The same for those that put a card in a file, and act as the one in a file.
+pub async fn serve_nfc_files<N: Near>(calls: &Calls, drivers: Option<NfcDrivers<'_, N>>) -> ! {
+    let mut held = Held::default();
+    let works = async |work: &Nfc, permit: Permits<'_>, ports: Ports<'_, &mut N>, stop: &Stop, tell: &Tell<'_, Its>| {
+        let Nfc::Job(work) = work else { return NOT_HERE };
+        area::typed_with_file(work, permit, ports, &mut held, stop, tell).await
+    };
+    serve::<N, commands::WithFiles>(calls, drivers, &line::Line::new(), works).await
+}
+
+async fn serve<N: Near, H: Has>(
+    calls: &Calls,
+    mut drivers: Option<NfcDrivers<'_, N>>,
+    line: &line::Line,
+    mut works: impl AsyncFnMut(&Nfc, Permits<'_>, Ports<'_, &mut N>, &Stop, &Tell<'_, Its>) -> Ending,
+) -> ! {
+    let station = Station::new(&calls.turns);
     let clock = drivers.as_ref().map(|drivers| drivers.clock);
     let does = async |doing: station::Doing<'_, Nfc, Heard>| {
         let Some(NfcDrivers { card, near, random, clock, ticks }) = &mut drivers else { return };
         let (files, clock) = (Files::new(*card), *clock);
         let ports = Ports { files, near: &mut **near, clock, ticks: *ticks, random: *random };
         let (permit, stop, tell) = (doing.permit(), doing.stop(), &doing.tell());
-        match &doing.work {
-            Nfc::Job(work) => doing.go(clock, || area::typed(work, permit, ports, &mut held, stop, tell)).await,
-            Nfc::Talk => doing.go(clock, || area::converse(&line, permit, ports, stop, tell)).await,
-        }
+        doing.go(clock, || works(&doing.work, permit, ports, stop, tell)).await;
     };
-    station.serve(calls, NfcCommands::new(NfcDoor::new(&station, &line, clock)), does).await
+    station.serve(calls, NfcCommands::<_, H>::new(NfcDoor::new(&station, line, clock)), does).await
 }
 
 /// What goes on for the command.
@@ -637,7 +685,7 @@ impl Antenna for NfcDoor<'_> {
     }
 }
 
-impl<N: Antenna> Takes for NfcCommands<N> {
+impl<N: Antenna, H: Has> Takes for NfcCommands<N, H> {
     fn needs(run: &Run) -> Option<Needs> {
         match run {
             Run::Fails { .. } => None,

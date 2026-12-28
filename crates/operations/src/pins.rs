@@ -8,13 +8,10 @@ use core::{
 };
 
 use oxiflipper_app::{Loan, Needs, Runners};
-use oxiflipper_area_pins::{Does as Task, Found as Its, Held as Registers, Until, WiredParts, Work, perform_wired};
+use oxiflipper_area_pins::{Does as Task, Found as Its, Until, Work, look_for_chips};
 use oxiflipper_console::Effect;
 use oxiflipper_device::pins::{self as device, Bus, NotSet, PinCommands, PinMode, Pins, Run};
-use oxiflipper_ports::{
-    self as ports, Card, Clock, DoorReader, Drives, Files, Pin, PinSet, Power, Pull, SerialBridge, SerialEar, Supply,
-    WakerSlot, Wires,
-};
+use oxiflipper_ports::{self as ports, Clock, Drives, Pin, PinSet, Power, Pull, Supply, WakerSlot, Wires};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{App, Beside, Permit, Shell, Spot};
 
@@ -564,37 +561,18 @@ type Station<'s> = station::Station<'s, Work, Its>;
 
 /// What a job of these commands gets from the device.
 pub struct PinsDrivers<'d> {
-    pub card: &'d dyn Card,
-    pub power: &'d mut dyn Power,
     pub wires: &'d mut dyn Wires,
-    pub bridge: &'d mut dyn SerialBridge,
-    pub ear: &'d mut dyn SerialEar,
-    pub reader: &'d mut dyn DoorReader,
     pub clock: &'d dyn Clock,
 }
 
 /// The commands of the pins, for as long as this is there. Without drivers they do all but look for chips: the pins
 /// themselves are with whoever [keeps](Turns::keep_pins) them.
 pub async fn serve_pins(calls: &Calls, mut drivers: Option<PinsDrivers<'_>>) -> ! {
-    let mut held = Registers::default();
     let station = Station::new(&calls.turns);
     let does = async |doing: station::Doing<'_, Work, Its>| {
-        let Some(PinsDrivers { card, power, wires, bridge, ear, reader, clock }) = &mut drivers else { return };
-        let parts = WiredParts {
-            power: &mut **power,
-            wires: &mut **wires,
-            bridge: &mut **bridge,
-            ear: &mut **ear,
-            reader: &mut **reader,
-            files: Files::new(*card),
-            clock: *clock,
-            change: &|| None,
-        };
-        let permit = doing.permit().map(|permit| permit as &dyn ports::Permit);
+        let Some(PinsDrivers { wires, clock }) = &mut drivers else { return };
         let (stop, tell) = (doing.stop(), &doing.tell());
-        doing
-            .go(*clock, || async { ended(perform_wired(&doing.work, parts, &mut held, permit, stop, tell).await) })
-            .await;
+        doing.go(*clock, || async { ended(look_for_chips(&mut **wires, *clock, stop, tell).await) }).await;
     };
     let pins = HeldPins { turns: &calls.turns, number: calls.pins.get() };
     station.serve(calls, PinCommands::new(pins, Chips(&station)), does).await

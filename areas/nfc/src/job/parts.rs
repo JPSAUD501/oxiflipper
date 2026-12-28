@@ -9,9 +9,9 @@ use oxiflipper_ports::{Near, Stop};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_ui::{Ending, Permit, Work as _};
 
-use super::{Doing, Ports, Trouble, ending, raw::PATIENCE};
+use super::{Doing, Ports, Trouble, ending};
 use crate::{
-    As, Found, Held, Method, Source, Unlocked, Work,
+    Found, Held, Source, Work,
     part::{self, Cut, Every},
 };
 
@@ -285,25 +285,37 @@ pub(super) async fn whole<N: Near>(
     ending(all(work, Doing::new(ports, permit, held, stop, tell)).await, tell).await
 }
 
-/// A work for the cable, which has the code of every part at once.
-pub(super) async fn typed<N: Near>(work: &Work, mut on: Doing<'_, N, Every>) -> Result<(), Trouble> {
-    if let Some(Source::File(path)) = work.of()
-        && on.held.is_empty()
-    {
-        on.open(path).await?;
+/// What a command of the cable asks of an Ultralight, without any file of it.
+pub(super) async fn typed_pages<N: Near>(work: &Work, mut on: Doing<'_, N, part::Pages>) -> Result<(), Trouble> {
+    match work {
+        Work::Page { page, write, seconds } => on.page(*page, *write, *seconds).await,
+        Work::Read { ways, goes_on, seconds, .. } => on.read(*ways, *goes_on, *seconds).await,
+        Work::Chip => on.chip().await,
+        Work::Maker { code } => on.maker(*code).await,
+        _ => Err(Trouble::Code(ProblemCode::Unsupported)),
     }
-    // On the screens another part does this first.
-    if let Work::OpenIt { of: Source::Hand, method, .. } = work
-        && *method != Method::Toniebox
-        && on.held.is_empty()
-    {
-        on.read(As::Best, false, PATIENCE).await?;
-        if on.held.is_empty() {
-            on.say(Found::Unlocked(Unlocked::Nobody)).await;
-            return Ok(());
+}
+
+/// And what a command does with a card and its file.
+pub(super) async fn typed_with_file<N: Near>(work: &Work, mut on: Doing<'_, N, Every>) -> Result<(), Trouble> {
+    match work {
+        Work::Scan { seconds } => on.scan(*seconds).await,
+        Work::Read { ways, goes_on, seconds, .. } => on.read(*ways, *goes_on, *seconds).await,
+        Work::Prepare { method, of } => on.prepare(*method, *of).await,
+        Work::Unlock { secret, risk, of, path } => on.unlock((*secret, *risk, *of), path.as_ref()).await,
+        Work::Room { path } => on.room(path.as_str()).await,
+        Work::Store { path, new, is_numbered } => on.store(path, *new, *is_numbered).await,
+        Work::Open { path } => on.open(path).await,
+        Work::Use { of, language, seconds } => {
+            if let Source::File(path) = of
+                && on.held.is_empty()
+            {
+                on.open(path).await?;
+            }
+            on.be_it(of, *language, *seconds).await
         }
+        _ => Err(Trouble::Code(ProblemCode::Unsupported)),
     }
-    all(work, on).await
 }
 
 async fn all<N: Near>(work: &Work, mut on: Doing<'_, N, Every>) -> Result<(), Trouble> {

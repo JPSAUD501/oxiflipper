@@ -39,7 +39,9 @@ mod work;
 
 use card::{Does, folder, numbers};
 pub use card::{InHand, Kind};
-pub use job::{Ports, work, work_commands, work_copying, work_tools};
+pub use job::{
+    Ports, work, work_act_commands, work_commands, work_copying, work_raw_commands, work_tools, work_write_commands,
+};
 use rest::Rest;
 use screen::{Hand, Part, Place, Recordings, Screen, Then, Way};
 pub use work::{

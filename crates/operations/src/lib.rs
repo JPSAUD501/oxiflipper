@@ -12,7 +12,7 @@
 //!                     Turns <-> Host: the shell and the runners of the device
 //! ```
 //!
-//! The commands of an area, its door and its job are one future, `serve_infrared` and the others. It is not in the
+//! Commands of an area, their door and their job are one future, `serve_infrared` and the others. It is not in the
 //! firmware but on the card, and [`Calls`] has what the two sides say to each other: a line goes there as text, and the
 //! answer comes back so. It is there twice for each command. First without a driver, only to read the line, because the
 //! person may have to say yes before anything begins and nobody has the memory meanwhile. Then with all that it needs.
@@ -57,16 +57,17 @@ pub use buzzer::{BuzzerDrivers, serve_buzzer};
 pub use calls::{Absent, Caller, Calls, Family, Wanted};
 pub use contacts::{ContactsDrivers, serve_contacts};
 pub use errands::Errands;
-pub use infrared::{InfraredDrivers, InfraredLight, serve_infrared};
-pub use nfc::{NfcDrivers, serve_nfc};
+pub use infrared::{InfraredDrivers, InfraredLight, serve_infrared, serve_infrared_files, serve_infrared_universal};
+pub use nfc::{NfcDrivers, serve_nfc, serve_nfc_files, serve_nfc_pages, serve_nfc_scan};
 pub use pins::{HeldPins, PinsDoor, PinsDrivers, serve_pins};
-pub use rfid::{RfidDrivers, serve_rfid};
+pub use rfid::{RfidDrivers, serve_rfid, serve_rfid_acts, serve_rfid_raw, serve_rfid_writes};
 pub use subghz::{SubGhzDrivers, serve_subghz};
 pub use taking::Takes;
 pub use turns::{Host, Turns};
 
 use core::fmt;
 
+pub use oxiflipper_area_infrared::Light;
 use oxiflipper_area_infrared::Through;
 use oxiflipper_ports::Limits;
 use oxiflipper_ports::codes::Step;

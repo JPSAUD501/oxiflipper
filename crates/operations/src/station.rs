@@ -6,13 +6,14 @@ use core::future::{Future, poll_fn};
 use core::pin::pin;
 use core::task::{Context, Poll, Waker};
 
+use embassy_futures::select::{Either3, select3};
 use oxiflipper_app::{Job, Needs, News, Progress, Runner, Running, Tell, Why};
 use oxiflipper_console::Effect;
 use oxiflipper_ports::{Clock, Stop};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Ending, Permit};
 
-use crate::{Calls, Settings, Takes, Turns, meeting::either, taking::Taking};
+use crate::{Calls, Settings, Takes, Turns, taking::Taking};
 
 /// How many things that a job found wait for the command.
 const FACTS: usize = 6;
@@ -215,9 +216,9 @@ impl<'t, W: Does, F> Station<'t, W, F> {
             Poll::<Infallible>::Pending
         }));
         let both = poll_fn(|cx| watch.as_mut().poll(cx));
-        match either(both, either(calls.meeting.serve(&mut commands), work)).await {
-            Ok(never) => match never {},
-            Err(Ok(never) | Err(never)) => never,
+        match select3(both, calls.meeting.serve(&mut commands), work).await {
+            Either3::First(never) => match never {},
+            Either3::Second(never) | Either3::Third(never) => never,
         }
     }
 }

@@ -33,7 +33,7 @@ mod saving;
 mod universal;
 
 pub use agent::run_agent;
-pub use commands::run_commands;
+pub use commands::{run_commands, run_file_commands, run_universal_commands};
 pub use editing::run_editing;
 pub use learning::run_learning;
 pub use remote::run;

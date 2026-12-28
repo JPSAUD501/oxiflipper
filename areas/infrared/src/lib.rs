@@ -36,7 +36,10 @@ mod work;
 
 pub use button::{Button, Kind};
 pub use held::{Hearing, Held};
-pub use jobs::{Ports, run, run_agent, run_commands, run_editing, run_learning, run_saving, run_universal};
+pub use jobs::{
+    Ports, run, run_agent, run_commands, run_editing, run_file_commands, run_learning, run_saving, run_universal,
+    run_universal_commands,
+};
 pub use keys::{Heard, Learned, State};
 pub use light::{Light, Out};
 pub use screen::Layer;

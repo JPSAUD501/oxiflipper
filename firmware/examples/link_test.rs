@@ -16,7 +16,7 @@
 
 use core::{
     alloc::Layout,
-    future::{Future, pending},
+    future::{Future, pending, poll_fn},
     mem::{self, MaybeUninit},
     sync::atomic::{AtomicU32, Ordering::Relaxed},
     task::{Context, Poll},
@@ -32,17 +32,18 @@ use embassy_futures::{
 use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals::IPCC};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_app::{End, Job, Needs, News, Runner, Why};
+use oxiflipper_app::{End, Job, Needs, News, Runner, Runners, Why};
 use oxiflipper_bluetooth::{Address, Name, information};
 use oxiflipper_card::State;
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_device::Move;
+use oxiflipper_operations::{Calls, Host as Lends};
 use oxiflipper_packages::Own as Chosens;
 use oxiflipper_parts::{
     identity::{Identity, Panel},
     keys::{BOUNCE, Contacts},
 };
-use oxiflipper_ports::{Answer, Ask, Card, Chosen, Desk, Images, Links, Path, Permit};
+use oxiflipper_ports::{Answer, Ask, Card, Chosen, Desk, Images, Links, Path, Permit, Pool};
 use oxiflipper_second_core::{About, Me, Shelf};
 use oxiflipper_services::log::Level;
 use oxiflipper_storage::{Error, Stamp};
@@ -108,6 +109,7 @@ mod placed;
 mod platform {
     pub mod cable;
     pub mod card;
+    pub mod commands;
     pub mod condition;
     pub mod console;
     pub mod ending;
@@ -116,22 +118,36 @@ mod platform {
     pub mod link;
     pub mod plug;
     pub mod roles;
+    pub mod rooms;
     pub mod trash;
 }
 #[path = "../src/ports"]
 mod ports {
+    pub mod antenna;
     pub mod battery;
     pub mod built;
+    pub mod buzzer;
     pub mod clock;
+    pub mod coil;
+    pub mod contact;
     pub mod device;
+    pub mod ear;
+    pub mod emitter;
     pub mod files;
     pub mod links;
     pub mod machine;
+    pub mod near;
+    pub mod pins;
+    pub mod power;
+    pub mod random;
     pub mod store;
     pub mod tester;
+    pub mod touch;
     pub mod unpacking;
     pub mod update;
     pub mod updating;
+    pub mod waits;
+    pub mod wires;
 }
 #[path = "../src/power.rs"]
 mod power;
@@ -286,6 +302,36 @@ fn LCD() {
     unsafe { EXECUTOR.on_interrupt() }
 }
 
+// The memory of the tasks is not where `cortex-m-rt` looks for what begins as zeros: see build.rs. It calls this first.
+core::arch::global_asm!(
+    ".section .text.__pre_init, \"ax\", %progbits",
+    ".global __pre_init",
+    ".type __pre_init, %function",
+    ".thumb_func",
+    "__pre_init:",
+    "movs r2, #0",
+    "ldr r0, =_programs_start",
+    "ldr r1, =_programs_end",
+    "0:",
+    "cmp r0, r1",
+    "beq 1f",
+    "stm r0!, {{r2}}",
+    "b 0b",
+    "1:",
+    "ldr r0, =_tasks_start",
+    "ldr r1, =_tasks_end",
+    "2:",
+    "cmp r0, r1",
+    "beq 3f",
+    "stm r0!, {{r2}}",
+    "b 2b",
+    "3:",
+    "bx lr",
+    ".pool",
+    ".size __pre_init, . - __pre_init",
+    ".text",
+);
+
 #[cortex_m_rt::entry]
 fn main() -> ! {
     start();
@@ -353,7 +399,7 @@ async fn begin(parts: Parts) {
     let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)));
     tasks.spawn(defmt::unwrap!(store::run(store)));
     tasks.spawn(defmt::unwrap!(platform::ending::run(store, keeper, shared)));
-    let Desks { front, asked, .. } = platform::card::start(tasks, keeper, &Ticking);
+    let Desks { front, asked, typed, .. } = platform::card::start(tasks, keeper, &Ticking);
     let roles = roles(shared);
     tasks.spawn(defmt::unwrap!(bluetooth::run(mailbox, &shared.second_core, &shared.random, shared.bluetooth)));
     tasks.spawn(defmt::unwrap!(own(roles, store)));
@@ -367,7 +413,16 @@ async fn begin(parts: Parts) {
 
     let own: &Own = defmt::unwrap!(cortex_m::singleton!(: Own = Own::new(shared, identity, arena)));
     let files: &Files = defmt::unwrap!(cortex_m::singleton!(: Files = Files::new(keeper, identity, arena)));
-    let doors = Doors { own, files, tester: Tester::new(roles), updating };
+    let shelves = Shelves::start(arena, &made::MANIFEST);
+    tasks.spawn(defmt::unwrap!(platform::rooms::run(shelves, keeper)));
+    let calls: &Calls = defmt::unwrap!(cortex_m::singleton!(: Calls = Calls::new()));
+    let code = platform::commands::Code { calls, shelves, arena, keeper };
+    let random: &Pool = defmt::unwrap!(cortex_m::singleton!(: Pool = Pool::new()));
+    tasks.spawn(defmt::unwrap!(ports::random::run(random, &shared.random)));
+    let drivers = platform::commands::Drivers { shared, store, desk: typed, random, tester: Tester::new(roles) };
+    tasks.spawn(defmt::unwrap!(platform::commands::run(code, drivers)));
+    tasks.spawn(defmt::unwrap!(platform::commands::keep_pins(calls, shared)));
+    let doors = Doors { own, files, updating, calls };
     let Programs { sessions, console } = programs(doors, shared, arena, store);
     let users: &Users = defmt::unwrap!(cortex_m::singleton!(: Users = Users::new()));
     tasks.spawn(defmt::unwrap!(plug::run(users)));
@@ -385,7 +440,8 @@ async fn begin(parts: Parts) {
         cortex_m::singleton!(: Host<App> = Host::new(sessions, console, links, &oxiflipper_area_home::ALARM))
     );
     let people = People {
-        shell: shell(arena),
+        shell: shell(arena, shelves),
+        lends: lends(calls),
         host,
         jobs,
         sessions,
@@ -430,20 +486,23 @@ fn roles(shared: &'static Shared) -> &'static Roles {
     defmt::unwrap!(cortex_m::singleton!(: Roles = Roles::new(shared.bluetooth, &shared.random, about, me)))
 }
 
+/// No job of the screens has a radio here.
+fn lends(calls: &'static Calls) -> Lends<'static, (), (), 1, 1> {
+    let runners = defmt::unwrap!(cortex_m::singleton!(: Runners<(), (), 1, 1> = Runners::new()));
+    Lends::new(&calls.turns, runners)
+}
+
 /// In the arena, where no app needs the room.
 #[inline(never)]
 #[expect(clippy::mut_from_ref, reason = "what the arena gives is given once")]
-fn shell(arena: &'static Arena) -> &'static mut Shell<App> {
+fn shell(arena: &'static Arena, shelves: &'static Shelves) -> &'static mut Shell<App> {
     let block = defmt::unwrap!(arena.block(Layout::new::<Shell<App>>()));
     let place = block.start().cast::<MaybeUninit<Shell<App>>>();
     mem::forget(block);
     // SAFETY: the block is as large as this and lies as it has to, and it never goes back, so nobody else has it.
     let place = unsafe { &mut *place.as_ptr() };
-    let shell = Shell::new_in(
-        place,
-        || App::new(InProgram(Rooms(Shelves::start(arena, &made::MANIFEST)))),
-        Settings::new(Language::English, Turn::Landscape),
-    );
+    let shell =
+        Shell::new_in(place, || App::new(InProgram(Rooms(shelves))), Settings::new(Language::English, Turn::Landscape));
     shell.start_up(millis(Instant::now()));
     shell
 }
@@ -591,6 +650,8 @@ async fn work(jobs: &'static Jobs, mut desk: OwnDesk, links: &'static dyn Links,
 
 struct People {
     shell: &'static mut Shell<App>,
+    /// The radios, for the commands of the cable.
+    lends: Lends<'static, (), (), 1, 1>,
     host: &'static mut Host<App>,
     jobs: &'static Jobs,
     sessions: &'static Sessions,
@@ -608,13 +669,14 @@ struct People {
 impl People {
     /// What there is to do after every key, every tick and everything that came.
     fn round(&mut self) {
-        let Self { shell, host, jobs, .. } = self;
+        let Self { shell, host, jobs, lends, .. } = self;
         shell.condition = Some(condition::now(&shell.settings.clock));
         let card = sd_card(self.keeper);
         if self.card.replace(card) != Some(card) {
             shell.sd_card(card);
         }
         let start = Instant::now();
+        lends.look(shell);
         host.turn(shell, COLORS);
         REPORT.turn.fetch_max(start.elapsed().as_micros() as u32, Relaxed);
         if let Some(number) = jobs.front().filter(|number| !shell.wants(*number)) {
@@ -735,7 +797,11 @@ async fn interface(
         let next = Timer::at(if contacts.is_at_rest() { next } else { next.min(looked + SETTLES) });
         let happened = select3(
             only_if(shell.is_due(), display::is_free()),
-            select3(only_if(contacts.is_at_rest(), keys.close()), next, people.sessions.changed()),
+            select3(
+                only_if(contacts.is_at_rest(), keys.close()),
+                next,
+                select(people.sessions.changed(), poll_fn(|cx| people.lends.poll_called(cx))),
+            ),
             select(people.jobs.news(), ports::device::moves()),
         );
         match happened.await {

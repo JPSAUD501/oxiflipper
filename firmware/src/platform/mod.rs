@@ -11,6 +11,8 @@ pub mod cable;
 pub mod card;
 pub mod chosen;
 pub mod comfort;
+#[expect(dead_code, reason = "whoever starts the tasks does not run it yet")]
+pub mod commands;
 pub mod condition;
 #[expect(dead_code, reason = "whoever starts the tasks does not run it yet")]
 pub mod console;

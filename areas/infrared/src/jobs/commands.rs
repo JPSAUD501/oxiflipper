@@ -21,7 +21,8 @@ use crate::{
 
 const PACKS: Folder = Folder::new("infrared/assets");
 
-/// Does a work that a command of a terminal asks for to its end, or until it is told to stop.
+/// Does a work to its end, or until it is told to stop, that a command of a terminal asks for: to hear a signal, or to send
+/// one that was typed.
 pub async fn run_commands(
     work: &Work,
     ports: Ports<'_>,
@@ -32,16 +33,7 @@ pub async fn run_commands(
     let Ports { mut files, ear, out, pins, clock } = ports;
     let result = match work {
         Work::Packs => stop.race(|| saving::remotes(&mut files, PACKS, tell)).await,
-        Work::Library { path } => stop.race(|| universal::open(&mut files, path.as_str(), held, tell)).await,
         Work::Follow { hear_as } => stop.race(|| follow(ear, *hear_as, held, tell)).await,
-        Work::Decode { from, to } => {
-            let to = to.as_ref().map(Line::as_str);
-            match stop.race(|| decode(&mut files, from.as_str(), to, held, tell)).await {
-                // What came before a signal that is none is worth having.
-                Ok(Ok((Some(saving), end))) => Ok(saving.finish().await.map_err(Failure::from).and(end)),
-                other => other.map(|decoded| decoded.and_then(|(_, end)| end)),
-            }
-        }
         Work::Send { what, how, from } => match out {
             Some(out) => {
                 let unlit = Unlit { out, from: *from, pins, clock };
@@ -59,6 +51,23 @@ pub async fn run_commands(
             }
             None => Ok(Err(Failure::Stopped)),
         },
+        _ => return OTHER,
+    };
+    ending(result, tell).await
+}
+
+/// The same for the command that goes through the remotes for many devices.
+pub async fn run_universal_commands(
+    work: &Work,
+    ports: Ports<'_>,
+    held: &mut Held,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Ending {
+    let Ports { mut files, out, pins, clock, .. } = ports;
+    let result = match work {
+        Work::Packs => stop.race(|| saving::remotes(&mut files, PACKS, tell)).await,
+        Work::Library { path } => stop.race(|| universal::open(&mut files, path.as_str(), held, tell)).await,
         Work::Try { path, name, number, to, from } => match out {
             Some(out) => {
                 let unlit = Unlit { out, from: *from, pins, clock };
@@ -67,6 +76,30 @@ pub async fn run_commands(
             }
             None => Ok(Err(Failure::Stopped)),
         },
+        _ => return OTHER,
+    };
+    ending(result, tell).await
+}
+
+/// And for the one that says what the signals of a file are.
+pub async fn run_file_commands(
+    work: &Work,
+    ports: Ports<'_>,
+    held: &mut Held,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Ending {
+    let mut files = ports.files;
+    let result = match work {
+        Work::Packs => stop.race(|| saving::remotes(&mut files, PACKS, tell)).await,
+        Work::Decode { from, to } => {
+            let to = to.as_ref().map(Line::as_str);
+            match stop.race(|| decode(&mut files, from.as_str(), to, held, tell)).await {
+                // What came before a signal that is none is worth having.
+                Ok(Ok((Some(saving), end))) => Ok(saving.finish().await.map_err(Failure::from).and(end)),
+                other => other.map(|decoded| decoded.and_then(|(_, end)| end)),
+            }
+        }
         _ => return OTHER,
     };
     ending(result, tell).await

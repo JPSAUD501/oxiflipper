@@ -3,12 +3,12 @@
 """Runs firmware/examples/link_test.rs in the emulator with a card, and plays the computer at the other end of its
 cable: a person who types commands, and a program that sends every old message in crates/protocol/tests/old_messages.txt.
 
-    OXIFLIPPER_LARGE_EXAMPLE=1 cargo firmware --example link_test
+    OXIFLIPPER_LARGE_EXAMPLE=1 cargo modules --example link_test
     run.py [--package FOLDER] target/thumbv7em-none-eabihf/release/examples/link_test CARD [STEP...]
 
 CARD is an image with a FAT file system and nothing on it, and stays as it is. Without steps it does all.
 --package is what `cargo bundle` made. Then `updates` also has it installed, until the device starts again for the updater.
-That needs mtools.
+The parts that the commands of the radios are in come from target/modules. Both need mtools.
 It ends with 0 when every answer was right, 1 when one was not, and with the other codes of scripts/emulator/boot.py,
 which it uses. OXIFLIPPER_EMULATOR says which emulator.
 """
@@ -22,6 +22,7 @@ import struct
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -32,6 +33,7 @@ from flipper import (
     POWER,
     PROMPT,
     Device,
+    Port,
     Session,
     asked,
     boot,
@@ -45,6 +47,29 @@ from flipper import (
 sys.path.insert(0, str(boot.EMULATOR / "scripts"))
 import fe_ble  # noqa: E402
 
+MODULES = Path(__file__).resolve().parents[2] / "target/modules"
+REMOTE = """Filetype: IR library file
+Version: 1
+#
+name: Power
+type: parsed
+protocol: NEC
+address: 04 00 00 00
+command: 08 00 00 00
+#
+name: Power
+type: raw
+frequency: 38000
+duty_cycle: 0.330000
+data: 9000 4500 560 560 560 1690 560
+#
+name: Mute
+type: parsed
+protocol: NEC
+address: 04 00 00 00
+command: 09 00 00 00
+"""
+"""One for many devices, with a signal that has no protocol."""
 REFUSED_FOR = 11_000  # milliseconds after Back, with a second more
 
 
@@ -259,8 +284,10 @@ def program(device: Device) -> None:
         for kind in (0, 2, 1):  # Down, a short touch, and up again.
             assert session.ask(23, field(1, 2) + field(2, kind)).status == "OK"
         device.until(lambda report: report.presses == before + 1)
-        seen = [dots(session.picture()) for _ in range(2)]
-        assert sum(seen[0]) != sum(seen[1]), "the key does not go down there"
+        # The first one can be from before the key, and the next one that differs is the key on its way down.
+        was = sum(dots(session.picture()))
+        while sum(dots(session.picture())) == was:
+            pass
         assert session.ask(21).status == "OK"
 
         data = os.urandom(20_000)
@@ -458,6 +485,79 @@ def radio(device: Device) -> None:
         is_found()
 
 
+def goes_on(cable: Port, line: str, says: bytes = b"to abort\r\n") -> None:
+    """A command that listens or acts until Ctrl+C. The first time brings its code, which stays while nobody needs the
+    memory, and the second one shows that all else is given back."""
+    device = cable.device
+    rests = 0
+    for _ in range(2):
+        cable.write(f"{line}\r".encode())
+        if says:
+            cable.until(says)
+        device.until(lambda report: (says or report.acting) and (not rests or report.free < rests))
+        cable.write(b"\x03")
+        cable.until(PROMPT)
+        device.until(lambda report: not rests or report.free == rests)
+        rests = device.report().free
+
+
+def infrared(device: Device) -> None:
+    """The commands of infrared, which are on the card and only there while one of them runs."""
+    with port(device) as cable:
+        cable.write(b"ir\r")
+        cable.allow(1)
+        assert "NEC" in (said := cable.answer()) and said.endswith("remotes: tv"), said
+        assert "Mute" in (said := cable.run("ir universal list tv")) and said.count("Power") == 1, said
+        assert "Invalid remote name" in (said := cable.run("ir universal list car")), said
+        assert "Wrong arguments" in (said := cable.run("ir tx NEC 100 1")), said
+        said = cable.run("ir decode /ext/infrared/assets/tv.ir")
+        assert "Skipping" in said and said.endswith("File successfully decoded."), said
+        assert cable.run("ir tx NEC 04 08") == "", "it did not go out"
+        assert "100% complete." in (said := cable.run("ir universal tv Power")), said
+        goes_on(cable, "ir rx")
+
+        device.card(False)
+        time.sleep(1)
+        assert "SD card" in (said := cable.run("ir universal list tv")), said
+        device.card(True)
+        time.sleep(1)
+        assert "Mute" in (said := cable.run("ir universal list tv")), said
+        cable.run("storage remove /ext/oxiflipper/parts/buzzer-commands.mod")
+        assert "not on the SD card" in (said := cable.run("buzzer")), said
+        cable.write(b"ir rx raw\r")
+        cable.until(b"to abort\r\n")
+        device.press("back", 100)
+        assert "Back" in (said := cable.until(PROMPT)), said
+
+
+def radios(device: Device) -> None:
+    """The other commands that are on the card. Nothing is near, so each only has to begin, and to end with its memory."""
+    with port(device) as cable:
+        assert "needs to be 5 bytes" in (said := cable.run("rfid emulate EM4100 01")), said
+        cable.write(b"rfid read\r")
+        cable.allow(1)
+        cable.until(b"to abort\r\n")
+        cable.write(b"\x03")
+        cable.until(PROMPT)
+        for line in (
+            "rfid read",
+            "rfid emulate EM4100 0102030405",
+            "ikey read",
+            "ikey emulate Dallas 0102030405060708",
+        ):
+            goes_on(cable, line)
+        goes_on(cable, "rfid raw_read ask /ext/tag.raw", says=b"")
+        assert "Search finished" in (said := cable.run("onewire search")), said
+        assert cable.run("buzzer freq 440 100ms") == "", "the speaker"
+        assert "0 1 2 3" in (said := cable.run("i2c")), said
+        assert "is now" in (said := cable.run("gpio mode PA7 0")), said
+        assert "PA7 <=" in (said := cable.run("gpio read PA7")), said
+        assert "NFC" in (said := cable.run("nfc")), said
+        assert "ard not present" in (said := cable.run("mfu info")) or "No card" in said, said
+        assert "rror" in (said := cable.run("raw -p 14a -d 26")), said
+        cable.run("exit")
+
+
 def updates(device: Device) -> None:
     """The copy of the settings, and a package that only the person can have installed."""
     with port(device) as cable:
@@ -514,21 +614,46 @@ def updates(device: Device) -> None:
 
 STEPS: dict[str, Callable[[Device], None]] = {
     step.__name__: step
-    for step in (commands, files, person, messages, program, pulled_cable, restart, archives, radio, updates)
+    for step in (
+        commands,
+        files,
+        person,
+        messages,
+        program,
+        pulled_cable,
+        restart,
+        archives,
+        radio,
+        infrared,
+        radios,
+        updates,
+    )
 }
 OPTIONS = {"radio": ["--radio-stack", "full"]}
 """Of `flipperemu run`, for a step that needs another device."""
 PACKAGE: Path | None = None
 
 
-def put_package(name: str, image: Path) -> None:
+def put_files(name: str, image: Path) -> None:
+    def tool(name: str, *arguments: str | Path) -> None:
+        subprocess.run([name, "-i", image, *arguments], check=True)
+
+    if name in ("radio", "infrared", "radios"):
+        tool("mmd", "::oxiflipper", "::oxiflipper/parts")
+        tool("mcopy", *MODULES.glob("*-commands.mod"), "::oxiflipper/parts/")
+    if name == "infrared":
+        tool("mmd", "::infrared", "::infrared/assets")
+        with tempfile.NamedTemporaryFile("w", suffix=".ir") as remote:
+            remote.write(REMOTE)
+            remote.flush()
+            tool("mcopy", remote.name, "::infrared/assets/tv.ir")
     if name == "updates" and PACKAGE:
-        subprocess.run(["mmd", "-i", image, "::update"], check=True)
-        subprocess.run(["mcopy", "-s", "-i", image, PACKAGE, "::update/new"], check=True)
+        tool("mmd", "::update")
+        tool("mcopy", "-s", PACKAGE, "::update/new")
 
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--package"] and len(sys.argv) > 2:
         PACKAGE = Path(sys.argv[2])
         del sys.argv[1:3]
-    sys.exit(run(STEPS, __doc__, OPTIONS, put_package))
+    sys.exit(run(STEPS, __doc__, OPTIONS, put_files))

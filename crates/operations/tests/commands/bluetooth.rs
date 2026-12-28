@@ -3,7 +3,6 @@
 use std::{cell::Cell, rc::Rc};
 
 use oxiflipper_device::bluetooth::{Bluetooth, NotTested, Test, Version};
-use oxiflipper_operations::Settings;
 
 use crate::bench::Bench;
 
@@ -62,7 +61,6 @@ impl Bluetooth for Tester {
 #[test]
 fn a_test_says_that_it_hangs_up_and_who_has_the_radio() {
     let mut bench = Bench::new();
-    bench.room.calls.turns.know(Settings { is_debug: true, ..Settings::default() });
     let air = &bench.room.tester.0;
     air.has_phone.set(true);
     let said = bench.ask("bt tx_packet 0 5 2");

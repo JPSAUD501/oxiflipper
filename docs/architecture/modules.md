@@ -48,6 +48,17 @@ So a job goes on in a second work. The area says with `Nature::is_one_job` that 
 
 An area in which each thing fits in one part leaves `is_one_job` alone.
 
+## The commands of the cable
+
+The code of the commands of a radio would be in the flash a second time, beside what the screens load, and it is needed only while someone types. So [each family of them is a part](../../firmware/modules/src/commands.rs) too, with its words and its job: infrared and NFC in three each, 125 kHz in four, iButton, Bluetooth, the speaker and the pins. In the flash stay the names and the help, which need no card, and a [small door](../../crates/operations/src/calls.rs): start, next line, stop.
+
+- **It is there only for its command.** A part comes when a line needs it. What it works with is free again before the next prompt, and its code goes as soon as anybody needs the memory. What the driver needs is with it, such as the rings of the DMA, so a cable that nobody types on costs nothing.
+- **It is placed twice when the person is asked.** First it only reads the line, so that nobody is asked about something that makes no sense, and it has no driver yet. Then it goes, and the question gets the memory. After the yes it comes back and does it.
+- **It takes nothing away.** When what is open leaves no room, the command says so, and asks to close that first. It never closes something itself, because the person has it open. Without a card, or without the file, the command says which of the two it is. The other commands go on without a card.
+- **What stays set needs no part.** A pin that `gpio` set to an output is held by the firmware, and stays after its command.
+
+A future that is given to an `async` function and pinned in it is in memory twice. The commands wait for the job and for Ctrl+C at the same time, and with `select` of `embassy-futures`, which takes them where they are, infrared went from 36,816 to 16,896 bytes of work, and 125 kHz from 24,400 to 8,512.
+
 ## How they are made
 
 All parts are compiled once, into one static library, and the linker takes each out of it by its name. So another part costs the time to link it, and a part has nothing of the others but what it uses too. [`tools/modules`](../../tools/modules/src/parts.rs) links them at the same time, and does not write again what is the same as before, so nothing that depends on it is built again. They are made for size (`opt-level = "z"`), because they share the RAM with what is open and wait for a person. So is the firmware, which does not fit any other way.
@@ -141,7 +152,7 @@ Nobody has to trust that this finds every address: the tool links each module a 
 
 The call itself costs the same everywhere. A generic one carries its drivers with it, and the table is `unsafe` for no gain.
 
-**What is one long wait is begun by the firmware.** The driver of [`Near`](../../crates/ports/src/near.rs) does what is due in microseconds inside of its two waits, so a part that made one would have the driver in it. A part asks an [`Antenna`](../../firmware/modules/src/ports.rs) for one instead, and gets a wait that has begun. The firmware [makes it](../../firmware/src/ports/antenna.rs) in a block of the arena with room for the larger of the two, 568 bytes, which it takes before the card is there. A part that stops waiting drops it, and the field is off. While the device is a card, the driver runs in its interrupt from the flash, and of the part only what the card says to a question is in the time of an answer.
+**What is one long wait is begun by the firmware.** The driver of [`Near`](../../crates/ports/src/near.rs) does what is due in microseconds inside of its two waits, so a part that made one would have the driver in it. A part asks an [`Antenna`](../../firmware/modules/src/ports.rs) for one instead, and gets a wait that has begun. The firmware [makes it](../../firmware/src/ports/antenna.rs) in a [block of the arena](../../firmware/src/ports/waits.rs) with room for the larger of the two, 568 bytes, which it takes before the card is there. A part that stops waiting drops it, and the field is off. The contacts of iButton and the tests of Bluetooth are lent to the commands in the same way. While the device is a card, the driver runs in its interrupt from the flash, and of the part only what the card says to a question is in the time of an answer.
 
 **Code that more than one part needs can be a port too.** The fifty protocols of Sub-GHz are the largest piece of its area, and whatever listens, sends, opens a file or makes a remote needs them. So they stay in the firmware once, behind [`Codes`](../../crates/codes/src/codes.rs). What goes through it are values, and they and the files of the area are in the same crate, so an area cannot bring the protocols along by mistake. [`protocols/subghz`](../../protocols/subghz/src/engine.rs) is the port itself and not something behind it, so the recorded answers of Momentum go through the very code that the device has.
 

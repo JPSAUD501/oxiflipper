@@ -35,11 +35,13 @@ oxiflipper-area-nfc = { path = "../../areas/nfc" }
 oxiflipper-area-pins = { path = "../../areas/pins" }
 oxiflipper-area-subghz = { path = "../../areas/subghz" }
 oxiflipper-area-update = { path = "../../areas/update" }
+oxiflipper-device = { path = "../../crates/device" }
 oxiflipper-nfc = { path = "../../protocols/nfc" }
 oxiflipper-operations = { path = "../../crates/operations" }
 oxiflipper-packages.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
+oxiflipper-signal.workspace = true
 oxiflipper-ui.workspace = true
 oxiflipper-update.workspace = true
 
