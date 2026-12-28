@@ -33,6 +33,7 @@ pub fn meet(
                 cards.iter_mut().for_each(|(_, card)| card.field_lost());
                 continue;
             }
+            Step::Wait(_) => continue,
             Step::Over => return true,
         };
         let mut heard = Air::default();

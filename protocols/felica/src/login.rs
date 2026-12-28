@@ -39,6 +39,10 @@ pub(crate) struct Entering {
     trust: Trust,
     proof: Option<Proof>,
     was_refused: bool,
+    /// The answer to a proof was lost, so that the card may refuse it only because it knows it.
+    is_unsure: bool,
+    /// The card did not refuse the login, and it came to nothing all the same.
+    was_lost: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -60,13 +64,21 @@ fn is_old(card: &Identity) -> bool {
 
 impl Entering {
     pub fn new(login: Option<Login>) -> Self {
-        Self { login, stage: Stage::Over, trust: Trust::None, proof: None, was_refused: false }
+        Self {
+            login,
+            stage: Stage::Over,
+            trust: Trust::None,
+            proof: None,
+            was_refused: false,
+            is_unsure: false,
+            was_lost: false,
+        }
     }
 
     /// The card lost what it knew.
     pub fn start(&mut self) {
         self.proof = None;
-        self.was_refused = false;
+        (self.was_refused, self.is_unsure, self.was_lost) = (false, false, false);
         self.stage = if self.login.is_some() { Stage::Challenge } else { Stage::Over };
     }
 
@@ -91,7 +103,13 @@ impl Entering {
 
     /// Goes on without being logged in.
     pub fn give_up(&mut self) {
+        self.was_lost = true;
         self.stage = Stage::Over;
+    }
+
+    /// Whether what the card refuses now is only refused because the login was lost.
+    pub fn was_lost(&self) -> bool {
+        self.was_lost
     }
 
     /// Writes the next question.
@@ -118,7 +136,10 @@ impl Entering {
     /// Whether this was an answer.
     pub fn told(&mut self, card: &Identity, told: Told<'_>) -> bool {
         let command = if matches!(self.stage, Stage::Challenge | Stage::Enter(_)) { WRITE } else { READ };
-        let Some(rest) = answered(told, command, card.idm) else { return false };
+        let Some(rest) = answered(told, command, card.idm) else {
+            self.is_unsure |= matches!(self.stage, Stage::Enter(_));
+            return false;
+        };
         if command == WRITE {
             let &[first, second] = rest else { return false };
             let is_done = is_done([first, second]);
@@ -130,10 +151,13 @@ impl Entering {
                 Stage::Enter(_) if is_done => Stage::Check,
                 // When its answer was lost, the card counted the write, and refuses the same proof a second time.
                 Stage::Enter(_) if !self.was_refused => {
-                    self.was_refused = true;
+                    (self.was_refused, self.is_unsure) = (true, false);
                     Stage::Count
                 }
-                _ => Stage::Over,
+                _ => {
+                    self.was_lost = self.is_unsure;
+                    Stage::Over
+                }
             };
             return true;
         }

@@ -192,6 +192,17 @@ pub enum Introduced<'a> {
     B(&'a b::Identity),
 }
 
+impl Introduced<'_> {
+    /// The number of the card. One that makes it up has another one after each [`Next::Wake`] that turns the field off, and
+    /// nobody can tell it from the next card.
+    pub fn uid(&self) -> &[u8] {
+        match self {
+            Self::A(card, _) => card.uid.bytes(),
+            Self::B(card) => &card.uid,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Next {
     Send,
@@ -199,6 +210,8 @@ pub enum Next {
     Wake {
         turns_off: bool,
     },
+    /// Nothing for now, as [`Ask::Wait`].
+    Wait(Cycles),
     Over,
     Fail(Trouble),
 }
@@ -232,6 +245,8 @@ struct AskingCourse {
     /// Of the next block, 0 or 1.
     number: u8,
     tries: u8,
+    /// What was wrong with the last thing that was heard in those tries. None is when there was nothing at all.
+    heard: Option<Trouble>,
     /// First the command, and then the answer.
     message: Message,
     /// Which part of the command goes out now. None is when the answer is coming in.
@@ -271,6 +286,7 @@ impl<T: Talk> Asking<T> {
             pause: Cycles(0),
             number: 0,
             tries: 0,
+            heard: None,
             message: Message::new(),
             part: None,
         };
@@ -348,7 +364,7 @@ impl AskingCourse {
                     self.number ^= 1;
                     self.tries = 0;
                 } else {
-                    self.count(Trouble::Silent)?;
+                    self.count(Trouble::Unexpected)?;
                 }
                 Ok(Stage::Block(Block::Information))
             }
@@ -362,9 +378,16 @@ impl AskingCourse {
         }
     }
 
+    /// A card can be silent because it does not know a command. So once something was heard, it was not silent.
     fn count(&mut self, trouble: Trouble) -> Result<(), Trouble> {
+        if self.tries == 0 {
+            self.heard = None;
+        }
+        if trouble != Trouble::Silent {
+            self.heard = Some(trouble);
+        }
         self.tries += 1;
-        if self.tries < TRIES { Ok(()) } else { Err(trouble) }
+        if self.tries < TRIES { Ok(()) } else { Err(self.heard.unwrap_or(trouble)) }
     }
 
     fn told_block(&mut self, told: Told<'_>, sent: Block, talk: &mut dyn Talk) -> Stage {
@@ -402,6 +425,7 @@ impl AskingCourse {
                 }
                 Next::Wake { turns_off: false } => self.stage = Stage::Block(Block::End),
                 Next::Wake { turns_off } => self.stage = Stage::Wake { turns_off },
+                Next::Wait(time) => return Ask::Wait(time),
                 Next::Over => return Ask::Over,
                 Next::Fail(trouble) => return Ask::Fail(trouble),
             }

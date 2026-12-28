@@ -16,6 +16,9 @@
 //! screens. So whoever comes second hears who has the radio, on both sides. While a command has something, the display
 //! shows that a program acts, and the Back that stops a paired program stops the command.
 //!
+//! An NFC field that a command keeps on is the exception to its end: the job stays for the next command of its kind, and
+//! any other one ends it first.
+//!
 //! What a job finds goes to the command piece by piece. When the cable is slow the job waits for it, and nothing is
 //! gathered here.
 
@@ -26,6 +29,7 @@ mod buzzer;
 mod chat;
 mod contacts;
 mod infrared;
+mod nfc;
 mod rfid;
 mod station;
 mod subghz;
@@ -35,6 +39,7 @@ pub use buzzer::BuzzerDoor;
 pub use chat::Talk;
 pub use contacts::ContactsDoor;
 pub use infrared::InfraredDoor;
+pub use nfc::{Nfc, NfcDoor};
 pub use rfid::RfidDoor;
 pub use station::{Doing, Due, Host, Station};
 pub use subghz::SubGhzDoor;
@@ -93,6 +98,7 @@ pub(crate) enum Work {
     Subghz(area_subghz::Work),
     Talk(Talk),
     Tone(Tone),
+    Nfc(Nfc),
 }
 
 impl Work {
@@ -104,6 +110,7 @@ impl Work {
             Self::Subghz(work) => work.effect(),
             Self::Talk(_) => Effect::Sends,
             Self::Tone(_) => Effect::Changes,
+            Self::Nfc(work) => work.effect(),
         }
     }
 }
@@ -115,6 +122,7 @@ pub(crate) enum Found {
     Rfid(area_rfid::Found),
     Ibutton(contacts::Touched),
     Subghz(area_subghz::Found),
+    Nfc(nfc::Heard),
     /// The last one of each job that nobody stopped.
     Over(Ending),
 }
@@ -152,6 +160,7 @@ areas! {
     Rfid: area_rfid::Work, area_rfid::Found;
     Ibutton: area_ibutton::Work, contacts::Touched;
     Subghz: area_subghz::Work, area_subghz::Found;
+    Nfc: Nfc, nfc::Heard;
 }
 
 /// Text that a command prints. What there is no room for is left out.

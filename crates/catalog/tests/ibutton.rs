@@ -547,7 +547,7 @@ fn a_program_changes_only_what_it_read() {
     assert_eq!(port.screen(), "ibutton.not-saved");
     assert_eq!(port.file(ON_CARD), large_file(&large));
 
-    let contents = Request::TagContents(TagContents { path: PATH, from: 100 });
+    let contents = Request::TagContents(TagContents { path: PATH, from: 100, part: "" });
     let Ok(JobFound::TagContents(part)) = port.ask(&contents, 300) else { panic!("it is read") };
     assert_eq!((part.from, part.total, part.contents), (100, 128, &large.1[100..]));
 

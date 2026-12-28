@@ -159,6 +159,8 @@ terms! {
     Seal = "Seal" "Lacre",
     Services = "Services" "Serviços",
     Signature = "Signature" "Assinatura",
+    SignatureIsSilent = "But not" "Mas não",
+    SignatureSays = "It says" "Ela diz",
     Signed = "Signed" "Assinada",
     Size = "Size" "Tamanho",
     Slix = "SLIX" "SLIX",

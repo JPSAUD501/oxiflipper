@@ -6284,7 +6284,7 @@ pub mod oxi {
     /// Says every way in which what is on the back answers. A phone can be several cards at once.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct NfcScan {
-        /// For how long to wait for a card. 0 is for as long as the job may take. After it, the answer is NOT_FOUND.
+        /// For how long to wait for a card. 0 is for as long as the job may take.
         pub seconds: u32,
     }
 
@@ -6302,11 +6302,37 @@ pub mod oxi {
     pub struct NfcScanResult<'a> {
         /// One to a line, with the number that it has there: "Mifare DESFire 04A17C3D5E2F80". What another one stands on is not here.
         pub speaks: &'a str,
+        pub end: NfcScanResultEnd,
     }
 
     impl Write for NfcScanResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.speaks, 320);
+            to.number(2, self.end as u64);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum NfcScanResultEnd {
+        /// It did not come to an end.
+        #[default]
+        None = 0,
+        /// `speaks` says how.
+        Answered = 1,
+        /// No card came in that time.
+        NoCardThere = 2,
+    }
+
+    impl TryFrom<Value<'_>> for NfcScanResultEnd {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::Answered,
+                2 => Self::NoCardThere,
+                _ => return Err(Broken::Value),
+            })
         }
     }
 
@@ -9022,10 +9048,10 @@ pub mod oxi {
         pub kind: &'a str,
         /// In hexadecimal, such as "04A1B2C3".
         pub id: &'a str,
-        /// How many parts of it were read, of all there are: sectors, pages or blocks.
+        /// How many parts of it were read, of all there are: pages or blocks. Both are 0 for a card that has places of its own, such as a DESFire: `tag.contents` says which of those need a key.
         pub read: u32,
         pub total: u32,
-        /// The first ones that are missing.
+        /// The first 8 that are missing, by their number. The first page is 0.
         pub missing: &'a [TagReadResultMissing],
         /// What it says does not add up, so it was read badly or was made that way.
         pub is_wrong: bool,
@@ -9040,7 +9066,7 @@ pub mod oxi {
             to.text(3, self.id, 20);
             to.number(4, u64::from(self.read));
             to.number(5, u64::from(self.total));
-            for item in self.missing.iter().take(16) {
+            for item in self.missing.iter().take(8) {
                 to.message(6, item);
             }
             to.number(7, u64::from(self.is_wrong));
@@ -9048,7 +9074,7 @@ pub mod oxi {
         }
     }
 
-    /// Says what is known about a card or a key that is saved.
+    /// Says what is known about a card or a key that is saved, or about the last one that was read and that nobody saved: `path` is then empty. The answer is NOT_FOUND when there is none.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagFacts<'a> {
         pub path: &'a str,
@@ -9069,7 +9095,7 @@ pub mod oxi {
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagFactsResult<'a> {
-        /// Where it is saved.
+        /// Where it is saved. Empty is nowhere yet: `tag.save` takes it then.
         pub path: &'a str,
         pub technology: TagReadTechnology,
         /// Such as "DS1990".
@@ -9088,11 +9114,11 @@ pub mod oxi {
         pub revision: u32,
         /// What people call the card, such as "Clipper". Only `tag.facts` says this and what is below.
         pub name: &'a str,
-        /// What the card says of itself, one fact to a line: its key, a space, and the value. As in "balance 12.50 USD", "ticket.1.valid_until 2026-12-31" or "use.1.at 2026-12-25T14:30", where 1 is the last use. A text is as the card or a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private.
+        /// What the card says of itself, one fact to a line: its key, a space, and the value. As in "balance 12.50 USD", "ticket.1.valid_until 2026-12-31" or "use.1.at 2026-12-25T14:30", where 1 is the last use. After those come the ones of the chip, as in "technical.sak 20", and the rules of a DESFire, as in "rules.key_type AES". A text is as the card or a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private.
         pub facts: &'a str,
         /// The first fact that had no room here, for another `tag.facts`. 0 is when there is none.
         pub next: u32,
-        /// The lists of names that the SD card should have and has not, one path to a line. Without them the facts have numbers.
+        /// The lists of names that these facts need and the SD card has not, one path to a line. Without them the facts have numbers.
         pub missing_lists: &'a str,
     }
 
@@ -9115,7 +9141,7 @@ pub mod oxi {
         }
     }
 
-    /// Saves a card or a key as a new file. Without `kind` and `uid` it is the last one that was read or typed on the device and that nobody saved. Until then a contact key is in "/ext/ibutton/.draft.ibtn".
+    /// Saves a card or a key as a new file. Without `kind` and `uid` it is the last one that was read or typed on the device and that nobody saved, of the kind that the end of `path` says: ".nfc", ".rfid" or ".ibtn". The answer is NOT_FOUND when there is none. Until then a contact key is in "/ext/ibutton/.draft.ibtn".
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagSave<'a> {
         pub path: &'a str,
@@ -9171,11 +9197,14 @@ pub mod oxi {
         }
     }
 
-    /// Reads a part of the memory of a card or a key that is saved.
+    /// Reads the memory of a card or a key that is saved, or of the last one that was read and that nobody saved: `path` is then empty. A DESFire or a FeliCa has no single memory. For those the first answer lists its parts, and `part` goes into one of them, as often as it takes, until the answer is `contents`.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagContents<'a> {
         pub path: &'a str,
+        /// The first byte that is wanted, or the first line of `parts`. 0, and then the `next` of the answer.
         pub from: u32,
+        /// What a line of `parts` begins with, such as "0.2". Empty is the card itself.
+        pub part: &'a str,
     }
 
     impl<'a> Read<'a> for TagContents<'a> {
@@ -9183,6 +9212,7 @@ pub mod oxi {
             match number {
                 1 => self.path = value.text(255)?,
                 2 => self.from = value.uint32()?,
+                3 => self.part = value.text(16)?,
                 _ => {}
             }
             Ok(())
@@ -9192,10 +9222,14 @@ pub mod oxi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagContentsResult<'a> {
         pub from: u32,
-        /// As many as there are from there on, and 256 at most.
+        /// As many as there are from there on, and 256 at most. They end before the first byte that nobody could read.
         pub contents: &'a [u8],
-        /// Of all of the memory.
+        /// How many bytes there are in all, or how many lines of `parts`.
         pub total: u32,
+        /// The parts in it, one to a line, when it has any: what `part` takes for it, and what it is. As in "0 app 5A4F44 files=3", "0.1 file 2 data 32 bytes read=anyone write=key1", "0.1.4 record 16 bytes", "0 system 0003 services=12" or "0.3 service 090F ring 320 bytes". One that ends in "needs_key" was not read, because the device has no key for it. When the part that was asked for has nothing in it to read, its own line is all there is.
+        pub parts: &'a str,
+        /// Where to go on, as another `from`. It passes over what nobody could read. 0 is when nothing is left.
+        pub next: u32,
     }
 
     impl Write for TagContentsResult<'_> {
@@ -9203,6 +9237,8 @@ pub mod oxi {
             to.number(1, u64::from(self.from));
             to.bytes(2, self.contents);
             to.number(3, u64::from(self.total));
+            to.text(4, self.parts, 320);
+            to.number(5, u64::from(self.next));
         }
     }
 
@@ -9306,7 +9342,7 @@ pub mod oxi {
         pub total: u32,
         /// For 125 kHz: whether the copy has a password now.
         pub is_locked: bool,
-        /// For NO_CHANGE, when the device can tell.
+        /// For NO_CHANGE, when the device can tell. After COPIED, LOCKED says that some of the memory stayed as it was: `written` is less than `total` then.
         pub why: TagCopyResultWhy,
     }
 

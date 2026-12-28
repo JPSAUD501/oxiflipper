@@ -237,7 +237,7 @@ fn choose(stage: &mut Stage<plain::Plain<Badge>>) {
     while reader.identity().is_none() {
         let sent = match reader.next() {
             Step::Send(send) => Some(send.frame.clone()),
-            Step::Reset(_) => None,
+            Step::Reset(_) | Step::Wait(_) => None,
             Step::Over => panic!("the card does not answer"),
         };
         let Some(sent) = sent else { continue };

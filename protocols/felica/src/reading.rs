@@ -25,6 +25,8 @@ pub struct Reading<'a> {
     entering: Entering,
     stage: Stage,
     tries: u8,
+    /// Something came since the last answer, and it was none.
+    was_heard: bool,
     /// It was turned off and on again since it last said something.
     has_woken: bool,
 }
@@ -67,7 +69,7 @@ impl<'a> Reading<'a> {
 
     /// Logs in to a Lite first. The key is part of what is read, once the card proved that it is the right one.
     pub fn with(card: &'a mut Card, login: Option<Login>) -> Self {
-        Self { card, entering: Entering::new(login), stage: Stage::Start, tries: 0, has_woken: false }
+        Self { card, entering: Entering::new(login), stage: Stage::Start, tries: 0, was_heard: false, has_woken: false }
     }
 
     pub fn card(&self) -> &Card {
@@ -123,6 +125,8 @@ impl<'a> Reading<'a> {
                         let is_read = block != LiteBlock::Ck || self.entering.proven_key().is_some();
                         self.card.read += u8::from(is_read);
                     }
+                    // Whoever is logged in may get it, so nothing is known of it.
+                    Some(Err(_)) if self.entering.was_lost() => {}
                     Some(Err(status)) => self.card.write(block, status, &[0; 16]),
                     _ => return false,
                 }
@@ -159,7 +163,9 @@ impl<'a> Reading<'a> {
                 match (is_kept, data.and(number.checked_add(1))) {
                     (true, Some(number)) => Stage::Blocks { system, at, service, number },
                     (true, None) => {
-                        self.card.change(at, Record::Service(Service { code: service, is_read: true }));
+                        // Behind the last block that a file has a number for there can be more.
+                        let is_read = data.is_none();
+                        self.card.change(at, Record::Service(Service { code: service, is_read }));
                         self.service(system, at + LENGTH_OF_SERVICE)
                     }
                     // The other blocks do not fit either.
@@ -212,7 +218,11 @@ impl<'a> Reading<'a> {
         }
         self.stage = match self.stage {
             Stage::Lite(at) => self.after(at),
-            Stage::Systems => Stage::OnlySystem,
+            Stage::Systems => {
+                // A card that does not know the question is silent. Noise is an answer that got lost.
+                self.card.has_more_systems = self.was_heard;
+                Stage::OnlySystem
+            }
             Stage::Nodes(nodes) => self.service(nodes.system, nodes.start),
             Stage::Blocks { system, at, .. } => self.service(system, at + LENGTH_OF_SERVICE),
             Stage::Start | Stage::OnlySystem | Stage::Over => Stage::Over,
@@ -236,8 +246,7 @@ impl Dialog<Identity> for Reading<'_> {
 
     fn ask(&mut self, question: &mut Frame) -> Ask {
         if self.tries == TRIES {
-            // A card has to answer all but the question for its systems, so its silence means that something is wrong.
-            if self.stage != Stage::Systems && !self.has_woken {
+            if !self.has_woken {
                 self.has_woken = true;
                 return Ask::Wake { turns_off: true };
             }
@@ -276,6 +285,7 @@ impl Dialog<Identity> for Reading<'_> {
 
     fn told(&mut self, told: Told<'_>) {
         let card = self.card.identity;
+        self.was_heard |= !matches!(told, Told::Silence);
         let is_taken = if self.is_entering() {
             self.entering.told(&card, told)
         } else {
@@ -290,7 +300,7 @@ impl Dialog<Identity> for Reading<'_> {
             answered(told, command, idm).is_some_and(|rest| self.take(rest))
         };
         if is_taken {
-            (self.tries, self.has_woken) = (0, false);
+            (self.tries, self.was_heard, self.has_woken) = (0, false, false);
         } else {
             self.tries += 1;
         }

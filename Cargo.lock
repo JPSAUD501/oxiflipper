@@ -2136,6 +2136,7 @@ dependencies = [
  "oxiflipper-known-cards",
  "oxiflipper-ndef",
  "oxiflipper-nfc",
+ "oxiflipper-nxp",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-signal",
@@ -2515,6 +2516,7 @@ dependencies = [
  "oxiflipper-storage",
  "oxiflipper-subghz",
  "oxiflipper-trash",
+ "oxiflipper-type4",
  "oxiflipper-u2f",
  "oxiflipper-ui",
  "oxiflipper-ultralight",
@@ -2864,6 +2866,8 @@ dependencies = [
  "heapless",
  "oxiflipper-app",
  "oxiflipper-area-badusb",
+ "oxiflipper-area-home",
+ "oxiflipper-area-nfc",
  "oxiflipper-area-pins",
  "oxiflipper-badusb",
  "oxiflipper-barcode",
@@ -2944,9 +2948,12 @@ dependencies = [
 name = "oxiflipper-firmware-modules"
 version = "0.1.0"
 dependencies = [
+ "cortex-m",
  "oxiflipper-app",
  "oxiflipper-area-badusb",
+ "oxiflipper-area-nfc",
  "oxiflipper-area-pins",
+ "oxiflipper-nfc",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-ui",
@@ -3571,6 +3578,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-nxp"
+version = "0.1.0"
+
+[[package]]
 name = "oxiflipper-old-settings"
 version = "0.1.0"
 dependencies = [
@@ -3586,6 +3597,7 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-area-ibutton",
  "oxiflipper-area-infrared",
+ "oxiflipper-area-nfc",
  "oxiflipper-area-rfid",
  "oxiflipper-area-subghz",
  "oxiflipper-catalog",
@@ -3598,6 +3610,8 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-ibutton",
  "oxiflipper-infrared",
+ "oxiflipper-iso15693",
+ "oxiflipper-nfc",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
@@ -3607,6 +3621,7 @@ dependencies = [
  "oxiflipper-subghz",
  "oxiflipper-tags",
  "oxiflipper-ui",
+ "oxiflipper-ultralight",
 ]
 
 [[package]]
@@ -4297,6 +4312,7 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-ui",
 ]
