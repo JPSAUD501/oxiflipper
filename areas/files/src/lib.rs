@@ -1046,6 +1046,7 @@ impl Files {
         let (task, number, is_back) = (job.task, job.number, touch == Touch::Press(Key::Back));
         match job.state {
             State::Done if matches!(touch, Touch::Press(_)) => self.end_job(task, number),
+            State::InBoth if is_back || is_ok => self.end_job(task, number),
             State::Failed(code) if is_back => self.go(self.after_no(task, code)),
             State::Stopped if is_back || is_ok => self.go(self.after_no(task, ProblemCode::StoppedByPerson)),
             State::Failed(code) if is_ok => {
@@ -1066,10 +1067,12 @@ impl Files {
         }
     }
 
-    fn stop_job(&mut self) -> Step {
+    fn stop_job(&mut self, around: &mut Us<'_, '_>) -> Step {
         let Screen::Job(job) = &mut self.screen else { return Change::Stay.into() };
-        if job.task.is_long() || matches!(self.why, Why::Program) {
-            job.state = State::Stopped;
+        if job.task.is_long() {
+            if !self.is_in_both(around) {
+                self.set_state(State::Stopped);
+            }
             return Change::Opened.into();
         }
         // It is done or it is not, and only the card knows.
@@ -1106,6 +1109,43 @@ impl Files {
         Change::Moved.into()
     }
 
+    fn set_state(&mut self, state: State) {
+        if let Screen::Job(job) = &mut self.screen {
+            job.state = state;
+        }
+    }
+
+    /// Whether the job is over between the two halves of a move that is a copy. It is on the screen then, and the thing is
+    /// the one in the new place.
+    fn is_in_both(&mut self, around: &mut Us<'_, '_>) -> bool {
+        let Screen::Job(Job { task: task @ Task::Move { is_copy: true, .. }, state, now, .. }) = &mut self.screen
+        else {
+            return false;
+        };
+        let Some(now) = now.take() else { return false };
+        *state = State::InBoth;
+        let task = *task;
+        self.go_along(task, now, around);
+        true
+    }
+
+    /// The thing is somewhere else now, and the favorites know it.
+    fn go_along(&mut self, task: Task, Now { path, is_folder, favorite }: Now, around: &mut Us<'_, '_>) {
+        if let Task::Move { .. } = task {
+            // A list that cannot let go of it says on the row that the thing is gone.
+            if image_of(path.as_str()).is_some() {
+                let _ = around.favorites().remove(&self.target());
+            } else {
+                around.has_moved(&self.path, &path, is_folder);
+            }
+        }
+        let source = if let Task::MakeDisk { .. } = task { Source::List } else { self.source };
+        self.take(path, is_folder, source);
+        if let (Task::Restore(_), Some(row)) = (task, favorite) {
+            let _ = around.favorites().add(self.target(), Some(row as usize));
+        }
+    }
+
     fn hear_job(&mut self, told: Told<Found>, around: &mut Us<'_, '_>) -> Step {
         let Screen::Job(job) = &mut self.screen else { return Change::Stay.into() };
         let task = job.task;
@@ -1138,30 +1178,22 @@ impl Files {
             }
             Told::Found(_) => {}
             Told::Over(Ending::Done) => {
-                job.state = State::Done;
+                // What cannot be deleted is passed over, and nothing else says so.
+                let is_all = task != Task::Empty || job.number == 0;
+                job.state = if is_all { State::Done } else { State::Failed(ProblemCode::Failed) };
                 let now = job.now.take();
                 if let Task::ToTrash | Task::Delete = task {
                     // A list that cannot take it says on the row that the thing is gone.
                     let _ = around.favorites().remove(&self.target());
                 }
-                if let Some(Now { path, is_folder, favorite }) = now {
-                    if let Task::Move { .. } = task {
-                        // A list that cannot let go of it says on the row that the thing is gone.
-                        if image_of(path.as_str()).is_some() {
-                            let _ = around.favorites().remove(&self.target());
-                        } else {
-                            around.has_moved(&self.path, &path, is_folder);
-                        }
-                    }
-                    let source = if let Task::MakeDisk { .. } = task { Source::List } else { self.source };
-                    self.take(path, is_folder, source);
-                    if let (Task::Restore(_), Some(row)) = (task, favorite) {
-                        let _ = around.favorites().add(self.target(), Some(row as usize));
-                    }
+                if let Some(now) = now {
+                    self.go_along(task, now, around);
                 }
                 return Change::Opened.into();
             }
+            Told::Over(Ending::Failed(_)) if self.is_in_both(around) => return Change::Heard(Signal::Failed).into(),
             Told::Over(Ending::Failed(code)) => {
+                let Screen::Job(job) = &mut self.screen else { return Change::Stay.into() };
                 job.state = State::Failed(code);
                 // To delete for good makes room, and the trash has none.
                 let is_way_out = job.has_to_go_for_good();
@@ -1477,7 +1509,7 @@ impl Area for Files {
             Screen::Job(job) => match job.state {
                 State::Going { .. } => Says::Signal(Signal::Working),
                 State::Waiting => Says::Signal(Signal::Waiting),
-                State::Stopped => Says::Nothing,
+                State::Stopped | State::InBoth => Says::Nothing,
                 State::Done => Says::Signal(Signal::Done),
                 State::Failed(_) => Says::Signal(Signal::Failed),
             },
@@ -1599,7 +1631,7 @@ impl Area for Files {
                 known.end = Some(Ending::Stopped);
                 Change::Stay.into()
             }
-            Screen::Job(_) => self.stop_job(),
+            Screen::Job(_) => self.stop_job(around),
             Screen::Lend { lent, .. } => {
                 lent.stop(Ending::Stopped, around.now);
                 Change::Opened.into()

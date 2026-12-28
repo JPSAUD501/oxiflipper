@@ -155,11 +155,9 @@ impl Worker<'_> {
                 // What is deleted is what was copied, and nothing more.
                 let parts = parts_for(to.as_str(), &parts);
                 self.copy(images, (from.as_str(), to.as_str()), parts, *on_taken, permit).await?;
-                // The copy is whole, so to stop now would only leave both.
-                let stop = Stop::new();
                 let source = Images { to: images.from, ..images };
                 self.with(source, async |on, _| {
-                    on.delete(&mut on.files(), on.inside(from.as_str()).as_str(), parts, &stop).await
+                    on.delete(&mut on.files(), on.inside(from.as_str()).as_str(), parts).await
                 })
                 .await
             }
@@ -409,9 +407,7 @@ impl<'a> On<'a> {
                 self.tell.fact(now).await;
                 Ok(())
             }
-            Work::Delete { path, parts } => {
-                self.delete(files, inside(path).as_str(), &Ends::of(parts), self.stop).await
-            }
+            Work::Delete { path, parts } => self.delete(files, inside(path).as_str(), &Ends::of(parts)).await,
             Work::Remove { id } => {
                 let before = trash::totals(files).await?.bytes;
                 trash::remove(files, *id, &mut |gone| self.tell.progress(gone, 0)).await?;
@@ -856,7 +852,7 @@ impl<'a> On<'a> {
         Ok(())
     }
 
-    async fn delete(&self, files: &mut Files<'_>, path: &str, parts: &[&str], stop: &Stop) -> Done {
+    async fn delete(&self, files: &mut Files<'_>, path: &str, parts: &[&str]) -> Done {
         let all = self.measure(files, path, parts).await?;
         let mut before = 0;
         for (at, part) in trash::family(path, parts).enumerate() {
@@ -867,7 +863,7 @@ impl<'a> On<'a> {
                 // The folder itself goes too.
                 self.tell.progress(before + count, all.files + all.folders + 1);
             };
-            let cleared = stop.race(|| trash::clear(files, part.as_str(), &mut each)).await;
+            let cleared = self.stop.race(|| trash::clear(files, part.as_str(), &mut each)).await;
             match cleared.map_err(|_| Cut::Stopped)? {
                 Ok(()) => before += gone,
                 Err(Error::NotFound) if at > 0 => {}

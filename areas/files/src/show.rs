@@ -380,6 +380,12 @@ impl Files {
                 let content = message(Picture::Icon(Icon::Stop), heading, sight.say(task.stopped()));
                 View { action: press(common::CLOSE), ..View::new(title, content) }
             }
+            State::InBoth => {
+                let heading = sight.say(Both("Only copied", "Só copiou"));
+                let body = Both("Part of the old one is still there", "Parte do antigo continua lá");
+                let content = message(Picture::Icon(Icon::Warning), heading, sight.say(body));
+                View { action: press(common::CLOSE), ..View::new(title, content) }
+            }
             State::Failed(code) => {
                 let action = match code {
                     // It opens the question.
