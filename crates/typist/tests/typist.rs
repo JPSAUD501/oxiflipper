@@ -66,7 +66,7 @@ struct Line {
     may_wake: bool,
     /// The computer takes nothing.
     is_stuck: bool,
-    lamps: Lamps,
+    lamps: Option<Lamps>,
     heard: Vec<Report>,
 }
 
@@ -103,8 +103,8 @@ impl Wire for FakeWire {
     async fn settle(&mut self) {}
 
     async fn lamps(&self, known: Option<Lamps>) -> Lamps {
-        self.0.until(|line| line.lamps != known.unwrap_or_default()).await;
-        self.0.value.borrow().lamps
+        self.0.until(|line| line.lamps.is_some() && line.lamps != known).await;
+        self.0.value.borrow().lamps.unwrap_or_default()
     }
 }
 
