@@ -22,6 +22,9 @@
 //!
 //! No screen tests the radio of the second core, so `bt` has no job. [`BluetoothDoor`] asks the driver itself.
 //!
+//! An NFC field that a command keeps on is the exception to its end: the job stays for the next command of its kind, and
+//! any other one ends it first.
+//!
 //! What a job finds goes to the command piece by piece. When the cable is slow the job waits for it, and nothing is
 //! gathered here.
 
@@ -33,6 +36,7 @@ mod buzzer;
 mod chat;
 mod contacts;
 mod infrared;
+mod nfc;
 mod pins;
 mod rfid;
 mod station;
@@ -44,6 +48,7 @@ pub use buzzer::BuzzerDoor;
 pub use chat::Talk;
 pub use contacts::ContactsDoor;
 pub use infrared::InfraredDoor;
+pub use nfc::{Nfc, NfcDoor};
 pub use pins::PinsDoor;
 pub use rfid::RfidDoor;
 pub use station::{Doing, Due, Host, Station};
@@ -105,6 +110,7 @@ pub(crate) enum Work {
     Talk(Talk),
     Tone(Tone),
     Pins(area_pins::Work),
+    Nfc(Nfc),
 }
 
 impl Work {
@@ -117,6 +123,7 @@ impl Work {
             Self::Talk(_) => Effect::Sends,
             Self::Tone(_) => Effect::Changes,
             Self::Pins(work) => work.effect(),
+            Self::Nfc(work) => work.effect(),
         }
     }
 }
@@ -129,6 +136,7 @@ pub(crate) enum Found {
     Ibutton(contacts::Touched),
     Subghz(area_subghz::Found),
     Pins(area_pins::Found),
+    Nfc(nfc::Heard),
     /// The last one of each job that nobody stopped.
     Over(Ending),
 }
@@ -167,6 +175,7 @@ areas! {
     Ibutton: area_ibutton::Work, contacts::Touched;
     Subghz: area_subghz::Work, area_subghz::Found;
     Pins: area_pins::Work, area_pins::Found;
+    Nfc: Nfc, nfc::Heard;
 }
 
 /// Text that a command prints. What there is no room for is left out.

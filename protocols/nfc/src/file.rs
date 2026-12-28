@@ -17,6 +17,10 @@ const NAMES_PROTOCOLS: u32 = 4;
 /// Momentum opens a file of a later version too, as if it were this one.
 const KINDS: &[Kind<()>] = &[Kind { name: NAME, versions: 2..=NAMES_PROTOCOLS, kind: () }];
 
+/// What a file says to whoever reads it as text, when the device had no room for all of the card. The lines of each family
+/// say what is missing.
+pub const NO_ROOM: &str = "The card has more than this. Oxiflipper had no room for the rest";
+
 const TYPE: &str = "Device type";
 const UID: &str = "UID";
 const ALL_TYPES: &str = "Device type can be ISO14443-3A, ISO14443-3B, ISO14443-4A, ISO14443-4B, ISO15693-3, FeliCa, \

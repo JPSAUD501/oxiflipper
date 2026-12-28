@@ -9,7 +9,7 @@
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
-    env, fmt,
+    env, fmt, mem,
     ops::Range,
     panic,
     rc::Rc,
@@ -846,6 +846,21 @@ impl<'a> Play<'a> {
         })
     }
 
+    /// The same, once it was there for a while, because a key is not for what came by itself just before it. Some never
+    /// stay the same, such as one that counts.
+    fn read_settled(&mut self) -> String {
+        const MOST: usize = 4;
+        let mut seen = self.read();
+        for _ in 0..MOST {
+            self.wait_by(Self::SLOW_TICK, 1_000);
+            let before = mem::replace(&mut seen, self.read());
+            if before == seen {
+                break;
+            }
+        }
+        seen
+    }
+
     /// The key is named as the person sees it.
     fn press(&mut self, key: Key, time: u32) {
         let key = self.shell.settings.turn.pressed(key);
@@ -904,7 +919,7 @@ impl<'a> Play<'a> {
         for at in 0..MOST {
             self.unlock();
             self.finish();
-            let before = self.read();
+            let before = self.read_settled();
             // The device starts again.
             if self.shell.app().nature().says == Says::Critical {
                 return;

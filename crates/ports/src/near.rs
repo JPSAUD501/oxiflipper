@@ -28,6 +28,22 @@ pub trait Near {
     ) -> impl Future<Output = NearFault>;
 }
 
+/// Whoever has it lends it.
+impl<N: Near> Near for &mut N {
+    fn talk(&mut self, reader: &mut dyn Reader) -> impl Future<Output = Result<(), NearFault>> {
+        N::talk(self, reader)
+    }
+
+    fn act(
+        &mut self,
+        permit: &impl Permit,
+        guise: &Guise,
+        card: &mut (dyn Card + Send),
+    ) -> impl Future<Output = NearFault> {
+        N::act(self, permit, guise, card)
+    }
+}
+
 /// What a reader sees before the card says anything. The chip answers that part by itself.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Guise {

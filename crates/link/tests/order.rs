@@ -1767,7 +1767,7 @@ fn what_is_too_long_is_cut_or_refused_and_never_waits_forever() {
     device.ask(id, 3, "job.get", json!({ "job": 1 }));
     let found = device.replies(id)[1].1["found"]["tag_read"].clone();
     assert_eq!(found["kind"], "é".repeat(16));
-    assert_eq!(found["missing"].as_array().map(Vec::len), Some(16));
+    assert_eq!(found["missing"].as_array().map(Vec::len), Some(8));
 
     let did = device.send(id, old(4, Content::StorageReadRequest(storage::ReadRequest { path: "/ext/a".into() })));
     let [Did::Do(ticket)] = did[..] else { panic!("{did:?}") };

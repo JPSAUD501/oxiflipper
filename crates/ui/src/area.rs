@@ -522,7 +522,7 @@ pub enum Step {
     /// It cannot be what it was opened for after all, and whoever opened it hears [`Returned::NotOpened`].
     NotOpened(ProblemCode),
     /// Another area comes over this one, which hears with [`Area::returned`] what came of it. Nothing may go on here.
-    /// It only comes of a touch, because nothing opens over what the person sees by itself.
+    /// It only comes of a touch or of an [`Answer`], because nothing opens over what the person sees by itself.
     Go(Route),
     /// This area is done, and another one takes its place: after a save, the list that the thing is in now. It may come by
     /// itself, because the person sees where it leads. Whoever came here from another area goes back to that one when the
@@ -633,6 +633,12 @@ pub trait Area: Default + Stays + Sized {
         &Whole
     }
 
+    /// The code of all parts as one, for a program that has it in flash. What more than one part needs is there once then,
+    /// and with [`Area::code`] of each it is in there as often as there are parts. An area with none is taken by its parts.
+    fn whole_code() -> Option<&'static dyn Door<Self>> {
+        None
+    }
+
     /// Opens in its own room, or gives nothing when it does not have this, as when a file is not what its name says. It is
     /// as its [`Default`] then, so this only sets what is another than there. The room is gone when it gives nothing. Only
     /// the first screen of the device is as the person left it: it begins anew, or stays as it was when it gives nothing.
@@ -740,6 +746,13 @@ pub trait Area: Default + Stays + Sized {
     /// wrong.
     fn ask(&mut self, _: &Request<'_>, _: &mut Around<'_, '_, Self::Options>) -> Result<(), ProblemCode> {
         Err(ProblemCode::Unsupported)
+    }
+
+    /// Whether this request, which names no card, key or file, means the one that is in hand here: the last one that was read.
+    /// The part that does the operation is asked for it then with [`Area::ask`], in the room as it is, and goes on with that
+    /// one. Like [`Area::part`] this is asked without the code.
+    fn is_meant(&self, _: &Request<'_>) -> bool {
+        false
     }
 
     /// The work for an operation of its card that has no screen: whatever is open stays open. Without one the operation

@@ -134,6 +134,11 @@ pub trait App {
     /// Somebody keeps what [`App::work`] is now, until it begins or a touch takes it back.
     fn keeps(&mut self) {}
 
+    /// Whether the area of this name has something that nothing but the person may close, because it is saved nowhere.
+    fn has_unsaved(&self, _area: &str) -> bool {
+        false
+    }
+
     /// See [`Area::begins`](crate::Area::begins).
     fn begins(&mut self, _: &Self::Work) {}
 
@@ -324,6 +329,10 @@ pub struct Nature {
     /// The person leaves this open and does something else, such as to log in at a computer, so the device does not lock
     /// by itself. Unlike work that is awaited, it keeps no light on.
     pub stays_open: bool,
+    /// The works that it wants one after the other are of one job, until the last of them is over: a file is opened, and
+    /// then the device is what is in it. What the touch or the program let the first one do holds for the others too, so
+    /// this is only for a screen that wants nothing but what was asked for.
+    pub is_one_job: bool,
     /// It came by itself and may be there for nobody. Without a key for so long, in milliseconds, the device turns off,
     /// also when it locked before that.
     pub off_after: Option<u32>,
@@ -349,6 +358,7 @@ impl Nature {
         is_awaited: false,
         is_only_for_person: false,
         stays_open: false,
+        is_one_job: false,
         off_after: None,
         keeps: None,
         keeps_notices: false,

@@ -67,6 +67,11 @@ impl<A: App> Shell<A> {
         Ok(())
     }
 
+    /// Whether the person has something in the area of this name that is saved nowhere, and a command would take its place.
+    pub fn has_unsaved(&self, area: &str) -> bool {
+        self.app.has_unsaved(area)
+    }
+
     /// Something came for the person who typed the command, such as a message from another device.
     pub fn tell_typed(&mut self) {
         if self.is_typed_going_on() {

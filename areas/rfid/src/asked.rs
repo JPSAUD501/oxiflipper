@@ -17,10 +17,47 @@ use crate::{
     Done, Hand, InHand, Listen, Raw, Rfid, Saved, What, Work,
     card::wrong,
     job::revision,
-    screen::{Screen, Then},
+    screen::{Place, Screen, Then},
 };
 
 impl Rfid {
+    /// Whether it is about the card that was read, which is in no file yet.
+    pub(crate) fn is_about_hand(&self, request: &Request<'_>) -> bool {
+        let is_about_it = match request {
+            Request::TagFacts(facts) => facts.path.is_empty(),
+            Request::TagSave(save) => save.kind.is_empty() && save.uid.is_empty(),
+            _ => false,
+        };
+        let is_read = matches!(self.asked, None | Some(Operation::TagRead | Operation::TagFacts | Operation::TagSave));
+        is_about_it && is_read && self.waits()
+    }
+
+    /// Goes on with that card.
+    pub(crate) fn go_on_with(&mut self, request: &Request<'_>) -> Result<(), Wrong> {
+        let hand = self.hand.card().ok_or(ProblemCode::NotFound)?;
+        let work = match request {
+            Request::TagSave(save) => {
+                let by = Saved::Program { numbered: save.is_numbered };
+                Work::Save { name: stem_of(save.path)?, card: hand.card, password: hand.password, by }
+            }
+            _ => Work::Tell,
+        };
+        if matches!(
+            self.screen,
+            Screen::Naming { .. }
+                | Screen::Password { .. }
+                | Screen::Dial { .. }
+                | Screen::Bytes { .. }
+                | Screen::Numbers { .. }
+        ) {
+            return Err(ProblemCode::Busy.into());
+        }
+        self.way.cut(Place::is_of_thing);
+        self.way.push(Place::Found(0));
+        (self.asked, self.screen) = (request.operation(), Screen::Running { work, done: false });
+        Ok(())
+    }
+
     /// Puts the area in the state that shows the one operation, so [`work`](oxiflipper_ui::Area::work) begins it.
     pub(crate) fn ask_reading(&mut self, request: &Request<'_>) -> Result<(), Wrong> {
         match request {
@@ -41,6 +78,11 @@ impl Rfid {
                 let work = Work::Use { what, seconds: use_it.seconds.into() };
                 self.hand = hand;
                 self.run(work);
+            }
+            // It means the last one that was read, and none is here.
+            Request::TagSave(save) if save.kind.is_empty() && save.uid.is_empty() => {
+                stem_of(save.path)?;
+                return Err(ProblemCode::NotFound.into());
             }
             Request::TagSave(save) => {
                 let card = card_of(save.kind, save.uid)?;

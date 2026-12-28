@@ -8,7 +8,7 @@ use oxiflipper_design::{
     Axis, Graph, HOLD, Line, Message, Name, Pad, Picture, Progress, Value, step,
     system::{ASKING, SLIDING},
 };
-use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_protocol::oxi::{ProblemCode, Request, TagUse};
 
 use super::*;
 use crate::{
@@ -1297,6 +1297,169 @@ fn a_screen_that_says_it_writes_does_or_ends() {
     });
     writer.tick(10);
     assert_eq!((writer.order(|_| Some(1)).is_none(), writer.app().is_writing), (true, false));
+}
+
+/// A saved card. One work opens its file, and the next one is the card.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Saved {
+    Closed,
+    Wants(Step),
+    Broken,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Step {
+    Open,
+    Use,
+    /// It is stronger than what anybody asked for.
+    Write,
+}
+
+impl Work for Step {
+    fn effect(&self) -> Effect {
+        match self {
+            Self::Open => Effect::Reads,
+            Self::Use => Effect::Sends,
+            Self::Write => Effect::WritesTag,
+        }
+    }
+
+    fn name(&self) -> &str {
+        "test.step"
+    }
+
+    fn needs(&self) -> Needs {
+        Needs::NOTHING
+    }
+}
+
+impl App for Saved {
+    type Work = Step;
+    /// What comes after the file is open.
+    type Found = Step;
+    type Picture = &'static mut LentPicture;
+    type Home = Box<AtHome>;
+
+    fn at_home(&mut self) -> Box<AtHome> {
+        Box::default()
+    }
+
+    fn work(&self) -> Option<Step> {
+        if let Self::Wants(step) = *self { Some(step) } else { None }
+    }
+
+    fn nature(&self) -> Nature {
+        let is_at_work = self.work().is_some();
+        let says = if is_at_work { Says::Signal(Signal::Sending) } else { Says::Nothing };
+        Nature { says, is_one_job: is_at_work, ..Nature::STILL }
+    }
+
+    fn show(&self, to: &mut Shown<'_>, _: &Settings, _: &Favorites) {
+        let action = if *self == Self::Closed { Action::press("Use").sends() } else { Action::press("Look") };
+        let row = |_: usize, show: &mut dyn FnMut(Row<'_>)| show(Row::of(action));
+        to.view("test", &View::new(Name("Fox"), Content::Menu(List { count: 1, selected: 0, row: &row, empty: None })));
+    }
+
+    fn touch(&mut self, _: Touch, is_ok: bool, _: &mut Device<'_>) -> Change {
+        if *self != Self::Closed || !is_ok {
+            return Change::Stay;
+        }
+        *self = Self::Wants(Step::Open);
+        Change::Opened
+    }
+
+    fn end(&mut self, _: &mut Device<'_>) -> Change {
+        Change::Stay
+    }
+
+    fn stop(&mut self, _: &mut Device<'_>) -> Change {
+        *self = Self::Closed;
+        Change::Returned
+    }
+
+    fn home(&mut self, _: &mut Device<'_>) {
+        *self = Self::Closed;
+    }
+
+    fn heard(&mut self, _: &Step, told: Told<Step>, _: &mut Device<'_>) -> Change {
+        *self = match told {
+            Told::Found(next) => Self::Wants(next),
+            Told::Over(Ending::Failed(_)) => Self::Broken,
+            _ => return Change::Stay,
+        };
+        Change::Opened
+    }
+
+    fn ask(&mut self, _: &Request<'_>, _: &mut Device<'_>) -> Result<Change, ProblemCode> {
+        *self = Self::Wants(Step::Open);
+        Ok(Change::Opened)
+    }
+}
+
+/// A saved card that a key or a program wants to use, with the work that opens it. The first number is 1.
+fn opened(is_by_name: bool) -> Shell<Saved> {
+    let mut saved = Shell::new(Saved::Closed, shell(Screen::Home).settings);
+    saved.tick(10);
+    saved.tick(1000);
+    let order = if is_by_name {
+        let request = Request::TagUse(TagUse { path: "/ext/nfc/Fox.nfc", ..TagUse::default() });
+        saved.ask(1, &request, None).ok()
+    } else {
+        saved.down(Key::Ok, 1000);
+        saved.up(Key::Ok, 1050);
+        saved.order(|_| Some(1))
+    };
+    let order = order.expect("it opens the file first");
+    assert_eq!((order.number, order.work, order.permit.is_some()), (1, Step::Open, false));
+    saved
+}
+
+#[test]
+fn what_was_asked_for_goes_on_after_the_file_is_open() {
+    for is_by_name in [false, true] {
+        let mut saved = opened(is_by_name);
+        assert!(saved.is_unfinished(1));
+        saved.tell(1, Told::Found(Step::Use));
+        saved.tell(1, Told::Over(Ending::Done));
+        assert_eq!(saved.is_unfinished(1), is_by_name, "only a program waits for the end of it all");
+        saved.tick(1100);
+        // Whoever runs it has a new number for it, and to a program it is still what it asked for.
+        let order = saved.order(|_| Some(2)).expect("the card is used");
+        assert_eq!((order.number, order.work, order.permit.is_some()), (2 - u32::from(is_by_name), Step::Use, true));
+        saved.tell(order.number, Told::Over(Ending::Done));
+        saved.tick(1200);
+        assert!(!saved.is_unfinished(order.number));
+        assert!(saved.order(|_| Some(3)).is_none(), "it is used once");
+    }
+}
+
+#[test]
+fn nothing_stronger_than_what_was_asked_for_comes_after_it() {
+    for is_by_name in [false, true] {
+        let mut saved = opened(is_by_name);
+        saved.tell(1, Told::Found(Step::Write));
+        saved.tell(1, Told::Over(Ending::Done));
+        saved.tick(1100);
+        assert!(saved.order(|_| Some(2)).is_none_or(|order| order.permit.is_none()));
+    }
+}
+
+#[test]
+fn what_comes_after_the_file_does_not_begin_when_it_is_broken_or_after_back() {
+    for is_by_name in [false, true] {
+        let mut saved = opened(is_by_name);
+        saved.tell(1, Told::Over(Ending::Failed(ProblemCode::Damaged)));
+        assert!(!saved.is_unfinished(1));
+        assert!(saved.order(|_| Some(2)).is_none());
+
+        let mut saved = opened(is_by_name);
+        saved.tell(1, Told::Found(Step::Use));
+        saved.tell(1, Told::Over(Ending::Done));
+        saved.down(Key::Back, 1100);
+        saved.up(Key::Back, 1150);
+        assert!(saved.order(|_| Some(2)).is_none());
+        assert_eq!((*saved.app(), saved.is_unfinished(1)), (Saved::Closed, false));
+    }
 }
 
 /// What breaks when it stops halfway does not break when it never began.

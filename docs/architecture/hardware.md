@@ -362,6 +362,8 @@ How long the firmware takes was measured in the [emulator](emulator.md) with [`r
 | FeliCa Lite-S | It waits for its moment, 302 µs or more after the question | 152 µs |
 | SLIX2 | The first edge is where it belongs, 318 µs after the question | 373 µs |
 
+Inside the area, which keeps what was said, and built for size, an answer of type A takes 100 to 110 µs there. It misses its first moment and goes out at a later one.
+
 ## The Sub-GHz chip
 
 The one inside and the one of a module on the header are both a CC1101, and [`cc1101`](../../crates/cc1101/src/lib.rs) drives either. It knows no pin of ours, so this is what whoever joins them has to get right. It was **Read** in TI's data sheet (SWRS061I) and its errata (SWRZ020E), unless it says otherwise.

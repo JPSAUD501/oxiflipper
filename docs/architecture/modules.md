@@ -2,7 +2,7 @@
 
 A module is a part of our own firmware that lies on the SD card and is put in memory while someone uses it, because not all of our code fits in flash ([why](overview.md#decisions)). This page is about how it gets there and what may cross between it and the firmware.
 
-The module of an area is one of its [parts](areas.md#parts). Loading them runs in the [emulator](emulator.md), and was never tried on a device. The firmware that a person gets loads none yet, because nobody joined the loader and the card in it. Bad USB and Pins are made as modules so far, each in two parts, and so are the [pieces of the script engine](#the-script-engine).
+The module of an area is one of its [parts](areas.md#parts). Loading them runs in the [emulator](emulator.md), and was never tried on a device. The firmware that a person gets loads none yet, because nobody joined the loader and the card in it. Bad USB and Pins are made as modules, each in two parts, NFC in 34, and so are the [pieces of the script engine](#the-script-engine).
 
 ## How to use it
 
@@ -31,6 +31,20 @@ A new area also goes in the `Cargo.toml` beside it, and nothing else has to know
 
 - **What the works are done with is behind `dyn`.** A part that is generic over a driver has that driver in it.
 - **Each part names a function of its own,** which knows only the works of its own scenes. One function for all of them brings the code of all of them into each part, and the cut saved nothing.
+- **An `if` around an `.await` cuts nothing.** The compiler keeps the code of every future that an `async` function may wait for, also where the condition is known to be false. The same `if` in a plain function does cut. So [`only!`](../../areas/nfc/src/part.rs) asks the future from a plain function, and what a part of NFC does not know stays out of it.
+
+## A job that needs two parts
+
+NFC has more families of cards than fit in one part, so its parts are cut twice: by what is done, and by the family of the card. Then what one person or program asked for once can take more than one of them. To be the card of a file, one part opens the file and says what is in it, and only then is it known which part can be that card. They cannot both be in memory.
+
+So a job goes on in a second work. The area says with `Nature::is_one_job` that the screen that is on wants nothing but what was asked for, and the shell keeps who asked, where, and [how strong an effect](../../crates/ui/src/shell/job.rs) that was let have. Between the two it loads the part of the next one, as for any screen.
+
+- **It is one job for whoever asked.** When a program asked by name, the next work has the number of the first. After `Told::Over`, whoever runs jobs asks `Shell::is_unfinished`, and answers with `Shell::found` once that is false. That is also after the part of the last screen came, because that part gives the answer.
+- **Nobody is asked again, and nothing more is let.** The next work gets a permit for what the touch or the request was for, or for less. One that is stronger does not begin.
+- **It ends with its screen.** Back, another screen, a problem and a part that does not come all end the job, and what is left of it never begins later. While the display shows `Opening`, nothing goes out.
+- **Without its part the program hears that nothing was found,** and not why. The screen says why.
+
+An area in which each thing fits in one part leaves `is_one_job` alone.
 
 ## How they are made
 
@@ -112,7 +126,7 @@ Nobody has to trust that this finds every address: the tool links each module a 
 
 ## What crosses
 
-**Calls only go through pointers, and never to a name.** A module that uses a function of the firmware by its name does not get that function, but a copy of it. For plain code that only costs memory. For a `static` it is wrong: the waker of an interrupt, the count of who uses a clock, the queue of `embassy-time` or the logger would be there twice. So a module has no driver, no `embassy-time`, no `defmt` and no critical section of its own, and gets time, files and radios lent, as ports.
+**Calls only go through pointers, and never to a name.** A module that uses a function of the firmware by its name does not get that function, but a copy of it. For plain code that only costs memory. For a `static` it is wrong: the waker of an interrupt, the count of who uses a clock, the queue of `embassy-time` or the logger would be there twice. So a module has no driver, no `embassy-time` and no `defmt`, and gets time, files and radios lent, as ports. A critical section it may have: on one core that is a register of the processor and no `static`, so two copies of the code keep out the same interrupts.
 
 **A port is a trait that works behind `dyn`,** so what waits is a function that is asked again, `poll_*`. The author of an area never sees that, because beside each port are `async` functions that call it. The other ways were built once too, from two small modules that are gone, and then thrown away (bytes on the card):
 
@@ -148,6 +162,7 @@ What hears weather sensors, tires and pages is behind [`Ears`](../../crates/ears
 
 - **In flash:** the loader takes 3.3 KB, and what the firmware knows of a part some 90 bytes. 560 of them are the SHA-256 of `crates/hash`, which others use too. What it lends to the script engine is 31 functions, and 4.9 KB of them are for `f64`, which nothing else in the firmware uses today. The list of their addresses is 124 bytes.
 - **In time:** 100 instructions for each byte, so at least 130 ms on the chip for Bad USB, and then the card, which nobody has measured.
-- **In RAM:** the list of Bad USB takes 68,944 bytes and a script 74,032, the pins alone 59,760 and what is wired to them 84,960. A work takes at most 3,256 more while it goes on. A part may take 96,000 of the arena, and `cargo budget` stops at one that takes more.
+- **In RAM:** the list of Bad USB takes 69,160 bytes and a script 74,240, the pins alone 60,288 and what is wired to them 85,840. Those of NFC take from 36,120 to 92,288. A work takes at most 4,312 more while it goes on. A part may take 96,000 of the arena, and `cargo budget` stops at one that takes more.
+- **On the card:** the 34 parts of NFC take 2.8 MB, because the picture of a screen and the reader of a file are in each. Fewer and larger ones do not fit in memory.
 - **To open it again** nothing is loaded while the part is still there, and its state is not in it but in the room of the area. Once it is gone it comes from the card anew, with nothing of before.
 - **The script engine:** the reader takes 58.8 KB for JavaScript and 70.2 for TypeScript, with 16 more to work in, and the runner 84.8. In an arena of 136 KB a script has 48.5 KB for its files while they are read, or 47.0 if it is in TypeScript. In a script that uses them, regular expressions take 19.6 KB more, the curves 14.6, `Map` and `Set` 8.6, and JSON with what else is there 21.7. For one file that a running script loads, both are loaded, which takes at least 184 ms, and then the card. A part of the library takes 6 ms at most, and then the card. It stays in the block of the script: 3.9 KB for lists, 2.3 for texts, 3.8 for `Object`, 2.7 for iterators, 4.5 for promises, 3.4 more for `async` generators and `for await`, and 5.6 for `RegExp`. What holds the place of the halves takes 1.5 KB of flash.

@@ -106,6 +106,7 @@ pub struct Device {
 impl Device {
     pub fn new() -> Self {
         let (clock, card, ear, store) = (Clock::new(), Card::new(), Ear::new(), Store::new());
+        let random = Random::new();
         Self {
             parts: Parts::new(card.clone()),
             card,
@@ -115,10 +116,10 @@ impl Device {
             coil: Coil::new(clock.clone()),
             computer: Computer::new(clock.clone()),
             keyboard: Keyboard::new(clock.clone()),
-            near: Near::new(clock.clone()),
+            near: Near::new(clock.clone(), random.clone()),
             radio: Radio::new(clock.clone()),
             gps: Gps::default(),
-            random: Random::new(),
+            random,
             person: Person::new(),
             battery: Battery::new(),
             disk: Disk::new(),
