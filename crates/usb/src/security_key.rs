@@ -19,9 +19,9 @@ const INTERVAL: u8 = 5;
 
 /// A security key for logins, which only moves packets. What they mean is for `oxiflipper-u2f`.
 pub struct SecurityKey<'d, D: Driver<'d>> {
-    from_computer: D::EndpointOut,
-    to_computer: D::EndpointIn,
-    line: &'d Line,
+    pub(crate) from_computer: D::EndpointOut,
+    pub(crate) to_computer: D::EndpointIn,
+    pub(crate) line: &'d Line,
 }
 
 #[derive(Default)]

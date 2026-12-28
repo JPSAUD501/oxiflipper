@@ -81,9 +81,12 @@ class Program:
 
 
 class Bench(Console):
+    CHIPS = ()
+    """What is on I2C and on SPI."""
+
     def __init__(self, firmware: Path):
         self.usb = free_port()
-        self.PLUGGED = ("--usbip", str(self.usb))
+        self.PLUGGED = (*self.CHIPS, "--usbip", str(self.usb))
         self.record = 0
         super().__init__(firmware, EMULATOR)
 

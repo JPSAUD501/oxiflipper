@@ -34,14 +34,14 @@ use oxiflipper_storage::Error;
 
 pub use old::move_old;
 pub use prepared::{Block, Header, Kind, PREPARED, Summary};
-pub use read::Prepared;
-pub use wardrobe::{Shelf, Wardrobe, Workshop};
+pub use read::{Prepared, SIDE, has_room};
+pub use wardrobe::{Shelf, Trial, Wardrobe, Workshop};
 pub use worn::Worn;
 
 /// The name of the folder of a theme. It is empty for the original.
 pub type ThemeName = Text<LONGEST_PACK_NAME>;
 
-/// Where the folders of all themes are.
+/// Where the themes are, each in a folder with its name.
 pub const THEMES: Folder = Folder::new("asset_packs");
 
 /// Why the theme from the card is not used.

@@ -105,6 +105,38 @@ fn a_key_is_picked_by_its_number() {
 }
 
 #[test]
+fn another_key_on_the_wire_is_no_reader() {
+    let number = rom(0x01, [1, 2, 3, 4, 5, 6]);
+    let mut reader = Reader::new(Dallas::of(number), &mut []);
+    let hold = Some(Hold { after: 20, low: 100 });
+
+    // It says that it is there too, a bit earlier and for longer.
+    assert_eq!(reader.key.rose(480), hold);
+    reader.key.missed();
+    assert_eq!(reader.key.rose(240), None);
+    reader.write(&[0x33]);
+    assert_eq!((reader.read(8).as_slice(), reader.key.news()), (&number.0[..], Some(Served::Identified)));
+
+    // It makes zeros of ones, so the reader has a number that nobody has.
+    reader.tell(&[0x33]);
+    for _ in 0..64 {
+        let answer = reader.key.answer();
+        reader.key.rose(answer.unwrap_or(30));
+    }
+    assert_eq!(reader.key.news(), Some(Served::Crowded));
+    reader.tell(&[0x33]);
+    assert_eq!((reader.read(8).as_slice(), reader.key.news()), (&number.0[..], Some(Served::Identified)));
+
+    assert_eq!(reader.key.rose(480), hold);
+    assert_eq!((reader.key.rose(600), reader.key.news()), (None, Some(Served::Crowded)));
+
+    // A reader with a loose contact begins its reset again before the key says anything.
+    assert_eq!(reader.key.rose(200), hold);
+    reader.key.missed();
+    assert_eq!((reader.key.rose(480), reader.key.news()), (hold, None));
+}
+
+#[test]
 fn a_search_goes_on_only_with_the_bits_of_this_key() {
     let number = rom(0x01, [1, 2, 3, 4, 5, 6]);
     let bits: Vec<bool> = (0..64).map(|at| u64::from_le_bytes(number.0) >> at & 1 == 1).collect();

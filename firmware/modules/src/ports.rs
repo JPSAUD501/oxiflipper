@@ -3,6 +3,7 @@
 //! What the works of an area in several parts are done with. Whoever has the drivers gives all of it, whichever part it is.
 
 use oxiflipper_app::Tell;
+use oxiflipper_archive::WINDOW;
 use oxiflipper_area_badusb as badusb;
 use oxiflipper_area_diagnostics::job as diagnostics;
 use oxiflipper_area_files as files;
@@ -14,16 +15,16 @@ use oxiflipper_ports::{
     Power, Random, SerialBridge, SerialEar, Slot, Stop, Ticks, Wires,
     bench::{Air, Body, Cable, Coil, Inside, Reader},
 };
-use oxiflipper_update::Workspace;
 
 use crate::Begun;
 
 pub struct FilesPorts<'p> {
     pub card: &'p dyn Card,
-    pub images: &'p dyn Images,
+    /// None for a work of which [`may_open_image`](files::Work::may_open_image) says no.
+    pub images: Option<&'p dyn Images>,
     pub clock: &'p dyn Clock,
     /// Only the part that unpacks an archive uses it.
-    pub space: &'p mut Workspace,
+    pub window: &'p mut [u8; WINDOW],
 }
 
 impl FilesPorts<'_> {

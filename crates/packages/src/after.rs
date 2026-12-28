@@ -17,12 +17,32 @@ use crate::{
     look::read,
 };
 
+/// Whether the new firmware found what the one of before kept on the device.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Settings {
+    Kept,
+    /// Something is there that this firmware cannot read, so that is as if it was new.
+    Lost,
+}
+
 /// How the last update ended, when nobody told the person yet. It says so again at each start until [`told`].
 ///
 /// One that was asked for and that the updater said nothing about is told too. Either it never began, and failed before it
 /// read anything, or the card was gone when there was something to say. The journal in the flash knows which.
-pub async fn untold(card: &mut OnCard<'_, '_>, chip: Chip, journal: &State) -> Result<Option<Last>, Error> {
+pub async fn untold(
+    card: &mut OnCard<'_, '_>,
+    chip: Chip,
+    journal: &State,
+    settings: Settings,
+) -> Result<Option<Last>, Error> {
     if is_file(card, UNTOLD).await? {
+        let end = last(card, chip).await?;
+        let is_whole = end.as_ref().is_some_and(|last| last.result == Some(Outcome::Done) && last.problem.is_none());
+        if settings == Settings::Kept || !is_whole {
+            return Ok(end);
+        }
+        // The updater leaves the settings alone, so only the firmware that reads them can say it.
+        add(card, format_args!("Step: {}\nReason: {}\n", Step::Restore.name(), Reason::Damaged.name())).await?;
         return last(card, chip).await;
     }
     let Some(Waiting { place, is_from_here }) = waiting(card).await? else { return Ok(None) };
@@ -47,6 +67,14 @@ pub async fn untold(card: &mut OnCard<'_, '_>, chip: Chip, journal: &State) -> R
     save(card, LAST, text.as_str()).await?;
     save(card, UNTOLD, "").await?;
     last(card, chip).await
+}
+
+/// Adds lines to [`LAST`].
+async fn add(card: &mut OnCard<'_, '_>, lines: core::fmt::Arguments<'_>) -> Result<(), Error> {
+    let (mut file, mut there) = (card.open(LAST).await?, [0; LONGEST]);
+    let count = card.read(&mut file, 0, &mut there).await?;
+    let there = str::from_utf8(&there[..count]).unwrap_or_default().trim_end();
+    save(card, LAST, Text::<{ LONGEST + 48 }>::from_format(format_args!("{there}\n{lines}")).as_str()).await
 }
 
 /// The person knows how the last update ended. No update waits after this.

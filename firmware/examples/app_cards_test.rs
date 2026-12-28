@@ -212,7 +212,7 @@ unsafe impl Send for Theirs {}
 struct Parts {
     arena: Theirs,
     shared: &'static Shared,
-    keeper: &'static card::Keeper,
+    card: board::Card,
     display: display::Wires,
     panel: Panel,
     keys: keys::Wires,
@@ -230,11 +230,16 @@ fn start() -> SCB {
     calendar::start(services.clock, services.saved);
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
     let shared: &Shared = room(arena).write(shared);
-    let keeper: &card::Keeper = room(arena).write(card::keeper(card.detect, shared));
-    let parts = Parts { arena: Theirs(arena), shared, keeper, display, panel: identity.panel, keys, seat };
+    let parts = Parts { arena: Theirs(arena), shared, card, display, panel: identity.panel, keys, seat };
     interrupt::LCD.set_priority(interrupts::TASKS);
     EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(parts)));
     core
+}
+
+/// Made in the first task, because only what shares its executor may share this.
+#[inline(never)]
+fn keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena) -> &'static card::Keeper {
+    room(arena).write(card::keeper(card.detect, shared))
 }
 
 /// The first task, which starts the others: what they share is only made for one executor.
@@ -242,7 +247,8 @@ fn start() -> SCB {
 async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
-    let Parts { arena: Theirs(arena), shared, keeper, display, panel, keys, seat } = parts;
+    let Parts { arena: Theirs(arena), shared, card, display, panel, keys, seat } = parts;
+    let keeper = keeper(card, shared, arena);
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));

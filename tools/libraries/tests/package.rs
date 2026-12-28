@@ -37,7 +37,7 @@ fn library_at(row: usize) -> Option<String> {
     }
     let ticket = shell.order(|_| Some(1)).expect("it opens something");
     match shell.app().work_of(&ticket).expect("its screen is on") {
-        Work::Infrared(Remotes::Open { path }) => Some(path.as_str().to_owned()),
+        Work::Infrared(Remotes::Library { path }) => Some(path.as_str().to_owned()),
         Work::Files(_) => None,
         _ => panic!("row {row} opens neither"),
     }

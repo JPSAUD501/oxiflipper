@@ -373,9 +373,9 @@ fn a_recording_is_whole_when_it_is_stopped_and_none_is_lost_to_the_next() {
     let kept = format!("/ext/subghz/Autosave/{kept}");
     assert_eq!(stage.does(send(&kept, How::Times(1))), (Ok(()), vec![Found::Sent(1)]));
     let plays = room.device.radio.emitter.plays();
-    // The last two are both silence, and are one now.
-    let (sent, last) = (&plays[0].pulses, pulses.len() - 2);
-    assert_eq!((sent.len(), &sent[..last]), (last + 1, &pulses[..last]));
+    let sent = &plays[0].pulses;
+    // The last two are both silence, and nothing ended it.
+    assert_eq!(*sent, pulses[..pulses.len() - 2]);
 
     // With the sound and the pin on, it goes to both.
     let copies = Copies { on_speaker: true, on_pin: true };

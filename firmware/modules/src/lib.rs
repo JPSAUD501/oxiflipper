@@ -9,6 +9,8 @@
 #[macro_use]
 mod list;
 mod entry;
+mod key_pins;
+mod login_chip;
 #[cfg(feature = "code")]
 mod panic;
 mod ports;
@@ -24,7 +26,7 @@ use oxiflipper_area_find::Find;
 use oxiflipper_area_ibutton::Ibutton;
 use oxiflipper_area_infrared::Infrared;
 use oxiflipper_area_login::Login;
-use oxiflipper_area_look::{self as look, Look};
+use oxiflipper_area_look::Look;
 use oxiflipper_area_mods::Mods;
 use oxiflipper_area_nfc::{self as nfc, Nfc};
 use oxiflipper_area_pins::{self as pins, Pins};
@@ -37,7 +39,9 @@ use oxiflipper_ui::Ending;
 use oxiflipper_update::Workspace;
 
 pub use entry::{Begun, Head, Job, Panicked, Part, Works, ended};
+pub use key_pins::KeyPins;
 pub use list::Listed;
+pub use login_chip::{Curve, LoginChip};
 pub use ports::{Antenna, BadusbPorts, DiagnosticsPorts, FilesPorts, NfcPorts, PinsPorts};
 
 parts! {
@@ -83,9 +87,9 @@ parts! {
         1, "files-errands.mod", |job| async { job.ports.worker(job.stop, &job.tell).run_errand(job.work, job.held, job.permit).await };
         2, "files-jobs.mod", |job| async { job.ports.worker(job.stop, &job.tell).run_job(job.work, job.permit).await };
         3, "files-unpacking.mod", |job| async {
-            let FilesPorts { card, images, clock, space } = job.ports;
+            let FilesPorts { card, images, clock, window } = job.ports;
             let worker = files::Worker { card, images, clock, stop: job.stop, tell: &job.tell };
-            worker.run_unpacking(job.work, job.permit, space).await
+            worker.run_unpacking(job.work, job.permit, window).await
         };
     }
     Badusb, for<'p> BadusbPorts<'p> {
@@ -144,13 +148,8 @@ parts! {
     Find {
         0, "find.mod";
     }
-    Look, for<'p> look::Tools<'p, 'p> {
-        0, "look.mod", |job| async {
-            match job.stop.race(|| look::work(job.work, job.permit, job.ports, &job.tell)).await {
-                Ok(done) => ended(done),
-                Err(_) => Ending::Stopped,
-            }
-        };
+    Look {
+        0, "look.mod";
     }
     Update, for<'p> (packages::Ports<'p>, &'p mut Workspace) {
         0, "update.mod", |job| async {

@@ -407,7 +407,7 @@ impl Contact for Touch {
         }
     }
 
-    async fn be<K: Answering + Send>(&mut self, _: &impl Permit, key: &mut K) -> Infallible {
+    async fn be(&mut self, _: &dyn Permit, key: &mut (dyn Answering + Send)) -> Infallible {
         loop {
             poll_fn(|cx| {
                 self.0.waker.register(cx.waker());
@@ -430,7 +430,7 @@ impl Contact for Touch {
         }
     }
 
-    async fn talk(&mut self, _: &impl Permit, _: &mut impl Iterator<Item = Pulse>) -> Result<(), Late> {
+    async fn talk(&mut self, _: &dyn Permit, _: &mut dyn Iterator<Item = Pulse>) -> Result<(), Late> {
         pending().await
     }
 

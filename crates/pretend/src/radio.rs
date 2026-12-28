@@ -10,7 +10,7 @@ use oxiflipper_ports::{
 };
 use oxiflipper_signal::{Carrier, Pulse};
 
-use crate::{Clock, Ear, Emitter, packets::Air};
+use crate::{Clock, Ear, Emitter, air::Lane, packets::Air};
 
 /// A radio under 1 GHz. It hears what its ear is given, wherever it is tuned to, and notes what it sends. Where it can be
 /// tuned, with which registers, and what it may send is up to the same code as on the device.
@@ -91,9 +91,10 @@ impl Radio {
             copies: Cell::default(),
             signal: RefCell::default(),
         };
-        let emitter = Emitter::new(clock.clone());
+        let lane = Lane::default();
+        let (ear, emitter) = (Ear::of_radio(lane.clone()), Emitter::new(clock.clone(), lane, |_| true));
         let front = Front { emitter: emitter.clone(), now: Rc::new(now) };
-        Self { ear: Ear::of_radio(), emitter, front, air: Rc::default(), clock }
+        Self { ear, emitter, front, air: Rc::default(), clock }
     }
 
     /// Where it was tuned to last, in hertz.

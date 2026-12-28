@@ -49,7 +49,7 @@ pub use own::{OWN, OwnCheck, Show, write_own};
 pub use problem::{Part, Problem, Reason, Step};
 pub use progress::{COMPARE_PAGE, PUT_KILOBYTE, SAVE, WRITE_PAGE};
 pub use run::{End, LAST, PICTURES, UNTOLD, has_firmware, run};
-pub use settings::{BACKUP, Restored, SETTINGS, restore_settings, save_settings};
+pub use settings::{BACKUP, Restored, SETTINGS, check_settings, restore_settings, save_settings};
 pub use there::has_files;
 pub use trash::Trash;
 pub use work::{Desk, Workspace};

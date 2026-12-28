@@ -47,8 +47,8 @@ message TagReadResult {
   TagRead.Technology technology = 1;
   // Such as "mifare_classic_1k".
   string kind = 2 [(size) = {bytes: 32}];
-  // In hexadecimal, such as "04A1B2C3".
-  string id = 3 [(size) = {bytes: 20}];
+  // In hexadecimal, such as "04A1B2C3". A card of 125 kHz has up to twelve bytes.
+  string id = 3 [(size) = {bytes: 24}];
   // How many parts of it were read, of all there are: pages or blocks. Both are 0 for a card that has places of its own,
   // such as a DESFire: `tag.contents` says which of those need a key.
   uint32 read = 4;
@@ -174,6 +174,8 @@ message TagUseResult {
   // How often a reader asked for the number and got it. A 125 kHz reader asks with nothing but its field, so for those
   // cards it is how often a field came near.
   uint32 asked = 1;
+  // Another key was at the reader too when this ended, so nobody got a number.
+  bool is_crowded = 2;
 }
 
 // Writes a card or a key onto the blank that is held to the device. It loses what it had.

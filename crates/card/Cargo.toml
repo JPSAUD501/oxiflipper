@@ -10,11 +10,9 @@ publish.workspace = true
 [dependencies]
 embassy-futures.workspace = true
 embassy-sync.workspace = true
+oxiflipper-ports.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-turns.workspace = true
-
-[dev-dependencies]
-oxiflipper-ports.workspace = true
 
 [lints]
 workspace = true

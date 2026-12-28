@@ -21,6 +21,7 @@ code = ["dep:cortex-m"]
 # Only its critical section: what a card says from an interrupt is shared with the job by a lock.
 cortex-m = { version = "0.7.10", features = ["critical-section-single-core"], optional = true }
 oxiflipper-app.workspace = true
+oxiflipper-archive.workspace = true
 oxiflipper-area-badusb = { path = "../../areas/badusb" }
 oxiflipper-area-computer = { path = "../../areas/computer" }
 oxiflipper-area-diagnostics = { path = "../../areas/diagnostics" }
@@ -39,6 +40,8 @@ oxiflipper-nfc = { path = "../../protocols/nfc" }
 oxiflipper-packages.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
+oxiflipper-signal.workspace = true
+oxiflipper-u2f = { path = "../../protocols/u2f" }
 oxiflipper-ui.workspace = true
 oxiflipper-update.workspace = true
 

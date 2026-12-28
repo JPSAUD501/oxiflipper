@@ -232,7 +232,7 @@ unsafe impl Send for Theirs {}
 struct Parts {
     arena: Theirs,
     shared: &'static Shared,
-    keeper: &'static card::Keeper,
+    card: board::Card,
     keys: keys::Wires,
     seat: Seat,
 }
@@ -257,8 +257,7 @@ fn start() -> cortex_m::peripheral::SCB {
     calendar::start(services.clock, services.saved);
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
     let shared: &Shared = room(arena).write(shared);
-    let keeper: &card::Keeper = room(arena).write(card::keeper(card.detect, shared));
-    let parts = Parts { arena: Theirs(arena), shared, keeper, keys, seat };
+    let parts = Parts { arena: Theirs(arena), shared, card, keys, seat };
     interrupt::LCD.set_priority(interrupts::TASKS);
     EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(parts)));
     core
@@ -275,12 +274,19 @@ fn room<T>(arena: &Arena) -> &mut MaybeUninit<T> {
     unsafe { &mut *place.as_ptr() }
 }
 
+/// Made in the first task, because only what shares its executor may share this.
+#[inline(never)]
+fn keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena) -> &'static card::Keeper {
+    room(arena).write(card::keeper(card.detect, shared))
+}
+
 /// The first task, which starts the others: what they share is only made for one executor.
 #[embassy_executor::task]
 async fn begin(parts: Parts) {
     // SAFETY: this is a task of the executor, which never goes.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
-    let Parts { arena: Theirs(arena), shared, keeper, keys, seat } = parts;
+    let Parts { arena: Theirs(arena), shared, card, keys, seat } = parts;
+    let keeper = keeper(card, shared, arena);
     let pool: &Pool = defmt::unwrap!(cortex_m::singleton!(: Pool = Pool::new()));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
     let ports::files::Desks { front, guest, asked, .. } = platform::card::start(tasks, keeper, &Ticking);

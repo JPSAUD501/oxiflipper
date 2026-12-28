@@ -2,10 +2,10 @@
 
 use core::{cell::Cell, ops::ControlFlow};
 
+use oxiflipper_archive::WINDOW;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_ports::{Files, Path, ROOM, Stop};
 use oxiflipper_storage::{Error, File, Info};
-use oxiflipper_update::Workspace;
 
 use crate::{
     archive::Archive,
@@ -20,6 +20,10 @@ pub(crate) const HALF: &str = "/ext/.copy";
 
 /// Between two looks at the stop, and two steps of the bar.
 pub(crate) const PIECE: u64 = 16 * 1024;
+
+/// After so many bytes, what there is of a file is [kept](oxiflipper_ports::Saving::keep), so that no more than this is lost
+/// on a card that is pulled out. With larger clusters it is one of those.
+const KEPT: u64 = 64 * 1024;
 
 /// How a long job ended when nothing went wrong.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -182,6 +186,10 @@ impl Job<'_> {
                     saving.copy(&mut file, at..next).await?;
                     self.add(next - at);
                     at = next;
+                    // The last part is not, so a file that has its size is whole.
+                    if at < size && at.is_multiple_of(KEPT) {
+                        saving.keep().await?;
+                    }
                 }
                 saving.finish().await?;
             }
@@ -429,7 +437,7 @@ pub async fn merge(files: &mut Files<'_>, from: &str, to: &str) -> Result<u32, E
 
 /// Takes the files out of an archive into a new folder, which is there whole or not at all, and gives how many they were.
 /// It is a .tar, and [`archive_end`](crate::archive_end) says which ones can be packed as well. Those are unpacked in
-/// `space`. What `watch` hears is how much of the archive is done.
+/// `window`, whatever is in it. What `watch` hears is how much of the archive is done.
 ///
 /// [`Error::Corrupt`] is for what is no archive or is not whole, and [`Error::BadName`] for one with a name that the card
 /// cannot have, or that leads out of the folder.
@@ -437,13 +445,13 @@ pub async fn unpack(
     mut files: Between<'_, '_>,
     archive: &str,
     to: &str,
-    space: &mut Workspace,
+    window: &mut [u8; WINDOW],
     watch: Watch<'_>,
 ) -> Result<(End, u32), Error> {
     let goes_on = begin(files.to(), watch.has_begun).await?;
     let half = join(HALF, split(to).1).ok_or(Error::BadName)?;
     let mut count = 0;
-    let mut end = unpack_beside(&mut files, archive, half.as_str(), space, (watch, goes_on), &mut count).await;
+    let mut end = unpack_beside(&mut files, archive, half.as_str(), window, (watch, goes_on), &mut count).await;
     if end == Ok(End::Whole) {
         end = carry(files.to(), half.as_str(), to, &[]).await.map(|()| End::Whole);
     }
@@ -454,11 +462,11 @@ async fn unpack_beside(
     files: &mut Between<'_, '_>,
     archive: &str,
     half: &str,
-    space: &mut Workspace,
+    window: &mut [u8; WINDOW],
     (watch, goes_on): (Watch<'_>, bool),
     count: &mut u32,
 ) -> Result<End, Error> {
-    let mut archive = Archive::open(files.from(), archive, space).await?;
+    let mut archive = Archive::open(files.from(), archive, window).await?;
     make_way(files.to(), half).await?;
     let mut at = 0;
     while let Some((member, next)) = tar::next(files.from(), &mut archive, at).await? {
@@ -513,8 +521,13 @@ async fn unpack_beside(
             if watch.stop.is_stopped() {
                 return Ok(End::Stopped);
             }
-            from = archive.copy(&mut saving, from..end).await?;
+            let kept = member.at + (from - member.at).next_multiple_of(KEPT);
+            let next = if kept > from { kept } else { from + KEPT };
+            from = archive.copy(&mut saving, from..end.min(next)).await?;
             (watch.each)(archive.done(from));
+            if from < end && from == next {
+                saving.keep().await?;
+            }
         }
         saving.finish().await?;
     }

@@ -7,8 +7,10 @@ use core::{
 };
 
 use embassy_stm32::{
+    Peri,
     gpio::{self, Level},
     pac::{self, gpio::vals::Moder},
+    peripherals::PA7,
 };
 use embassy_sync::blocking_mutex::CriticalSectionMutex;
 use embassy_time::{Duration, Instant};
@@ -18,7 +20,7 @@ use oxiflipper_services::log::Level as Matters;
 
 use crate::{
     header::{
-        Header, Loose, Refusal,
+        self, Header, Loose, Refusal,
         converter::Converter,
         edges::{self, Edges, Line},
         five_volts,
@@ -87,6 +89,8 @@ struct Now<'b> {
     /// Edges are told with their time, and that needs the clocks.
     awake: Option<Held>,
     keeper: Option<Waker>,
+    /// The light of a module, which waits for A7 or has it.
+    light: Option<Waker>,
 }
 
 enum Lent {
@@ -113,6 +117,8 @@ enum Does<'b> {
     Nothing,
     Holds(Loose<'b>),
     Beats(Beats<'b>),
+    /// The [light](Kept::poll_light) has the pin.
+    Shines,
     /// Without a line, the changes are the ones that somebody saw by looking.
     Listens {
         _wire: Loose<'b>,
@@ -193,6 +199,7 @@ impl<'b> Kept<'b> {
             line_7: None,
             awake: None,
             keeper: None,
+            light: None,
         };
         Self { by: Holder::of(by), brings: Cell::new(brings), now: RefCell::new(now) }
     }
@@ -205,6 +212,27 @@ impl<'b> Kept<'b> {
             Poll::Pending
         })
         .await
+    }
+
+    /// A7 for the infrared light, out of what the job has. It is there as soon as whoever had it before made room, and there
+    /// is none when the job has not taken it, or lost it. What the job said of the pin holds again once this is dropped.
+    pub fn poll_light<'k>(&'k self, cx: &Context<'_>) -> Poll<Option<Shining<'k, 'b>>> {
+        self.with(|now| {
+            let loan = match &now.lent {
+                Lent::Here(loan) => loan,
+                Lent::Comes(_) => {
+                    now.light = Some(cx.waker().clone());
+                    return Poll::Pending;
+                }
+                Lent::Nothing | Lent::TakenAway(_) => return Poll::Ready(None),
+            };
+            now.does[Pin::A7 as usize] = Does::Nothing;
+            let pin = loan.lend::<PA7>().ok();
+            if pin.is_some() {
+                now.does[Pin::A7 as usize] = Does::Shines;
+            }
+            Poll::Ready(pin.map(|pin| Shining { pin: Some(pin), kept: self }))
+        })
     }
 
     /// With all that came or went since the last time.
@@ -229,6 +257,7 @@ impl<'b> Now<'b> {
                     for pin in every() {
                         self.act(pin, kept);
                     }
+                    self.light.take().into_iter().for_each(Waker::wake);
                 }
             },
             Lent::Here(loan) => {
@@ -276,6 +305,7 @@ impl<'b> Now<'b> {
         self.does = [const { Does::Nothing }; EVERY];
         (self.converter, self.line_7, self.awake) = (None, None, None);
         self.lent = Lent::Nothing;
+        self.light.take().into_iter().for_each(Waker::wake);
     }
 
     /// Does with the pin what the job said.
@@ -287,6 +317,7 @@ impl<'b> Now<'b> {
             self.line_7 = None;
         }
         let done = match (*told, &mut *does) {
+            (_, Does::Shines) => return,
             (Told::Nothing, _) => Ok(Does::Nothing),
             (Told::Drives(Drives::Wave { hertz, pulse }), Does::Beats(beats)) => {
                 if Duty::percent(pulse).is_some_and(|duty| beats.change(hertz, duty).is_ok()) {
@@ -502,6 +533,40 @@ impl Pins for &Kept<'_> {
         let now = &mut *self.now.borrow_mut();
         now.let_go();
         now.told = [Told::Nothing; EVERY];
+    }
+}
+
+/// A7 while the light of a module has it.
+pub struct Shining<'k, 'b> {
+    pin: Option<header::Lent<'static, PA7>>,
+    kept: &'k Kept<'b>,
+}
+
+impl Shining<'_, '_> {
+    pub fn pin(&mut self) -> Option<Peri<'_, PA7>> {
+        self.pin.as_mut().map(header::Lent::pin)
+    }
+
+    /// Whether the job has the pin no more, so the light has to go out. If not, the task is woken when that changes.
+    pub fn is_over(&self, cx: &Context<'_>) -> bool {
+        self.kept.with(|now| {
+            now.light = Some(cx.waker().clone());
+            !matches!(now.does[Pin::A7 as usize], Does::Shines)
+        })
+    }
+}
+
+impl Drop for Shining<'_, '_> {
+    fn drop(&mut self) {
+        self.pin = None;
+        self.kept.with(|now| {
+            now.light = None;
+            let does = &mut now.does[Pin::A7 as usize];
+            if matches!(does, Does::Shines) {
+                *does = Does::Nothing;
+                now.act(Pin::A7, self.kept);
+            }
+        });
     }
 }
 

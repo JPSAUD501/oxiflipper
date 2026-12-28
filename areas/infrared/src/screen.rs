@@ -14,8 +14,8 @@ use crate::{
 pub enum Screen {
     Root {
         selected: usize,
-        /// Something was learned and not saved, which is one more row. None until somebody looked.
-        waits: Option<bool>,
+        /// So many buttons were learned and not saved, which is one more row. None until somebody counted them.
+        waits: Option<usize>,
     },
     Kinds {
         selected: usize,
@@ -76,7 +76,7 @@ pub enum Screen {
     /// Of an air conditioner: the climate that was sent last, or would be the first.
     Climate {
         at: usize,
-        pressed: Option<Key>,
+        pressed: Option<Pressed>,
     },
     Details {
         scroll: Scroll,
@@ -110,7 +110,6 @@ pub enum Screen {
     },
     DeleteKey {
         at: usize,
-        looks: Option<Looks>,
         selected: usize,
     },
     Universal {
@@ -127,8 +126,7 @@ pub enum Screen {
         sent: u32,
         /// The last one that a program wants.
         to: Option<u32>,
-        /// The device that it is of, when the file says it.
-        model: Line,
+        models: Models,
     },
     NoneWorked {
         at: usize,
@@ -137,8 +135,12 @@ pub enum Screen {
     Tried {
         at: usize,
         number: u32,
+        selected: usize,
         is_sending: bool,
+        models: Models,
     },
+    /// What worked is a remote now, which has only some of its buttons.
+    SavedSome,
     Options {
         selected: usize,
         /// The person wants to know whether the module is there.
@@ -159,8 +161,8 @@ pub enum Screen {
         heading: Heading,
         trouble: Trouble,
         before: Goal,
-        /// What did not work, to do it again.
-        again: Option<(Write, Line)>,
+        /// What OK does about it.
+        again: Option<Again>,
     },
     /// All that is known of a problem in a file.
     Why {
@@ -168,6 +170,58 @@ pub enum Screen {
         before: Goal,
         scroll: Scroll,
     },
+}
+
+/// The devices that the last signals are of, when the file says it.
+#[derive(Clone, Default, Stays)]
+pub struct Models {
+    now: Line,
+    before: Line,
+    /// The first signal of each.
+    now_from: u32,
+    before_from: u32,
+    /// Nobody knows it of those after this one, because they did not go out.
+    last: u32,
+}
+
+impl Models {
+    /// From this signal on they are of another one.
+    pub fn change(&mut self, name: Line, from: u32) {
+        self.before = core::mem::replace(&mut self.now, name);
+        self.before_from = core::mem::replace(&mut self.now_from, from);
+    }
+
+    pub fn until(&self, last: u32) -> Self {
+        Self { last, ..self.clone() }
+    }
+
+    pub fn now(&self) -> &str {
+        self.now.as_str()
+    }
+
+    pub fn of(&self, number: u32) -> &str {
+        if number > self.last || number < self.before_from {
+            ""
+        } else if number < self.now_from {
+            self.before.as_str()
+        } else {
+            self.now.as_str()
+        }
+    }
+}
+
+/// A row of the question whether a signal worked.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TriedRow {
+    Test,
+    Save,
+    GoOn,
+    /// Which one it is, for whoever pressed a moment too late.
+    Signal,
+}
+
+impl TriedRow {
+    pub const ALL: [Self; 4] = [Self::Test, Self::Save, Self::GoOn, Self::Signal];
 }
 
 /// What a program wants to send.
@@ -196,8 +250,21 @@ pub enum Asked {
 #[derive(Clone, Stays)]
 pub enum Heading {
     Words(Words),
-    /// The number of the button that cannot be sent, from 0.
+    /// The number of the button that cannot be sent, from 0. OK learns it again.
     Damaged(usize),
+}
+
+/// What did not work, to do it again.
+#[derive(Clone, Stays)]
+pub enum Again {
+    Save(Write, Line),
+    /// The button of a remote that a key sends once.
+    Send {
+        key: Key,
+        at: usize,
+    },
+    /// This name is taken, so the person types another.
+    Name(Naming, Line),
 }
 
 /// A screen to go to, with nothing on it that would be lost.
@@ -210,6 +277,8 @@ pub enum Goal {
     Learned,
     /// The remote itself: its pad, its climates or all of its buttons.
     Remote,
+    /// The buttons that the remote lacks, to learn them.
+    Rest,
     Keys(usize),
     Details,
     Edit(usize),
@@ -352,20 +421,26 @@ pub enum KeyRow {
     Delete,
 }
 
+/// A row of the menu of a remote. What most people come for is at the top.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum EditRow {
     Add,
-    Button,
-    Order,
     Rename,
     Favorite,
+    Button,
+    Order,
     Place,
     Delete,
 }
 
 impl EditRow {
     pub const ALL: [Self; 7] =
-        [Self::Add, Self::Button, Self::Order, Self::Rename, Self::Favorite, Self::Place, Self::Delete];
+        [Self::Add, Self::Rename, Self::Favorite, Self::Button, Self::Order, Self::Place, Self::Delete];
+
+    /// The menu, back on this row.
+    pub const fn goal(self) -> Goal {
+        Goal::Edit(self as usize)
+    }
 }
 
 /// A row of the list of all buttons.
@@ -399,7 +474,7 @@ pub const LIBRARIES: [Library; 9] = {
         library("fans.ir", Both("Fan", "Ventilador"), Kind::Fan),
         library("bluray_dvd.ir", Both("Blu-ray", "Blu-ray"), Kind::Player),
         Library { file: "monitor.ir", words: Both("Monitor", "Monitor"), icon: Icon::Computer, kind: Kind::Any },
-        Library { file: "digital_sign.ir", words: Both("Sign", "Painel"), icon: Icon::Eye, kind: Kind::Any },
+        Library { file: "digital_sign.ir", words: Both("Sign", "Letreiro"), icon: Icon::Eye, kind: Kind::Any },
     ]
 };
 

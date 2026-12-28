@@ -4,7 +4,7 @@ use std::{format, string::String, vec, vec::Vec};
 
 use oxiflipper_design::{
     self as design, Action, Animation, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Edit,
-    Face, Fact, Found, Frame, Graph, Icon, Journey, Key, List, Marks, Message, Moment, Name, Pad, Page, Picture,
+    Face, Fact, Found, Frame, Graph, Hold, Icon, Journey, Key, List, Marks, Message, Moment, Name, Pad, Page, Picture,
     Portrait, Progress, Question, Reached, Reading, Row, Scroll, Side, Signal, Tabs, Text, Touch, Turn, Value, View,
 };
 use oxiflipper_hash::sha256;
@@ -111,6 +111,8 @@ fn each_screen(icons: &[Icon], each: &mut dyn FnMut(&View<'_>)) {
         Picture::Ended(design::Ending::Half, design::Scene::Copies),
         Picture::Rings("07:30"),
         Picture::Act(design::Act::Balances(Icon::Card)),
+        Picture::Hold(Hold::KeyReader),
+        Picture::Holding(Hold::Card),
     ] {
         say(Content::Message(message(picture)));
         say(Content::Invite(message(picture)));
@@ -136,7 +138,14 @@ fn each_screen(icons: &[Icon], each: &mut dyn FnMut(&View<'_>)) {
     }
     let facts = [Fact::new("Modo", "Frio"), Fact { name: "Vento", value: LONG, sideways: true }];
     for pressed in [Some(Key::Up), None] {
-        say(Content::Value(Value { number: "23", facts: &facts, state: "Ligado", sends: true, pressed }));
+        say(Content::Value(Value {
+            number: "23",
+            facts: &facts,
+            state: "Ligado",
+            is_off: false,
+            sends: true,
+            pressed,
+        }));
     }
     let mut dial = Dial::new("433.92");
     dial.press(Key::Right);
@@ -528,7 +537,7 @@ fn what_version_1_says_stays_as_it_is() {
         [each_event(), each_news(), each_request(), each_did(), screens, vec![card], nfc::each_answer()].map(hash);
     assert_eq!(
         found,
-        ["6ed22093", "a0194ae1", "f5df5317", "e5f3ff60", "bbc3c5da", "99e49ba7", "8e319559"],
+        ["6ed22093", "a0194ae1", "f5df5317", "e5f3ff60", "1cb1ad31", "99e49ba7", "8e319559"],
         "what it hears, is told, asks for, did and shows, its card, and what it is answered"
     );
 }

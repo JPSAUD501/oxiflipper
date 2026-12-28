@@ -2,7 +2,7 @@
 
 //! What only reads.
 
-use core::ops::ControlFlow;
+use core::{ops::ControlFlow, pin::pin};
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, Text};
@@ -29,7 +29,7 @@ const OURS: [&str; 2] = ["/ext/oxiflipper", "/ext/asset_packs"];
 impl Worker<'_> {
     /// The works of the first part. None of them changes anything.
     pub async fn look(&self, work: &Work, held: &mut Held) -> Ending {
-        ending(self.begin_to_look(work, held).await)
+        ending(pin!(self.begin_to_look(work, held)).await)
     }
 
     async fn begin_to_look(&self, work: &Work, held: &mut Held) -> Done {
@@ -47,7 +47,7 @@ impl Worker<'_> {
             Work::Read { path, .. } | Work::Details { path, id: None } => self.image_of(path.as_str(), false).await?,
             _ => None,
         };
-        self.with(image, async |on| on.look(work, held).await).await
+        pin!(self.with(image, async |on| pin!(on.look(work, held)).await)).await
     }
 }
 

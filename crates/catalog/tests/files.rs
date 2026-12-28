@@ -14,6 +14,7 @@ use std::{
 };
 
 use oxiflipper_app::{Job, Needs, News, Runner};
+use oxiflipper_archive::WINDOW;
 use oxiflipper_area_files::{self as area, Found as Fact, Worker};
 use oxiflipper_area_scripts::{Found as OfScript, Uses, Work as InScripts};
 use oxiflipper_catalog::{Found, Work};
@@ -24,8 +25,7 @@ use oxiflipper_protocol::oxi::{
     Effect, FileCopy, FileDelete, FileMove, JobFound, OnTaken, ProblemCode, Request, ScreenContent, ScreenRow,
 };
 use oxiflipper_storage::{BLOCK, Block, Blocks, Fault, Storage};
-use oxiflipper_ui::{App as _, Arrow, Ending, Language, Order, Permit, SdCard, Target, Told};
-use oxiflipper_update::Workspace;
+use oxiflipper_ui::{App as _, Arrow, Ending, Language, Order, Permit, SdCard, Target, Told, Waited};
 
 use crate::device;
 
@@ -54,7 +54,7 @@ struct World {
 struct Desks {
     card: Desk,
     of_image: Desk,
-    images: ImageSlot,
+    images: ImageSlot<'static>,
 }
 
 impl Desks {
@@ -85,7 +85,7 @@ async fn does(
         0 => worker.look(work, held).await,
         1 => worker.run_errand(work, held, permit).await,
         2 => worker.run_job(work, permit).await,
-        _ => worker.run_unpacking(work, permit, &mut Box::new(Workspace::new())).await,
+        _ => worker.run_unpacking(work, permit, &mut Box::new([0; WINDOW])).await,
     }
 }
 
@@ -173,7 +173,7 @@ impl World {
                 let (running, ()) = runner.next().await;
                 let tell = running.tell();
                 let Desks { card, images, .. } = &desks;
-                let worker = Worker { card, images, clock, stop: running.stop(), tell: &tell };
+                let worker = Worker { card, images: Some(images), clock, stop: running.stop(), tell: &tell };
                 ending.set(running.run(clock, || does(part, &worker, work, held, order.permit.as_ref())).await);
             });
             tasks.add(async {
@@ -233,6 +233,7 @@ impl Port {
             return asked;
         }
         self.wait(LOADS_MS);
+        assert_eq!(self.device.shell.waited(), Some(Waited::There));
         self.device.ask(number, request, None)
     }
 
@@ -754,7 +755,8 @@ fn copy_with_the_card_out(files: &[(&str, &[u8])], to: &str) -> Port {
         card.fail_after(120, Fault::Gone);
         let (running, ()) = runner.next().await;
         let tell = running.tell();
-        let worker = Worker { card: &desks.card, images: &desks.images, clock, stop: running.stop(), tell: &tell };
+        let Desks { card, images, .. } = &desks;
+        let worker = Worker { card, images: Some(images), clock, stop: running.stop(), tell: &tell };
         let mut held = area::Held::default();
         ending.set(running.run(clock, || does(part, &worker, work, &mut held, order.permit.as_ref())).await);
     });

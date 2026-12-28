@@ -3,7 +3,6 @@
 use core::{convert::Infallible, future::pending};
 
 use embassy_futures::select::{Either, select};
-use embassy_stm32::peripherals::PA7;
 use oxiflipper_app::{Needs, Tell};
 use oxiflipper_area_diagnostics::{
     Found, Held, What, Work,
@@ -37,7 +36,7 @@ use crate::{
         card_reader::CardRole,
         clock::Ticking,
         ear::InfraredEar,
-        emitter::{InfraredLight, Lamp},
+        emitter::{InfraredLight, Lamp, ModulePin},
         radio::{
             half::{Half, Side},
             wire::{DataWire, Outlets},
@@ -251,7 +250,6 @@ impl Test<'_> {
         let bench = &mut *bench;
         let parts = Parts::pin(Pin::A7);
         let loan = self.pins(parts).await?;
-        let mut pin = loan.lend::<PA7>().map_err(|_| Refused::Failed)?;
         let lane = Lane::new(Dma {
             first: bench.dma2_channel_1.reborrow(),
             second: bench.dma2_channel_2.reborrow(),
@@ -259,7 +257,7 @@ impl Test<'_> {
         });
         let lamp = || Lamp::Module;
         let mut light =
-            InfraredLight::new(bench.timer_1.reborrow(), &mut bench.infrared_out, Some(pin.pin()), &lane, &lamp);
+            InfraredLight::new(bench.timer_1.reborrow(), &mut bench.infrared_out, ModulePin::Loan(&loan), &lane, &lamp);
         self.go_on_pins(Ports { pin: &mut light, ..idle.ports(self) }, held, &loan, parts).await
     }
 

@@ -161,6 +161,11 @@ impl Cable {
         self.until(|wire| wire.endpoints.get_mut(&address)?.packets.pop_front()).await
     }
 
+    /// Whether it took all that waits for it there.
+    pub fn has_all(&self, address: u8) -> bool {
+        self.0.borrow().endpoints[&address].packets.is_empty()
+    }
+
     pub async fn write(&self, address: u8, packet: &[u8]) {
         self.until(|wire| {
             let endpoint = wire.endpoints.get_mut(&address)?;

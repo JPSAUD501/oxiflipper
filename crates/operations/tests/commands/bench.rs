@@ -252,8 +252,13 @@ async fn work(room: &Room) {
                     power: &mut power,
                     permit,
                 });
-                let ports =
-                    infrared::Ports { files: Files::new(&room.desks[0]), ear: &mut ear, out, pins: &mut pins, clock };
+                let ports = infrared::Ports {
+                    files: Files::new(&room.desks[0]),
+                    ear: Some(&mut ear),
+                    out,
+                    pins: &mut pins,
+                    clock,
+                };
                 doing.run(ports, &mut held, clock).await;
             }
             Due::Ibutton(doing) => {

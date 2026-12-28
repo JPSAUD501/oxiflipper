@@ -13,19 +13,21 @@ use crate::{Ear, Fault, Late, Permit};
 /// The pins that a contact key is held to. It is one wire that anybody can pull low, so whoever has it does one of these
 /// at a time.
 ///
-/// It is not a `dyn`, as the other ports are: a key answers in an interrupt, and which one it is has to be known there.
+/// It is not a `dyn`, as the other ports are, because each wait has a driver in it that does what is due in microseconds. So
+/// whoever has the drivers begins it for code that is somewhere else (docs/architecture/modules.md). What it gets is a `dyn`,
+/// and has to be: the key of such code answers in an interrupt of the driver.
 pub trait Contact {
     /// Pulls the wire once, and says whether it was high at the look. Without a look it says yes.
     fn pull(&mut self, pull: Pull) -> impl Future<Output = bool>;
 
     /// Is a key for whoever pulls the wire, until this is dropped.
-    fn be<K: Answering + Send>(&mut self, permit: &impl Permit, key: &mut K) -> impl Future<Output = Infallible>;
+    fn be(&mut self, permit: &dyn Permit, key: &mut (dyn Answering + Send)) -> impl Future<Output = Infallible>;
 
     /// Is a key that talks by itself: it says all of these pulses, and lets go of the wire while one is high.
     fn talk(
         &mut self,
-        permit: &impl Permit,
-        pulses: &mut impl Iterator<Item = Pulse>,
+        permit: &dyn Permit,
+        pulses: &mut dyn Iterator<Item = Pulse>,
     ) -> impl Future<Output = Result<(), Late>>;
 
     /// Hears the keys that talk by themselves.

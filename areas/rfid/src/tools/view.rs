@@ -3,7 +3,7 @@
 //! What each screen of this part looks like.
 
 use oxiflipper_design::{
-    Action, Content, Detail, Dialing, Icon, Label, Line, List, Message, Name, Picture, Progress, Row, View,
+    Action, Content, Detail, Dialing, Hold, Icon, Label, Line, List, Message, Name, Picture, Progress, Row, View,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_tags::{commands, why};
@@ -12,19 +12,20 @@ use oxiflipper_ui::{Both, Choice, Language, Shown, Sight, Target, words::common}
 use super::{number_rows, recording_menu};
 use crate::{
     Kind, Options, Rfid,
-    card::{BYTES, LOOKS_WRONG, hex, numbers, stem, wrong},
+    card::{BYTES, LOOKS_WRONG, bytes, numbers, stem, wrong},
     screen::{Place, Recordings, Screen},
     view::{DONE, HOLD_STILL, LOADING, SENDING, TO_BACK, TO_READER, WORKING, list, message, show_any},
 };
 
 const TYPE: Both = Both("Type", "Tipo");
+const NEW: Both = Both("New", "Novo");
 const CHOOSE: Both = Both("Choose", "Escolher");
 
 const RECORDINGS: Both = Both("Recordings", "Gravações");
 const RECORD: Both = Both("Record", "Gravar");
 const TEN_SECONDS: Both = Both("It takes 10 seconds", "Leva 10 segundos");
-const FIRST_OF_2: Both = Both("1 of 2", "1 de 2");
-const SECOND_OF_2: Both = Both("2 of 2", "2 de 2");
+const FIRST_OF_2: Both = Both("Part 1 of 2", "Parte 1 de 2");
+const SECOND_OF_2: Both = Both("Part 2 of 2", "Parte 2 de 2");
 const RECORDED: Both = Both("Recorded", "Gravado");
 const NOT_RECORDED: Both = Both("Not recorded", "Não gravou");
 const TOO_SLOW: Both = Both("The SD card is too slow", "O cartão SD é lento");
@@ -52,11 +53,11 @@ pub(crate) fn show(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) 
             let content = Content::Dial(Dialing { dial, unit: "", note: note.as_str() });
             to.view("number", &View { action, ..View::new(sight.say(number.words), content) });
         }
-        Screen::Bytes { keyboard, at } => {
+        Screen::Bytes { keyboard, of } => {
             let words = commands(language, DONE, LOOKS_WRONG);
-            let number = at.and_then(|at| area.draft.and_then(|draft| numbers(&draft).nth(at)));
-            let (id, title) = number.map_or(("bytes", BYTES), |number| ("number", number.words));
-            to.view(id, &View::new(sight.say(title), Content::Keyboard { keyboard, words }));
+            let number = of.and_then(|at| numbers(&area.draft?).nth(at));
+            let (name, title) = number.map_or(("bytes", BYTES), |number| ("number", number.words));
+            to.view(name, &View::new(sight.say(title), Content::Keyboard { keyboard, words }));
         }
         Screen::Recordings(recordings) => show_recordings(recordings, to, sight),
         Screen::Record { percent, .. } => {
@@ -81,7 +82,8 @@ pub(crate) fn show(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) 
         }
         Screen::Sending { skips, .. } => {
             let (heading, body) = if *skips { (SKIPS, TOO_SLOW) } else { (SENDING, TO_READER) };
-            let content = Content::Message(message(Picture::Emitting(Icon::Card), sight.say(heading), sight.say(body)));
+            let content =
+                Content::Message(message(Picture::Holding(Hold::Reader), sight.say(heading), sight.say(body)));
             let back = Some(sight.say(common::STOP));
             to.view("send", &View { back, ..View::new(Name(name.as_str()), content) });
         }
@@ -95,7 +97,8 @@ pub(crate) fn show(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) 
         }
         Screen::NoCard => {
             let message = message(Picture::Icon(Icon::Eye), sight.say(NOTHING_FOUND), sight.say(CAN_BE_SENT));
-            to.view("no.card", &View::new(sight.say(WHICH_CARD), Content::Message(message)));
+            let action = Some(Action::press(sight.say(common::SEND)).sends().commits());
+            to.view("no.card", &View { action, ..View::new(Name(name.as_str()), Content::Message(message)) });
         }
         Screen::Kinds { .. } => {
             let content = Content::Message(message(Picture::Icon(Icon::Card), sight.say(WORKING), ""));
@@ -120,11 +123,11 @@ fn show_place(area: &Rfid, place: Place, name: &str, to: &mut Shown<'_>, sight: 
                     None => row,
                 });
             };
-            to.view("add.type", &View::new(sight.say(TYPE), list(Kind::ALL.len(), selected, &row)));
+            to.view("add.type", &View::new(sight.say(NEW), list(Kind::ALL.len(), selected, &row)));
         }
         Place::RecordReady => {
             let content =
-                Content::Invite(message(Picture::Icon(Icon::Card), sight.say(TO_BACK), sight.say(TEN_SECONDS)));
+                Content::Invite(message(Picture::Hold(Hold::Card), sight.say(TO_BACK), sight.say(TEN_SECONDS)));
             let action = Some(Action::press(sight.say(RECORD)).commits());
             to.view("record.ready", &View { action, ..View::new(sight.say(RECORD), content) });
         }
@@ -149,11 +152,11 @@ fn show_numbers(area: &Rfid, selected: usize, to: &mut Shown<'_>, sight: &Sight<
         }
         let mut numbers = numbers(&draft);
         if let Some(number) = numbers.nth(at) {
-            let value = number.text();
+            let value = number.shown();
             return show(Row::new(sight.say(number.words), change).detail(Detail::Text(Name(value.as_str()).into())));
         }
         if at + 2 + usize::from(wrong(&draft).is_some()) == count {
-            let bytes = hex(draft.data());
+            let bytes = bytes(&draft);
             return show(Row::new(sight.say(BYTES), change).detail(Detail::Text(Name(bytes.as_str()).into())));
         }
         let what = wrong(&draft).map_or("", |what| sight.say(what));

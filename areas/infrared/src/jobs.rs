@@ -9,9 +9,9 @@ use oxiflipper_app::Tell;
 use oxiflipper_design::Line;
 use oxiflipper_files::{Header, Part, Place};
 use oxiflipper_infrared::{Edit as Change, Editor, File as Kind, KINDS, Message, Signal, SignalReader, model, name};
-use oxiflipper_ports::{Clock, Ear, Files, Folder, Path, Pins, Saving, Sender, Stop, Stopped, Unsent};
+use oxiflipper_ports::{Clock, Ear, Files, Folder, Path, Pins, Saving, Stop, Stopped};
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_signal::{Carrier, Repeat};
+use oxiflipper_signal::Carrier;
 use oxiflipper_storage::{Error, File};
 use oxiflipper_ui::{Ending, card_code};
 
@@ -50,7 +50,9 @@ const APART: u64 = 50;
 /// What a work may use of the device.
 pub struct Ports<'p> {
     pub files: Files<'p>,
-    pub ear: &'p mut dyn Ear,
+    /// None for a work that does not listen.
+    pub ear: Option<&'p mut dyn Ear>,
+    /// None for one that nobody may send for.
     pub out: Option<Out<'p>>,
     pub pins: &'p mut dyn Pins,
     pub clock: &'p dyn Clock,
@@ -346,18 +348,17 @@ async fn go_out(
 ) -> Result<()> {
     let clock = unlit.clock;
     let mut lit = unlit.choose(tell).await?;
-    let sender = &mut lit.sender;
     match how {
-        How::Held => play(sender, signal, is_toggled, &mut || stop.is_wanted()).await,
+        How::Held => lit.play(signal, is_toggled, &mut || stop.is_wanted(), tell).await,
         How::For(length) => {
             let end = clock.now() + u64::from(length);
-            play(sender, signal, is_toggled, &mut || stop.is_wanted() && clock.now() < end).await?;
+            lit.play(signal, is_toggled, &mut || stop.is_wanted() && clock.now() < end, tell).await?;
             tell.progress(1, 1);
             if stop.is_wanted() { Ok(()) } else { Err(Failure::Stopped) }
         }
         How::Times(times) => {
             for sent in 1..=times {
-                play(sender, signal, is_toggled ^ (sent % 2 == 0), &mut || false).await?;
+                lit.play(signal, is_toggled ^ (sent % 2 == 0), &mut || false, tell).await?;
                 tell.progress(sent, times);
                 if sent == times {
                     break;
@@ -370,20 +371,6 @@ async fn go_out(
             Ok(())
         }
     }
-}
-
-async fn play(
-    sender: &mut Sender<'_>,
-    signal: &Signal<'_>,
-    is_toggled: bool,
-    is_wanted: &mut dyn FnMut() -> bool,
-) -> Result<()> {
-    let mut codes = Repeat::new(signal.play(is_toggled), signal.least_sends(), is_wanted);
-    sender.play(signal.carrier(), &mut codes).await.map_err(|unsent| match unsent {
-        Unsent::Stopped => Failure::Stopped,
-        Unsent::Late => Reason::Late.into(),
-        Unsent::Source(never) => match never {},
-    })
 }
 
 /// Its place, from 0, and what it is. "#12" is the twelfth one, when none is called that. Without a name it is the only

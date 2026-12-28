@@ -2,9 +2,9 @@
 
 //! A .tar archive, block by block, as POSIX.1-2017 describes it under "pax", with the long names of GNU tar.
 
+use oxiflipper_archive::header;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_storage::Error;
-use oxiflipper_update::header;
 
 use crate::archive::{Archive, Reads};
 
