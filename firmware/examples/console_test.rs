@@ -5,7 +5,8 @@
 //! an interface here that is as small as can be: a square for each key, dark while it is down, and OK and Back for what
 //! the person is asked. While a finger holds Up, a job has the card.
 //!
-//! A computer can write to the card and delete from it, once OK is pressed.
+//! A computer can write to the card and delete from it, once OK is pressed, and with `bt` it can have the radio of the second
+//! core send. A package is only installed after another OK. In the emulator there is no air, and on a device there is.
 
 #![no_std]
 #![no_main]
@@ -18,9 +19,10 @@ use cortex_m::asm;
 use defmt_rtt as _;
 use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::select::select3;
-use embassy_stm32::{interrupt, interrupt::InterruptExt};
+use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals::IPCC};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::Timer;
+use oxiflipper_bluetooth::{Address, Name, information};
 use oxiflipper_design::{Area, Canvas, Frame, Ink, Key, Moment, Turn};
 use oxiflipper_device::Move;
 use oxiflipper_link::MOST_PAIRINGS;
@@ -28,7 +30,11 @@ use oxiflipper_parts::{
     identity::{Identity, Panel},
     keys::Contacts,
 };
+use oxiflipper_ports::{Desk, Permit};
+use oxiflipper_second_core::{About, Me, Shelf};
 use oxiflipper_services::log::Level;
+use oxiflipper_storage::Stamp;
+use oxiflipper_updating::Reader;
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
@@ -80,15 +86,21 @@ mod platform {
     pub mod ending;
     pub mod factory_keys;
     pub mod plug;
+    pub mod roles;
 }
 #[path = "../src/ports"]
 mod ports {
+    pub mod battery;
     pub mod built;
     pub mod clock;
     pub mod device;
     pub mod files;
+    pub mod machine;
     pub mod store;
+    pub mod tester;
     pub mod unpacking;
+    pub mod update;
+    pub mod updating;
 }
 #[path = "../src/power.rs"]
 mod power;
@@ -130,12 +142,18 @@ use arena::Arena;
 use board::Board;
 use platform::{
     cable::Users,
-    console::{Console, Memory, Question},
+    console::{Console, Doors, Memory, Question},
     ending,
+    roles::Roles,
 };
 use ports::{
     device::{Files, Own},
+    files::Desks,
+    machine::{self, Machine},
     store::{self, Store},
+    tester::Tester,
+    update::Updates,
+    updating::{self, Updating},
 };
 use shared::Shared;
 
@@ -145,7 +163,7 @@ struct Report {
     mark: [u8; 16],
     /// How many bytes the console has, with all of its buffers.
     size: AtomicU32,
-    /// 0 for none, 1 for a command and 2 for a program.
+    /// 0 for none, 1 for a command, 2 for a program and 3 for a package.
     question: AtomicU32,
     /// 0 for nobody, 1 for one that Back does not stop and 2 for one that it does.
     acting: AtomicU32,
@@ -188,6 +206,7 @@ struct Parts {
     keeper: &'static card::Keeper,
     display: display::Wires,
     keys: keys::Wires,
+    mailbox: Peri<'static, IPCC>,
 }
 
 /// What `main` has on the stack is never free again, so it has nothing.
@@ -208,7 +227,7 @@ fn take_apart() -> Parts {
     let identity: &Identity = defmt::unwrap!(cortex_m::singleton!(: Identity = board.identity));
     let keeper: &card::Keeper =
         defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
-    Parts { shared, identity, keeper, display: board.display, keys: board.keys }
+    Parts { shared, identity, keeper, display: board.display, keys: board.keys, mailbox: board.mailbox }
 }
 
 /// The first task, which starts the others: what they share is only made for one executor.
@@ -216,11 +235,18 @@ fn take_apart() -> Parts {
 async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
-    let Parts { shared, identity, keeper, display, keys } = parts;
+    let Parts { shared, identity, keeper, display, keys, mailbox } = parts;
     let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)));
     let users: &Users = defmt::unwrap!(cortex_m::singleton!(: Users = Users::new()));
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
-    let console = console(shared, identity, keeper, arena);
+    let machine: &Machine = defmt::unwrap!(cortex_m::singleton!(
+        : Machine = Machine::new(*identity, store, keeper, shared.bluetooth, arena, shared)
+    ));
+    let updating: &Updating =
+        defmt::unwrap!(cortex_m::singleton!(: Updating = Updating::new(Updates::new(machine, arena), arena)));
+    let roles: &Roles =
+        defmt::unwrap!(cortex_m::singleton!(: Roles = Roles::new(shared.bluetooth, &shared.random, about(), me())));
+    let console = console(shared, identity, keeper, arena, roles, updating);
     tasks.spawn(defmt::unwrap!(calendar::run()));
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
@@ -233,6 +259,11 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(platform::plug::run(users)));
     tasks.spawn(defmt::unwrap!(platform::cable::run(users, &shared.cable, arena, console)));
     tasks.spawn(defmt::unwrap!(serve(console)));
+    tasks.spawn(defmt::unwrap!(bluetooth::run(mailbox, &shared.second_core, &shared.random, shared.bluetooth)));
+    tasks.spawn(defmt::unwrap!(own(roles, store)));
+    tasks.spawn(defmt::unwrap!(machine::run(machine)));
+    let Desks { asked, .. } = platform::card::start(tasks, keeper, &ports::clock::Ticking);
+    tasks.spawn(defmt::unwrap!(updating::run(updating, asked)));
 }
 
 /// Apart from the first task, which would keep the room for all of it.
@@ -242,13 +273,41 @@ fn console(
     identity: &'static Identity,
     keeper: &'static card::Keeper,
     arena: &'static Arena,
+    roles: &'static Roles,
+    updating: &'static Updating,
 ) -> &'static Console {
     let own: &Own = defmt::unwrap!(cortex_m::singleton!(: Own = Own::new(shared, identity, arena)));
     let files: &Files = defmt::unwrap!(cortex_m::singleton!(: Files = Files::new(keeper, identity, arena)));
     let memory = defmt::unwrap!(cortex_m::singleton!(: Memory = Memory::new()));
-    let console = Console::new(memory, own, files, &shared.random, [None; MOST_PAIRINGS], 1);
+    let doors = Doors { own, files, tester: Tester::new(roles), updating };
+    let console = Console::new(memory, doors, &shared.random, [None; MOST_PAIRINGS], 1);
     defmt::unwrap!(cortex_m::singleton!(: Console = console))
 }
+
+#[embassy_executor::task]
+async fn own(roles: &'static Roles, store: &'static Store) {
+    // Nobody says that there is a card, so nothing is asked here.
+    let desk = Desk::new();
+    let giver = defmt::unwrap!(roles.bluetooth().giver());
+    // Without a test the phones find the device.
+    roles.set_phones(true);
+    roles.run(giver, Shelf::new(store, &desk), || Stamp::EARLIEST).await
+}
+
+fn me() -> Me {
+    Me { address: Address::of_chip(bluetooth::chip()), name: Name::new("Oxi"), case: None }
+}
+
+fn about() -> About {
+    About {
+        software: information::software_revision("0123abcd", "console-test", "1", "25-12-2026"),
+        protocol: Name::new("0.25"),
+    }
+}
+
+/// OK was pressed for the package.
+struct Pressed;
+impl Permit for Pressed {}
 
 #[embassy_executor::task]
 async fn serve(console: &'static Console) {
@@ -287,6 +346,7 @@ async fn screen(
                 None => 0,
                 Some(Question::Command(_)) => 1,
                 Some(Question::Program(_)) => 2,
+                Some(Question::Install) => 3,
             },
             Relaxed,
         );
@@ -329,6 +389,9 @@ async fn screen(
         if is_by_finger {
             match key {
                 Key::Up => HOLDS.signal(is_down),
+                Key::Ok if is_down && question == Some(Question::Install) => {
+                    console.install(&Pressed, Reader::default())
+                }
                 Key::Ok if is_down => console.answer(true),
                 Key::Back if is_down && question.is_some() => console.answer(false),
                 Key::Back if is_down && acting.is_some_and(|acting| acting.is_for_back) => console.stop(),

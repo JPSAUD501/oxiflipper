@@ -25,9 +25,10 @@ macro_rules! icons {
 
 impl Icon {
     pub const SIZE: i32 = 9;
+    /// The mark of OK, for what a press of it does.
+    pub const PRESS: Drawing<'static> = crate::action::PRESS;
     /// The mark on the Back key.
-    pub(crate) const BACK: Drawing<'static> =
-        drawing!("..#...." ".##...." "######." ".##...#" "..#...#" "......#" "..####.");
+    pub const BACK: Drawing<'static> = drawing!("..#...." ".##...." "######." ".##...#" "..#...#" "......#" "..####.");
 }
 
 icons! {

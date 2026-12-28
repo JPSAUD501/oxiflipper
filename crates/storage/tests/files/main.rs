@@ -1008,6 +1008,23 @@ fn a_link_across_two_blocks_leads_nowhere_until_it_is_whole() {
     }
 }
 
+/// A link that lies across two blocks passes over most of the free clusters, and they are still there for the next one.
+#[test]
+fn a_file_that_grows_bit_by_bit_gets_all_the_room() {
+    for (name, image) in cards().filter(|(name, _)| *name != "fat32") {
+        let (_, mut files) = mounted(image);
+        let mut file = run(files.create("long")).unwrap();
+        let bytes = text(1, 512);
+        let error = loop {
+            let end = file.size();
+            if let Err(error) = run(files.write(&mut file, end, &bytes)) {
+                break error;
+            }
+        };
+        assert_eq!((error, run(files.space()).unwrap().free), (Error::Full, 0), "{name}");
+    }
+}
+
 /// When none of the clusters that are left can follow the last one, only what needs that is refused.
 #[test]
 fn a_file_that_cannot_grow_can_still_be_saved_again() {

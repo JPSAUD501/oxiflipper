@@ -1051,7 +1051,7 @@ impl Area for Update {
                 is_battery_low: matches!(self.screen, Screen::Battery),
                 keeps_radio,
             }),
-            (Some(Operation::UpdateRepair), Some(End::Repaired(Repaired { back, changed }))) => {
+            (Some(Operation::UpdateRepair), Some(End::Repaired(Repaired { back, changed, .. }))) => {
                 let names = self.said.as_str();
                 JobFound::UpdateRepair(UpdateRepairResult { back: *back, changed: *changed, names })
             }

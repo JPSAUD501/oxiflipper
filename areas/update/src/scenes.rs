@@ -90,12 +90,10 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
 
     let not_equal = Step::Compare.problem(Reason::NotEqual).with(Part::Firmware).at(52);
     let no_files = Step::Files.problem(Reason::CardWrite).with(Part::Resources).at(12);
-    let some_settings = Step::Restore.problem(Reason::Damaged).with(Part::Backup).at(60);
     let opening = Screen::Ending { is_new: true };
     give("opening", after(last(Outcome::Done, None), opening));
     give("", after(last(Outcome::Done, None), Screen::Done));
     give("trash", after(Last { thrown: 3, ..last(Outcome::Done, None) }, Screen::Done));
-    give("settings", after(last(Outcome::Done, Some(some_settings)), Screen::Done));
     give("no-files", after(last(Outcome::WithoutFiles, Some(no_files)), Screen::Done));
     give("", after(last(Outcome::Failed, Some(not_equal)), Screen::Failed(not_equal.into())));
     give("after", after(last(Outcome::Failed, Some(not_equal)), details(not_equal, Before::Failed)));
@@ -159,7 +157,7 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
     names[0] = Some(Text::of("infrared/assets/tv.ir"));
     names[1] = Some(Text::of("subghz/assets/setting_user"));
     names[2] = Some(Text::of("dolphin/manifest.txt"));
-    let done = Repaired { back: 12, changed: 3 };
+    let done = Repaired { back: 12, changed: 3, parts: 0, parts_missing: 0 };
     let going = |replaces| Screen::Repairing { replaces, percent: Some(45), names: Names::default() };
     give("", on(Screen::Repair));
     give("", on(going(false)));

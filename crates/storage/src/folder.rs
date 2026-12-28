@@ -474,17 +474,17 @@ impl<B: Blocks> Storage<B> {
     /// pieces a large one is the spare one until it is ready, so that others can use the card.
     pub(crate) async fn take_clean(&mut self, shape: &Shape, last: u32, in_one: bool) -> Result<u32, Error> {
         let size = 1 << shape.shift;
-        let in_one = in_one || !self.in_pieces;
-        if self.spare.is_none_or(|spare| !shape.can_lead(last, spare.cluster)) {
+        let in_one = in_one || !self.is_in_pieces();
+        if self.spare().is_none_or(|spare| !shape.can_lead(last, spare.cluster)) {
             let (cluster, _) = self.take(shape, last, 1).await?;
-            if in_one || size <= PIECE || self.spare.is_some() {
+            if in_one || size <= PIECE || self.spare().is_some() {
                 self.clean(shape, cluster, 0, size).await?;
                 return Ok(cluster);
             }
             (self.loose, self.spare) = (Loose::NOTHING, Some(Spare { cluster, clean: 0 }));
         }
         loop {
-            let Some(Spare { cluster, clean }) = self.spare else { return Err(Error::Corrupt) };
+            let Some(Spare { cluster, clean }) = self.spare() else { return Err(Error::Corrupt) };
             if clean == size {
                 let chain = Chain { first: cluster, count: 1, solid: shape.is_exfat() };
                 (self.loose, self.spare) = (Loose::of(chain, cluster), None);

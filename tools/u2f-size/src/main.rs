@@ -21,9 +21,7 @@ use core::panic::PanicInfo;
 use core::pin::pin;
 use core::task::{Context, Waker};
 
-use oxiflipper_u2f::{
-    Card, Chip, ChipFault, File, Hid, LONGEST, Packet, Received, Reply, Slot, Start, Token,
-};
+use oxiflipper_u2f::{Card, Chip, ChipFault, File, Hid, LONGEST, Packet, Received, Reply, Slot, Start, Token};
 
 struct Device;
 

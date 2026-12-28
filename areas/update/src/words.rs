@@ -57,8 +57,6 @@ pub const STILL_HERE: Both = Both("The version of before is still here", "A vers
 
 pub const UPDATED: Both = Both("Updated", "Atualizado");
 pub const AS_BEFORE: Both = Both("Everything is as it was", "Está tudo como antes");
-pub const SOME_SETTINGS: Both =
-    Both("Some settings did not come back. Look at them once", "Alguns ajustes não voltaram. Dê uma olhada");
 pub const NO_FILES: Both = Both("Files for the SD card are missing", "Faltam arquivos no cartão SD");
 pub const NEWS: Both = Both("What is new", "Novidades");
 
@@ -154,7 +152,6 @@ pub const fn step(step: Step) -> Both {
         Step::Options => Both("Look at the chip", "Ver o chip"),
         Step::Write => Both("Write the firmware", "Escrever o firmware"),
         Step::Compare => Both("Read it back", "Ler o que escreveu"),
-        Step::Restore => Both("Bring back the settings", "Devolver os ajustes"),
         Step::Clean => Both("Tidy the SD card", "Arrumar o cartão SD"),
         Step::Files => Both("Put in the new files", "Pôr os arquivos novos"),
     }

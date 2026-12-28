@@ -57,6 +57,7 @@ oxiflipper-kit.workspace = true
 oxiflipper-link.workspace = true
 oxiflipper-modules.workspace = true
 oxiflipper-nfc = { path = "../protocols/nfc" }
+oxiflipper-packages.workspace = true
 oxiflipper-parts.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
@@ -76,6 +77,7 @@ oxiflipper-typist.workspace = true
 oxiflipper-u2f = { path = "../protocols/u2f" }
 oxiflipper-ui.workspace = true
 oxiflipper-update.workspace = true
+oxiflipper-updating.workspace = true
 oxiflipper-usb.workspace = true
 oxiflipper-whole.workspace = true
 

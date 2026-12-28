@@ -16,8 +16,8 @@ use oxiflipper_rescue::{DESCRIPTION, PACKAGES, POINTER, Package as Description, 
 use oxiflipper_storage::{Error, File, Info, Place as InFolder};
 use oxiflipper_ui::{Ending, Language, card_code};
 use oxiflipper_update::{
-    self as update, Device, Files as _, LAST, Part, Problem, Reason, Step, Workspace, check, repair_files,
-    restore_settings, save_settings,
+    self as update, Checked, Device, Files as _, LAST, Part, Problem, Reason, Step, Trash, Workspace, check,
+    check_files, repair_files, restore_settings, save_settings,
 };
 
 use crate::{
@@ -146,12 +146,12 @@ async fn begin(
         }
         Work::Backups => backups(card, tell).await?,
         Work::Save { to } => {
-            let (place, bytes) = save(card, to.as_ref(), ports, space).await?;
+            let (place, bytes) = save(card, to.as_ref(), ports).await?;
             tell.fact(Found::Saved { place, bytes }).await;
         }
         Work::Restore { from } => {
             card.stat(from.as_str()).await.map_err(card_code)?;
-            let (place, bytes) = save(card, None, ports, space).await?;
+            let (place, bytes) = save(card, None, ports).await?;
             tell.fact(Found::Saved { place, bytes }).await;
             let files = restore_settings(card, from.as_str(), space).await.map_err(|reason| match reason {
                 Reason::Damaged | Reason::NotWhole => ProblemCode::Invalid,
@@ -292,6 +292,18 @@ async fn describe(card: &mut OnCard<'_, '_>, place: &Place) -> Result<Result<Des
     }
 }
 
+/// First what goes into the flash, and then what the archive has for the card.
+async fn read_all(
+    card: &mut OnCard<'_, '_>,
+    place: &Place,
+    device: &Device,
+    space: &mut Workspace,
+) -> Result<Checked, Problem> {
+    let mut checked = check(card, place.as_str(), device, &mut space.desk()).await?;
+    check_files(card, &mut checked, space).await?;
+    Ok(checked)
+}
+
 /// Reads all of a package, and tells whether it can be installed.
 async fn look_at(
     card: &mut OnCard<'_, '_>,
@@ -312,7 +324,7 @@ async fn look_at(
     }
     let Chip { target, end, options, radio } = ports.machine.chip();
     let device = Device { target, end, options, radio };
-    let problem = match check(card, place.as_str(), &device, space).await {
+    let problem = match read_all(card, place, &device, space).await {
         Err(problem) => problem,
         Ok(checked) => {
             // Another firmware puts in its files by itself, and looks for the room then.
@@ -489,12 +501,7 @@ async fn backups(card: &mut OnCard<'_, '_>, tell: &Tell<'_, Found>) -> Result<()
 }
 
 /// Saves the settings, never over a file that is there, and gives where they are.
-async fn save(
-    card: &mut OnCard<'_, '_>,
-    to: Option<&Place>,
-    ports: Ports<'_>,
-    space: &mut Workspace,
-) -> Result<(Place, u32), ProblemCode> {
+async fn save(card: &mut OnCard<'_, '_>, to: Option<&Place>, ports: Ports<'_>) -> Result<(Place, u32), ProblemCode> {
     let place = match to {
         Some(place) if is_file(card, place.as_str()).await.map_err(card_code)? => return Err(ProblemCode::Exists),
         Some(place) => place.clone(),
@@ -519,7 +526,7 @@ async fn save(
             }
         }
     };
-    let bytes = save_settings(card, place.as_str(), is_private, space).await.map_err(code_of)?;
+    let bytes = save_settings(card, place.as_str(), is_private, &mut [0; 512]).await.map_err(code_of)?;
     Ok((place, u32::try_from(bytes).unwrap_or(u32::MAX)))
 }
 
@@ -564,7 +571,9 @@ async fn repair(
         }
         count += 1;
     };
-    let repaired = repair_files(card, archive.as_str(), replaces, space, &mut changed).await;
+    let mut trash = Trash::new(None, Some(ports.clock.date()));
+    let trash = replaces.then_some(&mut trash);
+    let repaired = repair_files(card, archive.as_str(), &[], trash, space, &mut changed).await;
     let repaired = repaired.map_err(|problem| match problem.reason {
         Reason::Damaged | Reason::NotWhole => ProblemCode::Invalid,
         reason => code_of(reason),

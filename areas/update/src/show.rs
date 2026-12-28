@@ -11,7 +11,7 @@ use oxiflipper_ui::{
     Both, Language, NoOptions, Shown, Sight,
     words::{card, common},
 };
-use oxiflipper_update::{Problem, Reason, Step};
+use oxiflipper_update::Reason;
 
 use crate::{
     Before, BeforeNews, COPIED, COPY, Item, Last, Names, Outcome, Package, Screen, Trouble, Update, packages,
@@ -142,7 +142,6 @@ impl Update {
                 let in_trash = words::in_trash(thrown, language);
                 let body = match last.and_then(|last| last.problem) {
                     _ if is_without => say(NO_FILES),
-                    Some(Problem { step: Step::Restore, .. }) => say(SOME_SETTINGS),
                     _ if thrown > 0 => in_trash.as_str(),
                     _ => say(AS_BEFORE),
                 };

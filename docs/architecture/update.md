@@ -105,7 +105,28 @@ The settings are saved to `backup.tar` beside the package, in the shape that Mom
 
 ## How a firmware asks for an update
 
-It writes the path of the package to `.fupdate` in the root of the card, puts the mode for an update into the words beside the clock, and restarts. The file, the place and the numbers are Momentum's (**Read** in `lib/update_util/update_operation.c` and `targets/f7/furi_hal/furi_hal_rtc.h`), so each firmware can start what the other one left. [`Mode`](../../crates/rescue/src/boot.rs) has them. The check has to come first, and the person's yes.
+It writes the path of the package to `.fupdate` in the root of the card, puts the mode for an update into the words beside the clock, and restarts. The file, the place and the numbers are Momentum's (**Read** in `lib/update_util/update_operation.c` and `targets/f7/furi_hal/furi_hal_rtc.h`), so each firmware can start what the other one left. [`Mode`](../../crates/rescue/src/boot.rs) has them.
+
+**All that speaks against a package is known before anything is written.** [`oxiflipper-packages`](../../crates/packages/src/install.rs) reads the package to its last byte and gives everything at once, so nobody plugs in a cable to hear then that the card is full:
+
+| What it finds | What happens |
+| --- | --- |
+| It cannot be read, is not whole, is damaged, or is for another model | Refused |
+| It would go where nothing of ours may be written, or has a radio stack and nothing else | Refused |
+| Its files need more room than the card has | Refused. Another firmware puts in its files by itself, and looks for the room then |
+| Less than 30% in the battery, and no cable | Refused, and looked at once more right before the updater starts |
+| It is of another firmware, and no updater of ours is on the card | Refused, because the resident part would find nothing to start. Any package of ours in `update` is enough |
+| It expects other option bytes | Only after a yes to that. They stay as they are |
+| Nobody we know signed it | Only after a yes to that. Nothing is signed yet, so that is every package |
+| It has another radio stack than the one that is there | The rest is installed, and the person is told that the stack stays. That is safe, because no package reaches the pages of the stack, and a Momentum that does not know the one it finds starts without Bluetooth (**Read** in `targets/f7/furi_hal/furi_hal_bt.c`) |
+
+**The updater reads all of it again.** What the firmware found only counts until the restart, because the card can be another one by then.
+
+**The port only starts the updater with a `Permit`,** which the yes on the device makes. [`ports/update.rs`](../../firmware/src/ports/update.rs) lends the 37 KB to unpack an archive from the arena while a package is read, and says so when they are not free. The word for the updater is written after the last picture, and the device ends as it always does.
+
+**The person is told once how it ended,** by whichever of the two firmwares starts then. The updater writes `update/.last` anew each time, before the note in the journal after which the new firmware can start, and `update/.untold` beside it, which goes away when the person has seen it. When the power went between the yes and the updater, there is no word of the updater: `.fupdate` still waits and `update/.asked` says that it was asked for here. Then the firmware writes itself that it failed, takes `.fupdate` away and tells that. So no update waits that nobody remembers.
+
+**A firmware has all of itself in the flash today.** Once some of its parts are on the card, [`Parts`](../../crates/packages/src/install.rs) gets a second value, and what is weighed and told has to say something about them.
 
 [`areas/update`](../../areas/update/src/doing.rs) does that, and holds to more than the updater asks for:
 
@@ -121,7 +142,7 @@ What is new in a version is in `news.en.txt` and `news.pt.txt` beside the descri
 
 ## The recovery
 
-It comes when there is no firmware to start, when one never says that it works, and when Left is held while the device starts.
+It comes when there is no firmware to start, when one never says that it works, when Left is held while the device starts, and when the firmware was told to go there.
 
 | Light | What it does |
 | --- | --- |
@@ -141,11 +162,13 @@ A package is a folder, as Momentum's is. `cargo bundle` makes one in `target/bun
 - `update.fuf`, which describes the others.
 - `resources.tar.gz`, the files for the card: what is in [`assets/card`](../../assets/card), such as the examples of scripts, and with `--files FOLDER` also what is in there. `cargo libraries` puts the universal remotes and an example of a remote in `target/card`, so `cargo bundle --files target/card` has them.
 
+With `--example NAME` it has one of the examples in the place of the firmware, for a trial.
+
 `cargo firmware` still makes a program for the start of the flash, which a debug probe can write and which has no recovery. A package has no signature yet, so it says that it is whole and not who made it.
 
 ## How it is tested
 
 - **On the computer,** against a pretend chip and a pretend card. The power goes at every write and at every erase, with the piece untouched, torn or weak, and after each the device has to start something. The packages of the tests were made by Momentum's scripts and by ours.
-- **In the emulator,** [`run.py`](../../scripts/update-test/run.py) goes through whole updates with the battery taken out on the way, through the recovery with its keys and its light, and to a release of Momentum and back. It hears what both programs tell the radio chips before anything else, bit by bit, with a CC1101 that answers and with one that never does. A step that fails says what it waited for, what the light did meanwhile, and where the firmware stopped. [Another one](../../scripts/store-test/run.py) takes the battery out while the store is written, and puts torn pieces in it. [`lock-test`](../../scripts/lock-test/run.py) does both to the lock, between wrong passcodes and while everything is deleted.
+- **In the emulator,** [`run.py`](../../scripts/update-test/run.py) goes through whole updates with the battery taken out on the way, through the recovery with its keys and its light, and to a release of Momentum and back. It hears what both programs tell the radio chips before anything else, bit by bit, with a CC1101 that answers and with one that never does. With the bundle of [an example](../../firmware/examples/update_test.rs) it also goes the way of a person: a card with a package for each reason to refuse one, OK on the device, the updater, and what is told after it, also when the package gets damaged in between or the battery comes out. A step that fails says what it waited for, what the light did meanwhile, and where the firmware stopped. [Another one](../../scripts/store-test/run.py) takes the battery out while the store is written, and puts torn pieces in it. [`lock-test`](../../scripts/lock-test/run.py) does both to the lock, between wrong passcodes and while everything is deleted.
 
 **What the emulator cannot say:** it takes a write whole or not at all, so a torn piece is only there where a test puts one, and the error that comes with it is as the manual says and not as a chip did it. Its radio chips sleep after what they were told, but none was sending, and the way that they hear plain pins is ours ([patch 30](emulator.md#what-our-patches-assume)). It does not look for an empty flash, so what the chip does then was not seen. ST's bootloader is only a place where it stops. It says nothing of how long a flash takes to erase, and nothing of a real card. Assumed until a device says so are the wait of 20 ms for the keys, and that the words beside the clock can be read before the slow crystal runs.

@@ -4,13 +4,14 @@
 #[derive(Clone, Copy, Debug)]
 pub struct Crc32(u32);
 
-const TABLE: [u32; 256] = {
-    let mut table = [0; 256];
+/// For four bits at a time. A table for eight would be 1 KB, and the updater has no room for that.
+const TABLE: [u32; 16] = {
+    let mut table = [0; 16];
     let mut at = 0;
-    while at < 256 {
+    while at < 16 {
         let mut value = at as u32;
         let mut bit = 0;
-        while bit < 8 {
+        while bit < 4 {
             value = if value & 1 == 1 { value >> 1 ^ 0xedb8_8320 } else { value >> 1 };
             bit += 1;
         }
@@ -38,8 +39,9 @@ impl Crc32 {
     }
 
     pub fn add(&mut self, bytes: &[u8]) {
+        let half = |sum: u32| sum >> 4 ^ TABLE[sum as usize & 15];
         for byte in bytes {
-            self.0 = TABLE[usize::from(self.0 as u8 ^ byte)] ^ self.0 >> 8;
+            self.0 = half(half(self.0 ^ u32::from(*byte)));
         }
     }
 

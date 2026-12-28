@@ -176,6 +176,10 @@ fn md5(path: &str) -> Content {
     Content::StorageMd5sumRequest(storage::Md5sumRequest { path: path.into() })
 }
 
+fn unpack(archive: &str, folder: &str) -> Content {
+    Content::StorageTarExtractRequest(storage::TarExtractRequest { tar_path: archive.into(), out_path: folder.into() })
+}
+
 fn stat(path: &str) -> Content {
     Content::StorageStatRequest(storage::StatRequest { path: path.into() })
 }
@@ -548,4 +552,25 @@ fn two_programs_write_and_read_at_once() {
     assert_eq!((desk.received(usb).len(), desk.received(phone).len()), (1, 1));
     assert_eq!(desk.files.read("one").as_deref(), Some(&b"one half"[..]));
     assert_eq!(desk.files.read("two").as_deref(), Some(&b"two half"[..]));
+}
+
+/// The archives of [`Files`] are a list of what is in them.
+#[test]
+fn an_archive_is_unpacked_with_one_answer_and_closed_whatever_happens() {
+    let mut desk = Desk::new(empty_card());
+    let id = desk.connect();
+    desk.files.save("good.tar", b"folder/\nfolder/file.txt\n");
+    desk.files.save("broken.tar", b"file.txt\n!\nlater.txt\n");
+    desk.files.save("other.tar", "file.txt\nção.txt\nlater.txt\n".as_bytes());
+    for (asked, answer) in [
+        (unpack("/ext/good.tar", "/ext/out"), done()),
+        (unpack("/ext/none.tar", "/ext/out"), Err(Status::ErrorStorageInvalidParameter)),
+        (unpack("/ext/good.tar", "/ext/ção"), Err(Status::ErrorStorageInvalidName)),
+        (unpack("/ext/good.tar", "out"), Err(Status::ErrorStorageInvalidName)),
+        (unpack("/ext/broken.tar", "/ext/out"), Err(Status::ErrorStorageInternal)),
+        (unpack("/ext/other.tar", "/ext/out"), Err(Status::ErrorStorageInvalidName)),
+    ] {
+        assert_eq!(desk.ask(id, asked.clone()), answer, "{asked:?}");
+        assert!(!desk.files.is_unpacking(), "{asked:?}");
+    }
 }
