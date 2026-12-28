@@ -167,11 +167,12 @@ const WAIT: Both = Both("Wait", "Espere");
 const STAND_CLOSE: Both = Both("Stand close", "Chegue perto");
 const ON_THE_OLD: Both = Both("On the old remote", "No controle antigo");
 const HOLD_OK: Both = Both("Hold OK", "Segure OK");
-const HOLD_FOR_ONE: Both = Both("Hold OK for 1\u{a0}s", "Segure OK 1\u{a0}s");
-const HOLD_FOR_TWO: Both = Both("Hold OK for 2\u{a0}s", "Segure OK 2\u{a0}s");
-const HOLD_FOR_FOUR: Both = Both("Hold OK for 4\u{a0}s", "Segure OK 4\u{a0}s");
-const HOLD_FOR_FIVE: Both = Both("Hold OK for 5\u{a0}s", "Segure OK 5\u{a0}s");
-const HOLD_F: Both = Both("Hold F for 3\u{a0}s", "Segure F 3\u{a0}s");
+/// Upright the time is on a line of its own.
+const HOLD_FOR_ONE: Both = Both("Hold OK for\u{a0}1\u{a0}s", "Segure OK por\u{a0}1\u{a0}s");
+const HOLD_FOR_TWO: Both = Both("Hold OK for\u{a0}2\u{a0}s", "Segure OK por\u{a0}2\u{a0}s");
+const HOLD_FOR_FOUR: Both = Both("Hold OK for\u{a0}4\u{a0}s", "Segure OK por\u{a0}4\u{a0}s");
+const HOLD_FOR_FIVE: Both = Both("Hold OK for\u{a0}5\u{a0}s", "Segure OK por\u{a0}5\u{a0}s");
+const HOLD_F: Both = Both("Hold F for\u{a0}3\u{a0}s", "Segure F por\u{a0}3\u{a0}s");
 const GOES_OFF: Both = Both("The light goes off", "A luz apaga");
 
 const OPEN: Task = person(

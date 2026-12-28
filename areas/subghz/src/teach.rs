@@ -376,7 +376,8 @@ impl Subghz {
                     (Ear::Remote, Some(seed)) => Wants::Remote { maker: lesson.course(), seed },
                     _ => Wants::Seed(lesson.protocol()),
                 };
-                Some(Work::Learn(Learning { setting, wants }))
+                let like_file = opened.modulation.is_none().then(|| self.path.clone());
+                Some(Work::Learn(Learning { setting, like_file, wants }))
             }
             Does::Chooses if const { has::<C>(Group::LooksForCopies) } && self.sheet.copies().is_none() => {
                 Some(Work::Others { maker: lesson.course(), path: self.path.clone() })

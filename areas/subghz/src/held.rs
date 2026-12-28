@@ -21,9 +21,9 @@ use crate::{Found, Gist, Goes, Heard, Listening, Modulation, Of, Page, Repeats, 
 pub struct Held {
     items: [Option<Item>; Rows::MOST],
     makers: [Option<Name>; Held::MAKERS],
-    tunings: [Option<(u32, Option<Modulation>)>; Held::TUNINGS],
-    /// Of what was heard with a modulation that is none of ours. There is no room for more than one.
-    own: Option<Registers>,
+    tunings: [Option<(u32, HeardWith)>; Held::TUNINGS],
+    /// Of what was heard with a modulation that is none of ours. Each takes over a hundred bytes, so there are few.
+    own: [Option<Registers>; Held::OWN],
     /// The bits of the last signal that no protocol knew. There is no room for more than one.
     bits: BinRaw,
     /// Where the last one went, from which the next goes on.
@@ -176,12 +176,19 @@ pub enum Kept<'a> {
     },
 }
 
+/// With what something was heard.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+pub enum HeardWith {
+    Ours(Modulation),
+    /// One that is none of ours, by the place that [`Held::tune`] gave it.
+    Own(u8),
+}
+
 /// Where and when something is heard.
 #[derive(Clone, Copy, Debug)]
 pub struct Moment {
     pub frequency: u32,
-    /// None is the one that [`Held::tune`] was told last.
-    pub modulation: Option<Modulation>,
+    pub modulation: HeardWith,
     pub strength: Strength,
     pub when: Stamp,
     pub place: Option<Where>,
@@ -281,7 +288,7 @@ impl Default for Held {
             items: nothing(),
             makers: nothing(),
             tunings: nothing(),
-            own: None,
+            own: nothing(),
             bits: BinRaw::EMPTY,
             last: 0,
             gone: [0; Rows::MOST.div_ceil(8)],
@@ -294,14 +301,15 @@ impl Default for Held {
 impl Held {
     const MAKERS: usize = 8;
     const TUNINGS: usize = 16;
+    const OWN: usize = 2;
 
     pub fn get(&self, at: u8) -> Option<(Kept<'_>, Radio, Stamp)> {
         let item = self.items.get(usize::from(at))?.as_ref()?;
         let (frequency, modulation) = (*self.tunings.get(item.mark.tuning())?)?;
         let position = item.place().map(Where::in_file);
         let preset = match modulation {
-            Some(modulation) => modulation.preset(),
-            None => Preset::Custom(self.own?),
+            HeardWith::Ours(modulation) => modulation.preset(),
+            HeardWith::Own(at) => Preset::Custom((*self.own.get(usize::from(at))?)?),
         };
         let radio = Radio { frequency, preset, position };
         let when = item.when.stamp();
@@ -419,7 +427,7 @@ impl Held {
         self.items.fill(None);
         self.makers.fill(None);
         self.tunings.fill(None);
-        self.own = None;
+        self.own.fill(None);
         self.bits = BinRaw::EMPTY;
         self.gone.fill(0);
         (self.last, self.is_on_card) = (0, false);
@@ -427,29 +435,47 @@ impl Held {
 
     /// Whether what is heard with this can be held beside the others.
     pub(crate) fn has_room(&self, preset: &Preset) -> bool {
-        Modulation::of(preset).is_some() || self.own.is_none_or(|own| own == *preset.registers())
+        Modulation::of(preset).is_some() || self.place_of_own(preset.registers()).is_some()
     }
 
-    /// Forgets one that is in the way of these registers, and gives its place.
+    /// Everything that was heard with the registers in this place.
+    fn with_own(&self, own: usize) -> impl Iterator<Item = (usize, &Item)> {
+        let is_it = move |item: &Item| match self.tunings.get(item.mark.tuning()) {
+            Some(Some((_, HeardWith::Own(at)))) => usize::from(*at) == own,
+            _ => false,
+        };
+        let items = self.items.iter().enumerate().filter_map(|(at, item)| Some((at, item.as_ref()?)));
+        items.filter(move |(_, item)| !item.is_text() && is_it(item))
+    }
+
+    /// Where these registers are, or can be because nothing was heard with the ones that are there.
+    fn place_of_own(&self, registers: &Registers) -> Option<usize> {
+        let known = self.own.iter().position(|own| own.as_ref() == Some(registers));
+        known.or_else(|| (0..Self::OWN).find(|own| self.with_own(*own).next().is_none()))
+    }
+
+    /// Forgets one that is in the way of these registers, and gives its place. They take the place of the ones that nothing
+    /// was heard with for the longest time.
     pub(crate) fn make_room(&mut self, preset: &Preset) -> Option<u8> {
         if self.has_room(preset) {
             return None;
         }
-        let is_own =
-            |item: &Item| !item.is_text() && matches!(self.tunings.get(item.mark.tuning()), Some(Some((_, None))));
-        let at = self.items.iter().position(|item| item.as_ref().is_some_and(is_own))?;
+        let last = |own: &usize| self.with_own(*own).map(|(_, item)| item.when.0).max();
+        let oldest = (0..Self::OWN).min_by_key(last)?;
+        let (at, _) = self.with_own(oldest).next()?;
         self.free(at);
         self.set_gone(at, true);
         Some(at as u8)
     }
 
-    /// The modulation of what is heard with this from now on. [`Held::make_room`] goes before it.
-    pub fn tune(&mut self, preset: &Preset) -> Option<Modulation> {
-        let known = Modulation::of(preset);
-        if known.is_none() {
-            self.own = Some(*preset.registers());
+    /// The modulation of what is heard with this from now on. None where [`Held::make_room`] has to go before it.
+    pub fn tune(&mut self, preset: &Preset) -> Option<HeardWith> {
+        if let Some(modulation) = Modulation::of(preset) {
+            return Some(HeardWith::Ours(modulation));
         }
-        known
+        let at = self.place_of_own(preset.registers())?;
+        self.own[at] = Some(*preset.registers());
+        Some(HeardWith::Own(at as u8))
     }
 
     /// Puts one back where it was in a listening before this one. None for a code are the bits that are in

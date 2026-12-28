@@ -23,7 +23,6 @@ use crate::{
 
 const SEVERAL: Both = Both("Several", "Várias");
 const RESET: Both = Both("Reset", "Restaurar");
-const LOCK: Both = Both("Lock", "Bloquear");
 const NOTHING_IGNORED: Both = Both("None", "Nada");
 const ALL: Both = Both("All", "Todas");
 const TYPE_IT: Both = Both("Type it", "Digitar");
@@ -66,7 +65,7 @@ impl RegionRow {
 }
 
 /// The rows of the options of listening.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum ListenOption {
     Frequency,
     /// Looks for it.
@@ -79,7 +78,7 @@ enum ListenOption {
     WhenFull,
     SaveAll,
     Sound,
-    /// It goes on listening behind that.
+    /// It goes on listening behind that, so it is only there while it does.
     Lock,
     Reset,
     Radio,
@@ -168,6 +167,11 @@ fn between(band: &Band, sight: &Sight<'_, Options>) -> (Text<32>, Text<32>) {
 }
 
 impl Subghz {
+    fn listen_options(&self) -> impl Iterator<Item = ListenOption> + use<> {
+        let is_listening = self.is_listening();
+        ListenOption::ALL.into_iter().filter(move |option| *option != ListenOption::Lock || is_listening)
+    }
+
     fn radio_options(&self) -> impl Iterator<Item = RadioOption> + use<> {
         let has_gps = self.radio.gps != Gps::Off;
         RadioOption::ALL.into_iter().filter(move |option| *option != RadioOption::GpsNow || has_gps)
@@ -260,7 +264,7 @@ impl Subghz {
             Group::Options if const { has::<C>(Group::Options) } => match self.screen() {
                 Screen::Ignore => Options::GROUPS,
                 Screen::Reset => 2,
-                _ => ListenOption::ALL.len(),
+                _ => self.listen_options().count(),
             },
             Group::Frequency if const { has::<C>(Group::Frequency) } => self.frequency_rows(),
             Group::Radio if const { has::<C>(Group::Radio) } => match self.screen() {
@@ -303,7 +307,7 @@ impl Subghz {
 
     fn change_listen_option(&mut self, key: Key, options: &mut Options) -> Option<Step> {
         let is_next = key == Key::Right;
-        match ListenOption::ALL.get(self.row())? {
+        match self.listen_options().nth(self.row())? {
             ListenOption::Modulation => options.modulation = self.next_modulation(options.modulation, is_next),
             ListenOption::Hop => options.hop = next(options.hop, is_next),
             ListenOption::Repeats => options.repeats = next(options.repeats, is_next),
@@ -358,15 +362,16 @@ impl Subghz {
         let row = self.row();
         let options = &mut *around.options;
         match self.screen() {
-            Screen::Options => match ListenOption::ALL.get(row) {
+            Screen::Options => match self.listen_options().nth(row) {
                 Some(ListenOption::Frequency) => return self.go(Screen::Frequency(For::Listening)),
                 Some(ListenOption::Find) => return self.go(Screen::Analyzer { is_on: true }),
                 Some(ListenOption::Unknown) => options.unknown = !options.unknown,
                 Some(ListenOption::Ignore) => return self.go(Screen::Ignore),
                 Some(ListenOption::Sound) => options.sound = !options.sound,
                 Some(ListenOption::Lock) => {
+                    // It stays here: the list is in another part, and nobody would listen until that one is loaded.
                     around.asks(Wish::Lock);
-                    return self.leave();
+                    return Change::Stay.into();
                 }
                 Some(ListenOption::Reset) => return self.go(Screen::Reset),
                 Some(ListenOption::Radio) => return self.go(Screen::Radio),
@@ -484,8 +489,7 @@ impl Subghz {
         if self.screen() != screen {
             return Change::Stay.into();
         }
-        // It begins there in any case, and only the other firmware does not know.
-        if let (Some(code), false) = (failure, matches!(edit, ListEdit::First(_))) {
+        if let Some(code) = failure {
             if let Some(step) = self.card_trouble(code) {
                 return step;
             }
@@ -644,7 +648,7 @@ impl Subghz {
                 0 => Line::of(sight.say(NOTHING_IGNORED)),
                 _ => Line::from_format(format_args!("{count} {kinds}")),
             };
-            let Some(option) = ListenOption::ALL.get(at) else { return };
+            let Some(option) = self.listen_options().nth(at) else { return };
             show(match option {
                 ListenOption::Frequency if options.hop.strength().is_some() => {
                     Row::new(sight.say(words::FREQUENCY), change).detail(Detail::Text(sight.say(SEVERAL).into()))
@@ -664,12 +668,12 @@ impl Subghz {
                 ListenOption::WhenFull => choice(words::LIST_FULL, options.when_full.words()),
                 ListenOption::SaveAll => choice(SAVE_BY, if options.save_all { words::ALL_OF_IT } else { BY_HAND }),
                 ListenOption::Sound => switch(words::SOUND, options.sound),
-                ListenOption::Lock => Row::of(Action::press(sight.say(LOCK))),
+                ListenOption::Lock => Row::of(Action::press(sight.say(words::LOCK))),
                 ListenOption::Reset => Row::of(Action::press(sight.say(RESET))),
                 ListenOption::Radio => Row::new(sight.say(words::SETTINGS), open).detail(Detail::More),
             });
         };
-        let list = Rows { count: ListenOption::ALL.len(), selected: self.row(), row: &row, empty: None };
+        let list = Rows { count: self.listen_options().count(), selected: self.row(), row: &row, empty: None };
         to.view("options", &View::new(sight.say(words::OPTIONS), Content::Menu(list)));
     }
 

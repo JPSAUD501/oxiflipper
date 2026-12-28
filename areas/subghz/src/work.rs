@@ -246,9 +246,11 @@ pub struct Watching {
     pub seconds: Option<u32>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Learning {
     pub setting: Setting,
+    /// The file of the new remote has registers of its own, so it is heard with those and not with a modulation.
+    pub like_file: Option<Line>,
     pub wants: Wants,
 }
 
@@ -665,7 +667,8 @@ pub enum Found {
     IsOutside,
     /// The radio outside is gone, and the one inside goes on.
     IsInside,
-    /// How loud it is, ten times each second, and how much is recorded, in tenths of a second.
+    /// How loud it is, and how much is recorded, in tenths of a second. Ten times each second, and of a listening only when
+    /// that is another step of what a screen shows.
     Louder {
         strength: Strength,
         tenths: u32,
@@ -714,6 +717,8 @@ pub enum Found {
     /// One bit for each kind of a maker, when the card has what it needs.
     Known(u8),
     Lists(Lists),
+    /// Where listening begins, as the file of the lists has it.
+    First(u32),
     Own(Name),
 }
 
