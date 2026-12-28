@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The firmware without Bluetooth and modules, and with it jobs that ask for files at their desks, as an area does, and
-//! two who listen to how the card is. One of the jobs saves so slowly that the others hear that the card is in use.
+//! two who listen to how the card is. One of the jobs saves so slowly that the others hear that the card is in use, and
+//! one has its files in a disk image.
 //! scripts/files-test/run.py runs it in the emulator, takes the card out meanwhile, and says if everything held.
 //!
 //! It writes only in its own folder, `oxi`, but it must not run on a device whose card somebody needs.
@@ -23,8 +24,8 @@ use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_time::{Instant, Timer};
 use oxiflipper_card::Seen;
 use oxiflipper_parts::identity::Identity;
-use oxiflipper_ports::{Card, Files, Folder, Path};
-use oxiflipper_storage::{Error, Place};
+use oxiflipper_ports::{Card, Files, Folder, ImageSlot, Path, Sheet, close_image, open_image, serve_image};
+use oxiflipper_storage::{Error, Place, sd};
 
 #[path = "../src/areas.rs"]
 mod areas;
@@ -167,6 +168,8 @@ struct Report {
     last: AtomicU32,
     /// How long somebody waited for an answer at most, in milliseconds.
     longest: AtomicU32,
+    /// Files of the image that were saved and right.
+    in_image: AtomicU32,
     heard: [Heard; 2],
 }
 
@@ -190,6 +193,7 @@ static REPORT: Report = Report {
     others: AtomicU32::new(0),
     last: AtomicU32::new(0),
     longest: AtomicU32::new(0),
+    in_image: AtomicU32::new(0),
     heard: [const { Heard { count: AtomicU32::new(0), seen: [const { AtomicU32::new(0) }; HEARD] } }; 2],
 };
 
@@ -238,7 +242,7 @@ async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
     let Parts { shared, first, display, identity, keys } = parts;
-    let keeper = first.keeper;
+    let (keeper, arena) = (first.keeper, first.arena);
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
@@ -259,6 +263,7 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(change_the_mind(beacon)));
     tasks.spawn(defmt::unwrap!(change_the_mind(settings)));
     tasks.spawn(defmt::unwrap!(save_slowly(guest, device)));
+    tasks.spawn(defmt::unwrap!(use_image(keeper, arena)));
 }
 
 #[embassy_executor::task(pool_size = 2)]
@@ -351,6 +356,36 @@ async fn save_and_read(number: u32, version: u32, card: &dyn Card) -> Result<(),
     }
     add(if is_right { &REPORT.right } else { &REPORT.wrong });
     Ok(())
+}
+
+/// The same with files of a disk image that run.py put on the card. Who answers for it is in the arena, as in a job.
+#[embassy_executor::task]
+async fn use_image(keeper: &'static card::Keeper, arena: &'static arena::Arena) {
+    let (sheet, slot) = (Sheet::new(), ImageSlot::new());
+    let disk = defmt::unwrap!(placed::Placed::new(arena, || open(&slot, &sheet, keeper)));
+    let uses = async {
+        let image = defmt::unwrap!(FOLDER.path("disk.img").ok());
+        let mut version = 0;
+        loop {
+            version += 1;
+            let result = async {
+                open_image(&slot, image).await?;
+                save_and_read(0, version, &slot).await?;
+                close_image(&slot).await
+            };
+            match result.await {
+                Ok(()) => add(&REPORT.in_image),
+                Err(error) => note(error),
+            }
+            Timer::after_millis(50).await;
+        }
+    };
+    select(uses, disk).await;
+}
+
+async fn open<'s>(slot: &ImageSlot<'s>, sheet: &'s Sheet, keeper: &'static card::Keeper) {
+    let lend = async || ports::files::turn(keeper).await;
+    serve_image::<sd::Card<card::Socket>, _, _>(slot, lend, sheet, &ports::clock::Ticking).await
 }
 
 /// Asks what is in the folder, and goes away before the answer.

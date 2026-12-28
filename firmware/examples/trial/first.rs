@@ -23,7 +23,8 @@ use crate::{
 
 pub struct First {
     pub keeper: &'static Keeper,
-    arena: &'static Arena,
+    #[allow(dead_code, reason = "not every trial has something there")]
+    pub arena: &'static Arena,
     store: &'static Store,
     shelves: &'static Shelves,
     shell: &'static mut Shell<App>,

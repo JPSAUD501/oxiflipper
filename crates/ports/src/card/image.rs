@@ -130,7 +130,9 @@ trait Lender {
 
 /// Between a call of the image and who waits for a turn with the card for it.
 struct Loan<L> {
+    /// Somebody waits for it, and it is not lent yet.
     is_wanted: Cell<bool>,
+    /// A call that waits for the card has this in use, so nobody else may look at it then.
     card: RefCell<Option<Result<L, Error>>>,
     /// Who wants it.
     asker: WakerSlot,
@@ -151,11 +153,11 @@ impl<L> Loan<L> {
         loop {
             poll_fn(|cx| {
                 self.lender.register(cx.waker());
-                if self.is_wanted.get() && self.card.borrow().is_none() { Poll::Ready(()) } else { Poll::Pending }
+                if self.is_wanted.get() { Poll::Ready(()) } else { Poll::Pending }
             })
             .await;
             let card = lend().await;
-            if self.is_wanted.get() {
+            if self.is_wanted.replace(false) {
                 *self.card.borrow_mut() = Some(card);
                 self.asker.wake();
             }
@@ -180,13 +182,13 @@ impl<B: Blocks, L: DerefMut<Target = Storage<B>>> Loan<L> {
 impl<B: Blocks, L: DerefMut<Target = Storage<B>>> Lender for Loan<L> {
     fn poll_lend(&self, cx: &mut Context<'_>) -> Poll<Result<(), Error>> {
         self.asker.register(cx.waker());
+        if let Some(card) = &*self.card.borrow() {
+            return Poll::Ready(card.as_ref().map(|_| ()).map_err(|error| *error));
+        }
         if !self.is_wanted.replace(true) {
             self.lender.wake();
         }
-        match &*self.card.borrow() {
-            Some(card) => Poll::Ready(card.as_ref().map(|_| ()).map_err(|error| *error)),
-            None => Poll::Pending,
-        }
+        Poll::Pending
     }
 
     fn take_back(&self) {
