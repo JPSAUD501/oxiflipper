@@ -172,6 +172,13 @@ opt-level = "z"
 [profile.release.package.oxiflipper-kept]
 opt-level = "z"
 
+# They wait for the card and for the pages of the flash, at the start and when a card comes in.
+[profile.release.package.oxiflipper-choices]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-old-settings]
+opt-level = "z"
+
 # It goes through a theme when the person chooses one, and once at the start.
 [profile.release.package.oxiflipper-theme]
 opt-level = "z"
