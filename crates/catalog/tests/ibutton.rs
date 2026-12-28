@@ -77,10 +77,12 @@ impl Room {
                 let Some(Kept::Files(mut held)) = kept else { panic!("it has a screen") };
                 let held = &mut held;
                 let (clock, ending) = (&self.device.clock, Cell::new(None));
+                let disk = RefCell::new(self.device.disk.clone());
                 let mut space = Box::new(Workspace::new());
                 let does = async {
                     let (running, ()) = runner.next().await;
-                    let worker = Worker { card: &self.desks[0], clock, stop: &stop, tell: &running.tell() };
+                    let tell = running.tell();
+                    let worker = Worker { card: &self.desks[0], clock, stop: &stop, tell: &tell, disk: &disk };
                     ending.set(running.run(clock, || worker.run(&work, held, permit.as_ref(), &mut space)).await);
                 };
                 let hears = async {

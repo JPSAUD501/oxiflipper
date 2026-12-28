@@ -33,7 +33,7 @@ use oxiflipper_pretend::{Device, Heap, Tasks};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Storage;
 use oxiflipper_subghz::Engine;
-use oxiflipper_ui::{Ending, Language, Settings, Shell, Told};
+use oxiflipper_ui::{Ending, Language, NewNames, Settings, Shell, Told};
 
 use crate::{
     bluetooth::Tester,
@@ -259,7 +259,7 @@ async fn work(room: &Room) {
                     ears: &mut ears,
                     random: &room.device.random,
                     permit: doing.permit(),
-                    language: Language::English,
+                    names: NewNames::START,
                     change: &|| None,
                 };
                 doing.run(tools, &mut signals).await;
@@ -269,7 +269,8 @@ async fn work(room: &Room) {
                 let oxiflipper_pretend::Header { pins, power, wires, bridge, ear, reader, modules } =
                     &mut room.device.header.clone();
                 let (files, slot) = (Files::new(&room.desks[0]), Slot::new(&room.desks[1]));
-                let parts = pins::Parts { pins, power, wires, bridge, ear, reader, modules, files, slot, clock };
+                let change = &|| None;
+                let parts = pins::Parts { pins, power, wires, bridge, ear, reader, modules, files, slot, clock, change };
                 doing.run(parts, &mut pins::Held::default(), clock).await;
             }
             Due::Tone(doing) => doing.run(&mut room.device.speaker.clone(), clock).await,

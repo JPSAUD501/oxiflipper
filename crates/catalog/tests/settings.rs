@@ -635,7 +635,7 @@ fn a_program_changes_all_but_what_only_the_person_may() {
             Kind::Number { least, most, .. } => {
                 [least, most].map(|end| end.to_string()).into_iter().find(|end| end != setting.now).expect("two ends")
             }
-            Kind::Text { most } => "1".repeat(most),
+            Kind::Text { most, .. } => "1".repeat(most),
             Kind::Color => "#010203".to_owned(),
         };
         // Those have requests of their own.

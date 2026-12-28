@@ -10,9 +10,9 @@ use std::{
 };
 
 use oxiflipper_area_home as home;
-use oxiflipper_catalog::{Found, System, Work};
+use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Text as Name, Turn};
-use oxiflipper_ports::{Desk, Files, Folder, Slot, WakerSlot, serve};
+use oxiflipper_ports::{Desk, Files, Folder, Slot, WakerSlot, mods::Mods, serve};
 use oxiflipper_pretend::{Device as Chip, Tasks};
 use oxiflipper_protocol::oxi::{ProblemCode, ScreenContent};
 use oxiflipper_services::{
@@ -25,8 +25,10 @@ use oxiflipper_storage::{Error, Storage};
 use oxiflipper_ui::{Ending, Language, Order, SdCard, Target, Told, settings::HomeRows};
 
 mod device;
+mod shelf;
 
-use device::Device;
+use device::{Device, System};
+use shelf::Pretend;
 
 const FAVORITES: &str = "favorites.txt";
 const MENU: &str = ".int/.mainmenu_apps.txt";
@@ -36,6 +38,7 @@ const MENU: &str = ".int/.mainmenu_apps.txt";
 struct Room {
     chip: Chip,
     desks: [Desk; 3],
+    mods: Pretend,
     table: Table,
     news: Cell<Option<Option<u32>>>,
     keeper: WakerSlot,
@@ -64,7 +67,8 @@ impl Room {
                 })
                 .await;
                 let tell = &mut |found| self.told.borrow_mut().push(Told::Found(Found::Home(found)));
-                let done = home::run(&mut Files::new(&self.desks[2]), &work, &System::has_screen, tell).await;
+                let (mut files, mut mods) = (Files::new(&self.desks[2]), Mods::new(&self.mods));
+                let done = home::run(&mut files, &mut mods, &work, &System::has_screen, tell).await;
                 self.told.borrow_mut().push(Told::Over(done.map_or_else(Ending::Failed, |()| Ending::Done)));
             }
         });
@@ -148,12 +152,12 @@ impl<'a> Person<'a> {
                 }
                 shell.tell(number, told);
             }
-            let begin = |_: &Work| {
+            let begin = |_: &_| {
                 *works += 1;
                 Some(*works)
             };
             if going.is_none()
-                && let Some(Order { number, work, .. }) = shell.order(begin)
+                && let Some(Order { number, work, .. }) = device.next(begin)
             {
                 if let Work::Home(work) = work {
                     *going = Some(number);
@@ -161,7 +165,7 @@ impl<'a> Person<'a> {
                     room.reader.wake();
                 } else {
                     // Nobody has a radio here.
-                    shell.tell(number, Told::Over(Ending::Stopped));
+                    device.shell.tell(number, Told::Over(Ending::Stopped));
                 }
             }
             match steps {
@@ -178,7 +182,7 @@ impl<'a> Person<'a> {
 
 /// Things, an app that is an area here, an app of the card, and arrows of its own.
 fn momentum() -> Room {
-    let room = Room::default();
+    let room = Room { mods: Pretend::new(), ..Room::default() };
     let files: [(&str, &[u8]); 7] = [
         (FAVORITES, b"/ext/infrared/TV.ir\n/app:u2f/U2F Token\n/ext/nfc/Office.nfc\n/ext/subghz/Gone.sub\n"),
         (MENU, b"MenuAppList Version 1\nSub-GHz\nNFC\nInfrared\nU2F\nsnake_game\n"),

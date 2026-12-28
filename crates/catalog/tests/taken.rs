@@ -6,19 +6,21 @@
 use std::cell::{Cell, RefCell};
 
 use oxiflipper_area_settings as settings;
-use oxiflipper_catalog::{Found, System, Work};
+use oxiflipper_catalog::Found;
 use oxiflipper_choices::{Choices, Guests, Why};
 use oxiflipper_design::{Key, Touch, Turn};
 use oxiflipper_golden::{open, unquote};
 use oxiflipper_old_settings::File;
 use oxiflipper_ports::{Desk, Files, Slot, serve};
-use oxiflipper_pretend::{Device, Tasks};
+use oxiflipper_pretend::{Device, Heap, Tasks};
 use oxiflipper_protocol::oxi::{self, ScreenContent};
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{
-    App, Arrival, By, Change, Favorites, Groups, Language, Nature, Settings, Shell, Shown,
+    App, Arrival, By, Change, Favorites, Groups, Language, Nature, Settings, Shell, Shown, Ticket,
     options::{Setting, Unset},
 };
+
+type System = oxiflipper_catalog::System<Heap>;
 
 const GUESTS: Guests = Guests { unreadable: &settings::UNREADABLE, asks: &settings::ASKS, unkept: &settings::UNKEPT };
 
@@ -64,7 +66,7 @@ impl Groups for Careful {
 }
 
 impl App for Careful {
-    type Work = Work;
+    type Work = Ticket;
     type Found = Found;
 
     fn nature(&self) -> Nature {
@@ -91,7 +93,7 @@ impl App for Careful {
         self.0.home(device);
     }
 
-    fn work(&self) -> Option<Work> {
+    fn work(&self) -> Option<Ticket> {
         None
     }
 

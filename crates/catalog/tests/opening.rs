@@ -148,6 +148,7 @@ impl World {
             .start(Job { number: order.number, effect: Effect::Reads, needs: Needs::NOTHING, work: () })
             .expect("nothing else goes on");
         let (told, ending) = (RefCell::new(Vec::new()), Cell::new(None));
+        let disk = RefCell::new(self.hardware.disk.clone());
         {
             let mut tasks = Tasks::new();
             tasks.add(async {
@@ -158,7 +159,8 @@ impl World {
                 Slot::new(&self.desks[0]).mount().await.expect("a card");
                 let (running, ()) = runner.next().await;
                 let tell = running.tell();
-                let worker = files::Worker { card: &self.desks[0], clock, stop: running.stop(), tell: &tell };
+                let (card, stop) = (&self.desks[0], running.stop());
+                let worker = files::Worker { card, clock, stop, tell: &tell, disk: &disk };
                 let mut space = Box::new(Workspace::new());
                 ending.set(running.run(clock, || worker.run(work, held, order.permit.as_ref(), &mut space)).await);
             });

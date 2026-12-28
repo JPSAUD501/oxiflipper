@@ -30,6 +30,13 @@ struct Port {
     found: Option<String>,
 }
 
+/// The names of the files that the mods have in this folder.
+fn files_in(shelf: &Pretend, folder: &str) -> Vec<String> {
+    let items = shelf.items.borrow();
+    let paths = items.iter().filter_map(|item| item.about.path.as_str().rsplit_once('/'));
+    paths.filter(|(place, _)| *place == folder).map(|(_, name)| name.to_owned()).collect()
+}
+
 impl Port {
     fn new() -> Self {
         let device = Device::new(System::default(), Turn::Landscape, Language::English);
@@ -59,7 +66,7 @@ impl Port {
             let work = match &order.work {
                 Work::Mods(work) => work,
                 Work::Files(files::Work::List { folder, .. }) => {
-                    let mut names = self.shelf.files(folder.as_str());
+                    let mut names = files_in(&self.shelf, folder.as_str());
                     names.push("Old.oxi".to_owned());
                     let window = files::Found::Window { first: 0, total: names.len(), at: 0 };
                     let rows =
