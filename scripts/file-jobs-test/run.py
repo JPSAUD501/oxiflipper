@@ -184,6 +184,8 @@ def some(size: int, seed: int) -> bytes:
 class Device(boot.Flipper):
     least = 1 << 30
     deepest = 0
+    spare = 1 << 30
+    """What was never used of the stack of the card, which is the first thing in the memory."""
 
     def __init__(self, firmware: Path, card: Card):
         super().__init__(firmware, card.path, ["--", *OPTIONS], PATIENCE)
@@ -230,10 +232,8 @@ class Device(boot.Flipper):
         report = Report(*words, *said, rows)
         if report.stack_start:
             low, high = report.stack_end - boot.RAM, report.stack_start - boot.RAM
-            unused = low
-            while unused < high and ram[unused : unused + 4] == b"\xcc\xcc\xcc\xcc":
-                unused += 4
-            self.deepest = max(self.deepest, high - unused)
+            self.deepest = max(self.deepest, high - low - boot.unused(ram[low:high]))
+            self.spare = min(self.spare, boot.unused(ram))
         self.least = min(self.least, report.least)
         return report
 
@@ -750,6 +750,7 @@ def main() -> int:
                 print(name, flush=True)
                 device = TRIALS[name](given.firmware, folder)
                 print(f"  {device.least} bytes of the arena free at least, and {device.deepest} of the stack used")
+                print(f"  {device.spare} bytes of the stack of the card never used")
         except Bad as bad:
             print(f"BAD {bad}", file=sys.stderr)
             return 1

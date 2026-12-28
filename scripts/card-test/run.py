@@ -33,6 +33,8 @@ import boot  # noqa: E402
 MARK = b"oxi card test 1\0"
 FILES = 12
 PATIENCE = 60  # seconds
+OPTIONS = ["--", "-icount", "shift=4,sleep=on"]
+"""It counts instructions, so that no key is missed because this computer is busy."""
 
 
 class Report(NamedTuple):
@@ -104,13 +106,14 @@ def judge(report: Report) -> None:
 def walk(device: Device, count: int) -> None:
     """Between two pages that say nothing of the time and the battery, and show the same on every device. While the card
     has no power two keys still count, and the picture comes after them."""
-    screens = {name: ROOT / f"docs/screens/settings/{name}.landscape.en.png" for name in ("lock", "home")}
+    screens = {name: ROOT / f"docs/screens/settings/{name}.landscape.en.png" for name in ("lock", "display")}
     wanted = {name: boot.read_screen(path) for name, path in screens.items()}
     device.until("began", lambda report: report.is_copied)
-    # The first key ends the picture of the start. Then the last tab has the settings, which begin with the lock.
-    for key in ("ok", "right", "right", "right", "ok", "ok"):
+    # The first key ends the picture of the start. Then the last tab has the settings, where the display comes
+    # first and the lock third.
+    for key in ("ok", "right", "right", "right", "ok", "down", "down", "ok"):
         device.press(key, 60)
-        time.sleep(0.5)
+        time.sleep(1)
     device.expect(screens["lock"], wanted["lock"])
     for n in range(count):
         if n % 2 == 0:
@@ -120,8 +123,8 @@ def walk(device: Device, count: int) -> None:
             if device.report().cuts != cuts:
                 print("  those keys came after the card had its power again")
             device.expect(screens["lock"], wanted["lock"])
-        for arrow, name in (("down", "home"), ("up", "lock")):
-            for key in ("back", arrow, "ok"):
+        for arrow, name in (("up", "display"), ("down", "lock")):
+            for key in ("back", arrow, arrow, "ok"):
                 device.press(key, 60)
             device.expect(screens[name], wanted[name])
     report = device.report()
@@ -139,10 +142,11 @@ def pull(device: Device, count: int) -> None:
         report = device.until("came back", lambda report: report.right > before.right + 3)
         judge(report)
     print(f"  {count} pulls: {device.report()}", flush=True)
+    print(f"  {boot.unused(device.ram())} bytes of the stack of the card never used", flush=True)
 
 
 def start(given: argparse.Namespace) -> Device:
-    device = Device(given.firmware, given.card, [], PATIENCE)
+    device = Device(given.firmware, given.card, OPTIONS, PATIENCE)
     try:
         device.start()
     except BaseException:

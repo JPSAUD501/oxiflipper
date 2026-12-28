@@ -187,6 +187,12 @@ def read_screen(path: Path) -> tuple[Dots, bytes]:
         raise ValueError(f"{path} is not a picture of one screen from `cargo screens` or `shot`: {error}") from None
 
 
+def unused(stack: bytes) -> int:
+    """How much of a stack still has what it was filled with at the start. The one of the card is the first thing in the
+    memory, so this is what it had left when it is asked of all of that."""
+    return len(stack) - len(stack.lstrip(b"\xcc"))
+
+
 def logged(ram: bytes) -> bytes:
     """The last of what our firmware logged through RTT, as probes read it: a ring in its RAM."""
     block = ram.find(b"SEGGER RTT\0")

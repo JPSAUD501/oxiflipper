@@ -5,21 +5,23 @@
     cargo firmware --example files_test
     run.py [--slow N] [--pulls N] target/thumbv7em-none-eabihf/release/examples/files_test CARD
 
-CARD is an image with a file system, and what the test writes stays in it. Six jobs of the firmware ask for files
-without a pause, and two others listen to how the card is. This
+CARD is an image with a file system, and what the test writes stays in it. Seven jobs of the firmware ask for files
+without a pause, one of them in a disk image that this puts on the card, and two others listen to how the card is. This
 
     slow     waits for so many saves that take longer than anybody waits, and wants the others to hear that the card is
-             in use, and the file to be whole
+             in use, the file to be whole, and the files of the disk image to be right
     pulls    pulls the card out at any moment and puts it back, and wants both who listen to have heard it, once
 
-It ends with 0 when all of that held, 1 when it did not, and with the other codes of scripts/emulator/boot.py, which it
+It needs mtools. It ends with 0 when all of that held, 1 when it did not, and with the other codes of scripts/emulator/boot.py, which it
 uses. OXIFLIPPER_EMULATOR says which emulator.
 """
 
 import argparse
 import random
 import struct
+import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import NamedTuple
@@ -48,6 +50,7 @@ class Report(NamedTuple):
     others: int
     last: int
     longest: int
+    in_image: int
     heard: tuple[tuple[int, ...], ...]
 
 
@@ -61,9 +64,9 @@ class Device(boot.Flipper):
         at = ram.find(MARK)
         if at < 0:
             raise Bad("The firmware is not the one of the test.")
-        words = struct.unpack_from(f"<{11 + 2 * (1 + HEARD)}I", ram, at + len(MARK))
-        lists = words[11 : 12 + HEARD], words[12 + HEARD :]
-        report = Report(*words[:11], tuple(seen[1 : 1 + seen[0]] for seen in lists))
+        words = struct.unpack_from(f"<{12 + 2 * (1 + HEARD)}I", ram, at + len(MARK))
+        lists = words[12 : 13 + HEARD], words[13 + HEARD :]
+        report = Report(*words[:12], tuple(seen[1 : 1 + seen[0]] for seen in lists))
         if report.wrong or report.others:
             raise Bad(f"{report.wrong} files were wrong, and {report.others} answers: {report}")
         return report
@@ -87,7 +90,7 @@ class Device(boot.Flipper):
 
 
 def save_slowly(device: Device, count: int) -> None:
-    report = device.until("saved slowly", lambda report: report.slow >= count)
+    report = device.until("saved slowly", lambda report: report.slow >= count and report.in_image > 0)
     if report.in_use < count:
         raise Bad(f"Somebody waited without an answer: {report}")
     print(f"  {count} slow saves: {report}", flush=True)
@@ -113,6 +116,17 @@ def pull(device: Device, count: int) -> None:
     print(f"  {count} pulls: {report}", flush=True)
 
 
+def put_image(card: Path) -> None:
+    with tempfile.TemporaryDirectory() as scratch:
+        image = Path(scratch) / "disk.img"
+        for call in (
+            ["mformat", "-C", "-f", "1440", "-i", image, "::"],
+            ["mmd", "-D", "s", "-i", card, "::oxi"],
+            ["mcopy", "-D", "o", "-i", card, image, "::oxi/disk.img"],
+        ):
+            subprocess.run(call, stdin=subprocess.DEVNULL, check=call[0] != "mmd")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("firmware", type=Path)
@@ -122,12 +136,14 @@ def main() -> int:
     parser.add_argument("--seed", type=int, default=1, help="for the moments of the pulls (1)")
     given = parser.parse_args()
     random.seed(given.seed)
+    put_image(given.card)
     try:
         device = Device(given.firmware, given.card, [], PATIENCE)
         try:
             device.start()
             save_slowly(device, given.slow)
             pull(device, given.pulls)
+            print(f"  {boot.unused(device.ram())} bytes of the stack of the card never used")
         finally:
             device.close()
     except Bad as bad:
