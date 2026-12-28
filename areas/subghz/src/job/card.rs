@@ -4,12 +4,12 @@ use core::ops::{ControlFlow, Range};
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::Line;
-use oxiflipper_files::{Change, Data, Header, Kind as FileKind, Line as Written, Place, Update, header};
+use oxiflipper_files::{Change, Data, Header, Kind as FileKind, Line as Written, Part, Place, Update, header};
 use oxiflipper_ports::codes::{
-    BinRaw, Cipher, Code, Codes, Edit, Extra, Maker, Name, Preset, Radio, Refused, Registers, Remote, Saved, Secret,
-    Settings, SettingsReader, Signal, lines,
+    BinRaw, Cipher, Code, Codes, Edit, Extra, Maker, Name, Preset, Radio, RadioReader, Refused, Registers, Remote,
+    Saved, Secret, Settings, SettingsReader, Signal, lines,
 };
-use oxiflipper_ports::{Clock, Files, Folder, Path, Random, Saving, Stopped};
+use oxiflipper_ports::{Clock, Files, Folder, Listed, Path, Random, Saving, Stopped};
 use oxiflipper_storage::{Error, File, Place as From, Stamp};
 use oxiflipper_transmit::has_mode;
 use oxiflipper_ui::{NewNames, Words, first_free, options::Value as _};
@@ -17,8 +17,8 @@ use oxiflipper_ui::{NewNames, Words, first_free, options::Value as _};
 use super::air::{HOPS, go_through};
 use super::{SIGNALS, Trouble, owner, place, read, report, secret, secret_of_new, update};
 use crate::{
-    Changes, Chosen, ENDING, Found, Given, Held, Kept, Kind, List, ListEdit, Lists, Meaning, Model, Modulation,
-    Numbers, Opened, edit::fits_counter, held::is_same_remote, name::PROPOSED, name_of,
+    Again, Changes, Chosen, ENDING, Found, Given, Held, Kept, Kind, List, ListEdit, Lists, Meaning, Model, Modulation,
+    Numbers, Opened, edit::fits_counter, folder::AUTOSAVE, held::is_same_remote, name::PROPOSED, name_of,
 };
 
 /// The frequencies and presets of the person, here and in Momentum.
@@ -149,7 +149,7 @@ pub async fn roll(
     let numbers = match typed {
         Some(typed) => recipe.checked(codes, typed).ok_or(Trouble::Invalid)?,
         None => {
-            secret_of_new(files, cipher, recipe).await?;
+            secret_of_new(files, cipher, codes, recipe).await?;
             recipe.roll(codes, random)?
         }
     };
@@ -174,13 +174,19 @@ pub async fn create<'f>(
     let numbers = recipe.given(recipe.roll(codes, random)?, given);
     let numbers = numbers.and_then(|numbers| recipe.checked(codes, numbers)).ok_or(Trouble::Invalid)?;
     number(path, is_numbered, files, tell).await?;
-    let secret = secret_of_new(files, cipher, recipe).await?;
+    let secret = secret_of_new(files, cipher, codes, recipe).await?;
     let code = recipe.code(codes, &numbers, &secret)?;
     Ok(write(files, place(path.as_str())?, &Kept::Code(code), &recipe.radio()).await?)
 }
 
-pub async fn save_heard<'f>(at: u8, name: &str, files: &'f mut Files<'_>, held: &Held) -> Result<Saving<'f>, Trouble> {
-    let (kept, radio, _) = held.get(at).ok_or(Trouble::Gone)?;
+pub async fn save_heard<'f>(
+    at: u8,
+    name: &str,
+    files: &'f mut Files<'_>,
+    again: Again,
+    held: &Held,
+) -> Result<Saving<'f>, Trouble> {
+    let (kept, radio, _) = held.get(at, again).ok_or(Trouble::Gone)?;
     Ok(write(files, SIGNALS.path(file_of(name).as_str())?, &kept, &radio).await?)
 }
 
@@ -194,7 +200,7 @@ pub async fn save_new<'f>(
     codes: &dyn Codes,
 ) -> Result<Saving<'f>, Trouble> {
     let recipe = model.recipe();
-    let secret = secret_of_new(files, cipher, recipe).await?;
+    let secret = secret_of_new(files, cipher, codes, recipe).await?;
     let code = recipe.code(codes, numbers, &secret)?;
     Ok(write(files, SIGNALS.path(file_of(name).as_str())?, &Kept::Code(code), &recipe.radio()).await?)
 }
@@ -205,10 +211,11 @@ pub async fn open_heard(
     files: &mut Files<'_>,
     cipher: &mut dyn Cipher,
     codes: &dyn Codes,
+    again: Again,
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
-    let (kept, radio, when) = held.get(at).ok_or(Trouble::Gone)?;
+    let (kept, radio, when) = held.get(at, again).ok_or(Trouble::Gone)?;
     let kind = match kept {
         Kept::Bits(bits) => Kind::Bits { bits: bits.bits(), pulse: bits.pulse() },
         Kept::Report { report, .. } => Kind::Report(report),
@@ -251,7 +258,7 @@ pub async fn open_file(
 ) -> Result<(), Trouble> {
     let mut bits = BinRaw::EMPTY;
     let when = files.stat(place(path)?).await?.modified;
-    let (saved, mut file) = read(files, place(path)?, &mut bits).await?;
+    let (saved, mut file) = read(files, codes, place(path)?, &mut bits).await?;
     let kind = match saved.signal {
         Signal::Code(code) => code_kind(code, saved.mode, files, cipher, codes).await.1,
         Signal::BinRaw => Kind::Bits { bits: bits.bits(), pulse: bits.pulse() },
@@ -311,7 +318,7 @@ pub async fn change<'f>(
     codes: &dyn Codes,
 ) -> Result<Saving<'f>, Trouble> {
     let mut bits = BinRaw::EMPTY;
-    let (saved, _) = read(files, place(path)?, &mut bits).await?;
+    let (saved, _) = read(files, codes, place(path)?, &mut bits).await?;
     let code = match saved.signal {
         Signal::Code(code) if to.mode.is_some_and(|mode| !has_mode(code.protocol(), mode)) => {
             return Err(Trouble::Invalid);
@@ -339,7 +346,7 @@ async fn changed(
     let old = codes.remote(&code, &secret).ok_or(Refused::CannotBeSent)?;
     if let Some(name) = &to.maker {
         let Extra::Maker(Maker { seed, .. }) = *code.extra() else { return Err(Trouble::Invalid) };
-        let owner = owner(files, cipher, name.as_str()).await.ok_or(Refused::NoMaker)?;
+        let owner = owner(files, cipher, codes, name.as_str()).await.ok_or(Refused::NoMaker)?;
         code = code.with(Extra::Maker(Maker { name: Some(*owner.name()), seed }));
         secret = Secret::Maker(owner);
     }
@@ -382,27 +389,104 @@ pub async fn list(folder: &str, files: &mut Files<'_>, tell: &Tell<'_, Found>) -
     .await
 }
 
-/// The name of the file that has this remote. It is not looked for in the folders of the person, and a file that makes no
-/// sense is another one.
+/// The name of the file that has this remote, in whichever folder. A file that makes no sense is another one, and what was
+/// saved without a key has no name that says anything.
 pub async fn known(code: &Code, files: &mut Files<'_>, codes: &dyn Codes) -> Option<Line> {
-    let mut found = None;
+    /// Somebody may have a collection of thousands, and nothing is heard while they are read.
+    const MOST_IN_FOLDERS: usize = 200;
+    let (mut found, mut left) = (None, MOST_IN_FOLDERS);
     let mut bits = BinRaw::EMPTY;
-    let looked = each(SIGNALS.itself(), files, async |files, name, is_folder| {
-        if is_folder {
-            return ControlFlow::Continue(());
-        }
-        if let Ok(path) = SIGNALS.path(name)
-            && let Ok((Saved { signal: Signal::Code(other), .. }, _)) = read(files, path, &mut bits).await
-            && is_same_remote(codes, &other, code)
-        {
-            found = Some(Line::of(name_of(name)));
-            return ControlFlow::Break(());
-        }
-        ControlFlow::Continue(())
-    });
+    let looked = each_within(
+        files,
+        |folder| folder != AUTOSAVE,
+        async |files, name| {
+            if name.contains('/') {
+                if left == 0 {
+                    return ControlFlow::Break(());
+                }
+                left -= 1;
+            }
+            if let Ok(path) = SIGNALS.path(name)
+                && let Ok((Saved { signal: Signal::Code(other), .. }, _)) = read(files, codes, path, &mut bits).await
+                && is_same_remote(codes, &other, code)
+            {
+                found = Some(Line::of(name_of(name)));
+                return ControlFlow::Break(());
+            }
+            ControlFlow::Continue(())
+        },
+    );
     // Without a card nothing is known.
     let _ = looked.await;
     found
+}
+
+/// Gives the path of every signal in the folder of the area and in the folders in it that `is_wanted` takes. What is in a
+/// folder comes before what is in the ones in it.
+pub async fn each_within(
+    files: &mut Files<'_>,
+    is_wanted: impl Fn(&str) -> bool,
+    mut give: impl AsyncFnMut(&mut Files<'_>, &str) -> ControlFlow<()>,
+) -> Result<(), Trouble> {
+    /// How many folders deep. There is no room to remember more.
+    const DEEPEST: usize = 8;
+    // None for a path that is too long for a line.
+    let within = |path: &Line, name: &str| {
+        let slash = if path.as_str().is_empty() { "" } else { "/" };
+        let inside = Line::from_format(format_args!("{}{slash}{name}", path.as_str()));
+        (inside.as_str().len() == path.as_str().len() + slash.len() + name.len()).then_some(inside)
+    };
+    let mut path = Line::default();
+    // Where the next folder is looked for, in each of the folders that lead to this one.
+    let mut from = [None; DEEPEST];
+    let mut depth = 0;
+    let mut is_new = true;
+    loop {
+        if is_new {
+            let mut flow = ControlFlow::Continue(());
+            each(SIGNALS.path(path.as_str())?, files, async |files, name, is_folder| {
+                if let Some(signal) = within(&path, name).filter(|_| !is_folder) {
+                    flow = give(files, signal.as_str()).await;
+                }
+                flow
+            })
+            .await?;
+            if flow.is_break() {
+                return Ok(());
+            }
+            from[depth] = Some(From::default());
+        }
+        let (mut inside, mut has_one) = (None, false);
+        if let Some(place) = from[depth] {
+            let next = files.list(SIGNALS.path(path.as_str())?, place, |listed| {
+                if has_one {
+                    return ControlFlow::Break(());
+                }
+                if listed.info.is_folder && is_ours(&listed) {
+                    (inside, has_one) = (within(&path, listed.name), true);
+                }
+                ControlFlow::Continue(())
+            });
+            from[depth] = match next.await {
+                // Nobody saved anything yet.
+                Err(Error::NotFound) if depth == 0 => None,
+                next => next?,
+            };
+        }
+        is_new = false;
+        match inside {
+            Some(inside) if depth + 1 < DEEPEST && is_wanted(inside.as_str()) => {
+                (path, depth, is_new) = (inside, depth + 1, true);
+            }
+            Some(_) => {}
+            None if from[depth].is_some() => {}
+            None if depth == 0 => return Ok(()),
+            None => {
+                path = Line::of(path.as_str().rsplit_once('/').map_or("", |(over, _)| over));
+                depth -= 1;
+            }
+        }
+    }
 }
 
 /// Gives what is in a folder and belongs here, and whether it is a folder itself.
@@ -419,11 +503,8 @@ pub async fn each(
         let mut count = 0;
         let next = files.list(folder, place, |listed| {
             let Some(room) = names.get_mut(count) else { return ControlFlow::Break(()) };
-            let is_folder = listed.info.is_folder;
-            let is_ours = if is_folder { listed.name != "assets" } else { is_signal(listed.name) };
-            // The draft is one of the hidden ones.
-            if is_ours && !listed.is_cut && !listed.info.is_hidden && !listed.name.starts_with('.') {
-                *room = Line::whole(listed.name).map(|name| (name, is_folder));
+            if is_ours(&listed) {
+                *room = Line::whole(listed.name).map(|name| (name, listed.info.is_folder));
                 count += usize::from(room.is_some());
             }
             ControlFlow::Continue(())
@@ -440,6 +521,13 @@ pub async fn each(
         }
     }
     Ok(())
+}
+
+/// Whether it belongs to the area.
+fn is_ours(listed: &Listed<'_>) -> bool {
+    let is_one = if listed.info.is_folder { listed.name != "assets" } else { is_signal(listed.name) };
+    // The draft is one of the hidden ones.
+    is_one && !listed.is_cut && !listed.info.is_hidden && !listed.name.starts_with('.')
 }
 
 fn is_signal(name: &str) -> bool {
@@ -467,6 +555,7 @@ async fn open_lists(files: &mut Files<'_>) -> Result<Option<File>, Trouble> {
 /// left out, because nobody could tell the two apart.
 async fn own_presets(
     files: &mut Files<'_>,
+    codes: &dyn Codes,
     mut is_last: impl AsyncFnMut(Name, Registers) -> bool,
 ) -> Result<(), Trouble> {
     let Some(mut file) = open_lists(files).await? else { return Ok(()) };
@@ -477,7 +566,7 @@ async fn own_presets(
         // One after the other, because there is no room for all of them.
         let next = files.read_text(&mut file, from, |part| {
             // What is wrong is only about one line.
-            let _ = reader.read(&part, &mut settings);
+            let _ = codes.read_settings(&mut reader, &part, &mut settings);
             let next = Place { offset: part.end(), line: part.place.line + 1 };
             settings.take_preset().map_or(ControlFlow::Continue(()), |own| ControlFlow::Break((own, next)))
         });
@@ -489,21 +578,21 @@ async fn own_presets(
     }
 }
 
-pub async fn read_own(files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
-    own_presets(files, async |name, _| {
+pub async fn read_own(files: &mut Files<'_>, codes: &dyn Codes, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
+    own_presets(files, codes, async |name, _| {
         tell.fact(Found::Own(name)).await;
         false
     })
     .await
 }
 
-pub async fn preset_of(modulation: &Chosen, files: &mut Files<'_>) -> Result<Preset, Trouble> {
+pub async fn preset_of(modulation: &Chosen, files: &mut Files<'_>, codes: &dyn Codes) -> Result<Preset, Trouble> {
     let name = match modulation {
         Chosen::Ours(modulation) => return Ok(modulation.preset()),
         Chosen::Own(name) => name,
     };
     let mut found = None;
-    own_presets(files, async |other, registers| {
+    own_presets(files, codes, async |other, registers| {
         if other == *name {
             found = Some(Preset::Custom(registers));
         }
@@ -513,15 +602,44 @@ pub async fn preset_of(modulation: &Chosen, files: &mut Files<'_>) -> Result<Pre
     found.ok_or(Trouble::NoModulation)
 }
 
+/// The modulation that a file was made for. It costs a fraction of the code that reads all of a file.
+pub async fn preset_in(path: Path<'_>, files: &mut Files<'_>) -> Result<Preset, Trouble> {
+    let mut file = files.open(path).await?;
+    let (mut radio, mut line) = (RadioReader::default(), 0);
+    let flow = files.read_text(&mut file, Place::START, |part| {
+        line = part.place.line;
+        radio.read(&part).map_or_else(ControlFlow::Break, |_| ControlFlow::Continue(()))
+    });
+    match flow.await? {
+        ControlFlow::Break(error) => Err(error.into()),
+        ControlFlow::Continue(()) => Ok(radio.finish(line)?.preset),
+    }
+}
+
+/// Where listening begins, when the person wrote that down.
+pub async fn first(files: &mut Files<'_>) -> Result<Option<u32>, Trouble> {
+    let Some(mut file) = open_lists(files).await? else { return Ok(None) };
+    let flow = files.read_text(&mut file, Place::START, |part| match first_in(&part) {
+        Some(first) => ControlFlow::Break(first),
+        None => ControlFlow::Continue(()),
+    });
+    Ok(flow.await?.break_value())
+}
+
+fn first_in(part: &Part<'_>) -> Option<u32> {
+    part.field.filter(|field| field.key == FIRST).and_then(|field| field.value.numbers().one().ok())
+}
+
 pub async fn read_lists(files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
     let mut lists = Lists::NONE;
-    let mut has_ours = None;
+    let (mut has_ours, mut first) = (None, None);
     if let Some(mut file) = open_lists(files).await? {
         let mut header = Header::new(LISTS_KINDS);
         let flow = files.read_text(&mut file, Place::START, |part| {
             if let Err(error) = header.read(&part) {
                 return ControlFlow::Break(error);
             }
+            first = first.or_else(|| first_in(&part));
             let Some(field) = part.field else { return ControlFlow::Continue(()) };
             if field.key == HAS_OURS {
                 has_ours = has_ours.or(field.value.switches().one().ok());
@@ -540,6 +658,9 @@ pub async fn read_lists(files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result
         }
     }
     lists.has_ours = has_ours.unwrap_or(true);
+    if let Some(first) = first {
+        tell.fact(Found::First(first)).await;
+    }
     tell.fact(Found::Lists(lists)).await;
     Ok(())
 }

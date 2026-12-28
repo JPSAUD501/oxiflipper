@@ -8,7 +8,7 @@ use core::ops::ControlFlow;
 use oxiflipper_app::Tell;
 use oxiflipper_design::Line;
 use oxiflipper_files::{self as files, Data, Decimal, Line as Written, Part, Place, Value, Writer};
-use oxiflipper_ports::codes::{Codes, Position, Radio};
+use oxiflipper_ports::codes::{Position, Radio};
 use oxiflipper_ports::ears::pages::{self, Call, Function, PageFile, PageReader, Speed};
 use oxiflipper_ports::ears::weather::{self, SavedReader};
 use oxiflipper_ports::{Files, Saving};
@@ -17,20 +17,27 @@ use oxiflipper_ui::{Choice, options::Value as _};
 
 use super::{Trouble, place};
 use crate::{
-    Fault, Found, Held, Kind, Modulation, Moment, Of, Opened, Page, Repeats, Report, WhenFull, Wrong,
+    Again, Fault, Found, Held, Kind, Modulation, Moment, Of, Opened, Page, Repeats, Report, WhenFull, Wrong,
     report::{seconds_of, stamp_of},
 };
 
 /// The oldest things go when there is no room for the text of a page.
-pub async fn make_room(report: &Report, repeats: Repeats, of: Of, held: &mut Held, tell: &Tell<'_, Found>) {
-    while let Some(gone) = held.make_room_for(report, repeats, of) {
+pub async fn make_room(
+    again: Again,
+    report: &Report,
+    repeats: Repeats,
+    of: Of,
+    held: &mut Held,
+    tell: &Tell<'_, Found>,
+) {
+    while let Some(gone) = held.make_room_for(again, report, repeats, of) {
         tell.fact(Found::Forgotten(gone)).await;
     }
 }
 
 /// Finds a place for a report and tells it, as [`keep`](super::air::keep) does for a code.
 pub async fn keep(
-    codes: &dyn Codes,
+    again: Again,
     report: Report,
     moment: &Moment,
     repeats: Repeats,
@@ -40,7 +47,7 @@ pub async fn keep(
 ) -> Option<(u8, bool)> {
     let mut news = [None, None];
     let mut places = news.iter_mut();
-    let at = held.keep_report(codes, report, moment, repeats, when_full, &mut |found| {
+    let at = held.keep_report(again, report, moment, repeats, when_full, &mut |found| {
         if let Some(place) = places.next() {
             *place = Some(found);
         }

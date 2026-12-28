@@ -6,7 +6,7 @@
 //!   card is read and also without one.
 //! - **When a card comes,** the themes of the first versions of Momentum go to where they are now, and the chosen theme is
 //!   taken from it when it is not in the flash yet.
-//! - **When the person uses another one,** the job of the area prepares it and waits in [`Wardrobe::try_on`] until this
+//! - **When the person uses another one,** the job of the area prepares it and waits in [`Fitting::try_on`](oxiflipper_theme::Fitting::try_on) until this
 //!   has brought it to the screens.
 //!
 //! Whoever draws calls [`Wardrobe::dress`] before each use of the shell, and as soon as [`Wardrobe::news`] says so. Until it

@@ -7,13 +7,16 @@
 //! there, so a new listening adds to the list and only [`start_over`] ends it. Without a card there is only what is in
 //! memory.
 
+use core::fmt;
+
+use oxiflipper_design::Text;
 use oxiflipper_files::{Data, Line, Writer, parts};
 use oxiflipper_ports::Files;
-use oxiflipper_ports::codes::{BinRaw, Codes, Lines, Name, Radio, Saved, Signal, Strength, SubReader, lines};
-use oxiflipper_storage::{Error, File};
+use oxiflipper_ports::codes::{BinRaw, Code, Codes, Lines, Name, Radio, Saved, Signal, Strength, SubReader, lines};
+use oxiflipper_storage::{Error, File, Stamp};
 
 use super::{Tell, Trouble, card, place, read, report};
-use crate::{DRAFT, Found, HEARD, Held, Kept, Moment, Of, Report, Where, heard::Rows, held::When};
+use crate::{Again, DRAFT, Found, HEARD, Held, Kept, Moment, Of, Report, Where, heard::Rows, held::When};
 
 /// The bits of a signal that nobody knows are too long for a slot, and there is never more than one of those.
 const UNKNOWN: &str = "/ext/subghz/.unknown.sub";
@@ -21,6 +24,12 @@ const UNKNOWN: &str = "/ext/subghz/.unknown.sub";
 /// registers of a modulation of the person 370 more. What is free ends with empty lines, and a slot with nothing in it
 /// begins with a zero.
 const SLOT: usize = 1024;
+/// How strong it was and what it is called are the last lines of a slot, each in a place of its own. So whoever knows only one
+/// of them writes that one, and nobody reads a slot to write it.
+const STRENGTH_AT: usize = SLOT - 2 * LAST;
+const NAME_AT: usize = SLOT - LAST;
+/// A name is never longer than [`Name::LONGEST`].
+const LAST: usize = 64;
 
 const STRENGTH: &str = "Heard_strength";
 const TIMES: &str = "Heard_times";
@@ -39,13 +48,12 @@ struct Beside {
 }
 
 impl Beside {
+    /// All but the last two.
     fn lines(&self) -> Lines<'_> {
         lines(&[
-            Some(Line::Field(STRENGTH, Data::Signed(self.strength.into()))),
             Some(Line::Field(TIMES, Data::Number(self.times.into()))),
             Some(Line::Field(WHEN, Data::Number(self.when))),
             Some(Line::Field(IS_UNKNOWN, Data::Switch(self.is_unknown))),
-            self.saved_as.as_ref().map(|name| Line::Field(SAVED_AS, Data::Text(name.as_str()))),
         ])
     }
 
@@ -68,9 +76,9 @@ impl Beside {
 
     /// None when there is no room for how the radio was set.
     fn moment(&self, radio: &Radio, held: &mut Held) -> Option<Moment> {
-        held.has_room(&radio.preset).then(|| Moment {
+        Some(Moment {
             frequency: radio.frequency,
-            modulation: held.tune(&radio.preset),
+            modulation: held.tune(&radio.preset)?,
             strength: Strength(self.strength),
             when: When(self.when).stamp(),
             place: radio.position.and_then(Where::of_file),
@@ -97,10 +105,29 @@ async fn slot(files: &mut Files<'_>, file: &mut File, at: u8, into: &mut [u8; SL
     Ok((count == SLOT && into[0] != 0).then(|| Beside::read(into)))
 }
 
-/// Writes one that is held into its slot. Its strength, when it was not heard since, and its name, when there is none
-/// here, stay as they are there. What did not come from the air has no slot, and nothing has one without the card.
-pub async fn keep(files: &mut Files<'_>, held: &mut Held, at: u8, saved_as: Option<&str>) -> Result<(), Trouble> {
-    if !held.is_on_card || !held.is_of(at, Of::Air) {
+/// One of the last lines, with all of its place.
+fn last(line: fmt::Arguments<'_>) -> [u8; LAST] {
+    let mut place = [b'\n'; LAST];
+    let line = Text::<LAST>::from_format(line);
+    place.iter_mut().zip(line.as_str().bytes()).for_each(|(place, letter)| *place = letter);
+    place
+}
+
+/// What did not come from the air has no slot, and nothing has one without the card.
+fn has_slot(held: &Held, at: u8) -> bool {
+    held.is_on_card && held.is_of(at, Of::Air)
+}
+
+/// Writes one that is held into its slot, which `fill` does with what the slot has beside the signal. Its strength, when it
+/// was not heard since, and the name of one that is saved stay as they are there.
+async fn put(
+    files: &mut Files<'_>,
+    held: &Held,
+    at: u8,
+    (when, is_unknown): (Stamp, bool),
+    fill: &mut dyn FnMut(&Beside, &mut [u8]) -> usize,
+) -> Result<(), Trouble> {
+    if !has_slot(held, at) {
         return Ok(());
     }
     let path = place(HEARD)?;
@@ -108,44 +135,64 @@ pub async fn keep(files: &mut Files<'_>, held: &mut Held, at: u8, saved_as: Opti
         Err(Error::NotFound) => files.create(path).await?,
         file => file?,
     };
-    let mut text = [0; SLOT];
-    let strength = held.strength(at);
-    let before = match strength {
-        Some(_) if !held.is_saved(at) => None,
-        _ => slot(files, &mut file, at, &mut text).await?,
-    };
-    let before = before.unwrap_or_default();
-    let times = held.times(at);
-    let (kept, radio, when) = held.get(at).ok_or(Trouble::Gone)?;
-    let beside = Beside {
-        strength: strength.map_or(before.strength, |strength| strength.0),
-        times,
-        when: When::of(when).0,
-        saved_as: saved_as.and_then(name).or(before.saved_as),
-        is_unknown: matches!(kept, Kept::Bits(_)),
-    };
-    let signal = match &kept {
-        Kept::Code(code) => Some(code.lines()),
-        Kept::Bits(_) => {
-            card::write(files, place(UNKNOWN)?, &kept, &radio).await?.finish().await?;
-            Some(lines(&[]))
-        }
-        Kept::Report { .. } => None,
-    };
-    let length = match (signal, &kept) {
-        (Some(signal), _) => {
-            let all: &mut dyn Iterator<Item = Line<'_>> =
-                &mut [radio.lines(), signal, beside.lines()].into_iter().flatten();
-            Writer::new(all).fill(&mut text)
-        }
-        (None, Kept::Report { report, when }) => report::fill(report, (&radio, *when), beside.lines(), &mut text),
-        (None, _) => 0,
-    };
-    match text.get_mut(length..) {
-        Some([]) | None => text = [0; SLOT],
-        Some(rest) => rest.fill(b'\n'),
+    let mut text = [b'\n'; SLOT];
+    let beside = Beside { times: held.times(at), when: When::of(when).0, is_unknown, ..Beside::default() };
+    if fill(&beside, &mut text[..STRENGTH_AT]) == STRENGTH_AT {
+        // There is no room for the end of it.
+        text[0] = 0;
     }
-    Ok(files.write(&mut file, start(at), &text).await?)
+    let end = match held.strength(at) {
+        None => STRENGTH_AT,
+        Some(strength) => {
+            text[STRENGTH_AT..NAME_AT].copy_from_slice(&last(format_args!("{STRENGTH}: {}", strength.0)));
+            if held.is_saved(at) { NAME_AT } else { SLOT }
+        }
+    };
+    Ok(files.write(&mut file, start(at), &text[..end]).await?)
+}
+
+/// The slot of a code. Whoever only has codes has no need of what writes the others.
+pub async fn keep_code(
+    files: &mut Files<'_>,
+    held: &Held,
+    at: u8,
+    (code, radio, when): (&Code, &Radio, Stamp),
+) -> Result<(), Trouble> {
+    put(files, held, at, (when, false), &mut |beside, text| {
+        Writer::new([radio.lines(), code.lines(), beside.lines()].into_iter().flatten()).fill(text)
+    })
+    .await
+}
+
+/// The slot of whatever is in this place.
+pub async fn keep(files: &mut Files<'_>, held: &Held, again: Again, at: u8) -> Result<(), Trouble> {
+    let (kept, radio, when) = held.get(at, again).ok_or(Trouble::Gone)?;
+    match &kept {
+        Kept::Code(code) => keep_code(files, held, at, (code, &radio, when)).await,
+        Kept::Bits(_) => {
+            if has_slot(held, at) {
+                card::write(files, place(UNKNOWN)?, &kept, &radio).await?.finish().await?;
+            }
+            put(files, held, at, (when, true), &mut |beside, text| {
+                Writer::new(radio.lines().chain(beside.lines())).fill(text)
+            })
+            .await
+        }
+        Kept::Report { report, when } => {
+            put(files, held, at, (*when, false), &mut |beside, text| {
+                report::fill(report, (&radio, *when), beside.lines(), text)
+            })
+            .await
+        }
+    }
+}
+
+/// What the one in this place is called, now that it is saved.
+pub async fn keep_name(files: &mut Files<'_>, held: &Held, at: u8, called: &str) -> Result<(), Trouble> {
+    let Some(name) = name(called).filter(|_| has_slot(held, at)) else { return Ok(()) };
+    let mut file = files.open(place(HEARD)?).await?;
+    let line = last(format_args!("{SAVED_AS}: {}", name.as_str()));
+    Ok(files.write(&mut file, start(at) + NAME_AT as u64, &line).await?)
 }
 
 /// There is nothing in this place any more.
@@ -160,13 +207,23 @@ pub async fn forget(files: &mut Files<'_>, held: &Held, at: u8) -> Result<(), Tr
 }
 
 /// Two of them are one now, which keeps the name that either had.
-pub async fn join(files: &mut Files<'_>, held: &mut Held, into: u8, gone: u8) -> Result<(), Trouble> {
-    if !held.is_on_card {
+pub async fn join(files: &mut Files<'_>, held: &Held, into: u8, gone: u8) -> Result<(), Trouble> {
+    if !has_slot(held, into) {
         return Ok(());
     }
+    if let Some((code, radio, when)) = held.whole(into) {
+        keep_code(files, held, into, (&code, &radio, when)).await?;
+    }
     let mut file = files.open(place(HEARD)?).await?;
-    let name = slot(files, &mut file, gone, &mut [0; SLOT]).await?.and_then(|gone| gone.saved_as);
-    keep(files, held, into, name.as_ref().map(Name::as_str)).await
+    let mut line = [0; LAST];
+    for from in [into, gone].into_iter().filter(|_| held.is_saved(into)) {
+        let count = files.read(&mut file, start(from) + NAME_AT as u64, &mut line).await?;
+        if count == LAST && line.starts_with(SAVED_AS.as_bytes()) {
+            files.write(&mut file, start(into) + NAME_AT as u64, &line).await?;
+            break;
+        }
+    }
+    Ok(())
 }
 
 async fn open(files: &mut Files<'_>) -> Result<Option<File>, Trouble> {
@@ -178,15 +235,16 @@ async fn open(files: &mut Files<'_>) -> Result<Option<File>, Trouble> {
 }
 
 /// The signal of a slot. What makes no sense any more is left out, and the others are still there.
-fn code_of(text: &[u8], bits: &mut BinRaw) -> Option<Saved> {
+fn code_of(text: &[u8], codes: &dyn Codes, bits: &mut BinRaw) -> Option<Saved> {
     let mut reader = SubReader::new(bits);
-    parts(text, |part| reader.read(&part).map(drop)).ok()?;
-    reader.finish().ok()
+    parts(text, |part| codes.read(&mut reader, &part).map(drop)).ok()?;
+    codes.finish(reader).ok()
 }
 
 pub async fn recall(
     files: &mut Files<'_>,
     codes: &dyn Codes,
+    again: Again,
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
@@ -203,7 +261,7 @@ pub async fn recall(
             unknown = Some((at, beside));
             continue;
         }
-        if let Some(Saved { radio, signal: Signal::Code(code), .. }) = code_of(&text, held.bits())
+        if let Some(Saved { radio, signal: Signal::Code(code), .. }) = code_of(&text, codes, held.bits())
             && let Some(moment) = beside.moment(&radio, held)
         {
             held.restore(at, Some(&code), &moment, beside.times, beside.saved_as.is_some());
@@ -215,7 +273,8 @@ pub async fn recall(
     }
     // Its bits come last, because each of the others is read into the same place.
     if let Some((at, beside)) = unknown
-        && let Ok((Saved { radio, signal: Signal::BinRaw, .. }, _)) = read(files, place(UNKNOWN)?, held.bits()).await
+        && let Ok((Saved { radio, signal: Signal::BinRaw, .. }, _)) =
+            read(files, codes, place(UNKNOWN)?, held.bits()).await
         && let Some(moment) = beside.moment(&radio, held)
     {
         held.restore(at, None, &moment, beside.times, beside.saved_as.is_some());
@@ -228,7 +287,7 @@ pub async fn recall(
         if let Some((Report::Page(page), _)) = report::recall(&text) {
             held.put_text(at, page.text.as_str());
         }
-        if let Some(mut heard) = held.heard(codes, at, Strength(beside.strength)) {
+        if let Some(mut heard) = held.heard(codes, again, at, Strength(beside.strength)) {
             heard.maker = beside.saved_as.or(heard.maker);
             tell.fact(Found::Heard(heard)).await;
         }

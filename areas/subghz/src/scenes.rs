@@ -15,9 +15,9 @@ use oxiflipper_storage::Stamp;
 use oxiflipper_ui::Choice;
 
 use crate::{
-    About, Asked, Brand, Counter, Fault, Folder, For, Gist, Goes, Gps, Heard, HearsFrom, Kind, List, ListEdit, Lists,
-    Log, Meaning, Model, Modulation, Module, Numbers, Of, Opened, Options, Page, Part, Place, Problem, Report, Screen,
-    Sent, Sheet, Sky, Strongest, Subghz, Waiting, What, Where, Why, Wrong,
+    About, Asked, Brand, Chosen, Counter, Fault, Folder, For, Gist, Goes, Gps, Heard, HearsFrom, Kind, List, ListEdit,
+    Lists, Log, Meaning, Model, Modulation, Module, Numbers, Of, Opened, Options, Page, Part, Place, Problem, Report,
+    Screen, Sent, Sheet, Sky, Strongest, Subghz, Waiting, What, Where, Why, Wrong,
     lessons::{Course, Does, Whose},
     make::{Making, whole},
     name::{Naming, Offered},
@@ -432,6 +432,10 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("no-place", under(blank(listening), NO_PLACE));
     give("satellites", under(blank(listening), SEEN));
     give("some", listened(blank(listening)));
+    let mut loud = on_row(listened(Subghz { bars: 3, ..blank(listening) }), 2);
+    loud.radio.listening.setting.modulation = Chosen::Ours(Modulation::Fm238);
+    give("loud", loud);
+    give("lock", on_row(listened(blank(listening)), 4));
     give("stopped", on_row(listened(blank(stopped)), 4));
     let mut full = listened(blank(stopped));
     full.rows.fill(true);
@@ -619,7 +623,7 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("empty", blank(Screen::Repeated));
 
     give("", blank(Screen::Options));
-    give("lock", on_row(blank(Screen::Options), 10));
+    give("lock", on_row(over(listening, Screen::Options), 10));
     give("", blank(Screen::Ignore));
     give("", listed(blank(Screen::Frequency(For::Listening))));
     give("begin", listed(blank(Screen::Frequency(For::Begin))));
@@ -633,10 +637,10 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     (gone.radio.module, gone.has_module) = (Module::Outside, Some(false));
     give("no-module", on_row(gone, 6));
     give("", in_region(blank(Screen::Region)));
-    give("not-set", with(blank(Screen::Region), Sheet::NO_REGION));
+    give("not-set", with(blank(Screen::Region), Sheet::no_region()));
     give("beyond", on_row(in_region(blank(Screen::Region)), 2));
     give("", in_region(blank(Screen::Bands)));
-    give("not-set", with(blank(Screen::Bands), Sheet::NO_REGION));
+    give("not-set", with(blank(Screen::Bands), Sheet::no_region()));
     let mut used_up = in_region(blank(Screen::Bands));
     if let Sheet::Region { waits, .. } = &mut used_up.sheet {
         waits[0] = 12;

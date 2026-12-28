@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_app::Tell;
-use oxiflipper_ports::codes::{Preset, Registers, Settings, Strength};
+use oxiflipper_ports::codes::{Codes, Preset, Registers, Settings, Strength};
 use oxiflipper_ports::{Clock, Copies, Files, Radio, Tuning, Untuned};
 
 use super::Trouble;
@@ -75,10 +75,11 @@ pub async fn find(
     files: &mut Files<'_>,
     clock: &dyn Clock,
     radio: &mut dyn Radio,
+    codes: &dyn Codes,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
     let began = clock.now();
-    let own = read_settings(files).await;
+    let own = read_settings(files, codes).await;
     let ours = Settings::<0, 0>::new();
     let mut press: Option<Press> = None;
     let mut left = how.presses;

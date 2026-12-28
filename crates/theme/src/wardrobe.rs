@@ -40,23 +40,28 @@ pub trait Workshop {
 }
 
 /// Which theme the person chose, and which one is there. One task has it written with [`fetch`](Self::fetch), whoever draws
-/// asks for it with [`dress`](Self::dress), and the job by which a person changes it takes it there with
-/// [`try_on`](Self::try_on).
+/// asks for it with [`dress`](Self::dress), and the job by which a person changes it takes it there with the
+/// [`fitting`](Self::fitting).
 ///
 /// The screens are drawn from the bytes of the flash itself, so those only change after the one who draws let go of them.
 pub struct Wardrobe<S> {
     shelf: S,
+    there: RefCell<Option<Worn>>,
+    /// Whoever draws has a theme that lies on the shelf.
+    is_lent: Cell<bool>,
+    returned: Signal<NoopRawMutex, ()>,
+    fitting: Fitting,
+}
+
+/// Which theme is wanted. It knows nothing of where a theme lies, so the job by which a person changes it does not either.
+pub struct Fitting {
     /// What the settings say.
     chosen: RefCell<ThemeName>,
     /// Somebody waits for this one. A theme of the same name can have other files now, so it is looked at again.
     tried: RefCell<Option<ThemeName>>,
-    there: RefCell<Option<Worn>>,
-    /// Whoever draws has a theme that lies on the shelf.
-    is_lent: Cell<bool>,
-    /// They have not asked since something changed.
+    /// Whoever draws has not asked since something changed.
     has_news: Cell<bool>,
     news: Signal<NoopRawMutex, ()>,
-    returned: Signal<NoopRawMutex, ()>,
     choices: Signal<NoopRawMutex, ()>,
     /// What came of the one that was tried.
     outcome: Signal<NoopRawMutex, Result<(), Unused>>,
@@ -64,28 +69,20 @@ pub struct Wardrobe<S> {
     said: Signal<NoopRawMutex, ()>,
 }
 
-impl<S: Shelf> Wardrobe<S> {
-    /// Looks what is there. It counts from the first screen on when it is the one that the person chose, and no card is
-    /// needed for that.
-    pub fn new(shelf: S, chosen: ThemeName) -> Self {
+impl Fitting {
+    fn new(chosen: ThemeName) -> Self {
         Self {
             chosen: RefCell::new(chosen),
             tried: RefCell::new(None),
-            there: RefCell::new(Worn::find(&shelf)),
-            shelf,
-            is_lent: Cell::new(false),
             has_news: Cell::new(true),
             news: Signal::new(),
-            returned: Signal::new(),
             choices: Signal::new(),
             outcome: Signal::new(),
             said: Signal::new(),
         }
     }
 
-    /// The theme that the settings say, and empty for the original. It does nothing when they say the same as the last
-    /// time, so whoever has the settings calls this after each use of them.
-    pub fn choose(&self, theme: &ThemeName) {
+    fn choose(&self, theme: &ThemeName) {
         if *self.chosen.borrow() == *theme {
             return;
         }
@@ -104,7 +101,7 @@ impl<S: Shelf> Wardrobe<S> {
     ///
     /// The one of before stays on the screens until the new one was looked at and has nothing wrong. When this fails, or
     /// is dropped, that one counts again. If it was written over by then, it comes back from the card.
-    pub async fn try_on(&self, theme: &ThemeName) -> Result<Trial<'_, S>, Unused> {
+    pub async fn try_on(&self, theme: &ThemeName) -> Result<Trial<'_>, Unused> {
         let trial = Trial::begin(self, theme);
         if !theme.as_str().is_empty() {
             self.outcome.wait().await?;
@@ -112,21 +109,53 @@ impl<S: Shelf> Wardrobe<S> {
         Ok(trial)
     }
 
+    fn counts(&self, theme: &ThemeName) -> bool {
+        *theme == *self.chosen.borrow() || self.tried.borrow().as_ref() == Some(theme)
+    }
+
+    fn tell(&self) {
+        self.has_news.set(true);
+        self.news.signal(());
+    }
+}
+
+impl<S: Shelf> Wardrobe<S> {
+    /// Looks what is there. It counts from the first screen on when it is the one that the person chose, and no card is
+    /// needed for that.
+    pub fn new(shelf: S, chosen: ThemeName) -> Self {
+        Self {
+            there: RefCell::new(Worn::find(&shelf)),
+            shelf,
+            is_lent: Cell::new(false),
+            returned: Signal::new(),
+            fitting: Fitting::new(chosen),
+        }
+    }
+
+    /// For the job by which a person changes the theme.
+    pub fn fitting(&self) -> &Fitting {
+        &self.fitting
+    }
+
+    /// The theme that the settings say, and empty for the original. It does nothing when they say the same as the last
+    /// time, so whoever has the settings calls this after each use of them.
+    pub fn choose(&self, theme: &ThemeName) {
+        self.fitting.choose(theme);
+    }
+
     /// Until there is something to [`fetch`](Self::fetch).
     pub async fn choice(&self) {
-        self.choices.wait().await;
+        self.fitting.choices.wait().await;
     }
 
     /// Gives the theme to draw with, or None for ours, when it is another one than the last time. Nobody may draw with one
     /// after a call that gave another. So this comes before each use of a shell, and right after [`news`](Self::news).
     pub fn dress(&self, wear: impl FnOnce(Option<Theme<'static>>)) {
-        if !self.has_news.replace(false) {
+        if !self.fitting.has_news.replace(false) {
             return;
         }
         let there = self.there.borrow();
-        let worn = there
-            .as_ref()
-            .filter(|worn| *worn.name() == *self.chosen.borrow() || self.tried.borrow().as_ref() == Some(worn.name()));
+        let worn = there.as_ref().filter(|worn| self.fitting.counts(worn.name()));
         self.is_lent.set(worn.is_some());
         wear(worn.map(|worn| worn.theme(self.shelf.bytes())));
         self.returned.signal(());
@@ -134,23 +163,19 @@ impl<S: Shelf> Wardrobe<S> {
 
     /// Until there is something to [`dress`](Self::dress) for.
     pub async fn news(&self) {
-        self.news.wait().await;
-    }
-
-    fn tell(&self) {
-        self.has_news.set(true);
-        self.news.signal(());
+        self.fitting.news.wait().await;
     }
 
     /// Takes the chosen theme from the card to the flash, unless it is there. To be called when a card is ready and after
     /// each [`choice`](Self::choice), also without a card: then whoever tries one on hears of that. When it does not work
     /// nothing is tried again by itself.
     pub async fn fetch(&self, workshop: &impl Workshop) -> Result<(), Unused> {
+        let Fitting { chosen, tried, choices, outcome, .. } = &self.fitting;
         loop {
-            self.choices.reset();
-            let tried = self.tried.borrow().clone();
+            choices.reset();
+            let tried = tried.borrow().clone();
             let is_awaited = tried.is_some();
-            let theme = tried.unwrap_or_else(|| self.chosen.borrow().clone());
+            let theme = tried.unwrap_or_else(|| chosen.borrow().clone());
             if theme.as_str().is_empty() || !is_awaited && self.digest(&theme).is_some() {
                 return Ok(());
             }
@@ -161,9 +186,9 @@ impl<S: Shelf> Wardrobe<S> {
                 workshop.unless_timed(taking).await
             };
             // Otherwise something came in between, and it starts over.
-            if let Either::First(Some(result)) = select(pin!(work), self.choices.wait()).await {
+            if let Either::First(Some(result)) = select(pin!(work), choices.wait()).await {
                 if is_awaited {
-                    self.outcome.signal(result);
+                    outcome.signal(result);
                 }
                 return result;
             }
@@ -185,14 +210,14 @@ impl<S: Shelf> Wardrobe<S> {
             prepared.write(files, &mut writer).await?;
             *self.there.borrow_mut() = Worn::find(&self.shelf);
         }
-        self.tell();
+        self.fitting.tell();
         if self.there.borrow().is_some() { Ok(()) } else { Err(Unused::NotWritten) }
     }
 
     /// After this nobody draws from the flash.
     async fn take_off(&self) {
         *self.there.borrow_mut() = None;
-        self.tell();
+        self.fitting.tell();
         while self.is_lent.get() {
             self.returned.wait().await;
         }
@@ -201,31 +226,31 @@ impl<S: Shelf> Wardrobe<S> {
 
 /// A theme that somebody tries on. When this is dropped, the one that the settings say counts.
 #[must_use = "it counts only until it is dropped"]
-pub struct Trial<'w, S: Shelf>(&'w Wardrobe<S>);
+pub struct Trial<'w>(&'w Fitting);
 
-impl<'w, S: Shelf> Trial<'w, S> {
-    fn begin(wardrobe: &'w Wardrobe<S>, theme: &ThemeName) -> Self {
-        wardrobe.outcome.reset();
-        *wardrobe.tried.borrow_mut() = Some(theme.clone());
-        wardrobe.choices.signal(());
-        Self(wardrobe)
+impl<'w> Trial<'w> {
+    fn begin(fitting: &'w Fitting, theme: &ThemeName) -> Self {
+        fitting.outcome.reset();
+        *fitting.tried.borrow_mut() = Some(theme.clone());
+        fitting.choices.signal(());
+        Self(fitting)
     }
 
     /// Until the settings say it.
     pub async fn is_chosen(self) {
-        let Wardrobe { tried, chosen, said, .. } = self.0;
+        let Fitting { tried, chosen, said, .. } = self.0;
         while tried.borrow().as_ref() != Some(&*chosen.borrow()) {
             said.wait().await;
         }
     }
 }
 
-impl<S: Shelf> Drop for Trial<'_, S> {
+impl Drop for Trial<'_> {
     fn drop(&mut self) {
-        let wardrobe = self.0;
-        *wardrobe.tried.borrow_mut() = None;
-        wardrobe.tell();
+        let fitting = self.0;
+        *fitting.tried.borrow_mut() = None;
+        fitting.tell();
         // Either the chosen one is there, or it has to come back.
-        wardrobe.choices.signal(());
+        fitting.choices.signal(());
     }
 }

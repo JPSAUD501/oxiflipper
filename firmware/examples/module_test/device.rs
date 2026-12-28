@@ -14,7 +14,7 @@ use oxiflipper_app::{Job as AppJob, Needs, News, Runner, Why};
 use oxiflipper_area_badusb::Badusb;
 use oxiflipper_area_pins::Pins;
 use oxiflipper_design::{Frame, Key, Text, Turn};
-use oxiflipper_firmware_modules::{BadusbPorts, Job, Part, PinsPorts};
+use oxiflipper_firmware_modules::{BadusbPorts, Job, Part, PinsPorts, Works};
 use oxiflipper_ports::{Files, Slot};
 use oxiflipper_protocol::oxi::{BadusbType, BadusbTypeBy, ProblemCode, Request};
 use oxiflipper_ui::{Ending, Language, Order, Place, Settings, Shell, Ticket, Told, Work as _};
@@ -78,7 +78,11 @@ impl Bench {
                     let ports = BadusbPorts { files, keyboard: &mut keyboard, clock: &Time, random: &Always(7) };
                     let job =
                         Job { work, ports, held: &mut **held, permit, stop, change: &|| None, tell: running.tell() };
-                    running.run(&Time, || does::<Badusb>(part, code, job)).await
+                    let in_flash = async |job| match part {
+                        0 => <Badusb as Part<0>>::perform(job).await,
+                        _ => <Badusb as Part<1>>::perform(job).await,
+                    };
+                    running.run(&Time, || does(code, job, in_flash)).await
                 }
                 (Work::Pins(work), Held::Pins(held)) => {
                     let mut header = &self.header;
@@ -96,7 +100,8 @@ impl Bench {
                     };
                     let job =
                         Job { work, ports, held: &mut **held, permit, stop, change: &|| None, tell: running.tell() };
-                    running.run(&Time, || does::<Pins>(part, code, job)).await
+                    // Nobody opens the other part, and the flash has no room for its works beside all the rest.
+                    running.run(&Time, || does(code, job, <Pins as Part<0>>::perform)).await
                 }
                 _ => defmt::panic!("a work has the memory of another area"),
             };
@@ -105,13 +110,12 @@ impl Bench {
     }
 }
 
-async fn does<A: Part<0> + Part<1>>(part: u8, code: Option<Loaded<'static>>, job: Job<'_, A>) -> Ending {
-    let Some(code) = code else {
-        return match part {
-            0 => <A as Part<0>>::perform(job).await,
-            _ => <A as Part<1>>::perform(job).await,
-        };
-    };
+async fn does<'j, A: Works>(
+    code: Option<Loaded<'static>>,
+    job: Job<'j, A>,
+    in_flash: impl AsyncFnOnce(Job<'j, A>) -> Ending,
+) -> Ending {
+    let Some(code) = code else { return in_flash(job).await };
     let begun = code.of::<A>().and_then(|module| module.begin(job));
     defmt::unwrap!(begun, "there is no memory for the work").await
 }
@@ -158,7 +162,11 @@ impl<'s> Device<'s> {
         self.press(Key::Back, 50).await;
         self.press(Key::Back, 50).await;
 
-        self.once_there(|device| device.shell.open("pins.pin", None)).await;
+        // The person goes to the pin: what a program opens has the mark that moves for as long as it goes on.
+        self.once_there(|device| device.shell.open("pins", None)).await;
+        self.wait(ACTED).await;
+        self.press(Key::Down, 50).await;
+        self.press(Key::Ok, 50).await;
         self.wait(ACTED).await;
         (done.pictures[1], done.levels[0]) = (self.shell.draw(), header.is_high.get());
         self.shell.down(Key::Ok, now());

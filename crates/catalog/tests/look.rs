@@ -84,8 +84,8 @@ async fn works(room: &Room) {
         let (running, Todo { work, permit }) = room.jobs.next().await;
         let (stop, tell) = (running.stop(), running.tell::<look::Found>());
         let mut files = Files::new(&room.desks[0]);
-        let (backlight, wardrobe) = (&room.device.backlight, &room.wardrobe);
-        let tools = Tools { files: &mut files, bench: &mut bench, backlight, wardrobe };
+        let (backlight, fitting) = (&room.device.backlight, room.wardrobe.fitting());
+        let tools = Tools { files: &mut files, bench: &mut bench, backlight, fitting };
         let job = || stop.race(|| look::work(&work, permit.as_ref(), tools, &tell));
         let ended = running.run(&room.device.clock, job).await;
         room.ended.set(ended.and_then(Result::ok));

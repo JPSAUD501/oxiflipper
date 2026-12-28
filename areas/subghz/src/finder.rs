@@ -7,7 +7,7 @@ use oxiflipper_ports::codes::{Settings, Strength};
 use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Stays, Step, words::common};
 
 use crate::{
-    For, Hertz, Loud, Options, STAY, Screen, Strongest, Subghz,
+    For, Hertz, Loud, Options, Screen, Strongest, Subghz,
     listen::long,
     pages::next,
     record::{Samples, level},
@@ -81,7 +81,7 @@ impl Subghz {
         self.finder.rest();
         match &mut self.way.top_mut().screen {
             Screen::Analyzer { is_on } => *is_on = false,
-            _ => return STAY,
+            _ => return Change::Stay.into(),
         }
         Change::Heard(options.tell_by.signal()).into()
     }
@@ -104,7 +104,7 @@ impl Subghz {
             Key::Down if is_on || self.finder.finds().next().is_none() => self.go(Screen::FinderOptions),
             Key::Down => self.go(Screen::Others),
             Key::Right if !is_on && self.finder.now.is_some() => self.search_on(),
-            _ => STAY,
+            _ => Change::Stay.into(),
         }
     }
 
@@ -118,14 +118,14 @@ impl Subghz {
 
     pub(crate) fn press_finder(&mut self, options: &mut Options) -> Step {
         match self.screen() {
-            Screen::Analyzer { is_on: true } => STAY,
+            Screen::Analyzer { is_on: true } => Change::Stay.into(),
             Screen::Analyzer { .. } => match self.finder.now {
                 Some(now) => self.take_it(now.hertz, options),
                 None => self.search_on(),
             },
             Screen::Others => match self.finder.finds().nth(self.row()) {
                 Some(find) => self.take_it(find.hertz, options),
-                None => STAY,
+                None => Change::Stay.into(),
             },
             _ => self.change_finder(Key::Right, true, options),
         }
@@ -140,7 +140,7 @@ impl Subghz {
         if let Some(brand) = self.unsure_of() {
             return self.is_at(brand, hertz);
         }
-        let Some(hertz) = Hertz::new(hertz) else { return STAY };
+        let Some(hertz) = Hertz::new(hertz) else { return Change::Stay.into() };
         if let Some(of) = self.wanted_for() {
             if of == For::Listening {
                 options.hop = Loud::OFF;
@@ -165,7 +165,7 @@ impl Subghz {
         match self.row() {
             0 => options.find_above = options.find_above.step(if is_more { 1 } else { -1 }),
             _ if is_press => options.tell_by = next(options.tell_by, is_more),
-            _ => return STAY,
+            _ => return Change::Stay.into(),
         }
         Change::Moved.into()
     }

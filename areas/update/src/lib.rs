@@ -18,8 +18,8 @@ use oxiflipper_protocol::oxi::{
     UpdateInstallResult, UpdateLastResult, UpdateListResult, UpdateProblem, UpdateRepairResult,
 };
 use oxiflipper_ui::{
-    Area, Around, At, Card, CardProblem, CardTrouble, Change, Ending, Entry, Errand, Kinds, Language, Nature,
-    NoOptions, Returned, Route, Says, SdCard, Shown, Sight, Spot, Stays, Step, Thing, To, Told, Wrong,
+    Area, Around, At, Card, CardProblem, CardTrouble, Change, Door, Ending, Entry, Errand, Kinds, Language, Lead,
+    Nature, NoOptions, Returned, Route, Says, SdCard, Shown, Sight, Spot, Stays, Step, Thing, To, Told, Wrong,
 };
 use oxiflipper_update::{Part, Problem, Reason, Repaired, Step as Stage};
 use oxiflipper_updating::{Reader, Rest, Speed};
@@ -27,6 +27,7 @@ use oxiflipper_updating::{Reader, Rest, Speed};
 mod doing;
 mod draw;
 mod guests;
+mod part;
 mod scenes;
 mod show;
 mod words;
@@ -337,8 +338,8 @@ enum Item {
     Help,
 }
 
-/// Some of the screens, with the works that they start. A device that has no room for the whole area at once takes one of
-/// these at a time, and each has a function of its own that draws it and one that does its works.
+/// The screens of one part, with the works that they start. Each has a function of its own that draws it and one that does
+/// its works, because a device has no room for all of them at once.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Group {
     /// What only reads the card, and the copy of the settings.
@@ -1101,10 +1102,30 @@ impl Area for Update {
         ],
         guests: &[&INSTALLS],
     };
+    const PARTS: u8 = part::COUNT;
+    const LEADS: &'static [(Lead, u8)] = part::LEADS;
     type Options = NoOptions;
     type Work = Work;
     type Found = Found;
     type Held = ();
+
+    fn part(&self) -> u8 {
+        self.group() as u8
+    }
+
+    fn retreat(&mut self, _: &mut Around<'_, '_, NoOptions>) -> bool {
+        let step = match &self.screen {
+            Screen::Check { .. } | Screen::Going { .. } => self.back_to_package(),
+            Screen::Restore { .. } => self.back_to(Screen::backups()),
+            Screen::Repairing { .. } => self.back_to_more(Item::Repair),
+            _ => self.back(),
+        };
+        !matches!(step, Step::Leave)
+    }
+
+    fn code(part: u8) -> &'static dyn Door<Self> {
+        part::door(part)
+    }
 
     fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<()> {
         self.is_whole = false;
@@ -1166,10 +1187,7 @@ impl Area for Update {
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        match self.not_opened {
-            Some(code) => show::not_opened(to, code, sight.language()),
-            None => self.draw(to, sight),
-        }
+        Self::code(self.part()).show(self, to, sight);
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {

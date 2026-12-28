@@ -252,17 +252,17 @@ fn a_theme_is_tried_on_and_the_one_before_stays_when_that_fails() {
     let written = || device.theme_pages.changes();
     lives(&device, &wardrobe, async |width| {
         let before = written();
-        assert_eq!(wardrobe.try_on(&name("Bad")).await.err(), Some(Unused::Damaged));
-        assert_eq!(wardrobe.try_on(&name("Gone")).await.err(), Some(Unused::NotPrepared));
+        assert_eq!(wardrobe.fitting().try_on(&name("Bad")).await.err(), Some(Unused::Damaged));
+        assert_eq!(wardrobe.fitting().try_on(&name("Gone")).await.err(), Some(Unused::NotPrepared));
         assert_eq!((width(), written()), (4, before));
 
-        let trial = wardrobe.try_on(&name("B")).await.expect("nothing is wrong with it");
+        let trial = wardrobe.fitting().try_on(&name("B")).await.expect("nothing is wrong with it");
         Pause::default().await;
         assert_eq!(width(), 3);
         let before = written();
         // As the settings do it.
         let choose = async |theme| {
-            let trial = wardrobe.try_on(&name(theme)).await.expect("nothing is wrong with it");
+            let trial = wardrobe.fitting().try_on(&name(theme)).await.expect("nothing is wrong with it");
             wardrobe.choose(&name(theme));
             trial.is_chosen().await;
             Pause::default().await;
@@ -277,11 +277,11 @@ fn a_theme_is_tried_on_and_the_one_before_stays_when_that_fails() {
     // Its files are others now.
     put(&device, "B", &prepared(9, &[("Secondary", boxes(1))], &[]));
     lives(&device, &wardrobe, async |width| {
-        assert!(wardrobe.try_on(&name("B")).await.is_ok());
+        assert!(wardrobe.fitting().try_on(&name("B")).await.is_ok());
         Pause::default().await;
         assert_eq!(width(), 1);
         device.card.pull_out();
-        assert_eq!(wardrobe.try_on(&name("A")).await.err(), Some(Unused::Card(Error::Gone)));
+        assert_eq!(wardrobe.fitting().try_on(&name("A")).await.err(), Some(Unused::Card(Error::Gone)));
         Pause::default().await;
         assert_eq!(width(), 1);
     });
@@ -298,7 +298,7 @@ fn a_theme_that_nobody_wants_any_more_gives_its_place_back() {
                     Pause::default().await;
                 }
             };
-            let is_there = matches!(select(wardrobe.try_on(&name("B")), person).await, Either::First(Ok(_)));
+            let is_there = matches!(select(wardrobe.fitting().try_on(&name("B")), person).await, Either::First(Ok(_)));
             for _ in 0..100_000 {
                 Pause::default().await;
             }

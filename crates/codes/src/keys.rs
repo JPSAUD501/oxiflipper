@@ -123,7 +123,7 @@ impl SecretReader {
     ///
     /// An error in the line of a key is only about that key, and the reader can go on with the next line. Any other is
     /// about the whole file.
-    pub fn read(&mut self, part: &Part<'_>, cipher: &mut impl Cipher) -> Result<Option<Secrets>, Error> {
+    pub fn read(&mut self, part: &Part<'_>, cipher: &mut dyn Cipher) -> Result<Option<Secrets>, Error> {
         let Some(content) = self.content else {
             self.content = self.header.read(part)?.map(|(content, _)| content);
             return Ok(None);
@@ -180,7 +180,7 @@ impl SecretReader {
         }
     }
 
-    fn take(&mut self, part: &Part<'_>, content: Content, cipher: &mut impl Cipher) {
+    fn take(&mut self, part: &Part<'_>, content: Content, cipher: &mut dyn Cipher) {
         let text = part.raw.iter().filter(|byte| !matches!(byte, b'\r' | b'\n'));
         if content == Content::Keys && self.is_encrypted == Some(false) {
             text.for_each(|byte| self.write(*byte));
@@ -197,7 +197,7 @@ impl SecretReader {
         }
     }
 
-    fn open(&mut self, cipher: &mut impl Cipher) {
+    fn open(&mut self, cipher: &mut dyn Cipher) {
         let mut plain = self.block;
         if let Some(before) = self.before.replace(self.block) {
             plain = through(self.block, |words| cipher.decrypt(words));

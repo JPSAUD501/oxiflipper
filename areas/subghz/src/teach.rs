@@ -14,8 +14,8 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Both, CardTrouble, Change, Choice as _, End, Language, Shown, Sight, Stays, Step, words::common};
 
 use crate::{
-    About, Brand, Chosen, FOLDER, Folder, Heard, How, Kind, Learning, Modulation, Of, Opened, Options, Problem, STAY,
-    Screen, Sending, Sent, Setting, Sheet, Subghz, Wants, What, Work,
+    About, Brand, Chosen, FOLDER, Folder, Heard, How, Kind, Learning, Modulation, Of, Opened, Options, Problem, Screen,
+    Sending, Sent, Setting, Sheet, Subghz, Wants, What, Work,
     finder::NOTHING_YET,
     lessons::{Course, Does, Ear, Lesson, TRY, Task, Whose},
     make::{CHOOSE, KEYS_ARE_THERE},
@@ -193,7 +193,7 @@ impl Subghz {
             Screen::Teaches(course) => match course.lessons().nth(row) {
                 Some(lesson) if lesson.risks_the_old() => self.go(Screen::TeachWarning(lesson)),
                 Some(lesson) => self.begin_lesson(lesson),
-                None => STAY,
+                None => Change::Stay.into(),
             },
             Screen::TeachWarning(_) if row == 0 => self.leave(),
             Screen::TeachWarning(lesson) => self.go_to_stage(Stage::first(lesson)),
@@ -216,11 +216,11 @@ impl Subghz {
                     self.clock.begin();
                     Change::Moved.into()
                 }
-                Does::Sends(..) | Does::Hears(_) => STAY,
+                Does::Sends(..) | Does::Hears(_) => Change::Stay.into(),
                 Does::Chooses => self.choose_old(stage),
                 Does::Makes(maker) => self.make_instead(maker, options),
             },
-            _ => STAY,
+            _ => Change::Stay.into(),
         }
     }
 
@@ -255,7 +255,7 @@ impl Subghz {
     pub(crate) fn turn_teach(&mut self, stage: Stage, key: Key, is_press: bool) -> Step {
         let is_sent = self.way.top().sent == Sent::Done;
         let goes_on = is_press && key == Key::Right && is_sent && matches!(stage.does(), Does::Sends(..));
-        if goes_on { self.go_on(stage) } else { STAY }
+        if goes_on { self.go_on(stage) } else { Change::Stay.into() }
     }
 
     /// Another step takes the place of this one, so that the way back stays short.
@@ -335,7 +335,9 @@ impl Subghz {
     }
 
     fn choose_old(&mut self, stage: Stage) -> Step {
-        let Some(entry) = self.sheet.copies().and_then(|copies| copies.get(self.row())) else { return STAY };
+        let Some(entry) = self.sheet.copies().and_then(|copies| copies.get(self.row())) else {
+            return Change::Stay.into();
+        };
         let path = Line::from_format(format_args!("{FOLDER}/{}", entry.name));
         self.sheet = Sheet::Old(path);
         self.go_on(stage)
@@ -344,7 +346,9 @@ impl Subghz {
     /// The new remote is one that this receiver never learns. It stays in its file, and Back from the other one does not
     /// come here again.
     fn make_instead(&mut self, maker: &str, options: &mut Options) -> Step {
-        let Some(brand) = Brand::ALL.iter().copied().find(|brand| brand.name() == maker) else { return STAY };
+        let Some(brand) = Brand::ALL.iter().copied().find(|brand| brand.name() == maker) else {
+            return Change::Stay.into();
+        };
         options.new_maker = brand;
         self.way.pop_to(|screen| matches!(screen, Screen::Gate | Screen::Made(_)));
         *self.way.top_mut() = Self::makers(options);
@@ -376,7 +380,8 @@ impl Subghz {
                     (Ear::Remote, Some(seed)) => Wants::Remote { maker: lesson.course(), seed },
                     _ => Wants::Seed(lesson.protocol()),
                 };
-                Some(Work::Learn(Learning { setting, wants }))
+                let like_file = opened.modulation.is_none().then(|| self.path.clone());
+                Some(Work::Learn(Learning { setting, like_file, wants }))
             }
             Does::Chooses if const { has::<C>(Group::LooksForCopies) } && self.sheet.copies().is_none() => {
                 Some(Work::Others { maker: lesson.course(), path: self.path.clone() })
@@ -387,7 +392,7 @@ impl Subghz {
 
     pub(crate) fn heard_seed(&mut self, seed: NonZeroU32) -> Step {
         let top = self.way.top_mut();
-        let Screen::Teach(stage) = &mut top.screen else { return STAY };
+        let Screen::Teach(stage) = &mut top.screen else { return Change::Stay.into() };
         (stage.seed, top.sent) = (Some(seed), Sent::Done);
         Change::Opened.into()
     }
@@ -415,7 +420,7 @@ impl Subghz {
         match (self.way.top().sent, stage.waits()) {
             (Sent::Done, Some(_)) => self.end_wait(stage),
             (Sent::Done, None) if stage.hears() => self.go_on(stage),
-            (Sent::Done, None) => STAY,
+            (Sent::Done, None) => Change::Stay.into(),
             (Sent::Nothing, Some(seconds)) if is_over(seconds) => {
                 self.way.top_mut().sent = Sent::Done;
                 Change::Opened.into()
@@ -425,10 +430,10 @@ impl Subghz {
                 self.is_quiet = true;
                 Change::Moved.into()
             }
-            (Sent::Nothing, None) => STAY,
+            (Sent::Nothing, None) => Change::Stay.into(),
             (Sent::Now(_) | Sent::ToItsEnd, _) if is_over(stage.task().seconds()) => {
                 if core::mem::replace(&mut self.clock.is_told, true) {
-                    return STAY;
+                    return Change::Stay.into();
                 }
                 Change::Heard(Signal::Done).into()
             }
@@ -438,7 +443,7 @@ impl Subghz {
 
     /// A step before it takes its place first, or Back would come to the same failure again.
     pub(crate) fn was_taught(&mut self, work: &Work, failure: Option<ProblemCode>) -> Step {
-        let Screen::Teach(stage) = self.screen() else { return STAY };
+        let Screen::Teach(stage) = self.screen() else { return Change::Stay.into() };
         if let Some(trouble) = failure.and_then(CardTrouble::of) {
             return Step::Card(trouble.saying(KEYS_ARE_THERE));
         }
@@ -447,7 +452,7 @@ impl Subghz {
                 self.end_copies();
                 return Change::Moved.into();
             }
-            (_, None) => return STAY,
+            (_, None) => return Change::Stay.into(),
             (Work::Others { .. }, Some(code)) => Problem::file(words::DOES_NOT_OPEN, code),
             (_, Some(ProblemCode::Unsupported)) if self.why.is_none() => Problem::no_key(),
             (_, Some(code)) => Problem::radio(self.why.as_ref(), code),

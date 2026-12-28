@@ -328,7 +328,7 @@ fn what_was_heard_stays_until_the_person_leaves() {
     let mut port = Port::open("subghz.listen", None);
     port.find(heard(0, 0x3F01));
     port.find(heard(1, 0x0B52));
-    assert_eq!(port.rows(), 2);
+    assert_eq!(port.rows(), 3, "both, and the lock");
     // The radio stops by itself.
     port.find(Found::NoRadio);
     port.end(Ending::Failed(ProblemCode::Failed));
@@ -369,10 +369,10 @@ fn what_was_heard_stays_until_the_person_leaves() {
 #[test]
 fn a_new_listening_goes_on_with_the_list_and_only_the_person_begins_another_one() {
     let mut port = Port::open_with(2, "subghz.listen", None);
-    assert_eq!((port.rows(), port.listens()), (2, true));
+    assert_eq!((port.rows(), port.listens()), (3, true));
     port.press_for(Key::Down, 50);
     port.find(heard(2, 0x77AA));
-    assert_eq!(port.rows(), 3);
+    assert_eq!(port.rows(), 4);
     port.press_for(Key::Back, 50);
     let with_choices = port.rows();
     let new_list = |port: &mut Port| {
@@ -399,7 +399,6 @@ fn one_that_the_person_removed_goes_later_and_then_it_listens_again() {
     let mut port = Port::open("subghz.listen", None);
     port.find(heard(0, 0x3F01));
     port.find(heard(1, 0x0B52));
-    port.press_for(Key::Down, 50);
     for screen in ["subghz.listen", "subghz.found", "subghz.details"] {
         port.wait(1_000);
         assert_eq!(port.device.screen(), screen);
@@ -410,7 +409,7 @@ fn one_that_the_person_removed_goes_later_and_then_it_listens_again() {
     }
     assert_eq!((port.device.screen().as_str(), port.air.removed), ("subghz.removed", 0));
     port.wait(5_000);
-    assert_eq!((port.rows(), port.air.removed, port.listens()), (1, 1, true));
+    assert_eq!((port.rows(), port.air.removed, port.listens()), (2, 1, true));
 }
 
 /// There is room for the code of one part, and the list, one of its rows and its name are in three. While the next one is
@@ -446,7 +445,7 @@ fn what_was_heard_waits_for_code_that_comes_late_or_not_at_all() {
     port.memory.has_card(true);
     port.press_for(Key::Ok, 50);
     port.wait(1_500);
-    assert_eq!((port.device.screen().as_str(), port.rows(), listens(&port)), ("subghz.listen", 3, true));
+    assert_eq!((port.device.screen().as_str(), port.rows(), listens(&port)), ("subghz.listen", 4, true));
     assert_eq!(port.air.settled, 0, "to listen does that too");
 
     // When the listening under it ended, the list still brings the card to what came meanwhile.
@@ -483,6 +482,41 @@ fn the_light_says_that_it_listens_under_what_was_opened_from_there() {
     port.press_for(Key::Back, 50);
     assert_eq!(port.device.screen(), "subghz.listen");
     assert!(port.air.going.is_some(), "Back is the way back, and does not end it");
+}
+
+#[test]
+fn it_listens_on_behind_the_lock_and_the_newest_is_there_after_it() {
+    // What a program let begin ends with the lock, so the person begins it, from the second row of the first screen.
+    let mut port = Port::open("subghz", None);
+    port.press_for(Key::Down, 50);
+    port.press_for(Key::Down, 50);
+    port.press_for(Key::Ok, 50);
+    assert_eq!((port.device.screen().as_str(), port.listens()), ("subghz.listen", true));
+    // While nothing was heard the lock is in the options, which listen as well behind it.
+    port.press_for(Key::Down, 50);
+    assert_eq!(port.device.screen(), "subghz.options");
+    port.wait(1_000);
+    [0; 10].into_iter().for_each(|_| port.press_for(Key::Down, 50));
+    port.press_for(Key::Ok, 50);
+    assert_eq!((port.device.shell.is_locked(), port.listens()), (true, true));
+    port.press_for(Key::Back, 5_000);
+    port.press_for(Key::Back, 50);
+    assert_eq!((port.device.screen().as_str(), port.listens()), ("subghz.listen", true));
+    port.find(heard(0, 0x3F01));
+    port.wait(1_000);
+    // The lock is the one after the last.
+    port.press_for(Key::Down, 50);
+    port.press_for(Key::Ok, 50);
+    assert_eq!((port.device.shell.is_locked(), port.listens()), (true, true));
+    port.find(heard(1, 0x0B52));
+    port.wait(60_000);
+    assert_eq!((port.device.shell.is_locked(), port.listens()), (true, true));
+    port.press_for(Key::Back, 5_000);
+    assert_eq!((port.device.shell.is_locked(), port.listens()), (false, true));
+    assert_eq!((port.device.screen().as_str(), port.rows()), ("subghz.listen", 3));
+    // The selection is on one that was heard, and not on the lock again.
+    port.press_for(Key::Ok, 50);
+    assert_eq!(port.device.screen(), "subghz.found");
 }
 
 #[test]
