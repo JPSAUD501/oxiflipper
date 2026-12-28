@@ -1445,6 +1445,8 @@ impl Area for Nfc {
                 rows.count = rows.count.or(Some(0));
             }
             Screen::Part { lines, .. } => *lines = Some(Lines::default()),
+            // What was read until now is a card too. A program is told that it was stopped.
+            Screen::Reading { is_over: is_over @ false, .. } if self.asked.is_none() => *is_over = true,
             // What came of it is told, and the card stays on.
             Screen::Use { .. } if self.asked.is_some() && self.way.is_empty() => return self.first_screen(),
             _ => return self.back(),
