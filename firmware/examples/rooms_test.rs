@@ -29,7 +29,7 @@ use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_area_home as home;
 use oxiflipper_area_ibutton as ibutton;
 use oxiflipper_card::Seen;
-use oxiflipper_catalog::{Found, System, Work};
+use oxiflipper_catalog::System;
 use oxiflipper_design::{Action, Content, Icon, Key, Message, Picture, Text, View};
 use oxiflipper_hash::Sha256;
 use oxiflipper_ibutton::{Dallas, Rom};
@@ -37,7 +37,7 @@ use oxiflipper_modules::FOLDER;
 use oxiflipper_protocol::oxi::ScreenContent;
 use oxiflipper_storage::Error;
 use oxiflipper_ui::{
-    Arrival, Ending, Guest, Language, Rank, SdCard, Settings, Shell, Shown, Spot, Told, settings::LockAfter,
+    Arrival, Ending, Guest, Language, Order, Rank, SdCard, Settings, Shell, Shown, Spot, Told, settings::LockAfter,
 };
 use panic_probe as _;
 
@@ -106,6 +106,8 @@ mod semaphore;
 mod shared;
 #[path = "../src/sleep.rs"]
 mod sleep;
+#[path = "../src/slips.rs"]
+mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
 #[path = "../src/strip.rs"]
@@ -144,13 +146,26 @@ static WISH: Wish = Wish { mark: *b"oxi rooms' card\0", is_out: AtomicU32::new(0
 
 /// The areas that are on the card and fit into the arena. The number is the one for which a person does not wait: they see
 /// "Opening" after that.
-const FIT: [&str; 11] =
-    ["infrared", "ibutton", "badusb", "computer", "login", "mods", "find", "look", "diagnostics", "files", LARGE];
+const FIT: [&str; 13] = [
+    "infrared",
+    "ibutton",
+    "badusb",
+    "computer",
+    "login",
+    "mods",
+    "find",
+    "look",
+    "diagnostics",
+    "files",
+    "pins",
+    "subghz",
+    LARGE,
+];
 /// A large one of them that needs nothing of the card once it is open.
-const LARGE: &str = "pins";
+const LARGE: &str = "rfid";
 const SOON: u32 = 150;
 /// These have more code than there is memory.
-const TOO_LARGE: [&str; 2] = ["subghz", "update"];
+const TOO_LARGE: [&str; 1] = ["update"];
 
 /// Whole copies of the parts. The ones that the firmware reads are made from these, and spoiled.
 const SPARE: &str = "spare";
@@ -203,7 +218,7 @@ fn main() -> ! {
 
 struct Parts {
     shared: &'static Shared,
-    keeper: &'static card::Keeper,
+    card: board::Card,
 }
 
 /// What this takes of the stack is free again after it, as in the firmware.
@@ -212,10 +227,14 @@ fn start() {
     let board = board::Board::take();
     calendar::start(board.services.clock, board.services.saved);
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
-    let keeper: &card::Keeper =
-        defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
     interrupt::LCD.set_priority(interrupts::TASKS);
-    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(Parts { shared, keeper })));
+    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(Parts { shared, card: board.card })));
+}
+
+/// Made in the first task, because only what shares its executor may share this.
+#[inline(never)]
+fn keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
+    defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
 }
 
 /// The first task, which starts the others: what they share is only made for one executor.
@@ -223,7 +242,8 @@ fn start() {
 async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
-    let Parts { shared, keeper } = parts;
+    let Parts { shared, card } = parts;
+    let keeper = keeper(card, shared);
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
@@ -358,21 +378,30 @@ impl Person {
         let number = self.orders + 1;
         let Some(order) = self.shell.order(|_| Some(number)) else { return };
         self.orders = number;
-        let (found, ending) = match self.shell.whole(order).map(|order| order.work) {
-            Some(Work::Home(home::Work::Things)) => (Some(Found::Home(home::Found::Things(false))), Ending::Done),
-            Some(Work::Home(_)) => (Some(Found::Home(home::Found::Count(0))), Ending::Done),
-            Some(Work::Ibutton(ibutton::Work::Read(_))) => {
-                let key = Dallas::of(Rom([0x01, 0x2F, 0x3A, 0x4B, 0x5C, 0x00, 0x00, 0x22]));
-                let key = ibutton::Found::Key { key: oxiflipper_ibutton::Key::Dallas(key), at: 1, of: 1 };
-                (Some(Found::Ibutton(key)), Ending::Done)
+        let work = match self.shell.whole(order) {
+            Ok(Order { work, .. }) => work,
+            Err(ending) => {
+                self.shell.tell(number, Told::Over(ending));
+                return;
             }
+        };
+        let found = if let Some(of_home) = work.look::<home::Home>() {
+            work.found::<home::Home>(match of_home {
+                home::Work::Things => home::Found::Things(false),
+                _ => home::Found::Count(0),
+            })
+        } else if let Some(ibutton::Work::Read(_)) = work.look::<ibutton::Ibutton>() {
+            let key = Dallas::of(Rom([0x01, 0x2F, 0x3A, 0x4B, 0x5C, 0x00, 0x00, 0x22]));
+            let key = ibutton::Found::Key { key: oxiflipper_ibutton::Key::Dallas(key), at: 1, of: 1 };
+            work.found::<ibutton::Ibutton>(key)
+        } else {
             // It goes on until somebody stops it.
-            _ => return self.going = Some(number),
+            return self.going = Some(number);
         };
         if let Some(found) = found {
             self.shell.tell(number, Told::Found(found));
         }
-        self.shell.tell(number, Told::Over(ending));
+        self.shell.tell(number, Told::Over(Ending::Done));
     }
 
     fn is_opening(&self) -> bool {
@@ -498,7 +527,34 @@ impl Person {
             found.is(what.as_str(), sees.as_str().starts_with("guide"));
             self.home().await;
         }
+        self.keys(found).await;
         self.measures(found).await;
+    }
+
+    /// From a key to its picture, on a screen of the flash and on one of a part.
+    async fn keys(&mut self, found: &mut Findings) {
+        let took = self.moves().await;
+        found.note("us from Down to its picture, home", took);
+        self.goes("pins").await;
+        let took = self.moves().await;
+        found.note("us from Down to its picture, pins", took);
+        self.home().await;
+    }
+
+    async fn moves(&mut self) -> u32 {
+        self.wait(600).await;
+        let start = Instant::now();
+        self.now = start;
+        self.shell.down(Key::Down, millis(start));
+        self.answer();
+        while self.shell.picture().is_none() {
+            self.turn().await;
+        }
+        let took = (Instant::now() - start).as_micros() as u32;
+        self.wait(50).await;
+        self.shell.up(Key::Down, millis(self.now));
+        self.wait(600).await;
+        took
     }
 
     /// Where the time goes, for one part: its file, and the hash of as many bytes.
@@ -611,7 +667,7 @@ impl Person {
         for (what, file, screen) in [
             ("a file that is cut", File::Cut, "opening.damaged"),
             ("a file with another byte", File::Changed, "opening.damaged"),
-            ("a file of another build", File::OtherBuild, "opening.damaged"),
+            ("a file of another build", File::OtherBuild, "opening.other-version"),
             ("a file that is not there", File::Missing, "opening.missing"),
         ] {
             self.shelves.0.forget_codes();
@@ -622,9 +678,11 @@ impl Person {
             if matches!(file, File::Cut | File::Missing) {
                 found.keep(&self.shell.draw());
             }
+            // OK is for the repair, which is not here.
+            self.home().await;
             defmt::assert!(self.put(PART, File::Whole).await.is_ok());
-            self.press(Key::Ok).await;
-            found.is("with the right one it opens", self.is_at("find"));
+            let sees = self.goes("find").await.sees.screen;
+            found.is("with the right one it opens", is_in(&sees, "find"));
             self.home().await;
         }
     }
@@ -732,9 +790,11 @@ impl Person {
     /// There is no place on it for what makes room.
     async fn fills_the_card(&mut self, found: &mut Findings) {
         let _others = self.takes_what_is_left().await;
+        defmt::assert!(matches!(self.fill().await, Err(Error::Full)));
+        // The light went out meanwhile, and this turns it on.
+        self.press(Key::Up).await;
         self.goes("ibutton").await;
         let before = self.sees();
-        defmt::assert!(matches!(self.fill().await, Err(Error::Full)));
         let sees = self.goes(LARGE).await.sees.screen;
         found.is(
             Text::<56>::from_format(format_args!("a full card: {}", sees.as_str())).as_str(),

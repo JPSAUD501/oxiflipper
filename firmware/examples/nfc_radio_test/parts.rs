@@ -24,7 +24,7 @@ use oxiflipper_ui::{Ending, Language, Memory as _, Permit, Settings, Shell, Work
 use crate::{
     DROPS, LATER,
     arena::Arena,
-    in_flash::InFlash,
+    in_flash::{InFlash, in_flash},
     keys::Keys,
     loader::Loaded,
     ok,
@@ -111,7 +111,7 @@ pub fn lent(arena: &'static Arena) -> Lent {
     let block = defmt::unwrap!(arena.block(Layout::new::<Place>()));
     // SAFETY: the block is as large as this and nobody else's, and whatever is there is one of these.
     let place = unsafe { block.start().cast::<Place>().as_mut() };
-    let mut memory = InFlash::new(arena);
+    let mut memory = in_flash(arena);
     let held = defmt::unwrap!(memory.place().ok());
     let shell = Shell::new_in(place, || nobody::System::new(memory), Settings::default());
     let permits = [Effect::Sends, Effect::WritesTag].map(|effect| {

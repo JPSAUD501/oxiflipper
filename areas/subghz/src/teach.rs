@@ -17,7 +17,7 @@ use crate::{
     About, Brand, Chosen, FOLDER, Folder, Heard, How, Kind, Learning, Modulation, Of, Opened, Options, Problem, Screen,
     Sending, Sent, Setting, Sheet, Subghz, Wants, What, Work,
     finder::NOTHING_YET,
-    lessons::{Course, Does, Ear, Lesson, TRY, Task, Whose},
+    lessons::{Course, Does, Ear, Lesson, Needs, TRY, Task, Whose},
     make::{CHOOSE, KEYS_ARE_THERE},
     name_of,
     part::{Cut, Group, has},
@@ -105,6 +105,10 @@ impl Stage {
 
     pub fn does(self) -> Does {
         self.task().does
+    }
+
+    pub fn needs(self) -> Needs {
+        self.lesson.needs(self.at)
     }
 
     pub fn hears(self) -> bool {

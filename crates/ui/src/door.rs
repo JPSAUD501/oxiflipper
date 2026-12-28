@@ -26,6 +26,21 @@ use crate::{
 /// What does the works is not in here. A job borrows what it holds while it waits, and a safe crate cannot keep such a
 /// job in the room that it borrows from.
 pub trait Door<A: Area> {
+    /// The part that has the screen that is on. Every part says it of every screen, because the screen that a part led to is
+    /// in another one.
+    fn part(&self, area: &A) -> u8 {
+        area.part()
+    }
+
+    /// Only the part that led to the screen that is on is asked.
+    fn retreat(&self, area: &mut A, around: &mut Around<'_, '_, A::Options>) -> bool {
+        area.retreat(around)
+    }
+
+    fn is_meant(&self, area: &A, request: &Request<'_>) -> bool {
+        area.is_meant(request)
+    }
+
     fn open(&self, area: &mut A, to: To<'_>, around: &mut Around<'_, '_, A::Options>) -> Option<()>;
 
     fn ask(&self, _: &mut A, _: &Request<'_>, _: &mut Around<'_, '_, A::Options>) -> Result<(), ProblemCode> {

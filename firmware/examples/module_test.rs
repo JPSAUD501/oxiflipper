@@ -49,6 +49,8 @@ mod rooms;
 #[path = "../src/semaphore.rs"]
 #[expect(dead_code, reason = "nobody asks who has it here")]
 mod semaphore;
+#[path = "../src/slips.rs"]
+mod slips;
 #[path = "module_test/store.rs"]
 mod store;
 #[path = "../src/time.rs"]

@@ -12,10 +12,9 @@ use crate::{
     guests::Yes,
     loading::Loading,
     memory::{Memory, PartId},
-    seat::OnLine,
-    system::{Registry, Seats, System},
+    system::{Registry, System},
     ticket::Ticket,
-    work::{By, Order, Place},
+    work::{By, Ending, Order, Place},
 };
 
 /// How long after the key went down what it was to do still counts, once the finger is gone, in milliseconds. After that
@@ -257,21 +256,22 @@ impl<A: App> Shell<A> {
     }
 }
 
-impl<R: Registry + OnLine<0>, M: Memory> Shell<System<R, M>> {
-    /// The same order, with the work itself in the place of its [`Ticket`]. There is none when its screen is gone already.
-    pub fn whole(&self, order: Order<Ticket>) -> Option<Order<R::Work>> {
+impl<R: Registry, M: Memory> Shell<System<R, M>> {
+    /// The same order, with the work itself in the place of its [`Ticket`]. When there is none, the job is over like this:
+    /// its screen is gone already, or there is no memory for it.
+    pub fn whole(&mut self, order: Order<Ticket>) -> Result<Order<M::Work<R>>, Ending> {
         let work = self.app.work_of(&order)?;
         let Order { number, by, permit, place, beside, .. } = order;
-        Some(Order { number, work, by, permit, place, beside })
+        Ok(Order { number, work, by, permit, place, beside })
     }
 
     /// See [`System::lend`].
-    pub fn lend(&mut self, place: Place) -> Option<<R::Here<M> as Seats<R, M>>::Held> {
+    pub fn lend(&mut self, place: Place) -> Option<M::Held<R>> {
         self.app.lend(place)
     }
 
     /// See [`System::give_back`]. What opens may have waited for that: an area cannot make room before.
-    pub fn give_back(&mut self, place: Place, held: <R::Here<M> as Seats<R, M>>::Held) {
+    pub fn give_back(&mut self, place: Place, held: M::Held<R>) {
         self.app.give_back(place, held);
         if self.app.waits_for_held() {
             self.arrived(Ok(()));

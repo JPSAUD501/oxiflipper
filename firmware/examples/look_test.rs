@@ -27,11 +27,12 @@ use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex, signal::Signal};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_animations::{Piece, Play};
-use oxiflipper_app::{Job, Needs, News, Progress, Runner, Why};
+use oxiflipper_app::{Job, Needs, News, Progress, Runner, Tell, Why};
 use oxiflipper_area_home as home;
 use oxiflipper_area_look as look;
 use oxiflipper_card::Seen;
 use oxiflipper_design::{Key, Text};
+use oxiflipper_firmware_modules::Marked;
 use oxiflipper_parts::{
     identity::Panel,
     keys::{BOUNCE, Contacts},
@@ -39,9 +40,10 @@ use oxiflipper_parts::{
 use oxiflipper_ports::{Files, Pool};
 use oxiflipper_services::colors::{LIGHTS, Look, Rgb};
 use oxiflipper_ui::{
-    Arrow, BadCard, Ending, Order, SdCard, Settings, Shell, Target, Told, Work as _,
+    Arrow, BadCard, Cases as _, Ending, Order, SdCard, Settings, Shell, Target, Told, Work as _,
     oxi::ProblemCode,
     settings::{LockAfter, OpensOn},
+    sort,
 };
 use panic_probe as _;
 
@@ -145,6 +147,9 @@ mod shared;
 #[path = "../src/sleep.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod sleep;
+#[path = "../src/slips.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod slips;
 #[path = "../src/speaker.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod speaker;
@@ -164,7 +169,7 @@ mod watch;
 
 use arena::{Arena, Block};
 use board::Board;
-use in_flash::InFlash;
+use in_flash::{InFlash, in_flash};
 use keys::Keys;
 use light::Wish;
 use placed::Placed;
@@ -201,20 +206,8 @@ mod system {
         first home: Home = oxiflipper_area_home::Home;
         look: Look = oxiflipper_area_look::Look;
     }
-
-    impl From<oxiflipper_area_home::Found> for Found {
-        fn from(found: oxiflipper_area_home::Found) -> Self {
-            Self::Home(found)
-        }
-    }
-
-    impl From<oxiflipper_area_look::Found> for Found {
-        fn from(found: oxiflipper_area_look::Found) -> Self {
-            Self::Look(found)
-        }
-    }
 }
-use system::{Found, Work};
+use slips::{Found, Work};
 
 type System = system::System<InFlash>;
 
@@ -426,24 +419,26 @@ async fn works(between: &'static Between, mut desk: OwnDesk) {
         let (stop, permit) = (running.stop(), order.permit.as_ref());
         let does = || async move {
             let files = &mut Files::new(card);
-            match &order.work {
-                Work::Look(work) => {
-                    let (wardrobe, tell) = (&between.wardrobe, running.tell::<look::Found>());
+            match (order.work.look::<look::Look>(), order.work.look::<home::Home>()) {
+                (Some(work), _) => {
+                    let telling = order.work.telling::<look::Look>(running.tell());
+                    let (wardrobe, tell) = (&between.wardrobe, Tell::new(&telling));
                     measured(&REPORT.futures[0], || jobs::look::work(work, permit, files, wardrobe, stop, &tell))()
                         .await
                 }
-                Work::Home(home::Work::Play(first)) => {
-                    let takes = || match running.changes().take()?.work {
-                        Work::Home(home::Work::Play(play)) => Some(play),
+                (_, Some(home::Work::Play(first))) => {
+                    let takes = || match running.changes().take()?.work.look::<home::Home>() {
+                        Some(home::Work::Play(play)) => Some(play.clone()),
                         _ => None::<Play>,
                     };
-                    let tell = running.tell::<home::Found>();
+                    let telling = order.work.telling::<home::Home>(running.tell());
+                    let tell = Tell::new(&telling);
                     let random = &between.random;
                     measured(&REPORT.futures[1], || jobs::dolphin::work(first, &takes, files, random, stop, &tell))()
                         .await
                 }
                 // The lists of the first screen are not on trial.
-                Work::Home(_) => Ending::Failed(ProblemCode::Unsupported),
+                _ => Ending::Failed(ProblemCode::Unsupported),
             }
         };
         let all = async || between.ended.set(running.run(&Ticking, does).await);
@@ -463,9 +458,9 @@ enum Rival {
 impl Rival {
     /// The themes of run.py with these names have one.
     fn of(work: &Work) -> Option<Self> {
-        match work {
-            Work::Look(look::Work::Use { theme }) if theme.as_str() == "Card held" => Some(Self::Card),
-            Work::Look(look::Work::Use { theme }) if theme.as_str() == "Flash held" => Some(Self::Flash),
+        match work.look::<look::Look>() {
+            Some(look::Work::Use { theme }) if theme.as_str() == "Card held" => Some(Self::Card),
+            Some(look::Work::Use { theme }) if theme.as_str() == "Flash held" => Some(Self::Flash),
             _ => None,
         }
     }
@@ -588,7 +583,7 @@ async fn person(between: &'static Between, screens: Screens) {
 fn round(shell: &mut Shell<System>, between: &Between, last: &mut u32) {
     let Between { jobs, rival, .. } = between;
     if let Some(number) = jobs.front() {
-        if let Some(order) = shell.change(number).and_then(|order| shell.whole(order)) {
+        if let Some(order) = shell.change(number).and_then(|order| shell.whole(order).ok()) {
             jobs.change(number, order);
         }
         if !shell.wants(number) {
@@ -599,15 +594,15 @@ fn round(shell: &mut Shell<System>, between: &Between, last: &mut u32) {
     let Some(order) = shell.order(|_| jobs.front().is_none().then_some(number)) else { return };
     *last = number;
     let effect = order.work.effect();
-    let Some(order) = shell.whole(order) else {
+    let place = number as usize % JOBS;
+    texts(|texts| put(&mut texts.works[place], order.work.name()));
+    let Ok(order) = shell.whole(order) else {
         shell.tell(number, Told::Over(Ending::Stopped));
         return;
     };
     if let Some(who) = Rival::of(&order.work) {
         rival.signal(who);
     }
-    let place = number as usize % JOBS;
-    texts(|texts| put(&mut texts.works[place], order.work.name()));
     REPORT.jobs[place].ending.store(GOES_ON, Relaxed);
     REPORT.jobs[place].began_at.store(millis(Instant::now()), Relaxed);
     REPORT.job.store(number, Relaxed);
@@ -617,18 +612,27 @@ fn round(shell: &mut Shell<System>, between: &Between, last: &mut u32) {
     }
 }
 
+/// What the first screen heard of what plays there.
+fn piece(found: &Found) -> Option<&Piece> {
+    let Found::Of(fact) = found else { return None };
+    match Marked::look::<home::Home, sort::Found>(fact.seen())? {
+        home::Found::Piece(piece) => Some(piece),
+        _ => None,
+    }
+}
+
 fn hear(shell: &mut Shell<System>, between: &Between, number: u32, news: News<Found>) {
     let told = match news {
         News::Fact(found) => {
-            match &found {
-                Found::Home(home::Found::Piece(Piece::Shows { .. })) => {
+            match piece(&found) {
+                Some(Piece::Shows { .. }) => {
                     let at = REPORT.shows.load(Relaxed) as usize % SHOWS;
                     count(&REPORT.shows, &REPORT.shown_at[at]);
                 }
-                Found::Home(home::Found::Piece(Piece::Begins(name))) => {
+                Some(Piece::Begins(name)) => {
                     texts(|texts| put(&mut texts.plays, name.as_str()));
                 }
-                Found::Home(home::Found::Piece(Piece::Stands)) => texts(|texts| put(&mut texts.plays, "")),
+                Some(Piece::Stands) => texts(|texts| put(&mut texts.plays, "")),
                 _ => {}
             }
             Told::Found(found)
@@ -676,7 +680,7 @@ fn shell<'a>(place: &'a mut Block<'_>, arena: &'static Arena) -> &'a mut Shell<S
     settings.lock.after = LockAfter::Never;
     (settings.home.opens_on, settings.home.knows_arrows) = (OpensOn::Dolphin, true);
     settings.look.has_color = true;
-    let shell = Shell::new_in(place, || System::new(InFlash::new(arena)), settings);
+    let shell = Shell::new_in(place, || System::new(in_flash(arena)), settings);
     // Up opens the page of the looks, and Left does nothing but wake the dolphin.
     let arrow = |key| Arrow { key, is_held: false };
     shell.home.arrows.bring(arrow(Key::Up), Some(Target::Place(Text::of("look"))));

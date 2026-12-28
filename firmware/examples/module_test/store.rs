@@ -5,17 +5,18 @@
 
 use core::{cell::Cell, ops::Deref};
 
-use oxiflipper_firmware_modules::Listed;
+use oxiflipper_firmware_modules::{self as parts, Listed, Marked};
 use oxiflipper_modules::{self as modules, Bytes, Files};
 use oxiflipper_storage::Error;
-use oxiflipper_ui::{Area, Door, Memory, NotHere, Own, PartId, Stays};
+use oxiflipper_ui::{BothBlocks, Front, Gate, Library, Memory, NotHere, PartId, Registry, Shape, Stays, Wanted};
 
 use crate::{
     Stored,
     arena::Arena,
     loader::Loaded,
     made,
-    rooms::{self, Room, Rooms, Shelves},
+    rooms::{self, Erased, Room, Rooms, Shelves},
+    slips::{Found, Work},
 };
 
 pub struct Store {
@@ -71,56 +72,91 @@ impl Files for InFlash<'_> {
 /// What the shell gets of it.
 pub struct Lent(pub &'static Store);
 
-pub enum Code<A: Area> {
-    Flash(&'static dyn Door<A>),
-    Card(rooms::Code<A>),
+pub enum Code {
+    Flash(&'static dyn Gate<Marked>),
+    Card(rooms::Code),
 }
 
-impl<A: Area> Deref for Code<A> {
-    type Target = dyn Door<A>;
+impl Deref for Code {
+    type Target = dyn Gate<Marked>;
 
     fn deref(&self) -> &Self::Target {
         match self {
-            Self::Flash(door) => *door,
+            Self::Flash(gate) => *gate,
             Self::Card(code) => &**code,
         }
     }
 }
 
 impl Memory for Lent {
+    type Cases = Marked;
     type Place<T: Stays> = Room<T>;
-    type Away<T: Stays> = Room<T>;
-    type Code<A: Area> = Code<A>;
-    type Extra<T: Stays + Default> = Own<T>;
+    type Block<H: Stays + Default> = Erased<H>;
+    type Away = BothBlocks<Self>;
+    type Code = Code;
+    type Work<R: Registry> = Work;
+    type Found<R: Registry> = Found;
+    type Held<R: Registry> = Erased<()>;
+
+    const LIBRARY: Library = Library::Parts;
 
     fn place<T: Stays + Default>(&mut self) -> Result<Room<T>, NotHere> {
-        Rooms(&self.0.shelves).place()
+        Rooms::<true>(&self.0.shelves).place()
     }
 
     fn first<T: Stays + Default>(&mut self) -> Room<T> {
-        Rooms(&self.0.shelves).first()
+        Rooms::<true>(&self.0.shelves).first()
     }
 
-    fn code<A: Area>(&mut self, part: PartId) -> Result<Code<A>, NotHere> {
-        if self.0.is_on_card.get() {
-            return Rooms(&self.0.shelves).code(part).map(Code::Card);
-        }
-        Ok(Code::Flash(A::code(part.part)))
+    fn block<H: Stays + Default>(&mut self, shape: &'static Shape) -> Result<Erased<H>, NotHere> {
+        Rooms::<true>(&self.0.shelves).block(shape)
     }
 
-    fn put_away<T: Stays, U: Stays>(
+    fn first_block<H: Stays + Default>(&mut self, shape: &'static Shape) -> Erased<H> {
+        Rooms::<true>(&self.0.shelves).first_block(shape)
+    }
+
+    fn work<R: Registry>(&mut self, part: PartId, wanted: Wanted<'_, Marked>) -> Option<Work> {
+        Rooms::<true>(&self.0.shelves).work::<R>(part, wanted)
+    }
+
+    fn see<R: Registry>(found: &Found) -> oxiflipper_ui::Found<'_, Marked> {
+        <Rooms>::see::<R>(found)
+    }
+
+    fn open<R: Registry>(found: Found, to: &mut dyn FnMut(parts::Lent<'_>)) {
+        <Rooms>::open::<R>(found, to);
+    }
+
+    fn lend<R: Registry>(block: Erased<()>, area: u8) -> Result<Erased<()>, Erased<()>> {
+        <Rooms>::lend::<R>(block, area)
+    }
+
+    fn take_back<R: Registry>(held: Erased<()>) -> Erased<()> {
+        <Rooms>::take_back::<R>(held)
+    }
+
+    fn code(
         &mut self,
-        room: Room<T>,
-        held: Room<U>,
-    ) -> Result<(Room<T>, Room<U>), (Room<T>, Room<U>)> {
+        area: &'static str,
+        part: PartId,
+        gate: Option<&'static dyn Gate<Marked>>,
+    ) -> Result<Code, NotHere> {
+        match gate {
+            Some(gate) if !self.0.is_on_card.get() => Ok(Code::Flash(gate)),
+            _ => Rooms::<true>(&self.0.shelves).code(area, part, None).map(Code::Card),
+        }
+    }
+
+    fn always(gate: &'static dyn Gate<Marked>) -> Code {
+        Code::Flash(gate)
+    }
+
+    fn put_away(&mut self, room: Erased<Front>, held: Erased<()>) -> Result<BothBlocks<Self>, BothBlocks<Self>> {
         Err((room, held))
     }
 
-    fn bring_back<T: Stays, U: Stays>(
-        &mut self,
-        room: Room<T>,
-        held: Room<U>,
-    ) -> Result<(Room<T>, Room<U>), ((Room<T>, Room<U>), NotHere)> {
-        Ok((room, held))
+    fn bring_back(&mut self, away: BothBlocks<Self>) -> Result<BothBlocks<Self>, (BothBlocks<Self>, NotHere)> {
+        Ok(away)
     }
 }

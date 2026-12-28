@@ -28,7 +28,7 @@ use defmt_rtt as _;
 use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals::IPCC};
 use embassy_time::{Instant, Timer};
-use oxiflipper_app::{Job, Needs, News, Runner, Running, Why};
+use oxiflipper_app::{Job, Needs, News, Runner, Running, Tell, Why};
 use oxiflipper_area_home as home;
 use oxiflipper_area_update as update;
 use oxiflipper_card::{Seen, Step};
@@ -143,6 +143,9 @@ mod shared;
 mod signals;
 #[path = "../src/sleep.rs"]
 mod sleep;
+#[path = "../src/slips.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
 #[path = "../src/strip.rs"]
@@ -160,10 +163,9 @@ mod usb;
 #[path = "../src/watch.rs"]
 mod watch;
 
-use areas::{Found, Work};
 use arena::Arena;
 use board::Board;
-use in_flash::InFlash;
+use in_flash::{InFlash, in_flash};
 use keys::Keys;
 use placed::Placed;
 use platform::ending;
@@ -355,8 +357,8 @@ impl Chosen for Settled {
 
 /// Between the one who has the shell and the one who has the card.
 struct Desk {
-    runner: Runner<(), Found, 4>,
-    doing: RefCell<Option<Order<Work>>>,
+    runner: Runner<(), slips::Found, 4>,
+    doing: RefCell<Option<Order<slips::Work>>>,
     ending: Cell<Option<Ending>>,
     /// The size of the last job.
     job: Cell<usize>,
@@ -399,40 +401,31 @@ fn counted<F: Future>(desk: &Desk, job: F) -> F {
 }
 
 async fn job(
-    running: &Running<'_, (), Found, 4>,
-    order: &Order<Work>,
+    running: &Running<'_, (), slips::Found, 4>,
+    order: &Order<slips::Work>,
     updates: &Updates,
     card: &dyn Card,
 ) -> Option<Ending> {
-    match &order.work {
-        Work::Home(work) => {
+    match (order.work.look::<home::Home>(), order.work.look::<update::Update>()) {
+        (Some(work), _) => {
             let mut found = heapless::Vec::<home::Found, 24>::new();
             let (files, mods) = (&mut Files::new(card), &mut Mods::new(&NoMods));
             let give = &mut |new| _ = found.push(new);
             let done = running.run(&Ticking, || home::run(files, mods, work, &has_screen, give)).await?;
-            let tell = running.tell();
+            let telling = order.work.telling::<home::Home>(running.tell());
+            let tell = Tell::new(&telling);
             for found in found {
                 tell.fact(found).await;
             }
             Some(done.map_or_else(Ending::Failed, |()| Ending::Done))
         }
-        Work::Update(work) => {
+        (_, Some(work)) => {
             let permit = order.permit.as_ref().map(|permit| permit as &dyn Permit);
-            let (asker, tell) = (Asker { permit, program: None }, running.tell::<update::Found>());
+            let telling = order.work.telling::<update::Update>(running.tell());
+            let (asker, tell) = (Asker { permit, program: None }, Tell::new(&telling));
             running.run(&Ticking, || jobs::update::work(work, updates, asker, card, running.stop(), &tell)).await
         }
-    }
-}
-
-impl From<home::Found> for Found {
-    fn from(found: home::Found) -> Self {
-        Self::Home(found)
-    }
-}
-
-impl From<update::Found> for Found {
-    fn from(found: update::Found) -> Self {
-        Self::Update(found)
+        _ => Some(Ending::Failed(ProblemCode::Unsupported)),
     }
 }
 
@@ -550,7 +543,7 @@ fn go_on(desk: &Desk, shell: &mut Shell<System>, last: &mut u32) {
     });
     let Some(order) = next else { return };
     let (number, effect) = (order.number, order.work.effect());
-    let Some(order) = shell.whole(order) else {
+    let Ok(order) = shell.whole(order) else {
         shell.tell(number, Told::Over(Ending::Stopped));
         return;
     };
@@ -573,7 +566,7 @@ fn shell(arena: &'static Arena, was_locked: bool) -> &'static mut Shell<System> 
     settings.home.start = Number::near(i32::MAX);
     // On a busy computer, the script can be slower than any person.
     (settings.display.stays_lit, settings.lock.after) = (StaysLit::Minutes10, LockAfter::Never);
-    let shell = Shell::new_in(place, || System::new(InFlash::new(arena)), settings);
+    let shell = Shell::new_in(place, || System::new(in_flash(arena)), settings);
     shell.sd_card(SdCard::Reading);
     shell
 }

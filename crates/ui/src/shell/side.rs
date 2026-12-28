@@ -293,6 +293,7 @@ impl<A: App> Shell<A> {
     /// The link of the program is over, or its pairing was taken back: what it had beside the screen ends. What the person
     /// turned on as well is theirs.
     pub fn program_left(&mut self) {
+        self.gave = None;
         self.take_sides_from_program();
         self.is_stale = true;
     }

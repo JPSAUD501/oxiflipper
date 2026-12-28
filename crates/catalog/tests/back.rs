@@ -482,13 +482,18 @@ impl<'a> Play<'a> {
         self.shell.is_locked() || look.name() == "quick" || look.name().starts_with("app.")
     }
 
-    fn real(&self, order: Order<Wanted>) -> Order<Work> {
+    fn real(&mut self, order: Order<Wanted>) -> Order<Work> {
         let Order { number, work, by, permit, place, beside } = order;
         match work {
             Wanted::MadeUp(work) => Order { number, work: *work, by, permit, place, beside },
             Wanted::Real(_, work) => {
                 let ticket = Order { number, work, by, permit, place, beside };
-                let work = self.shell.app().system.work_of(&ticket).expect("its screen is on");
+                let mut work = Err(Ending::Stopped);
+                self.shell.went_on(|app| {
+                    work = app.system.work_of(&ticket);
+                    Change::Stay
+                });
+                let work = work.expect("its screen is on");
                 Order { number, work, by, permit: ticket.permit, place, beside }
             }
         }

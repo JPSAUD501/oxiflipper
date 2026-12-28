@@ -228,7 +228,7 @@ fn choices(store: &'static Store) -> &'static Choices {
 /// As the owners.
 #[inline(never)]
 fn country(factory: Option<Region>, arena: &'static Arena) -> &'static Country {
-    defmt::unwrap!(beside!(Country, arena)).write(Country::new(factory))
+    defmt::unwrap!(beyond!(Country, arena)).write(Country::new(factory))
 }
 
 /// What goes on by itself in the second core's radio, and who is there. The beacon that the person left on goes out from

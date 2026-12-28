@@ -11,7 +11,7 @@ use oxiflipper_ports::disk::{End, Passed, State, User};
 use oxiflipper_protocol::oxi::{DiskLendResult, DiskLendResultState, ProblemCode};
 use oxiflipper_trash::split;
 use oxiflipper_ui::{
-    Arrival, Both, Ending, Guest, Language, NoOptions, Rank, Says, Shown, Stays, Told,
+    Arrival, Both, Ending, Guest, Language, Lasting, NoOptions, Rank, Says, Shown, Stays, Told,
     options::{Described, Plain, Table},
     words::{card, common},
 };
@@ -183,6 +183,10 @@ impl Lent {
 
     pub fn work(&self) -> Work {
         Work::Lend { path: self.path.clone(), is_read_only: self.is_read_only }
+    }
+
+    pub fn lasting(&self) -> Lasting {
+        Lasting::Disk { path: self.path.clone(), is_read_only: self.is_read_only }
     }
 
     pub const fn over(&self) -> Option<Over> {

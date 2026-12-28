@@ -6,8 +6,8 @@
 use oxiflipper_design::{Action, Content, Icon, Key, List, Name, Row, Signal, Text, Touch, View, step};
 use oxiflipper_protocol::oxi::{Effect, Operation, ProblemCode, Request, TagReadTechnology};
 use oxiflipper_ui::{
-    Area, Around, At, Beside, Both, Card, Change, Ending, Lead, Nature, Needs, NoOptions, Route, Says, Shown, Sight,
-    Stays, Step, To, Told,
+    Area, Around, At, Beside, Both, Card, Change, Ending, Lasting, Lead, Nature, Needs, NoOptions, Route, Says, Shown,
+    Sight, Stays, Step, To, Told, options::Number,
 };
 
 oxiflipper_ui::areas! {
@@ -311,11 +311,19 @@ pub mod radio {
             (beside == Beside::Listening).then_some(Work::Listen)
         }
 
-        fn lasting(beside: Beside, _: &NoOptions) -> Option<Work> {
+        fn lasting(beside: Beside, _: &NoOptions) -> Option<Lasting> {
             match beside {
-                Beside::FiveVolts => Some(Work::Power),
-                Beside::Beacon => Some(Work::Beacon),
+                Beside::FiveVolts => Some(Lasting::FiveVolts),
+                Beside::Beacon => Some(Lasting::Beacon { every: Number::near(1), strength: Number::near(0) }),
                 _ => None,
+            }
+        }
+
+        fn work_of(lasting: &Lasting) -> Option<Work> {
+            match lasting {
+                Lasting::FiveVolts => Some(Work::Power),
+                Lasting::Beacon { .. } => Some(Work::Beacon),
+                Lasting::Disk { .. } => None,
             }
         }
 

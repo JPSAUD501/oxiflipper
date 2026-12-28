@@ -2,16 +2,19 @@
 
 //! What the platform gives to the areas that are open: a place for each, as large as that area says, and its code.
 
-use core::{
-    convert::Infallible,
-    marker::PhantomData,
-    ops::{Deref, DerefMut},
-};
+use core::ops::{Deref, DerefMut};
 
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_stays::Stays;
 
-use crate::{area::Area, door::Door};
+use crate::{
+    area::Area,
+    beside::{Lasted, Lasting},
+    cases::{Block, Cases, Shape},
+    gate::Gate,
+    seat::Front,
+    system::Registry,
+};
 
 /// Where the open areas are, and where their code comes from. The device has a piece of its memory for both, and reads
 /// parts from the card. A computer has as much as it wants, and all of the code.
@@ -20,46 +23,91 @@ use crate::{area::Area, door::Door};
 /// there is no room, it lets go of what nobody uses: code that it kept for the next time. What is in use is given up by the
 /// [`System`](crate::System), which knows what the person sees, and then asks again.
 pub trait Memory: Sized + 'static {
+    /// How it passes on what it has no type for.
+    type Cases: Cases;
     /// It is nobody else's, and the memory is free again when it is dropped.
     type Place<T: Stays>: DerefMut<Target = T> + 'static;
-    /// Such a place whose value is on the card, with nothing of it in memory.
-    type Away<T: Stays>: 'static;
+    /// Such a place for the values of an area, which only the code of that area looks into.
+    type Block<H: Stays + Default>: Block<H, Self::Cases>;
+    /// What an open area has, on the card, with nothing of it in memory.
+    type Away: 'static;
     /// The code stays for as long as this is there.
-    type Code<A: Area>: Deref<Target = dyn Door<A>> + 'static;
-    /// What only an area over the first screen needs in its room: [`Own`] where these open, and `()` for the first screen,
-    /// whose code never goes and which wants nothing of the satellites.
-    type Extra<T: Stays + Default>: Perhaps<T>;
+    type Code: Deref<Target = dyn Gate<Self::Cases>> + 'static;
+    /// A work, as whoever does the works of these areas gets it. Its clones are the same one.
+    type Work<R: Registry>: Clone + 'static;
+    /// What a work found, as they give it.
+    type Found<R: Registry>: 'static;
+    /// What the works of an area keep, as they have it.
+    type Held<R: Registry>: 'static;
+
+    const LIBRARY: Library;
 
     /// A place as large as this type, with its empty value made in there.
     fn place<T: Stays + Default>(&mut self) -> Result<Self::Place<T>, NotHere>;
 
-    /// The place of the first screen of the device, which is asked for once, before all others, and has no other answer.
+    /// The place of what the shell has for as long as the device is on. It is asked for as that starts, before all others,
+    /// and there is no other answer.
     fn first<T: Stays + Default>(&mut self) -> Self::Place<T>;
 
+    /// Memory of this shape, with no value in there yet.
+    fn block<H: Stays + Default>(&mut self, shape: &'static Shape) -> Result<Self::Block<H>, NotHere>;
+
+    /// The same for the first screen of the device, as [`Memory::first`].
+    fn first_block<H: Stays + Default>(&mut self, shape: &'static Shape) -> Self::Block<H>;
+
+    /// A work that this part wants, for whoever does it. There is none when it has no room.
+    fn work<R: Registry>(&mut self, part: PartId, wanted: Wanted<'_, Self::Cases>) -> Option<Self::Work<R>>;
+
+    fn see<R: Registry>(found: &Self::Found<R>) -> Found<'_, Self::Cases>;
+    /// Gives it to whoever may keep it. What [lasts](Found::Lasts) is only to be seen.
+    fn open<R: Registry>(found: Self::Found<R>, to: &mut dyn FnMut(<Self::Cases as Cases>::Lent<'_>));
+
+    /// It is given back when it is not of the area on this line.
+    fn lend<R: Registry>(block: Self::Block<()>, area: u8) -> Result<Self::Held<R>, Self::Block<()>>;
+    fn take_back<R: Registry>(held: Self::Held<R>) -> Self::Block<()>;
+
     /// To ask again for what is on its way changes nothing. What came is kept at least until something else is asked for.
-    fn code<A: Area>(&mut self, part: PartId) -> Result<Self::Code<A>, NotHere>;
+    /// `area` is its name, and `gate` is the code itself, when it is in the program.
+    fn code(
+        &mut self,
+        area: &'static str,
+        part: PartId,
+        gate: Option<&'static dyn Gate<Self::Cases>>,
+    ) -> Result<Self::Code, NotHere>;
+
+    /// The code of the first screen, which never goes.
+    fn always(gate: &'static dyn Gate<Self::Cases>) -> Self::Code;
 
     /// Puts what an area knows, and what its works keep, on the card as it is, byte for byte. [`Stays`] allows for that, for
     /// as long as this firmware runs. It gives both back when it cannot. Whoever wants the room before all of it is written
     /// waits.
-    fn put_away<T: Stays, U: Stays>(
-        &mut self,
-        room: Self::Place<T>,
-        held: Self::Place<U>,
-    ) -> Result<BothAway<Self, T, U>, BothHere<Self, T, U>>;
+    fn put_away(&mut self, room: Self::Block<Front>, held: Self::Block<()>) -> Result<Self::Away, Both<Self>>;
 
     /// What cannot come now stays where it is, so nothing is lost while the card is out.
-    #[expect(clippy::type_complexity, reason = "it is what it was given, or both of it again and why")]
-    fn bring_back<T: Stays, U: Stays>(
-        &mut self,
-        room: Self::Away<T>,
-        held: Self::Away<U>,
-    ) -> Result<BothHere<Self, T, U>, (BothAway<Self, T, U>, NotHere)>;
+    fn bring_back(&mut self, away: Self::Away) -> Result<Both<Self>, (Self::Away, NotHere)>;
+}
+
+/// Memory that gives what the works of an area keep with its type, as on a computer.
+pub trait Typed: Memory {
+    /// It is given back when it is of another area.
+    fn held<A: Area>(block: Self::Block<()>) -> Result<Self::Place<A::Held>, Self::Block<()>>;
+    fn block_of<A: Area>(held: Self::Place<A::Held>) -> Self::Block<()>;
+}
+
+/// What somebody wants done.
+pub enum Wanted<'a, C: Cases> {
+    Lasts(&'a Lasting),
+    Work(C::Seen<'a>),
+}
+
+/// What there is to see of a find.
+pub enum Found<'a, C: Cases> {
+    Lasts(&'a Lasted),
+    Of(C::Seen<'a>),
 }
 
 /// What an area knows, and what its works keep.
-type BothHere<M, T, U> = (<M as Memory>::Place<T>, <M as Memory>::Place<U>);
-type BothAway<M, T, U> = (<M as Memory>::Away<T>, <M as Memory>::Away<U>);
+pub type Both<M> = (<M as Memory>::Block<Front>, <M as Memory>::Block<()>);
 
 /// One part of one area. The numbers are those of this build: a module of another one never opens.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
@@ -82,85 +130,31 @@ pub enum NotHere {
     Not(ProblemCode),
 }
 
-/// A value, or a type in its place that takes no memory because it is never there.
-pub trait Perhaps<T>: Stays + Default {
-    fn get(&self) -> Option<&T>;
-    fn get_mut(&mut self) -> Option<&mut T>;
+/// Where the code of the areas is, which is known while a program is compiled.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Library {
+    /// All parts of all areas are in the program.
+    Parts,
+    /// Each area is in the program [as one](Area::whole_code), except of the ones with these names: it has nothing of those.
+    Whole { except: &'static [&'static str] },
 }
 
-impl<T: Stays + Default> Perhaps<T> for Own<T> {
-    fn get(&self) -> Option<&T> {
-        Some(self)
+impl Library {
+    #[doc(hidden)]
+    pub const fn has(self, area: &str) -> bool {
+        let Self::Whole { except } = self else { return true };
+        let mut at = 0;
+        while at < except.len() {
+            if except[at].len() == area.len() && crate::system::is_name(except[at], area) {
+                return false;
+            }
+            at += 1;
+        }
+        true
     }
 
-    fn get_mut(&mut self) -> Option<&mut T> {
-        Some(self)
-    }
-}
-
-impl<T> Perhaps<T> for () {
-    fn get(&self) -> Option<&T> {
-        None
-    }
-
-    fn get_mut(&mut self) -> Option<&mut T> {
-        None
-    }
-}
-
-/// The value itself, as a place.
-#[derive(Default, Stays)]
-pub struct Own<T>(T);
-
-impl<T> Deref for Own<T> {
-    type Target = T;
-
-    fn deref(&self) -> &T {
-        &self.0
-    }
-}
-
-impl<T> DerefMut for Own<T> {
-    fn deref_mut(&mut self) -> &mut T {
-        &mut self.0
-    }
-}
-
-/// For the first screen of the device, whose code is always in the program and whose place is one of `M`. There is no value
-/// of it, because that screen never makes room for others.
-pub struct First<M>(Infallible, PhantomData<M>);
-
-impl<M: Memory> Memory for First<M> {
-    type Place<T: Stays> = M::Place<T>;
-    type Away<T: Stays> = Infallible;
-    type Code<A: Area> = &'static dyn Door<A>;
-    type Extra<T: Stays + Default> = ();
-
-    fn place<T: Stays + Default>(&mut self) -> Result<M::Place<T>, NotHere> {
-        match self.0 {}
-    }
-
-    fn first<T: Stays + Default>(&mut self) -> M::Place<T> {
-        match self.0 {}
-    }
-
-    fn code<A: Area>(&mut self, _: PartId) -> Result<&'static dyn Door<A>, NotHere> {
-        match self.0 {}
-    }
-
-    fn put_away<T: Stays, U: Stays>(
-        &mut self,
-        _: M::Place<T>,
-        _: M::Place<U>,
-    ) -> Result<BothAway<Self, T, U>, BothHere<Self, T, U>> {
-        match self.0 {}
-    }
-
-    fn bring_back<T: Stays, U: Stays>(
-        &mut self,
-        _: Infallible,
-        _: Infallible,
-    ) -> Result<BothHere<Self, T, U>, (BothAway<Self, T, U>, NotHere)> {
-        match self.0 {}
+    #[doc(hidden)]
+    pub const fn is_whole(self) -> bool {
+        matches!(self, Self::Whole { .. })
     }
 }

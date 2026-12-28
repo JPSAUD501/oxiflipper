@@ -28,11 +28,12 @@ use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals::IPCC}
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
 use embassy_time::{Instant, Timer};
 use heapless::{String, Vec};
-use oxiflipper_app::{Job, Needs, News, Runner, Why};
+use oxiflipper_app::{Job, Needs, News, Runner, Tell, Why};
 use oxiflipper_area_home as home;
 use oxiflipper_area_login as login;
 use oxiflipper_card::{Seen, Step};
 use oxiflipper_design::{Key, Text};
+use oxiflipper_firmware_modules::Marked;
 use oxiflipper_parts::{
     charger::{self, ADDRESS, Change, STATE},
     identity::Panel,
@@ -42,9 +43,10 @@ use oxiflipper_ports::{self as desks, Asking, Desk, KeyDesk, Pool, Sheet, serve}
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_u2f::Hid;
 use oxiflipper_ui::{
-    Arrow, BadCard, Ending, Lets, Order, Permit, SdCard, Settings, Shell, Target, Told,
+    Arrow, BadCard, Cases as _, Ending, Lets, Order, Permit, SdCard, Settings, Shell, Target, Told,
     options::Number,
     settings::{LockAfter, OpensOn, StaysLit},
+    sort,
 };
 use oxiflipper_usb::{By, Gone};
 use panic_probe as _;
@@ -153,6 +155,9 @@ mod shared;
 #[path = "../src/sleep.rs"]
 #[allow(dead_code, reason = "this one never sleeps")]
 mod sleep;
+#[path = "../src/slips.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod slips;
 #[path = "../src/speaker.rs"]
 #[allow(dead_code, reason = "it makes no sound here")]
 mod speaker;
@@ -176,11 +181,10 @@ mod wait_room;
 #[allow(dead_code, reason = "nobody watches here")]
 mod watch;
 
-use areas::{Found, Work};
 use arena::{Arena, Block};
 use board::Board;
 use bus::{Bus, Error};
-use in_flash::InFlash;
+use in_flash::{InFlash, in_flash};
 use jobs::login::Login;
 use keys::Keys;
 use placed::Placed;
@@ -213,7 +217,7 @@ enum Crowd {
 struct Bench {
     users: Users,
     arena: Arena,
-    jobs: Runner<Order<Work>, login::Found, 2>,
+    jobs: Runner<Order<slips::Work>, slips::Found, 2>,
     asking: Asking,
     files: Desk,
     sheet: Sheet,
@@ -361,13 +365,14 @@ async fn work(bench: &'static Bench, login: Login) {
     loop {
         let (running, Order { work, permit, .. }) = bench.jobs.next().await;
         let files = desks::Files::new(&bench.files);
-        let result = match work {
-            Work::Login(work) => {
-                let tell = running.tell::<login::Found>();
-                let work = || login.work(work, permit.as_ref(), files, &Ticking, running.stop(), &tell);
+        let result = match work.look::<login::Login>() {
+            Some(on) => {
+                let telling = work.telling::<login::Login>(running.tell());
+                let tell = Tell::new(&telling);
+                let work = || login.work(*on, permit.as_ref(), files, &Ticking, running.stop(), &tell);
                 running.run(&Ticking, work).await.unwrap_or(Ok(()))
             }
-            _ => Err(ProblemCode::Unsupported),
+            None => Err(ProblemCode::Unsupported),
         };
         bench.problem.set(result.err());
     }
@@ -501,8 +506,9 @@ fn go_on(bench: &Bench, shell: &mut Shell<System>, last: &mut u32) {
     while let Poll::Ready((number, news)) = bench.jobs.poll_news(&mut Context::from_waker(Waker::noop())) {
         match news {
             News::Fact(found) => {
-                let is_question = matches!(found, login::Found::Asks(_));
-                shell.tell(number, Told::Found(Found::Login(found)));
+                let is_question = matches!(&found, slips::Found::Of(fact)
+                    if matches!(Marked::look::<login::Login, sort::Found>(fact.seen()), Some(login::Found::Asks(_))));
+                shell.tell(number, Told::Found(found));
                 if is_question {
                     bench.asking.seen();
                 }
@@ -537,19 +543,21 @@ fn go_on(bench: &Bench, shell: &mut Shell<System>, last: &mut u32) {
     });
     if let Some(order) = next {
         let number = order.number;
-        let Some(order) = shell.whole(order) else {
+        let Ok(order) = shell.whole(order) else {
             shell.tell(number, Told::Over(Ending::Stopped));
             return;
         };
         // It looks for its rows each time that it is on, and has none here.
-        if let Work::Home(work) = &order.work {
+        if let Some(work) = order.work.look::<home::Home>() {
             let is_first_start = matches!(work, home::Work::Things);
             let found = if is_first_start { home::Found::Things(false) } else { home::Found::Count(0) };
-            shell.tell(number, Told::Found(Found::Home(found)));
+            if let Some(found) = order.work.found::<home::Home>(found) {
+                shell.tell(number, Told::Found(found));
+            }
             shell.tell(number, Told::Over(Ending::Done));
             return;
         }
-        bench.is_key.set(matches!(order.work, Work::Login(_)));
+        bench.is_key.set(order.work.look::<login::Login>().is_some());
         if bench.is_key.get() {
             bench.least.set(bench.arena.free());
         }
@@ -569,7 +577,7 @@ fn shell(arena: &'static Arena) -> &'static mut Shell<System> {
     (settings.home.opens_on, settings.home.knows_arrows) = (OpensOn::Dolphin, true);
     // On a busy computer, the script can be slower than any person.
     (settings.display.stays_lit, settings.lock.after) = (StaysLit::Minutes10, LockAfter::Never);
-    let shell = Shell::new_in(place, || System::new(InFlash::new(arena)), settings);
+    let shell = Shell::new_in(place, || System::new(in_flash(arena)), settings);
     let up = Arrow { key: Key::Up, is_held: false };
     shell.home.arrows.bring(up, Some(Target::Place(Text::of("login"))));
     shell

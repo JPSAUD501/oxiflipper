@@ -24,7 +24,7 @@ mod runner;
 mod runners;
 
 pub use needs::Needs;
-pub use news::{End, News, Outbox, Progress, Tell};
+pub use news::{End, Hears, News, Outbox, Progress, Tell};
 pub use runner::{Changes, InUse, Job, Loan, Runner, Running, Why};
 pub use runners::Runners;
 

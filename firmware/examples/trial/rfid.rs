@@ -11,25 +11,27 @@ use core::{
 };
 
 use embassy_futures::select::{Either, Either3, select, select3};
-use oxiflipper_app::{Job, Needs, News, Runner, Why};
+use oxiflipper_app::{Job, Needs, News, Runner, Tell, Why};
 use oxiflipper_area_rfid as rfid;
 use oxiflipper_design::{Key, Line, Text, Turn};
+use oxiflipper_firmware_modules::Marked;
 use oxiflipper_ports::{Clock, DeskOf, Files, NoneLeft, Random, Sheet, serve};
 use oxiflipper_protocol::oxi::{
     Effect, JobFound, ProblemCode, Request, RfidUnlock, TagCopy, TagRead, TagReadTechnology, TagReadWay, TagUse,
 };
 use oxiflipper_rfid::t5577::PASSWORDS;
 use oxiflipper_storage::{Block, Blocks, Fault, Storage};
-use oxiflipper_ui::{Ending, Language, Order, Settings, Shell, Told, Work as _, settings::LockAfter};
+use oxiflipper_ui::{Cases as _, Ending, Language, Order, Settings, Shell, Told, Work as _, settings::LockAfter, sort};
 
 use crate::{
     BACK, OK,
     arena::Arena,
-    in_flash::InFlash,
+    in_flash::{InFlash, in_flash},
     jobs::rfid::{Lent, work},
     ports::clock::Ticking,
     shared::Shared,
     signals::Rings,
+    slips,
 };
 
 oxiflipper_ui::areas! {
@@ -81,14 +83,13 @@ pub enum Steps {
     Lock,
 }
 
-/// Each with the part of the area that does it.
-type Jobs = Runner<(u8, Order<Work>), rfid::Found, 2>;
+type Jobs = Runner<Order<slips::Work>, slips::Found, 2>;
 
 pub type Screens = Shell<System<InFlash>>;
 
 pub fn prepare(arena: &'static Arena, place: &'static mut MaybeUninit<Screens>) -> &'static mut Screens {
     let settings = Settings::new(Language::English, Turn::Landscape);
-    let shell = Shell::new_in(place, || System::new(InFlash::new(arena)), settings);
+    let shell = Shell::new_in(place, || System::new(in_flash(arena)), settings);
     // It gets no keys.
     shell.settings.lock.after = LockAfter::Never;
     shell
@@ -100,10 +101,13 @@ pub async fn run(steps: Steps, shell: &mut Screens, shared: &'static Shared, rin
     let desk = &DeskOf::new();
     let doing = async {
         loop {
-            let (running, (part, Order { work: Work::Rfid(it), permit, .. })) = jobs.next().await else { continue };
-            let (stop, tell) = (running.stop(), running.tell::<rfid::Found>());
+            let (running, Order { work: given, permit, .. }) = jobs.next().await;
+            let Some(it) = given.look::<Rfid>() else { continue };
+            let part = given.part().map_or(0, |part| part.part);
+            let telling = given.telling::<Rfid>(running.tell());
+            let (stop, tell) = (running.stop(), Tell::new(&telling));
             let lent = Lent { files: Files::new(desk), random: &NoNumbers, permit: permit.as_ref() };
-            ending.set(running.run(&Ticking, || work(part, &it, lent, shared, rings, stop, &tell)).await);
+            ending.set(running.run(&Ticking, || work(part, it, lent, shared, rings, stop, &tell)).await);
         }
     };
     let mut asking = Asking { shell, jobs: &jobs, ending: &ending, say, later: 0 };
@@ -223,10 +227,9 @@ impl Asking<'_> {
             Ok(order) => order,
             Err(code) => return self.end(format_args!("refused with {code:?}")),
         };
-        let part = order.work.part.part;
-        let Some(order) = self.shell.whole(order) else { return self.end(format_args!("nothing to do")) };
         let effect = order.work.effect();
-        let job = Job { number, effect, needs: Needs::RFID, work: (part, order) };
+        let Ok(order) = self.shell.whole(order) else { return self.end(format_args!("nothing to do")) };
+        let job = Job { number, effect, needs: Needs::RFID, work: order };
         if self.jobs.start(job).is_err() {
             return self.end(format_args!("another one goes on"));
         }
@@ -248,12 +251,13 @@ impl Asking<'_> {
                 }
             };
             match news {
-                News::Fact(rfid::Found::Reader(is_there)) => {
-                    (self.say)(format_args!("a reader {}\n", if is_there { "came" } else { "went" }));
-                    self.shell.tell(number, Told::Found(Found::Rfid(rfid::Found::Reader(is_there))));
-                }
                 News::Fact(found) => {
-                    self.shell.tell(number, Told::Found(Found::Rfid(found)));
+                    if let slips::Found::Of(fact) = &found
+                        && let Some(rfid::Found::Reader(is_there)) = Marked::look::<Rfid, sort::Found>(fact.seen())
+                    {
+                        (self.say)(format_args!("a reader {}\n", if *is_there { "came" } else { "went" }));
+                    }
+                    self.shell.tell(number, Told::Found(found));
                 }
                 News::Progress(progress) => {
                     self.shell.tell(number, Told::Progress { done: progress.done, total: progress.total });

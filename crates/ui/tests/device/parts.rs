@@ -104,6 +104,21 @@ fn back_stops_what_is_on_its_way() {
     is_on(&mut device, "front.left", "Front");
 }
 
+/// The code that knows the scene before is gone by then, so it comes back first. No key does anything before that.
+#[test]
+fn back_brings_the_part_before_the_one_that_is_on_its_way() {
+    let mut device = recorded();
+    device.memory.most_codes(1);
+    device.memory.takes(500);
+    tap(&mut device, Key::Ok);
+    device.wait(200);
+    tap(&mut device, Key::Back);
+    tap(&mut device, Key::Up);
+    device.wait(1000);
+    is_on(&mut device, "tape", "2");
+    assert!(device.order(1).is_none());
+}
+
 /// It says why, and what opened it is under that.
 #[test]
 fn what_does_not_come_is_tried_again() {

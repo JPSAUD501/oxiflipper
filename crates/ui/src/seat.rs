@@ -1,75 +1,42 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! One area that is open: the room with all that it knows, and the door to its code.
+//! One area that is open: the room with all that it knows, and the way to its code. Nothing in here knows which area it is,
+//! so this is there once for all of them.
 
-use core::mem::needs_drop;
+use core::marker::PhantomData;
 
 use oxiflipper_app::Needs;
-use oxiflipper_design::Touch;
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Reply, Request};
 use oxiflipper_stays::Stays;
 
 use crate::{
     app::{Change, Nature},
-    area::{Area, Around, Backdrop, Card, Returned, Sight, Spot, Step, To},
+    area::{Area, Backdrop, Card, Spot, Step, To},
     beside::Beside,
-    door::Door,
+    cases::{Block, Cases, Opened, Row, sort},
     favorites::Favorites,
-    memory::{First, Memory, NotHere, PartId, Perhaps},
+    gate::{Asks, Happens, Hears, Judge, KNOWN, Like, Looks, Slot, Within},
+    memory::{Found, Memory, NotHere, PartId},
     sdcard::{SdCard, Stand},
     settings::Settings,
     shown::Shown,
     system::{Registry, Stood, With},
-    ticket::{Kept, Ticket, Works},
+    ticket::{FIRST, Mark, Marks, Ticket, mark_beside},
     work::Told,
 };
 
-/// The area on one line of the registry, which has the options, the works and the finds of all of them.
-pub trait OnLine<const LINE: usize>: Registry {
-    type Area: Area;
-
-    fn options(all: &Self::Options) -> &<Self::Area as Area>::Options;
-    fn options_mut(all: &mut Self::Options) -> &mut <Self::Area as Area>::Options;
-    fn work(work: <Self::Area as Area>::Work) -> Self::Work;
-    fn own_work(work: &Self::Work) -> Option<&<Self::Area as Area>::Work>;
-    fn own_found(found: Self::Found) -> Option<<Self::Area as Area>::Found>;
-}
-
-type AreaOf<R, const LINE: usize> = <R as OnLine<LINE>>::Area;
-type HeldOf<R, const LINE: usize> = <AreaOf<R, LINE> as Area>::Held;
-type WorkOf<R, const LINE: usize> = <AreaOf<R, LINE> as Area>::Work;
-type RoomOf<R, const LINE: usize, M> = Room<AreaOf<R, LINE>, <M as Memory>::Extra<Extra<WorkOf<R, LINE>>>>;
-type OptionsOf<R, const LINE: usize> = <AreaOf<R, LINE> as Area>::Options;
-
-/// Where the person is in an area, and what it wants done. It is in one place for as long as the area is open, whatever
-/// code comes and goes, and all of it [stays](Stays).
-#[derive(Stays)]
-pub struct Room<A: Area, E> {
-    area: A,
-    works: Works<<A as Area>::Work>,
+/// What is known of an open area without its code. It is in front of what that knows, and goes on the
+/// card with it.
+#[derive(Default, Stays)]
+pub struct Front {
+    marks: Marks,
     /// What is on the display in its place, while the card is in the way.
     stood: Option<Stood>,
-    extra: E,
-}
-
-impl<A: Area, E: Default> Default for Room<A, E> {
-    fn default() -> Self {
-        Self { area: A::default(), works: Works::default(), stood: None, extra: E::default() }
-    }
-}
-
-/// See [`Memory::Extra`].
-#[derive(Stays)]
-pub struct Extra<W> {
-    /// Its work for [`Beside::Gps`], as [`Works`] has the others.
-    gps: Option<Kept<W>>,
     rests: Option<Rests>,
-}
-
-impl<W> Default for Extra<W> {
-    fn default() -> Self {
-        Self { gps: None, rests: None }
-    }
+    /// The part that has the screen that is on, as the code that was there last said.
+    screen: u8,
+    /// The part that led to that screen, when it is another one.
+    from: Option<u8>,
 }
 
 /// What its code said last before it went, for whoever has to know while it is not there.
@@ -106,442 +73,511 @@ impl Lack {
             NotHere::Not(code) => Self::Missing(code),
         }
     }
+
+    const fn room(why: NotHere) -> Self {
+        Self::new(why, Self::Room)
+    }
 }
 
 /// Whose work something is about.
-pub enum Whose<'a, W> {
+pub enum Whose<'a, C: Cases> {
     /// The one in front, for its screen.
     Front(&'a Ticket),
     Beside(Beside),
-    /// It is of no room: see [`Area::lasting`] and [`Area::does`].
-    Nobody(&'a W),
+    /// It is of no room, and this is it: see [`Area::lasting`].
+    Nobody(C::Seen<'a>),
 }
 
-pub struct Seat<R: OnLine<LINE>, const LINE: usize, M: Memory> {
-    room: M::Place<RoomOf<R, LINE, M>>,
+/// What there is to hear of a work.
+enum Said<F> {
+    Told(Told<F>),
+    Stopped(u32),
+}
+
+pub struct Seat<R: Registry, M: Memory> {
+    room: M::Block<Front>,
     /// There is none while whoever does a work has it.
-    held: Option<M::Place<HeldOf<R, LINE>>>,
-    code: Option<M::Code<AreaOf<R, LINE>>>,
+    held: Option<M::Block<()>>,
+    code: Option<M::Code>,
     /// Which one that is, or was.
-    part: u8,
+    part: PartId,
+    _all: PhantomData<fn() -> R>,
 }
 
 /// An area that is on the card with all that it knows.
-pub struct Away<R: OnLine<LINE>, const LINE: usize, M: Memory> {
-    room: M::Away<RoomOf<R, LINE, M>>,
-    held: M::Away<HeldOf<R, LINE>>,
-    part: u8,
+pub struct Away<M: Memory> {
+    away: M::Away,
+    part: PartId,
 }
 
-impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Away<R, LINE, M> {
+impl<M: Memory> Away<M> {
     /// The one that had its code last.
     pub const fn part(&self) -> PartId {
-        PartId { area: LINE as u8, part: self.part }
+        self.part
     }
 }
 
-impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Seat<R, LINE, M> {
-    /// Nothing is open in it yet: see [`Screens::open`].
-    pub fn make(part: u8, memory: &mut M) -> Result<Self, Lack> {
-        const {
-            assert!(!needs_drop::<RoomOf<R, LINE, M>>() && !needs_drop::<HeldOf<R, LINE>>());
+impl<R: Registry, M: Memory> Seat<R, M> {
+    /// Nothing is open in it yet: see [`Seat::open`].
+    ///
+    /// Its room comes first. Nobody waits for code then that has no room to work with.
+    pub(crate) fn make(part: PartId, memory: &mut M) -> Result<Self, Lack> {
+        let shapes = R::SHAPES.get(usize::from(part.area)).ok_or(Lack::Not(ProblemCode::NotFound))?;
+        let mut room: M::Block<Front> = memory.block(&shapes.room).map_err(Lack::room)?;
+        let mut held: M::Block<()> = memory.block(&shapes.held).map_err(Lack::room)?;
+        let code = Self::load(part, memory)?;
+        let Opened { front, first, .. } = room.open();
+        code.fill(first, Some(held.open().first));
+        front.screen = part.part;
+        Ok(Self { room, held: Some(held), code: Some(code), part, _all: PhantomData })
+    }
+
+    /// The first screen of the device, whose code is always in the program and whose works keep nothing. Without that code
+    /// it shows nothing.
+    pub(crate) fn first(memory: &mut M) -> Self {
+        let part = PartId { area: 0, part: 0 };
+        let mut room: M::Block<Front> = memory.first_block(&R::SHAPES[0].room);
+        let code = R::gate::<M>(part).map(M::always);
+        if let Some(code) = &code {
+            code.fill(room.open().first, None);
         }
-        // Its room comes first. Nobody waits for code then that has no room to work with, and what is left for the room is
-        // still there when the code came.
-        let no_room = |why| Lack::new(why, Lack::Room);
-        let room = memory.place().map_err(no_room)?;
-        let held = Some(memory.place().map_err(no_room)?);
-        let code = Some(load(LINE as u8, part, memory)?);
-        Ok(Self { room, held, code, part })
+        Self { room, held: None, code, part, _all: PhantomData }
     }
 
-    /// With one of the [scenes](Area::scenes) of the area, or none where there is no memory for it.
-    pub fn of_scene(area: AreaOf<R, LINE>, memory: &mut M) -> Option<Self> {
-        let mut seat = Self::make(area.part(), memory).ok()?;
-        seat.room.area = area;
-        Some(seat)
+    /// With one of the [scenes](Area::scenes) of the area on this line of the registry, or none where there is no memory for
+    /// it.
+    #[doc(hidden)]
+    pub fn of_scene<A: Area>(line: u8, area: A, memory: &mut M) -> Option<Self> {
+        let mut seat = Self::make(PartId { area: line, part: area.part() }, memory).ok()?;
+        seat.show_scene(area).then_some(seat)
     }
 
-    /// Whether the code that is there is that of the screen that is on.
-    fn is_awake(&self) -> bool {
-        self.code.is_some() && self.room.area.part() == self.part
+    /// It says whether it is of that area.
+    pub(crate) fn show_scene<A: Area>(&mut self, area: A) -> bool {
+        let room = M::Cases::open::<A, sort::Room>(self.room.open().first);
+        room.map(|room| *room = area).is_some()
+    }
+
+    fn load(part: PartId, memory: &mut M) -> Result<M::Code, Lack> {
+        memory
+            .code(R::CARDS[usize::from(part.area)].name, part, R::gate::<M>(part))
+            .map_err(|why| Lack::new(why, Lack::Code))
     }
 
     /// Brings the code of the screen that is on, when it is not there. The code of another part goes first, because there
     /// may be no room for both.
-    pub fn wake(&mut self, memory: &mut M) -> Result<(), Lack> {
-        if self.is_awake() {
-            return Ok(());
-        }
-        if let Some(code) = &self.code {
-            let is_unsaved = code.is_unsaved(&self.room.area);
-            if let Some(extra) = self.room.extra.get_mut() {
-                extra.rests = Some(Rests { spot: None, is_unsaved, has_card_news: false });
+    pub(crate) fn wake(&mut self, memory: &mut M) -> Result<(), Lack> {
+        if self.code.is_some() {
+            let screen = self.screen();
+            if screen == self.part.part {
+                let front = self.front();
+                (front.screen, front.from) = (screen, None);
+                return Ok(());
             }
+            let (part, is_unsaved) = (self.part.part, self.is_unsaved());
+            let front = self.front();
+            front.rests = Some(Rests { spot: None, is_unsaved, has_card_news: false });
+            // The code that was there may only have been asked for something, with the same screen as before.
+            front.from = (screen != front.screen).then_some(part);
+            front.screen = screen;
         }
-        self.code = None;
-        self.part = self.room.area.part();
-        self.code = Some(load(LINE as u8, self.part, memory)?);
-        Ok(())
+        self.bring(self.room.front().screen, memory)
     }
 
     /// Brings the code of this part, whatever screen is on, for somebody who is about to ask it for something.
-    pub fn turn_to(&mut self, part: u8, memory: &mut M) -> Result<(), Lack> {
-        if self.code.is_some() && self.part == part {
+    pub(crate) fn turn_to(&mut self, part: u8, memory: &mut M) -> Result<(), Lack> {
+        if self.code.is_some() && self.part.part == part {
             return Ok(());
         }
         self.rest();
-        self.part = part;
-        self.code = Some(load(LINE as u8, part, memory)?);
+        self.bring(part, memory)
+    }
+
+    fn bring(&mut self, part: u8, memory: &mut M) -> Result<(), Lack> {
+        self.code = None;
+        self.part.part = part;
+        self.code = Some(Self::load(self.part, memory)?);
         Ok(())
     }
 
     /// Gives up the code, and says whether there was any.
-    pub fn rest(&mut self) -> bool {
-        let Some(code) = &self.code else { return false };
-        let room = &mut *self.room;
-        let (spot, is_unsaved) = (code.fold(&room.area), code.is_unsaved(&room.area));
-        if let Some(extra) = room.extra.get_mut() {
-            extra.rests = Some(Rests { spot, is_unsaved, has_card_news: false });
+    pub(crate) fn rest(&mut self) -> bool {
+        if self.code.is_none() {
+            return false;
         }
+        let mut spot = None;
+        self.asks(Asks::Fold(&mut spot));
+        let (is_unsaved, screen) = (self.is_unsaved(), self.screen());
+        let front = self.front();
+        front.rests = Some(Rests { spot, is_unsaved, has_card_news: false });
+        front.screen = screen;
         self.code = None;
         true
     }
 
     /// Whether the card went in or out while the code was not there. It says so once.
-    pub fn had_card_news(&mut self) -> bool {
-        self.room.extra.get_mut().and_then(|extra| extra.rests.take()).is_some_and(|rests| rests.has_card_news)
+    pub(crate) fn had_card_news(&mut self) -> bool {
+        self.front().rests.take().is_some_and(|rests| rests.has_card_news)
+    }
+
+    /// The part that led to the screen that is on, while the code of that one is not there. Only it knows the way back.
+    pub(crate) fn from(&self) -> Option<u8> {
+        self.room.front().from
+    }
+
+    /// There is no way back there.
+    pub(crate) fn forget_from(&mut self) {
+        self.front().from = None;
     }
 
     /// Puts all of it on the card. Nothing may go on in it.
-    pub fn put_away(self, memory: &mut M) -> Result<Away<R, LINE, M>, Self> {
-        let Self { room, held, code, part } = self;
-        let Some(held) = held else { return Err(Self { room, held: None, code, part }) };
+    pub(crate) fn put_away(self, memory: &mut M) -> Result<Away<M>, Self> {
+        let Self { room, held, code, part, _all } = self;
+        let Some(held) = held else { return Err(Self { room, held: None, code, part, _all }) };
         match memory.put_away(room, held) {
-            Ok((room, held)) => Ok(Away { room, held, part }),
-            Err((room, held)) => Err(Self { room, held: Some(held), code, part }),
+            Ok(away) => Ok(Away { away, part }),
+            Err((room, held)) => Err(Self { room, held: Some(held), code, part, _all }),
         }
     }
 
-    pub fn bring_back(away: Away<R, LINE, M>, memory: &mut M) -> Result<Self, (Away<R, LINE, M>, Lack)> {
-        let Away { room, held, part } = away;
-        match memory.bring_back(room, held) {
-            Ok((room, held)) => Ok(Self { room, held: Some(held), code: None, part }),
-            Err(((room, held), why)) => Err((Away { room, held, part }, Lack::new(why, Lack::Room))),
+    pub(crate) fn bring_back(away: Away<M>, memory: &mut M) -> Result<Self, (Away<M>, Lack)> {
+        let Away { away, part } = away;
+        match memory.bring_back(away) {
+            Ok((room, held)) => Ok(Self { room, held: Some(held), code: None, part, _all: PhantomData }),
+            Err((away, why)) => Err((Away { away, part }, Lack::room(why))),
         }
     }
 
     /// Whether what its works keep is with whoever does one of them. It cannot go away then.
-    pub const fn is_lent(&self) -> bool {
+    pub(crate) const fn is_lent(&self) -> bool {
         self.held.is_none()
     }
 
-    pub const fn held(&mut self) -> &mut Option<M::Place<HeldOf<R, LINE>>> {
+    pub(crate) const fn held(&mut self) -> &mut Option<M::Block<()>> {
         &mut self.held
     }
 
-    fn rests(&self) -> Option<&Rests> {
-        self.room.extra.get()?.rests.as_ref()
+    fn front(&mut self) -> &mut Front {
+        self.room.open().front
     }
 
-    fn ticket(&self, kept: &Kept<WorkOf<R, LINE>>) -> Ticket {
-        Ticket::new(PartId { area: LINE as u8, part: self.part }, kept.mark, &kept.work)
+    /// While its code is not there, nobody answers, nothing happens, and nothing is wanted.
+    fn asks<'a>(&'a self, what: Asks<'a, '_, M::Cases>) {
+        if let Some(code) = &self.code {
+            code.asks(self.room.first(), what);
+        }
     }
 
-    /// What there is to do a thing in the area with, or nothing while its code is not there.
-    fn at_work(&mut self) -> Option<AtWork<'_, AreaOf<R, LINE>>> {
-        let Room { area, works, .. } = &mut *self.room;
-        Some((self.code.as_deref()?, area, works))
+    /// Which part has the screen that is on, as the code that is there says.
+    fn screen(&self) -> u8 {
+        let mut part = self.part.part;
+        self.asks(Asks::Part(&mut part));
+        part
     }
 
-    fn does(
-        &mut self,
-        with: &mut With<'_, '_, R>,
-        what: impl FnOnce(&dyn Door<AreaOf<R, LINE>>, &mut AreaOf<R, LINE>, &mut Around<'_, '_, OptionsOf<R, LINE>>) -> Step,
-    ) -> Step {
-        let Some((code, area, _)) = self.at_work() else { return Change::Stay.into() };
-        what(code, area, &mut with.around(<R as OnLine<LINE>>::options_mut))
+    pub(crate) fn has_code(&self) -> bool {
+        self.code.is_some()
     }
 
-    fn there(&self) -> Option<(&dyn Door<AreaOf<R, LINE>>, &AreaOf<R, LINE>)> {
-        Some((self.code.as_deref()?, &self.room.area))
-    }
-}
-
-impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Seat<R, LINE, First<M>> {
-    /// The first screen of the device, which is one part.
-    pub fn first(memory: &mut M) -> Self {
-        const { assert!(<AreaOf<R, LINE> as Area>::PARTS == 1) }
-        Self { room: memory.first(), held: None, code: Some(<AreaOf<R, LINE> as Area>::code(0)), part: 0 }
+    pub(crate) fn card(&self) -> &'static Card {
+        R::CARDS[usize::from(self.part.area)]
     }
 
-    /// With one of the [scenes](Area::scenes) of the area.
-    pub fn show_scene(&mut self, area: AreaOf<R, LINE>) {
-        self.room.area = area;
-    }
-}
-
-type AtWork<'a, A> = (&'a dyn Door<A>, &'a mut A, &'a mut Works<<A as Area>::Work>);
-
-fn load<A: Area, M: Memory>(area: u8, part: u8, memory: &mut M) -> Result<M::Code<A>, Lack> {
-    memory.code(PartId { area, part }).map_err(|why| Lack::new(why, Lack::Code))
-}
-
-/// What began last beside the screen. The others are of no room.
-fn begun_beside<'a, W>(beside: Beside, works: &'a Works<W>, extra: Option<&'a Extra<W>>) -> Option<&'a Kept<W>> {
-    match beside {
-        Beside::Listening | Beside::Lock => works.beside.as_ref(),
-        Beside::Gps => extra?.gps.as_ref(),
-        Beside::FiveVolts | Beside::Disk | Beside::Beacon | Beside::Asked => None,
-    }
-}
-
-/// The work that this is about, when it is one of this area.
-fn own<'a, R: OnLine<LINE>, const LINE: usize>(
-    whose: &Whose<'a, R::Work>,
-    works: &'a Works<WorkOf<R, LINE>>,
-    extra: Option<&'a Extra<WorkOf<R, LINE>>>,
-) -> Option<&'a WorkOf<R, LINE>> {
-    match whose {
-        Whose::Front(ticket) => works.begun(ticket),
-        Whose::Beside(beside) => begun_beside(*beside, works, extra).map(|kept| &kept.work),
-        Whose::Nobody(work) => <R as OnLine<LINE>>::own_work(work),
-    }
-}
-
-/// An area that is open, as the [`System`](crate::System) uses it, whichever it is. While its code is not there it says
-/// nothing, does nothing and wants nothing.
-pub trait Screens<R: Registry> {
-    fn open(&mut self, to: To<'_>, with: &mut With<'_, '_, R>) -> Option<()>;
-    fn ask(&mut self, request: &Request<'_>, with: &mut With<'_, '_, R>) -> Result<(), ProblemCode>;
-    fn takes(&mut self, request: &Request<'_>) -> Option<Result<(), ProblemCode>>;
-    /// See [`Area::is_meant`].
-    fn is_meant(&self, request: &Request<'_>) -> bool;
-    fn card(&self) -> &'static Card;
     /// The one that has the screen that is on.
-    fn part(&self) -> PartId;
-    fn nature(&self) -> Nature;
-    fn show(&self, to: &mut Shown<'_>, options: &R::Options, settings: &Settings, favorites: &Favorites);
-    fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_, '_, R>) -> Step;
-    fn end(&mut self, with: &mut With<'_, '_, R>) -> Step;
-    fn stop(&mut self, with: &mut With<'_, '_, R>) -> Step;
-    fn returned(&mut self, returned: Returned<'_>, with: &mut With<'_, '_, R>) -> Step;
-    fn sd_card(&mut self, card: SdCard, with: &mut With<'_, '_, R>) -> Step;
-    fn lists_changed(&mut self, with: &mut With<'_, '_, R>) -> Step;
-    fn again(&mut self, with: &mut With<'_, '_, R>) -> Step;
-    /// See [`Area::retreat`].
-    fn retreat(&mut self, with: &mut With<'_, '_, R>) -> bool;
-    /// Where to begin it again when it makes room, or nothing when that would lose something.
-    fn spot(&self) -> Option<Spot>;
-    fn is_unsaved(&self) -> bool;
-    fn found(&self) -> JobFound<'_>;
-    fn answer(&self, request: &Request<'_>, now: u32, give: &mut dyn FnMut(Reply<'_>)) -> bool;
-    /// Its screen may want something else by now. `last` is the last number that a work got.
-    fn renew(&mut self, last: &mut u32);
-    /// What its screen wanted then.
-    fn work(&self) -> Option<Ticket>;
-    /// What its screen wants now needs this.
-    fn needs(&self) -> Needs;
-    /// Somebody keeps the ticket of what its screen wants now, until that begins.
-    fn keeps(&mut self);
-    /// This one is given to whoever does it. `is_new` is whether it begins, or goes on with another value.
-    fn begins(&mut self, ticket: &Ticket, is_new: bool);
-    fn heard(&mut self, whose: &Whose<'_, R::Work>, told: Told<R::Found>, with: &mut With<'_, '_, R>) -> Step;
-    fn stopped(&mut self, ticket: &Ticket, done: u32, with: &mut With<'_, '_, R>) -> Step;
-    fn beside(&self, beside: Beside) -> Option<Ticket>;
-    fn begins_beside(&mut self, beside: Beside, is_new: bool);
-    fn backdrop(&self) -> Option<&dyn Backdrop>;
-    /// What stands in for its screen, while the card is in the way.
-    fn stood(&mut self) -> &mut Option<Stood>;
-    fn stand(&self) -> Option<&Stand>;
-    /// The work that was given, for whoever does it.
-    fn given(&self, whose: &Whose<'_, R::Work>) -> Option<R::Work>;
-}
-
-impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Screens<R> for Seat<R, LINE, M> {
-    fn open(&mut self, to: To<'_>, with: &mut With<'_, '_, R>) -> Option<()> {
-        self.code.as_ref()?.open(&mut self.room.area, to, &mut with.around(<R as OnLine<LINE>>::options_mut))
+    pub(crate) const fn part(&self) -> PartId {
+        self.part
     }
 
-    fn ask(&mut self, request: &Request<'_>, with: &mut With<'_, '_, R>) -> Result<(), ProblemCode> {
-        let code = self.code.as_ref().ok_or(ProblemCode::Unsupported)?;
-        code.ask(&mut self.room.area, request, &mut with.around(<R as OnLine<LINE>>::options_mut))
+    fn within<'a, 'b>(area: u8, with: &'a mut With<'_, 'b, R>) -> Within<'a, 'b, M::Cases> {
+        Within { options: R::lend_options::<M::Cases>(with.options, area), device: with.device, cards: R::CARDS }
     }
 
-    fn takes(&mut self, request: &Request<'_>) -> Option<Result<(), ProblemCode>> {
-        self.at_work().and_then(|(code, area, _)| code.takes(area, request))
+    pub(crate) fn open(&mut self, to: To<'_>, with: &mut With<'_, '_, R>) -> Option<()> {
+        let mut is_open = false;
+        self.does(Happens::Opens(to, &mut is_open), with);
+        is_open.then_some(())
     }
 
-    fn is_meant(&self, request: &Request<'_>) -> bool {
-        self.room.area.is_meant(request)
+    pub(crate) fn ask(&mut self, request: &Request<'_>, with: &mut With<'_, '_, R>) -> Result<(), ProblemCode> {
+        let mut answer = Err(ProblemCode::Unsupported);
+        self.does(Happens::Asked(request, &mut answer), with);
+        answer
     }
 
-    fn card(&self) -> &'static Card {
-        &<AreaOf<R, LINE> as Area>::CARD
+    pub(crate) fn takes(&mut self, request: &Request<'_>) -> Option<Result<(), ProblemCode>> {
+        let mut answer = None;
+        if let Some(code) = &self.code {
+            code.hears(self.room.open().first, Hears::Takes(request, &mut answer));
+        }
+        answer
     }
 
-    fn part(&self) -> PartId {
-        PartId { area: LINE as u8, part: self.part }
+    /// See [`Area::is_meant`]. Its code has to be there.
+    pub(crate) fn is_meant(&self, request: &Request<'_>) -> bool {
+        let mut is_meant = false;
+        self.asks(Asks::IsMeant(request, &mut is_meant));
+        is_meant
     }
 
-    fn nature(&self) -> Nature {
-        self.there().map_or(Nature::STILL, |(code, area)| code.nature(area))
+    pub(crate) fn nature(&self) -> Nature {
+        let mut nature = Nature::STILL;
+        self.asks(Asks::Nature(&mut nature));
+        nature
     }
 
-    fn show(&self, to: &mut Shown<'_>, options: &R::Options, settings: &Settings, favorites: &Favorites) {
-        let Some((code, area)) = self.there() else { return };
-        let known = to.known();
-        let sight = Sight::new(<R as OnLine<LINE>>::options(options), settings, favorites, known, R::CARDS);
-        code.show(area, &mut to.of(<AreaOf<R, LINE> as Area>::CARD.name), &sight);
+    pub(crate) fn show(&self, to: &mut Shown<'_>, options: &R::Options, settings: &Settings, favorites: &Favorites) {
+        let options = R::see_options::<M::Cases>(options, self.part.area);
+        let looks = Looks { options, settings, favorites, known: to.known(), cards: R::CARDS };
+        self.asks(Asks::Show(&mut to.of(self.card().name), looks));
     }
 
-    fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_, '_, R>) -> Step {
-        self.does(with, |code, area, around| code.touch(area, touch, is_ok, around))
+    pub(crate) fn does(&mut self, what: Happens<'_, '_, M::Cases>, with: &mut With<'_, '_, R>) -> Step {
+        let Some(code) = &self.code else { return Change::Stay.into() };
+        code.does(self.room.open().first, what, Self::within(self.part.area, with))
     }
 
-    fn end(&mut self, with: &mut With<'_, '_, R>) -> Step {
-        self.does(with, |code, area, around| code.end(area, around))
-    }
-
-    fn stop(&mut self, with: &mut With<'_, '_, R>) -> Step {
-        self.does(with, |code, area, around| code.stop(area, around))
-    }
-
-    fn returned(&mut self, returned: Returned<'_>, with: &mut With<'_, '_, R>) -> Step {
-        self.does(with, |code, area, around| code.returned(area, returned, around))
-    }
-
-    fn sd_card(&mut self, card: SdCard, with: &mut With<'_, '_, R>) -> Step {
-        if let Some(Extra { rests: Some(rests), .. }) = self.room.extra.get_mut() {
+    pub(crate) fn sd_card(&mut self, card: SdCard, with: &mut With<'_, '_, R>) -> Step {
+        if let Some(rests) = &mut self.front().rests {
             rests.has_card_news = true;
         }
-        self.does(with, |code, area, around| code.sd_card(area, card, around))
+        self.does(Happens::SdCard(card), with)
     }
 
-    fn lists_changed(&mut self, with: &mut With<'_, '_, R>) -> Step {
-        self.does(with, |code, area, around| code.lists_changed(area, around))
+    /// See [`Area::retreat`].
+    pub(crate) fn retreat(&mut self, with: &mut With<'_, '_, R>) -> bool {
+        let mut has_way = false;
+        self.does(Happens::Retreats(&mut has_way), with);
+        has_way
     }
 
-    fn again(&mut self, with: &mut With<'_, '_, R>) -> Step {
-        self.does(with, |code, area, around| code.again(area, around))
-    }
-
-    fn retreat(&mut self, with: &mut With<'_, '_, R>) -> bool {
-        self.room.area.retreat(&mut with.around(<R as OnLine<LINE>>::options_mut))
-    }
-
-    fn spot(&self) -> Option<Spot> {
+    /// Where to begin it again when it makes room, or nothing when that would lose something.
+    pub(crate) fn spot(&self) -> Option<Spot> {
         if self.is_unsaved() {
             return None;
         }
-        match self.there() {
-            Some((code, area)) => code.fold(area),
-            None => self.rests()?.spot.clone(),
+        if self.code.is_none() {
+            return self.room.front().rests.as_ref()?.spot.clone();
         }
+        let mut spot = None;
+        self.asks(Asks::Fold(&mut spot));
+        spot
     }
 
-    fn is_unsaved(&self) -> bool {
-        match self.there() {
-            Some((code, area)) => code.is_unsaved(area),
-            None => self.rests().is_some_and(|rests| rests.is_unsaved),
+    pub(crate) fn is_unsaved(&self) -> bool {
+        let mut is_unsaved = self.room.front().rests.as_ref().is_some_and(|rests| rests.is_unsaved);
+        self.asks(Asks::IsUnsaved(&mut is_unsaved));
+        is_unsaved
+    }
+
+    pub(crate) fn found(&self) -> JobFound<'_> {
+        let mut found = JobFound::Unknown;
+        self.asks(Asks::Found(&mut found));
+        found
+    }
+
+    pub(crate) fn answer(&self, request: &Request<'_>, now: u32, give: &mut dyn FnMut(Reply<'_>)) -> bool {
+        let mut knows = false;
+        self.asks(Asks::Answer { request, now, give, knows: &mut knows });
+        knows
+    }
+
+    fn judge(&self) -> &'static dyn Judge<M::Cases> {
+        R::judge(self.part.area)
+    }
+
+    /// Its screen may want something else by now. `last` is the last number that a work got.
+    pub(crate) fn renew(&mut self, last: &mut u32) {
+        let judge = self.judge();
+        let Some(code) = &self.code else { return };
+        let Opened { front, first, mut row } = self.room.open();
+        let mut likes = None;
+        code.asks(
+            M::Cases::peek(&first),
+            Asks::Work(&mut |work| {
+                let like = |slot: Slot| {
+                    row.one(slot as usize).map_or(Like::Other, |before| judge.like(before, M::Cases::peek(&work)))
+                };
+                likes = Some(KNOWN.map(like));
+                row.keep(Slot::Now as usize, work);
+            }),
+        );
+        if likes.is_none() {
+            row.empty(Slot::Now as usize);
         }
+        front.marks.renew(likes, last);
     }
 
-    fn found(&self) -> JobFound<'_> {
-        self.there().map_or(JobFound::Unknown, |(code, area)| code.found(area))
+    /// What its screen wanted then.
+    pub(crate) fn work(&self) -> Option<Ticket> {
+        self.code.as_ref()?;
+        let mark = self.room.front().marks.of(Slot::Now)?;
+        Some(Ticket::new(self.part, mark, self.judge().about(self.room.one(Slot::Now as usize)?)?))
     }
 
-    fn answer(&self, request: &Request<'_>, now: u32, give: &mut dyn FnMut(Reply<'_>)) -> bool {
-        self.there().is_some_and(|(code, area)| code.answer(area, request, now, give))
-    }
-
-    fn renew(&mut self, last: &mut u32) {
-        if let Some((code, area, works)) = self.at_work() {
-            works.renew(code.work(area), last);
-        }
-    }
-
-    fn work(&self) -> Option<Ticket> {
-        self.there()?;
-        self.room.works.now().map(|kept| self.ticket(kept))
-    }
-
-    fn needs(&self) -> Needs {
-        debug_assert!(self.is_awake(), "no lead of this area is to the part that does what was asked for");
-        self.there().and_then(|(code, area)| code.work(area)).map_or(Needs::NOTHING, |work| crate::Work::needs(&work))
-    }
-
-    fn keeps(&mut self) {
-        self.room.works.keeps();
-    }
-
-    fn begins(&mut self, ticket: &Ticket, is_new: bool) {
-        if let Some((code, area, works)) = self.at_work()
-            && let Some(work) = works.begins(ticket)
-            && is_new
-        {
-            code.begins(area, work);
-        }
-    }
-
-    fn heard(&mut self, whose: &Whose<'_, R::Work>, told: Told<R::Found>, with: &mut With<'_, '_, R>) -> Step {
-        let Some(told) = told.of(<R as OnLine<LINE>>::own_found) else { return Change::Stay.into() };
-        let Room { area, works, extra, .. } = &mut *self.room;
-        let Some(code) = self.code.as_deref() else { return Change::Stay.into() };
-        match own::<R, LINE>(whose, works, extra.get()) {
-            Some(work) => code.heard(area, work, told, &mut with.around(<R as OnLine<LINE>>::options_mut)),
-            None => Change::Stay.into(),
-        }
-    }
-
-    fn stopped(&mut self, ticket: &Ticket, done: u32, with: &mut With<'_, '_, R>) -> Step {
-        let Some((code, area, works)) = self.at_work() else { return Change::Stay.into() };
-        match works.begun(ticket) {
-            Some(work) => code.stopped(area, work, done, &mut with.around(<R as OnLine<LINE>>::options_mut)),
-            None => Change::Stay.into(),
-        }
-    }
-
-    fn backdrop(&self) -> Option<&dyn Backdrop> {
-        let (code, area) = self.there()?;
-        code.backdrop(area)
-    }
-
-    fn beside(&self, beside: Beside) -> Option<Ticket> {
-        let (code, area) = self.there()?;
-        let work = code.beside(area, beside)?;
-        let begun = begun_beside(beside, &self.room.works, self.room.extra.get());
-        Some(self.ticket(&Kept { mark: Kept::beside(begun, &work), work }))
-    }
-
-    fn begins_beside(&mut self, beside: Beside, is_new: bool) {
-        let Room { area, works, extra, .. } = &mut *self.room;
-        let Some(code) = self.code.as_deref() else { return };
-        let Some(work) = code.beside(area, beside) else { return };
-        let mark = Kept::beside(begun_beside(beside, works, extra.get()), &work);
-        let place = match beside {
-            Beside::Listening | Beside::Lock => &mut works.beside,
-            Beside::Gps => {
-                let Some(extra) = extra.get_mut() else { return };
-                &mut extra.gps
+    /// What its screen wants now needs this.
+    pub(crate) fn needs(&self) -> Needs {
+        debug_assert!(self.screen() == self.part.part, "no lead of this area is to the part that does it");
+        let mut needs = Needs::NOTHING;
+        self.asks(Asks::Work(&mut |work| {
+            if let Some(about) = self.judge().about(M::Cases::peek(&work)) {
+                needs = about.needs;
             }
-            Beside::FiveVolts | Beside::Disk | Beside::Beacon | Beside::Asked => return,
-        };
-        let begun = place.insert(Kept { mark, work });
+        }));
+        needs
+    }
+
+    fn keep(&mut self, from: Slot, to: Slot) {
+        let Opened { front, mut row, .. } = self.room.open();
+        row.copy(from as usize, to as usize);
+        front.marks.set(to, front.marks.of(from));
+    }
+
+    /// Somebody keeps the ticket of what its screen wants now, until that begins.
+    pub(crate) fn keeps(&mut self) {
+        self.keep(Slot::Now, Slot::Asked);
+    }
+
+    /// This one is given to whoever does it. `is_new` is whether it begins, or goes on with another value.
+    pub(crate) fn begins(&mut self, ticket: &Ticket, is_new: bool) {
+        let slot = self.room.front().marks.gives(ticket);
+        debug_assert!(slot.is_some(), "{ticket:?} is of no screen");
+        let Some(slot) = slot else { return };
+        self.keep(slot, Slot::Begun);
         if is_new {
-            code.begins(area, &begun.work);
+            self.starts(Slot::Begun);
         }
     }
 
-    fn stood(&mut self) -> &mut Option<Stood> {
-        &mut self.room.stood
+    /// Its area hears that the work in this slot begins.
+    fn starts(&mut self, slot: Slot) {
+        let Opened { first, row, .. } = self.room.open();
+        if let (Some(code), Some(work)) = (&self.code, row.one(slot as usize)) {
+            code.hears(first, Hears::Begins(work));
+        }
     }
 
-    fn stand(&self) -> Option<&Stand> {
-        self.room.stood.as_ref().map(|stood| &stood.stand)
+    /// The work in this slot says this.
+    fn says(&mut self, slot: Slot, said: Said<<M::Cases as Cases>::Lent<'_>>, with: &mut With<'_, '_, R>) -> Step {
+        let within = Self::within(self.part.area, with);
+        let Opened { first, row, .. } = self.room.open();
+        let (Some(code), Some(work)) = (&self.code, row.one(slot as usize)) else { return Change::Stay.into() };
+        let what = match said {
+            Said::Told(told) => Happens::Heard(work, told),
+            Said::Stopped(done) => Happens::Stopped(work, done),
+        };
+        code.does(first, what, within)
     }
 
-    fn given(&self, whose: &Whose<'_, R::Work>) -> Option<R::Work> {
-        own::<R, LINE>(whose, &self.room.works, self.room.extra.get()).cloned().map(<R as OnLine<LINE>>::work)
+    /// Where the work is that this is about. There is none when it is not the last one that began.
+    fn slot_of(&self, whose: &Whose<'_, M::Cases>) -> Option<Slot> {
+        match whose {
+            Whose::Front(ticket) => self.room.front().marks.has_begun(ticket).then_some(Slot::Begun),
+            Whose::Beside(beside) => Slot::beside(*beside),
+            Whose::Nobody(_) => None,
+        }
+    }
+
+    pub(crate) fn heard(
+        &mut self,
+        whose: &Whose<'_, M::Cases>,
+        told: Told<M::Found<R>>,
+        with: &mut With<'_, '_, R>,
+    ) -> Step {
+        let found = match told {
+            Told::Found(found) => found,
+            Told::Progress { done, total } => return self.told(whose, Told::Progress { done, total }, with),
+            Told::Over(ending) => return self.told(whose, Told::Over(ending), with),
+        };
+        let (area, mut step) = (self.part.area, Change::Stay.into());
+        let mut hear = |found: <M::Cases as Cases>::Lent<'_>| step = self.told(whose, Told::Found(found), with);
+        match M::see::<R>(&found) {
+            Found::Lasts(lasted) => R::found_of::<M::Cases>(area, lasted.clone(), &mut hear),
+            Found::Of(_) => M::open::<R>(found, &mut hear),
+        }
+        step
+    }
+
+    fn told(
+        &mut self,
+        whose: &Whose<'_, M::Cases>,
+        told: Told<<M::Cases as Cases>::Lent<'_>>,
+        with: &mut With<'_, '_, R>,
+    ) -> Step {
+        match (whose, self.slot_of(whose)) {
+            (Whose::Nobody(work), _) => self.does(Happens::Heard(*work, told), with),
+            (_, Some(slot)) => self.says(slot, Said::Told(told), with),
+            _ => Change::Stay.into(),
+        }
+    }
+
+    pub(crate) fn stopped(&mut self, ticket: &Ticket, done: u32, with: &mut With<'_, '_, R>) -> Step {
+        if self.room.front().marks.has_begun(ticket) {
+            self.says(Slot::Begun, Said::Stopped(done), with)
+        } else {
+            Change::Stay.into()
+        }
+    }
+
+    /// What this is to the one that began last in that slot.
+    fn mark_beside(
+        judge: &dyn Judge<M::Cases>,
+        begun: Option<(Mark, <M::Cases as Cases>::Seen<'_>)>,
+        work: <M::Cases as Cases>::Seen<'_>,
+    ) -> Mark {
+        begun.map_or(FIRST, |(mark, before)| mark_beside(mark, judge.like(before, work)))
+    }
+
+    pub(crate) fn beside(&self, beside: Beside) -> Option<Ticket> {
+        let (judge, slot) = (self.judge(), Slot::beside(beside)?);
+        let begun = self.room.front().marks.of(slot).zip(self.room.one(slot as usize));
+        let mut ticket = None;
+        self.asks(Asks::Beside(beside, &mut |work| {
+            let work = M::Cases::peek(&work);
+            let mark = Self::mark_beside(judge, begun, work);
+            ticket = judge.about(work).map(|about| Ticket::new(self.part, mark, about));
+        }));
+        ticket
+    }
+
+    pub(crate) fn begins_beside(&mut self, beside: Beside, is_new: bool) {
+        let judge = self.judge();
+        let (Some(code), Some(slot)) = (&self.code, Slot::beside(beside)) else { return };
+        let mut is_wanted = false;
+        {
+            let Opened { front, first, mut row } = self.room.open();
+            code.asks(
+                M::Cases::peek(&first),
+                Asks::Beside(beside, &mut |work| {
+                    let begun = front.marks.of(slot).zip(row.one(slot as usize));
+                    let mark = Self::mark_beside(judge, begun, M::Cases::peek(&work));
+                    front.marks.set(slot, Some(mark));
+                    row.keep(slot as usize, work);
+                    is_wanted = true;
+                }),
+            );
+        }
+        if is_new && is_wanted {
+            self.starts(slot);
+        }
+    }
+
+    pub(crate) fn backdrop(&self) -> Option<&dyn Backdrop> {
+        let mut backdrop = None;
+        self.asks(Asks::Backdrop(&mut backdrop));
+        backdrop
+    }
+
+    /// What stands in for its screen, while the card is in the way.
+    pub(crate) fn stood(&mut self) -> &mut Option<Stood> {
+        &mut self.front().stood
+    }
+
+    pub(crate) fn stand(&self) -> Option<&Stand> {
+        self.room.front().stood.as_ref().map(|stood| &stood.stand)
+    }
+
+    /// The work that was given, for whoever does it.
+    pub(crate) fn given<'a>(&'a self, whose: &Whose<'a, M::Cases>) -> Option<<M::Cases as Cases>::Seen<'a>> {
+        self.room.one(self.slot_of(whose)? as usize)
     }
 }

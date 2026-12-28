@@ -28,7 +28,7 @@ fn device(is_let: bool) -> Device {
 fn begins(device: &mut Device, number: u32, request: &Request<'_>) -> Result<(), ProblemCode> {
     let order = device.shell.ask(number, request, None)?;
     assert_eq!(order.by, By::Agent);
-    assert!(device.shell.whole(order).is_some(), "whoever does it can have it");
+    assert!(device.shell.whole(order).is_ok(), "whoever does it can have it");
     Ok(())
 }
 

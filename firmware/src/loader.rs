@@ -15,13 +15,14 @@ use core::{
 };
 
 use cortex_m::asm;
-use oxiflipper_firmware_modules::{Begun, Head, Job, Listed as Part, Works};
+use oxiflipper_firmware_modules::{Begun, Common, Head, Job, Listed as Part, Marked, Works};
 use oxiflipper_modules::{ALIGN, Bytes, Ground, Listed, Manifest, Refusal, read};
-use oxiflipper_ui::{Area, Door, Ending};
+use oxiflipper_ui::{Area, Ending, Gate};
 
 use crate::arena::{Arena, Block, Noted};
 
-/// A part that is in memory, checked and ready to run. It knows nothing of when the same part was there before.
+/// A part that is in memory, checked and ready to run. It knows nothing of when the same part was there before. It is the
+/// [`Gate`] of that part.
 ///
 /// Its clones are the same one, so the screens and a work can both have it, and whoever loads can keep it for the next
 /// time. The last one to go gives the memory back.
@@ -40,7 +41,7 @@ struct Kept {
     count: Cell<usize>,
 }
 
-/// The same, for whoever knows of which area it is. It is the [`Door`] of that part.
+/// The same, for whoever knows of which area it is.
 pub struct Module<A> {
     loaded: Loaded,
     _area: PhantomData<fn() -> A>,
@@ -53,6 +54,8 @@ pub struct Doing<'j> {
     _place: Block<'static>,
     _code: Loaded,
 }
+
+static COMMON: Common = Common::new(panicked);
 
 /// Where a part is in its block, which is where it starts, and what is behind it.
 fn layout(part: &Listed) -> Option<(Layout, usize)> {
@@ -92,7 +95,7 @@ impl Ground for &'static Arena {
             kept
         };
         let loaded = Loaded { kept, _kept: PhantomData };
-        loaded.head().tell_panics_to(panicked);
+        loaded.head().give(&COMMON);
         loaded
     }
 
@@ -156,12 +159,11 @@ impl<A: Works> Module<A> {
     }
 }
 
-impl<A: Area> Deref for Module<A> {
-    type Target = dyn Door<A>;
+impl Deref for Loaded {
+    type Target = dyn Gate<Marked>;
 
     fn deref(&self) -> &Self::Target {
-        // SAFETY: `Loaded::of` saw that it is of this area. The door is borrowed from the code.
-        unsafe { self.loaded.head().door() }
+        self.head().gate()
     }
 }
 

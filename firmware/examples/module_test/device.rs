@@ -11,21 +11,23 @@ use core::{
 
 use embassy_futures::select::{Either, select};
 use embassy_time::{Instant, Timer};
-use oxiflipper_app::{Job as AppJob, Needs, News, Runner, Why};
+use oxiflipper_app::{Job as AppJob, Needs, News, Runner, Tell, Why};
 use oxiflipper_area_badusb::Badusb;
 use oxiflipper_area_pins::Pins;
 use oxiflipper_design::{Frame, Key, Text, Turn};
 use oxiflipper_firmware_modules::{BadusbPorts, Job, Part, PinsPorts};
 use oxiflipper_ports::{Files, Slot};
 use oxiflipper_protocol::oxi::{BadusbType, BadusbTypeBy, ProblemCode, Request};
-use oxiflipper_ui::{Area as _, Ending, Language, Order, Place, Settings, Shell, Ticket, Told, Work as _};
+use oxiflipper_ui::{Ending, Language, Order, Place, Registry as _, Settings, Shell, Ticket, Told, Work as _};
 
-use areas::{Found, Held, System, Work};
+use areas::{Areas, System};
 
 use crate::{
     arena::Arena,
     loader::Loaded,
     outside::{Always, Computer, Header, NoCard, Nothing, Time},
+    rooms::Erased,
+    slips::{Found, Work},
     store::{Lent, Store},
 };
 
@@ -36,30 +38,18 @@ pub mod areas {
         badusb: Badusb = oxiflipper_area_badusb::Badusb;
         pins: Pins = oxiflipper_area_pins::Pins;
     }
-
-    impl From<oxiflipper_area_badusb::Found> for Found {
-        fn from(found: oxiflipper_area_badusb::Found) -> Self {
-            Self::Badusb(found)
-        }
-    }
-
-    impl From<oxiflipper_area_pins::Found> for Found {
-        fn from(found: oxiflipper_area_pins::Found) -> Self {
-            Self::Pins(found)
-        }
-    }
 }
 
-/// What a work is given with: the memory of its area, the number of the part that does it, and the code of that, which is in
-/// flash when there is none.
-type Given = (Order<Work>, Held<Lent>, u8, Option<Loaded>);
+/// What a work is given with: the memory of its area, and the code of the part that does it, which is in flash when there is
+/// none.
+type Given = (Order<Work>, Erased<()>, Option<Loaded>);
 
 /// Between the shell and the works.
 pub struct Bench {
     arena: &'static Arena,
     jobs: Runner<Given, Found, 2>,
     /// What the last work had of its area, on the way back, and how it ended.
-    over: Cell<Option<(Place, Held<Lent>, Ending)>>,
+    over: Cell<Option<(Place, Erased<()>, Ending)>>,
     computer: Computer,
     header: Header,
 }
@@ -73,18 +63,22 @@ impl Bench {
     /// The task that has the drivers.
     pub async fn works(&self) {
         loop {
-            let (running, (Order { work, permit, place, .. }, mut held, part, code)) = self.jobs.next().await;
+            let (running, (Order { work, permit, place, .. }, mut held, code)) = self.jobs.next().await;
             let (stop, permit) = (running.stop(), permit.as_ref());
-            let ended = match (&work, &mut held) {
-                (Work::Badusb(work), Held::Badusb(held)) => {
+            let part = work.part().map_or(0, |part| part.part);
+            let ended = match (work.look::<Badusb>(), work.look::<Pins>()) {
+                (Some(on), _) => {
+                    let held = defmt::unwrap!(held.held::<Badusb>());
+                    let telling = work.telling::<Badusb>(running.tell());
                     let mut keyboard = &self.computer;
                     let files = Files::new(&NoCard);
                     let ports = BadusbPorts { files, keyboard: &mut keyboard, clock: &Time, random: &Always(7) };
-                    let job =
-                        Job { work, ports, held: &mut **held, permit, stop, change: &|| None, tell: running.tell() };
+                    let job = Job { work: on, ports, held, permit, stop, change: &|| None, tell: Tell::new(&telling) };
                     running.run(&Time, || does::<Badusb>(self.arena, part, code, job)).await
                 }
-                (Work::Pins(work), Held::Pins(held)) => {
+                (_, Some(on)) => {
+                    let held = defmt::unwrap!(held.held::<Pins>());
+                    let telling = work.telling::<Pins>(running.tell());
                     let mut header = &self.header;
                     let ports = PinsPorts {
                         pins: &mut header,
@@ -98,11 +92,10 @@ impl Bench {
                         slot: Slot::new(&NoCard),
                         clock: &Time,
                     };
-                    let job =
-                        Job { work, ports, held: &mut **held, permit, stop, change: &|| None, tell: running.tell() };
+                    let job = Job { work: on, ports, held, permit, stop, change: &|| None, tell: Tell::new(&telling) };
                     running.run(&Time, || does::<Pins>(self.arena, part, code, job)).await
                 }
-                _ => defmt::panic!("a work has the memory of another area"),
+                _ => defmt::panic!("it is of neither"),
             };
             self.over.set(Some((place, held, ended.unwrap_or(Ending::Stopped))));
         }
@@ -230,17 +223,12 @@ impl<'s> Device<'s> {
     }
 
     fn start(&mut self, order: Order<Ticket>) {
-        let part = order.work.part.part;
-        let order = defmt::unwrap!(self.shell.whole(order), "its screen is gone");
+        let (part, effect) = (order.work.part, order.work.effect());
+        let order = defmt::unwrap!(self.shell.whole(order).ok(), "its screen is gone");
         let number = order.number;
         let held = defmt::unwrap!(self.shell.lend(order.place), "somebody else has it");
-        let effect = order.work.effect();
-        let area = match &order.work {
-            Work::Badusb(_) => Badusb::CARD.name,
-            Work::Pins(_) => Pins::CARD.name,
-            Work::Front(_) => "",
-        };
-        let work = (order, held, part, self.store.code(area, part));
+        let area = Areas::CARDS.get(usize::from(part.area)).map_or("", |card| card.name);
+        let work = (order, held, self.store.code(area, part.part));
         let job = AppJob { number, effect, needs: Needs::NOTHING, work };
         defmt::assert!(self.bench.jobs.start(job).is_ok(), "another work goes on");
     }

@@ -30,7 +30,7 @@ use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_stm32::{interrupt, interrupt::InterruptExt, pac};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_app::{Job, News, Runner, Why};
+use oxiflipper_app::{Job, News, Runner, Tell, Why};
 use oxiflipper_card::Seen;
 use oxiflipper_design::Key;
 use oxiflipper_parts::{identity::Panel, keys::Contacts};
@@ -124,6 +124,8 @@ mod shared;
 mod signals;
 #[path = "../src/sleep.rs"]
 mod sleep;
+#[path = "../src/slips.rs"]
+mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
 #[path = "../src/strip.rs"]
@@ -141,7 +143,7 @@ mod watch;
 
 use arena::Arena;
 use board::Board;
-use in_flash::InFlash;
+use in_flash::{InFlash, in_flash};
 use keys::Keys;
 use ports::{clock::Ticking, files::OwnDesk};
 use shared::Shared;
@@ -153,21 +155,11 @@ mod areas {
         first home: Home = oxiflipper_area_home::Home;
         nfc: Nfc = oxiflipper_area_nfc::Nfc;
     }
-
-    impl From<oxiflipper_area_home::Found> for Found {
-        fn from(found: oxiflipper_area_home::Found) -> Self {
-            Self::Home(found)
-        }
-    }
-
-    impl From<oxiflipper_area_nfc::Found> for Found {
-        fn from(found: oxiflipper_area_nfc::Found) -> Self {
-            Self::Nfc(found)
-        }
-    }
 }
 
-use areas::{Found, Held, System, Work};
+use areas::System;
+use rooms::Erased;
+use slips::{Found, Work};
 
 /// What run.py finds in the memory, by its mark. The order is the one there.
 #[repr(C)]
@@ -277,11 +269,11 @@ static DROP: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// Where the shell is made, because it is too large to be moved there.
 type Room = MaybeUninit<Shell<System<InFlash>>>;
 /// A work, with the memory of its area.
-type Given = (Order<Work>, Held<InFlash>);
+type Given = (Order<Work>, Erased<()>);
 type Jobs = Runner<Given, Found, 2>;
 
 /// What the last work had of its area, on the way back.
-type Over = Cell<Option<(Place, Held<InFlash>)>>;
+type Over = Cell<Option<(Place, Erased<()>)>>;
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
@@ -382,22 +374,25 @@ async fn work(jobs: &'static Jobs, over: &'static Over, shared: &'static Shared,
         let (running, (Order { work, permit, place, .. }, mut held)) = jobs.next().await;
         DROP.reset();
         let (stop, clock) = (running.stop(), &Ticking);
-        let ending = match (&work, &mut held) {
-            (Work::Nfc(work), Held::Nfc(held)) => {
-                let (held, tell) = (&mut **held, running.tell());
+        let ending = match (work.look::<oxiflipper_area_nfc::Nfc>(), work.look::<oxiflipper_area_home::Home>()) {
+            (Some(on), _) => {
+                let held = defmt::unwrap!(held.held::<oxiflipper_area_nfc::Nfc>());
+                let telling = work.telling::<oxiflipper_area_nfc::Nfc>(running.tell());
+                let tell = Tell::new(&telling);
                 let files = Card::new(desk.card());
                 let job = || {
                     let permit = permit.as_ref();
                     let lent = jobs::nfc::Lent { shared, rings: &mut rings, random, files, held };
-                    weighed(jobs::nfc::work(work, permit, lent, stop, &tell))
+                    weighed(jobs::nfc::work(on, permit, lent, stop, &tell))
                 };
                 match select(running.run(clock, job), DROP.wait()).await {
                     Either::First(ending) => ending,
                     Either::Second(()) => None,
                 }
             }
-            (Work::Home(work), _) => {
-                let tell = running.tell();
+            (_, Some(on)) => {
+                let telling = work.telling::<oxiflipper_area_home::Home>(running.tell());
+                let tell = Tell::new(&telling);
                 let mut found = heapless::Vec::<_, 8>::new();
                 let mut files = Card::new(desk.card());
                 let mut mods = Mods::new(&NoMods);
@@ -405,7 +400,7 @@ async fn work(jobs: &'static Jobs, over: &'static Over, shared: &'static Shared,
                 let done = running
                     .run(clock, || async {
                         let mut tell = |new| _ = found.push(new);
-                        oxiflipper_area_home::run(&mut files, &mut mods, work, &is_there, &mut tell).await
+                        oxiflipper_area_home::run(&mut files, &mut mods, on, &is_there, &mut tell).await
                     })
                     .await;
                 for found in found {
@@ -413,6 +408,7 @@ async fn work(jobs: &'static Jobs, over: &'static Over, shared: &'static Shared,
                 }
                 done.map(|done| done.map_or_else(Ending::Failed, |()| Ending::Done))
             }
+            _ => Some(Ending::Failed(ProblemCode::Unsupported)),
         };
         over.set(Some((place, held)));
         ENDING.signal(ending);
@@ -629,13 +625,13 @@ fn go_on(shell: &mut Shell<System<InFlash>>, jobs: &Jobs, number: &mut u32, wait
         Some(order)
     });
     let Some(order) = order else { return };
-    let Some(order) = shell.whole(order) else {
+    let (number, effect, needs) = (order.number, order.work.effect(), order.work.needs());
+    let Ok(order) = shell.whole(order) else {
         // Its screen is gone by now.
         REPORT.over.fetch_add(1, Relaxed);
         return;
     };
     let held = defmt::unwrap!(shell.lend(order.place), "somebody else has it");
-    let (number, effect, needs) = (order.number, order.work.effect(), order.work.needs());
     ENDING.reset();
     if jobs.start(Job { number, effect, needs, work: (order, held) }).is_err() {
         shell.tell(number, Told::Over(Ending::Failed(ProblemCode::Busy)));
@@ -650,7 +646,7 @@ fn shell() -> &'static mut Shell<System<InFlash>> {
     let block = ManuallyDrop::new(defmt::unwrap!(arena.block(Layout::new::<Room>())));
     // SAFETY: the block has the size and the alignment, and is only for this.
     let place = unsafe { block.start().cast::<Room>().as_mut() };
-    let shell = Shell::new_in(place, || System::new(InFlash::new(arena)), Settings::default());
+    let shell = Shell::new_in(place, || System::new(in_flash(arena)), Settings::default());
     shell.condition = Some(platform::condition::now(&shell.settings.clock));
     shell.sd_card(SdCard::Reading);
     shell

@@ -8,11 +8,11 @@
 
 #[macro_use]
 mod list;
+mod common;
 mod entry;
 mod key_pins;
 mod login_chip;
-#[cfg(feature = "code")]
-mod panic;
+mod marked;
 mod ports;
 
 // Nothing names it, and the linker needs its critical section.
@@ -35,10 +35,13 @@ use oxiflipper_area_subghz::{self as subghz, Subghz};
 use oxiflipper_area_update::Update;
 use oxiflipper_ports::Permit;
 
-pub use entry::{Begun, Head, Job, Panicked, Part, Works, ended};
+#[cfg(not(feature = "code"))]
+pub use common::Common;
+pub use entry::{Begun, Head, Job, Part, Works, ended};
 pub use key_pins::KeyPins;
 pub use list::Listed;
 pub use login_chip::{Curve, LoginChip};
+pub use marked::{Lent, Marked, Seen};
 pub use oxiflipper_area_infrared::Ports as InfraredPorts;
 pub use ports::{
     Antenna, BadusbPorts, ComputerPorts, DiagnosticsPorts, FilesPorts, FindPorts, IbuttonPorts, Keeps, LoginPorts,

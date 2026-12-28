@@ -20,8 +20,8 @@ use oxiflipper_storage::Info;
 use oxiflipper_trash::{Kept, Measured, archive_end, is_in, join, split};
 use oxiflipper_ui::{
     Answer, Area, Around, Arrival, At, Beside, Both, Card, CardTrouble, Change, Choice, Door, End, Ending, Entry,
-    Errand, ErrandKind, Kinds, Lead, Nature, Pick, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Target,
-    Thing, Title, To, Told, Whole, Wrong,
+    Errand, ErrandKind, Kinds, Lasted, Lasting, Lead, Nature, Pick, Returned, Route, Says, Shown, Sight, Spot, Stays,
+    Step, Target, Thing, Title, To, Told, Whole, Wrong,
     settings::{Order, PathShown},
     words::{card, common},
 };
@@ -1155,13 +1155,34 @@ impl Area for Files {
         }
     }
 
-    fn lasting(beside: Beside, options: &Options) -> Option<Work> {
-        options.lent.as_ref().filter(|_| beside == Beside::Disk).map(Lent::work)
+    fn lasting(beside: Beside, options: &Options) -> Option<Lasting> {
+        options.lent.as_ref().filter(|_| beside == Beside::Disk).map(Lent::lasting)
     }
 
-    fn lasted(work: &Work, told: Told<&Found>, options: &mut Options, now: u32) -> Option<Arrival> {
+    fn work_of(lasting: &Lasting) -> Option<Work> {
+        let Lasting::Disk { path, is_read_only } = lasting else { return None };
+        Some(Work::Lend { path: path.clone(), is_read_only: *is_read_only })
+    }
+
+    fn found_of(lasted: Lasted) -> Option<Found> {
+        match lasted {
+            Lasted::Disk(state) => Some(Found::Lent(state)),
+            Lasted::Cable(user) => Some(Found::Cable(user)),
+            Lasted::Supply(_) => None,
+        }
+    }
+
+    fn lasted_of(found: &Found) -> Option<Lasted> {
+        match found {
+            Found::Lent(state) => Some(Lasted::Disk(*state)),
+            Found::Cable(user) => Some(Lasted::Cable(user.clone())),
+            _ => None,
+        }
+    }
+
+    fn lasted(lasting: &Lasting, told: Told<&Found>, options: &mut Options, now: u32) -> Option<Arrival> {
         // One that is still ending is not the one that the person wants now.
-        let lent = options.lent.as_mut().filter(|lent| lent.work() == *work)?;
+        let lent = options.lent.as_mut().filter(|lent| lent.lasting() == *lasting)?;
         lent.hear(told, now);
         lent.news()
     }

@@ -29,7 +29,7 @@ use embassy_futures::select::{Either3, select, select3};
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_app::{Job, Needs, News, Runner, Why};
+use oxiflipper_app::{Job, Needs, News, Runner, Tell, Why};
 use oxiflipper_area_files as area;
 use oxiflipper_area_home as home;
 use oxiflipper_card::{Seen, Step};
@@ -140,6 +140,9 @@ mod shared;
 #[path = "../src/sleep.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod sleep;
+#[path = "../src/slips.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod slips;
 #[path = "../src/speaker.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod speaker;
@@ -169,16 +172,16 @@ mod areas {
     }
 }
 
-use areas::{Found, Held, Work};
 use arena::Arena;
 use board::Board;
-use in_flash::InFlash;
+use in_flash::{InFlash, in_flash};
 use keys::Keys;
 use placed::Placed;
 use ports::{
     clock::Ticking,
     files::{Desks, OwnDesk},
 };
+use rooms::Erased;
 use shared::Shared;
 
 type System = areas::System<InFlash>;
@@ -392,7 +395,7 @@ async fn cable(is_there: bool) {
 
 /// Between the one who has the shell and the one who has the card.
 struct Desk {
-    runner: Runner<(), area::Found, 4>,
+    runner: Runner<(), slips::Found, 4>,
     doing: RefCell<Option<Doing>>,
     ending: Cell<Option<Ending>>,
     /// Lets go of the work where it is.
@@ -400,10 +403,8 @@ struct Desk {
 }
 
 struct Doing {
-    order: Order<Work>,
-    /// The part of its area whose code does it.
-    part: u8,
-    held: Held<InFlash>,
+    order: Order<slips::Work>,
+    held: Erased<()>,
 }
 
 #[inline(never)]
@@ -423,17 +424,18 @@ async fn hands(desk: &'static Desk, front: OwnDesk, image: OwnDesk, arena: &'sta
         let (running, ()) = desk.runner.next().await;
         let Some(mut doing) = desk.doing.take() else { continue };
         let ending = {
-            let Doing { order: Order { work, permit, .. }, part, held } = &mut doing;
-            let (Work::Files(work), Held::Files(held)) = (&*work, held) else { continue };
-            let tell = running.tell();
+            let Doing { order: Order { work: given, permit, .. }, held } = &mut doing;
+            let (Some(work), Some(held)) = (given.look::<area::Files>(), held.held::<area::Files>()) else { continue };
+            let part = given.part().map_or(0, |part| part.part);
+            let telling = given.telling::<area::Files>(running.tell());
+            let tell = Tell::new(&telling);
             let (card, image, running) = (front.card(), image.card(), &running);
-            let held: &mut area::Held = held;
             let ending = Cell::new(Ending::Stopped);
             // As large as the largest work, and only there while one goes on.
             let placed = Placed::new(arena, || async {
                 let (permit, stop) = (permit.as_ref(), running.stop());
                 let how = running
-                    .run(&Ticking, || jobs::files::work(*part, work, permit, card, image, arena, held, stop, &tell))
+                    .run(&Ticking, || jobs::files::work(part, work, permit, card, image, arena, held, stop, &tell))
                     .await;
                 ending.set(how.unwrap_or(Ending::Stopped));
             });
@@ -469,7 +471,7 @@ fn shell(arena: &'static Arena) -> &'static mut Shell<System> {
     let mut settings = Settings::default();
     // On a busy computer, the script can be slower than any person.
     (settings.display.stays_lit, settings.lock.after) = (StaysLit::Minutes10, LockAfter::Never);
-    let shell = Shell::new_in(place, || System::new(InFlash::new(arena)), settings);
+    let shell = Shell::new_in(place, || System::new(in_flash(arena)), settings);
     paint();
     shell.sd_card(SdCard::Reading);
     shell
@@ -600,7 +602,7 @@ impl Jobs {
         let runner = &self.desk.runner;
         while let Some((number, news)) = at_once(runner.news()) {
             let told = match news {
-                News::Fact(found) => Told::Found(Found::Files(found)),
+                News::Fact(found) => Told::Found(found),
                 News::Progress(at) => {
                     REPORT.done.store(at.done, Relaxed);
                     Told::Progress { done: at.done, total: at.total }
@@ -662,29 +664,28 @@ impl Jobs {
     }
 
     fn start(&mut self, shell: &mut Shell<System>, order: Order<Ticket>) {
-        let (number, place, effect, part) = (order.number, order.place, order.work.effect(), order.work.part.part);
-        let Some(order) = shell.whole(order) else {
+        let (number, place, effect) = (order.number, order.place, order.work.effect());
+        let Ok(order) = shell.whole(order) else {
             REPORT.refused.fetch_add(1, Relaxed);
             shell.tell(number, Told::Over(Ending::Stopped));
             return;
         };
-        match &order.work {
-            Work::Files(_) => {}
-            // It looks for its rows each time that it is on, and has none here.
-            Work::Home(work) => {
-                let is_first_start = matches!(work, home::Work::Things);
-                let found = if is_first_start { home::Found::Things(false) } else { home::Found::Count(0) };
-                shell.tell(number, Told::Found(Found::Home(found)));
-                shell.tell(number, Told::Over(Ending::Done));
-                return;
+        // It looks for its rows each time that it is on, and has none here.
+        if let Some(work) = order.work.look::<home::Home>() {
+            let is_first_start = matches!(work, home::Work::Things);
+            let found = if is_first_start { home::Found::Things(false) } else { home::Found::Count(0) };
+            if let Some(found) = order.work.found::<home::Home>(found) {
+                shell.tell(number, Told::Found(found));
             }
-            _ => {
-                shell.tell(number, Told::Over(Ending::Failed(ProblemCode::Unsupported)));
-                return;
-            }
+            shell.tell(number, Told::Over(Ending::Done));
+            return;
+        }
+        if order.work.look::<area::Files>().is_none() {
+            shell.tell(number, Told::Over(Ending::Failed(ProblemCode::Unsupported)));
+            return;
         }
         let held = defmt::unwrap!(shell.lend(place), "nobody else has it");
-        self.desk.doing.replace(Some(Doing { order, part, held }));
+        self.desk.doing.replace(Some(Doing { order, held }));
         self.began = Instant::now();
         REPORT.done.store(0, Relaxed);
         REPORT.latest.store(0, Relaxed);

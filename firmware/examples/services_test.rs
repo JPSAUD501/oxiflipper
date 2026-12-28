@@ -256,7 +256,7 @@ async fn ask_too_much_of_a_part() {
     let part = defmt::unwrap!(made::MANIFEST.find("badusb.mod"), "`cargo modules` did not build this");
     let mut block = defmt::unwrap!(arena.block_for(part));
     let (bytes, base) = <&Arena as Ground>::bytes(&mut block);
-    defmt::unwrap!(read(part, made::MANIFEST.build, &mut InFlash(BADUSB), bytes, base).await.ok());
+    defmt::unwrap!(read(&made::MANIFEST, part, &mut InFlash(BADUSB), bytes, base).await.ok());
     let module = defmt::unwrap!(Loaded::of::<Badusb>(arena.begin(part, block)));
 
     let jobs = Runner::<_, Found, 1>::new();

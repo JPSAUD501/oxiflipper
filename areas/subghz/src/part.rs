@@ -23,7 +23,7 @@ use crate::{
     gate,
     heard::{Row, Rows, bars},
     job::does,
-    lessons::Does,
+    lessons::Needs,
     name::Offered,
     sheet::Few,
 };
@@ -277,12 +277,12 @@ impl Subghz {
             Screen::Saved => return needs,
             Screen::Decode { is_on: true } => needs.and(Group::Decodes),
             // What it hears is for the remote that is open, so that comes first.
-            Screen::Teach(stage) if !self.opens() => match stage.does() {
-                Does::Hears(_) => return needs.and(Group::Learns),
-                Does::Chooses => return needs.and(Group::LooksForCopies),
+            Screen::Teach(stage) if !self.opens() => match stage.needs() {
+                Needs::ToHear => return needs.and(Group::Learns),
+                Needs::TheSaved => return needs.and(Group::LooksForCopies),
                 // Nothing is loaded between the key and the air.
-                Does::Sends(..) => needs.and(Group::SendsFile),
-                _ => needs,
+                Needs::ToSend => needs.and(Group::SendsFile),
+                Needs::Nothing => needs,
             },
             Screen::Recorded if self.goes_on().is_none() => needs.and(Group::SendsFile),
             _ => needs,

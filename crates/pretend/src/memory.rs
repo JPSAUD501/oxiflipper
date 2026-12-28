@@ -1,24 +1,205 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::{
+    any::Any,
     cell::{Cell, RefCell},
+    mem,
     ops::Deref,
     rc::Rc,
 };
 
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Area, Door, Memory, NotHere, Own, PartId, Stays};
+use oxiflipper_ui::{
+    Area, Block, BothBlocks as Both, Cases, Found, Front, Gate, Library, Memory, NotHere, OfAll as _, Opened, Packs,
+    PartId, Registry, Row, Shape, Sort, Stays, Wanted,
+};
+
+/// The values of the areas on a computer, which knows the type of each.
+pub enum Typed {}
+
+/// See [`Cases::Lent`].
+pub enum Lent<'a> {
+    Value(&'a mut dyn Any),
+    /// It can be another one, or none. What is only looked at has more than one owner.
+    Place(&'a mut Rc<dyn Any>),
+}
+
+fn nothing() -> Rc<dyn Any> {
+    Rc::new(())
+}
+
+impl Cases for Typed {
+    type Seen<'a> = &'a dyn Any;
+    type Lent<'a> = Lent<'a>;
+
+    fn see<A: Area, S: Sort>(value: &S::Of<A>) -> &dyn Any {
+        value
+    }
+
+    fn look<A: Area, S: Sort>(seen: Self::Seen<'_>) -> Option<&S::Of<A>> {
+        seen.downcast_ref()
+    }
+
+    fn lend<A: Area, S: Sort>(value: &mut S::Of<A>) -> Lent<'_> {
+        Lent::Value(value)
+    }
+
+    fn open<A: Area, S: Sort>(lent: Self::Lent<'_>) -> Option<&mut S::Of<A>> {
+        match lent {
+            Lent::Value(value) => value.downcast_mut(),
+            Lent::Place(place) => Rc::get_mut(place)?.downcast_mut(),
+        }
+    }
+
+    fn begin<A: Area, S: Sort>(place: Self::Lent<'_>)
+    where
+        S::Of<A>: Default,
+    {
+        match place {
+            Lent::Place(place) => *place = Rc::new(<S::Of<A>>::default()),
+            Lent::Value(_) => panic!("it is no place for another value"),
+        }
+    }
+
+    fn take<A: Area, S: Sort>(parcel: Self::Lent<'_>) -> Option<S::Of<A>> {
+        match parcel {
+            Lent::Place(place) if place.is::<S::Of<A>>() => owned(mem::replace(place, nothing())).ok(),
+            _ => None,
+        }
+    }
+
+    fn give<A: Area, S: Sort>(value: S::Of<A>, to: &mut dyn FnMut(Lent<'_>)) {
+        to(Lent::Place(&mut (Rc::new(value) as Rc<dyn Any>)));
+    }
+
+    fn peek<'a>(lent: &'a Self::Lent<'_>) -> &'a dyn Any {
+        match lent {
+            Lent::Value(value) => *value,
+            Lent::Place(place) => &***place,
+        }
+    }
+}
+
+/// The value, when it is one of these and nobody else has it.
+fn owned<T: 'static>(value: Rc<dyn Any>) -> Result<T, Rc<dyn Any>> {
+    if Rc::strong_count(&value) > 1 {
+        return Err(value);
+    }
+    value.downcast().map(|value| Rc::into_inner(value).expect("it has one owner"))
+}
+
+/// Puts a value in a box.
+struct InBox;
+
+impl Packs for InBox {
+    type Packed = Rc<dyn Any>;
+
+    fn pack<A: Area, S: Sort>(self, value: S::Of<A>) -> Rc<dyn Any> {
+        Rc::new(value)
+    }
+}
+
+/// A place for the values of an area.
+pub struct Boxed<H> {
+    front: H,
+    first: Rc<dyn Any>,
+    row: Vec<Option<Rc<dyn Any>>>,
+}
+
+impl<H: Default> Boxed<H> {
+    fn new(shape: &Shape) -> Self {
+        Self { front: H::default(), first: nothing(), row: vec![None; shape.count.into()] }
+    }
+}
+
+/// What is behind the first value.
+pub struct Values<'a>(&'a mut [Option<Rc<dyn Any>>]);
+
+impl<H: 'static> Block<H, Typed> for Boxed<H> {
+    type Row<'a> = Values<'a>;
+
+    fn front(&self) -> &H {
+        &self.front
+    }
+
+    fn first(&self) -> &dyn Any {
+        &*self.first
+    }
+
+    fn one(&self, at: usize) -> Option<&dyn Any> {
+        self.row[at].as_deref()
+    }
+
+    fn open(&mut self) -> Opened<'_, H, Typed, Values<'_>> {
+        let Self { front, first, row } = self;
+        Opened { front, first: Lent::Place(first), row: Values(row) }
+    }
+}
+
+impl Row<Typed> for Values<'_> {
+    fn one(&self, at: usize) -> Option<&dyn Any> {
+        self.0[at].as_deref()
+    }
+
+    fn keep(&mut self, at: usize, value: Lent<'_>) {
+        let Lent::Place(value) = value else { panic!("nobody can keep what is only lent") };
+        self.0[at] = Some(value.clone());
+    }
+
+    fn copy(&mut self, from: usize, to: usize) {
+        self.0[to] = self.0[from].clone();
+    }
+
+    fn empty(&mut self, at: usize) {
+        self.0[at] = None;
+    }
+}
+
+fn held<A: Area>(Boxed { front, first, row }: Boxed<()>) -> Result<Box<A::Held>, Boxed<()>> {
+    owned(first).map(Box::new).map_err(|first| Boxed { front, first, row })
+}
+
+fn block_of<A: Area>(held: Box<A::Held>) -> Boxed<()> {
+    Boxed { front: (), first: Rc::<A::Held>::from(held), row: Vec::new() }
+}
+
+fn work_of<R: Registry>(area: u8, wanted: Wanted<'_, Typed>) -> Option<R::Work> {
+    match wanted {
+        Wanted::Work(work) => R::work_of::<Typed>(work, area),
+        Wanted::Lasts(what) => {
+            let mut given = None;
+            R::work_that_lasts::<Typed>(area, what, &mut |work| given = R::work_of::<Typed>(Typed::peek(&work), area));
+            given
+        }
+    }
+}
 
 /// The memory of a computer, for the areas that are open: there is always room for one more, and all of the code is in the
 /// program.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Heap;
 
+impl oxiflipper_ui::Typed for Heap {
+    fn held<A: Area>(block: Boxed<()>) -> Result<Box<A::Held>, Boxed<()>> {
+        held::<A>(block)
+    }
+
+    fn block_of<A: Area>(held: Box<A::Held>) -> Boxed<()> {
+        block_of::<A>(held)
+    }
+}
+
 impl Memory for Heap {
+    type Cases = Typed;
     type Place<T: Stays> = Box<T>;
-    type Away<T: Stays> = Box<T>;
-    type Code<A: Area> = &'static dyn Door<A>;
-    type Extra<T: Stays + Default> = Own<T>;
+    type Block<H: Stays + Default> = Boxed<H>;
+    type Away = Both<Self>;
+    type Code = &'static dyn Gate<Typed>;
+    type Work<R: Registry> = R::Work;
+    type Found<R: Registry> = R::Found;
+    type Held<R: Registry> = R::Held<Self>;
+
+    const LIBRARY: Library = Library::Parts;
 
     fn place<T: Stays + Default>(&mut self) -> Result<Box<T>, NotHere> {
         Ok(Box::default())
@@ -28,24 +209,53 @@ impl Memory for Heap {
         Box::default()
     }
 
-    fn code<A: Area>(&mut self, part: PartId) -> Result<&'static dyn Door<A>, NotHere> {
-        Ok(A::code(part.part))
+    fn block<H: Stays + Default>(&mut self, shape: &'static Shape) -> Result<Boxed<H>, NotHere> {
+        Ok(Boxed::new(shape))
     }
 
-    fn put_away<T: Stays, U: Stays>(
+    fn first_block<H: Stays + Default>(&mut self, shape: &'static Shape) -> Boxed<H> {
+        Boxed::new(shape)
+    }
+
+    fn work<R: Registry>(&mut self, part: PartId, wanted: Wanted<'_, Typed>) -> Option<R::Work> {
+        work_of::<R>(part.area, wanted)
+    }
+
+    fn see<R: Registry>(found: &R::Found) -> Found<'_, Typed> {
+        Found::Of(R::see_found::<Typed>(found))
+    }
+
+    fn open<R: Registry>(found: R::Found, to: &mut dyn FnMut(Lent<'_>)) {
+        to(Lent::Place(&mut found.pack(InBox)));
+    }
+
+    fn lend<R: Registry>(block: Boxed<()>, area: u8) -> Result<R::Held<Self>, Boxed<()>> {
+        R::held(block, area)
+    }
+
+    fn take_back<R: Registry>(held: R::Held<Self>) -> Boxed<()> {
+        R::block_of(held)
+    }
+
+    fn code(
         &mut self,
-        room: Box<T>,
-        held: Box<U>,
-    ) -> Result<(Box<T>, Box<U>), (Box<T>, Box<U>)> {
+        _: &'static str,
+        _: PartId,
+        gate: Option<&'static dyn Gate<Typed>>,
+    ) -> Result<&'static dyn Gate<Typed>, NotHere> {
+        gate.ok_or(NotHere::Not(ProblemCode::NotFound))
+    }
+
+    fn always(gate: &'static dyn Gate<Typed>) -> &'static dyn Gate<Typed> {
+        gate
+    }
+
+    fn put_away(&mut self, room: Boxed<Front>, held: Boxed<()>) -> Result<Both<Self>, Both<Self>> {
         Ok((room, held))
     }
 
-    fn bring_back<T: Stays, U: Stays>(
-        &mut self,
-        room: Box<T>,
-        held: Box<U>,
-    ) -> Result<(Box<T>, Box<U>), ((Box<T>, Box<U>), NotHere)> {
-        Ok((room, held))
+    fn bring_back(&mut self, away: Both<Self>) -> Result<Both<Self>, (Both<Self>, NotHere)> {
+        Ok(away)
     }
 }
 
@@ -180,24 +390,40 @@ impl Small {
 }
 
 /// The code of one part, in a [`Small`] memory.
-pub struct Code<A: Area> {
-    door: &'static dyn Door<A>,
+pub struct Code {
+    gate: &'static dyn Gate<Typed>,
     _is_in_use: Rc<()>,
 }
 
-impl<A: Area> Deref for Code<A> {
-    type Target = dyn Door<A>;
+impl Deref for Code {
+    type Target = dyn Gate<Typed>;
 
     fn deref(&self) -> &Self::Target {
-        self.door
+        self.gate
+    }
+}
+
+impl oxiflipper_ui::Typed for Small {
+    fn held<A: Area>(block: Boxed<()>) -> Result<Box<A::Held>, Boxed<()>> {
+        held::<A>(block)
+    }
+
+    fn block_of<A: Area>(held: Box<A::Held>) -> Boxed<()> {
+        block_of::<A>(held)
     }
 }
 
 impl Memory for Small {
+    type Cases = Typed;
     type Place<T: Stays> = Box<T>;
-    type Away<T: Stays> = Box<T>;
-    type Code<A: Area> = Code<A>;
-    type Extra<T: Stays + Default> = Own<T>;
+    type Block<H: Stays + Default> = Boxed<H>;
+    type Away = Both<Self>;
+    type Code = Code;
+    type Work<R: Registry> = R::Work;
+    type Found<R: Registry> = R::Found;
+    type Held<R: Registry> = R::Held<Self>;
+
+    const LIBRARY: Library = Library::Parts;
 
     fn place<T: Stays + Default>(&mut self) -> Result<Box<T>, NotHere> {
         Ok(Box::default())
@@ -207,23 +433,48 @@ impl Memory for Small {
         Box::default()
     }
 
-    fn code<A: Area>(&mut self, part: PartId) -> Result<Code<A>, NotHere> {
-        self.find(part).map(|is_in_use| Code { door: A::code(part.part), _is_in_use: is_in_use })
+    fn block<H: Stays + Default>(&mut self, shape: &'static Shape) -> Result<Boxed<H>, NotHere> {
+        Ok(Boxed::new(shape))
     }
 
-    fn put_away<T: Stays, U: Stays>(
-        &mut self,
-        room: Box<T>,
-        held: Box<U>,
-    ) -> Result<(Box<T>, Box<U>), (Box<T>, Box<U>)> {
+    fn first_block<H: Stays + Default>(&mut self, shape: &'static Shape) -> Boxed<H> {
+        Boxed::new(shape)
+    }
+
+    fn work<R: Registry>(&mut self, part: PartId, wanted: Wanted<'_, Typed>) -> Option<R::Work> {
+        work_of::<R>(part.area, wanted)
+    }
+
+    fn see<R: Registry>(found: &R::Found) -> Found<'_, Typed> {
+        Found::Of(R::see_found::<Typed>(found))
+    }
+
+    fn open<R: Registry>(found: R::Found, to: &mut dyn FnMut(Lent<'_>)) {
+        to(Lent::Place(&mut found.pack(InBox)));
+    }
+
+    fn lend<R: Registry>(block: Boxed<()>, area: u8) -> Result<R::Held<Self>, Boxed<()>> {
+        R::held(block, area)
+    }
+
+    fn take_back<R: Registry>(held: R::Held<Self>) -> Boxed<()> {
+        R::block_of(held)
+    }
+
+    fn code(&mut self, _: &'static str, part: PartId, gate: Option<&'static dyn Gate<Typed>>) -> Result<Code, NotHere> {
+        let gate = gate.ok_or(NotHere::Not(ProblemCode::NotFound))?;
+        self.find(part).map(|is_in_use| Code { gate, _is_in_use: is_in_use })
+    }
+
+    fn always(gate: &'static dyn Gate<Typed>) -> Code {
+        Code { gate, _is_in_use: Rc::default() }
+    }
+
+    fn put_away(&mut self, room: Boxed<Front>, held: Boxed<()>) -> Result<Both<Self>, Both<Self>> {
         if self.0.is_out.get() { Err((room, held)) } else { Ok((room, held)) }
     }
 
-    fn bring_back<T: Stays, U: Stays>(
-        &mut self,
-        room: Box<T>,
-        held: Box<U>,
-    ) -> Result<(Box<T>, Box<U>), ((Box<T>, Box<U>), NotHere)> {
-        if self.0.is_out.get() { Err(((room, held), NotHere::Not(ProblemCode::NoCard))) } else { Ok((room, held)) }
+    fn bring_back(&mut self, away: Both<Self>) -> Result<Both<Self>, (Both<Self>, NotHere)> {
+        if self.0.is_out.get() { Err((away, NotHere::Not(ProblemCode::NoCard))) } else { Ok(away) }
     }
 }

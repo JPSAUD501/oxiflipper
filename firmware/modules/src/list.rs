@@ -20,28 +20,6 @@ impl Listed {
     pub fn by_file(file: &str) -> Option<&'static Self> {
         crate::LIST.iter().find(|part| part.file == file)
     }
-
-    /// Whether the code of the area with this name is on the card. Whoever has an area as a type asks this while the
-    /// firmware is compiled, so that nothing of its code gets into the flash.
-    pub const fn has_area(area: &str) -> bool {
-        let mut at = 0;
-        while at < crate::LIST.len() {
-            if is_same(crate::LIST[at].area, area) {
-                return true;
-            }
-            at += 1;
-        }
-        false
-    }
-}
-
-const fn is_same(one: &str, other: &str) -> bool {
-    let (one, other) = (one.as_bytes(), other.as_bytes());
-    let mut at = 0;
-    while at < one.len() && at < other.len() && one[at] == other[at] {
-        at += 1;
-    }
-    at == one.len() && at == other.len()
 }
 
 /// Makes everything about the parts from their one list.
@@ -83,6 +61,9 @@ macro_rules! parts {
                 }
             };
         )+
+
+        /// The names of the areas whose code is on the card.
+        pub const AREAS: &[&str] = &[$(<$area as oxiflipper_ui::Area>::CARD.name),+];
 
         /// All parts that are on the card.
         pub const LIST: &[Listed] = &[

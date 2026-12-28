@@ -61,6 +61,15 @@ pub(crate) enum Does {
     Makes(&'static str),
 }
 
+/// What the device needs for a step.
+#[derive(Clone, Copy)]
+pub(crate) enum Needs {
+    Nothing,
+    ToSend,
+    ToHear,
+    TheSaved,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Whose {
     New,
@@ -561,6 +570,31 @@ static STEPS: [SubghzStep<'static>; ALL.1] = {
     told
 };
 
+/// What each of them needs. Every part asks this, and with the tasks it would have all of their words.
+static NEEDS: [Needs; ALL.1] = {
+    let mut needs = [Needs::Nothing; ALL.1];
+    let (mut maker, mut at) = (0, 0);
+    while maker < MAKERS.len() {
+        let mut way = 0;
+        while way < MAKERS[maker].ways.len() {
+            let tasks = MAKERS[maker].ways[way].tasks;
+            let mut task = 0;
+            while task < tasks.len() {
+                needs[at] = match tasks[task].does {
+                    Does::Sends(..) => Needs::ToSend,
+                    Does::Hears(_) => Needs::ToHear,
+                    Does::Chooses => Needs::TheSaved,
+                    Does::Person(_) | Does::Waits | Does::Makes(_) => Needs::Nothing,
+                };
+                (task, at) = (task + 1, at + 1);
+            }
+            way += 1;
+        }
+        maker += 1;
+    }
+    needs
+};
+
 fn between(first: &[u8], at: usize) -> Range<usize> {
     first[at].into()..first[at + 1].into()
 }
@@ -644,8 +678,17 @@ impl Lesson {
 
     /// The steps, as a program gets them.
     pub fn told(self) -> &'static [SubghzStep<'static>] {
-        let way = self.course.ways().start + usize::from(self.at);
-        STEPS.get(between(&FIRST_STEP, way)).unwrap_or_default()
+        STEPS.get(self.steps()).unwrap_or_default()
+    }
+
+    /// What this step of it needs.
+    pub fn needs(self, step: u8) -> Needs {
+        NEEDS.get(self.steps().start + usize::from(step)).copied().unwrap_or(Needs::Nothing)
+    }
+
+    /// Where they are among those of all ways.
+    fn steps(self) -> Range<usize> {
+        between(&FIRST_STEP, self.course.ways().start + usize::from(self.at))
     }
 
     pub fn tasks(self) -> &'static [Task] {

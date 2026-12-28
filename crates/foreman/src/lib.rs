@@ -27,23 +27,21 @@ pub use numbers::{BESIDE, Counting, Numbers};
 use oxiflipper_app::{End, Job, News, Runners, Why};
 use oxiflipper_ports::Clock;
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{
-    Beside, By, Ending, Memory, OnLine, Order, Place, Registry, Seats, Shell, System, Ticket, Told, Work,
-};
+use oxiflipper_ui::{Beside, By, Ending, Memory, Order, Place, Registry, Shell, System, Ticket, Told, Work};
 pub use side::Side;
 use side::Taken;
 
 /// The job that is being done, for whoever does it.
-pub type Running<'f, R, const FACTS: usize> =
-    oxiflipper_app::Running<'f, Order<<R as Registry>::Work>, <R as Registry>::Found, FACTS>;
+pub type Running<'f, R, M, const FACTS: usize> =
+    oxiflipper_app::Running<'f, Order<<M as Memory>::Work<R>>, <M as Memory>::Found<R>, FACTS>;
 
-/// `R` is the areas of the device, up to `FACTS` things that a job found wait for somebody to look, and there are `SIDES`
-/// places beside the front: all of [`Side::ALL`], or none. `H` is what the works of an area [keep](Seats::Held), in the
-/// memory of this device.
-pub struct Foreman<R: Registry, const FACTS: usize, const SIDES: usize, H = ()> {
-    runners: Runners<Order<R::Work>, R::Found, FACTS, SIDES>,
-    front: Desk<H>,
-    beside: [Desk<H>; SIDES],
+/// `R` is the areas of the device and `M` is where they are, which says how a work and what it found get from one side to
+/// the other. Up to `FACTS` things that a job found wait for somebody to look, and there are `SIDES` places beside the
+/// front: all of [`Side::ALL`], or none.
+pub struct Foreman<R: Registry, M: Memory, const FACTS: usize, const SIDES: usize> {
+    runners: Runners<Order<M::Work<R>>, M::Found<R>, FACTS, SIDES>,
+    front: Desk<M::Held<R>>,
+    beside: [Desk<M::Held<R>>; SIDES],
     /// The number of the last job, where nobody else numbers them.
     last: Cell<u32>,
 }
@@ -100,13 +98,13 @@ pub struct Heard<F> {
     pub gave_way: bool,
 }
 
-impl<R: Registry + OnLine<0>, const FACTS: usize, const SIDES: usize, H> Default for Foreman<R, FACTS, SIDES, H> {
+impl<R: Registry, M: Memory, const FACTS: usize, const SIDES: usize> Default for Foreman<R, M, FACTS, SIDES> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<R: Registry + OnLine<0>, const FACTS: usize, const SIDES: usize, H> Foreman<R, FACTS, SIDES, H> {
+impl<R: Registry, M: Memory, const FACTS: usize, const SIDES: usize> Foreman<R, M, FACTS, SIDES> {
     pub fn new() -> Self {
         Self {
             runners: Runners::new(),
@@ -122,10 +120,7 @@ impl<R: Registry + OnLine<0>, const FACTS: usize, const SIDES: usize, H> Foreman
     /// What a person asks for in front gets its room from what goes on beside it, and nobody is asked what to close. A
     /// program never pushes aside what the person has there: it hears that the device is busy. What the shell wants beside
     /// the front takes nothing from anybody, and waits until its place and its parts of the device are free.
-    pub fn round_with<M: Memory>(&self, shell: &mut Shell<System<R, M>>, numbers: &mut impl Numbers<System<R, M>>)
-    where
-        R::Here<M>: Seats<R, M, Held = H>,
-    {
+    pub fn round_with(&self, shell: &mut Shell<System<R, M>>, numbers: &mut impl Numbers<System<R, M>>) {
         const { assert!(SIDES == Side::ALL.len(), "each place beside the front has to be there") }
         for spot in [Spot::Front].into_iter().chain(Side::ALL.map(Spot::Beside)) {
             self.look_after(spot, shell);
@@ -144,18 +139,26 @@ impl<R: Registry + OnLine<0>, const FACTS: usize, const SIDES: usize, H> Foreman
         }
     }
 
-    fn look_after<M: Memory>(&self, spot: Spot, shell: &mut Shell<System<R, M>>) {
+    fn look_after(&self, spot: Spot, shell: &mut Shell<System<R, M>>) {
         let Some(number) = self.at(spot) else { return };
         // It goes first, because what is wanted now may be the same work with another value.
-        if let Some(order) = shell.change(number).and_then(|order| shell.whole(order)) {
-            // The person may have made it theirs.
-            self.desk(spot).given.set(Some(Given::of(&order)));
-            self.runners.change(number, order);
+        if let Some(order) = shell.change(number) {
+            let given = Given::of(&order);
+            match shell.whole(order) {
+                Ok(order) => {
+                    // The person may have made it theirs.
+                    self.desk(spot).given.set(Some(given));
+                    self.runners.change(number, order);
+                }
+                // It does not go on with what nobody wants any more.
+                Err(Ending::Failed(code)) => _ = self.runners.stop(number, Why::Link(code)),
+                Err(_) => {}
+            }
         }
         self.end_unwanted(spot, number, shell);
     }
 
-    fn end_unwanted<M: Memory>(&self, spot: Spot, number: u32, shell: &mut Shell<System<R, M>>) {
+    fn end_unwanted(&self, spot: Spot, number: u32, shell: &mut Shell<System<R, M>>) {
         if !shell.wants(number) {
             // Only what is in front goes on for as long as a key is down.
             let is_let_go = spot == Spot::Front && !shell.ends_at_once();
@@ -163,52 +166,42 @@ impl<R: Registry + OnLine<0>, const FACTS: usize, const SIDES: usize, H> Foreman
         }
     }
 
-    fn begin<M: Memory>(
-        &self,
-        order: Order<Ticket>,
-        shell: &mut Shell<System<R, M>>,
-        numbers: &mut impl Numbers<System<R, M>>,
-    ) where
-        R::Here<M>: Seats<R, M, Held = H>,
-    {
+    fn begin(&self, order: Order<Ticket>, shell: &mut Shell<System<R, M>>, numbers: &mut impl Numbers<System<R, M>>) {
         let given = Given::of(&order);
         let spot = given.beside.map_or(Spot::Front, |beside| Spot::Beside(Side::of(beside).0));
-        let ending = match shell.whole(order).map(|order| self.put(spot, order)) {
-            Some(Ok(())) => {
+        match self.put(spot, order, shell) {
+            Ok(()) => {
                 let desk = self.desk(spot);
                 desk.given.set(Some(given));
                 desk.has_begun.set(false);
                 desk.held.set(shell.lend(given.place));
-                return;
             }
-            Some(Err(code)) => Ending::Failed(code),
-            None => Ending::Stopped,
-        };
-        numbers.tell(given.number, Told::Over(ending), shell);
+            Err(ending) => numbers.tell(given.number, Told::Over(ending), shell),
+        }
     }
 
-    fn put(&self, spot: Spot, order: Order<R::Work>) -> Result<(), ProblemCode> {
-        let needs = order.work.needs();
+    fn put(&self, spot: Spot, order: Order<Ticket>, shell: &mut Shell<System<R, M>>) -> Result<(), Ending> {
+        const BUSY: Ending = Ending::Failed(ProblemCode::Busy);
+        let (needs, effect) = (order.work.needs(), order.work.effect());
         let is_the_persons = |(side, _): (usize, u32)| self.beside[side].is_given(|given| given.by == By::Person);
-        let is_refused = order.by == By::Agent && self.runners.in_the_way(needs).any(is_the_persons);
-        let job = Job { number: order.number, effect: order.work.effect(), needs, work: order };
+        if spot == Spot::Front && order.by == By::Agent && self.runners.in_the_way(needs).any(is_the_persons) {
+            return Err(BUSY);
+        }
+        let job = Job { number: order.number, effect, needs, work: shell.whole(order)? };
         let begun = match spot {
-            Spot::Front if is_refused => return Err(ProblemCode::Busy),
             Spot::Front => self.runners.start_over(job),
             Spot::Beside(side) => self.runners.start_beside(side as usize, job),
         };
-        begun.map_err(|_| ProblemCode::Busy)
+        begun.map_err(|_| BUSY)
     }
 
     /// Passes on what a job says, to whoever numbers them and to the shell. After its end its area has back what it lent.
-    pub fn hear<M: Memory>(
+    pub fn hear(
         &self,
-        heard: Heard<R::Found>,
+        heard: Heard<M::Found<R>>,
         shell: &mut Shell<System<R, M>>,
         numbers: &mut impl Numbers<System<R, M>>,
-    ) where
-        R::Here<M>: Seats<R, M, Held = H>,
-    {
+    ) {
         let Heard { number, told, gave_way } = heard;
         let Told::Over(ending) = told else { return numbers.tell(number, told, shell) };
         let desk = self.desks().find(|desk| desk.is_given(|given| given.number == number));
@@ -225,7 +218,7 @@ impl<R: Registry + OnLine<0>, const FACTS: usize, const SIDES: usize, H> Foreman
         if let Some((Given { place, .. }, held)) = given.zip(desk.and_then(|desk| desk.held.take())) {
             shell.give_back(place, held);
             // The next job of the same area may have waited for this one, and has nothing of it yet.
-            let waits = |desk: &&Desk<H>| !desk.has_begun.get() && desk.is_given(|given| given.place == place);
+            let waits = |desk: &&Desk<M::Held<R>>| !desk.has_begun.get() && desk.is_given(|given| given.place == place);
             if let Some(next) = self.desks().find(waits) {
                 next.held.set(shell.lend(place));
             }
@@ -254,11 +247,11 @@ impl<R: Registry + OnLine<0>, const FACTS: usize, const SIDES: usize, H> Foreman
         self.runners.beside(side as usize)
     }
 
-    fn desks(&self) -> impl Iterator<Item = &Desk<H>> {
+    fn desks(&self) -> impl Iterator<Item = &Desk<M::Held<R>>> {
         self.beside.iter().chain([&self.front])
     }
 
-    const fn desk(&self, spot: Spot) -> &Desk<H> {
+    const fn desk(&self, spot: Spot) -> &Desk<M::Held<R>> {
         match spot {
             Spot::Front => &self.front,
             Spot::Beside(side) => &self.beside[side as usize],
@@ -266,11 +259,11 @@ impl<R: Registry + OnLine<0>, const FACTS: usize, const SIDES: usize, H> Foreman
     }
 
     /// Waits for what any of the jobs says.
-    pub async fn news(&self) -> Heard<R::Found> {
+    pub async fn news(&self) -> Heard<M::Found<R>> {
         poll_fn(|cx| self.poll_news(cx)).await
     }
 
-    pub fn poll_news(&self, cx: &mut Context<'_>) -> Poll<Heard<R::Found>> {
+    pub fn poll_news(&self, cx: &mut Context<'_>) -> Poll<Heard<M::Found<R>>> {
         // Once the end was taken, its place is free.
         let beside: [_; SIDES] = array::from_fn(|side| self.runners.beside(side));
         self.runners.poll_news(cx).map(|(number, news)| {
@@ -298,7 +291,7 @@ impl<R: Registry + OnLine<0>, const FACTS: usize, const SIDES: usize, H> Foreman
         &self,
         spot: Spot,
         clock: &dyn Clock,
-        mut does: impl AsyncFnMut(&Running<'_, R, FACTS>, &Order<R::Work>, Option<&mut H>) -> Ending,
+        mut does: impl AsyncFnMut(&Running<'_, R, M, FACTS>, &Order<M::Work<R>>, Option<&mut M::Held<R>>) -> Ending,
     ) -> ! {
         let desk = self.desk(spot);
         loop {
@@ -315,9 +308,9 @@ impl<R: Registry + OnLine<0>, const FACTS: usize, const SIDES: usize, H> Foreman
 }
 
 /// For a firmware with nothing beside the front, nothing lent and no programs. It hears the news with [`Shell::tell`].
-impl<R: Registry + OnLine<0>, const FACTS: usize> Foreman<R, FACTS, 0> {
+impl<R: Registry, M: Memory, const FACTS: usize> Foreman<R, M, FACTS, 0> {
     /// The round of [`Foreman::round_with`], for the front alone. No work there goes on with another value yet.
-    pub fn round<M: Memory>(&self, shell: &mut Shell<System<R, M>>) {
+    pub fn round(&self, shell: &mut Shell<System<R, M>>) {
         if let Some(number) = self.front() {
             self.end_unwanted(Spot::Front, number, shell);
         }
@@ -326,20 +319,14 @@ impl<R: Registry + OnLine<0>, const FACTS: usize> Foreman<R, FACTS, 0> {
         }
     }
 
-    /// The number of a job that is over before it began. It is apart because an order is large, and the shell goes deep
-    /// when it is told of an end.
+    /// The number of a job that is over before it began. It is apart because the shell goes deep when it is told of an end.
     #[inline(never)]
-    fn begin_in_front<M: Memory>(&self, shell: &mut Shell<System<R, M>>) -> Option<(u32, Ending)> {
+    fn begin_in_front(&self, shell: &mut Shell<System<R, M>>) -> Option<(u32, Ending)> {
         let number = self.last.get().wrapping_add(1).max(1);
         // Asked in any case, because the shell keeps a short press for when there is room.
         let order = shell.order(|_| self.front().is_none().then_some(number))?;
         self.last.set(number);
-        let ending = match shell.whole(order).map(|order| self.put(Spot::Front, order)) {
-            Some(Ok(())) => return None,
-            Some(Err(code)) => Ending::Failed(code),
-            None => Ending::Stopped,
-        };
-        Some((number, ending))
+        Some((number, self.put(Spot::Front, order, shell).err()?))
     }
 
     /// See [`Foreman::work_with`].
@@ -347,7 +334,7 @@ impl<R: Registry + OnLine<0>, const FACTS: usize> Foreman<R, FACTS, 0> {
         &self,
         _: Spot,
         clock: &dyn Clock,
-        mut does: impl AsyncFnMut(&Running<'_, R, FACTS>, &Order<R::Work>) -> Ending,
+        mut does: impl AsyncFnMut(&Running<'_, R, M, FACTS>, &Order<M::Work<R>>) -> Ending,
     ) -> ! {
         loop {
             let (running, order) = self.runners.next().await;

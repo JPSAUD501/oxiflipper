@@ -56,6 +56,7 @@ mod signals;
 #[cfg(not(feature = "probe"))]
 mod silent;
 mod sleep;
+mod slips;
 mod speaker;
 mod start;
 mod strip;

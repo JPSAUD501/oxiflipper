@@ -2,7 +2,6 @@
 
 use core::cell::{Cell, RefCell};
 use core::future::{Future, poll_fn};
-use core::mem;
 use core::pin::pin;
 use core::task::{Context, Poll};
 
@@ -66,14 +65,15 @@ struct Front<W> {
     number: u32,
     effect: Effect,
     needs: Needs,
-    state: State<W>,
+    state: State,
     asked: Option<Why>,
-    /// What it is to go on with, until it looks.
-    change: Option<W>,
+    /// What is to be done, until it begins, and then what it is to go on with, until it looks.
+    work: Option<W>,
 }
 
-enum State<W> {
-    Waits(W),
+#[derive(Clone, Copy)]
+enum State {
+    Waits,
     Runs,
     /// Nobody was told yet.
     IsOver(End),
@@ -113,7 +113,7 @@ impl<W, F, const FACTS: usize> Runner<W, F, FACTS> {
         if !self.is_free(needs) {
             return Err(InUse::ByService);
         }
-        *front = Some(Front { number, effect, needs, state: State::Waits(work), asked: None, change: None });
+        *front = Some(Front { number, effect, needs, state: State::Waits, asked: None, work: Some(work) });
         self.worker.wake();
         Ok(())
     }
@@ -132,14 +132,11 @@ impl<W, F, const FACTS: usize> Runner<W, F, FACTS> {
         let mut place = self.front.borrow_mut();
         let going = place.as_mut().filter(|front| front.number == number && front.asked.is_none());
         let Some(front) = going else { return false };
-        match &mut front.state {
-            State::Waits(before) => *before = work,
-            State::Runs => {
-                front.change = Some(work);
-                self.worker.wake();
-            }
-            State::IsOver(_) => return false,
+        if let State::IsOver(_) = front.state {
+            return false;
         }
+        front.work = Some(work);
+        self.worker.wake();
         true
     }
 
@@ -157,11 +154,11 @@ impl<W, F, const FACTS: usize> Runner<W, F, FACTS> {
         match front.state {
             State::IsOver(_) => return false,
             _ if front.effect == Effect::Critical => return false,
-            State::Waits(_) if !is_gentle => {
-                front.state = State::IsOver(End { why: Some(why), is_whole: false });
+            State::Waits if !is_gentle => {
+                (front.state, front.work) = (State::IsOver(End { why: Some(why), is_whole: false }), None);
                 self.board.reader.wake();
             }
-            State::Waits(_) | State::Runs => {
+            State::Waits | State::Runs => {
                 // The first reason is the one that is told, except that Back still hurries a job that was only told to
                 // finish its code.
                 if front.asked.is_none_or(|asked| front.is_gentle(asked)) {
@@ -225,11 +222,11 @@ impl<W, F, const FACTS: usize> Runner<W, F, FACTS> {
         let work = poll_fn(|cx| {
             if let Some(front) = &mut *self.front.borrow_mut()
                 && is_there(front.needs)
+                && let State::Waits = front.state
+                && let Some(work) = front.work.take()
             {
-                match mem::replace(&mut front.state, State::Runs) {
-                    State::Waits(work) => return Poll::Ready(work),
-                    state => front.state = state,
-                }
+                front.state = State::Runs;
+                return Poll::Ready(work);
             }
             self.worker.register(cx.waker());
             Poll::Pending
@@ -268,6 +265,11 @@ impl<W, F, const FACTS: usize> Running<'_, W, F, FACTS> {
     /// What tells the job to stop, for the job and for the ports that send.
     pub const fn stop(&self) -> &Stop {
         &self.stop
+    }
+
+    /// What the job has.
+    pub fn needs(&self) -> Needs {
+        self.runner.front.borrow().as_ref().map_or(Needs::NOTHING, |front| front.needs)
     }
 
     /// Where the job tells what it finds out.
@@ -321,7 +323,7 @@ pub struct Changes<'r, W> {
 impl<W> Changes<'_, W> {
     /// The latest, if there is one that the job did not take yet.
     pub fn take(&self) -> Option<W> {
-        self.front.borrow_mut().as_mut()?.change.take()
+        self.front.borrow_mut().as_mut()?.work.take()
     }
 
     /// Waits for the next one.
@@ -335,6 +337,7 @@ impl<W, F, const FACTS: usize> Drop for Running<'_, W, F, FACTS> {
     fn drop(&mut self) {
         if let Some(front) = &mut *self.runner.front.borrow_mut() {
             front.state = State::IsOver(End { why: front.asked, is_whole: self.is_whole.get() });
+            front.work = None;
         }
         self.runner.board.reader.wake();
     }

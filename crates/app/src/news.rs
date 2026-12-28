@@ -108,7 +108,9 @@ pub struct Tell<'r, F> {
     board: &'r dyn Hears<F>,
 }
 
-pub(crate) trait Hears<F> {
+/// Where a job tells it. A platform that keeps what was found somewhere else has its own in front of the runner's.
+pub trait Hears<F> {
+    /// It takes the fact once there is room for it, and wakes whoever asked as soon as there may be.
     fn poll_fact(&self, cx: &mut Context<'_>, fact: &mut Option<F>) -> Poll<()>;
     fn progress(&self, progress: Progress);
 }
@@ -132,7 +134,7 @@ impl<A, F: Into<A>, const FACTS: usize> Hears<F> for Board<A, FACTS> {
 }
 
 impl<'r, F> Tell<'r, F> {
-    pub(crate) fn new(board: &'r dyn Hears<F>) -> Self {
+    pub fn new(board: &'r dyn Hears<F>) -> Self {
         Self { board }
     }
 
@@ -141,7 +143,12 @@ impl<'r, F> Tell<'r, F> {
     /// It is no `async fn`, because one keeps what it was given beside what it made of it, and a fact is large.
     pub fn fact(&self, fact: F) -> impl Future<Output = ()> {
         let mut fact = Some(fact);
-        poll_fn(move |cx| self.board.poll_fact(cx, &mut fact))
+        poll_fn(move |cx| self.poll_fact(cx, &mut fact))
+    }
+
+    /// See [`Hears::poll_fact`].
+    pub fn poll_fact(&self, cx: &mut Context<'_>, fact: &mut Option<F>) -> Poll<()> {
+        self.board.poll_fact(cx, fact)
     }
 
     /// Tells how far it is. `total` is zero when nobody knows.

@@ -190,6 +190,22 @@ impl<F> Told<F> {
         }
     }
 
+    pub const fn as_mut(&mut self) -> Told<&mut F> {
+        match self {
+            Self::Progress { done, total } => Told::Progress { done: *done, total: *total },
+            Self::Found(what) => Told::Found(what),
+            Self::Over(ending) => Told::Over(*ending),
+        }
+    }
+
+    pub fn map<G>(self, found: impl FnOnce(F) -> G) -> Told<G> {
+        match self {
+            Self::Progress { done, total } => Told::Progress { done, total },
+            Self::Found(what) => Told::Found(found(what)),
+            Self::Over(ending) => Told::Over(ending),
+        }
+    }
+
     /// The same for a kind of work that finds something else. There is none when this is not one of its finds.
     pub fn of<G>(self, found: impl FnOnce(F) -> Option<G>) -> Option<Told<G>> {
         Some(match self {

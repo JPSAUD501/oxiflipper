@@ -22,6 +22,8 @@ Nothing here ran on a device yet. Which driver is behind which port is said in o
 
 **What an area keeps goes with one of its jobs at a time.** The shell lends it with the order and has it back after the end, whether the job ended, was dropped halfway or never began. A job that waits for another one of its area gets it then, before its first turn.
 
+**No work and no find is handed over by value.** The largest take thousands of bytes, and each queue and each step between two tasks would have room for that. On the device a work is a [`Slip`](../../firmware/src/slips.rs): a block of the arena with the work and four places for what it finds. The foreman and the runner pass its address on, and are there once for all areas. The block is free when neither the job nor the shell has anything of it, and a job that found four things waits until the shell let go of one. When there is no block for a work, its job is over before it began, and the screen says that too much is open. What [lasts](areas.md#beside-the-screen) needs no block, so it can begin while an app has all of the arena.
+
 **A job can go on with another value.** `Runner::change` leaves it with the job, which takes it with `Running::changes` where that is safe: between two codes, or between two frequencies. Only the last one counts, so whoever turns a frequency quickly does not wait for each step. What it is for is said [where areas are](areas.md#a-work-that-changes).
 
 ## The end of the device

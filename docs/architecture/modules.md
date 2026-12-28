@@ -54,11 +54,13 @@ An area in which each thing fits in one part leaves `is_one_job` alone.
 
 All parts are compiled once, into one static library, and the linker takes each out of it by its name. So another part costs the time to link it, and a part has nothing of the others but what it uses too. [`tools/modules`](../../tools/modules/src/parts.rs) links them at the same time, and does not write again what is the same as before, so nothing that depends on it is built again. They are made for size (`opt-level = "z"`), because they share the RAM with what is open and wait for a person. So is the firmware, which does not fit any other way.
 
+**What each part would have once more is lent to it.** Copying and filling memory, a long division and the end of a panic take 4 KB, and the firmware has them in any case. In a part they are jumps to a table that it gets before anything else in it runs ([`common.rs`](../../firmware/modules/src/common.rs)).
+
 ## The script engine
 
 Its modules are programs in [`firmware/script/src/bin`](../../firmware/script/src/bin), each with one line that says what it brings: one of the two halves of the engine, or what only some scripts use. No area is behind them, so they have a head of their own, and [`engine.rs`](../../firmware/src/engine.rs) puts them in memory. The JavaScript of its library goes in files of the same form, with code for the engine and not for the chip.
 
-**What the compiler calls by itself is lent to them.** These are copying, and arithmetic that the chip does not have, such as an `f64`. They have no state, so one of each is enough, and it is in flash. In a module there is a jump of 8 bytes in the place of each ([`lent.rs`](../../firmware/script/src/lent.rs)). The file has only the number of the function there, and the loader writes the address. `cargo modules` finds out which functions the modules want, and makes the firmware's list from that. Their names in that order are a part of the build that a module names in its header, so one that was made with another list is `OtherBuild`, and a number that is not in the list is `Changed`. The parts of areas borrow nothing yet.
+**What the compiler calls by itself is lent to them.** These are copying, and arithmetic that the chip does not have, such as an `f64`. They have no state, so one of each is enough, and it is in flash. In a module there is a jump of 8 bytes in the place of each ([`lent.rs`](../../firmware/script/src/lent.rs)). The file has only the number of the function there, and the loader writes the address. `cargo modules` finds out which functions the modules want, and makes the firmware's list from that. Their names in that order are a part of the build that a module names in its header, so one that was made with another list is `OtherBuild`, and a number that is not in the list is `Changed`. The parts of areas have a shorter list, [which is always the same](#how-they-are-made).
 
 ## Only from the same build
 
