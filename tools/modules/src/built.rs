@@ -93,6 +93,17 @@ impl Program {
         Ok(Self { flash, free, arena, functions, values, sections, largest_future, handlers })
     }
 
+    /// How often this is among the constants of a program, which is given as [`Program::read`] takes it.
+    pub fn count(bytes: &[u8], words: &[u8]) -> Result<usize, Box<dyn Error>> {
+        let file = object::File::parse(bytes)?;
+        let mut count = 0;
+        for name in [".text", ".rodata"] {
+            let Some(section) = file.section_by_name(name) else { continue };
+            count += section.data()?.windows(words.len()).filter(|window| *window == words).count();
+        }
+        Ok(count)
+    }
+
     pub fn name_of(&self, address: u64) -> String {
         let found = self.functions.binary_search_by_key(&address, |function| function.address);
         found.map_or_else(|_| format!("{address:#010x}"), |at| self.functions[at].name.clone())

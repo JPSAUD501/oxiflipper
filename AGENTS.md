@@ -62,6 +62,7 @@ cargo firmware-lint                             # clippy for the chip
 cargo device-lint                               # the same, for the crates that run there: a new one joins the list in .cargo/config.toml
 cargo firmware                                  # links only if it fits beside the radio stack
 cargo budget                                    # what it takes, and that no part from the card is too large
+cargo budget --whole --since firmware/whole.json    # that the finished firmware did not grow
 cargo modules --example module_test             # what is loaded from the card, and a firmware that loads it
 cargo screens && cargo gallery && cargo brand   # must leave no difference in git
 cargo dolphin                                   # the same, for the dolphin that moves and its theme

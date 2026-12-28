@@ -8,7 +8,7 @@ use oxiflipper_pack::{number, stack::Depth};
 
 use crate::FLASH;
 use crate::measure::{Crates, Measure, Part, Ways};
-use crate::oversized::{Oversized, Thing};
+use crate::oversized::{Oversized, Region, Thing};
 use crate::parts::{PLANNED, kind_of};
 
 /// With what changed since `before`, when there is one.
@@ -80,6 +80,22 @@ pub fn oversized(firmware: &Oversized) -> String {
         lines.extend(things.iter().map(thing));
     }
     lines.join("\n")
+}
+
+/// The regions of the same program with one thing or another in it.
+pub fn hosts(all: &[(&str, Vec<Region>)]) -> String {
+    let names = all.first().into_iter().flat_map(|(_, regions)| regions.iter().map(|region| region.name));
+    let mut lines = vec![list(std::iter::once("The whole firmware").chain(names))];
+    lines.push(format!("| ---{} |", " | ---:".repeat(lines[0].matches('|').count() - 2)));
+    lines.extend(all.iter().map(|(name, regions)| {
+        let takes: Vec<_> = regions.iter().map(|region| number(region.takes)).collect();
+        list(std::iter::once(*name).chain(takes.iter().map(String::as_str)))
+    }));
+    lines.join("\n")
+}
+
+fn list<'t>(cells: impl Iterator<Item = &'t str>) -> String {
+    format!("| {} |", cells.collect::<Vec<_>>().join(" | "))
 }
 
 fn thing(one: &Thing) -> String {

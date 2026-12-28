@@ -238,7 +238,7 @@ impl Console {
     }
 
     /// A session only carries the bytes, so that what it began is ended well wherever it is dropped.
-    async fn serve(&self, port: &mut Serial<'_>, guest: &Guest<'_>, plug: Option<Plug>) {
+    pub async fn serve(&self, port: &mut Serial<'_>, guest: &Guest<'_>, plug: Option<Plug>) {
         self.ready.wait().await;
         if self.plug.replace(plug) != plug {
             // Somebody else can be at the other end now.

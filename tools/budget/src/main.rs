@@ -12,6 +12,10 @@
 //! cargo budget --since FILE    # also says what changed since they were written, maybe in another checkout
 //! cargo budget --oversized     # the firmware alone, also when it does not fit: by how much, and what is large in it
 //! cargo budget --oversized --features begun    # the same with other features of the firmware
+//! cargo budget --whole         # the finished firmware, as far as it can be linked: `firmware/examples/whole.rs`
+//! cargo budget --whole --hosts # also without what runs apps, without what runs scripts, and without both
+//! cargo budget --whole --since firmware/whole.json    # fails when it is larger than what was written down there
+//! cargo budget --whole --keep firmware/whole.json     # writes it down, for a change that has to make it larger
 //! ```
 //!
 //! It only reads programs that are really linked. So a crate counts from when something uses it, and no list has to
@@ -21,6 +25,7 @@ mod measure;
 mod oversized;
 mod parts;
 mod table;
+mod whole;
 
 use std::env;
 use std::error::Error;
@@ -29,7 +34,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use measure::{Measure, Programs, Ways};
-use oversized::Oversized;
+use oversized::{Oversized, Which};
 use oxiflipper_pack::number;
 use oxiflipper_rescue::{PAGE, Page};
 
@@ -46,7 +51,8 @@ const QUOTES: &str = "The firmware can write a text between quotes, which takes 
                       of a letter does it, and so does the panic of `text[from..to]`. `text.get(from..to)` has none.";
 
 const USAGE: &str = "usage: cargo budget [PART | --stack [PROGRAM]] [--since FILE] [--keep FILE]
-       cargo budget --oversized [--features NAMES]";
+       cargo budget --oversized [--features NAMES]
+       cargo budget --whole [--hosts] [--since FILE] [--keep FILE]";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Gate {
@@ -56,7 +62,7 @@ enum Gate {
 
 fn main() -> Result<ExitCode, Box<dyn Error>> {
     let (mut part, mut since, mut keep, mut shows_stack) = (None, None, None, false);
-    let (mut is_oversized, mut features) = (false, None);
+    let (mut is_oversized, mut is_whole, mut has_hosts, mut features) = (false, false, false, None);
     let mut arguments = env::args().skip(1);
     while let Some(argument) = arguments.next() {
         let file = match &*argument {
@@ -68,6 +74,14 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
             }
             "--oversized" => {
                 is_oversized = true;
+                continue;
+            }
+            "--whole" => {
+                is_whole = true;
+                continue;
+            }
+            "--hosts" => {
+                has_hosts = true;
                 continue;
             }
             "--features" => {
@@ -83,12 +97,15 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         *file = Some(PathBuf::from(arguments.next().ok_or_else(|| format!("{argument} needs a file"))?));
     }
 
+    if is_whole {
+        return whole::look(has_hosts, since.as_deref(), keep.as_deref());
+    }
     if is_oversized {
-        let firmware = Oversized::build(features.as_deref())?;
+        let firmware = Oversized::build(Which::Firmware(features.as_deref()))?;
         println!("{}", table::oversized(&firmware));
         return Ok(if firmware.is_over() { ExitCode::FAILURE } else { ExitCode::SUCCESS });
     }
-    if features.is_some() {
+    if features.is_some() || has_hosts {
         return Err(USAGE.into());
     }
     if shows_stack {

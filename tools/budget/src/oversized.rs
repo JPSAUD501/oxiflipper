@@ -3,19 +3,24 @@
 //! The firmware when it does not fit. The linker stops there and says little, so this links it with room for anything, at
 //! addresses that the chip does not have, and says what is too much and what is large. It is for counting: nothing can run
 //! or ship this program.
+//!
+//! It can be the firmware as it is today, or the whole one of `firmware/examples/whole.rs`, with all that is still to be
+//! joined to it.
 
 use std::cmp::Reverse;
+use std::env;
 use std::error::Error;
 use std::fs;
+use std::path::PathBuf;
 
-use oxiflipper_pack::{Workspace, built::Program, run};
+use oxiflipper_pack::{TARGET, Workspace, built::Program, run};
 use oxiflipper_services::record::guard;
 
 use crate::STACK;
-use crate::measure::{Crates, Programs, owner};
+use crate::measure::{Crates, owner};
 
 /// How many of the largest things are shown.
-const LARGEST: usize = 30;
+const LARGEST: usize = 40;
 /// The same for the memory, which has far fewer.
 const LARGEST_IN_MEMORY: usize = 15;
 
@@ -30,6 +35,7 @@ pub struct Oversized {
 }
 
 /// A piece of the memory of the chip, with a size that a program cannot change.
+#[derive(Clone)]
 pub struct Region {
     pub name: &'static str,
     pub takes: u64,
@@ -42,21 +48,66 @@ pub struct Thing {
     pub bytes: u64,
 }
 
+/// What is linked.
+#[derive(Clone, Copy)]
+pub enum Which<'f> {
+    /// The firmware, with these features of it.
+    Firmware(Option<&'f str>),
+    /// `firmware/examples/whole.rs`, with these hosts.
+    Whole(&'f [Host]),
+}
+
+/// What runs programs that are no part of the firmware. Each is a feature of it by this name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Host {
+    Apps,
+    Scripts,
+}
+
+impl Host {
+    pub const ALL: [Self; 2] = [Self::Apps, Self::Scripts];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Apps => "apps",
+            Self::Scripts => "scripts",
+        }
+    }
+}
+
 impl Oversized {
-    /// With the features of the firmware that `features` names, as Cargo takes them.
-    pub fn build(features: Option<&str>) -> Result<Self, Box<dyn Error>> {
+    pub fn build(which: Which<'_>) -> Result<Self, Box<dyn Error>> {
         let workspace = Workspace::find()?;
         // Not where the real one goes. What is built on the way is the same as for that.
         let target = workspace.root.join("target/oversized");
         let mut cargo = workspace.build("oxiflipper-firmware");
         cargo.env("OXIFLIPPER_OVERSIZED", "1").env("CARGO_BUILD_BUILD_DIR", workspace.root.join("target"));
+        // The number has to be the same for the same source, whenever it is built.
+        cargo.env("SOURCE_DATE_EPOCH", "0");
         cargo.arg("--target-dir").arg(&target);
-        if let Some(features) = features {
-            cargo.args(["--features", features]);
-        }
+        let name = match which {
+            Which::Firmware(features) => {
+                if let Some(features) = features {
+                    cargo.args(["--features", features]);
+                }
+                "oxiflipper"
+            }
+            Which::Whole(hosts) => {
+                // A firmware that knows no part never loads one, and then the linker leaves out all that does.
+                workspace.parts()?;
+                cargo.env("OXIFLIPPER_MODULES", workspace.parts_folder());
+                let hosts = hosts.iter().map(|host| host.name());
+                let features: Vec<_> = core::iter::once("begun").chain(hosts).collect();
+                cargo.args(["--example", "whole", "--features", &features.join(",")]);
+                "examples/whole"
+            }
+        };
         run(&mut cargo)?;
         let limits = Limits(fs::read_to_string(workspace.root.join("firmware/memory.x"))?);
-        Self::of(&Programs::firmware_in(&target, &workspace.root)?, &limits)
+        let bytes = fs::read(target.join(TARGET).join("release").join(name))?;
+        let mut program = Program::read(&bytes, &workspace.root)?;
+        program.flash -= home_of_others(&bytes)?;
+        Self::of(&program, &limits)
     }
 
     fn of(program: &Program, limits: &Limits) -> Result<Self, Box<dyn Error>> {
@@ -123,4 +174,13 @@ impl Limits {
         let length = lines.find_map(|line| line.split_once("LENGTH = ")?.1.trim().strip_suffix('K')?.parse().ok());
         Ok(length.map(|kilobytes: u64| kilobytes * 1024).ok_or_else(|| format!("memory.x has no size of {region}"))?)
     }
+}
+
+/// What the flash has of the folder where Cargo keeps the crates of others. Each panic in one of them names its file from
+/// there, and the folder has a longer name on one computer than on another.
+fn home_of_others(program: &[u8]) -> Result<u64, Box<dyn Error>> {
+    let own = env::var_os("CARGO_HOME").map(PathBuf::from);
+    let home = own.or_else(|| Some(env::home_dir()?.join(".cargo"))).ok_or("nobody has a home here")?;
+    let home = home.into_os_string().into_encoded_bytes();
+    Ok((Program::count(program, &home)? * home.len()) as u64)
 }

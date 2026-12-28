@@ -13,6 +13,9 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+/// Asks for a program that only says how large it is, which `cargo budget --oversized` does.
+const OVERSIZED: &str = "OXIFLIPPER_OVERSIZED";
+
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo::rerun-if-changed=memory.x");
     println!("cargo::rerun-if-env-changed=OXIFLIPPER_MODULES");
@@ -91,7 +94,11 @@ fn built() -> Result<String, Box<dyn Error>> {
     ))
 }
 
+/// A program that only says how large it is knows nothing of this, because a branch with a longer name would make it larger.
 fn git(words: &[&str]) -> Option<String> {
+    if env::var_os(OVERSIZED).is_some() {
+        return None;
+    }
     let said = Command::new("git").args(words).output().ok().filter(|said| said.status.success())?;
     Some(String::from_utf8(said.stdout).ok()?.trim().to_owned())
 }
@@ -101,8 +108,6 @@ fn git(words: &[&str]) -> Option<String> {
 /// A trial of a whole area with its jobs, which come from the SD card on a device, can be too large. One that keeps nothing
 /// may have the pages of what is kept too, which makes it one for the emulator only.
 fn memory() -> Result<String, Box<dyn Error>> {
-    /// Asks for a program that only says how large it is, which `cargo budget --oversized` does.
-    const OVERSIZED: &str = "OXIFLIPPER_OVERSIZED";
     println!("cargo::rerun-if-env-changed={OVERSIZED}");
     const FIRST: &str = "FLASH : ORIGIN = 0x08000000,";
     const BEHIND_RESIDENT: &str = "FLASH : ORIGIN = 0x08008000,";

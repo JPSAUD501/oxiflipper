@@ -107,9 +107,13 @@ impl<'a> Engine<'a> {
         Some(Self { manifest, block, place, loaded: Loaded::NONE, codes: [const { None }; Code::COUNT] })
     }
 
-    /// The bytes that the script has.
+    /// What the script has, as it goes to the card and comes back.
+    pub fn block(&mut self) -> &mut [u8] {
+        self.block.bytes()
+    }
+
     pub fn size(&mut self) -> usize {
-        self.block.bytes().len()
+        self.block().len()
     }
 
     /// Takes the end of its block from the script, which is a gap for something else after this. It says whether it did:

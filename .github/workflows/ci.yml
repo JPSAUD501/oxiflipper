@@ -61,6 +61,9 @@ jobs:
         run: |
           file="$RUNNER_TEMP/budget.json"
           cargo budget --since "$file" --keep "$file" | tee --append "$GITHUB_STEP_SUMMARY"
+      - name: The finished firmware did not grow
+        shell: bash
+        run: cargo budget --whole --since firmware/whole.json | tee --append "$GITHUB_STEP_SUMMARY"
       - if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
