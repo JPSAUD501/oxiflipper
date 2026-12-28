@@ -94,7 +94,7 @@ impl Cases for Marked {
         let mut value = typed::<A, S>(lent.at, lent.label)?;
         let is_there = lent.is_filled.is_none_or(|is_filled| *is_filled);
         // SAFETY: the value is there, and nobody else has it for as long as `lent` is there.
-        is_there.then(|| unsafe { value.as_mut() })
+        if is_there { Some(unsafe { value.as_mut() }) } else { None }
     }
 
     fn put<A: Area, S: Sort>(place: Self::Lent<'_>, value: S::Of<A>) {
