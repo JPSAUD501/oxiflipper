@@ -2,7 +2,7 @@
 
 //! What an app hears of its questions, and the file that it takes over from an older place.
 
-mod common;
+use crate::common;
 
 use std::cell::Cell;
 

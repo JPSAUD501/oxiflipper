@@ -26,7 +26,7 @@ use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Language, Order, Place, Ticket, Told};
 use oxiflipper_update::Workspace;
 
-mod device;
+use crate::device;
 
 use device::{Device, Held as Kept, System};
 

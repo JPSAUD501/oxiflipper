@@ -2,7 +2,7 @@
 
 //! What is heard of an app, and when it is over.
 
-mod common;
+use crate::common;
 
 use oxiflipper_design::{HOLD, Key, Touch, Turn, View};
 use oxiflipper_kit::{About, App, Ask, Card, Change, Language, NOTES, Note, Pitch, SAMPLES, Scene, With};

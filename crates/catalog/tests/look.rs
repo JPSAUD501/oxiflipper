@@ -16,7 +16,7 @@ use oxiflipper_protocol::oxi::{JobFound, LookCheckResultWhy, LookThemes, LookUse
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Ending, Language, Order, Permit, SdCard, Told, Work as _};
 
-mod device;
+use crate::device;
 
 use device::{Device, System};
 

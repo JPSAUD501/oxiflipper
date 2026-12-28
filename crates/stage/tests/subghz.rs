@@ -2,9 +2,7 @@
 
 //! A chat by radio, which also looks for the loudest frequency.
 
-mod common;
-#[path = "common/plain.rs"]
-mod plain;
+use crate::plain;
 
 use oxiflipper_design::Key;
 use oxiflipper_kit::{
