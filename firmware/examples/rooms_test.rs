@@ -82,6 +82,7 @@ mod log;
 #[path = "../src/platform"]
 mod platform {
     pub mod rooms;
+    pub mod trash;
 }
 #[path = "../src/placed.rs"]
 mod placed;
@@ -143,12 +144,13 @@ static WISH: Wish = Wish { mark: *b"oxi rooms' card\0", is_out: AtomicU32::new(0
 
 /// The areas that are on the card and fit into the arena. The number is the one for which a person does not wait: they see
 /// "Opening" after that.
-const FIT: [&str; 9] = ["infrared", "ibutton", "badusb", "computer", "login", "mods", "find", "look", LARGE];
-/// The one of them that takes most of the arena.
+const FIT: [&str; 11] =
+    ["infrared", "ibutton", "badusb", "computer", "login", "mods", "find", "look", "diagnostics", "files", LARGE];
+/// A large one of them that needs nothing of the card once it is open.
 const LARGE: &str = "pins";
 const SOON: u32 = 150;
 /// These have more code than there is memory.
-const TOO_LARGE: [&str; 4] = ["subghz", "files", "update", "diagnostics"];
+const TOO_LARGE: [&str; 2] = ["subghz", "update"];
 
 /// Whole copies of the parts. The ones that the firmware reads are made from these, and spoiled.
 const SPARE: &str = "spare";
@@ -474,7 +476,7 @@ impl Person {
             let went = self.goes(place).await;
             if place == LARGE {
                 self.left = self.shelves.0.ground.free();
-                found.note("bytes that the largest one leaves", self.left as u32);
+                found.note("bytes that a large one leaves", self.left as u32);
             }
             let sees = went.sees.screen;
             found.is(
