@@ -7,6 +7,8 @@
 pub mod answers;
 #[expect(dead_code, reason = "nothing opens an app yet")]
 pub mod app;
+#[expect(dead_code, reason = "whoever starts the tasks claims the cable for nothing yet")]
+pub mod at_cable;
 #[expect(dead_code, reason = "no area that is open turns it on or off")]
 pub mod beacon;
 pub mod cable;
@@ -40,6 +42,8 @@ pub mod region;
 #[expect(dead_code, reason = "no area that is open takes the radio")]
 pub mod roles;
 pub mod rooms;
+#[expect(dead_code, reason = "nobody does the works of the areas and no command yet")]
+pub mod sets;
 pub mod settings;
 pub mod theme;
 pub mod trash;

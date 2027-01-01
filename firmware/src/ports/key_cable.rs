@@ -13,8 +13,7 @@ use oxiflipper_usb::{By, Gone, LoginDesk, SecurityKey, SecurityKeyState, State, 
 use crate::{
     arena::Arena,
     kept::Kept,
-    placed::Placed,
-    platform::cable::{Claim, Role, Stage, Users},
+    platform::cable::{Acts, Claim, Role, Stage, Users},
 };
 
 /// For a program on the cable that did not say its name. It is the same word in both languages.
@@ -28,6 +27,8 @@ pub struct LoginKey(LoginDesk);
 pub struct KeyCable {
     users: &'static Users,
     key: &'static LoginKey,
+    /// The same, as the cable has it.
+    role: &'static dyn Role,
     claim: Option<Claim<'static>>,
 }
 
@@ -44,22 +45,20 @@ impl LoginKey {
     }
 }
 
-impl Role for LoginKey {
+impl Acts for LoginKey {
     /// It leaves at once when it is recalled: whoever answered is gone, and the end of an answer would never come.
-    fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
-        Placed::new(arena, || async move {
-            let room = stage.room(SecurityKeyState);
-            let move_packets = async {
-                select(stage.users.recalled(), self.0.play(SecurityKey::new(&room))).await;
-            };
-            stage.play(&room, pin!(move_packets)).await;
-        })
+    async fn act(&self, stage: Stage<'_>) {
+        let room = stage.room(SecurityKeyState);
+        let move_packets = async {
+            select(stage.users.recalled(), self.0.play(SecurityKey::new(&room))).await;
+        };
+        stage.play(&room, pin!(move_packets)).await;
     }
 }
 
 impl KeyCable {
-    pub const fn new(users: &'static Users, key: &'static LoginKey) -> Self {
-        Self { users, key, claim: None }
+    pub const fn new(users: &'static Users, key: &'static LoginKey, role: &'static dyn Role) -> Self {
+        Self { users, key, role, claim: None }
     }
 }
 
@@ -76,7 +75,7 @@ impl ports::KeyCable for KeyCable {
     /// Whoever calls this asked for the [`user`](ports::KeyCable::user) before, so it is for the person.
     fn start(&mut self) {
         self.key.0.begin();
-        self.claim = self.users.claim("Login key", By::Person, self.key).ok();
+        self.claim = self.users.claim("Login key", By::Person, self.role).ok();
     }
 
     fn poll_change(&mut self, cx: &mut Context<'_>, is_here: bool) -> Poll<()> {

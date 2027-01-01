@@ -201,7 +201,7 @@ impl Asking<'_> {
         let read = TagRead { technology: TagReadTechnology::Rfid, way: TagReadWay::AnyWay };
         self.ask(Request::TagRead(read), false).await?;
         let mut card = Read { kind: Text::default(), number: [0; 16], length: 0 };
-        if let JobFound::TagRead(found) = self.shell.found() {
+        if let JobFound::TagRead(found) = self.shell.found().message {
             card.kind = Text::of(found.kind);
             for (at, two) in found.id.as_bytes().chunks(2).enumerate() {
                 let two = core::str::from_utf8(two).ok().and_then(|two| u8::from_str_radix(two, 16).ok());
@@ -278,7 +278,7 @@ impl Asking<'_> {
         if let Ending::Failed(code) = ending {
             return self.end(format_args!("failed with {code:?}"));
         }
-        match self.shell.found() {
+        match self.shell.found().message {
             JobFound::TagRead(found) => self.end(format_args!("{} {}", found.kind, found.id)),
             JobFound::TagCopy(copy) => {
                 let locked = if copy.is_locked { " locked" } else { "" };

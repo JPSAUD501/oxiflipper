@@ -24,6 +24,7 @@ use oxiflipper_link::{
 };
 use oxiflipper_ports::Links;
 use oxiflipper_protocol::{
+    Knows, Operations, Written,
     gui::{InputKey, ScreenFrame, ScreenOrientation},
     oxi::{
         ActorWay, CardFormat, ConnectionForget, JobFound, LoginResult, Operation, ProblemCode, Reply, Request,
@@ -183,6 +184,30 @@ enum News {
 enum Begun<W> {
     Now(Order<W>),
     Asks(Wish),
+}
+
+/// What is answered here, and what the person is asked about first. All the rest goes on to the area that knows it.
+struct Ours;
+
+impl Knows for Ours {
+    const KNOWN: Operations = Operations::of(&[
+        Operation::Status,
+        Operation::ScreenLook,
+        Operation::ScreenImage,
+        Operation::ScreenChoose,
+        Operation::ScreenPress,
+        Operation::ScreenType,
+        Operation::ConnectionList,
+        Operation::ConnectionLeave,
+        Operation::ConnectionForget,
+        Operation::AlarmAnswer,
+        Operation::LoginOpen,
+        Operation::LoginRead,
+        Operation::DeviceOff,
+        Operation::DeviceReset,
+        Operation::DeviceWipe,
+        Operation::CardFormat,
+    ]);
 }
 
 impl Kept {
@@ -356,7 +381,7 @@ impl<A: App + 'static> Programs<A> {
             Ending::Failed(code) => End::Failed(code),
         };
         let found = match shell.found_by(number) {
-            JobFound::Unknown => shell.found(),
+            Written { message: JobFound::Unknown, .. } => shell.found(),
             found => found,
         };
         link.end(number, end, found);
@@ -420,14 +445,14 @@ impl<A: App + 'static> Programs<A> {
                     let _ = link.say(ticket, status, SaidMainContent::Empty, false);
                 }
                 Wanted::Start { job, .. } if self.wish.is_some() || self.next.is_some() => {
-                    link.end(job, End::Failed(ProblemCode::Busy), JobFound::Unknown);
+                    link.end(job, End::Failed(ProblemCode::Busy), Written::default());
                 }
                 Wanted::Start { job, who, asked } => match begin(job, who, &asked, shell, world.links()) {
                     Ok(Begun::Now(order)) => self.next = Some(order),
                     Ok(Begun::Asks(wish)) => self.wish = Some(wish),
                     Err(code) => {
                         explain(job, link, shell);
-                        link.end(job, End::Failed(code), JobFound::Unknown);
+                        link.end(job, End::Failed(code), Written::default());
                     }
                 },
                 Wanted::Stop { job, .. } => self.stop(job, now, link, shell),
@@ -464,7 +489,7 @@ impl<A: App + 'static> Programs<A> {
     fn stop<const N: usize>(&mut self, job: u32, now: u64, link: &mut Link<'_, N>, shell: &mut Shell<A>) {
         if let Some(wish) = self.wish.take_if(|wish| matches!(wish.of, Of::Job(of, _) if of == job)) {
             shell.withdraw(wish.shown);
-            link.end(job, End::Stopped, JobFound::Unknown);
+            link.end(job, End::Stopped, Written::default());
             return;
         }
         // One that goes out whole is not stopped by this, and says itself when it is over.
@@ -576,7 +601,7 @@ impl<A: App + 'static> Programs<A> {
                 Ok(order) => self.next = Some(order),
                 Err(code) => {
                     explain(job, link, shell);
-                    link.end(job, End::Failed(code), JobFound::Unknown);
+                    link.end(job, End::Failed(code), Written::default());
                 }
             }
         }
@@ -621,18 +646,18 @@ impl<A: App + 'static> Programs<A> {
         world: &mut impl World,
     ) -> bool {
         let code = match link.kept(place) {
-            Some((_, Asked::Ours(request), _)) if settings::is_for_counter(&request) => self.answers.code(),
+            Some((_, Asked::Ours(request), _)) if is_about_settings(&request) => self.answers.code(),
             _ => Some(Err(ProblemCode::Unsupported)),
         };
         // It is asked again once the code is there, and meanwhile the request stays.
         let Some(code) = code else { return false };
         let mut leaves = None;
         let was_there = link.answer(place, |who, request, give| {
-            if let Request::ConnectionLeave = request {
+            if request.operation() == Some(Operation::ConnectionLeave) {
                 leaves = Some(who.program);
-                give(Reply::ConnectionLeave);
+                give(Reply::ConnectionLeave.by::<Ours>());
             } else if let Err(code) = reply(request, shell, world, code, give) {
-                give(Reply::Problem(problem(code).with(shell.take_detail().get())));
+                give(Reply::Problem(problem(code).with(shell.take_detail().get())).by::<Ours>());
             }
         });
         if let Some(program) = leaves {
@@ -660,6 +685,11 @@ impl<A: App + 'static> Programs<A> {
             condition.programs = marks;
         }
     }
+}
+
+/// Only the code that comes for these reads them and writes their answers.
+fn is_about_settings(request: &Request<'_>) -> bool {
+    request.operation().is_some_and(settings::is_for_counter)
 }
 
 /// What there is to say of a problem beside its code comes before the end of the job.
@@ -697,6 +727,7 @@ fn begin<A: App>(
         return shell.ask(job, request, None).map(Begun::Now);
     }
     let name = who.program.as_str();
+    let request = &request.read_for::<Ours>().map_err(|_| ProblemCode::Invalid)?;
     let shown = match request {
         Request::ConnectionForget(asked) => {
             shell.may_begin()?;
@@ -723,14 +754,19 @@ fn reply<A: App>(
     shell: &mut Shell<A>,
     world: &mut impl World,
     about_settings: Result<settings::Answer<A>, ProblemCode>,
-    give: &mut dyn FnMut(Reply<'_>),
+    give: &mut dyn FnMut(Written<Reply<'_>>),
 ) -> Result<(), ProblemCode> {
+    if is_about_settings(request) {
+        let now = world.now();
+        return about_settings?(shell, request, now, give);
+    }
+    let request = &request.read_for::<Ours>().map_err(|_| ProblemCode::Invalid)?;
     match request {
-        Request::Status => give(Reply::Status(world.status())),
+        Request::Status => give(Reply::Status(world.status()).by::<Ours>()),
         Request::ScreenLook(asked) => {
             shell
                 .look(usize::try_from(asked.first).unwrap_or(usize::MAX))
-                .lend(|screen| give(Reply::ScreenLook(*screen)));
+                .lend(|screen| give(Reply::ScreenLook(*screen).by::<Ours>()));
         }
         Request::ScreenImage => {
             let revision = shell.revision();
@@ -742,14 +778,14 @@ fn reply<A: App>(
                     Turn::Portrait => ScreenImageResultTurn::Portrait,
                 };
                 has_one = true;
-                give(Reply::ScreenImage(ScreenImageResult { revision, turn, picture }));
+                give(Reply::ScreenImage(ScreenImageResult { revision, turn, picture }).by::<Ours>());
             });
             return if has_one { Ok(()) } else { Err(ProblemCode::Busy) };
         }
         // Whoever pressed something wants to know what came of it.
         Request::ScreenChoose(asked) => {
             shell.choose(asked.revision, asked.node)?;
-            shell.look(0).lend(|screen| give(Reply::ScreenChoose(*screen)));
+            shell.look(0).lend(|screen| give(Reply::ScreenChoose(*screen).by::<Ours>()));
         }
         Request::ScreenPress(asked) => {
             let key = match asked.key {
@@ -761,26 +797,18 @@ fn reply<A: App>(
                 ScreenPressKey::Back => Key::Back,
             };
             shell.press_key(asked.revision, key, asked.is_held)?;
-            shell.look(0).lend(|screen| give(Reply::ScreenPress(*screen)));
+            shell.look(0).lend(|screen| give(Reply::ScreenPress(*screen).by::<Ours>()));
         }
         Request::ScreenType(asked) => {
             shell.type_text(asked.revision, asked.text, asked.is_instead)?;
-            shell.look(0).lend(|screen| give(Reply::ScreenType(*screen)));
+            shell.look(0).lend(|screen| give(Reply::ScreenType(*screen).by::<Ours>()));
         }
         Request::ConnectionList(asked) => {
-            list(world.links(), asked.first, |found| give(Reply::ConnectionList(*found)));
-        }
-        Request::SettingsList(_)
-        | Request::SettingsGet(_)
-        | Request::SettingsSet(_)
-        | Request::AlarmList
-        | Request::AlarmSave(_)
-        | Request::AlarmDelete(_) => {
-            let now = world.now();
-            about_settings?((shell, world.ringer()), request, now, give)?;
+            list(world.links(), asked.first, |found| give(Reply::ConnectionList(*found).by::<Ours>()));
         }
         Request::AlarmAnswer(_) | Request::DeviceOff => {
             let now = world.now();
+            let give = &mut |reply: Reply<'_>| give(reply.by::<Ours>());
             settings::answer_at_once((shell, world.ringer()), request, now, give)?;
         }
         Request::LoginOpen => {
@@ -790,7 +818,9 @@ fn reply<A: App>(
             }
         }
         // No screen for it is open, so nothing goes on there.
-        Request::LoginRead if !shell.answer(request, give) => give(Reply::LoginRead(LoginResult::default())),
+        Request::LoginRead if !shell.answer(request, give) => {
+            give(Reply::LoginRead(LoginResult::default()).by::<Ours>())
+        }
         Request::LoginRead => {}
         _ if shell.answer(request, give) => {}
         _ => return Err(ProblemCode::Unsupported),

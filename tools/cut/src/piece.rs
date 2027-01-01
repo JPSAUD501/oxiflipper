@@ -65,7 +65,8 @@ impl Piece {
             if base.places.contains_key(&head) {
                 return Err(format!("the firmware leads to the head of {name}, so it has all of it").into());
             }
-            let owns = whole.bytes_of(&format!("{name}{OWNS}")).ok_or("a piece does not say what it owns")?;
+            // One that owns nothing has an empty list, which takes no place in the object.
+            let owns = whole.bytes_of(&format!("{name}{OWNS}")).unwrap_or_default();
             let owns = str::from_utf8(owns)?.lines().map(str::to_owned).collect();
             let gates = whole.callers(record, &base.places).map(|section| section.label.clone()).collect();
             let (mut inside, mut next) = (BTreeSet::new(), vec![head]);
@@ -76,6 +77,16 @@ impl Piece {
                 }
             }
             pieces.push(Self { name, owns, gates, inside });
+        }
+        // What it does with that is worse than never to find it: a role of the cable that only a piece knows leads into it.
+        for other in &others {
+            let record = whole.with(&format!("{other}{RECORD}"));
+            if let Some(piece) = pieces.iter().find(|piece| record.is_some_and(|record| piece.inside.contains(&record)))
+            {
+                return Err(
+                    format!("only {} asks for {other}, and a piece never brings another one", piece.name).into()
+                );
+            }
         }
         Ok((pieces, others))
     }
@@ -165,23 +176,41 @@ impl Piece {
         let of = |file: &str| others.iter().find(|other| other.owns.iter().any(|own| own == file));
         let lines = built::lines(program, &workspace.root, |file| of(file).is_some())?;
         let end = end_of(program)?;
-        let there: BTreeMap<_, _> =
-            lines.into_iter().filter(|(at, _)| *at < end).map(|(at, file)| (file, at)).collect();
-        for file in self.owns.iter().filter(|file| !there.contains_key(*file)) {
+        let (mut there, mut of_others) = (BTreeSet::new(), BTreeMap::new());
+        for (at, file) in lines.into_iter().filter(|(at, _)| *at < end) {
+            if let Some(other) = of(&file).filter(|other| other.name != self.name) {
+                let function = function_at(program, at)?;
+                if !is_outlined(&function) && !is_made_for(&function, &file, &workspace.root) {
+                    of_others.insert(file, (&other.name, function));
+                }
+            } else {
+                there.insert(file);
+            }
+        }
+        for file in self.owns.iter().filter(|file| !there.contains(*file)) {
             wrong.push(format!("{} says that it owns {file}, and has nothing of it.", self.name));
         }
-        for (file, at) in &there {
-            if let Some(other) = of(file).filter(|other| other.name != self.name) {
-                let function = function_at(program, *at)?;
-                wrong.push(format!(
-                    "{} has code of {file}, which {} owns, in {function}. A piece never runs another one: whoever asks \
-                     for both asks for one after the other, or what both need is in a file that none of them owns.",
-                    self.name, other.name
-                ));
-            }
+        for (file, (other, function)) in of_others {
+            wrong.push(format!(
+                "{} has code of {file}, which {other} owns, in {function}. A piece never runs another one: whoever asks \
+                 for both asks for one after the other, or what both need is in a file that none of them owns.",
+                self.name
+            ));
         }
         Ok(())
     }
+}
+
+/// Steps that many functions have, which the compiler wrote once. The line that it notes is that of one of them.
+fn is_outlined(function: &str) -> bool {
+    function.starts_with("OUTLINED_FUNCTION")
+}
+
+/// One of another file that was made for something in this one, such as what drops it. Who has that here has the same for
+/// something else, and the compiler keeps one of the two. What it was made for would be here itself.
+fn is_made_for(function: &str, file: &str, root: &Path) -> bool {
+    let (written, made_for) = function.split_once("::<").unwrap_or((function, ""));
+    module(root, file).is_some_and(|module| made_for.contains(&module) && !written.contains(&module))
 }
 
 /// Where the firmware has code of a piece, by the function that it is in, with who called that.
@@ -199,14 +228,10 @@ pub fn past_the_gate(pieces: &[Piece], from: &From<'_>) -> Result<Vec<String>, B
     let calls = found.into_iter().filter_map(|((file, function), first)| {
         let piece = of(&file)?;
         let name = format!("{:#}", demangle(&function));
-        // Steps that many functions have, which the compiler wrote once.
-        if function.starts_with("OUTLINED_FUNCTION") {
+        if is_outlined(&function) {
             return None;
         }
-        // One that was made for something in this file, and the firmware has the same for something else. The compiler keeps
-        // one of the two. If the firmware had what it was made for, that would be here itself.
-        let made_for = name.split_once("::<").map_or("", |(_, made_for)| made_for);
-        if first > 0 && module(&workspace.root, &file).is_some_and(|module| made_for.contains(&module)) {
+        if is_made_for(&name, &file, &workspace.root) {
             return None;
         }
         let who: BTreeSet<_> = match whole.with(&function) {
@@ -223,13 +248,18 @@ pub fn past_the_gate(pieces: &[Piece], from: &From<'_>) -> Result<Vec<String>, B
     Ok(calls.collect())
 }
 
-/// How the names of what is in this file start, such as `oxiflipper_theme::old::`.
+/// What the names of all that is in this file have, such as `oxiflipper_theme::old::`. What is no library is in programs of
+/// many names, so there it begins behind that.
 fn module(root: &Path, file: &str) -> Option<String> {
     let (package, path) = file.split_once("/src/")?;
-    let manifest = fs::read_to_string(root.join(package).join("Cargo.toml")).ok()?;
+    let folder = root.join(package);
+    let path = path.strip_suffix(".rs")?.replace('/', "::");
+    if !folder.join("src/lib.rs").exists() {
+        return Some(format!("::{path}::"));
+    }
+    let manifest = fs::read_to_string(folder.join("Cargo.toml")).ok()?;
     let name = manifest.lines().find_map(|line| line.strip_prefix("name = \"")?.strip_suffix('"'))?;
-    let package = name.replace('-', "_");
-    Some(format!("{package}::{}::", path.strip_suffix(".rs")?.replace('/', "::")))
+    Some(format!("{}::{path}::", name.replace('-', "_")))
 }
 
 fn end_of(program: &[u8]) -> Result<u64, Box<dyn Error>> {

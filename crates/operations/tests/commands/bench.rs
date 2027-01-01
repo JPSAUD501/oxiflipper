@@ -13,20 +13,21 @@ use std::{
 
 use oxiflipper_app::Runners;
 use oxiflipper_area_infrared::Light;
+use oxiflipper_area_nfc::{self as nfc};
 use oxiflipper_catalog::System;
 use oxiflipper_console::{self as console, Greeting, Trust};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_modules::Needed;
 use oxiflipper_operations::{
-    Absent, BuzzerDrivers, Caller, Calls, ContactsDrivers, Family, Host, InfraredDrivers, InfraredLight, NfcDrivers,
-    PinsDrivers, RfidDrivers, SubGhzDrivers, UnpackDrivers, Unpacking, UpdateDrivers, Wanted, serve_bluetooth,
-    serve_buzzer, serve_contacts, serve_copies, serve_infrared, serve_infrared_files, serve_infrared_universal,
-    serve_nfc, serve_nfc_files, serve_nfc_pages, serve_nfc_scan, serve_pins, serve_rfid, serve_rfid_acts,
-    serve_rfid_raw, serve_rfid_writes, serve_subghz, serve_subghz_chat, serve_subghz_files, serve_subghz_keys,
-    serve_subghz_sends, serve_unpacking, serve_updates,
+    Absent, BuzzerDrivers, Caller, Calls, CardDesk, CardWork, ContactsDrivers, Family, Host, InfraredDrivers,
+    InfraredLight, NfcDrivers, NfcFileDrivers, PinsDrivers, RfidDrivers, SubGhzDrivers, UnpackDrivers, Unpacking,
+    UpdateDrivers, Wanted, serve_bluetooth, serve_buzzer, serve_contacts, serve_copies, serve_device, serve_files,
+    serve_infrared, serve_infrared_files, serve_infrared_universal, serve_nfc, serve_nfc_files, serve_nfc_pages,
+    serve_pins, serve_rfid, serve_rfid_acts, serve_rfid_raw, serve_rfid_writes, serve_subghz, serve_subghz_chat,
+    serve_subghz_files, serve_subghz_keys, serve_subghz_sends, serve_unpacking, serve_updates,
 };
 use oxiflipper_packages::{Own, Ports};
-use oxiflipper_ports::{Clock, Desk, Slot, WakerSlot, serve};
+use oxiflipper_ports::{self as ports, Clock, Desk, Slot, WakerSlot, serve};
 use oxiflipper_pretend::{Device, Heap, Tasks};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Storage;
@@ -36,12 +37,19 @@ use oxiflipper_update::Workspace;
 
 use crate::{
     bluetooth::Tester,
+    card::Image,
+    fake::{Fake, Files},
     subghz::{KEYS, NoKeys},
     updates::Offer,
 };
 
 pub struct Room {
     pub device: Device,
+    /// What the commands about the device and its files have.
+    own: Fake,
+    files: Files,
+    /// How often commands came.
+    pub brought: Cell<usize>,
     pub calls: Calls,
     pub tester: Tester,
     pub offer: Offer,
@@ -71,6 +79,9 @@ impl Bench {
         let settings = Settings::new(Language::English, Turn::Landscape);
         let room: &'static Room = Box::leak(Box::new(Room {
             device: Device::new(),
+            own: Fake::default(),
+            files: Files::new(Image::load(FAT32)),
+            brought: Cell::new(0),
             calls: Calls::new(),
             tester: Tester::default(),
             offer: Offer::default(),
@@ -218,6 +229,8 @@ impl Bench {
     }
 }
 
+/// As a computer wrote it.
+const FAT32: &[u8] = include_bytes!("../../../storage/tests/files/cards/fat32.card");
 /// How many pins there can be at once.
 const HANDS: usize = 3;
 
@@ -228,7 +241,10 @@ async fn bring(room: &Room) {
     let mut codes = Engine::default();
     calls
         .keep(async |Wanted { family, needs, begins }| -> Absent {
+            room.brought.set(room.brought.get() + 1);
             match family {
+                Family::Files => serve_files(calls, room.files.clone()).await,
+                Family::Device => serve_device(calls, room.own.clone(), room.files.clone()).await,
                 Family::Infrared | Family::InfraredUniversal | Family::InfraredFiles => {
                     let (mut ear, mut emitter) = (device.ear.clone(), device.emitter.clone());
                     let oxiflipper_pretend::Header { mut pins, mut power, .. } = device.header.clone();
@@ -243,8 +259,8 @@ async fn bring(room: &Room) {
                     }
                 }
                 Family::Ibutton => {
-                    let (mut contact, mut power) = (device.contacts.clone(), device.header.power.clone());
-                    let drivers = ContactsDrivers { card, contact: &mut contact, power: &mut power, clock };
+                    let (contact, mut power) = (device.contacts.clone(), device.header.power.clone());
+                    let drivers = ContactsDrivers { card, contact, power: &mut power, clock };
                     serve_contacts(calls, begins.map(|_| drivers)).await
                 }
                 Family::Subghz
@@ -279,14 +295,29 @@ async fn bring(room: &Room) {
                     let drivers = BuzzerDrivers { speaker: &mut device.speaker.clone(), clock };
                     serve_buzzer(calls, begins.map(|_| drivers)).await
                 }
-                Family::Nfc | Family::NfcScan | Family::NfcPages | Family::NfcFiles => {
-                    let near = &mut device.near.clone();
+                Family::NfcFiles => {
+                    // The firmware brings a part for each of them, and each time the commands as they came from the card.
+                    let mut desk = CardDesk::default();
+                    loop {
+                        serve_nfc_files(calls, NfcFileDrivers { card, clock, desk: &mut desk }).await;
+                        let Some(part) = desk.wants() else { return Absent::Unread };
+                        let does = async |one: CardWork<'_>| {
+                            let (files, near) = (ports::Files::new(card), &mut device.near.clone());
+                            let ports = nfc::Ports { files, near, clock, ticks: clock.ticks(), random };
+                            let tell = one.found.tell();
+                            Ok::<_, Absent>(part.perform(one.work, one.permit, ports, one.held, one.stop, &tell).await)
+                        };
+                        if let Err(absent) = desk.work(calls, clock, does).await {
+                            return absent;
+                        }
+                    }
+                }
+                Family::Nfc | Family::NfcPages => {
+                    let near = device.near.clone();
                     let drivers = NfcDrivers { card, near, random, clock, ticks: clock.ticks() };
                     let drivers = begins.map(|_| drivers);
                     match family {
-                        Family::NfcScan => serve_nfc_scan(calls, drivers).await,
                         Family::NfcPages => serve_nfc_pages(calls, drivers).await,
-                        Family::NfcFiles => serve_nfc_files(calls, drivers).await,
                         _ => serve_nfc(calls, drivers).await,
                     }
                 }

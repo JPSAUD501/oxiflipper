@@ -183,7 +183,7 @@ impl World {
                     }
                     device.shell.tell(number, told);
                     if is_over {
-                        self.gave.push(format!("{:?}", device.shell.found()));
+                        self.gave.push(format!("{:?}", device.shell.found().message));
                     }
                 }
                 continue;
@@ -522,7 +522,7 @@ fn the_bursts_on_the_pin_are_what_the_screen_says() {
     assert_eq!((play.carrier.frequency, &play.pulses), (38_000, &expected));
     // The clock of this test goes in milliseconds.
     let took = InfraredTestResult { expected_us: 59_400, measured_us: 60_000 };
-    assert_eq!(desktop.device.shell.found(), JobFound::InfraredTest(took));
+    assert_eq!(desktop.device.shell.found().message, JobFound::InfraredTest(took));
 }
 
 fn play(world: &mut World, path: &str) -> Vec<Told<diagnostics::Found>> {
@@ -619,7 +619,7 @@ fn what_a_computer_asks_of_the_card_is_on_the_screen_and_for_a_program() {
     desktop.wait(100);
     assert_eq!(desktop.did(), [Did::Insert, Did::Answer(vec![0x62, 0x63, 0x90, 0]), Did::Answer(vec![0x6F, 0])]);
     assert_eq!(desktop.rows(), ["01 02", "01 01"]);
-    let JobFound::CardFollow(found) = desktop.device.shell.found() else { panic!("it is what was asked for") };
+    let JobFound::CardFollow(found) = desktop.device.shell.found().message else { panic!("it is what was asked for") };
     assert_eq!(found.count, 2);
     assert_eq!(found.exchanges, format!("0102000002 62639000\n{}.. 6F00\n", "01".repeat(24)));
 }

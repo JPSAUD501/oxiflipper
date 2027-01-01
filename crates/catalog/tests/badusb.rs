@@ -433,7 +433,7 @@ fn a_program_types_a_text_and_knows_what_would_stop_it() {
     let text = "STRING a\nHELLO\n";
     stage.ask(&Request::BadusbCheck(BadusbCheck { path: "", text, layout: "" }));
     stage.wait(100);
-    let JobFound::BadusbCheck(check) = stage.device.shell.found() else { panic!("it was checked") };
+    let JobFound::BadusbCheck(check) = stage.device.shell.found().message else { panic!("it was checked") };
     assert_eq!((check.lines, check.can_finish, check.count, check.troubles[0].line), (2, false, 1, 2));
 
     let order = |anyway| BadusbType { text, layout: "", by: BadusbTypeBy::Cable, anyway, path: "" };
@@ -443,7 +443,7 @@ fn a_program_types_a_text_and_knows_what_would_stop_it() {
     stage.ask(&Request::BadusbType(order(true)));
     stage.wait(3000);
     assert_eq!((stage.screen().as_str(), stage.typed().as_str()), ("badusb.trouble", "a"));
-    let found = stage.device.shell.found();
+    let found = stage.device.shell.found().message;
     assert!(matches!(found, JobFound::BadusbType(BadusbTypeResult { line: 2, .. })), "{found:?}");
     assert!(matches!(room.device.keyboard.me(), Some(Me::Cable(_))));
 }
@@ -641,7 +641,7 @@ fn a_program_gives_the_keyboard_numbers_that_nobody_can_guess() {
     let mut stage = Stage::new(&room);
     stage.ask(&Request::BadusbShuffle);
     stage.wait(100);
-    let JobFound::BadusbShuffle(BadusbShuffleResult { now }) = stage.device.shell.found() else {
+    let JobFound::BadusbShuffle(BadusbShuffleResult { now }) = stage.device.shell.found().message else {
         panic!("it was done")
     };
     let now = now.to_owned();

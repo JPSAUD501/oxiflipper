@@ -7,7 +7,7 @@
 use core::mem::MaybeUninit;
 
 use oxiflipper_protocol::{
-    Detail, Kept, KeptDetail, Writer,
+    Detail, Kept, KeptDetail, Writer, Written,
     oxi::{Effect, Job as Message, JobFound, JobState, LARGEST_FOUND, Operation, Problem, ProblemCode},
 };
 
@@ -269,7 +269,7 @@ impl<'a> Jobs<'a> {
     }
 
     /// Ends one that runs, with what it found until then.
-    pub fn end(&mut self, number: u32, end: End, found: JobFound<'_>) -> bool {
+    pub fn end(&mut self, number: u32, end: End, found: Written<JobFound<'_>>) -> bool {
         let Some(job) = self.get_mut(number).filter(|job| job.runs()) else { return false };
         (job.state, job.code) = match end {
             End::Done => (JobState::Done, ProblemCode::None),

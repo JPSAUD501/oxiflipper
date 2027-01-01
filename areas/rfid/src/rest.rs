@@ -5,7 +5,7 @@
 use oxiflipper_design::Touch;
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
 use oxiflipper_ui::{
-    Area as _, Around, Change, Door, Ending, Nature, NewNames, Returned, Shown, Sight, Spot, Step, To, Told, Wrong,
+    Area as _, Around, Change, Door, Ending, Nature, NewNames, Of, Returned, Shown, Sight, Spot, Step, To, Told, Wrong,
 };
 
 use crate::{
@@ -55,7 +55,7 @@ impl<P: Does + Sync> Door<Rfid> for Rest<P> {
     ) -> Result<(), ProblemCode> {
         area.names = NewNames::of(around.settings());
         self.0.asked(area, request).map_err(|wrong| around.refuses(wrong))?;
-        area.asked = request.operation();
+        area.asked = request.operation_for::<Of<Rfid>>();
         Ok(())
     }
 

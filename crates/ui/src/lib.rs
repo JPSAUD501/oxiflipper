@@ -58,7 +58,7 @@ pub use dolphin::{Deed, Dolphin, Group, Mood};
 pub use door::{Door, Whole};
 pub use facts::{MenuFacts, say_level};
 pub use favorites::{Edit, Favorites, Target};
-pub use gate::{Gate, Gated, NoScreens, Part};
+pub use gate::{Gate, Gated, NoScreens, Of, Part};
 pub use guests::{Arrival, Everything, Guest, Rank, Reply, Yes};
 pub use leads::{ErrandKind, Lead};
 pub use loading::Loading;
@@ -70,7 +70,7 @@ pub use note::{Note, Now, Remark, Sign};
 pub use opening::{Problem, Reason, Said};
 pub use options::{Choice, Groups, NoOptions, Options};
 pub use oxiflipper_app::Needs;
-pub use oxiflipper_protocol::REFUSED_FOR;
+pub use oxiflipper_protocol::{REFUSED_FOR, Written};
 pub use oxiflipper_stays::Stays;
 pub use sdcard::{BadCard, CardProblem, CardTrouble, SdCard, card_code};
 pub use settings::Settings;
@@ -90,5 +90,5 @@ pub use {
     leads::{Resident, are_apart, leads_somewhere},
     oxiflipper_protocol::oxi,
     seat::{Front, Seat},
-    system::{Make, Registry, Scene, Scenes, With, does_in, is_name, lasting_in},
+    system::{Make, Registry, Scene, Scenes, With, does_in, gave_in, is_name, lasting_in},
 };

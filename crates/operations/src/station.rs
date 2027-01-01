@@ -13,7 +13,10 @@ use oxiflipper_ports::{Clock, Stop};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Ending, Permit};
 
-use crate::{Calls, Settings, Takes, Turns, taking::Taking};
+use crate::{
+    Calls, Settings, Takes, Turns,
+    taking::{Jobs, Taking},
+};
 
 /// How many things that a job found wait for the command.
 const FACTS: usize = 6;
@@ -186,19 +189,6 @@ impl<'t, W: Does, F> Station<'t, W, F> {
         }
     }
 
-    /// Lets go of what a job says that nobody asked for, so that it does not wait.
-    pub fn pass_over(&self) {
-        while let Some(came) = self.look() {
-            if let Came::Over(ending) = came {
-                self.failed(ending);
-            }
-        }
-    }
-
-    pub fn take_failure(&self) -> Option<ProblemCode> {
-        self.failure.take()
-    }
-
     /// Answers with these commands, and does their jobs one after the other, for as long as this is there.
     pub async fn serve<C: Takes>(&self, calls: &Calls, commands: C, mut does: impl AsyncFnMut(&Doing<'_, W, F>)) -> ! {
         let mut commands = Taking::new(self, commands);
@@ -219,6 +209,24 @@ impl<'t, W: Does, F> Station<'t, W, F> {
         match select3(both, calls.meeting.serve(&mut commands), work).await {
             Either3::First(never) => match never {},
             Either3::Second(never) | Either3::Third(never) => never,
+        }
+    }
+}
+
+impl<W: Does, F> Jobs for Station<'_, W, F> {
+    fn take_failure(&self) -> Option<ProblemCode> {
+        self.failure.take()
+    }
+
+    async fn finish(&self) {
+        Station::finish(self).await;
+    }
+
+    fn pass_over(&self) {
+        while let Some(came) = self.look() {
+            if let Came::Over(ending) = came {
+                self.failed(ending);
+            }
         }
     }
 }

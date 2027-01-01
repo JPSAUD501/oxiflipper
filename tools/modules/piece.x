@@ -9,8 +9,7 @@ SECTIONS
   .rodata : { *(.rodata .rodata.*) }
   /* Nothing may be here: what a piece writes down for the next time would be gone by then. */
   .written : { *(.data .data.* .bss .bss.* COMMON .uninit .uninit.* .shared .beside .beyond) }
-  /* Nobody unwinds a stack here. And what only a probe reads is in the file of the firmware: a piece that has words for one
-     that the firmware does not have fails to link. */
+  /* Nobody unwinds a stack here. And what only a probe reads is in the file of the firmware, also the words of a piece. */
   /DISCARD/ : { *(.ARM.exidx .ARM.exidx.*) *(.ARM.extab .ARM.extab.*) *(.defmt .defmt.*) }
 }
 ENTRY("NAME")

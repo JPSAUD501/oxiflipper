@@ -52,6 +52,7 @@ pub async fn work(work: &Work, permit: Option<&Permit>, lent: Lent<'_>, stop: &S
                 interrupt: bench.nfc_or_rfid.reborrow(),
                 line: bench.line_2.reborrow(),
                 line_interrupt: &mut bench.line_2_interrupt,
+                rise: &bench.line_2_rise,
             },
             wires: nfc_card::Parts {
                 timer: bench.timer_2.reborrow(),
@@ -60,6 +61,7 @@ pub async fn work(work: &Work, permit: Option<&Permit>, lent: Lent<'_>, stop: &S
                     second: bench.dma2_channel_2.reborrow(),
                     rings: rings.reborrow(),
                 },
+                rise: &bench.line_2_rise,
             },
             urgent: &mut bench.urgent,
             random,

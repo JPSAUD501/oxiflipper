@@ -615,6 +615,13 @@ pub trait Area: Default + Stays + Sized {
     const RESIDENT: Option<u8> = None;
     /// What leads to it that its card does not say, and to which part. What nobody names leads to the first one.
     const LEADS: &'static [(Lead, u8)] = &[];
+    /// The operations that can end in another part than the one that they lead to. Every part has what writes what they
+    /// found.
+    const ENDS_ELSEWHERE: &'static [Operation] = &[];
+    /// The operations that [`Area::is_meant`] looks at. Every part has what reads them.
+    const IN_HAND: &'static [Operation] = &[];
+    /// The operations that [`Area::answer`] has an answer for. Every part has what writes it.
+    const ANSWERS: &'static [Operation] = &[];
     type Options: Options + Default + Stays;
     /// What its screens want done. [`NoWork`] when there is nothing.
     type Work: Work + Stays;
@@ -789,8 +796,8 @@ pub trait Area: Default + Stays + Sized {
     }
 
     /// The last thing that such a work found, for the program.
-    fn gave(_: &Self::Found) -> JobFound<'_> {
-        JobFound::Unknown
+    fn gave(_: &Self::Found) -> Option<JobFound<'_>> {
+        None
     }
 
     /// Takes what a program brings for the work that it asked for and that goes on, such as bytes for the port that is

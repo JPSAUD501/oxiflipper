@@ -42,7 +42,7 @@ use card::{Acts, Does, Felica, Find, Lacks, Second, Secrets, folder};
 pub use card::{Classic, InHand, Kind, New, Number, Numbers, Plus, Uid, Unread};
 pub use facts::{Fact, Style, Value, What, Word};
 pub use held::Held;
-pub use job::{Ports, converse, parts, typed_field, typed_pages, typed_scan, typed_with_file, work, work_whole};
+pub use job::{Ports, converse, parts, typed_field, typed_pages, typed_room, work, work_whole};
 pub use part::Family;
 use part::{Cut, Deed, Group, has};
 
@@ -1616,6 +1616,9 @@ impl Area for Nfc {
     };
     const PARTS: u8 = part::COUNT;
     const LEADS: &'static [(Lead, u8)] = part::LEADS;
+    const ENDS_ELSEWHERE: &'static [Operation] = Self::CARD.operations;
+    const IN_HAND: &'static [Operation] = &[Operation::TagFacts, Operation::TagContents, Operation::TagSave];
+    const ANSWERS: &'static [Operation] = &[Operation::NfcLog];
     type Options = NoOptions;
     type Work = Work;
     type Found = Found;

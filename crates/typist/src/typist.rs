@@ -2,12 +2,13 @@
 
 use core::{
     cell::RefCell,
-    future::{pending, poll_fn},
+    convert::Infallible,
+    future::{Future, poll_fn},
     mem,
+    pin::Pin,
     task::{Context, Poll},
 };
 
-use embassy_futures::select::select;
 use embassy_sync::waitqueue::MultiWakerRegistration;
 use embassy_time::{Instant, Timer};
 use oxiflipper_bluetooth::Address;
@@ -136,28 +137,22 @@ impl<W> Typist<W> {
 impl<W: Ways> Typist<W> {
     /// Lets go and leaves in time, and looks after the ways, for as long as the device is on.
     pub async fn run(&self) -> ! {
+        let mut alarm = Timer::at(Instant::MAX);
+        match poll_fn(|cx| self.look_after(cx, &mut alarm)).await {}
+    }
+
+    fn look_after(&self, cx: &mut Context<'_>, alarm: &mut Timer) -> Poll<Infallible> {
         loop {
-            let (is_other, deadline, standing) = {
-                let Inner { desk, ways } = &mut *self.inner.borrow_mut();
-                let is_other = desk.settle(ways, now());
-                (is_other, desk.deadline(now()), desk.standing())
-            };
-            if is_other {
-                self.bell.borrow_mut().wake();
+            let Inner { desk, ways } = &mut *self.inner.borrow_mut();
+            let mut bell = self.bell.borrow_mut();
+            if desk.settle(ways, now()) {
+                bell.wake();
             }
-            let time = async {
-                match deadline {
-                    Some(at) => Timer::at(Instant::from_millis(at)).await,
-                    None => pending().await,
-                }
-            };
-            let mut is_first = true;
-            let news = poll_fn(|cx| {
-                self.bell.borrow_mut().register(cx.waker());
-                let changed = self.inner.borrow().ways.poll_changed(cx, standing);
-                if mem::take(&mut is_first) { changed } else { Poll::Ready(()) }
-            });
-            select(news, time).await;
+            bell.register(cx.waker());
+            *alarm = Timer::at(desk.deadline(now()).map_or(Instant::MAX, Instant::from_millis));
+            if ways.poll_changed(cx, desk.standing()).is_pending() && Pin::new(&mut *alarm).poll(cx).is_pending() {
+                return Poll::Pending;
+            }
         }
     }
 }

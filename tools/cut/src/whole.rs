@@ -6,7 +6,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::error::Error;
 
-use object::elf::{SHF_ALLOC, SHF_EXECINSTR, SHF_MERGE, SHN_ABS, SHT_SYMTAB, STT_NOTYPE, STT_SECTION};
+use object::elf::{SHF_ALLOC, SHF_EXECINSTR, SHF_GNU_RETAIN, SHF_MERGE, SHN_ABS, SHT_SYMTAB, STT_NOTYPE, STT_SECTION};
 use object::read::elf::{ElfFile32, FileHeader, SectionHeader};
 use object::{Endianness, Object, ObjectSection, ObjectSymbol, RelocationTarget, SectionFlags, SectionIndex};
 use rustc_demangle::demangle;
@@ -50,9 +50,14 @@ pub struct Place {
 }
 
 const SYMBOL: usize = 16;
+/// What the file says of a section, and where its flags are in that.
+const HEADER: usize = 40;
+const FLAGS: usize = 8;
+/// The linker keeps it, whoever leads to it.
+const KEPT: u32 = SHF_GNU_RETAIN.0 as u32;
 
 impl Whole {
-    pub fn read(bytes: Vec<u8>) -> Result<Self, Box<dyn Error>> {
+    pub fn read(mut bytes: Vec<u8>) -> Result<Self, Box<dyn Error>> {
         let file = ElfFile32::<Endianness>::parse(&*bytes)?;
         let endian = file.endian();
         let header = file.elf_header();
@@ -101,9 +106,23 @@ impl Whole {
                 section.label = format!("{:#}", demangle(&symbol.name));
             }
         }
+        // What a probe reads is only in the file of the program, and takes nothing of the flash. Without this the linker would
+        // leave out what only a piece says.
+        let headers = header.e_shoff(endian) as usize;
+        let words = file.sections().filter(|section| section.name().is_ok_and(|name| name.starts_with(".defmt")));
+        let words: Vec<_> = words.map(|section| headers + HEADER * section.index().0 + FLAGS).collect();
+        for place in words {
+            let flags = bytes.get_mut(place..).and_then(<[u8]>::first_chunk_mut).ok_or("a section is cut")?;
+            *flags = (u32::from_le_bytes(*flags) | KEPT).to_le_bytes();
+        }
         let mut by_name = HashMap::<_, Vec<_>>::new();
         sections.iter().for_each(|(index, section)| by_name.entry(section.name.clone()).or_default().push(*index));
         Ok(Self { bytes, sections, by_name, symbols })
+    }
+
+    /// The object, as it goes to the linker.
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
     }
 
     /// The section of this name, when there is one and the linker leaves it whole. Of two with one name nobody can say which

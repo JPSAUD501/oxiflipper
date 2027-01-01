@@ -21,7 +21,7 @@ use crate::{
     cage::Seat,
     handed,
     kept::Kept,
-    people::{Terminal, World},
+    people::World,
     platform::{
         self,
         app::{Around, Host, Locks},
@@ -29,7 +29,7 @@ use crate::{
     ports::{
         app_air::{Asked, ForApps},
         app_bluetooth,
-        app_cable::{AppCableRole, Desks},
+        app_cable::{Desks, Roles},
         app_cards::{self, Device},
         app_nfc,
         app_secrets::{self, AppSecrets},
@@ -188,13 +188,19 @@ async fn wires(world: &'static World) {
 }
 
 async fn computer(world: &'static World) {
-    let World { arena, users, disk, reader, console, .. } = *world;
-    let role = AppCableRole::new(users, arena, disk, reader, handed(), Terminal(console));
-    let role = once!(AppCableRole<Terminal>, role);
+    let World { arena, at_cable, .. } = *world;
+    let roles = Roles {
+        controls: &at_cable.app_controls.role,
+        ports: &at_cable.app_ports.role,
+        class: &at_cable.app_class.role,
+        card: &at_cable.app_card.role,
+        disk: &at_cable.disk.role,
+    };
     let desks = once!(Desks, Desks::new(arena));
     let leader = AppLeader::new(desks.leader());
     // The words of a script are the commands that this shell knows.
-    let app = AppComputer::new(role.open(NAME), desks.terminal(handed()), desks.session(), leader);
+    let app =
+        AppComputer::new(at_cable.app_ports.of.open(roles, NAME), desks.terminal(handed()), desks.session(), leader);
     let news = async {
         let mut into = [0; NEWS];
         loop {

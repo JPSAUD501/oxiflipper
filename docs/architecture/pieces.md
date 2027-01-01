@@ -56,13 +56,13 @@ What a screen, a key, the lock or a radio needs at once stays in the flash, and 
 
 `owns` names the files whose code is for the piece alone. This is what keeps it out. Without it, one call from somewhere else would bring all of it back into the flash, and nothing would look wrong: everything works, and the firmware is larger.
 
-Name files that do things. One with types that others have too is no good, because comparing two of them is code of that file, and so is one that only mostly belongs to it. Then put what is only for the piece in a file of its own, as `take.rs` is.
+Name files that do things. One with types that others have too is no good, because comparing two of them is code of that file, and so is one that only mostly belongs to it. Then put what is only for the piece in a file of its own, as `take.rs` is. A piece whose code somebody else still has in the flash owns nothing, and is small for as long as that is so.
 
 ## What `cargo firmware` refuses
 
 - **A way past the gate:** the firmware has code of a file that a piece owns. It says which function, and who calls it. Also what the compiler wrote into another function is found, by the lines that it has for a debugger.
 - **A `static` that is written to,** with its name.
-- **A piece in a piece:** it has code of a file that another one owns. Whoever needs both asks for one after the other.
+- **A piece in a piece:** it has code of a file that another one owns. Whoever needs both asks for one after the other. A function of another file that was only made for something in that one does not count, such as what drops it: of two with the same bytes the compiler keeps one, with the name of either.
 - **A piece that is not the same wherever it is:** each is linked at two addresses, and one moved to the other has to be the other, to the byte.
 - **A firmware that is not the one that the pieces were linked against.** The last link has to be the first, but for the places that were filled in.
 
@@ -89,6 +89,13 @@ They are in `oxiflipper/parts`, beside the parts of the areas, and go the same w
 ## When one crashes
 
 The report has the name of the piece and the address from its start, as for a part. `cargo crash` links that piece once more from its folder, with what the compiler wrote for a debugger, and compares it with the file that was on the card before it says a name.
+## Drivers that only one area uses
+
+The coil of 125 kHz, the antenna of NFC, the light of infrared, the contact of a key, and what reads doors, chips and serial ports on the header are [sets](../../firmware/src/platform/sets.rs), and the hardware tests have some of their own. Each set comes beside the part of its area for one work and goes with it. What is done with a set comes as a `dyn`, so a screen and a command of the cable have the same piece.
+
+- **An interrupt stays in the flash, and what it runs does not.** The flash has the handler and a [`Slot`](../../firmware/src/interrupts.rs): which function, and on what. The driver fills it, and its `Drop` empties it with the interrupts off. An errand is dropped before its code, so this holds for Back, an error and a card that was pulled out alike, and so do the pins, the coil and the timers, which give themselves back when they are dropped.
+- **What counts in microseconds is done by timers and DMA,** or is short. The coil has 32 ms in its rings. The slots of 1-Wire are made by a timer when we are the reader. When we are the key an interrupt answers each slot: in the emulator 1.6 µs after the line fell, and at overdrive the reader looks after 2. How much slower the chip is with code in the arena only a device can show.
+- **What the device is on the cable now and then,** such as a disk or a keyboard, is a piece too: [`AtCable`](../../firmware/src/platform/at_cable.rs) brings it each time that the cable begins with it. While there is no room it says so, and tries again each second.
 
 ## What was seen
 
@@ -104,4 +111,3 @@ An emulator has no caches and no wait for the flash as the chip has, so how fast
 ## What is not done
 
 - Nothing tells a person at the start that files of the firmware are missing. They learn it when they want what needs one.
-- A probe sees no messages of a piece that the firmware does not have too. Such a piece fails to link.

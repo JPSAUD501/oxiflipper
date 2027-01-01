@@ -833,7 +833,7 @@ fn a_program_deletes_with_a_way_back_and_hears_its_number() {
     let mut port = Port::new(&[("nfc/Casa.nfc", b"card"), (".int/nfc/Casa.nfc", b"old")]);
     let mut delete = |path| {
         port.ask(&Request::FileDelete(FileDelete { path, for_good: false }))?;
-        let found = match port.device.shell.app().found() {
+        let found = match port.device.shell.app().found().message {
             JobFound::FileDelete(result) => Some(result.number),
             _ => None,
         };

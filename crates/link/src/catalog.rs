@@ -4,7 +4,7 @@
 //! message of the old protocol is here by an exhaustive match, also when no area does it yet.
 
 use oxiflipper_protocol::{
-    oxi::{Effect, Request},
+    oxi::{Effect, Operation},
     pb::HeardMainContent as Old,
 };
 
@@ -176,170 +176,166 @@ pub(crate) fn of_old<'a>(message: &Old<'a>) -> Option<Meaning<'a>> {
     })
 }
 
-pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
-    let area = match request {
-        Request::Unknown => return None,
-        Request::Hello(_) | Request::Pair(_) | Request::HistoryRead(_) => Area::Link,
-        Request::ConnectionLeave => Area::Link,
-        Request::JobGet(_) | Request::JobStop(_) | Request::EventsFollow(_) | Request::EventsLeave => Area::Link,
-        Request::Status => Area::Device,
-        Request::ScreenLook(_)
-        | Request::ScreenImage
-        | Request::ScreenChoose(_)
-        | Request::ScreenPress(_)
-        | Request::ScreenType(_) => Area::Screen,
-        Request::TagRead(_)
-        | Request::TagFacts(_)
-        | Request::TagSave(_)
-        | Request::TagEdit(_)
-        | Request::TagContents(_)
-        | Request::TagUse(_)
-        | Request::TagCopy(_)
-        | Request::IbuttonKinds
-        | Request::IbuttonSearch(_)
-        | Request::RfidKinds(_)
-        | Request::RfidUnlock(_)
-        | Request::RfidRecord(_)
-        | Request::RfidSend(_)
-        | Request::RfidAnalyze(_) => Area::Tags,
-        Request::NfcUndo(_) | Request::NfcKinds | Request::NfcEdit(_) | Request::NfcLog => Area::Tags,
-        Request::NfcOpen(_) | Request::NfcListen(_) | Request::NfcScan(_) | Request::NfcSend(_) => Area::Tags,
-        Request::PageRead(_) | Request::PageWrite(_) => Area::Tags,
-        Request::SignalSend(_)
-        | Request::SubghzListen(_)
-        | Request::SubghzFacts(_)
-        | Request::SubghzSave(_)
-        | Request::SubghzEdit(_)
-        | Request::SubghzRecord(_)
-        | Request::SubghzDecode(_)
-        | Request::SubghzFrequencies(_)
-        | Request::SubghzFind(_)
-        | Request::SubghzRepeat(_)
-        | Request::SubghzStatus
-        | Request::SubghzKinds(_)
-        | Request::SubghzCreate(_)
-        | Request::SubghzSteps(_)
-        | Request::SubghzRegion
-        | Request::SubghzEncrypt(_)
-        | Request::SubghzKeep(_)
-        | Request::SubghzSend(_) => Area::Signals,
-        Request::CardFormat(_) => Area::Format,
-        Request::AppGet(_) | Request::AppInstall(_) | Request::AppDelete(_) => Area::Apps,
-        Request::ScriptRun(_)
-        | Request::ScriptTry(_)
-        | Request::ScriptGoOn(_)
-        | Request::ScriptEnd
-        | Request::ScriptList(_)
-        | Request::ScriptCheck(_)
-        | Request::ScriptOutput => Area::Apps,
-        Request::ConnectionList(_) | Request::ConnectionForget(_) => Area::Connection,
-        Request::LoginRead | Request::LoginOpen => Area::Login,
-        Request::SettingsList(_) | Request::SettingsGet(_) | Request::SettingsSet(_) => Area::Settings,
-        Request::AlarmList | Request::AlarmSave(_) | Request::AlarmDelete(_) | Request::AlarmAnswer(_) => {
-            Area::Settings
-        }
+pub(crate) const fn of_ours(operation: Operation, target: &str) -> Meaning<'_> {
+    let area = match operation {
+        Operation::Hello | Operation::Pair | Operation::HistoryRead => Area::Link,
+        Operation::ConnectionLeave => Area::Link,
+        Operation::JobGet | Operation::JobStop | Operation::EventsFollow | Operation::EventsLeave => Area::Link,
+        Operation::Status => Area::Device,
+        Operation::ScreenLook
+        | Operation::ScreenImage
+        | Operation::ScreenChoose
+        | Operation::ScreenPress
+        | Operation::ScreenType => Area::Screen,
+        Operation::TagRead
+        | Operation::TagFacts
+        | Operation::TagSave
+        | Operation::TagEdit
+        | Operation::TagContents
+        | Operation::TagUse
+        | Operation::TagCopy
+        | Operation::IbuttonKinds
+        | Operation::IbuttonSearch
+        | Operation::RfidKinds
+        | Operation::RfidUnlock
+        | Operation::RfidRecord
+        | Operation::RfidSend
+        | Operation::RfidAnalyze => Area::Tags,
+        Operation::NfcUndo | Operation::NfcKinds | Operation::NfcEdit | Operation::NfcLog => Area::Tags,
+        Operation::NfcOpen | Operation::NfcListen | Operation::NfcScan | Operation::NfcSend => Area::Tags,
+        Operation::PageRead | Operation::PageWrite => Area::Tags,
+        Operation::SignalSend
+        | Operation::SubghzListen
+        | Operation::SubghzFacts
+        | Operation::SubghzSave
+        | Operation::SubghzEdit
+        | Operation::SubghzRecord
+        | Operation::SubghzDecode
+        | Operation::SubghzFrequencies
+        | Operation::SubghzFind
+        | Operation::SubghzRepeat
+        | Operation::SubghzStatus
+        | Operation::SubghzKinds
+        | Operation::SubghzCreate
+        | Operation::SubghzSteps
+        | Operation::SubghzRegion
+        | Operation::SubghzEncrypt
+        | Operation::SubghzKeep
+        | Operation::SubghzSend => Area::Signals,
+        Operation::CardFormat => Area::Format,
+        Operation::AppGet | Operation::AppInstall | Operation::AppDelete => Area::Apps,
+        Operation::ScriptRun
+        | Operation::ScriptTry
+        | Operation::ScriptGoOn
+        | Operation::ScriptEnd
+        | Operation::ScriptList
+        | Operation::ScriptCheck
+        | Operation::ScriptOutput => Area::Apps,
+        Operation::ConnectionList | Operation::ConnectionForget => Area::Connection,
+        Operation::LoginRead | Operation::LoginOpen => Area::Login,
+        Operation::SettingsList | Operation::SettingsGet | Operation::SettingsSet => Area::Settings,
+        Operation::AlarmList | Operation::AlarmSave | Operation::AlarmDelete | Operation::AlarmAnswer => Area::Settings,
         // It is answered at once, as all of the settings, and what takes a while is of another area.
-        Request::DeviceOff => Area::Settings,
-        Request::CardRead | Request::CardRelease | Request::CardUse | Request::CardMeasure => Area::Card,
-        Request::DeviceReset | Request::DeviceWipe => Area::FactoryReset,
-        Request::UpdateList(_) | Request::UpdateCheck(_) | Request::UpdateInstall(_) => Area::Update,
-        Request::UpdateRepair(_) | Request::UpdateLast => Area::Update,
-        Request::PartsList | Request::PartsRepair(_) => Area::Update,
-        Request::SettingsSave(_) | Request::SettingsRestore(_) => Area::Backup,
-        Request::DeviceRecovery(_) | Request::BatteryRead => Area::Power,
-        Request::FindRead | Request::FindStart | Request::FindStop | Request::FindSave(_) => Area::Find,
-        Request::PinsLook
-        | Request::PinsSet(_)
-        | Request::PinsPower(_)
-        | Request::PinsWatch(_)
-        | Request::SerialOpen(_)
-        | Request::ChipsFind
-        | Request::ChipsRead(_)
-        | Request::ChipsWrite(_)
-        | Request::SfpRead
-        | Request::DoorRead(_)
-        | Request::ModulesLook
-        | Request::SerialWrite(_)
-        | Request::SerialRead(_)
-        | Request::SerialPass(_) => Area::Pins,
-        Request::BadusbCheck(_)
-        | Request::BadusbType(_)
-        | Request::BadusbLayouts
-        | Request::BadusbAssign(_)
-        | Request::BadusbShuffle => Area::Typing,
-        Request::RegistersRead(_)
-        | Request::MemoryRead
-        | Request::TasksRead(_)
-        | Request::LogRead(_)
-        | Request::LightSet(_)
-        | Request::VibrationSet(_)
-        | Request::SoundPlay(_)
-        | Request::KeysFollow(_)
-        | Request::DisplayTest(_)
-        | Request::RadioListen(_)
-        | Request::RadioSend(_)
-        | Request::InfraredTest
-        | Request::FieldSet(_)
-        | Request::UsbLook
-        | Request::UsbSet(_)
-        | Request::CardFollow(_) => Area::Diagnostics,
-        Request::FileFind(_)
-        | Request::FileTree(_)
-        | Request::FileCopy(_)
-        | Request::FileMove(_)
-        | Request::FileUnpack(_)
-        | Request::FilePack(_)
-        | Request::DiskLend(_)
-        | Request::DiskMake(_)
-        | Request::FileDelete(_)
-        | Request::TrashList(_)
-        | Request::TrashRestore(_)
-        | Request::TrashEmpty(_) => Area::Files,
-        Request::LookThemes(_) | Request::LookCheck(_) | Request::LookUse(_) => Area::Look,
-        Request::FavoritesList(_)
-        | Request::FavoritesAdd(_)
-        | Request::FavoritesMove(_)
-        | Request::FavoritesRemove(_)
-        | Request::MenuList(_)
-        | Request::MenuAdd(_)
-        | Request::MenuMove(_)
-        | Request::MenuRemove(_)
-        | Request::MenuReset(_)
-        | Request::ArrowsList
-        | Request::ArrowsSet(_)
-        | Request::ArrowsReset
-        | Request::HomeOpen(_)
-        | Request::DolphinRead
-        | Request::DolphinSet(_)
-        | Request::DolphinGoUp
-        | Request::NoticeList
-        | Request::CrashList(_)
-        | Request::CrashRead(_)
-        | Request::CrashDelete(_) => Area::Home,
-        Request::AppList(_)
-        | Request::AppFind(_)
-        | Request::AppStart(_)
-        | Request::AppStatus
-        | Request::AppExit
-        | Request::AppSignal(_) => Area::Apps,
-        Request::LockRead | Request::LockNow(_) | Request::LockOpen => Area::Lock,
-        Request::ComputerConnect(_)
-        | Request::ComputerPress(_)
-        | Request::ComputerType(_)
-        | Request::ComputerPoint(_)
-        | Request::ComputerClick(_)
-        | Request::ComputerKeepAwake(_)
-        | Request::MeetingPress(_)
-        | Request::ComputerRead
-        | Request::ComputerLeave => Area::Computer,
-        Request::InfraredFacts(_)
-        | Request::InfraredSend(_)
-        | Request::InfraredTry(_)
-        | Request::InfraredListen(_)
-        | Request::InfraredSave(_)
-        | Request::InfraredEdit(_)
-        | Request::InfraredLibraries(_) => Area::Infrared,
+        Operation::DeviceOff => Area::Settings,
+        Operation::CardRead | Operation::CardRelease | Operation::CardUse | Operation::CardMeasure => Area::Card,
+        Operation::DeviceReset | Operation::DeviceWipe => Area::FactoryReset,
+        Operation::UpdateList | Operation::UpdateCheck | Operation::UpdateInstall => Area::Update,
+        Operation::UpdateRepair | Operation::UpdateLast => Area::Update,
+        Operation::PartsList | Operation::PartsRepair => Area::Update,
+        Operation::SettingsSave | Operation::SettingsRestore => Area::Backup,
+        Operation::DeviceRecovery | Operation::BatteryRead => Area::Power,
+        Operation::FindRead | Operation::FindStart | Operation::FindStop | Operation::FindSave => Area::Find,
+        Operation::PinsLook
+        | Operation::PinsSet
+        | Operation::PinsPower
+        | Operation::PinsWatch
+        | Operation::SerialOpen
+        | Operation::ChipsFind
+        | Operation::ChipsRead
+        | Operation::ChipsWrite
+        | Operation::SfpRead
+        | Operation::DoorRead
+        | Operation::ModulesLook
+        | Operation::SerialWrite
+        | Operation::SerialRead
+        | Operation::SerialPass => Area::Pins,
+        Operation::BadusbCheck
+        | Operation::BadusbType
+        | Operation::BadusbLayouts
+        | Operation::BadusbAssign
+        | Operation::BadusbShuffle => Area::Typing,
+        Operation::RegistersRead
+        | Operation::MemoryRead
+        | Operation::TasksRead
+        | Operation::LogRead
+        | Operation::LightSet
+        | Operation::VibrationSet
+        | Operation::SoundPlay
+        | Operation::KeysFollow
+        | Operation::DisplayTest
+        | Operation::RadioListen
+        | Operation::RadioSend
+        | Operation::InfraredTest
+        | Operation::FieldSet
+        | Operation::UsbLook
+        | Operation::UsbSet
+        | Operation::CardFollow => Area::Diagnostics,
+        Operation::FileFind
+        | Operation::FileTree
+        | Operation::FileCopy
+        | Operation::FileMove
+        | Operation::FileUnpack
+        | Operation::FilePack
+        | Operation::DiskLend
+        | Operation::DiskMake
+        | Operation::FileDelete
+        | Operation::TrashList
+        | Operation::TrashRestore
+        | Operation::TrashEmpty => Area::Files,
+        Operation::LookThemes | Operation::LookCheck | Operation::LookUse => Area::Look,
+        Operation::FavoritesList
+        | Operation::FavoritesAdd
+        | Operation::FavoritesMove
+        | Operation::FavoritesRemove
+        | Operation::MenuList
+        | Operation::MenuAdd
+        | Operation::MenuMove
+        | Operation::MenuRemove
+        | Operation::MenuReset
+        | Operation::ArrowsList
+        | Operation::ArrowsSet
+        | Operation::ArrowsReset
+        | Operation::HomeOpen
+        | Operation::DolphinRead
+        | Operation::DolphinSet
+        | Operation::DolphinGoUp
+        | Operation::NoticeList
+        | Operation::CrashList
+        | Operation::CrashRead
+        | Operation::CrashDelete => Area::Home,
+        Operation::AppList
+        | Operation::AppFind
+        | Operation::AppStart
+        | Operation::AppStatus
+        | Operation::AppExit
+        | Operation::AppSignal => Area::Apps,
+        Operation::LockRead | Operation::LockNow | Operation::LockOpen => Area::Lock,
+        Operation::ComputerConnect
+        | Operation::ComputerPress
+        | Operation::ComputerType
+        | Operation::ComputerPoint
+        | Operation::ComputerClick
+        | Operation::ComputerKeepAwake
+        | Operation::MeetingPress
+        | Operation::ComputerRead
+        | Operation::ComputerLeave => Area::Computer,
+        Operation::InfraredFacts
+        | Operation::InfraredSend
+        | Operation::InfraredTry
+        | Operation::InfraredListen
+        | Operation::InfraredSave
+        | Operation::InfraredEdit
+        | Operation::InfraredLibraries => Area::Infrared,
     };
-    let operation = request.operation()?;
-    Some(means(area, operation.effect(), operation.name(), request.target()))
+    means(area, operation.effect(), operation.name(), target)
 }

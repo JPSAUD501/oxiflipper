@@ -72,6 +72,8 @@ pub(crate) enum Group {
     ToEncrypt,
     ToMake,
     ToTeach,
+    /// The frequencies that the radio goes through.
+    ToList,
     ToLook,
 
     /// These two go on under other screens.
@@ -142,6 +144,7 @@ pub(crate) const ASKED: &[Group] = &[
     Group::ToEncrypt,
     Group::ToMake,
     Group::ToTeach,
+    Group::ToList,
     Group::ToLook,
 ];
 
@@ -180,7 +183,8 @@ impl Asked {
             Self::Encrypt { .. } => Group::ToEncrypt,
             Self::Create { .. } => Group::ToMake,
             Self::Kinds(_) | Self::Steps { .. } => Group::ToTeach,
-            Self::Frequencies(_) | Self::Find | Self::Repeat | Self::Status | Self::Region => Group::ToLook,
+            Self::Frequencies(_) => Group::ToList,
+            Self::Find | Self::Repeat | Self::Status | Self::Region => Group::ToLook,
         }
     }
 }
@@ -368,7 +372,7 @@ parts! {
     Chooses 14 [Lesson LooksForCopies]
     Searches 15 [Finder Repeater Repeated]
     SendsForProgram 16 [ToSend]
-    HearsForProgram 17 [ToHear ToKeep]
+    HearsForProgram 17 [ToHear]
     DecodesForProgram 18 [ToDecode ToTake]
     MakesForProgram 19 [ToMake]
     LooksForProgram 20 [ToLook]
@@ -380,8 +384,9 @@ parts! {
     Tunes 26 [Radio Lists Listening]
     ReadsForProgram 27 [ToRead ToEdit]
     RecordsForProgram 28 [ToRecord]
-    WritesForProgram 29 [ToSave ToEncrypt]
+    WritesForProgram 29 [ToSave ToEncrypt ToList]
     TeachesForProgram 30 [ToTeach]
+    KeepsForProgram 31 [ToKeep]
 }
 
 pub(crate) const COUNT: u8 = PARTS.len() as u8;
@@ -400,7 +405,7 @@ pub(crate) const LEADS: &[(Lead, u8)] = &[
     (Lead::Operation(Operation::SubghzFacts), ReadsForProgram::NUMBER),
     (Lead::Operation(Operation::SubghzEdit), ReadsForProgram::NUMBER),
     (Lead::Operation(Operation::SubghzListen), HearsForProgram::NUMBER),
-    (Lead::Operation(Operation::SubghzKeep), HearsForProgram::NUMBER),
+    (Lead::Operation(Operation::SubghzKeep), KeepsForProgram::NUMBER),
     (Lead::FromFile(Operation::SubghzKeep), DecodesForProgram::NUMBER),
     (Lead::Operation(Operation::SubghzRecord), RecordsForProgram::NUMBER),
     (Lead::Operation(Operation::SubghzDecode), DecodesForProgram::NUMBER),
@@ -409,7 +414,7 @@ pub(crate) const LEADS: &[(Lead, u8)] = &[
     (Lead::Operation(Operation::SubghzCreate), MakesForProgram::NUMBER),
     (Lead::Operation(Operation::SubghzSteps), TeachesForProgram::NUMBER),
     (Lead::Operation(Operation::SubghzEncrypt), WritesForProgram::NUMBER),
-    (Lead::Operation(Operation::SubghzFrequencies), LooksForProgram::NUMBER),
+    (Lead::Operation(Operation::SubghzFrequencies), WritesForProgram::NUMBER),
     (Lead::Operation(Operation::SubghzFind), LooksForProgram::NUMBER),
     (Lead::Operation(Operation::SubghzRepeat), LooksForProgram::NUMBER),
     (Lead::Operation(Operation::SubghzStatus), LooksForProgram::NUMBER),
@@ -1111,7 +1116,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
                 }
                 Change::Stay.into()
             }
-            Found::Lists(lists) if const { any::<C>(&[Group::Lists, Group::Frequency, Group::ToLook]) } => {
+            Found::Lists(lists) if const { any::<C>(&[Group::Lists, Group::Frequency, Group::ToList]) } => {
                 area.sheet.set_lists(lists);
                 Change::Moved.into()
             }

@@ -3183,6 +3183,7 @@ version = "0.1.0"
 dependencies = [
  "cortex-m",
  "oxiflipper-app",
+ "oxiflipper-area-nfc",
  "oxiflipper-design",
  "oxiflipper-device",
  "oxiflipper-modules",
@@ -3711,6 +3712,7 @@ dependencies = [
 name = "oxiflipper-header"
 version = "0.1.0"
 dependencies = [
+ "heapless",
  "proptest",
 ]
 

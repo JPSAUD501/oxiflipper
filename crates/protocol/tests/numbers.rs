@@ -2,7 +2,7 @@
 
 //! The kinds of number that no message of ours has, and that a message of someone else may have.
 
-use oxiflipper_protocol::{Broken, Read, Value, Write, Writer, read};
+use oxiflipper_protocol::{Broken, Write, Writer, fields};
 
 /// What `protoc --encode` 3.21.12 wrote for
 ///
@@ -46,22 +46,23 @@ const NUMBERS: Numbers = Numbers {
     zero: 0,
 };
 
-impl<'a> Read<'a> for Numbers {
-    fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
-        match number {
-            1 => self.a = value.fixed32()?,
-            2 => self.b = value.fixed64()?,
-            3 => self.c = f32::from_bits(value.fixed32()?),
-            4 => self.d = f64::from_bits(value.fixed64()?),
-            5 => self.e = value.signed()?,
-            6 => self.f = value.signed()?,
-            7 => self.g = value.signed()?,
-            16 => self.h = value.signed()?,
-            17 => self.zero = value.fixed32()?,
+fn read(bytes: &[u8]) -> Result<Numbers, Broken> {
+    let mut numbers = Numbers::default();
+    for field in fields(bytes) {
+        match field? {
+            (1, value) => numbers.a = value.fixed32()?,
+            (2, value) => numbers.b = value.fixed64()?,
+            (3, value) => numbers.c = f32::from_bits(value.fixed32()?),
+            (4, value) => numbers.d = f64::from_bits(value.fixed64()?),
+            (5, value) => numbers.e = value.signed()?,
+            (6, value) => numbers.f = value.signed()?,
+            (7, value) => numbers.g = value.signed()?,
+            (16, value) => numbers.h = value.signed()?,
+            (17, value) => numbers.zero = value.fixed32()?,
             _ => {}
         }
-        Ok(())
     }
+    Ok(numbers)
 }
 
 impl Write for Numbers {
@@ -80,9 +81,7 @@ impl Write for Numbers {
 
 #[test]
 fn numbers_are_those_of_protoc() {
-    let mut numbers = Numbers::default();
-    assert_eq!(read(WRITTEN, &mut numbers), Ok(()));
-    assert_eq!(numbers, NUMBERS);
+    assert_eq!(read(WRITTEN), Ok(NUMBERS));
 
     let mut buffer = [0; 64];
     let mut writer = Writer::new(&mut buffer);
@@ -93,6 +92,6 @@ fn numbers_are_those_of_protoc() {
 
 #[test]
 fn a_number_that_is_cut_is_no_number() {
-    assert_eq!(read(&WRITTEN[..4], &mut Numbers::default()), Err(Broken::Wire));
-    assert_eq!(read(&WRITTEN[..13], &mut Numbers::default()), Err(Broken::Wire));
+    assert_eq!(read(&WRITTEN[..4]), Err(Broken::Wire));
+    assert_eq!(read(&WRITTEN[..13]), Err(Broken::Wire));
 }

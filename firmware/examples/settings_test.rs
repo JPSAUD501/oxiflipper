@@ -17,7 +17,7 @@ use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::select::select;
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_time::{Duration, Instant, Ticker};
-use oxiflipper_area_settings::{Answer, Answers, Ringer, UNREADABLE};
+use oxiflipper_area_settings::{Answer, Answers};
 use oxiflipper_cc1101::{Place, Range, Rules};
 use oxiflipper_choices::{Choices, NAME};
 use oxiflipper_design::{Content, Name, Text, Touch, View};
@@ -354,12 +354,12 @@ fn switches(rules: &Rules<'_>) -> u32 {
 }
 
 /// Asks as a program does, and is wrong when the answer is another one than the shell has.
-fn ask(answer: Answer<Areas>, shell: &mut Shell<Areas>, ringer: &mut Ringer) -> Result<(), ProblemCode> {
+fn ask(answer: Answer<Areas>, shell: &mut Shell<Areas>) -> Result<(), ProblemCode> {
     const KEY: &str = "display.light";
     let request = Request::SettingsGet(SettingsGet { key: KEY });
     let (mut said, mut is) = (Text::<8>::EMPTY, Text::<8>::EMPTY);
-    answer((shell, ringer), &request, calendar::now(), &mut |reply| {
-        if let Reply::SettingsGet(found) = reply
+    answer(shell, &request, calendar::now(), &mut |reply| {
+        if let Reply::SettingsGet(found) = reply.message
             && !found.english.is_empty()
         {
             said = Text::of(found.value);
@@ -380,7 +380,7 @@ async fn run(
 ) {
     let mut ticker = Ticker::every(Duration::from_millis(50));
     let answers = Answers::FromCard(counter);
-    let (mut ringer, mut asks_at) = (Ringer::new(&UNREADABLE), Instant::MIN);
+    let mut asks_at = Instant::MIN;
     loop {
         if shell.is_locked() {
             ticker.next().await;
@@ -390,11 +390,8 @@ async fn run(
         if Instant::now() >= asks_at
             && let Some(code) = answers.code()
         {
-            let count = if code.and_then(|answer| ask(answer, shell, &mut ringer)).is_ok() {
-                &REPORT.answers
-            } else {
-                &REPORT.refusals
-            };
+            let count =
+                if code.and_then(|answer| ask(answer, shell)).is_ok() { &REPORT.answers } else { &REPORT.refusals };
             count.fetch_add(1, Relaxed);
             asks_at = Instant::now() + ASKS_AGAIN;
         }
