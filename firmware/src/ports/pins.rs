@@ -3,6 +3,7 @@
 use core::{
     cell::{Cell, RefCell},
     future::poll_fn,
+    hint::black_box,
     task::{Context, Poll, Waker, ready},
 };
 
@@ -144,6 +145,13 @@ static EARS: CriticalSectionMutex<RefCell<Ears>> =
 type Last = heapless::Vec<(Wired, Stays<ROOM>), 1>;
 
 static LAST: CriticalSectionMutex<RefCell<Last>> = CriticalSectionMutex::new(RefCell::new(Last::new()));
+
+/// For whoever starts an app. An interrupt writes to these, so they are in the firmware even where all that hears is in a
+/// [piece](crate::piece).
+#[allow(dead_code, reason = "only what drives the pins for an app comes in a piece")]
+pub fn stays() {
+    black_box(&EARS);
+}
 
 fn with_ears<R>(act: impl FnOnce(&mut Ears) -> R) -> R {
     EARS.lock(|ears| act(&mut ears.borrow_mut()))

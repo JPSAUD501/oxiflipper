@@ -3,8 +3,8 @@
 //! Runs the app from the card that is open: its memory, its cage, and what it has of the device. What it may do and when
 //! it hears of what is decided in `oxiflipper_sandbox`, and the shell comes to it through [`Door`].
 //!
-//! An app has no radio and no pin yet. What brings them is in [`AppDrivers`], beside [`Body`]. They go back when [`Host`]
-//! drops what the app had, however it ended.
+//! An app has no radio and no pin yet. What brings them is in [`Seldom`]. They go back when [`Host`] drops what the app had,
+//! however it ended.
 
 use core::{
     cell::{Cell, RefCell, RefMut},
@@ -30,12 +30,12 @@ use oxiflipper_ports::{
     mods::{Next, Refusal, Trouble},
 };
 use oxiflipper_sandbox::{
-    Allowed, Bell, Counters, Door, Drawer, Facts, Folder, Guest, Keeper, Machine, Numbers, Opening, Screen, Slots,
-    Sorter, Tally, Visit, World, apart, run,
+    Allowed, Bell, Counters, Done, Door, Drawer, Errand, Facts, Folder, Guest, Keeper, Listing, Machine, Numbers,
+    Opening, Screen, Slots, Sorter, Tally, Visit, Window, World, apart, run,
 };
 use oxiflipper_services::{battery::Reading, glow, log::Level};
 
-use super::drivers::AppDrivers;
+use super::seldom::Seldom;
 use crate::{
     arena::Arena,
     cage::{Cage, Seat},
@@ -62,6 +62,7 @@ pub struct Around {
     /// Tells the dolphin what the person did in the app.
     pub did: &'static dyn Fn(Deed),
     pub serial: Serial,
+    pub seldom: Seldom,
 }
 
 /// What an app locks with.
@@ -227,6 +228,14 @@ impl Machine for &'static Host {
         Some(work.pinned().await)
     }
 
+    fn list(&self, listing: Listing<'_>) -> impl Future<Output = Option<Result<u16, Trouble>>> {
+        self.around.seldom.list(listing)
+    }
+
+    fn errand(&self, errand: Errand<'_>) -> impl Future<Output = Option<Result<Done, Trouble>>> {
+        self.around.seldom.errand(errand)
+    }
+
     fn language(&self) -> Language {
         (self.around.likes)().language
     }
@@ -247,30 +256,33 @@ impl Machine for &'static Host {
             numbers.fill(&mut start);
         }
         let Likes { language, turn, .. } = (host.around.likes)();
-        let visit = Kept::new(host.arena, || Visit::new(&host.bell, host, language, turn)).ok_or(TOO_BIG)?;
+        let (id, allowed, rights) = (opening.id(), opening.allowed(), opening.rights());
+        let visit = Kept::new(host.arena, || Visit::new(&host.bell, host, language, turn, rights)).ok_or(TOO_BIG)?;
         let voice = Kept::new(host.arena, || Voice::new(host.arena)).ok_or(TOO_BIG)?;
         let body = Body::new(host);
-        let (id, allowed, rights) = (opening.id(), opening.allowed(), opening.rights());
         let hands = Hands { around: &host.around, body: &body, numbers, id, locks: host.locks, allowed };
         let home = opening.home()?;
-        let mut guest = Kept::new(host.arena, || {
-            Guest::new(cage, home, &*voice, hands, visit.screen()).with_drivers(AppDrivers, rights, rights)
-        })
-        .ok_or(TOO_BIG)?;
+        let mut guest =
+            Kept::new(host.arena, || Guest::new(cage, home, &*voice, hands, visit.screen(), visit.window()))
+                .ok_or(TOO_BIG)?;
         let _opened = Opened::new(host, &visit);
         let world = Outside { around: &host.around, voice: &voice, body: &body };
         let app = apart(|| run(&mut guest, &visit, &world, opening.file(), u32::from_le_bytes(start)));
         let app = select(app, calendar::when_set(|| visit.clock_set()));
-        match select4(app, voice.run(&host.shared.speaker), body.blink(), body.vibrate()).await {
-            Either4::First(Either::First(Ok(next))) => {
+        // They are there before the app says its first word.
+        let drivers = select(host.around.seldom.serve(id, visit.window()), voice.run(&host.shared.speaker));
+        match select4(drivers, app, body.blink(), body.vibrate()).await {
+            Either4::Second(Either::First(Ok(next))) => {
                 Ok(next.map(|next| Next { file: next.file, comes_back: next.comes_back }))
             }
-            Either4::First(Either::First(Err(end))) => {
+            Either4::Second(Either::First(Err(end))) => {
                 log::say!(Level::Warning, "mods", "{id} ended by itself: {end:?}");
                 Err(Trouble::Refused(Refusal::Broke))
             }
-            Either4::First(Either::Second(never)) => match never {},
-            Either4::Second(never) | Either4::Third(never) | Either4::Fourth(never) => match never {},
+            Either4::Second(Either::Second(never))
+            | Either4::First(Either::First(never) | Either::Second(never))
+            | Either4::Third(never)
+            | Either4::Fourth(never) => match never {},
         }
     }
 
@@ -283,15 +295,14 @@ impl Machine for &'static Host {
         let mut seed = [0; 32];
         let numbers = host.shared.random.fill(&mut seed).await.is_ok().then(|| Numbers::new(seed));
         let screen = Kept::new(host.arena, Screen::new).ok_or(TOO_BIG)?;
+        let window = Kept::new(host.arena, Window::shut).ok_or(TOO_BIG)?;
         let (voice, body) = (Kept::new(host.arena, || Voice::new(host.arena)).ok_or(TOO_BIG)?, Body::new(host));
-        let (id, allowed, rights) = (opening.id(), opening.allowed(), opening.rights());
+        let (id, allowed) = (opening.id(), opening.allowed());
         let hands = Hands { around: &host.around, body: &body, numbers, id, locks: host.locks, allowed };
         let home = opening.home()?;
         // Of the same type as the one that is open, or the flash has all of it twice.
-        let mut guest = Kept::new(host.arena, || {
-            Guest::new(cage, home, &*voice, hands, &screen).with_drivers(AppDrivers, rights, rights)
-        })
-        .ok_or(TOO_BIG)?;
+        let mut guest =
+            Kept::new(host.arena, || Guest::new(cage, home, &*voice, hands, &screen, &window)).ok_or(TOO_BIG)?;
         let Likes { language, turn, .. } = (host.around.likes)();
         let now = Outside { around: &host.around, voice: &voice, body: &body }.now(language, turn);
         let mut hear = |fact: oxiflipper_design::Fact<'_>| facts.add(fact);

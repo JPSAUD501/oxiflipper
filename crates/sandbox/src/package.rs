@@ -6,6 +6,7 @@ use oxiflipper_calls::{Card, DESK, LONGEST_CARD, OLDEST, VERSION};
 use oxiflipper_hash::Sha256;
 use oxiflipper_kit::Rights;
 use oxiflipper_modules::{Bytes, Mover, Unfilled, fill};
+use oxiflipper_stays::Stays;
 
 use crate::{
     cage::Placed,
@@ -275,6 +276,9 @@ pub struct Allowed {
     first: [u8; 32],
     rights: Rights,
 }
+
+// The rights are bits, and the rest is bytes.
+impl Stays for Allowed {}
 
 impl Allowed {
     pub const LENGTH: usize = 66;

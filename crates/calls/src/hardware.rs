@@ -44,7 +44,7 @@ crosses_as!(Refusal {
 
 crosses_as!(By { 0 => App(part), 1 => Module, 2 => Other });
 
-crosses_as!(Missing { 0 => Radio, 1 => Card, 2 => Computer, 3 => Chip, 4 => File });
+crosses_as!(Missing { 0 => Radio, 1 => Card, 2 => Computer, 3 => Chip, 4 => File, 5 => Memory, 6 => Driver });
 
 crosses_as!(Ban { 0 => Right(right), 1 => Key, 2 => Person, 3 => Region, 4 => Locked, 5 => Airtime { minutes } });
 

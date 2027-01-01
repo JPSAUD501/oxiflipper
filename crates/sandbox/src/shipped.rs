@@ -6,6 +6,7 @@ use oxiflipper_calls::{Reader, Writer};
 use oxiflipper_design::{Line, inside, is_same_name};
 use oxiflipper_kit::{Entry, Trouble};
 use oxiflipper_ports::{Files as Card, Folder};
+use oxiflipper_stays::Stays;
 
 use crate::files::trouble;
 
@@ -60,7 +61,7 @@ impl Listed<'_> {
 }
 
 /// Where the list is in a package. [`Package::shelf`](crate::Package::shelf) knows it.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Shelf(pub(crate) Range<u64>);
 
 /// The files that come with an app, in the package that it was opened from.

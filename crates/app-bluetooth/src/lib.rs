@@ -15,6 +15,7 @@
 #![forbid(unsafe_code)]
 
 mod guard;
+mod port;
 mod radio;
 mod waiting;
 

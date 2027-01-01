@@ -10,7 +10,7 @@ use embassy_stm32::gpio;
 use embassy_time::Timer;
 use oxiflipper_edges::{Is, Row as Bytes};
 use oxiflipper_header::{Duty, Scale, nearest};
-use oxiflipper_kit::{Ban, BitShape, Drive, Lasts, PULSES, Pull, Shift};
+use oxiflipper_kit::{Ban, BitShape, Drive, Lasts, Missing, PULSES, Pull, Shift};
 
 use super::*;
 use crate::{
@@ -179,7 +179,7 @@ impl Gather {
 /// Where a word, or a value of DMA, can begin.
 fn block(arena: &'static Arena, size: usize) -> Result<Block<'static>, Refusal> {
     let layout = Layout::from_size_align(size.max(4), 4).map_err(|_| Refusal::NotPossible)?;
-    arena.block(layout).ok_or(Refusal::NotPossible)
+    arena.block(layout).ok_or(Refusal::Missing(Missing::Memory))
 }
 
 impl AppWires {
@@ -309,10 +309,10 @@ impl AppWires {
                 Gather { pin, is, block: block(self.arena, room)?, length: 0 }
             }
         };
-        gather.add(bytes)?;
-        if is == Is::Pulses && gather.length > PULSES * 4 {
+        if is == Is::Pulses && gather.length + bytes.len() > PULSES * 4 {
             return Err(Refusal::NotPossible);
         }
+        gather.add(bytes)?;
         if goes_on {
             state.gather = Some(gather);
             return Ok(());

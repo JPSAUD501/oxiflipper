@@ -37,7 +37,7 @@ use oxiflipper_kit::{
 use oxiflipper_modules::Bytes;
 use oxiflipper_parts::{identity::Panel, keys::Contacts};
 use oxiflipper_ports::{Files, Folder};
-use oxiflipper_sandbox::{Checked, End, Guest, Home, Now, Screen, Slots, load};
+use oxiflipper_sandbox::{Checked, End, Guest, Home, Now, Screen, Slots, Window, load};
 use oxiflipper_storage::{Error, File};
 
 #[path = "../src/arena.rs"]
@@ -401,10 +401,15 @@ async fn open(place: &mut Place, cards: &AppCards<'static, Device>, name: &str) 
     block.bytes()[stack.clone()].fill(PAINT);
     let files = defmt::unwrap!(Home::new(Files::new(card), name, rights, None));
     let cage = defmt::unwrap!(Cage::new(seat, block, &placed));
-    let guest = Guest::new(cage, files, Mute, Mute, screen).with_drivers(cards.hand(), rights, rights);
+    let window = &Window::new(rights, rights);
+    let guest = Guest::new(cage, files, Mute, Mute, screen, window);
     LONGEST.store(0, Relaxed);
     say!("{name} opens");
-    let end = play(guest, screen, cards).await;
+    let mut heard = Heard::new();
+    let end = match select(cards.serve(window, &mut heard), play(guest, screen, cards)).await {
+        Either::First(never) => match never {},
+        Either::Second(end) => end,
+    };
     // The same memory again, which nobody wrote since.
     let used = arena.block(layout).map(|mut block| {
         let stack = &block.bytes()[stack];
@@ -414,23 +419,22 @@ async fn open(place: &mut Place, cards: &AppCards<'static, Device>, name: &str) 
     end
 }
 
-type Open<'a> = Guest<'a, Cage<'a>, Home<'a>, Mute, Mute, oxiflipper_app_cards::Hand<'a, 'static, Device>>;
+type Open<'a> = Guest<'a, Cage<'a>, Home<'a>, Mute, Mute>;
 
 async fn play(mut guest: Open<'_>, screen: &Screen, cards: &AppCards<'static, Device>) -> Option<End> {
     // What the person does while the app is busy waits for it, and Back ends what it sends without it.
     let touches: Channel<CriticalSectionRawMutex, Touch, 8> = Channel::new();
-    // The guest is busy with the app, so it hears of these before the next thing that it does.
-    let (is_locked, left) = (Cell::new(false), Cell::new(None));
+    let window = guest.window();
     let hands = async {
-        let mut has_ended = false;
+        let (mut is_locked, mut has_ended) = (false, false);
         loop {
             let touch = match KEYS.receive().await {
                 (Key::Left, true) => {
-                    is_locked.set(!is_locked.get());
-                    cards.lock(is_locked.get());
-                    say!("{}", if is_locked.get() { "locked" } else { "unlocked" });
+                    is_locked = !is_locked;
+                    window.lock(is_locked);
+                    say!("{}", if is_locked { "locked" } else { "unlocked" });
                     Timer::after_millis(20).await;
-                    if is_locked.get() {
+                    if is_locked {
                         say_what_is_not_at_rest();
                     }
                     continue;
@@ -442,8 +446,7 @@ async fn play(mut guest: Open<'_>, screen: &Screen, cards: &AppCards<'static, De
                 (Key::Back, true) => {
                     has_ended = cards.sending().is_some();
                     if has_ended {
-                        cards.leave(Leaves::Back);
-                        left.set(Some(Leaves::Back));
+                        window.leaves(Leaves::Back);
                         say!("Back ended what was sent");
                         Timer::after_millis(20).await;
                         say_what_is_not_at_rest();
@@ -453,7 +456,7 @@ async fn play(mut guest: Open<'_>, screen: &Screen, cards: &AppCards<'static, De
                 (Key::Back, false) if has_ended => continue,
                 (Key::Right | Key::Down, false) | (Key::Ok, true) => continue,
                 (Key::Ok, false) => {
-                    cards.key_up();
+                    window.key_up();
                     Touch::Press(Key::Ok)
                 }
                 (Key::Back, false) => Touch::Release(Key::Back),
@@ -463,7 +466,6 @@ async fn play(mut guest: Open<'_>, screen: &Screen, cards: &AppCards<'static, De
         }
     };
     let app = pin!(async {
-        let mut room = Heard::new();
         let has_changed = Cell::new(true);
         let hear = |did: Did<'_>| {
             has_changed.set(did != Did::Stay);
@@ -482,16 +484,11 @@ async fn play(mut guest: Open<'_>, screen: &Screen, cards: &AppCards<'static, De
                         None => core::future::pending().await,
                     }
                 };
-                let next = select3(touches.receive(), wakes, cards.next(&mut room)).await;
-                guest.lock(is_locked.get());
-                if let Some(how) = left.take() {
-                    guest.leaves(how);
-                }
-                match next {
-                    Either3::First(Touch::Release(Key::Back)) => break Event::Back,
-                    Either3::First(touch) => break Event::Touch { touch, is_ok: touch == Touch::Press(Key::Ok) },
-                    Either3::Second(()) => break Event::Wake,
-                    Either3::Third(news) => _ = guest.news(&news, now(), hear).await?,
+                match select3(window.comes(), touches.receive(), wakes).await {
+                    Either3::First(()) => _ = guest.come(now(), hear).await?,
+                    Either3::Second(Touch::Release(Key::Back)) => break Event::Back,
+                    Either3::Second(touch) => break Event::Touch { touch, is_ok: touch == Touch::Press(Key::Ok) },
+                    Either3::Third(()) => break Event::Wake,
                 };
             };
         }

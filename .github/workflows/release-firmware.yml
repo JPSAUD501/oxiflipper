@@ -7,7 +7,7 @@ on:
   workflow_call:
   workflow_dispatch:
   pull_request:
-    paths: ["tools/release/**", "tools/bundle/**", ".github/workflows/release-firmware.yml"]
+    paths: ["tools/release/**", "tools/bundle/**", "tools/cut/**", "tools/modules/**", ".github/workflows/release-firmware.yml"]
 
 permissions:
   contents: read

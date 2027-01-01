@@ -1,23 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! What is looked up of one mod, and what changes one.
+
 use embassy_futures::select::{Either, select};
 use oxiflipper_calls::LONGEST_CARD;
 use oxiflipper_design::{Line, Text};
-use oxiflipper_kit::{Group, Right as KitRight, Rights as KitRights};
+use oxiflipper_kit::{Group, License, Right as KitRight, Rights as KitRights};
 use oxiflipper_ports::{
     Files, Slot,
-    mods::{About, Answer, Delete, Installed, Key, Kin, Listed, Refusal, Right, Rights, Trouble, Trust, Wiring},
+    mods::{About, Answer, Delete, Installed, Key, Kin, Refusal, Right, Rights, Trouble, Trust, Wiring},
 };
 use oxiflipper_storage::Error;
 use oxiflipper_trash::{Put, Who, clear, find_free, is_same, make_way, measure, put, room, split};
 
 use super::{
-    APPS, DATA, Keeper, Machine, OWN,
-    counter::{Counter, Item, Question, Reply, Target},
-    file::{self, Reader, both, is_listed, kit_right, license, trouble},
+    APPS, DATA, Done, Errand, OWN,
+    counter::{Deed, Item, Question, Target},
+    file::{self, Reader, both, file_bytes, is_listed, trouble},
     grants::{Grant, HomeName, Known},
+    index::path_of,
     path,
-    record::Record,
 };
 use crate::{
     apart::apart,
@@ -37,69 +39,46 @@ enum Said {
     Allowed(Right, bool),
 }
 
-impl<M: Machine> Keeper<'_, M> {
-    /// All that only reads, or that is one change.
-    pub(super) async fn answer(&mut self, counter: &Counter, question: Question) -> Result<Answer, Trouble> {
-        match question {
-            Question::Folders => {
+impl Errand<'_> {
+    /// One that changes something for good ends by itself when nobody waits for it any more, as soon as it can.
+    pub async fn work(self) -> Result<Done, Trouble> {
+        let Question::Deed(deed) = self.question else { return Err(Trouble::Failed) };
+        if let Deed::About(Target::Path(path)) = deed {
+            return self.show(path.as_str()).await.map(Done::Answer);
+        }
+        let count = match self.index.count(self.card, self.language).await? {
+            Ok(count) => count,
+            Err(digest) => return Ok(Done::Unlisted(digest)),
+        };
+        let answer = match deed {
+            Deed::About(Target::Key(key)) => self.show(self.path_of(count, key).await?.as_str()).await,
+            Deed::About(Target::Path(path)) => self.show(path.as_str()).await,
+            Deed::Trust { key, kin } => self.hear(count, key, Said::Yes(*kin)).await,
+            Deed::Allow { key, right, is_allowed } => self.hear(count, key, Said::Allowed(*right, *is_allowed)).await,
+            Deed::Install { from, folder, is_unsigned } => {
                 self.index.look_again();
-                self.each(async |_, record| {
-                    if let Some(group) = Text::whole(record.group()).filter(|_| record.is_first)
-                        && !record.group().is_empty()
-                    {
-                        counter.offer(Item::Folder(group)).await;
-                    }
-                })
-                .await
+                self.install(count, from.as_str(), folder.as_str(), *is_unsigned).await.map(Answer::Installed)
             }
-            Question::List { is_first } => {
-                if is_first {
-                    self.index.look_again();
-                }
-                self.each(async |files, record| {
-                    // Only of those that are shown somebody looks how large their files are.
-                    if counter.offer(Item::Row(record.clone())).await == Reply::Wants
-                        && let Some(key) = record.key()
-                    {
-                        let Record { name, icon, bytes, refused, folder, .. } = record;
-                        let its = file_bytes(files, folder.as_str()).await.unwrap_or_default();
-                        let listed = Listed { key, name, icon, bytes: bytes.saturating_add(its), refused };
-                        counter.offer(Item::Listed(listed)).await;
-                    }
-                })
-                .await
+            Deed::Delete { key, how } => {
+                self.index.look_again();
+                self.delete(count, key, *how).await.map(Answer::Trashed)
             }
-            Question::About(target) => {
-                let path = match &target {
-                    Target::Key(key) => self.path_of(key).await?,
-                    Target::Path(path) => path.clone(),
-                };
-                let about = self.about(path.as_str()).await?;
-                counter.offer(Item::About(about)).await;
-                Ok(Answer::Done)
-            }
-            Question::Trust { key, kin } => self.hear(&key, Said::Yes(kin)).await,
-            Question::Allow { key, right, is_allowed } => self.hear(&key, Said::Allowed(right, is_allowed)).await,
-            // No script waits here. Whoever runs them has their end.
-            Question::Explain { protocol, file } => self.explain(counter, protocol, &file).await.map(|()| Answer::Done),
-            Question::Open(_) | Question::Install { .. } | Question::Delete { .. } => Err(Trouble::Failed),
-        }
+        };
+        answer.map(Done::Answer)
     }
 
-    /// Goes through the list, and gives how many there are.
-    async fn each(&mut self, mut each: impl AsyncFnMut(&mut Files<'_>, Record)) -> Result<Answer, Trouble> {
-        let count = self.count().await?;
-        let mut files = Files::new(self.card);
-        let mut list = self.index.open(&mut files).await?;
-        for at in 0..count {
-            let record = self.index.read(&mut files, &mut list, at).await?;
-            each(&mut files, record).await;
-        }
-        Ok(Answer::Count(count))
+    async fn path_of(&self, count: u16, key: &Key) -> Result<Line, Trouble> {
+        path_of(self.card, count, key).await
     }
 
-    async fn about(&mut self, whole: &str) -> Result<About, Trouble> {
-        let language = self.machine.language();
+    async fn show(&self, path: &str) -> Result<Answer, Trouble> {
+        let about = self.about(path).await?;
+        self.counter.offer(Item::About(about)).await;
+        Ok(Answer::Done)
+    }
+
+    async fn about(&self, whole: &str) -> Result<About, Trouble> {
+        let language = self.language;
         let place = path(whole).map_err(trouble)?;
         let mut file = Reader::open(self.card, place).await.map_err(trouble)?;
         let mut room = [0; LONGEST_CARD];
@@ -149,8 +128,8 @@ impl<M: Machine> Keeper<'_, M> {
         })
     }
 
-    async fn hear(&mut self, key: &Key, said: Said) -> Result<Answer, Trouble> {
-        let whole = self.path_of(key).await?;
+    async fn hear(&self, count: u16, key: &Key, said: Said) -> Result<Answer, Trouble> {
+        let whole = self.path_of(count, key).await?;
         self.keep(whole.as_str(), said).await.map(|()| Answer::Done)
     }
 
@@ -178,39 +157,32 @@ impl<M: Machine> Keeper<'_, M> {
                 };
                 // It may open. What it may do besides that is asked for each right.
                 let allowed = checked.allow(KitRights::NONE, before.as_ref());
-                Grant::new(card.id, folder, Text::of(both(card.name, self.machine.language())), allowed)
+                Grant::new(card.id, folder, Text::of(both(card.name, self.language)), allowed)
             }
             Said::Allowed(right, is_allowed) => {
                 let own = known.own().filter(|own| !own.is_deleted).ok_or(Trouble::Unsigned)?;
-                let rights = file::with(own.allowed.rights(), kit_right(right), is_allowed);
+                let rights = with(own.allowed.rights(), kit_right(right), is_allowed);
                 Grant { allowed: checked.allow(rights, Some(&own.allowed)), ..own.clone() }
             }
         };
         self.grants.keep(&mut files, &grant).await.map_err(trouble)
     }
 
-    pub(super) async fn install(
-        &mut self,
-        counter: &Counter,
-        from: &str,
-        group: &str,
-        is_unsigned: bool,
-    ) -> Result<Installed, Trouble> {
+    async fn install(&self, count: u16, from: &str, group: &str, is_unsigned: bool) -> Result<Installed, Trouble> {
         let name = split(from).1;
         if !is_listed(name) || group.contains(['/', '\\']) || group.starts_with('.') {
             return Err(Trouble::Failed);
         }
         // Until it is checked nothing of the card changes, so there it can stop.
-        let copied = select(apart(|| self.bring(counter, from, is_unsigned)), counter.given_up()).await;
+        let copied = select(apart(|| self.bring(from, is_unsigned)), self.counter.given_up()).await;
         let installed = match copied {
-            Either::First(Ok(new)) => apart(|| self.put_in(counter, new, group, name)).await,
+            Either::First(Ok(new)) => apart(|| self.put_in(count, new, group, name)).await,
             Either::First(Err(trouble)) => Err(trouble),
             Either::Second(()) => Err(Trouble::Failed),
         };
         if installed.is_err() {
             let _ = self.throw_away().await;
         }
-        self.index.look_again();
         installed
     }
 
@@ -222,7 +194,7 @@ impl<M: Machine> Keeper<'_, M> {
     }
 
     /// Copies it to where nobody looks, and checks the copy.
-    async fn bring(&mut self, counter: &Counter, from: &str, is_unsigned: bool) -> Result<Installed, Trouble> {
+    async fn bring(&self, from: &str, is_unsigned: bool) -> Result<Installed, Trouble> {
         let mut file = Reader::open(self.card, path(from).map_err(trouble)?).await.map_err(trouble)?;
         let total = file.size();
         let mut room = [0; LONGEST_CARD];
@@ -247,7 +219,7 @@ impl<M: Machine> Keeper<'_, M> {
             let next = total.min(done + PIECE);
             saving.copy(&mut old, done.into()..next.into()).await.map_err(trouble)?;
             done = next;
-            counter.show(Item::Progress(done, total));
+            self.counter.show(Item::Progress(done, total));
         }
         saving.finish().await.map_err(trouble)?;
         let mut file = Reader::open(self.card, path(NEW).map_err(trouble)?).await.map_err(trouble)?;
@@ -259,15 +231,9 @@ impl<M: Machine> Keeper<'_, M> {
     }
 
     /// This one gets its place, and then the one from before goes to the trash. So whatever goes wrong, there is one.
-    async fn put_in(
-        &mut self,
-        counter: &Counter,
-        new: Installed,
-        group: &str,
-        name: &str,
-    ) -> Result<Installed, Trouble> {
+    async fn put_in(&self, count: u16, new: Installed, group: &str, name: &str) -> Result<Installed, Trouble> {
         let key = Key::Mod(new.id.clone());
-        let old = match self.path_of(&key).await {
+        let old = match self.path_of(count, &key).await {
             Ok(path) => Some(path),
             Err(Trouble::NotFound) => None,
             Err(trouble) => return Err(trouble),
@@ -277,7 +243,7 @@ impl<M: Machine> Keeper<'_, M> {
         let mut replaced = None;
         if let Some(old) = &old {
             replaced = Some(self.version_of(old.as_str()).await);
-            if let Err(error) = self.throw(counter, old.as_str(), None).await {
+            if let Err(error) = self.throw(old.as_str(), None).await {
                 let _ = files.delete(path(whole.as_str()).map_err(trouble)?).await;
                 return Err(trouble(error));
             }
@@ -328,14 +294,14 @@ impl<M: Machine> Keeper<'_, M> {
     /// Puts the file of a mod in the trash, with its own files when they go too, and gives its number there. A file of which
     /// the card does not know where it is has nothing in it that could come back, and is only deleted. Nobody can read there
     /// which files are its own.
-    async fn throw(&self, counter: &Counter, whole: &str, with: Option<&str>) -> Result<Option<u32>, Error> {
+    async fn throw(&self, whole: &str, with: Option<&str>) -> Result<Option<u32>, Error> {
         let mut files = Files::new(self.card);
         let mut bytes = measure(&mut files, whole, &mut |_| {}).await?.bytes;
         if let Some(with) = with {
             bytes = bytes.saturating_add(measure(&mut files, with, &mut |_| {}).await?.bytes);
         }
         let space = Slot::new(self.card).space().await?;
-        let who = if self.counters.is_front(counter) { Who::Person } else { Who::Program(Text::default()) };
+        let who = if self.is_front { Who::Person } else { Who::Program(Text::default()) };
         let thing = Put { path: whole, parts: &[], with, who: &who, when: self.clock.date(), bytes, favorite: None };
         match put(&mut files, thing, room(space.total)).await {
             Err(Error::Corrupt) if with.is_none() => files.delete(path(whole)?).await.map(|()| None),
@@ -343,30 +309,27 @@ impl<M: Machine> Keeper<'_, M> {
         }
     }
 
-    pub(super) async fn delete(&mut self, counter: &Counter, key: &Key, how: Delete) -> Result<Option<u32>, Trouble> {
-        let count = self.count().await?;
+    async fn delete(&self, count: u16, key: &Key, how: Delete) -> Result<Option<u32>, Trouble> {
         let mut files = Files::new(self.card);
-        let record = self.index.find(&mut files, count, key).await?;
-        let whole = Line::from_format(format_args!("{APPS}/{}", record.path.as_str()));
+        let whole = self.path_of(count, key).await?;
         let known = self.known_of(whole.as_str()).await?;
         let home = match &known.folder {
             Some(folder) if !how.keeps_files => home_of(&mut files, folder).await.map_err(trouble)?,
             _ => None,
         };
-        self.index.look_again();
 
         let number = if how.is_for_good {
             if let Some(home) = &home {
                 clear(&mut files, home.as_str(), &mut |_| {}).await.map_err(trouble)?;
             }
-            counter.show(Item::Progress(1, 2));
+            self.counter.show(Item::Progress(1, 2));
             files.delete(path(whole.as_str()).map_err(trouble)?).await.map_err(trouble)?;
             None
         } else {
             let with = home.as_ref().map(Line::as_str);
-            self.throw(counter, whole.as_str(), with).await.map_err(trouble)?
+            self.throw(whole.as_str(), with).await.map_err(trouble)?
         };
-        counter.show(Item::Progress(2, 2));
+        self.counter.show(Item::Progress(2, 2));
         if let Some(own) = known.own() {
             // Its folder and its key are its own for as long as it can come back, or its files are there.
             let _ = if how.is_for_good && home_of(&mut files, &own.folder).await == Ok(None) {
@@ -404,16 +367,6 @@ async fn home_of(files: &mut Files<'_>, folder: &HomeName) -> Result<Option<Line
     }
 }
 
-/// How much is in the folder of a mod. None when there is nothing.
-async fn file_bytes(files: &mut Files<'_>, folder: &str) -> Option<u32> {
-    if folder.is_empty() {
-        return None;
-    }
-    let home = Line::from_format(format_args!("{DATA}/{folder}"));
-    let all = measure(files, home.as_str(), &mut |_| {}).await.ok()?;
-    (all.files > 0).then(|| u32::try_from(all.bytes).unwrap_or(u32::MAX))
-}
-
 /// A file that says nothing about itself has only its name.
 fn unknown(whole: &str, bytes: u32, refusal: Refusal) -> About {
     let name = split(whole).1;
@@ -439,4 +392,39 @@ fn unknown(whole: &str, bytes: u32, refusal: Refusal) -> About {
         path: Text::of(whole),
         refused: Some(refusal),
     }
+}
+
+/// The names of licenses are the same in every language.
+fn license(license: Option<License>) -> &'static str {
+    match license {
+        None => "",
+        Some(License::Gpl3) => "GPL 3.0",
+        Some(License::Lgpl3) => "LGPL 3.0",
+        Some(License::Mit) => "MIT",
+        Some(License::Bsd2) => "BSD 2-Clause",
+        Some(License::Bsd3) => "BSD 3-Clause",
+        Some(License::Apache2) => "Apache 2.0",
+        Some(License::PublicDomain) => "Public domain",
+    }
+}
+
+const fn kit_right(right: Right) -> KitRight {
+    match right {
+        Right::Keyboard => KitRight::Keyboard,
+        Right::AllFiles => KitRight::AllFiles,
+        Right::Write => KitRight::Write,
+        Right::Pins => KitRight::Pins,
+        Right::Radio => KitRight::Radio,
+        Right::Card => KitRight::Card,
+        Right::Internet => KitRight::Internet,
+        Right::Accessory => KitRight::Accessory,
+        Right::Terminal => KitRight::Terminal,
+        Right::Identity => KitRight::Identity,
+    }
+}
+
+/// These rights, with this one or without it.
+fn with(rights: KitRights, right: KitRight, is_allowed: bool) -> KitRights {
+    let others = rights.iter().filter(|other| *other != right);
+    others.chain(is_allowed.then_some(right)).fold(KitRights::NONE, KitRights::with)
 }

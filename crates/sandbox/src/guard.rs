@@ -156,24 +156,23 @@ impl Guard {
         }
     }
 
-    pub fn check(&self, asks: &dyn Rules, press: &dyn Fn() -> Press) -> Result<(), Refusal> {
-        if let Some(takes) = asks.takes(self.named) {
-            self.has(takes, press)?;
-        }
-        if asks.is_possible() { Ok(()) } else { Err(Refusal::NotPossible) }
+    /// None is that it hangs on what the key does, which takes a while to find out.
+    pub fn check(&self, asks: &dyn Rules, press: Option<Press>) -> Option<Result<(), Refusal>> {
+        let has = asks.takes(self.named).map_or(Some(Ok(())), |takes| self.has(takes, press))?;
+        Some(has.and_then(|()| if asks.is_possible() { Ok(()) } else { Err(Refusal::NotPossible) }))
     }
 
-    fn has(&self, takes: Takes, press: &dyn Fn() -> Press) -> Result<(), Refusal> {
+    fn has(&self, takes: Takes, press: Option<Press>) -> Option<Result<(), Refusal>> {
         let Takes { part, right, nature, needs } = takes;
         let begun = self.begun[part as usize];
         let goes_on = needs == Needs::Begun && begun == Some(nature) || needs == Needs::Any && begun.is_some();
         // To send with a radio or to be a card, what counts is the key. To type takes both.
         let is_let = self.given.has(right) || nature == Nature::Sends && right != Right::Keyboard || goes_on;
         if !(self.named.has(right) && is_let) {
-            return Err(Refusal::NotAllowed(Ban::Right(right)));
+            return Some(Err(Refusal::NotAllowed(Ban::Right(right))));
         }
         if self.is_locked {
-            return Err(Refusal::NotAllowed(Ban::Locked));
+            return Some(Err(Refusal::NotAllowed(Ban::Locked)));
         }
         let has_key = match needs {
             Needs::Begun => goes_on,
@@ -181,11 +180,11 @@ impl Guard {
             _ if !self.needs_key(takes) => true,
             _ if !self.is_key_left(takes) => false,
             _ => {
-                let press = press();
+                let press = press?;
                 press.sends && (press.commits || needs != Needs::Final)
             }
         };
-        if has_key { Ok(()) } else { Err(Refusal::NotAllowed(Ban::Key)) }
+        Some(if has_key { Ok(()) } else { Err(Refusal::NotAllowed(Ban::Key)) })
     }
 
     /// Whether it takes a key of its own, after what the ones before it began.

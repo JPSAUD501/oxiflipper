@@ -23,8 +23,8 @@ use oxiflipper_ports::{
 };
 use oxiflipper_pretend::{Device, Tasks, run as wait};
 use oxiflipper_sandbox::{
-    Bell, Counters, Door, Facts, Files as _, Guest, Head, Keeper, List, Listed, Machine, Opening, Piece, Pieces, Sizes,
-    Sorter, Tally, Visit, run,
+    Bell, Counters, Done, Door, Errand, Facts, Files as _, Guest, Head, Keeper, List, Listed, Listing, Machine,
+    Opening, Piece, Pieces, Sizes, Sorter, Tally, Visit, run,
 };
 use oxiflipper_storage::{Stamp, Storage};
 use puppet::{Does, Memory, Mute, Outside, Puppet};
@@ -142,6 +142,14 @@ impl Machine for Fake<'_> {
         Some(make().await)
     }
 
+    async fn list(&self, listing: Listing<'_>) -> Option<Result<u16, Trouble>> {
+        Some(listing.make().await)
+    }
+
+    async fn errand(&self, errand: Errand<'_>) -> Option<Result<Done, Trouble>> {
+        Some(errand.perform().await)
+    }
+
     fn language(&self) -> Language {
         Language::English
     }
@@ -165,7 +173,7 @@ impl Machine for Fake<'_> {
             self.log.borrow_mut().push(format!("with {file}, of {size} bytes"));
         }
         home.save("it.txt", oxiflipper_kit::Over::Itself, &mut Once(Some(b"it"))).await.expect("it has room");
-        let visit = Rc::new(Visit::new(self.shell, self.memory, Language::English, Turn::Landscape));
+        let visit = Rc::new(Visit::new(self.shell, self.memory, Language::English, Turn::Landscape, opening.rights()));
         *self.visit.borrow_mut() = Some(visit.clone());
         let is_lent = Cell::new(false);
         let world = Outside { clock: &self.device.clock, is_lent: &is_lent };
@@ -173,7 +181,7 @@ impl Machine for Fake<'_> {
             Event::Back => Does::Says(Did::Closed),
             _ => Does::Says(Did::Moved),
         });
-        let mut guest = Guest::new(puppet, home, Mute, Mute, visit.screen());
+        let mut guest = Guest::new(puppet, home, Mute, Mute, visit.screen(), visit.window());
         let end = run(&mut guest, &visit, &world, opening.file(), 0).await;
         self.visit.borrow_mut().take();
         self.log.borrow_mut().push("closed".into());

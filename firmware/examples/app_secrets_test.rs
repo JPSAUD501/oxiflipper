@@ -26,7 +26,7 @@ use oxiflipper_kit::{
 };
 use oxiflipper_modules::Bytes;
 use oxiflipper_ports::{Card, Files, Folder, KeyDesk, Keys, Pool};
-use oxiflipper_sandbox::{Allowed, Checked, Guest, Home, Now, Package, Screen, Slots, load};
+use oxiflipper_sandbox::{Allowed, Checked, Guest, Home, Now, Package, Screen, Slots, Window, load};
 use oxiflipper_storage::{Error, File};
 use oxiflipper_ui::Erased;
 
@@ -313,7 +313,8 @@ impl Place<'_> {
         let Ok(placed) = load(&mut package, allowed, block.bytes(), base).await else { return false };
         let Some(cage) = Cage::new(&mut seat, block, &placed) else { return false };
         let device = Mine { secrets: self.secrets, keys: self.keys, app: *allowed };
-        let mut guest = Guest::new(cage, home, Mute, device, self.screen);
+        let window = Window::shut();
+        let mut guest = Guest::new(cage, home, Mute, device, self.screen, &window);
         if guest.tell(Event::Open { file: Some(deed), random: 0 }, now(), |_| ()).await.is_err() {
             return false;
         }

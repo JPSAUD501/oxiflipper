@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::convert::Infallible;
+
+use embassy_futures::select::{Either3, select3};
 use oxiflipper_calls::NfcRequest;
 use oxiflipper_kit::{
     Ban, Came, Part, Refusal,
     nfc::{Frame, Step},
 };
-use oxiflipper_sandbox::Drivers;
+use oxiflipper_sandbox::{Act, Can, Drivers, Window, serve};
 
 use crate::{
     Desk,
@@ -16,6 +19,26 @@ use crate::{
 pub struct Port<'d>(&'d Desk);
 
 impl Desk {
+    /// Does what the app behind this window asks for, and tells it what comes of it, for as long as the app is open.
+    pub async fn serve(&self, window: &Window, frame: &mut Frame) -> Infallible {
+        let mut person = |act| match act {
+            Act::Locks(is_locked) => self.lock(is_locked),
+            Act::Leaves(how) => self.leave(how),
+            Act::Key(_) => {}
+        };
+        let news = async {
+            loop {
+                if let Some(news) = window.idle(self.news(frame)).await {
+                    window.tell(&news);
+                }
+            }
+        };
+        let mut port = self.port();
+        match select3(window.watch(&mut person), serve(window, &mut port), news).await {
+            Either3::First(never) | Either3::Second(never) | Either3::Third(never) => never,
+        }
+    }
+
     /// For one app at a time.
     pub const fn port(&self) -> Port<'_> {
         Port(self)
@@ -29,6 +52,8 @@ impl Drop for Port<'_> {
 }
 
 impl Drivers for Port<'_> {
+    const CAN: Can = Can::NFC;
+
     async fn stop(&mut self, part: Part) {
         if part == Part::Nfc {
             self.0.stop();

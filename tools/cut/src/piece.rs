@@ -14,7 +14,7 @@ use oxiflipper_modules::ALIGN;
 use oxiflipper_pack::{ELSEWHERE, Linked, NOWHERE, PIECE, Part, Pieces, Program, Workspace, built};
 use rustc_demangle::demangle;
 
-use crate::base::{Base, regions};
+use crate::base::{Base, Function, regions};
 use crate::whole::Whole;
 
 /// How the names of what belongs to a piece end, after its own. `firmware/src/piece.rs` makes them.
@@ -180,8 +180,10 @@ impl Piece {
         for (at, file) in lines.into_iter().filter(|(at, _)| *at < end) {
             if let Some(other) = of(&file).filter(|other| other.name != self.name) {
                 let function = function_at(program, at)?;
-                if !is_outlined(&function) && !is_made_for(&function, &file, &workspace.root) {
-                    of_others.insert(file, (&other.name, function));
+                let name =
+                    function.as_ref().map_or_else(|| format!("{at:#x}"), |one| format!("{:#}", demangle(&one.name)));
+                if !function.is_some_and(|one| one.is_anyones()) && !is_made_for(&name, &file, &workspace.root) {
+                    of_others.insert(file, (&other.name, name));
                 }
             } else {
                 there.insert(file);
@@ -201,11 +203,6 @@ impl Piece {
     }
 }
 
-/// Steps that many functions have, which the compiler wrote once. The line that it notes is that of one of them.
-fn is_outlined(function: &str) -> bool {
-    function.starts_with("OUTLINED_FUNCTION")
-}
-
 /// One of another file that was made for something in this one, such as what drops it. Who has that here has the same for
 /// something else, and the compiler keeps one of the two. What it was made for would be here itself.
 fn is_made_for(function: &str, file: &str, root: &Path) -> bool {
@@ -219,8 +216,8 @@ pub fn past_the_gate(pieces: &[Piece], from: &From<'_>) -> Result<Vec<String>, B
     let of = |file: &str| pieces.iter().find(|piece| piece.owns.iter().any(|own| own == file));
     let mut found: BTreeMap<(String, String), u32> = BTreeMap::new();
     for (at, file) in built::lines(&base.bytes, &workspace.root, |file| of(file).is_some())? {
-        if let Some((start, function)) = base.function(at as u32) {
-            let first = found.entry((file, function.to_owned())).or_insert(u32::MAX);
+        if let Some((start, function)) = base.function(at as u32).filter(|(_, function)| !function.is_anyones()) {
+            let first = found.entry((file, function.name.clone())).or_insert(u32::MAX);
             // What is at its start says where the function itself was written.
             *first = (*first).min(at as u32 - start);
         }
@@ -228,9 +225,6 @@ pub fn past_the_gate(pieces: &[Piece], from: &From<'_>) -> Result<Vec<String>, B
     let calls = found.into_iter().filter_map(|((file, function), first)| {
         let piece = of(&file)?;
         let name = format!("{:#}", demangle(&function));
-        if is_outlined(&function) {
-            return None;
-        }
         if is_made_for(&name, &file, &workspace.root) {
             return None;
         }
@@ -267,14 +261,13 @@ fn end_of(program: &[u8]) -> Result<u64, Box<dyn Error>> {
     Ok(ends.max().unwrap_or(0))
 }
 
-fn function_at(program: &[u8], at: u64) -> Result<String, Box<dyn Error>> {
+fn function_at(program: &[u8], at: u64) -> Result<Option<Function>, Box<dyn Error>> {
     let file = object::File::parse(program)?;
     let has_it = |symbol: &object::Symbol<'_, '_>| {
         let start = symbol.address() & !1;
         symbol.kind() == object::SymbolKind::Text && (start..start + symbol.size()).contains(&at)
     };
-    let name = file.symbols().find(has_it).and_then(|symbol| symbol.name().ok().map(demangle));
-    Ok(name.map_or_else(|| format!("{at:#x}"), |name| format!("{name:#}")))
+    file.symbols().find(has_it).map(|symbol| Function::new(&file, &symbol)).transpose()
 }
 
 /// What is in more than one of them, which the card has twice. By the pair.

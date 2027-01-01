@@ -3,7 +3,7 @@
 //! 1-Wire, as far as it is about the pin: when it is low, and what it is at which moment. What that means is for who asks:
 //! a key, a thermometer, or something that pretends to be one.
 
-use core::{cell::UnsafeCell, task::Context};
+use core::{cell::UnsafeCell, hint::black_box, task::Context};
 
 use cortex_m::peripheral::DWT;
 use embassy_futures::yield_now;
@@ -214,6 +214,12 @@ struct Shared(UnsafeCell<Place>);
 unsafe impl Sync for Shared {}
 
 static DEVICE: Shared = Shared(UnsafeCell::new(Place::new()));
+
+/// For whoever starts an app. An interrupt writes to these, so they are in the firmware even where all that answers is in
+/// a [piece](crate::piece).
+pub fn stays() {
+    black_box((&DEVICE, &TOLD));
+}
 
 impl There {
     fn put(device: Device<Chip, OnPin>) -> Self {

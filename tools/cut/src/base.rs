@@ -21,8 +21,32 @@ pub struct Base {
     pub places: HashMap<usize, u32>,
     /// Where each name is that the object does not have itself: what comes from a library, and what the linker script says.
     pub others: HashMap<String, Place>,
-    /// Where each function starts and ends, by its address.
-    functions: BTreeMap<u32, (u32, String)>,
+    /// By where it starts.
+    functions: BTreeMap<u32, Function>,
+}
+
+pub struct Function {
+    pub name: String,
+    size: u64,
+    is_empty: bool,
+}
+
+impl Function {
+    pub fn new<'d>(file: &impl Object<'d>, symbol: &impl ObjectSymbol<'d>) -> Result<Self, Box<dyn Error>> {
+        /// `bx lr`, and the same where each function keeps the frame of who called it.
+        const EMPTY: [&[u8]; 2] = [&[0x70, 0x47], &[0x80, 0xB5, 0x6F, 0x46, 0x80, 0xBD]];
+        let (at, size) = (symbol.address() & !1, symbol.size());
+        let section = symbol.section_index().map(|index| file.section_by_index(index)).transpose()?;
+        let code = section.map(|section| section.data_range(at, size)).transpose()?.flatten();
+        let is_empty = code.is_some_and(|code| EMPTY.contains(&code));
+        Ok(Self { name: symbol.name()?.to_owned(), size, is_empty })
+    }
+
+    /// Many have the same, and the compiler wrote it once: some steps, or a function that only returns, such as a closure for
+    /// who does not want to hear of something. The line that it notes is that of one of them.
+    pub fn is_anyones(&self) -> bool {
+        self.is_empty || self.name.starts_with("OUTLINED_FUNCTION")
+    }
 }
 
 impl Base {
@@ -43,7 +67,7 @@ impl Base {
             }
             let address = symbol.elf_symbol().st_value(Endianness::Little);
             if kind == STT_FUNC.0 {
-                functions.insert(address & !1, (address + symbol.size() as u32, name.clone()));
+                functions.insert(address & !1, Function::new(&file, &symbol)?);
             }
             named.entry(name.clone()).or_default().push(address);
             others.insert(name, Place { address, kind });
@@ -68,9 +92,9 @@ impl Base {
     }
 
     /// The function that has this address, after where it starts.
-    pub fn function(&self, address: u32) -> Option<(u32, &str)> {
-        let (start, (end, name)) = self.functions.range(..=address).next_back()?;
-        (address < *end).then_some((*start, name))
+    pub fn function(&self, address: u32) -> Option<(u32, &Function)> {
+        let (start, function) = self.functions.range(..=address).next_back()?;
+        (u64::from(address - start) < function.size).then_some((*start, function))
     }
 }
 

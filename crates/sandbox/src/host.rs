@@ -5,23 +5,23 @@ use core::{
     future::{Future, pending, poll_fn},
 };
 
-use embassy_futures::select::{Either, Either3, select, select3};
+use embassy_futures::select::{Either, Either4, select, select4};
 use oxiflipper_calls::{Answer, Did, Event, LONGEST_NAME};
 use oxiflipper_design::{Line, Turn, free_name, is_same_name};
 use oxiflipper_kit::{
-    Battery, Clock, Device, End as Typing, Entry, Language, Naming, Next as Opens, Right, SAMPLES, Sound, Trouble,
-    Typed, Units, bluetooth::Name, file_named, name_of, shipped_name,
+    Battery, Clock, Device, End as Typing, Entry, Language, Leaves, Naming, Next as Opens, Right, SAMPLES, Sound,
+    Trouble, Typed, Units, bluetooth::Name, file_named, name_of, shipped_name,
 };
 
 use crate::{
     apart::apart,
     ask::{Folder, Given, Kind, Refused, bytes_of},
     cage::Cage,
-    drivers::Drivers,
     files::Home,
     guest::{End, Guest, Now},
     secrets::Slots,
-    visit::{From, Job, Visit},
+    visit::{From, Heard, Job, Visit},
+    window::Window,
 };
 
 /// How often the light of the display is kept on for an app that says that it is looked at, in milliseconds.
@@ -72,14 +72,16 @@ pub trait World {
 ///
 /// `file` is what the person opened it with, and `random` where its numbers start. What comes back is what the app wants to
 /// have opened after it, with its whole path: a file that it may read itself, and that may be gone.
-pub async fn run<C: Cage, S: Sound, D: Device + Slots, H: Drivers>(
-    guest: &mut Guest<'_, C, Home<'_>, S, D, H>,
+pub async fn run<C: Cage, S: Sound, D: Device + Slots>(
+    guest: &mut Guest<'_, C, Home<'_>, S, D>,
     visit: &Visit<'_>,
     world: &impl World,
     file: Option<&str>,
     random: u32,
 ) -> Result<Option<Opens>, End> {
-    let watch = visit.watch(|is_on| world.lend(is_on), |time| world.until(time));
+    let window = guest.window();
+    let lend = |is_on| lend(window, world, is_on);
+    let watch = visit.watch(lend, |time| world.until(time));
     let host = Host { guest, visit, world, lit: Cell::new(world.time()) };
     let end = match select(watch, host.run(file, random)).await {
         Either::First(()) => Ok(None),
@@ -91,8 +93,16 @@ pub async fn run<C: Cage, S: Sound, D: Device + Slots, H: Drivers>(
     end
 }
 
-struct Host<'a, 's, 'c, 'w, C, S, D, H, W> {
-    guest: &'a mut Guest<'s, C, Home<'c>, S, D, H>,
+/// What an app sends goes on only while the person sees what does it.
+fn lend(window: &Window, world: &impl World, is_on: bool) {
+    world.lend(is_on);
+    if !is_on {
+        window.leaves(Leaves::Panel);
+    }
+}
+
+struct Host<'a, 's, 'c, 'w, C, S, D, W> {
+    guest: &'a mut Guest<'s, C, Home<'c>, S, D>,
     visit: &'a Visit<'w>,
     world: &'a W,
     lit: Cell<u32>,
@@ -107,12 +117,14 @@ enum Next {
 }
 
 enum Due {
+    /// Something of the hardware, or its driver wants more.
+    Hardware,
     Job(Job),
     Samples(u32),
     Time,
 }
 
-impl<C: Cage, S: Sound, D: Device + Slots, H: Drivers, W: World> Host<'_, '_, '_, '_, C, S, D, H, W> {
+impl<C: Cage, S: Sound, D: Device + Slots, W: World> Host<'_, '_, '_, '_, C, S, D, W> {
     async fn run(mut self, file: Option<&str>, random: u32) -> Result<Option<Opens>, End> {
         let mut next = self.tell(Event::Open { file, random }, From::Itself).await?;
         loop {
@@ -121,6 +133,7 @@ impl<C: Cage, S: Sound, D: Device + Slots, H: Drivers, W: World> Host<'_, '_, '_
             }
             let due = self.wait().await;
             next = match due {
+                Due::Hardware => apart(|| self.come()).await?,
                 Due::Job(job) => apart(|| self.act(job)).await?,
                 Due::Samples(stream) => {
                     let mut samples = [0; SAMPLES];
@@ -153,10 +166,11 @@ impl<C: Cage, S: Sound, D: Device + Slots, H: Drivers, W: World> Host<'_, '_, '_
                 None => pending().await,
             }
         };
-        match select3(job, self.world.hungry(), time).await {
-            Either3::First(job) => Due::Job(job),
-            Either3::Second(stream) => Due::Samples(stream),
-            Either3::Third(()) => Due::Time,
+        match select4(self.guest.window().comes(), job, self.world.hungry(), time).await {
+            Either4::First(()) => Due::Hardware,
+            Either4::Second(job) => Due::Job(job),
+            Either4::Third(stream) => Due::Samples(stream),
+            Either4::Fourth(()) => Due::Time,
         }
     }
 
@@ -198,14 +212,30 @@ impl<C: Cage, S: Sound, D: Device + Slots, H: Drivers, W: World> Host<'_, '_, '_
     }
 
     async fn tell(&mut self, event: Event<'_>, from: From) -> Result<Next, End> {
-        self.visit.lend(|is_on| self.world.lend(is_on));
+        self.lend();
         let (visit, world, now) = (self.visit, self.world, self.now());
         let heard =
             apart(|| self.guest.tell(event, now, |did| visit.hear(did, from, world.time(), &now.clock))).await?;
+        Ok(self.goes_on(heard))
+    }
+
+    async fn come(&mut self) -> Result<Next, End> {
+        self.lend();
+        let (visit, world, now) = (self.visit, self.world, self.now());
+        let hear = |did: Did<'_>| visit.hear(did, From::Itself, world.time(), &now.clock);
+        let heard = apart(|| self.guest.come(now, hear)).await?;
+        Ok(heard.map_or(Next::GoesOn, |heard| self.goes_on(heard)))
+    }
+
+    fn goes_on(&self, heard: Heard) -> Next {
         if heard.is_felt {
-            world.felt();
+            self.world.felt();
         }
-        Ok(if heard.is_closed { Next::Closed(heard.next) } else { Next::GoesOn })
+        if heard.is_closed { Next::Closed(heard.next) } else { Next::GoesOn }
+    }
+
+    fn lend(&self) {
+        self.visit.lend(|is_on| lend(self.guest.window(), self.world, is_on));
     }
 
     async fn act(&mut self, job: Job) -> Result<Next, End> {
@@ -295,7 +325,7 @@ impl<C: Cage, S: Sound, D: Device + Slots, H: Drivers, W: World> Host<'_, '_, '_
         while let Some((file, left)) = self.visit.folder(|folder| folder.pick(at)).flatten() {
             at += 1;
             self.guest.files().choose(&file);
-            self.visit.lend(|is_on| self.world.lend(is_on));
+            self.lend();
             let (visit, world, now) = (self.visit, self.world, self.now());
             let event = Event::Answered(Answer::OneOf { file: file.as_str(), left });
             let hear = |did: Did<'_>| visit.hear_one_of(did, left, world.time(), &now.clock);

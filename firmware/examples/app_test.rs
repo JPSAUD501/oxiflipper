@@ -47,7 +47,7 @@ use oxiflipper_kit::{
 };
 use oxiflipper_modules::Bytes;
 use oxiflipper_qrcode::QrCode;
-use oxiflipper_sandbox::{Checked, End, Fault, Guest, Now, Piece, Pieces, Refusal, Screen, Slots, apart, load};
+use oxiflipper_sandbox::{Checked, End, Fault, Guest, Now, Piece, Pieces, Refusal, Screen, Slots, Window, apart, load};
 use oxiflipper_services::record::{self, Cause, Last};
 use oxiflipper_tetris::Tetris;
 use report::Findings;
@@ -146,12 +146,12 @@ fn main() -> ! {
 async fn run(mut seat: Seat, watchdog: Peri<'static, IWDG>, timer: Peri<'static, TIM1>) {
     // Each part is in calls of its own: what all of them keep on the stack is more than there is.
     let mut found = Findings;
-    let (screen, seat) = (&Screen::new(), &mut seat);
+    let (screen, window, seat) = (&Screen::new(), &Window::shut(), &mut seat);
     let arena = defmt::unwrap!(Arena::take());
     // SAFETY: nobody else has it, this runs once, and any bits are good numbers.
     let kept = unsafe { (*addr_of_mut!(KEPT)).assume_init_mut() };
     if let Some(next) = kept.look_back() {
-        apart(|| next.happen(&arena, seat, screen, watchdog, timer)).await;
+        apart(|| next.happen(&arena, seat, screen, window, watchdog, timer)).await;
     }
     for (crash, is_right) in Crash::ALL.into_iter().zip(kept.were_right) {
         found.is(crash.name(), is_right != 0);
@@ -185,8 +185,8 @@ async fn run(mut seat: Seat, watchdog: Peri<'static, IWDG>, timer: Peri<'static,
     found.check("bytes free after all four", arena.free() as u32, all as u32);
 
     apart(|| refuse(&arena, &mut found)).await;
-    apart(|| attack(&arena, seat, screen, &mut found)).await;
-    apart(|| hold(&arena, seat, screen, &mut found)).await;
+    apart(|| attack(&arena, seat, screen, window, &mut found)).await;
+    apart(|| hold(&arena, seat, screen, window, &mut found)).await;
     apart(|| compare::<Tetris>(&arena, seat, screen, &mut found, "Tetris after all of that", 30, play)).await;
     found.check("bytes free at the end", arena.free() as u32, all as u32);
     found.is("they are in one piece", arena.block(whole).is_some());
@@ -251,18 +251,19 @@ impl Crash {
         arena: &Arena,
         seat: &mut Seat,
         screen: &Screen,
+        window: &Window,
         watchdog: Peri<'static, IWDG>,
         timer: Peri<'static, TIM1>,
     ) {
         match self {
             Self::Alone => go_wrong(),
             Self::BesideAnApp => {
-                let mut guest = open(arena, seat, "counter", Memory { text: BOOK }, screen).await;
+                let mut guest = open(arena, seat, "counter", Memory { text: BOOK }, screen, window).await;
                 let _ = guest.tell(Event::Open { file: None, random: 0 }, at(0), |_| ()).await;
                 go_wrong();
             }
             Self::OverAnApp => {
-                let mut guest = open(arena, seat, "hostile", Memory { text: BOOK }, screen).await;
+                let mut guest = open(arena, seat, "hostile", Memory { text: BOOK }, screen, window).await;
                 let _ = guest.tell(Event::Open { file: Some("/loop"), random: 0 }, at(0), |_| ()).await;
                 let others = async {
                     Timer::after_millis(30).await;
@@ -271,7 +272,7 @@ impl Crash {
                 select(guest.tell(OK, at(20), |_| ()), others).await;
             }
             Self::HangBesideAnApp => {
-                let mut guest = open(arena, seat, "counter", Memory { text: BOOK }, screen).await;
+                let mut guest = open(arena, seat, "counter", Memory { text: BOOK }, screen, window).await;
                 let _ = guest.tell(Event::Open { file: None, random: 0 }, at(0), |_| ()).await;
                 close_the_end();
                 watch::start(watchdog);
@@ -402,6 +403,7 @@ async fn open<'a>(
     name: &str,
     files: Memory,
     screen: &'a Screen,
+    window: &'a Window,
 ) -> Guest<'a, Cage<'a>, Memory, Mute, Mute> {
     let mut room = [0; LONGEST_CARD];
     let checked = defmt::unwrap!(Checked::new(&mut Stored::new(name), &mut room).await.ok());
@@ -410,7 +412,7 @@ async fn open<'a>(
     let allowed = checked.allow(checked.package().card.rights, None);
     let placed = defmt::unwrap!(load(&mut Stored::new(name), &allowed, block.bytes(), base).await.ok());
     // The trial is where it can go wrong, so it says why and does not go on.
-    Guest::new(defmt::unwrap!(Cage::new(seat, block, &placed)), files, Mute, Mute, screen)
+    Guest::new(defmt::unwrap!(Cage::new(seat, block, &placed)), files, Mute, Mute, screen, window)
 }
 
 async fn refuse(arena: &Arena, found: &mut Findings) {
@@ -442,7 +444,8 @@ async fn compare<A: App>(
     step: impl Fn(usize) -> Event<'static>,
 ) {
     let text = if A::ABOUT.id == QrCode::ABOUT.id { LINK } else { BOOK };
-    let mut guest = open(arena, seat, A::ABOUT.id, Memory { text }, screen).await;
+    let window = &Window::shut();
+    let mut guest = open(arena, seat, A::ABOUT.id, Memory { text }, screen, window).await;
     let (mut random, mut files, mut sound, mut device) = (Random::new(RANDOM), Memory { text }, Mute, Mute);
     let mut hardware = NoHardware;
     let mut now = u32::MAX - 3_000;
@@ -536,7 +539,7 @@ fn draw(view: &View<'_>, frame: &mut Frame) {
 }
 
 /// Every deed of firmware/apps/examples/hostile.rs, and how it has to end.
-async fn attack(arena: &Arena, seat: &mut Seat, screen: &Screen, found: &mut Findings) {
+async fn attack(arena: &Arena, seat: &mut Seat, screen: &Screen, window: &Window, found: &mut Findings) {
     const RAM: End = End::Broke(Fault::Memory(Some(0x2000_0000)));
     // Where that is depends on what the compiler makes of it.
     const FAILED: End = End::Failed(0);
@@ -566,7 +569,7 @@ async fn attack(arena: &Arena, seat: &mut Seat, screen: &Screen, found: &mut Fin
     let all = arena.free();
     for (deed, wanted) in deeds {
         let asked = Cell::new(0);
-        let mut guest = open(arena, seat, "hostile", Memory { text: BOOK }, screen).await;
+        let mut guest = open(arena, seat, "hostile", Memory { text: BOOK }, screen, window).await;
         let opened = guest.tell(Event::Open { file: Some(deed), random: 0 }, at(0), |_| ()).await;
         let before = picture(screen);
         let start = Instant::now();
@@ -594,19 +597,19 @@ async fn attack(arena: &Arena, seat: &mut Seat, screen: &Screen, found: &mut Fin
     }
 
     // One that wants its turn again at once, for ever, does not get it more often than the display has pictures.
-    let mut guest = open(arena, seat, "hostile", Memory { text: BOOK }, screen).await;
+    let mut guest = open(arena, seat, "hostile", Memory { text: BOOK }, screen, window).await;
     let file = Some("/say forever");
     let opened = guest.tell(Event::Open { file, random: 0 }, at(1000), |_| ()).await;
     found.is("one that says it has more to do is asked 10 ms later", opened.is_ok() && screen.wakes() == Some(1010));
     drop(guest);
 
     // The person leaves in the middle, and another app comes at once.
-    let mut guest = open(arena, seat, "hostile", Memory { text: BOOK }, screen).await;
+    let mut guest = open(arena, seat, "hostile", Memory { text: BOOK }, screen, window).await;
     let _ = guest.tell(Event::Open { file: Some("/loop"), random: 0 }, at(0), |_| ()).await;
     let left = select(guest.tell(OK, at(20), |_| ()), Timer::after_millis(30)).await;
     drop(guest);
     found.is("Back stops one in the middle", matches!(left, Either::Second(())) && arena.free() == all);
-    let mut guest = open(arena, seat, "hostile", Memory { text: BOOK }, screen).await;
+    let mut guest = open(arena, seat, "hostile", Memory { text: BOOK }, screen, window).await;
     let opened = guest.tell(Event::Open { file: None, random: 0 }, at(0), |_| ()).await;
     let did = guest.tell(OK, at(20), |did| did == Did::Moved).await;
     found.is("the next one runs", opened.is_ok() && did == Ok(true));
@@ -618,12 +621,12 @@ async fn attack(arena: &Arena, seat: &mut Seat, screen: &Screen, found: &mut Fin
 /// are among the hardest ones for what draws them, which was looked for among the texts that a message has room for.
 const LONGEST_WAIT: u32 = 30;
 
-async fn hold(arena: &Arena, seat: &mut Seat, screen: &Screen, found: &mut Findings) {
+async fn hold(arena: &Arena, seat: &mut Seat, screen: &Screen, window: &Window, found: &mut Findings) {
     for (file, what) in [
         ("/long details", "ms that others wait for the longest details"),
         ("/long page", "ms that others wait for the longest page"),
     ] {
-        let mut guest = open(arena, seat, "hostile", Memory { text: "" }, screen).await;
+        let mut guest = open(arena, seat, "hostile", Memory { text: "" }, screen, window).await;
         let mut is_right = guest.tell(Event::Open { file: Some(file), random: 0 }, at(0), |_| ()).await.is_ok();
         let longest = Cell::new(0);
         let others = async {

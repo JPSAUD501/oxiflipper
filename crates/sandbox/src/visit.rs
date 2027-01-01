@@ -9,7 +9,7 @@ use core::{
 use embassy_futures::select::{Either, select};
 use oxiflipper_calls::Did;
 use oxiflipper_design::{Content, Key, Line, Signal, Touch, Turn, View};
-use oxiflipper_kit::{Clock, Language, Next, Trouble};
+use oxiflipper_kit::{Clock, Language, Leaves, Next, Rights, Trouble};
 use oxiflipper_ports::WakerSlot;
 use oxiflipper_ui::{
     Change, Device, End as Until, Language as Spoken, Nature, Says, Settings, Shown,
@@ -20,6 +20,7 @@ use crate::{
     ask::{Asking, Drawer, Folder, Given, Kind, Refused},
     bell::Bell,
     guest::Screen,
+    window::Window,
 };
 
 /// How long an app has to save when the person closes it, in milliseconds.
@@ -38,6 +39,7 @@ const REFUSAL: u32 = 10;
 /// the shell gives keys and shows what is there, and never waits for the app.
 pub struct Visit<'w> {
     pub(crate) screen: Screen,
+    window: Window,
     state: RefCell<State>,
     /// Something is there to do for the app.
     wanted: WakerSlot,
@@ -136,9 +138,10 @@ pub(crate) enum From {
 
 impl<'w> Visit<'w> {
     #[inline]
-    pub const fn new(shell: &'w Bell, drawer: &'w dyn Drawer, language: Language, turn: Turn) -> Self {
+    pub const fn new(shell: &'w Bell, drawer: &'w dyn Drawer, language: Language, turn: Turn, rights: Rights) -> Self {
         Self {
             screen: Screen::new(),
+            window: Window::new(rights, rights),
             state: RefCell::new(State {
                 keys: Keys { all: [None; _] },
                 is_open: false,
@@ -175,6 +178,11 @@ impl<'w> Visit<'w> {
     /// For the [`Guest`](crate::Guest) that is in it.
     pub const fn screen(&self) -> &Screen {
         &self.screen
+    }
+
+    /// For the same one, and for whoever has the hardware for it.
+    pub const fn window(&self) -> &Window {
+        &self.window
     }
 
     /// The person closes it, or is somewhere else now. It has two seconds to save.
@@ -269,10 +277,13 @@ impl<'w> Visit<'w> {
                     state.back.get_or_insert(now);
                 }
             } else if is_back {
+                // Also what a busy app sends ends with it.
+                self.window.leaves(Leaves::Back);
                 if state.keys.push_back() {
                     state.back.get_or_insert(now);
                 }
             } else if !self.screen.is_playing() {
+                self.comes_up(touch);
                 state.keys.push(Pressed::Touch { touch, is_ok, is_game: false });
             }
             Change::Stay
@@ -286,7 +297,15 @@ impl<'w> Visit<'w> {
 
     /// A key of a game. It says whether there was room for it.
     pub(crate) fn play(&self, touch: Touch) -> bool {
+        self.comes_up(touch);
         self.change(|state| state.keys.push(Pressed::Touch { touch, is_ok: false, is_game: true }))
+    }
+
+    /// What goes on for as long as a key is down ends there, also while the app is busy.
+    fn comes_up(&self, touch: Touch) {
+        if let Touch::Release(_) = touch {
+            self.window.key_up();
+        }
     }
 
     pub(crate) fn take_news(&self) -> News {

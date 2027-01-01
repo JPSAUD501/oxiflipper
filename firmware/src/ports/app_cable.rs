@@ -18,7 +18,7 @@ use oxiflipper_app_cable::{
     AppCable, AppSession, AppTerminal, Cable, LeadDesk, Place, Role as AppRole, SessionDesk, TerminalDesk,
 };
 use oxiflipper_hid::UsbIdentity;
-use oxiflipper_kit::{By, Refusal};
+use oxiflipper_kit::{By, Missing, Refusal};
 use oxiflipper_ports::disk::{self, Disk, Image};
 use oxiflipper_usb::{
     By as For, Cards, Desk, KNOWN_READER, Keyboard, KeyboardState, LAST_WORDS, Lender, Own, OwnState, Serial,
@@ -209,10 +209,9 @@ impl<C> Acts<Card> for AppAtCable<C> {
 }
 
 impl CableOfApp<'_> {
-    /// Straight into the arena, because the stack has no room to spare for it. Whoever has all of that gives it back some
-    /// day, as somebody at the cable does.
+    /// Straight into the arena, because the stack has no room to spare for it.
     fn work(&self, role: &AppRole<'_>) -> Result<Shared<Work>, Refusal> {
-        const FULL: Refusal = Refusal::InUse(By::Other);
+        const FULL: Refusal = Refusal::Missing(Missing::Memory);
         let arena = self.parts.arena;
         let kind = match *role {
             AppRole::Controls(identity) => Kind::Controls(identity.unwrap_or_default()),
