@@ -56,6 +56,7 @@ pub const PLANNED: &[(&str, Kind)] = &[
     ("infrared-universal", Kind::Any),
     ("login", Kind::Any),
     ("look", Kind::Any),
+    ("mine", Kind::Any),
     ("mods", Kind::Any),
     ("nfc", Kind::Any),
     ("nfc-act", Kind::Any),

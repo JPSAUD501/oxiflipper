@@ -68,12 +68,16 @@ mod display;
 mod feedback;
 #[path = "../src/flash.rs"]
 mod flash;
+#[path = "../src/from_card.rs"]
+mod from_card;
 #[path = "../src/header/mod.rs"]
 mod header;
 #[path = "../src/held.rs"]
 mod held;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
+#[path = "../src/kept.rs"]
+mod kept;
 #[path = "../src/keys.rs"]
 mod keys;
 #[path = "../src/light.rs"]
@@ -82,6 +86,8 @@ mod light;
 mod loader;
 #[path = "../src/log.rs"]
 mod log;
+#[path = "../src/piece.rs"]
+mod piece;
 #[path = "../src/placed.rs"]
 mod placed;
 #[path = "../src/platform"]

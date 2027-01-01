@@ -1136,7 +1136,7 @@ class Port(Walk):
             self.picture(flipper, "install")
             flipper.until("the word of the newer one", lambda: (report := flipper.report()) and report.which == "the newer one")
             self.keep(flipper, "port.updater")
-            flipper.sees("home.news")
+            flipper.sees("mine.news")
             self.picture(flipper, "news")
             if not self.has(flipper, self.new) or flipper.journal() != TRYING:
                 raise Wrong("Not all of the new firmware is there.")
@@ -1169,7 +1169,7 @@ class Port(Walk):
     @staticmethod
     def is_first(screen: str) -> bool:
         """The first screen with nothing to tell, whatever tab is on."""
-        return screen.startswith("home") and not screen.startswith("home.news")
+        return screen.startswith("home")
 
     def was_told(self) -> bool:
         """There is a word of the last update, and nobody still has to hear of it."""
@@ -1200,11 +1200,11 @@ class Port(Walk):
             print(f"    It starts with {flipper.on_screen()}")
             time.sleep(6)
             self.picture(flipper, "locked")
-            if flipper.on_screen().startswith("home.news") or self.was_told():
+            if flipper.on_screen().startswith("mine.news") or self.was_told():
                 raise Wrong("It was told to nobody.")
             # Once, however long the emulator still has Down down: held again, it opens the quick panel.
             flipper.hold("back", 1000)
-            flipper.sees("home.news")
+            flipper.sees("mine.news")
             time.sleep(3)
             flipper.press("back")
             if not self.is_first(flipper.on_screen()):
@@ -1225,7 +1225,7 @@ class Port(Walk):
             if at < 0:
                 raise Wrong("The package is not on the card in one piece.")
             flipper.until("the updater", lambda: flipper.light() == PURPLE)
-            flipper.sees("home.news.failed")
+            flipper.sees("mine.news.failed")
             if (report := flipper.report()) is None or report.which != "the older one" or not self.has(flipper, self.old):
                 raise Wrong("It is not the older one that says it.")
             self.picture(flipper, "news-failed")
@@ -1252,14 +1252,14 @@ class Port(Walk):
                 flipper.on()
                 flipper.until("a first screen", lambda: flipper.on_screen().startswith("home"))
                 with suppress(Wrong):
-                    flipper.sees("home.news", "home.news.failed", seconds=8)
+                    flipper.sees("mine.news", "mine.news.failed", seconds=8)
                 screen, is_new = flipper.on_screen(), self.has(flipper, self.new)
                 if not is_new and not self.has(flipper, self.old):
                     raise Wrong("Something started with half a firmware.")
                 # The older one has nothing to tell when the person's yes never got to the card.
-                if screen != "home.news" and (is_new or screen != "home.news.failed" and not self.is_first(screen)):
+                if screen != "mine.news" and (is_new or screen != "mine.news.failed" and not self.is_first(screen)):
                     raise Wrong(f"The {'newer' if is_new else 'older'} one is there, and says {screen}.")
-                if screen == "home.news" and not is_new:
+                if screen == "mine.news" and not is_new:
                     raise Wrong("The older one is there, and says that it is the newer one.")
                 ways[screen] += 1
                 flipper.off()
@@ -1279,7 +1279,7 @@ class Port(Walk):
         flash = self.new[:STORE] + store + self.new[STORE + len(store) :]
         with self.held(flash) as flipper:
             flipper.on()
-            flipper.sees("home.news.settings")
+            flipper.sees("mine.news.settings")
             self.picture(flipper, "news-no-settings")
             flipper.press("ok", "update.done")
             flipper.shows("done-no-settings")

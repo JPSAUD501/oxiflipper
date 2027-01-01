@@ -149,9 +149,9 @@ struct Wish {
 #[used]
 static WISH: Wish = Wish { mark: *b"oxi rooms' card\0", is_out: AtomicU32::new(0) };
 
-/// The areas that are on the card. Files is not one of them, because it takes more than the arena has in this trial, which
-/// is 32 KB smaller than the one of the firmware.
-const AREAS: [&str; 13] = [
+/// The areas that are on the card, or a screen of one that has none by its own name. Files is not one of them, because it
+/// takes more than the arena has in this trial, which is 32 KB smaller than the one of the firmware.
+const AREAS: [&str; 14] = [
     "infrared",
     "ibutton",
     "badusb",
@@ -164,6 +164,7 @@ const AREAS: [&str; 13] = [
     "pins",
     "subghz",
     "update",
+    "mine.passport",
     LARGE,
 ];
 /// A large one of them that needs nothing of the card once it is open.
@@ -403,7 +404,7 @@ impl Person {
         let found = if let Some(of_home) = work.look::<home::Home>() {
             work.found::<home::Home>(match of_home {
                 home::Work::Things => home::Found::Things(false),
-                _ => home::Found::Count(0),
+                _ => home::Found::Row(home::Seen::Count(0)),
             })
         } else if let Some(ibutton::Work::Read(_)) = work.look::<ibutton::Ibutton>() {
             let key = Dallas::of(Rom([0x01, 0x2F, 0x3A, 0x4B, 0x5C, 0x00, 0x00, 0x22]));

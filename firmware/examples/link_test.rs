@@ -624,7 +624,7 @@ async fn work(jobs: &'static Jobs, mut desk: OwnDesk, links: &'static dyn Links,
                     let telling = order.work.telling::<oxiflipper_area_home::Home>(running.tell());
                     let found = match work {
                         oxiflipper_area_home::Work::Things => oxiflipper_area_home::Found::Things(true),
-                        _ => oxiflipper_area_home::Found::Count(0),
+                        _ => oxiflipper_area_home::Found::Row(oxiflipper_area_home::Seen::Count(0)),
                     };
                     Tell::new(&telling).fact(found).await;
                     Ending::Done

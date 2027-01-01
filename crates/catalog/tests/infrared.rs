@@ -324,8 +324,8 @@ impl World {
             // Where a person who uses remotes begins.
             Work::Home(_) => {
                 let target = Target::Place(Text::of("infrared"));
-                for found in [home::Found::Row { index: 0, target, is_there: true }, home::Found::Count(1)] {
-                    device.shell.tell(number, Told::Found(Found::Home(found)));
+                for seen in [home::Seen::Row { index: 0, target, is_there: true }, home::Seen::Count(1)] {
+                    device.shell.tell(number, Told::Found(Found::Home(home::Found::Row(seen))));
                 }
                 device.shell.tell(number, Told::Over(Ending::Done));
                 return;
@@ -1994,7 +1994,7 @@ fn to_go_home_by_name_leaves_nothing_open_under_it() {
         assert_eq!((port.device.screen().as_str(), port.device.shell.app().place().opening), (screen, 0));
         port.wait(3000);
         port.press(&[Key::Back]);
-        let below = if screen == "home.more" { "home.favorites" } else { "home.arrows" };
+        let below = if screen == "home.more" { "home.favorites" } else { "mine.arrows" };
         assert_eq!(port.device.screen(), below);
     }
 }

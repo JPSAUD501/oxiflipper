@@ -4,6 +4,7 @@
 
 use std::cell::Cell;
 use std::future::pending;
+use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{End, InUse, Job, Needs, News, Outbox, Progress, Runner, Runners, Why};
@@ -54,7 +55,7 @@ async fn work(jobs: &Jobs, clock: &Hands) {
                 }
                 Work::List(most) => {
                     let outbox = Outbox::<u32, 5>::new();
-                    outbox.empty_into(&tell, async { (0..most).for_each(|number| outbox.put(number)) }).await;
+                    outbox.empty_into(&tell, pin!(async { (0..most).for_each(|number| outbox.put(number)) })).await;
                 }
                 Work::Write => {
                     while !stop.is_stopped() {

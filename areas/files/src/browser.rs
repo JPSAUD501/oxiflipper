@@ -183,7 +183,7 @@ impl Files {
                 return Step::Go(Route::Spot(Spot::new("mods.with").about(self.path.clone())));
             }
             Do::Reorder => {
-                let spot = Spot::new("home.edit.favorites").on_row(favorite.unwrap_or(0));
+                let spot = Spot::new("mine.edit.favorites").on_row(favorite.unwrap_or(0));
                 return Step::Go(Route::Spot(spot));
             }
             Do::SdCard => return Step::Go(Route::to("settings.card")),

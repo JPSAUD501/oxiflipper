@@ -13,7 +13,7 @@ press ok
 wait 1000
 screen update.going
 wait 21000
-screen home.news
+screen mine.news
 wait 1500
 press ok
 wait 1200

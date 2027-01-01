@@ -363,7 +363,7 @@ impl Mods {
             Again::Right { selected, right, is_allowed } => {
                 Screen::Rights { selected, change: Some((right, is_allowed)) }
             }
-            Again::Favorites => return Step::Go(Route::to("home.edit.favorites")),
+            Again::Favorites => return Step::Go(Route::to("mine.edit.favorites")),
             Again::Nothing => return Change::Stay.into(),
         };
         Change::Opened.into()
@@ -530,7 +530,7 @@ impl Mods {
             }
             Doing::Move => {
                 let row = around.favorites().row(&target(key)).unwrap_or_default();
-                return Step::Go(Route::Spot(Spot::new("home.edit.favorites").on_row(row)));
+                return Step::Go(Route::Spot(Spot::new("mine.edit.favorites").on_row(row)));
             }
             Doing::Details => self.screen = Screen::Details { is_alone: false, scroll: Scroll::default() },
             Doing::Delete => self.screen = Screen::Delete { selected: 0, fits_trash: true },

@@ -16,16 +16,15 @@ use oxiflipper_ui::{
     SdCard, Shown, Sight, Sign, Stays, Step, Target, Title,
 };
 
-use crate::{
-    Again, Home, Screen, Why, page_of,
-    rows::{Entry, Source},
-    tabs::{NOT_READ_CARD, Tab},
-    words::*,
-};
+use crate::{leads::page_of, rows::Entry};
+
+use super::{Again, Mine, Screen, Why, words::*};
 
 const FOLDER: &str = "/ext";
 
 static MISSING: Remark<Word> = Remark { sign: Sign::Icon(Icon::SdCard), heading: CARD_MISSING, body: CARD_PUT_ONE_IN };
+static NOT_READ_CARD: Remark<Word> =
+    Remark { sign: Sign::Icon(Icon::SdCard), heading: CARD_NOT_READ, body: CARD_TRY_ANOTHER };
 
 /// Draws the row that is at this place.
 type Draws<'a> = dyn Fn(usize, &mut dyn FnMut(Row<'_>)) + 'a;
@@ -89,10 +88,14 @@ enum Offer {
 }
 
 impl What {
-    pub fn of(entry: &str) -> Option<Self> {
-        [Self::List(List::Favorites), Self::List(List::Menu), Self::Arrows]
-            .into_iter()
-            .find(|what| what.name() == entry)
+    /// By the end of the name of a screen.
+    pub fn of(name: &str) -> Option<Self> {
+        match name {
+            "favorites" => Some(Self::List(List::Favorites)),
+            "menu" => Some(Self::List(List::Menu)),
+            "arrows" => Some(Self::Arrows),
+            _ => None,
+        }
     }
 
     const fn name(self) -> &'static str {
@@ -103,7 +106,7 @@ impl What {
         }
     }
 
-    pub const fn title(self) -> Word {
+    pub(super) const fn title(self) -> Word {
         match self {
             Self::List(List::Favorites) => FAVORITES,
             Self::List(List::Menu) => MENU,
@@ -114,14 +117,6 @@ impl What {
     /// The person had nothing of their own before they marked a favorite.
     const fn can_reset(self) -> bool {
         !matches!(self, Self::List(List::Favorites))
-    }
-
-    const fn tab(self) -> Option<Tab> {
-        match self {
-            Self::List(List::Favorites) => Some(Tab::Favorites),
-            Self::List(List::Menu) => Some(Tab::More),
-            Self::Arrows => None,
-        }
     }
 }
 
@@ -343,26 +338,16 @@ const fn under(place: usize, from: usize, at: usize) -> usize {
     }
 }
 
-impl Home {
-    pub(crate) fn list_of<'a>(list: List, around: &'a mut Around<'_, '_, NoOptions>) -> &'a mut Favorites {
+impl Mine {
+    pub(super) fn list_of<'a>(list: List, around: &'a mut Around<'_, '_, NoOptions>) -> &'a mut Favorites {
         match list {
             List::Favorites => around.favorites(),
             List::Menu => &mut around.home().menu,
         }
     }
 
-    pub(crate) fn edits(&mut self, what: What, page: Page) {
-        if what.tab().is_some_and(|tab| tab.source() != self.tab.source()) {
-            self.forget_rows();
-        }
-        if let Some(tab) = what.tab() {
-            self.tab = tab;
-        }
-        (self.editor, self.screen) = (Editor { what, row: 0 }, Screen::Edit(page));
-    }
-
     /// The row of the page for this one of the list, as [`Favorites::row`] has it, or for this arrow.
-    pub(crate) fn row_to_edit(&self, row: Option<usize>, around: &mut Around<'_, '_, NoOptions>) -> usize {
+    pub(super) fn row_to_edit(&self, row: Option<usize>, around: &mut Around<'_, '_, NoOptions>) -> usize {
         match (self.editor.what, row) {
             (_, None) => 0,
             (What::Arrows, Some(row)) => row + usize::from(row >= HELD_ROW),
@@ -370,25 +355,19 @@ impl Home {
         }
     }
 
-    /// To where what was put together is used.
-    fn leaves_editor(&mut self) -> Step {
-        self.screen = if self.editor.what == What::Arrows { Screen::Dolphin } else { Screen::Tabs };
-        Change::Returned.into()
-    }
-
     /// Which rows are to be read, and the one that the person is on.
-    pub(crate) fn edited(&self, page: &Page) -> Option<(Source, usize)> {
+    pub(super) fn edited(&self, page: &Page) -> Option<(List, usize)> {
         let What::List(list) = self.editor.what else { return None };
         match page {
-            Page::Rows | Page::Item { .. } => Some((Source::List(list), self.editor.index())),
-            Page::Carries { at, .. } => Some((Source::List(list), *at)),
+            Page::Rows | Page::Item { .. } => Some((list, self.editor.index())),
+            Page::Carries { at, .. } => Some((list, *at)),
             Page::Kinds(_) | Page::Choices { .. } | Page::Resets(_) => None,
         }
     }
 
     fn count_edited(&self) -> usize {
         let rows = match self.editor.what {
-            What::List(_) => 1 + self.rows.count.unwrap_or(0),
+            What::List(_) => 1 + self.memory.rows.count.unwrap_or(0),
             What::Arrows => ARROW_ROWS,
         };
         rows + usize::from(self.editor.what.can_reset())
@@ -403,7 +382,7 @@ impl Home {
         }
     }
 
-    pub(crate) fn show_editor(&self, page: &Page, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    pub(super) fn show_editor(&self, page: &Page, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let press = |words| Action::press(sight.say(words));
         let what = self.editor.what;
         let language = sight.language();
@@ -458,7 +437,7 @@ impl Home {
                     }
                     self.show_edited(under(place, *from, *at), None, sight, show);
                 };
-                show_list(to, "edit.move", MOVE, self.rows.count.unwrap_or(0), *at, &row);
+                show_list(to, "edit.move", MOVE, self.memory.rows.count.unwrap_or(0), *at, &row);
             }
             Page::Kinds(selected) => {
                 let arrow = self.editor.arrow();
@@ -512,7 +491,7 @@ impl Home {
         sight: &Sight<'_, NoOptions>,
         show: &mut dyn FnMut(Row<'_>),
     ) {
-        let Some(entry) = self.entry(at) else { return show(Row::coming()) };
+        let Some(entry) = self.memory.entry(at) else { return show(Row::coming()) };
         let name = entry.name(sight.language());
         let is_there = entry.is_there || action.is_none();
         let row = match action {
@@ -524,10 +503,10 @@ impl Home {
 
     /// Why there are no rows. Nothing in it is that they are on their way.
     fn nothing_to_edit(&self, sd: Option<SdCard>) -> Option<Option<&'static Remark<Word>>> {
-        if self.editor.what == What::Arrows || self.rows.count.is_some() && self.rows.problem.is_none() {
+        if self.editor.what == What::Arrows || self.memory.rows.count.is_some() && self.memory.rows.problem.is_none() {
             return None;
         }
-        match (sd, self.rows.problem) {
+        match (sd, self.memory.rows.problem) {
             (Some(SdCard::Missing), Some(_)) | (_, Some(ProblemCode::NoCard)) => Some(Some(&MISSING)),
             (_, Some(_)) => Some(Some(&NOT_READ_CARD)),
             (_, None) => Some(None),
@@ -536,20 +515,20 @@ impl Home {
 
     /// One that is alone has nowhere to go.
     fn can_move(&self) -> bool {
-        self.rows.count.unwrap_or(0) > 1
+        self.memory.rows.count.unwrap_or(0) > 1
     }
 
-    pub(crate) fn touch_editor(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
+    pub(super) fn touch_editor(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
         let Screen::Edit(page) = &mut self.screen else { return Change::Stay.into() };
         let is_back = touch == Touch::Press(Key::Back);
         let (count, selected) = match page {
             Page::Rows => {
                 if self.nothing_to_edit(around.card()).is_some() {
-                    return if is_back { self.leaves_editor() } else { Change::Stay.into() };
+                    return if is_back { Step::Leave } else { Change::Stay.into() };
                 }
                 let count = self.count_edited();
                 match (is_back, is_ok) {
-                    (true, _) => return self.leaves_editor(),
+                    (true, _) => return Step::Leave,
                     (_, true) => return self.opens_row(count, around),
                     _ => (count, &mut self.editor.row),
                 }
@@ -570,7 +549,7 @@ impl Home {
                 return Change::Returned.into();
             }
             Page::Item { target, selected } => {
-                let can_move = self.rows.count.unwrap_or(0) > 1;
+                let can_move = self.memory.rows.count.unwrap_or(0) > 1;
                 if is_ok {
                     let target = target.clone();
                     if *selected == 0 {
@@ -592,7 +571,7 @@ impl Home {
                     let (target, from, at) = (target.clone(), *from, *at);
                     return self.drops(&target, from, at, around);
                 }
-                (self.rows.count.unwrap_or(0), at)
+                (self.memory.rows.count.unwrap_or(0), at)
             }
             Page::Kinds(selected) => {
                 let is_arrow = self.editor.what == What::Arrows;
@@ -647,7 +626,7 @@ impl Home {
         } else if row == 0 {
             Page::Kinds(0)
         } else {
-            let Some(Entry { target, .. }) = self.entry(row - 1) else { return Change::Stay.into() };
+            let Some(Entry { target, .. }) = self.memory.entry(row - 1) else { return Change::Stay.into() };
             Page::Item { target, selected: 0 }
         };
         self.goes(Screen::Edit(page))
@@ -692,7 +671,7 @@ impl Home {
     }
 
     /// What the person picked in the lists of files or of mods.
-    pub(crate) fn picked(&mut self, answer: &Answer, around: &mut Around<'_, '_, NoOptions>) -> Step {
+    pub(super) fn picked(&mut self, answer: &Answer, around: &mut Around<'_, '_, NoOptions>) -> Step {
         let Screen::Edit(Page::Kinds(_)) = self.screen else { return Change::Returned.into() };
         let target = match answer {
             Answer::Picked(target) => target.clone(),
@@ -705,7 +684,7 @@ impl Home {
     }
 
     /// Puts it where it was wanted, and goes to its row.
-    pub(crate) fn takes(&mut self, target: Option<Target>, around: &mut Around<'_, '_, NoOptions>) -> Step {
+    pub(super) fn takes(&mut self, target: Option<Target>, around: &mut Around<'_, '_, NoOptions>) -> Step {
         let (What::List(list), Some(target)) = (self.editor.what, &target) else {
             if let Some(arrow) = self.editor.arrow() {
                 around.home().arrows.set(arrow, target);
@@ -723,8 +702,8 @@ impl Home {
             Ok(row) => {
                 let index = Self::shown_row(list, row, around);
                 self.editor.row = index + 1;
-                if let Some(rows) = self.shared.rows_mut().filter(|_| is_new) {
-                    self.rows.add(rows, index, target);
+                if is_new {
+                    self.memory.add(index, target);
                 }
                 self.screen = Screen::Edit(Page::Rows);
                 Change::Returned.into()
@@ -742,7 +721,7 @@ impl Home {
     }
 
     /// The person put it down here. What is not shown on this device keeps its place beside its neighbor.
-    pub(crate) fn drops(
+    pub(super) fn drops(
         &mut self,
         target: &Target,
         from: usize,
@@ -750,7 +729,7 @@ impl Home {
         around: &mut Around<'_, '_, NoOptions>,
     ) -> Step {
         let What::List(list) = self.editor.what else { return Change::Stay.into() };
-        let Some(there) = self.entry(at).map(|entry| entry.target) else { return Change::Stay.into() };
+        let Some(there) = self.memory.entry(at).map(|entry| entry.target) else { return Change::Stay.into() };
         let rows = Self::list_of(list, around);
         let moved = match (rows.row(target), rows.row(&there)) {
             (Some(from), Some(to)) => rows.shift(from, to),
@@ -759,15 +738,13 @@ impl Home {
         if let Err(code) = moved {
             return self.not_saved(target.clone(), code, Again::Drops { from, at }, around);
         }
-        if let Some(rows) = self.shared.rows_mut() {
-            self.rows.shift(rows, from, at);
-        }
+        self.memory.shift(from, at);
         self.editor.row = at + 1;
         self.screen = Screen::Edit(Page::Rows);
         Change::Returned.into()
     }
 
-    pub(crate) fn resets(&mut self, around: &mut Around<'_, '_, NoOptions>) -> Step {
+    pub(super) fn resets(&mut self, around: &mut Around<'_, '_, NoOptions>) -> Step {
         match self.editor.what {
             What::Arrows => around.home().arrows.reset(),
             What::List(list) => {
@@ -778,7 +755,7 @@ impl Home {
                         None => self.fail(Target::Place(Text::of(TABS[4].name)), Why::NotSaved(code, Again::Resets)),
                     };
                 }
-                self.forget_rows();
+                self.memory.forget_rows();
             }
         }
         self.editor.row = 0;
@@ -787,20 +764,18 @@ impl Home {
     }
 }
 
-pub fn scenes(give: &mut dyn FnMut(&'static str, Home)) {
+pub fn scenes(give: &mut dyn FnMut(&'static str, Mine)) {
     let thing = |path| Target::Thing(Line::of(path));
     let menu = || TABS[1..2].iter().chain(&oxiflipper_shortcuts::MENU).map(Place::target);
     let filled = |what, row, page, targets: &mut dyn Iterator<Item = Target>| {
-        let mut home = Home::default();
-        home.edits(what, page);
-        home.editor.row = row;
+        let mut mine = Mine { editor: Editor { what, row }, ..Mine::on(Screen::Edit(page)) };
         let mut count = 0;
         for target in targets {
-            home.put_row(count, &target, true);
+            mine.memory.put(count, &target, true, row);
             count += 1;
         }
-        home.has_rows(count);
-        home
+        mine.memory.has_rows(count);
+        mine
     };
     let favorites = || [thing("/ext/subghz/Garagem.sub"), thing("/ext/nfc/Crachá do escritório.nfc")].into_iter();
     let (list, more) = (What::List(List::Favorites), What::List(List::Menu));
@@ -823,6 +798,6 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Home)) {
     give("", filled(more, 0, chosen(Choices::Actions, 2), &mut menu()));
     give("", filled(What::Arrows, 0, Page::Resets(0), &mut core::iter::empty()));
     let mut without_card = filled(list, 0, Page::Rows, &mut core::iter::empty());
-    without_card.rows.is_over(Some(ProblemCode::NoCard));
+    without_card.memory.rows.is_over(Some(ProblemCode::NoCard));
     give("no-card", without_card);
 }

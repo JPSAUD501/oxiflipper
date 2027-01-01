@@ -16,8 +16,9 @@ use oxiflipper_trash::{Put, Who, put};
 use oxiflipper_ui::{App, Arrow, AtHome, Dolphin, Favorites, Language, Mood, Shell, Spot, Target, card_code};
 
 use crate::{
-    crashes, page_of,
-    record::Fact,
+    crashes::{self, Fact},
+    leads::page_of,
+    mine::PASSPORT_PAGE,
     work::{CARD, is_shown, is_there},
 };
 
@@ -463,7 +464,7 @@ fn open<A: App>(shell: &mut Shell<A>, target: &Target) -> Result<(), ProblemCode
         },
         Target::Action(name) => match Does::find(name.as_str()) {
             Some(Does::Clock) => shell.open("home.clock", None),
-            Some(Does::Dolphin) => shell.open("home.passport", None),
+            Some(Does::Dolphin) => shell.open(PASSPORT_PAGE, None),
             Some(does) => shell.open(page_of(does).ok_or(ProblemCode::Invalid)?, None),
             None => Err(ProblemCode::NotFound),
         },
