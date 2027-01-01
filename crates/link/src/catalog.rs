@@ -70,6 +70,9 @@ pub enum Area {
 pub struct Areas(u32);
 
 impl Areas {
+    /// Not even the link itself, for a place that waits for its first value. All of its bits are 0, as those of everything
+    /// around it are, or the whole of that would be kept in the flash.
+    pub(crate) const EMPTY: Self = Self(0);
     pub const NONE: Self = Self(1 << Area::Link as u32);
     /// Also those that come later.
     pub const ALL: Self = Self(u32::MAX);

@@ -498,7 +498,7 @@ struct State<const SESSIONS: usize> {
     question: Asking,
     decided: Decided,
     /// What the person said about the programs that cannot say who they are, for each way.
-    strangers: [Option<bool>; WAYS],
+    strangers: [Said; WAYS],
     /// The person said no to a pairing, so that way does not ask again.
     refused: [bool; WAYS],
     display: Hold,
@@ -1004,7 +1004,7 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
         let way = who.way as usize;
         let Some(command) = pairs else {
             let is_yes = decision != Decision::No;
-            state.strangers[way] = Some(is_yes);
+            state.strangers[way] = if is_yes { Said::Yes } else { Said::No };
             if !is_yes {
                 state.revoke_strangers(who.way, ProblemCode::Refused);
             }
@@ -1055,7 +1055,7 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
     /// The person plugged the cable in again, or opened the screen of the connection. What they said no to can ask once
     /// more, and what they said yes to for as long as the cable was in has to.
     pub fn ask_again(&mut self, way: ActorWay) {
-        self.state.strangers[way as usize] = None;
+        self.state.strangers[way as usize] = Said::Nothing;
         self.state.refused[way as usize] = false;
         for session in &mut self.state.sessions {
             session.is_unanswered &= session.by.who.way != way;
@@ -1219,7 +1219,7 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
 
     /// Whether the person let whoever is there act, as long as the cable is in. It is a program that cannot say who it is.
     pub fn is_allowed(&self, way: ActorWay) -> bool {
-        self.state.strangers[way as usize] == Some(true)
+        self.state.strangers[way as usize] == Said::Yes
     }
 
     /// The person takes that yes back. What those programs do ends now, and the next one has to ask.
@@ -1285,6 +1285,15 @@ impl Letterbox {
     }
 }
 
+/// What the person said about those who cannot say who they are. Nothing is 0, as in all of [`State::EMPTY`]: a single value
+/// there that is not would keep the whole of it in the flash.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Said {
+    Nothing,
+    No,
+    Yes,
+}
+
 /// A message with no fields.
 pub struct Empty;
 
@@ -1297,7 +1306,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
         record: Record::EMPTY,
         serial: 0,
         boot: 0,
-        areas: Areas::NONE,
+        areas: Areas::EMPTY,
         ticket: Ticket::NONE,
         number: 0,
         at: 0,
@@ -1319,7 +1328,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             code: ProblemCode::None,
             token: [0; 16],
         },
-        strangers: [None; WAYS],
+        strangers: [Said::Nothing; WAYS],
         refused: [false; WAYS],
         display: Hold::NONE,
         wants_keys: false,
@@ -1493,7 +1502,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             return self.give_up();
         }
         self.own().speaks_ours |= is_ours && values.fault == Fault::None;
-        let is_known = if is_ours { values.ours.is_some() } else { values.old.is_some() };
+        let is_known = if is_ours { values.ours().is_some() } else { values.old.is_some() };
         if values.fault == Fault::None && is_known {
             let heard = letterbox.heard();
             return if is_ours { self.hear_ours(heard) } else { self.hear_old(heard) };
@@ -1720,14 +1729,14 @@ impl<const SESSIONS: usize> State<SESSIONS> {
                 return May::No(ProblemCode::NotPaired);
             }
             match self.strangers[session.by.who.way as usize] {
-                Some(false) => return May::No(ProblemCode::Refused),
-                Some(true) => {}
+                Said::No => return May::No(ProblemCode::Refused),
+                Said::Yes => {}
                 // They are not asked about one that they stopped.
-                None if is_stopped => {}
-                None if session.is_unanswered => return May::No(ProblemCode::NotAnswered),
-                None if self.is_locked => return May::No(ProblemCode::Locked),
-                None if self.question.question.number != 0 => return May::Waits,
-                None => {
+                Said::Nothing if is_stopped => {}
+                Said::Nothing if session.is_unanswered => return May::No(ProblemCode::NotAnswered),
+                Said::Nothing if self.is_locked => return May::No(ProblemCode::Locked),
+                Said::Nothing if self.question.question.number != 0 => return May::Waits,
+                Said::Nothing => {
                     let who = session.by.who;
                     self.ask(None, who, None);
                     return May::Again;
@@ -1937,7 +1946,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
 
     fn hear_ours(&mut self, heard: Heard<'_>) -> Next {
         let (index, command) = (self.at, self.command);
-        let (Some(operation), number) = (heard.values.ours, heard.values.number) else { return Next::Done };
+        let (Some(operation), number) = (heard.values.ours(), heard.values.number) else { return Next::Done };
         let (area, effect, name) = heard.meaning();
         match self.may(area, effect, true) {
             May::Go | May::Waits | May::Again => {}

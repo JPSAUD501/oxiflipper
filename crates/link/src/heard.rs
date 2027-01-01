@@ -88,7 +88,8 @@ pub(crate) struct Values {
     pub fault: Fault,
     /// The one of the old messages that it is.
     pub old: Option<&'static Row>,
-    pub ours: Option<Operation>,
+    /// What it asks for in our words, if the number is not 0.
+    ours: Operation,
     /// The number of that in `oxi.proto`, which its answer has too.
     pub number: u32,
     /// Where the message of `ours` is.
@@ -98,13 +99,14 @@ pub(crate) struct Values {
 }
 
 impl Values {
+    /// All of its bits are 0.
     pub const EMPTY: Self = Self {
         command: 0,
         has_next: false,
         content: 0,
         fault: Fault::None,
         old: None,
-        ours: None,
+        ours: Operation::Hello,
         number: 0,
         payload: 0,
         has: 0,
@@ -118,6 +120,10 @@ impl Values {
         if let Err(broken) = self.read_main(message) {
             self.went_wrong(broken);
         }
+    }
+
+    pub fn ours(&self) -> Option<Operation> {
+        (self.number != 0).then_some(self.ours)
     }
 
     fn went_wrong(&mut self, broken: Broken) {
@@ -153,7 +159,7 @@ impl Values {
             return Ok(());
         }
         let part = value.bytes(usize::MAX)?;
-        (self.old, self.ours, self.has) = (old, None, 0);
+        (self.old, self.number, self.has) = (old, 0, 0);
         self.at = [0; PLACES];
         if let Some(row) = old {
             return if row.kinds == 0 { Ok(()) } else { self.read_fields(message, part, row.kinds, 0) };
@@ -162,7 +168,7 @@ impl Values {
         let Some((_, request)) = last(part, |number| number == 1)? else { return Ok(()) };
         let Some((number, payload)) = last(request, |number| Operation::of(number).is_some())? else { return Ok(()) };
         let Some(operation) = Operation::of(number) else { return Ok(()) };
-        (self.ours, self.number, self.payload) = (Some(operation), number, place(message, payload));
+        (self.ours, self.number, self.payload) = (operation, number, place(message, payload));
         let own = KINDS_OF_OURS.iter().find(|(one, _)| *one == operation);
         match own {
             Some((_, kinds)) => self.read_fields(message, payload, *kinds, 0),
@@ -251,12 +257,12 @@ impl<'a> Heard<'a> {
 
     /// What it asks for, in our words.
     pub fn operation(&self) -> Option<Operation> {
-        self.values.ours
+        self.values.ours()
     }
 
     /// The same with its fields, for whoever [knows it](Request::read_for) to read.
     pub fn request(&self) -> Request<'a> {
-        self.values.ours.map_or(Request::Unknown, |operation| Request::unread(operation, self.part(self.values.payload)))
+        self.values.ours().map_or(Request::Unknown, |operation| Request::unread(operation, self.part(self.values.payload)))
     }
 
     /// Whether a field is there, also with the value of an empty one.
@@ -285,13 +291,13 @@ impl<'a> Heard<'a> {
     pub(crate) fn target(&self) -> &'a str {
         let field = match self.values.old {
             Some(row) => row.target.into(),
-            None => self.values.ours.map_or(0, |operation| operation.target() as usize),
+            None => self.values.ours().map_or(0, |operation| operation.target() as usize),
         };
         if field == 0 { "" } else { self.text(field) }
     }
 
     pub(crate) fn meaning(&self) -> (Area, Effect, &'static str) {
-        if let Some(operation) = self.values.ours {
+        if let Some(operation) = self.values.ours() {
             return (area_of(operation), operation.effect(), operation.name());
         }
         self.values.old.map_or((Area::Link, Effect::Open, ""), |row| (row.area, row.effect, row.name))
