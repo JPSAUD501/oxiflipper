@@ -18,6 +18,7 @@ use oxiflipper_device::{
 use oxiflipper_packages::{Against, Agreed, OnCard, Place, Weighed, Yes};
 use oxiflipper_ports::{Card, Permit};
 use oxiflipper_services::log::Level;
+use oxiflipper_stays::Stays;
 use oxiflipper_update::{Files as _, Reason, Workspace, restore_settings, save_settings};
 use oxiflipper_updating::Reader;
 use oxiflipper_whole::Kind;
@@ -31,7 +32,22 @@ use crate::{arena::Arena, kept::Kept, log, placed::Placed, platform::ending};
 /// As long as the command line waits for any other answer.
 const ANSWER_WITHIN: Duration = Duration::from_secs(60);
 
-type End = Result<(), &'static str>;
+pub type End = Result<(), Why>;
+
+/// What [`Why::words`] says.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+pub enum Why {
+    NoPlace,
+    Unreadable,
+    NoMemory,
+    NotAllowed,
+    NobodyAnswered,
+    StillHere,
+    TurnsOff,
+    LowBattery,
+    NoUpdater,
+    Package(Reason),
+}
 
 pub struct Updating {
     updates: Updates,
@@ -104,21 +120,30 @@ impl Updating {
 
     async fn go_on(&self, card: &dyn Card) -> ! {
         loop {
-            let work = self.wanted.wait().await;
-            self.stopped.reset();
-            let ended = Cell::new(Some(Err(NO_MEMORY)));
+            let work = self.next().await;
+            let ended = Cell::new(Some(Err(Why::NoMemory)));
             // What it keeps meanwhile is 10 KB, and most of the time there is no such work.
             if let Some(work) = Placed::new(self.arena, || async { ended.set(self.carry_out(work, card).await) }) {
                 work.await;
             }
-            if !self.stopped.signaled() {
-                self.ended.set(ended.get());
-            }
+            self.ends(ended.get());
+        }
+    }
+
+    pub async fn next(&self) -> Work {
+        let work = self.wanted.wait().await;
+        self.stopped.reset();
+        work
+    }
+
+    pub fn ends(&self, ended: Option<End>) {
+        if !self.stopped.signaled() {
+            self.ended.set(ended);
         }
     }
 
     /// None when it was stopped.
-    async fn carry_out(&self, work: Work, card: &dyn Card) -> Option<End> {
+    pub async fn carry_out(&self, work: Work, card: &dyn Card) -> Option<End> {
         match work {
             // It would leave some settings of each, so it goes on to its end, also when nobody waits for it.
             Work::Restore => Some(self.restore(card).await),
@@ -133,15 +158,15 @@ impl Updating {
         }
     }
 
-    fn place(&self) -> Result<Place, &'static str> {
-        self.place.borrow().clone().ok_or("There is no such place on the SD card")
+    fn place(&self) -> Result<Place, Why> {
+        self.place.borrow().clone().ok_or(Why::NoPlace)
     }
 
     /// It only comes back with a reason why not.
     async fn install(&self, card: &dyn Card) -> End {
         let weighed = self.updates.weigh(card, &self.place()?, &|_, _| {}).await.map_err(|why| match why {
-            Unweighed::Card(_) => "The package cannot be read",
-            Unweighed::NoMemory => NO_MEMORY,
+            Unweighed::Card(_) => Why::Unreadable,
+            Unweighed::NoMemory => Why::NoMemory,
         })?;
         let Against { has_other_options, is_unsigned, .. } = weighed.against;
         let agreed = Agreed { other_options: has_other_options, unsigned: is_unsigned };
@@ -153,8 +178,8 @@ impl Updating {
         let asking = Asking(self);
         let reader = match with_timeout(ANSWER_WITHIN, self.answer.wait()).await {
             Ok(Some(reader)) => reader,
-            Ok(None) => return Err("Not allowed on the Flipper"),
-            Err(_) => return Err("Nobody answered on the Flipper"),
+            Ok(None) => return Err(Why::NotAllowed),
+            Err(_) => return Err(Why::NobodyAnswered),
         };
         drop(asking);
         self.goes.reset();
@@ -163,16 +188,16 @@ impl Updating {
         let yes = Yes { permit: &Agreement, agreed, by_program: true, reader };
         let stayed = self.updates.hand_over(card, &weighed, yes).await;
         log::say!(Level::Error, "update", "the device is still here: {stayed:?}");
-        Err("It did not start again")
+        Err(Why::StillHere)
     }
 
     async fn back_up(&self, card: &dyn Card) -> End {
         let place = self.place()?;
         let files = &mut OnCard::new(card, None);
         // Those of this firmware are not among the files of Momentum until this writes them there.
-        self.updates.ports(card).own.write(files).await.map_err(|_| reason(Reason::CardWrite))?;
+        self.updates.ports(card).own.write(files).await.map_err(|_| Why::Package(Reason::CardWrite))?;
         let saved = save_settings(files, place.as_str(), |_| false, &mut [0; 512]).await;
-        saved.map(|_| ()).map_err(reason)
+        saved.map(|_| ()).map_err(Why::Package)
     }
 
     /// Takes away the half of a copy.
@@ -185,9 +210,9 @@ impl Updating {
 
     async fn restore(&self, card: &dyn Card) -> End {
         let place = self.place()?;
-        let _working = ending::begin(Kind::Critical).ok_or("The Flipper turns off")?;
-        let mut work = Kept::new(self.arena, || const { Workspace::new() }).ok_or(NO_MEMORY)?;
-        restore_settings(&mut OnCard::new(card, None), place.as_str(), &mut work).await.map_err(reason)?;
+        let _working = ending::begin(Kind::Critical).ok_or(Why::TurnsOff)?;
+        let mut work = Kept::new(self.arena, || const { Workspace::new() }).ok_or(Why::NoMemory)?;
+        restore_settings(&mut OnCard::new(card, None), place.as_str(), &mut work).await.map_err(Why::Package)?;
         self.updates.ports(card).own.chosen.restored();
         Ok(())
     }
@@ -220,8 +245,8 @@ impl Door for &'static Updating {
         self.wanted.signal(work);
     }
 
-    fn ended(&mut self) -> Option<End> {
-        self.ended.take()
+    fn ended(&mut self) -> Option<Result<(), &'static str>> {
+        Some(self.ended.take()?.map_err(Why::words))
     }
 
     fn stop(&mut self) {
@@ -239,30 +264,44 @@ impl Door for &'static Updating {
 
 /// As [`save_settings`] has it.
 const HALF: &str = ".new";
-const NO_MEMORY: &str = "Something else on the Flipper has the memory that this needs";
 
-const fn against(against: &Against) -> &'static str {
+const fn against(against: &Against) -> Why {
     match against.problem {
-        Some(problem) => reason(problem.reason),
-        None if against.battery.is_some() => "The battery is too low, so the Flipper has to be plugged in",
+        Some(problem) => Why::Package(problem.reason),
+        None if against.battery.is_some() => Why::LowBattery,
         // What is left was agreed to.
-        None => "There is no updater of Oxiflipper on the SD card",
+        None => Why::NoUpdater,
     }
 }
 
-const fn reason(reason: Reason) -> &'static str {
-    match reason {
-        Reason::NotWhole => "It is not whole",
-        Reason::Damaged => "It is damaged",
-        Reason::OtherModel(_) => "It is for other hardware",
-        Reason::TooOld(_) => "It is too old",
-        Reason::Outside => "It would write where nothing may be written",
-        Reason::CardRead => "The SD card cannot be read",
-        Reason::CardWrite => "The SD card cannot be written to",
-        Reason::NoRoom(_) => "The SD card has no room for it",
-        Reason::NotWritten | Reason::NotEqual => "The chip did not take it",
-        Reason::ChipOptions => "The chip is not set up as usual",
-        Reason::Unknown => "Nobody knows why",
+impl Why {
+    /// For whoever typed the command.
+    const fn words(self) -> &'static str {
+        let reason = match self {
+            Self::NoPlace => return "There is no such place on the SD card",
+            Self::Unreadable => return "The package cannot be read",
+            Self::NoMemory => return "Something else on the Flipper has the memory that this needs",
+            Self::NotAllowed => return "Not allowed on the Flipper",
+            Self::NobodyAnswered => return "Nobody answered on the Flipper",
+            Self::StillHere => return "It did not start again",
+            Self::TurnsOff => return "The Flipper turns off",
+            Self::LowBattery => return "The battery is too low, so the Flipper has to be plugged in",
+            Self::NoUpdater => return "There is no updater of Oxiflipper on the SD card",
+            Self::Package(reason) => reason,
+        };
+        match reason {
+            Reason::NotWhole => "It is not whole",
+            Reason::Damaged => "It is damaged",
+            Reason::OtherModel(_) => "It is for other hardware",
+            Reason::TooOld(_) => "It is too old",
+            Reason::Outside => "It would write where nothing may be written",
+            Reason::CardRead => "The SD card cannot be read",
+            Reason::CardWrite => "The SD card cannot be written to",
+            Reason::NoRoom(_) => "The SD card has no room for it",
+            Reason::NotWritten | Reason::NotEqual => "The chip did not take it",
+            Reason::ChipOptions => "The chip is not set up as usual",
+            Reason::Unknown => "Nobody knows why",
+        }
     }
 }
 

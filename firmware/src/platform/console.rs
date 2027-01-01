@@ -117,7 +117,8 @@ enum Stopped {
     ByLock,
 }
 
-struct Talk {
+/// What a command line keeps from one program to the next.
+pub struct Talk {
     shell: &'static mut Shell<Commands>,
     commands: &'static mut Commands,
     own: &'static Own,
@@ -234,7 +235,16 @@ impl Console {
     /// Serves whoever opens the port, for as long as the device is on. The cable plays this as its usual role meanwhile.
     /// Only once.
     pub async fn run(&'static self) -> ! {
-        self.talk(defmt::unwrap!(self.talk.take())).await
+        let mut talk = self.begin();
+        loop {
+            self.opened().await;
+            self.talk(&mut talk).await;
+        }
+    }
+
+    /// Only once.
+    pub fn begin(&self) -> Talk {
+        defmt::unwrap!(self.talk.take())
     }
 
     /// A session only carries the bytes, so that what it began is ended well wherever it is dropped.
@@ -274,63 +284,64 @@ impl Console {
         select3(hear, say, call).await;
     }
 
-    /// The other end of [`Console::serve`]: one program after the other.
-    async fn talk(&self, mut talk: Talk) -> ! {
-        loop {
-            self.came.clear();
-            self.said.clear();
-            self.last.reset();
-            self.called.reset();
-            self.ready.signal(());
-            self.turned.wait().await;
-            self.ready.reset();
+    /// Waits until a program opens the port.
+    pub async fn opened(&self) {
+        self.came.clear();
+        self.said.clear();
+        self.last.reset();
+        self.called.reset();
+        self.ready.signal(());
+        self.turned.wait().await;
+        self.ready.reset();
+    }
 
-            if self.was_unplugged.take() {
-                self.trust.set(Trust::Asks);
-                self.sessions.ask_again(ActorWay::Usb);
-            }
-            if self.trust.get() == Trust::Silent {
-                // They may have been away.
-                self.trust.set(Trust::Asks);
-            }
-            self.stopped.reset();
-            talk.shell.open(GREETING, self.trust.get(), millis());
-            let left = async {
-                while self.is_open.get() {
-                    self.turned.wait().await;
-                }
-            };
-            select(left, self.go(&mut talk)).await;
-            talk.shell.set_locked(self.is_locked.get());
-            if !talk.is_carrying {
-                // A script types its last command and leaves.
-                talk.shell.feed(talk.came.left());
-                let mut packet = [0; PACKET];
-                while let Ok(count) = self.came.try_read(&mut packet) {
-                    talk.shell.feed(&packet[..count]);
-                }
-            }
-            talk.end_session();
-            // The last command can go on for a while, and Back stops it as any other.
-            let mut acts = || self.tell(Typist { asks: None, acts: true });
-            loop {
-                self.show(&talk);
-                let goes_on = async {
-                    match talk.close(&mut acts).await {
-                        Some(at) => reaches(at).await,
-                        None => return false,
-                    }
-                    true
-                };
-                match select(goes_on, self.stopped.wait()).await {
-                    Either::First(true) => {}
-                    Either::First(false) => break,
-                    Either::Second(stopped) => talk.stop(stopped),
-                }
-            }
-            self.show(&talk);
-            self.sessions.end().await;
+    /// The other end of [`Console::serve`], for the program that has the port now.
+    pub async fn talk(&self, talk: &mut Talk) {
+        if self.was_unplugged.take() {
+            self.trust.set(Trust::Asks);
+            self.sessions.ask_again(ActorWay::Usb);
         }
+        if self.trust.get() == Trust::Silent {
+            // They may have been away.
+            self.trust.set(Trust::Asks);
+        }
+        self.stopped.reset();
+        talk.shell.open(GREETING, self.trust.get(), millis());
+        let left = async {
+            while self.is_open.get() {
+                self.turned.wait().await;
+            }
+        };
+        select(left, self.go(talk)).await;
+        talk.shell.set_locked(self.is_locked.get());
+        if !talk.is_carrying {
+            // A script types its last command and leaves.
+            talk.shell.feed(talk.came.left());
+            let mut packet = [0; PACKET];
+            while let Ok(count) = self.came.try_read(&mut packet) {
+                talk.shell.feed(&packet[..count]);
+            }
+        }
+        talk.end_session();
+        // The last command can go on for a while, and Back stops it as any other.
+        let mut acts = || self.tell(Typist { asks: None, acts: true });
+        loop {
+            self.show(talk);
+            let goes_on = async {
+                match talk.close(&mut acts).await {
+                    Some(at) => reaches(at).await,
+                    None => return false,
+                }
+                true
+            };
+            match select(goes_on, self.stopped.wait()).await {
+                Either::First(true) => {}
+                Either::First(false) => break,
+                Either::Second(stopped) => talk.stop(stopped),
+            }
+        }
+        self.show(talk);
+        self.sessions.end().await;
     }
 
     /// The command line, until the device is to turn off or to start again.

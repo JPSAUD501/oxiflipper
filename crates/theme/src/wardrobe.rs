@@ -9,10 +9,11 @@ use core::{
 use embassy_futures::select::{Either, select};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
 use oxiflipper_design::theme::Theme;
-use oxiflipper_kept::{NotWritten, Pages, Writer};
-use oxiflipper_ports::Files;
+use oxiflipper_kept::Pages;
 
-use crate::{Prepared, ThemeName, Unused, Worn};
+use crate::{ThemeName, Unused, Worn};
+
+mod take;
 
 /// The pages of the theme, for whoever draws from them.
 pub trait Shelf: Pages {
@@ -206,36 +207,6 @@ impl<S: Shelf> Wardrobe<S> {
     /// Of the theme that is there, when it is this one.
     fn digest(&self, theme: &ThemeName) -> Option<u32> {
         self.there.borrow().as_ref().filter(|worn| worn.name() == theme).map(Worn::digest)
-    }
-
-    /// Reads a theme and writes it, for a [`Workshop`]. `writer` is for the pages of the [`Shelf`]. This can be dropped, and
-    /// then no theme is there, or a whole one.
-    pub async fn take<W: Writer>(
-        &self,
-        files: &mut Files<'_>,
-        theme: &ThemeName,
-        writer: impl AsyncFnOnce() -> Result<W, NotWritten>,
-    ) -> Result<(), Unused> {
-        let mut place = None;
-        let prepared = Prepared::open(files, theme, &mut place).await?;
-        if self.digest(theme) != Some(prepared.digest()) {
-            // Before the one that is there is let go, because nobody may give the flash, and then that one stays.
-            let mut writer = writer().await?;
-            self.take_off().await;
-            prepared.write(files, &mut writer).await?;
-            *self.there.borrow_mut() = Worn::find(&self.shelf);
-        }
-        self.fitting.tell();
-        if self.there.borrow().is_some() { Ok(()) } else { Err(Unused::NotWritten) }
-    }
-
-    /// After this nobody draws from the flash.
-    async fn take_off(&self) {
-        *self.there.borrow_mut() = None;
-        self.fitting.tell();
-        while self.is_lent.get() {
-            self.returned.wait().await;
-        }
     }
 }
 

@@ -19,7 +19,7 @@ use oxiflipper_theme::ThemeName;
 use crate::{
     arena::Arena,
     card::Keeper,
-    handed,
+    handed, pieces,
     platform::{
         self,
         beacon::{Finder, Rounds},
@@ -51,7 +51,7 @@ use crate::{
         store::Store,
         tester::Tester,
         update::Updates,
-        updating::{self, Updating},
+        updating::Updating,
     },
     rooms::Shelves,
     shared::Shared,
@@ -210,9 +210,9 @@ pub fn start(tasks: Spawner, lent: &crate::works::Lent) {
     let world = lent.world;
     let World { shared, keeper, store, roles, machine, arena, .. } = *world;
     tasks.spawn(defmt::unwrap!(machine::run(machine)));
-    tasks.spawn(defmt::unwrap!(updating::run(world.updating, handed())));
+    tasks.spawn(defmt::unwrap!(pieces::update(world.updating, handed(), arena, keeper)));
     tasks.spawn(defmt::unwrap!(run_sessions(world.sessions)));
-    tasks.spawn(defmt::unwrap!(run_console(world.console)));
+    tasks.spawn(defmt::unwrap!(pieces::command_line(world.console, arena, keeper)));
     tasks.spawn(defmt::unwrap!(keyboard::run(world.keyboard, roles)));
     // What a computer sees while nobody else wants the cable. `src/start.rs` has nobody there.
     let usual: &'static dyn Role = world.console;
@@ -261,11 +261,6 @@ pub fn start(tasks: Spawner, lent: &crate::works::Lent) {
 #[embassy_executor::task]
 async fn run_sessions(sessions: &'static Sessions) {
     sessions.run().await
-}
-
-#[embassy_executor::task]
-async fn run_console(console: &'static Console) {
-    console.run().await
 }
 
 /// The owner of the beacon. It does each work of the area that a job of the screen or a program asks for.

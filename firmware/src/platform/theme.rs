@@ -70,7 +70,7 @@ enum Errand<'j> {
     Take(&'j Wardrobe, &'j ThemeName),
 }
 
-piece!(Theme, "theme.piece", owns "crates/theme/src/letters.rs" "crates/theme/src/old.rs" "crates/theme/src/read.rs");
+piece!(Theme, "theme.piece", owns "crates/theme/src/old.rs" "crates/theme/src/wardrobe/take.rs");
 
 // SAFETY: what stays is in the wardrobe: a name, numbers and wakers, which are of the executor. The locks of the tools are
 // free again when the errand ends, and until then whoever waits for one left a waker of its own there.

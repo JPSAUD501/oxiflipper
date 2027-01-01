@@ -88,6 +88,8 @@ mod memory;
 mod people;
 #[path = "../src/piece.rs"]
 mod piece;
+#[path = "whole/pieces.rs"]
+mod pieces;
 #[path = "../src/placed.rs"]
 mod placed;
 #[path = "../src/platform"]

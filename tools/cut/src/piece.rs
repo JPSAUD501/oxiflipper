@@ -206,6 +206,12 @@ pub fn past_the_gate(pieces: &[Piece], from: &From<'_>) -> Result<Vec<String>, B
     let calls = found.into_iter().filter_map(|((file, function), first)| {
         let piece = of(&file)?;
         let name = format!("{:#}", demangle(&function));
+        // One that was made for something in this file, and the firmware has the same for something else. The compiler keeps
+        // one of the two. If the firmware had what it was made for, that would be here itself.
+        let made_for = name.split_once("::<").map_or("", |(_, made_for)| made_for);
+        if first > 0 && module(&workspace.root, &file).is_some_and(|module| made_for.contains(&module)) {
+            return None;
+        }
         let who: BTreeSet<_> = match whole.with(&function) {
             Some(section) if first == 0 => whole.callers(section, &base.places).map(|one| one.label.clone()).collect(),
             _ => BTreeSet::new(),
@@ -218,6 +224,15 @@ pub fn past_the_gate(pieces: &[Piece], from: &From<'_>) -> Result<Vec<String>, B
         Some(format!("The firmware has code of {file}, which {} owns: {who}.", piece.name))
     });
     Ok(calls.collect())
+}
+
+/// How the names of what is in this file start, such as `oxiflipper_theme::old::`.
+fn module(root: &Path, file: &str) -> Option<String> {
+    let (package, path) = file.split_once("/src/")?;
+    let manifest = fs::read_to_string(root.join(package).join("Cargo.toml")).ok()?;
+    let name = manifest.lines().find_map(|line| line.strip_prefix("name = \"")?.strip_suffix('"'))?;
+    let package = name.replace('-', "_");
+    Some(format!("{package}::{}::", path.strip_suffix(".rs")?.replace('/', "::")))
 }
 
 fn end_of(program: &[u8]) -> Result<u64, Box<dyn Error>> {

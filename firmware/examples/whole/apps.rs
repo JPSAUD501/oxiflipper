@@ -21,6 +21,7 @@ use crate::{
     handed,
     kept::Kept,
     people::{Terminal, World},
+    pieces,
     platform::{
         self,
         app::{Around, Host, Locks},
@@ -74,7 +75,8 @@ async fn drivers(world: &'static World) {
             }
         )*};
     }
-    each!(air(world, handed(), handed()), cards(world, handed()), nfc(world, handed()), wires(world));
+    each!(air(world, handed(), handed()), cards(world, handed()), nfc(world, handed()));
+    black_box(pieces::app_pins(world).await.is_ok());
     each!(computer(world), bluetooth(world));
 }
 
@@ -177,7 +179,7 @@ async fn nfc(world: &'static World, mut card: OwnDesk) {
     select3(ask(desk.port()), app_nfc::serve(&desk, worker, &shared.bench, rings, random), news).await;
 }
 
-async fn wires(world: &'static World) {
+pub async fn wires(world: &'static World) {
     let wires = AppWires::new(NAME, world.shared, world.arena);
     let news = async {
         let mut room = WiresRoom::Empty;

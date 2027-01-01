@@ -226,6 +226,9 @@ struct Report {
     /// How many pictures the display had, and since when it has the one that is there.
     pictures: AtomicU32,
     picture_at: AtomicU32,
+    /// What was free of the arena when each of the last keys went down, and after how many microseconds the display had the
+    /// next picture. Each in the place of its number, which `keys` counts.
+    answers: [Answer; ANSWERS],
     /// How often the screens got another theme, or ours again, and when they did last. Whether it is a theme.
     dressed: AtomicU32,
     dressed_at: AtomicU32,
@@ -251,6 +254,12 @@ struct Report {
     texts: UnsafeCell<Texts>,
 }
 
+#[repr(C)]
+struct Answer {
+    free: AtomicU32,
+    after: AtomicU32,
+}
+
 /// When a job began and ended, and how: [`GOES_ON`], [`DONE`], [`STOPPED`] or the code of the problem.
 #[repr(C)]
 struct Past {
@@ -269,6 +278,7 @@ struct Texts {
     picture: [[u8; 128]; 8],
 }
 
+const ANSWERS: usize = 16;
 const SHOWS: usize = 32;
 const SCREENS: usize = 16;
 const JOBS: usize = 8;
@@ -286,6 +296,7 @@ static REPORT: Report = Report {
     key_at: AtomicU32::new(0),
     pictures: AtomicU32::new(0),
     picture_at: AtomicU32::new(0),
+    answers: [const { Answer { free: AtomicU32::new(0), after: AtomicU32::new(0) } }; _],
     dressed: AtomicU32::new(0),
     dressed_at: AtomicU32::new(0),
     is_themed: AtomicU32::new(0),
@@ -509,6 +520,7 @@ async fn person(between: &'static Between, screens: Screens) {
     let shell = shell(&mut place, &between.arena);
     let (mut contacts, mut wish) = (Contacts::default(), Wish::default());
     let (mut now, mut last_job) = (Instant::now(), 0);
+    let mut asked = None::<(usize, Instant)>;
     shell.start_up(millis(now));
     paint_stack();
     loop {
@@ -548,6 +560,10 @@ async fn person(between: &'static Between, screens: Screens) {
                 });
                 display::show(picture).await;
                 count(&REPORT.pictures, &REPORT.picture_at);
+                if let Some((number, at)) = asked.take() {
+                    let after = at.elapsed();
+                    REPORT.answers[number].after.store(after.as_micros() as u32, Relaxed);
+                }
                 name(shell);
             }
         };
@@ -574,6 +590,10 @@ async fn person(between: &'static Between, screens: Screens) {
                 match touch {
                     Some((key, true)) => {
                         shell.down(key, millis(now));
+                        let number = REPORT.keys.load(Relaxed) as usize % ANSWERS;
+                        REPORT.answers[number].free.store(between.arena.free() as u32, Relaxed);
+                        REPORT.answers[number].after.store(u32::MAX, Relaxed);
+                        asked = Some((number, Instant::now()));
                         count(&REPORT.keys, &REPORT.key_at);
                     }
                     Some((key, false)) => shell.up(key, millis(now)),
