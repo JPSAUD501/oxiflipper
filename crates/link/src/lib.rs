@@ -1452,6 +1452,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
     }
 
     /// The session that is heard.
+    #[inline(never)]
     fn own(&mut self) -> &mut Session {
         &mut self.sessions[self.at]
     }
@@ -1964,7 +1965,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
         if let Some(longest) = operation.longest_ms() {
             if let Some(job) = self.record.in_the_way(effect, false) {
                 let busy = Problem { job: job.number, ..problem(ProblemCode::Busy) };
-                self.sessions[index].refuse(command, Voice::Ours, &busy);
+                self.own().refuse(command, Voice::Ours, &busy);
                 return Next::Done;
             }
             let entry = self.write_down(heard);
@@ -1980,7 +1981,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             Operation::Hello => {
                 let Some(program) = name_of(heard.text(1)) else { return self.no(ProblemCode::Invalid) };
                 let mut paired = 0;
-                if self.sessions[index].by.who.way != ActorWay::App {
+                if self.own().by.who.way != ActorWay::App {
                     for (place, pairing) in (1..).zip(&self.pairings) {
                         if pairing.as_ref().is_some_and(|pairing| is_same(&pairing.token, heard.bytes(2))) {
                             paired = place;
@@ -1991,7 +1992,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
                 letter.to.uint32(1, VERSION).uint32(2, (paired != 0).into()).uint32(3, self.is_locked.into());
                 letter.to.uint32(4, self.boot);
                 let _ = letter.send();
-                self.sessions[index].said = program;
+                self.own().said = program;
                 self.becomes(index, paired);
             }
             Operation::Pair => {
@@ -2033,7 +2034,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             }
             Operation::EventsFollow => {
                 let newest = self.record.last_event;
-                let session = &mut self.sessions[index];
+                let session = self.own();
                 let mut letter = session.answer(command, number);
                 letter.to.uint32(1, newest);
                 let _ = letter.send();
@@ -2041,18 +2042,18 @@ impl<const SESSIONS: usize> State<SESSIONS> {
                 (session.follows, session.event) = (true, if asked > newest { 0 } else { asked });
             }
             Operation::EventsLeave => {
-                let session = &mut self.sessions[index];
+                let session = self.own();
                 let _ = session.answer(command, number).send();
                 session.follows = false;
             }
             Operation::ConnectionLeave => {
-                let by = self.sessions[index].by;
+                let by = self.own().by;
                 if by.paired == 0 {
                     return self.no(ProblemCode::NotPaired);
                 }
                 self.write_down(heard);
                 // Before the pairing goes, as all that waits for an answer goes with it.
-                let _ = self.sessions[index].answer(command, number).send();
+                let _ = self.own().answer(command, number).send();
                 self.forget(&by.who.program);
             }
             Operation::HistoryRead => {

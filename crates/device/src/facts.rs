@@ -4,7 +4,7 @@
 
 use oxiflipper_console::Page;
 
-use crate::door::{Facts, Power, PowerDebug, State};
+use crate::door::{Facts, Gauge, Power, PowerDebug, State};
 
 /// How the names are written.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -35,7 +35,10 @@ impl Source<'_> {
         match self {
             Self::Device(facts) => device(facts, at, page),
             Self::Power(power) => self::power(power, at, page),
-            Self::PowerDebug(power) => power_debug(power, at, page),
+            Self::PowerDebug(power) => match FLAGS.get(at.wrapping_sub(FIRST_FLAG)) {
+                Some(place) => power.gauge.as_ref().is_some_and(|gauge| number(page, gauge.flag(*place))),
+                None => power_debug(power, at, page),
+            },
         }
     }
 }
@@ -270,6 +273,20 @@ facts! {
     }
 }
 
+/// The first fact about the gauge that is a flag. The list below only has the names of those.
+const FIRST_FLAG: usize = 8;
+
+/// Where each of them is: first those of `operation`, and from 16 on those of `battery`. All have one bit, but for the one
+/// at 1, which has two.
+const FLAGS: [u8; 24] = [0, 1, 3, 4, 5, 6, 7, 10, 24, 25, 26, 27, 28, 29, 30, 31, 16, 17, 18, 19, 20, 21, 22, 23];
+
+impl Gauge {
+    fn flag(&self, place: u8) -> u32 {
+        let most = if place == 1 { 3 } else { 1 };
+        (u32::from(self.operation) | u32::from(self.battery) << 16) >> place & most
+    }
+}
+
 facts! {
     POWER_DEBUG, power_debug(power: &PowerDebug, gauge = power.gauge.as_ref(); page) {
         "format.major" => number(page, 1u8),
@@ -280,30 +297,30 @@ facts! {
         "charger.vreg" => number(page, power.charger[3]),
         "charger.current" => number(page, power.charge_current),
         "charger.ntc" => number(page, power.charger_heat),
-        "gauge.calmd" => gauge.is_some_and(|gauge| number(page, gauge.operation >> 0 & 1)),
-        "gauge.sec" => gauge.is_some_and(|gauge| number(page, gauge.operation >> 1 & 3)),
-        "gauge.edv2" => gauge.is_some_and(|gauge| number(page, gauge.operation >> 3 & 1)),
-        "gauge.vdq" => gauge.is_some_and(|gauge| number(page, gauge.operation >> 4 & 1)),
-        "gauge.initcomp" => gauge.is_some_and(|gauge| number(page, gauge.operation >> 5 & 1)),
-        "gauge.smth" => gauge.is_some_and(|gauge| number(page, gauge.operation >> 6 & 1)),
-        "gauge.btpint" => gauge.is_some_and(|gauge| number(page, gauge.operation >> 7 & 1)),
-        "gauge.cfgupdate" => gauge.is_some_and(|gauge| number(page, gauge.operation >> 10 & 1)),
-        "gauge.chginh" => gauge.is_some_and(|gauge| number(page, gauge.battery >> 8 & 1)),
-        "gauge.fc" => gauge.is_some_and(|gauge| number(page, gauge.battery >> 9 & 1)),
-        "gauge.otd" => gauge.is_some_and(|gauge| number(page, gauge.battery >> 10 & 1)),
-        "gauge.otc" => gauge.is_some_and(|gauge| number(page, gauge.battery >> 11 & 1)),
-        "gauge.sleep" => gauge.is_some_and(|gauge| number(page, gauge.battery >> 12 & 1)),
-        "gauge.ocvfail" => gauge.is_some_and(|gauge| number(page, gauge.battery >> 13 & 1)),
-        "gauge.ocvcomp" => gauge.is_some_and(|gauge| number(page, gauge.battery >> 14 & 1)),
-        "gauge.fd" => gauge.is_some_and(|gauge| number(page, gauge.battery >> 15 & 1)),
-        "gauge.dsg" => gauge.is_some_and(|gauge| number(page, gauge.battery >> 0 & 1)),
-        "gauge.sysdwn" => gauge.is_some_and(|gauge| number(page, gauge.battery >> 1 & 1)),
-        "gauge.tda" => gauge.is_some_and(|gauge| number(page, gauge.battery >> 2 & 1)),
-        "gauge.battpres" => gauge.is_some_and(|gauge| number(page, gauge.battery >> 3 & 1)),
-        "gauge.authgd" => gauge.is_some_and(|gauge| number(page, gauge.battery >> 4 & 1)),
-        "gauge.ocvgd" => gauge.is_some_and(|gauge| number(page, gauge.battery >> 5 & 1)),
-        "gauge.tca" => gauge.is_some_and(|gauge| number(page, gauge.battery >> 6 & 1)),
-        "gauge.rsvd" => gauge.is_some_and(|gauge| number(page, gauge.battery >> 7 & 1)),
+        "gauge.calmd" => false,
+        "gauge.sec" => false,
+        "gauge.edv2" => false,
+        "gauge.vdq" => false,
+        "gauge.initcomp" => false,
+        "gauge.smth" => false,
+        "gauge.btpint" => false,
+        "gauge.cfgupdate" => false,
+        "gauge.chginh" => false,
+        "gauge.fc" => false,
+        "gauge.otd" => false,
+        "gauge.otc" => false,
+        "gauge.sleep" => false,
+        "gauge.ocvfail" => false,
+        "gauge.ocvcomp" => false,
+        "gauge.fd" => false,
+        "gauge.dsg" => false,
+        "gauge.sysdwn" => false,
+        "gauge.tda" => false,
+        "gauge.battpres" => false,
+        "gauge.authgd" => false,
+        "gauge.ocvgd" => false,
+        "gauge.tca" => false,
+        "gauge.rsvd" => false,
         "gauge.capacity.full" => gauge.is_some_and(|gauge| number(page, gauge.full)),
         "gauge.capacity.design" => gauge.is_some_and(|gauge| number(page, gauge.design)),
         "gauge.capacity.remain" => gauge.is_some_and(|gauge| number(page, gauge.remaining)),
