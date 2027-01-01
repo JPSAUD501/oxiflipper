@@ -19,16 +19,17 @@ use oxiflipper_area_settings as settings;
 use oxiflipper_design::{Key, Text, Turn};
 use oxiflipper_led::{Led, Step};
 use oxiflipper_link::{
-    Answer, Decision, End, Heard, Link, NotSaid, INSIDE, PICTURE, Program, Question, SessionId, Ticket, Todo, Token, Who,
-    problem, say,
+    Answer, Decision, End, Heard, INSIDE, Link, NotSaid, PICTURE, Program, Question, SessionId, Ticket, Todo, Token,
+    Who, problem, say,
 };
 use oxiflipper_ports::Links;
 use oxiflipper_protocol::{
     Knows, Operations, Written,
     gui::{InputKey, ScreenFrame, ScreenOrientation},
     oxi::{
-        ActorWay, AlarmAnswer, AlarmAnswerAnswer, AlarmDelete, AlarmSave, CardFormat, ConnectionForget, JobFound, LoginResult, Operation, ProblemCode, Request, SettingsGet, SettingsList, SettingsSet,
-        ScreenImageResult, ScreenImageResultTurn, StatusResult,
+        ActorWay, AlarmAnswer, AlarmAnswerAnswer, AlarmDelete, AlarmSave, CardFormat, ConnectionForget, JobFound,
+        LoginResult, Operation, ProblemCode, Request, ScreenImageResult, ScreenImageResultTurn, SettingsGet,
+        SettingsList, SettingsSet, StatusResult,
     },
     pb::CommandStatus,
 };
@@ -446,7 +447,9 @@ impl<A: App> Programs<A> {
                         Some(operation) if operation.needs_yes() => {
                             self.wishes((operation, Some(job), ticket), link, shell, world)
                         }
-                        Some(operation) => shell.ask(job, operation, &link.heard().request(), None).map(|order| self.next = Some(order)),
+                        Some(operation) => shell
+                            .ask(job, operation, &link.heard().request(), None)
+                            .map(|order| self.next = Some(order)),
                     };
                     link.done();
                     if let Err(code) = begun {
@@ -736,7 +739,10 @@ fn reply<A: App, const N: usize>(
     let operation = heard.operation().ok_or(ProblemCode::Unsupported)?;
     let mut first = 0;
     match operation {
-        Operation::Status => return Ok(answer.status(world.status())),
+        Operation::Status => {
+            answer.status(world.status());
+            return Ok(());
+        }
         Operation::ScreenImage => {
             let revision = shell.revision();
             let mut result = Err(ProblemCode::Busy);
@@ -746,11 +752,15 @@ fn reply<A: App, const N: usize>(
                     Turn::LeftHanded => ScreenImageResultTurn::LandscapeFlipped,
                     Turn::Portrait => ScreenImageResultTurn::Portrait,
                 };
-                result = Ok(answer.give(&ScreenImageResult { revision, turn, picture }));
+                answer.give(&ScreenImageResult { revision, turn, picture });
+                result = Ok(());
             });
             return result;
         }
-        Operation::ConnectionList => return Ok(list(world.links(), heard.value(1), |found| answer.give(found))),
+        Operation::ConnectionList => {
+            list(world.links(), heard.value(1), |found| answer.give(found));
+            return Ok(());
+        }
         Operation::ScreenLook => first = heard.value(1) as usize,
         Operation::ScreenChoose => shell.choose(heard.value(1), heard.value(2))?,
         Operation::ScreenPress => {
@@ -769,7 +779,11 @@ fn reply<A: App, const N: usize>(
                 return Ok(());
             }
             // When no screen for it is open, nothing goes on there.
-            return if is_opened { Err(ProblemCode::Unsupported) } else { Ok(answer.give(&LoginResult::default())) };
+            if is_opened {
+                return Err(ProblemCode::Unsupported);
+            }
+            answer.give(&LoginResult::default());
+            return Ok(());
         }
         operation if Ours::KNOWN.has(operation) => {
             let request = setting(operation, heard)?;

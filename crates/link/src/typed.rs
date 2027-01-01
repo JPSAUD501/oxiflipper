@@ -13,9 +13,7 @@ use oxiflipper_protocol::{
     read,
 };
 
-use crate::{
-    Areas, End, Holds, MOST_PAIRINGS, NotSaid, Pairing, Question, Room, SessionId, Ticket, Todo, Who,
-};
+use crate::{Areas, End, Holds, MOST_PAIRINGS, NotSaid, Pairing, Question, Room, SessionId, Ticket, Todo, Who};
 
 /// Something that a program asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

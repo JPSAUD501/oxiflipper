@@ -251,6 +251,7 @@ pub struct Heard<'a> {
 
 impl<'a> Heard<'a> {
     /// The number of its content in `flipper.proto`. Ours is not one of those.
+    #[expect(clippy::misnamed_getters, reason = "`number` of the values is that of ours")]
     pub fn number(&self) -> u32 {
         self.values.content
     }
@@ -262,7 +263,9 @@ impl<'a> Heard<'a> {
 
     /// The same with its fields, for whoever [knows it](Request::read_for) to read.
     pub fn request(&self) -> Request<'a> {
-        self.values.ours().map_or(Request::Unknown, |operation| Request::unread(operation, self.part(self.values.payload)))
+        self.values
+            .ours()
+            .map_or(Request::Unknown, |operation| Request::unread(operation, self.part(self.values.payload)))
     }
 
     /// Whether a field is there, also with the value of an empty one.

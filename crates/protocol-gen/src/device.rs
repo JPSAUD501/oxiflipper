@@ -124,7 +124,6 @@ struct Kinds {
     side: Option<Side>,
 }
 
-
 /// What reads the row of an operation.
 const OF_A_ROW: &str = "
 fn row(self) -> u32 {

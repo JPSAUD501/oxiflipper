@@ -19,11 +19,13 @@ use core::{
 };
 
 use oxiflipper_protocol::{
-    Detail, Full, Frame, Inbox, Kept, KeptDetail, Letter, Outbox, Write, Writer, Written,
+    Detail, Frame, Full, Inbox, Kept, KeptDetail, Letter, Outbox, Write, Writer, Written,
     app::{AppState, AppStateResponse, DataExchangeRequest},
     gui::{InputKey, InputType, ScreenFrame, SendInputEventRequest},
     oxi::{
-        ActorWay, Effect, EventHomeChangedList, JobFound, JobState, Operation, Problem, ProblemCode, ProblemRetry, RadioUsed, Reply, StatusResult},
+        ActorWay, Effect, EventHomeChangedList, JobFound, JobState, Operation, Problem, ProblemCode, ProblemRetry,
+        RadioUsed, Reply, StatusResult,
+    },
     pb::{CommandStatus, OXI},
 };
 
@@ -615,7 +617,8 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
         pairings: [Option<Pairing>; MOST_PAIRINGS],
         boot: u32,
     ) -> Self {
-        let inboxes = room.inboxes.write([const { Letterbox { values: Values::EMPTY, inbox: Inbox::new() } }; SESSIONS]);
+        let inboxes =
+            room.inboxes.write([const { Letterbox { values: Values::EMPTY, inbox: Inbox::new() } }; SESSIONS]);
         let state = room.state.write(State::EMPTY);
         (state.areas, state.pairings, state.boot) = (areas, pairings, boot);
         Self { inboxes, state }
@@ -627,9 +630,8 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
     /// What comes by [`ActorWay::App`] goes through the hands of an app, so nothing that the person said before counts
     /// there, also not that a program is paired. They are asked each time.
     pub fn open(&mut self, way: ActorWay, manners: Manners) -> Option<SessionId> {
-        let is_free = |session: &Session| {
-            !session.is_open() && session.tasks.iter().all(|task| task.stage == Stage::Free)
-        };
+        let is_free =
+            |session: &Session| !session.is_open() && session.tasks.iter().all(|task| task.stage == Stage::Free);
         let index = self.state.sessions.iter().position(is_free)?;
         if way == ActorWay::App {
             self.ask_again(way);
@@ -744,7 +746,11 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
         let session = self.state.sessions.get(place)?;
         let Holds::Request(serial) = session.holds else { return None };
         session.task(serial)?;
-        Some((Ticket { serial, session: session.by.session }, self.heard_at(place), self.inboxes[place].values.has_next))
+        Some((
+            Ticket { serial, session: session.by.session },
+            self.heard_at(place),
+            self.inboxes[place].values.has_next,
+        ))
     }
 
     /// The same of one of ours, with the way to answer it. Only when there is room for the longest answer, so that who has
@@ -974,7 +980,9 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
     /// A job ended, with what it found until then.
     pub fn end(&mut self, job: u32, end: End, found: &Written<JobFound<'_>>) {
         let record = &mut self.state.record;
-        let Some(Job { state, code, detail, found: room, found_length, entry, .. }) = record.running(job) else { return };
+        let Some(Job { state, code, detail, found: room, found_length, entry, .. }) = record.running(job) else {
+            return;
+        };
         (*state, *code) = match end {
             End::Done => (JobState::Done, ProblemCode::None),
             End::Stopped if *code == ProblemCode::None => (JobState::Stopped, ProblemCode::Stopped),
@@ -1044,7 +1052,9 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
 
     /// Whether this one is paired and connected now.
     pub fn is_here(&self, program: &Program) -> bool {
-        self.state.paired(program).is_some_and(|paired| self.state.sessions.iter().any(|session| session.is_open() && session.by.paired == paired))
+        self.state.paired(program).is_some_and(|paired| {
+            self.state.sessions.iter().any(|session| session.is_open() && session.by.paired == paired)
+        })
     }
 
     /// The person took a pairing back. What that program does stops now, and it sees nothing more.
@@ -1081,9 +1091,8 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
         }
         // Once more on those that they stopped, and that do not rest.
         for place in places() {
-            let is_ending = |job: &Job| {
-                job.is_of_program() && job.by.place() == place && state.is_ending_for_person(job)
-            };
+            let is_ending =
+                |job: &Job| job.is_of_program() && job.by.place() == place && state.is_ending_for_person(job);
             if state.record.jobs.iter().any(is_ending) || state.record.tried_lately(place) {
                 state.record.stop_again(place);
             }
@@ -1373,7 +1382,8 @@ impl<const SESSIONS: usize> State<SESSIONS> {
     }
 
     fn status<'s>(&self, ticket: Ticket, status: StatusResult<'s>) -> StatusResult<'s> {
-        let is_shut_out = self.find(ticket.session).is_some_and(|index| self.sessions[index].is_shut_out(self.is_locked));
+        let is_shut_out =
+            self.find(ticket.session).is_some_and(|index| self.sessions[index].is_shut_out(self.is_locked));
         let job = if is_shut_out { None } else { self.record.first_job() };
         StatusResult {
             is_locked: self.is_locked,
@@ -1401,7 +1411,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             return Todo::Stop(code);
         }
         for session in &mut self.sessions {
-            for task in session.tasks.iter_mut().filter(|task| task.stage == Stage::Ended) {
+            if let Some(task) = session.tasks.iter_mut().find(|task| task.stage == Stage::Ended) {
                 let is_known = task.code == ProblemCode::None;
                 task.stage = if is_known { Stage::Free } else { Stage::Told };
                 self.ticket = Ticket { serial: task.serial, session: session.by.session };
@@ -2201,9 +2211,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
                 Which::SendsFor(id) => by.session == id && job.effect == Effect::Sends,
                 Which::Paired(paired) => by.paired == paired,
                 Which::Place(place) => by.place() == place,
-                Which::ShutOut => {
-                    self.find(by.session).is_none_or(|index| !self.sessions[index].manners.works_locked)
-                }
+                Which::ShutOut => self.find(by.session).is_none_or(|index| !self.sessions[index].manners.works_locked),
             };
             if is_it {
                 self.record.stop_job(at, code);

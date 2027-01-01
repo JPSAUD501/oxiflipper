@@ -244,7 +244,7 @@ impl<D: Device, C: Card> Commands for BasicCommands<D, C> {
     async fn next(&mut self, run: &mut Self::Run, around: Around<'_, '_>) -> Next {
         let Around { now, heard, page } = around;
         match run {
-            Run::Facts { form, at } => return say_facts(page, &Source::Device(self.device.facts()), at, *form),
+            Run::Facts { form, at } => return say_facts(page, &Source::Device(&self.device.facts()), at, *form),
             Run::Power { read, at } => {
                 let power = match read {
                     Some(power) => power,

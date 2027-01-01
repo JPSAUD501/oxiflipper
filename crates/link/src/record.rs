@@ -273,9 +273,7 @@ impl Record {
     pub fn first_job(&self) -> Option<&Job> {
         let mut first: Option<&Job> = None;
         for job in self.jobs.iter().filter(|job| job.runs()) {
-            let is_before = |first: &Job| {
-                (first.effect, job.number) < (job.effect, first.number)
-            };
+            let is_before = |first: &Job| (first.effect, job.number) < (job.effect, first.number);
             if first.is_none_or(is_before) {
                 first = Some(job);
             }
@@ -483,7 +481,7 @@ impl Record {
             to.uint32(2, self.ago(at)).uint32(3, u32::from(self.lost > after));
             to.open(field.into())
         };
-        for (at, change) in self.changes.iter().enumerate().filter(|(_, change)| change.number == number) {
+        if let Some((at, change)) = self.changes.iter().enumerate().find(|(_, change)| change.number == number) {
             let part = begin(to, change.at, FIELDS[at]);
             if at == Thing::Notice as usize {
                 to.text(1, self.notice.as_str(), 32);
@@ -496,7 +494,7 @@ impl Record {
             to.close(part);
             return;
         }
-        for job in self.jobs.iter().filter(|job| job.event == number) {
+        if let Some(job) = self.jobs.iter().find(|job| job.event == number) {
             let part = begin(to, job.changed_at, 5);
             self.write_job(to, job, place, false);
             to.close(part);

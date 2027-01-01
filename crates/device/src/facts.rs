@@ -17,7 +17,7 @@ pub enum Form {
 
 /// What a list of facts is read from.
 pub(crate) enum Source<'a> {
-    Device(Facts<'a>),
+    Device(&'a Facts<'a>),
     Power(&'a Power),
     PowerDebug(&'a PowerDebug),
 }

@@ -653,7 +653,8 @@ fn a_program_that_leaves_is_a_stranger_and_the_others_stay() {
     let names: Vec<_> = device.link.pairings().iter().flatten().map(|pairing| pairing.program).collect();
     assert_eq!(names.iter().map(|name| name.as_str()).collect::<Vec<_>>(), ["codex"]);
     assert_eq!(device.ask(codex, 2, "tag.read", json!({})), [Did::Start(1)]);
-    let left = device.link.history(0).find(|entry| entry.operation() == "connection.leave").expect("it is written down");
+    let left =
+        device.link.history(0).find(|entry| entry.operation() == "connection.leave").expect("it is written down");
     assert_eq!(left.who.program.as_str(), "claude");
 }
 

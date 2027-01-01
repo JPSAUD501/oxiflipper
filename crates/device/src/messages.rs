@@ -672,14 +672,8 @@ impl Slot {
 
     /// Says what there is to say by now.
     #[inline(never)]
-    fn say<const LINKED: usize, D: Device>(
-        &mut self,
-        link: &RefCell<Link<'_, LINKED>>,
-        device: &D,
-        changed_at: u32,
-    ) {
-        const PLACES: Entries<'_> =
-            Entries { found: &[Some((true, 0, 3)); 3], names: b"anyintext", ..Entries::ONE };
+    fn say<const LINKED: usize, D: Device>(&mut self, link: &RefCell<Link<'_, LINKED>>, device: &D, changed_at: u32) {
+        const PLACES: Entries<'_> = Entries { found: &[Some((true, 0, 3)); 3], names: b"anyintext", ..Entries::ONE };
         if self.does == Does::Facts && !self.say_facts(link, device) {
             return;
         }
@@ -755,7 +749,7 @@ impl Slot {
         let form = if is_property { Form::Dots } else { Form::Old };
         loop {
             let source = match &self.about {
-                About::Device => Source::Device(device.facts()),
+                About::Device => Source::Device(&device.facts()),
                 About::Power(power) => Source::Power(power),
                 About::PowerDebug(power) => Source::PowerDebug(power),
             };
