@@ -15,6 +15,8 @@ use oxiflipper_app::Tell;
 use oxiflipper_ports::Stop;
 use oxiflipper_ui::{Area, Ending, Gate, Gated, Permit};
 
+#[cfg(any(not(feature = "code"), feature = "commands"))]
+use crate::commands::{Serves, Visit};
 use crate::{
     marked::Marked,
     panic::{PANICS, Panicked, Panics},
@@ -33,6 +35,10 @@ pub trait Part<const NUMBER: u8>: Works {
 }
 
 /// One work, and all that it is done with.
+///
+/// It takes part in its future with the alignment that all of that has. With less, the compiler puts the future together on
+/// the stack, as large as it is, and copies it from there to its place. A stack has no room for that.
+#[repr(align(8))]
 pub struct Job<'j, A: Works> {
     pub work: &'j A::Work,
     pub ports: A::Ports<'j>,
@@ -51,7 +57,7 @@ pub fn ended(done: impl Into<Ending>) -> Ending {
 }
 
 type Doing = dyn Future<Output = Ending>;
-type Begin<A> = unsafe fn(NonNull<u8>, Job<'static, A>) -> NonNull<Doing>;
+type Begin<J> = unsafe fn(NonNull<u8>, J) -> NonNull<Doing>;
 
 /// The start of a part, which is the start of its image too. It does not say of which area it is: the firmware knows that
 /// from the name of the file.
@@ -63,7 +69,7 @@ pub struct Head {
     align: usize,
     panics: &'static Panics,
     gate: &'static dyn Gate<Marked>,
-    /// It is a `Begin<A>`.
+    /// It is a `Begin` of a job or of a visit.
     begin: *const (),
 }
 
@@ -72,17 +78,26 @@ unsafe impl Sync for Head {}
 
 impl Head {
     pub const fn new<A: Part<NUMBER>, const NUMBER: u8>() -> Self {
-        /// Nobody can write down the type of a future, but the compiler can find it out.
-        const fn room<A: Works, F: Future>(_: fn(Job<'static, A>) -> F) -> Layout {
-            Layout::new::<F>()
-        }
         let room = room(<A as Part<NUMBER>>::perform);
         Self {
             size: room.size(),
             align: room.align(),
             panics: &PANICS,
             gate: Gated::<A, oxiflipper_ui::Part<NUMBER>>::PART,
-            begin: begin::<A, NUMBER> as Begin<A> as *const (),
+            begin: begin::<A, NUMBER> as Begin<Job<'static, A>> as *const (),
+        }
+    }
+
+    /// Of a part with commands, which has no screens.
+    #[cfg(any(not(feature = "code"), feature = "commands"))]
+    pub const fn commands<F: Serves + 'static>() -> Self {
+        let room = room(F::serve);
+        Self {
+            size: room.size(),
+            align: room.align(),
+            panics: &PANICS,
+            gate: &oxiflipper_ui::NoScreens,
+            begin: visit::<F> as Begin<Visit<'static, F>> as *const (),
         }
     }
 
@@ -110,9 +125,23 @@ impl Head {
         // SAFETY: only the lifetime is another one, and `Begun` has the right one again.
         let job = unsafe { mem::transmute::<Job<'j, A>, Job<'static, A>>(job) };
         // SAFETY: `new` made it from this type, as the caller promises.
-        let begin = unsafe { mem::transmute::<*const (), Begin<A>>(self.begin) };
+        let begin = unsafe { mem::transmute::<*const (), Begin<Job<'static, A>>>(self.begin) };
         // SAFETY: as the caller promises, and nobody else gets it.
         unsafe { Begun::new(begin(place, job)) }
+    }
+
+    /// The same for commands.
+    ///
+    /// # Safety
+    /// As for [`begin`](Self::begin), and this is the head of the part of `F`.
+    #[cfg(any(not(feature = "code"), feature = "commands"))]
+    pub unsafe fn visit<'v, F: Serves + 'static>(&self, place: NonNull<u8>, visit: Visit<'v, F>) -> Begun<'v> {
+        // SAFETY: only the lifetime is another one, and `Begun` has the right one again.
+        let visit = unsafe { mem::transmute::<Visit<'v, F>, Visit<'static, F>>(visit) };
+        // SAFETY: `commands` made it from this type, as the caller promises.
+        let begin = unsafe { mem::transmute::<*const (), Begin<Visit<'static, F>>>(self.begin) };
+        // SAFETY: as the caller promises, and nobody else gets it.
+        unsafe { Begun::new(begin(place, visit)) }
     }
 }
 
@@ -143,16 +172,28 @@ impl<T> Drop for Begun<'_, T> {
     }
 }
 
+/// Nobody can write down the type of a future, but the compiler can find it out.
+const fn room<J, F: Future>(_: fn(J) -> F) -> Layout {
+    Layout::new::<F>()
+}
+
 unsafe fn begin<A: Part<NUMBER>, const NUMBER: u8>(place: NonNull<u8>, job: Job<'static, A>) -> NonNull<Doing> {
     // SAFETY: the same promise, and `Head::new` asked for the size of the same function.
     unsafe { put(place, job, <A as Part<NUMBER>>::perform) }
 }
 
-unsafe fn put<A: Works, F: Future<Output = Ending> + 'static>(
+#[cfg(any(not(feature = "code"), feature = "commands"))]
+unsafe fn visit<F: Serves + 'static>(place: NonNull<u8>, visit: Visit<'static, F>) -> NonNull<Doing> {
+    // SAFETY: the same promise, and `Head::commands` asked for the size of the same function.
+    unsafe { put(place, visit, F::serve) }
+}
+
+unsafe fn put<J, F: Future<Output = Ending> + 'static>(
     place: NonNull<u8>,
-    job: Job<'static, A>,
-    perform: fn(Job<'static, A>) -> F,
+    job: J,
+    perform: fn(J) -> F,
 ) -> NonNull<Doing> {
+    const { assert!(align_of::<J>() >= align_of::<F>(), "it would go over the stack") };
     let place = place.cast::<F>();
     // SAFETY: the place is wide enough and nobody else's.
     unsafe { place.write(perform(job)) };

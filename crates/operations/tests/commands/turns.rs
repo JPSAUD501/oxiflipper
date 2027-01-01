@@ -22,7 +22,7 @@ fn sending() -> Bench {
 fn sends(line: &str) -> Bench {
     let mut bench = Bench::new();
     bench.room.device.coil.set_reader(true);
-    bench.room.station.know(Settings { is_debug: true, ..Settings::default() });
+    bench.room.calls.turns.know(Settings { is_debug: true, ..Settings::default() });
     bench.send(format!("{line}\r").as_bytes());
     bench.wait(1_000);
     assert!(bench.is_sending(), "{line}");

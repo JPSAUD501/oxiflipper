@@ -37,6 +37,7 @@
 mod code;
 mod event;
 mod host;
+mod kept;
 mod layout;
 mod left_on;
 mod packet;
@@ -54,7 +55,7 @@ pub use code::Code;
 pub use event::{Device, Devices};
 pub use host::{Host, LocalVersion, News, Why};
 pub use layout::Layout;
-pub use left_on::LeftOn;
+pub use left_on::{LeftOn, OnCard};
 pub use packet::Packet;
 pub use pieces::{Head, Joined, Joiner};
 pub use roles::{AppFolder, AppRole, AppUse, BeaconOf, Claim, Me, Table, Taken, Use, Wish};

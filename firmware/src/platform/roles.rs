@@ -15,7 +15,7 @@ use core::{
 };
 
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal, waitqueue::MultiWakerRegistration};
-use embassy_time::{Duration, Instant, Timer, with_deadline};
+use embassy_time::{Duration, Timer};
 use oxiflipper_bluetooth::{Beacon, RootKeys};
 use oxiflipper_ports::{LinkTrouble, Silent, Unkept};
 use oxiflipper_second_core::{
@@ -32,8 +32,9 @@ use crate::{
 
 /// How many can wait for something here at once. When there are more, all of them look again.
 const WAITING: usize = 6;
-/// Who asked for something hears of it at once. What is not heard by then has nobody who waits for it.
-const HEARD_WITHIN: Duration = Duration::from_secs(1);
+/// Who asked for something hears of it at once. What is not heard after so many looks has nobody who waits for it.
+const LOOKS: u32 = 20;
+const BETWEEN_LOOKS: Duration = Duration::from_millis(50);
 /// A role that could not begin is tried again then.
 const AGAIN_AFTER: Duration = Duration::from_secs(1);
 /// How often a book that the store has no room for yet is given to it again, once a second.
@@ -248,7 +249,6 @@ impl Roles {
         self.look(|now| match now.errand {
             Errand::Done(done, result) if done == which => {
                 now.errand = Errand::Nothing;
-                self.asked.signal(());
                 Poll::Ready(result)
             }
             Errand::Nothing => {
@@ -283,6 +283,10 @@ impl Roles {
 
     fn look<T>(&self, look: impl FnOnce(&mut Now) -> T) -> T {
         look(&mut self.now.borrow_mut())
+    }
+
+    fn has_card(&self) -> bool {
+        self.look(|now| now.has_card)
     }
 
     fn change<T>(&self, change: impl FnOnce(&mut Now) -> T) -> T {
@@ -344,22 +348,22 @@ enum Due {
     Paired,
 }
 
-/// Whose pairings.
+/// Whose the pairings are that are on the sheet.
 #[derive(Clone, Copy)]
-enum Whose<'a> {
+enum Whose {
     Book(Book),
-    App(&'a AppFolder),
+    App(AppFolder),
 }
 
-impl<'a> Whose<'a> {
-    /// The role knows them.
-    fn uses(wish: &'a Wish) -> Option<Self> {
-        wish.app().map(|app| Self::App(&app.folder)).or_else(|| wish.book().map(Self::Book))
+impl Whose {
+    /// What it needs before it begins.
+    fn of(role: &Wish) -> Option<Self> {
+        role.app().map(|app| Self::App(app.folder)).or(role.book().map(Self::Book))
     }
 
-    /// The same, when others can come while it is on.
-    fn pairs_in(wish: &'a Wish) -> Option<Self> {
-        Self::uses(wish).filter(|_| wish.keeps_devices())
+    /// What is new in it once somebody paired.
+    fn kept_by(role: &Wish) -> Option<Self> {
+        Self::of(role).filter(|_| role.keeps_devices())
     }
 }
 
@@ -418,7 +422,7 @@ impl Owner<'_> {
         if let Some(wish) = change
             && !matches!(state, State::Broken(_))
         {
-            self.become_what(wish).await;
+            self.become_what(&wish).await;
             return;
         }
 
@@ -428,8 +432,7 @@ impl Owner<'_> {
             Due::BeaconRefused => roles.look(|now| now.is_beacon_refused = true),
             Due::Paired => {
                 let (sheet, _) = self.giver.sheet().await;
-                let on = self.on;
-                self.keep(Whose::pairs_in(&on), sheet).await;
+                self.keep(&Whose::kept_by(&self.on), sheet).await;
                 self.wants_list = true;
             }
         }
@@ -447,18 +450,18 @@ impl Owner<'_> {
         if is_due { Poll::Ready(Due::Look) } else { Poll::Pending }
     }
 
-    async fn become_what(&mut self, wish: Wish) {
+    async fn become_what(&mut self, wish: &Wish) {
         if !self.rest().await {
             return;
         }
         let Some(role) = wish.role(self.roles.about, ROOM as u16) else { return };
-        let Some(keys) = self.open(Whose::uses(&wish)).await else {
+        let Some(keys) = self.open(&Whose::of(wish)).await else {
             Timer::after(AGAIN_AFTER).await;
             return;
         };
         // Somebody may want something else since the card was asked.
-        if self.roles.look(|now| now.table.wish()) == wish {
-            (self.on, self.wants_list) = (wish, wish.book().is_some());
+        if self.roles.look(|now| now.table.wish()) == *wish {
+            (self.on, self.wants_list) = (*wish, wish.book().is_some());
             self.giver.be(role, keys).await;
         }
     }
@@ -472,34 +475,34 @@ impl Owner<'_> {
         }
         let (sheet, is_new) = self.giver.sheet().await;
         if is_new {
-            self.keep(Whose::pairs_in(&was), sheet).await;
+            self.keep(&Whose::kept_by(&was), sheet).await;
         }
         true
     }
 
-    /// Puts these pairings on the sheet, or none, and gives what they come from. Only while it rests.
-    async fn open(&mut self, whose: Option<Whose<'_>>) -> Option<RootKeys> {
-        let has_card = self.roles.look(|now| now.has_card);
+    /// Puts the pairings of somebody on the sheet, or none, and gives what they come from. Only while it rests.
+    async fn open(&mut self, whose: &Option<Whose>) -> Option<RootKeys> {
+        let has_card = self.roles.has_card();
         let (mut known, _) = self.giver.sheet().await;
         let sheet = known.sheet()?;
-        let (kept, mut trouble) = match whose {
-            Some(Whose::Book(book)) => self.shelf.open(book, has_card, sheet).await,
+        let (keys, mut trouble) = match whose {
+            Some(Whose::Book(book)) => self.shelf.open(*book, has_card, sheet).await,
             Some(Whose::App(folder)) => (self.shelf.open_app(folder, has_card, sheet).await, None),
             None => {
                 sheet.fill(0);
                 (None, None)
             }
         };
-        let keys = match kept {
+        let keys = match keys {
             Some(keys) => keys,
             None => {
                 let keys = self.root_keys().await?;
                 match whose {
-                    Some(Whose::Book(book)) if self.shelf.begin(book, keys, sheet).is_err() => {
-                        trouble = Some(Trouble::Unkept(book));
+                    Some(Whose::Book(book)) if self.shelf.begin(*book, keys, sheet).is_err() => {
+                        trouble = Some(Trouble::Unkept(*book));
                     }
                     Some(Whose::App(_)) => self.shelf.begin_app(keys, sheet),
-                    _ => {}
+                    Some(Whose::Book(_)) | None => {}
                 }
                 keys
             }
@@ -507,7 +510,7 @@ impl Owner<'_> {
         drop(known);
         self.say(trouble);
         if let Some(Whose::Book(book)) = whose {
-            self.write(book).await;
+            self.write(*book).await;
         }
         Some(keys)
     }
@@ -517,18 +520,39 @@ impl Owner<'_> {
         if self.on.app().is_some_and(|app| app.folder == *folder) {
             self.rest().await;
         }
-        let has_card = self.roles.look(|now| now.has_card);
-        let mut left = TRIES;
-        let forgotten = loop {
-            let forgotten = self.shelf.forget_app(folder, has_card).await;
-            if forgotten != Err(Unkept::NotYet) || left == 0 {
-                break forgotten;
+        for left in (0..=TRIES).rev() {
+            match self.shelf.forget_app(folder) {
+                Err(Unkept::NotYet) if left > 0 => Timer::after_secs(1).await,
+                Err(_) => return self.say(Some(Trouble::NotForgottenByApp)),
+                Ok(()) => break,
             }
-            left -= 1;
+        }
+        if self.roles.has_card() {
+            self.shelf.delete_files_of_app(folder).await;
+        }
+    }
+
+    /// Keeps the pairings on the sheet, wherever that is. It tries so until the store has room, or for as long as that is
+    /// worth it.
+    async fn keep(&mut self, whose: &Option<Whose>, mut known: Known) {
+        let Some(whose) = whose else { return };
+        for left in (0..=TRIES).rev() {
+            let Some(sheet) = known.sheet() else { return };
+            let kept = match whose {
+                Whose::App(folder) => self.shelf.keep_app(folder, sheet),
+                Whose::Book(book) => self.shelf.keep(*book, sheet),
+            };
+            // The second core waits for it.
+            drop(known);
+            match (kept, whose) {
+                (Ok(true), Whose::Book(book)) => return self.write(*book).await,
+                (Ok(_), _) => return,
+                (Err(Unkept::NotYet), _) if left > 0 => {}
+                (Err(_), Whose::Book(book)) => return self.say(Some(Trouble::Unkept(*book))),
+                (Err(_), Whose::App(_)) => return self.say(Some(Trouble::UnkeptOfApp)),
+            }
             Timer::after_secs(1).await;
-        };
-        if forgotten.is_err() {
-            self.say(Some(Trouble::NotForgottenByApp));
+            (known, _) = self.giver.sheet().await;
         }
     }
 
@@ -538,36 +562,8 @@ impl Owner<'_> {
         keys.inspect_err(|fault| defmt::warn!("there are no keys for Bluetooth: {}", fault)).ok()
     }
 
-    /// Keeps what is on the sheet, a book on the device and then on the card. It tries until the store has room for it, or
-    /// for as long as that is worth it.
-    async fn keep(&mut self, whose: Option<Whose<'_>>, mut known: Known) {
-        let Some(whose) = whose else { return };
-        let mut left = TRIES;
-        let kept = loop {
-            let Some(sheet) = known.sheet() else { return };
-            let kept = match whose {
-                Whose::Book(book) => self.shelf.keep(book, sheet),
-                Whose::App(folder) => self.shelf.keep_app(folder, sheet),
-            };
-            // The second core waits for it.
-            drop(known);
-            if kept != Err(Unkept::NotYet) || left == 0 {
-                break kept;
-            }
-            left -= 1;
-            Timer::after_secs(1).await;
-            (known, _) = self.giver.sheet().await;
-        };
-        match (kept, whose) {
-            (Ok(true), Whose::Book(book)) => self.write(book).await,
-            (Ok(_), _) => {}
-            (Err(_), Whose::Book(book)) => self.say(Some(Trouble::Unkept(book))),
-            (Err(_), Whose::App(_)) => self.say(Some(Trouble::UnkeptOfApp)),
-        }
-    }
-
     async fn write(&mut self, book: Book) {
-        if self.roles.look(|now| now.has_card)
+        if self.roles.has_card()
             && let Err(error) = self.shelf.write(book).await
         {
             // It is on the device, and gets there with the next change or the next card.
@@ -646,7 +642,7 @@ impl Owner<'_> {
             Which::All => {
                 // Without Bluetooth they can still be forgotten.
                 self.rest().await;
-                let has_card = self.roles.look(|now| now.has_card);
+                let has_card = self.roles.has_card();
                 self.shelf.clear(has_card).await.map_err(|_| LinkTrouble::Failed)?;
                 self.roles.look(|now| {
                     now.roster.clear();
@@ -660,8 +656,7 @@ impl Owner<'_> {
         if !self.rest().await {
             return Err(LinkTrouble::Failed);
         }
-        let book = Some(Whose::Book(paired.book));
-        let keys = self.open(book).await.ok_or(LinkTrouble::Failed)?;
+        let keys = self.open(&Some(Whose::Book(paired.book))).await.ok_or(LinkTrouble::Failed)?;
         // Only the second core can take one out, and it has to run for that. This way nobody finds the device meanwhile.
         self.giver.be(Role::Alone, keys).await;
         self.giver.forget(paired.device);
@@ -671,7 +666,7 @@ impl Owner<'_> {
         }
         let (sheet, is_new) = self.giver.sheet().await;
         if is_new {
-            self.keep(book, sheet).await;
+            self.keep(&Some(Whose::Book(paired.book)), sheet).await;
         }
         if !is_gone {
             return Err(LinkTrouble::Failed);
@@ -683,15 +678,19 @@ impl Owner<'_> {
     async fn answer(&self, which: Which, result: Result<(), LinkTrouble>) {
         self.roles.look(|now| now.errand = Errand::Done(which, result));
         self.roles.wake();
-        let until = Instant::now() + HEARD_WITHIN;
-        while self.roles.look(|now| matches!(now.errand, Errand::Done(..)))
-            && with_deadline(until, self.roles.asked.wait()).await.is_ok()
-        {}
-        self.roles.look(|now| {
-            if let Errand::Done(..) = now.errand {
-                now.errand = Errand::Nothing;
+        for left in (0..LOOKS).rev() {
+            Timer::after(BETWEEN_LOOKS).await;
+            let is_heard = self.roles.look(|now| {
+                let is_heard = !matches!(now.errand, Errand::Done(..));
+                if left == 0 && !is_heard {
+                    now.errand = Errand::Nothing;
+                }
+                is_heard
+            });
+            if is_heard {
+                break;
             }
-        });
+        }
         self.roles.wake();
     }
 }

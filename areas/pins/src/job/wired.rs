@@ -64,6 +64,20 @@ pub async fn perform_wired(
     until_over(work, goes_on, clock, stop).await
 }
 
+/// Says once which addresses answer. It is [`Does::FindChips`] for a command of a terminal, which has only the wires.
+pub async fn look_for_chips(
+    wires: &mut dyn Wires,
+    clock: &dyn Clock,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    let looks = async || match Bus::take(wires, false) {
+        Ok(bus) => find_chips(bus, true, clock, tell).await,
+        Err(taken) => in_use(taken, tell).await,
+    };
+    stop.race(looks).await.unwrap_or(Ok(()))
+}
+
 async fn go_on(
     work: &Work,
     WiredParts { power, wires, bridge, ear, reader, files, clock, change }: WiredParts<'_>,

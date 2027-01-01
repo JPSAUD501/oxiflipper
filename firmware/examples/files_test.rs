@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The firmware without Bluetooth and modules, and with it jobs that ask for files at their desks, as an area does, and
-//! two who listen to how the card is. One of the jobs saves so slowly that the others hear that the card is in use.
+//! two who listen to how the card is. One of the jobs saves so slowly that the others hear that the card is in use, and
+//! one has its files in a disk image.
 //! scripts/files-test/run.py runs it in the emulator, takes the card out meanwhile, and says if everything held.
 //!
 //! It writes only in its own folder, `oxi`, but it must not run on a device whose card somebody needs.
@@ -22,11 +23,9 @@ use embassy_futures::select::select;
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_time::{Instant, Timer};
 use oxiflipper_card::Seen;
-use oxiflipper_choices::Choices;
 use oxiflipper_parts::identity::Identity;
-use oxiflipper_ports::{Card, Files, Folder, Path};
-use oxiflipper_storage::{Error, Place};
-use oxiflipper_ui::Shell;
+use oxiflipper_ports::{Card, Files, Folder, ImageSlot, Path, Sheet, close_image, open_image, serve_image};
+use oxiflipper_storage::{Error, Place, sd};
 
 #[path = "../src/areas.rs"]
 mod areas;
@@ -58,8 +57,12 @@ mod curve;
 mod display;
 #[path = "../src/feedback.rs"]
 mod feedback;
+#[path = "trial/first.rs"]
+mod first;
 #[path = "../src/flash.rs"]
 mod flash;
+#[path = "../src/from_card.rs"]
+mod from_card;
 #[path = "../src/gauge.rs"]
 mod gauge;
 #[path = "../src/header/mod.rs"]
@@ -81,6 +84,8 @@ mod light;
 mod loader;
 #[path = "../src/log.rs"]
 mod log;
+#[path = "../src/piece.rs"]
+mod piece;
 #[path = "../src/placed.rs"]
 mod placed;
 #[path = "../src/platform/mod.rs"]
@@ -140,14 +145,8 @@ mod made {
     include!(concat!(env!("OUT_DIR"), "/modules.rs"));
 }
 
-use areas::App;
-use arena::Arena;
-use beside::beside;
 use board::Board;
-use interface::Around;
-use platform::{chosen::Keepers, jobs::Foreman, presence, region::Country};
-use ports::store::Store;
-use rooms::{Rooms, Shelves};
+use first::First;
 use shared::Shared;
 
 const HEARD: usize = 128;
@@ -175,6 +174,8 @@ struct Report {
     last: AtomicU32,
     /// How long somebody waited for an answer at most, in milliseconds.
     longest: AtomicU32,
+    /// Files of the image that were saved and right.
+    in_image: AtomicU32,
     heard: [Heard; 2],
 }
 
@@ -198,31 +199,9 @@ static REPORT: Report = Report {
     others: AtomicU32::new(0),
     last: AtomicU32::new(0),
     longest: AtomicU32::new(0),
+    in_image: AtomicU32::new(0),
     heard: [const { Heard { count: AtomicU32::new(0), seen: [const { AtomicU32::new(0) }; HEARD] } }; 2],
 };
-
-/// Whom the interface tells what the person does. Nobody does a job here, and nothing is written.
-#[inline(never)]
-fn around(shared: &'static Shared, keeper: &'static card::Keeper, identity: &Identity) -> Around {
-    let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)));
-    let settings = Keepers {
-        store,
-        choices: defmt::unwrap!(cortex_m::singleton!(: Choices = Choices::new(store))),
-        country: defmt::unwrap!(cortex_m::singleton!(: Country = Country::new(identity.region))),
-    };
-    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
-    let shelves = Shelves::start(arena, &made::MANIFEST);
-    let place = defmt::unwrap!(beside!(Shell<App>, arena));
-    Around {
-        shell: interface::shell(place, App::begin(Rooms(shelves)), store),
-        foreman: defmt::unwrap!(cortex_m::singleton!(: Foreman = Foreman::new())),
-        settings,
-        keeper,
-        roles: presence::roles(shared, identity, arena),
-        shelves,
-        slot: platform::rooms::Slot::new(keeper),
-    }
-}
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
@@ -243,7 +222,7 @@ fn main() -> ! {
 
 struct Parts {
     shared: &'static Shared,
-    card: board::Card,
+    first: First,
     display: display::Wires,
     identity: Identity,
     keys: keys::Wires,
@@ -252,19 +231,15 @@ struct Parts {
 /// What this takes of the stack is free again after it, as in the firmware.
 #[inline(never)]
 fn start() -> (SendSpawner, Parts) {
-    let board = Board::take();
+    let mut board = Board::take();
+    crash::protect(&mut board.memory_protection);
     calendar::start(board.services.clock, board.services.saved);
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
     let (card, display, keys) = (board.card, board.display, board.keys);
-    let parts = Parts { shared, card, display, identity: board.identity, keys };
+    let first = first::make(card, shared);
+    let parts = Parts { shared, first, display, identity: board.identity, keys };
     interrupt::LCD.set_priority(interrupts::TASKS);
     (EXECUTOR.start(interrupt::LCD), parts)
-}
-
-/// Apart from the first task, as in the firmware.
-#[inline(never)]
-fn keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
-    defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
 }
 
 /// The first task, which starts the others: what they share is only made for one executor.
@@ -272,15 +247,15 @@ fn keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
 async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
-    let Parts { shared, card, display, identity, keys } = parts;
-    let keeper = keeper(card, shared);
+    let Parts { shared, first, display, identity, keys } = parts;
+    let (keeper, arena) = (first.keeper, first.arena);
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
     let ports::files::Desks { front, listening, asked, beacon, settings, guest, device, .. } =
         platform::card::start(tasks, keeper, &ports::clock::Ticking);
-    let around = around(shared, keeper, &identity);
+    let around = first::around(first, shared, &identity);
     tasks.spawn(defmt::unwrap!(platform::rooms::run(around.shelves, keeper)));
     let wires = interface::Wires { display, panel: identity.panel, bus: &shared.display_and_card, keys };
     tasks.spawn(defmt::unwrap!(interface::run(wires, around)));
@@ -294,6 +269,7 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(change_the_mind(beacon)));
     tasks.spawn(defmt::unwrap!(change_the_mind(settings)));
     tasks.spawn(defmt::unwrap!(save_slowly(guest, device)));
+    tasks.spawn(defmt::unwrap!(use_image(keeper, arena)));
 }
 
 #[embassy_executor::task(pool_size = 2)]
@@ -386,6 +362,36 @@ async fn save_and_read(number: u32, version: u32, card: &dyn Card) -> Result<(),
     }
     add(if is_right { &REPORT.right } else { &REPORT.wrong });
     Ok(())
+}
+
+/// The same with files of a disk image that run.py put on the card. Who answers for it is in the arena, as in a job.
+#[embassy_executor::task]
+async fn use_image(keeper: &'static card::Keeper, arena: &'static arena::Arena) {
+    let (sheet, slot) = (Sheet::new(), ImageSlot::new());
+    let disk = defmt::unwrap!(placed::Placed::new(arena, || open(&slot, &sheet, keeper)));
+    let uses = async {
+        let image = defmt::unwrap!(FOLDER.path("disk.img").ok());
+        let mut version = 0;
+        loop {
+            version += 1;
+            let result = async {
+                open_image(&slot, image).await?;
+                save_and_read(0, version, &slot).await?;
+                close_image(&slot).await
+            };
+            match result.await {
+                Ok(()) => add(&REPORT.in_image),
+                Err(error) => note(error),
+            }
+            Timer::after_millis(50).await;
+        }
+    };
+    select(uses, disk).await;
+}
+
+async fn open<'s>(slot: &ImageSlot<'s>, sheet: &'s Sheet, keeper: &'static card::Keeper) {
+    let lend = async || ports::files::turn(keeper).await;
+    serve_image::<sd::Card<card::Socket>, _, _>(slot, lend, sheet, &ports::clock::Ticking).await
 }
 
 /// Asks what is in the folder, and goes away before the answer.

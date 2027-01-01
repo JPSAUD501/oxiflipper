@@ -3,6 +3,46 @@
 use crate::SILENCE;
 use crate::frame::{Data, MOST};
 
+/// What a [`Host`](crate::Host) has for the sessions of its module: a [`Talk`], or [nothing](NoSession).
+pub trait Sessions {
+    const ARE_POSSIBLE: bool = false;
+
+    fn clear(&mut self) {}
+
+    /// The session is over. A status that was on its way to the last frame can still come.
+    fn close(&mut self) {}
+
+    /// Takes a frame, unless a status [is owed](Self::is_owed): then it is not its turn. True when it gets its status now.
+    fn hear(&mut self, _: &Data) -> bool {
+        true
+    }
+
+    fn is_owed(&self) -> bool {
+        false
+    }
+
+    fn next(&mut self, _now: u64) -> Option<Data> {
+        None
+    }
+
+    fn confirm(&mut self) {}
+
+    fn is_confirmed(&self) -> bool {
+        true
+    }
+
+    /// A frame that nobody confirmed is only missed when there is more to say, as Momentum has it: a module confirms what it
+    /// read, and it may read when it has the time.
+    fn gives_up_at(&self) -> Option<u64> {
+        None
+    }
+}
+
+/// Nobody answers what a module says in a session, so none opens, and the module is told so.
+pub struct NoSession;
+
+impl Sessions for NoSession {}
+
 /// How much of what came can wait for the session. It can be busy for longer than the quarter of a second that a module waits
 /// for its status, such as with a slow card. This keeps what a person does with a module meanwhile: one press of a key is
 /// about 30 bytes. Whoever sends a file has to wait for the card anyway.
@@ -12,7 +52,7 @@ const KEPT: usize = 4 * MOST;
 ///
 /// The two ways never wait for each other. A session may take nothing more before it could say what it has to say, so that
 /// goes on while the other side waits for a status.
-pub(crate) struct Talk {
+pub struct Talk {
     /// What came, until the session took it.
     heard: Waiting<KEPT>,
     /// The last frame that came gets its status once there is room for one more. Until then none may come.
@@ -38,31 +78,8 @@ impl Talk {
         }
     }
 
-    pub(crate) fn clear(&mut self) {
-        *self = Self::new();
-    }
-
-    /// The session is over. A status that was on its way to the last frame can still come.
-    pub(crate) fn close(&mut self) {
-        *self = Self { is_unconfirmed: self.is_unconfirmed, ..Self::new() };
-    }
-
-    /// Takes a frame, unless a status [is owed](Self::is_owed): then it is not its turn. True when it gets its status now.
-    pub(crate) fn hear(&mut self, data: &Data) -> bool {
-        self.heard.fill(|room| {
-            room.iter_mut().zip(data.iter()).for_each(|(place, byte)| *place = *byte);
-            data.len()
-        });
-        self.is_owed = self.heard.room() < MOST;
-        !self.is_owed
-    }
-
     pub(crate) fn heard(&self) -> &[u8] {
         self.heard.bytes()
-    }
-
-    pub(crate) fn is_owed(&self) -> bool {
-        self.is_owed
     }
 
     /// True when the frame that waited for its status gets it now.
@@ -82,8 +99,33 @@ impl Talk {
         }
         self.said.fill(fill);
     }
+}
 
-    pub(crate) fn next(&mut self, now: u64) -> Option<Data> {
+impl Sessions for Talk {
+    const ARE_POSSIBLE: bool = true;
+
+    fn clear(&mut self) {
+        *self = Self::new();
+    }
+
+    fn close(&mut self) {
+        *self = Self { is_unconfirmed: self.is_unconfirmed, ..Self::new() };
+    }
+
+    fn hear(&mut self, data: &Data) -> bool {
+        self.heard.fill(|room| {
+            room.iter_mut().zip(data.iter()).for_each(|(place, byte)| *place = *byte);
+            data.len()
+        });
+        self.is_owed = self.heard.room() < MOST;
+        !self.is_owed
+    }
+
+    fn is_owed(&self) -> bool {
+        self.is_owed
+    }
+
+    fn next(&mut self, now: u64) -> Option<Data> {
         if self.is_unconfirmed || self.said.bytes().is_empty() {
             return None;
         }
@@ -95,17 +137,15 @@ impl Talk {
         Some(data)
     }
 
-    pub(crate) fn confirm(&mut self) {
+    fn confirm(&mut self) {
         self.is_unconfirmed = false;
     }
 
-    pub(crate) fn is_confirmed(&self) -> bool {
+    fn is_confirmed(&self) -> bool {
         !self.is_unconfirmed
     }
 
-    /// A frame that nobody confirmed is only missed when there is more to say, as Momentum has it: a module confirms what it
-    /// read, and it may read when it has the time.
-    pub(crate) fn gives_up_at(&self) -> Option<u64> {
+    fn gives_up_at(&self) -> Option<u64> {
         (self.is_unconfirmed && !self.said.bytes().is_empty()).then_some(self.waits_since + SILENCE)
     }
 }

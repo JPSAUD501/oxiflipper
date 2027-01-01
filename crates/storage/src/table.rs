@@ -3,10 +3,11 @@
 //! Which clusters are in use, and which one comes after which: the table of FAT, and the bitmap of exFAT with it.
 
 use crate::{
-    Error, Storage,
+    Error,
     blocks::{BLOCK, Block, Blocks},
     numbers::{long, word},
     shape::{Chain, Shape, System},
+    volume::Volume,
 };
 
 /// The numbers from here on end a chain of FAT12.
@@ -36,7 +37,7 @@ impl Shape {
     }
 
     /// Whether the last cluster of a chain can get this one after it, or lose it again, without leading anywhere else
-    /// on the way. [`Storage::plan_link`] writes a split cell so that its top is that of an end until both halves are
+    /// on the way. [`Volume::plan_link`] writes a split cell so that its top is that of an end until both halves are
     /// there. So with the right low digits in the next cluster, half a link is an end for every system.
     pub(crate) fn can_lead(&self, last: u32, next: u32) -> bool {
         let low = if last.is_multiple_of(2) { 0x0ff } else { 0x00f };
@@ -64,7 +65,7 @@ impl Shape {
     }
 }
 
-/// What is left to free, and how far that got. Doing a step again does no harm, so a call can be dropped in it.
+/// What is left to free, and how far that got. Doing a step again does no harm, so a call can be stopped in it.
 #[derive(Clone, Copy)]
 pub(crate) struct Freeing {
     pub chain: Chain,
@@ -144,14 +145,14 @@ const NEAR: u32 = 1024;
 /// one by one. It is what 8 KB take.
 pub(crate) const PIECE: u32 = 16;
 
-impl<B: Blocks> Storage<B> {
-    pub(crate) async fn link(&mut self, shape: &Shape, cluster: u32) -> Result<Link, Error> {
+impl<B: Blocks> Volume<B> {
+    pub(crate) fn link(&mut self, shape: &Shape, cluster: u32) -> Result<Link, Error> {
         if !shape.has(cluster) {
             return Err(Error::Corrupt);
         }
         let at = shape.cell(cluster) as usize;
         let block = shape.table + (at / BLOCK) as u32;
-        let slot = self.cache.load(&mut self.card, block).await?;
+        let slot = self.cache.load(&mut self.card, block)?;
         let here = self.cache.get(slot);
         let in_block = at % BLOCK;
         let (to, end) = match shape.system {
@@ -160,7 +161,7 @@ impl<B: Blocks> Storage<B> {
                 let high = if in_block + 1 < BLOCK {
                     here[in_block + 1]
                 } else {
-                    let slot = self.cache.load(&mut self.card, block + 1).await?;
+                    let slot = self.cache.load(&mut self.card, block + 1)?;
                     self.cache.get(slot)[0]
                 };
                 let both = low | u32::from(high) << 8;
@@ -178,7 +179,7 @@ impl<B: Blocks> Storage<B> {
     }
 
     /// The cluster after this one, which is number `index` of its chain. `None` at the end.
-    pub(crate) async fn after(
+    pub(crate) fn after(
         &mut self,
         shape: &Shape,
         chain: Chain,
@@ -191,7 +192,7 @@ impl<B: Blocks> Storage<B> {
         if chain.solid {
             return Ok(Some(cluster + 1));
         }
-        match self.link(shape, cluster).await? {
+        match self.link(shape, cluster)? {
             Link::To(next) if shape.has(next) => Ok(Some(next)),
             Link::End => Ok(None),
             Link::To(_) | Link::Free => Err(Error::Corrupt),
@@ -199,7 +200,7 @@ impl<B: Blocks> Storage<B> {
     }
 
     /// Writes clusters in a row in the table: free, or each to the next one and the last to `last`.
-    pub(crate) async fn write_links(&mut self, shape: &Shape, first: u32, count: u32, last: Link) -> Result<(), Error> {
+    pub(crate) fn write_links(&mut self, shape: &Shape, first: u32, count: u32, last: Link) -> Result<(), Error> {
         let end = first + count;
         let bytes = shape.cell(first)..shape.cell(end - 1) + 2;
         for block in bytes.start / BLOCK as u32..=(bytes.end - 1) / BLOCK as u32 {
@@ -211,7 +212,7 @@ impl<B: Blocks> Storage<B> {
                 System::Fat32 | System::ExFat => start / 4,
             }
             .max(first);
-            let slot = self.cache.load(&mut self.card, shape.table + block).await?;
+            let slot = self.cache.load(&mut self.card, shape.table + block)?;
             let here = self.cache.change(slot);
             for cluster in (from..end).take_while(|&cluster| shape.cell(cluster) < start + BLOCK as u32) {
                 let link = match last {
@@ -225,7 +226,7 @@ impl<B: Blocks> Storage<B> {
             // also mends what a power cut left different.
             for table in (0..shape.tables).rev() {
                 let at = shape.table + table * shape.table_length + block;
-                self.cache.store(&mut self.card, slot, at).await?;
+                self.cache.store(&mut self.card, slot, at)?;
             }
         }
         Ok(())
@@ -233,14 +234,14 @@ impl<B: Blocks> Storage<B> {
 
     /// Adds to the plan that the end of a chain leads to a cluster, or that a chain now ends here, in every table. It is
     /// one of those that [`Shape::can_lead`] allows.
-    pub(crate) async fn plan_link(&mut self, shape: &Shape, cluster: u32, link: Link) -> Result<(), Error> {
+    pub(crate) fn plan_link(&mut self, shape: &Shape, cluster: u32, link: Link) -> Result<(), Error> {
         for table in (0..shape.tables).rev() {
             let mut bytes = shape.cell_bytes(cluster, link);
             // An end comes with its top first, and goes with its top last.
             while let Some((at, mask, to)) = if link == Link::End { bytes.next_back() } else { bytes.next() } {
                 let block = shape.table + table * shape.table_length + at / BLOCK as u32;
                 let in_block = at as usize % BLOCK;
-                let slot = self.cache.load(&mut self.card, block).await?;
+                let slot = self.cache.load(&mut self.card, block)?;
                 let byte = self.cache.get(slot)[in_block] & !mask | to;
                 self.plan.write(block, in_block, &[byte])?;
             }
@@ -248,31 +249,31 @@ impl<B: Blocks> Storage<B> {
         Ok(())
     }
 
-    async fn write_bitmap(&mut self, shape: &Shape, first: u32, count: u32, used: bool) -> Result<(), Error> {
+    fn write_bitmap(&mut self, shape: &Shape, first: u32, count: u32, used: bool) -> Result<(), Error> {
         let bits = BLOCK as u32 * 8;
         let (mut from, end) = (first - 2, first - 2 + count);
         while from < end {
             let until = ((from / bits + 1) * bits).min(end);
             let at = shape.bitmap + from / bits;
-            let slot = self.cache.load(&mut self.card, at).await?;
+            let slot = self.cache.load(&mut self.card, at)?;
             let here = self.cache.change(slot);
             for bit in from % bits..=(until - 1) % bits {
                 let mask = 1 << (bit % 8);
                 let byte = &mut here[(bit / 8) as usize];
                 *byte = if used { *byte | mask } else { *byte & !mask };
             }
-            self.cache.store(&mut self.card, slot, at).await?;
+            self.cache.store(&mut self.card, slot, at)?;
             from = until;
         }
         Ok(())
     }
 
-    async fn is_free(&mut self, shape: &Shape, cluster: u32) -> Result<bool, Error> {
+    fn is_free(&mut self, shape: &Shape, cluster: u32) -> Result<bool, Error> {
         if !shape.is_exfat() {
-            return Ok(self.link(shape, cluster).await? == Link::Free);
+            return Ok(self.link(shape, cluster)? == Link::Free);
         }
         let bit = (cluster - 2) as usize;
-        let slot = self.cache.load(&mut self.card, shape.bitmap + (bit / 8 / BLOCK) as u32).await?;
+        let slot = self.cache.load(&mut self.card, shape.bitmap + (bit / 8 / BLOCK) as u32)?;
         Ok(self.cache.get(slot)[bit / 8 % BLOCK] & 1 << (bit % 8) == 0)
     }
 
@@ -282,7 +283,7 @@ impl<B: Blocks> Storage<B> {
     }
 
     /// Free clusters in a row, up to as many as are wanted, that `last` can lead to: soon after `near`, or anywhere.
-    async fn find_free(&mut self, shape: &Shape, near: u32, last: u32, wanted: u32) -> Result<(u32, u32), Error> {
+    fn find_free(&mut self, shape: &Shape, near: u32, last: u32, wanted: u32) -> Result<(u32, u32), Error> {
         if self.is_full {
             return Err(Error::Full);
         }
@@ -292,16 +293,16 @@ impl<B: Blocks> Storage<B> {
             // was is not kept. The table of FAT12 has a few blocks, and needs no pieces.
             let near = if shape.has(near) { near } else { 2 };
             for cluster in (near..end).chain(2..near) {
-                if shape.can_lead(last, cluster) && self.is_free(shape, cluster).await? {
-                    return Ok((cluster, self.count_row(shape, cluster, wanted).await?));
+                if shape.can_lead(last, cluster) && self.is_free(shape, cluster)? {
+                    return Ok((cluster, self.count_row(shape, cluster, wanted)?));
                 }
             }
             return Err(Error::Full);
         }
         if shape.has(near) && near != self.near {
             for cluster in near..end.min(near.saturating_add(NEAR)) {
-                if self.is_free(shape, cluster).await? {
-                    let count = self.count_row(shape, cluster, wanted).await?;
+                if self.is_free(shape, cluster)? {
+                    let count = self.count_row(shape, cluster, wanted)?;
                     if self.seen == 0 {
                         self.near = cluster + count;
                     }
@@ -315,8 +316,8 @@ impl<B: Blocks> Storage<B> {
         let from = self.cache.work;
         while self.seen < shape.clusters {
             let cluster = self.near;
-            if self.is_free(shape, cluster).await? {
-                let count = self.count_row(shape, cluster, wanted).await?;
+            if self.is_free(shape, cluster)? {
+                let count = self.count_row(shape, cluster, wanted)?;
                 (self.near, self.seen) = (cluster + count, self.seen + count);
                 return Ok((cluster, count));
             }
@@ -331,9 +332,9 @@ impl<B: Blocks> Storage<B> {
     }
 
     /// How many are free from a free cluster on, up to as many as are wanted.
-    async fn count_row(&mut self, shape: &Shape, first: u32, wanted: u32) -> Result<u32, Error> {
+    fn count_row(&mut self, shape: &Shape, first: u32, wanted: u32) -> Result<u32, Error> {
         let mut count = 1;
-        while count < wanted && shape.has(first + count) && self.is_free(shape, first + count).await? {
+        while count < wanted && shape.has(first + count) && self.is_free(shape, first + count)? {
             count += 1;
         }
         Ok(count)
@@ -357,42 +358,42 @@ impl<B: Blocks> Storage<B> {
     /// Takes free clusters in a row, at most as many as are wanted, and hangs them on what is loose. The first ones are
     /// for after `last`, or for something new when that is 0. What is loose is given back by itself if nothing comes of
     /// it.
-    pub(crate) async fn take(&mut self, shape: &Shape, last: u32, wanted: u32) -> Result<(u32, u32), Error> {
-        self.hide_count(shape).await?;
-        self.mend(shape).await?;
+    pub(crate) fn take(&mut self, shape: &Shape, last: u32, wanted: u32) -> Result<(u32, u32), Error> {
+        self.hide_count(shape)?;
+        self.mend(shape)?;
         let (near, leads) = match (self.loose.last, last) {
             (0, 0) => (self.near, 0),
             (0, last) => (last + 1, last),
             // Nobody sees what is loose, so its own links can go through anything.
             (loose, _) => (loose + 1, 0),
         };
-        let (first, count) = self.find_free(shape, near, leads, wanted).await?;
+        let (first, count) = self.find_free(shape, near, leads, wanted)?;
         self.loose.taking = Some((first, count));
         self.count_change(first, count, false);
         let Loose { chain, last, .. } = self.loose;
         let follows = last != 0 && first == last + 1;
         let mut whole = Chain { first, count, solid: shape.is_exfat() };
         if shape.is_exfat() {
-            self.write_bitmap(shape, first, count, true).await?;
+            self.write_bitmap(shape, first, count, true)?;
             if last != 0 {
                 whole = Chain { first: chain.first, count: chain.count + count, solid: chain.solid && follows };
                 if !whole.solid {
-                    self.write_links(shape, first, count, Link::End).await?;
+                    self.write_links(shape, first, count, Link::End)?;
                     if chain.solid {
-                        self.write_links(shape, chain.first, chain.count, Link::To(first)).await?;
+                        self.write_links(shape, chain.first, chain.count, Link::To(first))?;
                     } else {
-                        self.write_links(shape, last, 1, Link::To(first)).await?;
+                        self.write_links(shape, last, 1, Link::To(first))?;
                     }
                 }
             }
         } else if follows {
             // The end of what was there and all of this, in one go.
-            self.write_links(shape, last, count + 1, Link::End).await?;
+            self.write_links(shape, last, count + 1, Link::End)?;
             whole = Chain { first: chain.first, count: chain.count + count, solid: false };
         } else {
-            self.write_links(shape, first, count, Link::End).await?;
+            self.write_links(shape, first, count, Link::End)?;
             if last != 0 {
-                self.write_links(shape, last, 1, Link::To(first)).await?;
+                self.write_links(shape, last, 1, Link::To(first))?;
                 whole = Chain { first: chain.first, count: chain.count + count, solid: false };
             }
         }
@@ -400,16 +401,16 @@ impl<B: Blocks> Storage<B> {
         Ok((first, count))
     }
 
-    /// Gives back only what a dropped call was taking, so that what was loose before it is whole again.
-    pub(crate) async fn mend(&mut self, shape: &Shape) -> Result<(), Error> {
+    /// Gives back only what a stopped call was taking, so that what was loose before it is whole again.
+    pub(crate) fn mend(&mut self, shape: &Shape) -> Result<(), Error> {
         let Loose { chain, last, taking: Some((first, count)) } = self.loose else { return Ok(()) };
         if shape.is_exfat() {
-            self.write_bitmap(shape, first, count, false).await?;
+            self.write_bitmap(shape, first, count, false)?;
         } else {
-            self.write_links(shape, first, count, Link::Free).await?;
+            self.write_links(shape, first, count, Link::Free)?;
         }
         if last != 0 && !chain.solid {
-            self.write_links(shape, last, 1, Link::End).await?;
+            self.write_links(shape, last, 1, Link::End)?;
         }
         self.count_change(first, count, true);
         self.loose.taking = None;
@@ -417,17 +418,17 @@ impl<B: Blocks> Storage<B> {
     }
 
     /// Frees all that `self.freeing` has. In pieces, whatever the call did before counts too, and the rest is left.
-    pub(crate) async fn free_all(&mut self, shape: &Shape) -> Result<(), Error> {
+    pub(crate) fn free_all(&mut self, shape: &Shape) -> Result<(), Error> {
         loop {
             if self.is_enough(self.began) {
                 return Ok(());
             }
             if let Some((first, count, rest)) = self.freeing.step {
-                self.hide_count(shape).await?;
+                self.hide_count(shape)?;
                 if shape.is_exfat() {
-                    self.write_bitmap(shape, first, count, false).await?;
+                    self.write_bitmap(shape, first, count, false)?;
                 } else {
-                    self.write_links(shape, first, count, Link::Free).await?;
+                    self.write_links(shape, first, count, Link::Free)?;
                 }
                 self.freeing = Freeing::of(rest);
                 self.count_change(first, count, true);
@@ -442,7 +443,7 @@ impl<B: Blocks> Storage<B> {
                 let rest = Chain { first: chain.first + count, count: chain.count - count, solid: true };
                 Some((chain.first, count, rest))
             } else {
-                self.next_to_free(shape, chain).await?
+                self.next_to_free(shape, chain)?
             };
             if self.freeing.step.is_none() {
                 self.freeing = Freeing::NOTHING;
@@ -451,12 +452,12 @@ impl<B: Blocks> Storage<B> {
         }
     }
 
-    async fn next_to_free(&mut self, shape: &Shape, chain: Chain) -> Result<Option<(u32, u32, Chain)>, Error> {
+    fn next_to_free(&mut self, shape: &Shape, chain: Chain) -> Result<Option<(u32, u32, Chain)>, Error> {
         let stride = if self.is_in_pieces() { SHORT_STRIDE } else { STRIDE };
         let mut count = 0;
         loop {
             let cluster = chain.first + count;
-            let link = self.link(shape, cluster).await?;
+            let link = self.link(shape, cluster)?;
             // A chain that ends in the air is as long as it goes. Freeing past that would hurt someone else.
             if link == Link::Free && !shape.is_exfat() {
                 return Ok((count > 0).then_some((chain.first, count, Chain::NONE)));
@@ -476,9 +477,9 @@ impl<B: Blocks> Storage<B> {
 
     /// Writes the links of clusters in a row that go on to another one. The card still says that they are in a row, so
     /// nobody reads the table for them yet.
-    pub(crate) async fn link_solid(&mut self, shape: &Shape, chain: Chain, next: u32) -> Result<(), Error> {
+    pub(crate) fn link_solid(&mut self, shape: &Shape, chain: Chain, next: u32) -> Result<(), Error> {
         if !B::IS_SHARED {
-            return self.write_links(shape, chain.first, chain.count, Link::To(next)).await;
+            return self.write_links(shape, chain.first, chain.count, Link::To(next));
         }
         let from = self.cache.work;
         if self.linked.first != chain.first {
@@ -490,15 +491,15 @@ impl<B: Blocks> Storage<B> {
             }
             let first = chain.first + self.linked.count;
             let count = (chain.count - 1 - self.linked.count).min(SHORT_STRIDE);
-            self.write_links(shape, first, count, Link::To(first + count)).await?;
+            self.write_links(shape, first, count, Link::To(first + count))?;
             self.linked.count += count;
         }
-        self.write_links(shape, chain.first + chain.count - 1, 1, Link::To(next)).await
+        self.write_links(shape, chain.first + chain.count - 1, 1, Link::To(next))
     }
 
     /// How many clusters are free. FAT32 keeps the count, and for the others, or after someone else left it wrong,
     /// this reads the whole table once.
-    pub(crate) async fn count_free(&mut self, shape: &Shape) -> Result<u32, Error> {
+    pub(crate) fn count_free(&mut self, shape: &Shape) -> Result<u32, Error> {
         let from = self.cache.work;
         loop {
             if let Some(free) = self.free {
@@ -509,7 +510,7 @@ impl<B: Blocks> Storage<B> {
                 self.free = Some(free);
                 continue;
             }
-            let is_free = self.is_free(shape, next).await?;
+            let is_free = self.is_free(shape, next)?;
             self.counting = Counting { next: next + 1, free: free + u32::from(is_free) };
             if self.is_enough(from) {
                 return Err(Error::Unfinished);

@@ -19,6 +19,13 @@ impl<const ROOM: usize> Text<ROOM> {
         line
     }
 
+    /// The start of a text, or all of it.
+    pub fn start_of(text: &str) -> Self {
+        let mut line = Self::EMPTY;
+        line.push(text);
+        line
+    }
+
     /// The end of a text, for one that says the most there, such as the path of a file.
     pub fn end_of(text: &str) -> Self {
         let mut line = Self::EMPTY;
@@ -26,10 +33,12 @@ impl<const ROOM: usize> Text<ROOM> {
         line
     }
 
-    /// From memory that may hold anything. Bytes that are no letters end it.
-    pub fn from_bytes(bytes: &[u8]) -> Self {
+    /// From memory that may hold anything, which `fill` puts there. It has at most `length` bytes, and one that is no letter
+    /// ends it.
+    pub(crate) fn filled(length: usize, fill: impl FnOnce(&mut [u8])) -> Self {
         let mut line = Self::EMPTY;
-        line.push(letters(bytes, bytes.len()));
+        fill(&mut line.bytes);
+        line.any().keep(length);
         line
     }
 
@@ -58,6 +67,12 @@ impl Any<'_> {
         let fits = text.floor_char_boundary(room.len());
         room.iter_mut().zip(text.as_bytes().iter().take(fits)).for_each(|(to, byte)| *to = *byte);
         *self.length += fits;
+    }
+
+    /// Keeps the letters that are there, and so many bytes at most.
+    fn keep(&mut self, length: usize) {
+        *self.length = letters(self.bytes, length).len();
+        self.bytes.iter_mut().skip(*self.length).for_each(|byte| *byte = 0);
     }
 }
 

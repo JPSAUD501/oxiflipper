@@ -8,27 +8,156 @@ use core::task::Poll;
 
 use oxiflipper_app::Needs;
 use oxiflipper_area_subghz::{
-    Burst, Chosen, Fault, Found as Its, Gives, Held, How, Kind, Meaning, Modulation, Opened, Sending, Setting, Stream,
-    Tools, Watching, What, Which, Work, Wrong, facts, work_commands,
+    Burst, Chosen, CommandJob, Fault, Found as Its, Gives, How, Kind, Meaning, Modulation, Opened, Sending, Setting,
+    Stream, Watching, What, Which, Work, Wrong, encrypts_for_command, facts, listens_for_command, looks_for_command,
+    sends_files_for_command, sends_for_command,
 };
 use oxiflipper_cc1101::Frequency;
-use oxiflipper_chat::Trouble;
+use oxiflipper_chat::{Chat, Trouble};
+use oxiflipper_console::Effect;
 use oxiflipper_design::Line;
 use oxiflipper_device::subghz::{
-    ChatTrouble, Decoded, FileTrouble, Keys, Listening, Loaded, NoChat, NotEncrypted, Plain, Pulse, Radio, Run,
-    SimpleKey, SubGhz, SubGhzCommands,
+    self as commands, ChatTrouble, Decoded, FileTrouble, Has, Keys, Listening, Loaded, NoChat, NotEncrypted, Plain,
+    Pulse, Radio, Run, SimpleKey, SubGhz, SubGhzCommands,
 };
-use oxiflipper_ports::codes::{Code, Extra, Fact, Key, Pace, Protocol};
-use oxiflipper_ports::{Antenna, Barred, Clock, Copies};
+use oxiflipper_ports::codes::{Cipher, Code, Codes, Extra, Fact, Key, Pace, Protocol};
+use oxiflipper_ports::{Air, Antenna, Barred, Card, Clock, Copies, Files, Random};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_signal::Level;
 use oxiflipper_ui::{Ending, Language, Permit};
 
-use crate::{Doing, Found, Paper, Station, Takes, chat::Talk, keep, station::Came};
+use crate::{
+    Calls, Paper, Takes,
+    chat::Talk,
+    ended, keep,
+    station::{self, Came, Does},
+};
+
+type Station<'s> = station::Station<'s, Task, Its>;
+type Doing<'s> = station::Doing<'s, Task, Its>;
+type Job<'j> = CommandJob<'j, Permit>;
+
+/// No screen has a chat, so that is no work of the area.
+#[allow(clippy::large_enum_variant, reason = "there is only one, and no heap for it")]
+enum Task {
+    Area(Work),
+    Talk(Talk),
+}
+
+impl Does for Task {
+    fn effect(&self) -> Effect {
+        match self {
+            Self::Area(work) => oxiflipper_ui::Work::effect(work),
+            Self::Talk(_) => Effect::Sends,
+        }
+    }
+}
+
+/// What a job of these commands gets from the device.
+pub struct SubGhzDrivers<'d> {
+    pub card: &'d dyn Card,
+    /// None for a command that needs none.
+    pub radio: Option<&'d mut dyn Air>,
+    pub cipher: &'d mut dyn Cipher,
+    pub codes: &'d mut dyn Codes,
+    pub random: &'d dyn Random,
+    pub clock: &'d dyn Clock,
+    /// How the device is called, for the others in a chat.
+    pub name: &'d str,
+}
+
+/// Some of the commands, with the works of the area that they need.
+trait Works: Has {
+    async fn does(job: Job<'_>) -> Result<(), ProblemCode>;
+}
+
+macro_rules! works {
+    ($($commands:ident: $does:ident,)+) => {$(
+        impl Works for commands::$commands {
+            async fn does(job: Job<'_>) -> Result<(), ProblemCode> {
+                $does(job).await
+            }
+        }
+    )+};
+}
+
+works! {
+    Listens: listens_for_command,
+    Sends: sends_for_command,
+    SendsFiles: sends_files_for_command,
+    Encrypts: encrypts_for_command,
+    Talks: looks_for_command,
+}
+
+/// The commands that listen to remotes, for as long as this is there. Without drivers they only read a line.
+pub async fn serve_subghz(calls: &Calls, drivers: Option<SubGhzDrivers<'_>>) -> ! {
+    serve::<commands::Listens>(calls, drivers).await
+}
+
+/// The same for those that send what is in no file.
+pub async fn serve_subghz_sends(calls: &Calls, drivers: Option<SubGhzDrivers<'_>>) -> ! {
+    serve::<commands::Sends>(calls, drivers).await
+}
+
+/// The same for the one that sends a file.
+pub async fn serve_subghz_files(calls: &Calls, drivers: Option<SubGhzDrivers<'_>>) -> ! {
+    serve::<commands::SendsFiles>(calls, drivers).await
+}
+
+/// The same for those that make a file with the keys of makers.
+pub async fn serve_subghz_keys(calls: &Calls, drivers: Option<SubGhzDrivers<'_>>) -> ! {
+    serve::<commands::Encrypts>(calls, drivers).await
+}
+
+/// The same for the chat.
+pub async fn serve_subghz_chat(calls: &Calls, mut drivers: Option<SubGhzDrivers<'_>>) -> ! {
+    let (station, chat) = (Station::new(&calls.turns), Chat::new());
+    let name = drivers.as_ref().map_or("", |drivers| drivers.name);
+    let does = async |doing: &Doing<'_>| {
+        let Some(drivers) = &mut drivers else { return };
+        let Task::Talk(talk) = &doing.work else { return drivers.do_area::<commands::Talks>(doing).await };
+        let (clock, stop, permit) = (drivers.clock, doing.stop(), doing.permit());
+        let Some(radio) = &mut drivers.radio else { return };
+        doing.go(clock, || talk.run(&chat, &calls.turns, &mut **radio, permit, stop, clock)).await;
+    };
+    station.serve(calls, SubGhzCommands::<_, commands::Talks>::new(SubGhzDoor::new(&station, &chat, name)), does).await
+}
+
+async fn serve<W: Works>(calls: &Calls, mut drivers: Option<SubGhzDrivers<'_>>) -> ! {
+    let (station, chat) = (Station::new(&calls.turns), Chat::new());
+    let does = async |doing: &Doing<'_>| {
+        if let Some(drivers) = &mut drivers {
+            drivers.do_area::<W>(doing).await;
+        }
+    };
+    station.serve(calls, SubGhzCommands::<_, W>::new(SubGhzDoor::new(&station, &chat, "")), does).await
+}
+
+impl SubGhzDrivers<'_> {
+    /// Does what the area does.
+    async fn do_area<W: Works>(&mut self, doing: &Doing<'_>) {
+        let Task::Area(work) = &doing.work else { return };
+        let Self { card, radio, cipher, codes, random, clock, .. } = self;
+        let job = CommandJob {
+            work,
+            files: Files::new(*card),
+            clock: *clock,
+            radio: radio.as_mut().map(|radio| &mut **radio as &mut dyn oxiflipper_ports::Radio),
+            cipher: &mut **cipher,
+            codes: &mut **codes,
+            random: *random,
+            permit: doing.permit(),
+            stop: doing.stop(),
+            tell: &doing.tell(),
+        };
+        doing.go(*clock, || async { ended(W::does(job).await) }).await;
+    }
+}
 
 /// The radio for remotes, as the commands ask for it.
-pub struct SubGhzDoor<'s> {
-    station: &'s Station,
+struct SubGhzDoor<'s> {
+    station: &'s Station<'s>,
+    chat: &'s Chat,
     name: &'s str,
     /// What came while the command only asked whether there is more.
     next: Option<Sign>,
@@ -47,24 +176,23 @@ enum Sign {
 }
 
 impl<'s> SubGhzDoor<'s> {
-    /// `name` is that of the device.
-    pub const fn new(station: &'s Station, name: &'s str) -> Self {
-        Self { station, name, next: None, pulses: None, strength: Cell::new(NOTHING), loaded: None }
+    const fn new(station: &'s Station<'s>, chat: &'s Chat, name: &'s str) -> Self {
+        Self { station, chat, name, next: None, pulses: None, strength: Cell::new(NOTHING), loaded: None }
     }
 
     /// Only one job goes on at a time.
     async fn start(&self, work: Work) {
         self.station.finish().await;
-        self.station.start(work);
+        self.station.start(Task::Area(work));
     }
 
     /// The next thing that the job found. At its end there is how it ended.
     async fn found(&self) -> Result<Its, Ending> {
         loop {
             match self.station.news().await {
-                Came::Fact(Found::Subghz(found)) => return Ok(found),
+                Came::Fact(found) => return Ok(found),
                 Came::Over(ending) => return Err(ending),
-                Came::Fact(_) | Came::Progress(_) => {}
+                Came::Progress(_) => {}
             }
         }
     }
@@ -73,9 +201,9 @@ impl<'s> SubGhzDoor<'s> {
     fn look(&self) -> Option<Its> {
         loop {
             match self.station.look()? {
-                Came::Fact(Found::Subghz(found)) => return Some(found),
+                Came::Fact(found) => return Some(found),
                 Came::Over(ending) => self.station.failed(ending),
-                Came::Fact(_) | Came::Progress(_) => {}
+                Came::Progress(_) => {}
             }
         }
     }
@@ -87,7 +215,7 @@ impl<'s> SubGhzDoor<'s> {
             return true;
         }
         let settings = self.station.settings();
-        self.station.start(Work::Send(Sending {
+        self.station.start(Task::Area(Work::Send(Sending {
             what,
             which: Which::Key(Key::Ok),
             how: How::Times(times),
@@ -96,12 +224,12 @@ impl<'s> SubGhzDoor<'s> {
             limits: settings.limits,
             antenna,
             copies: Copies::default(),
-        }));
+        })));
         loop {
             match self.station.news().await {
                 // It has all that it needs, and the first pulse is on its way.
-                Came::Progress(_) | Came::Fact(Found::Subghz(Its::Sent(_))) => return true,
-                Came::Fact(Found::Subghz(Its::Barred(_))) => return false,
+                Came::Progress(_) | Came::Fact(Its::Sent(_)) => return true,
+                Came::Fact(Its::Barred(_)) => return false,
                 Came::Over(ending) => {
                     self.station.failed(ending);
                     return true;
@@ -200,10 +328,10 @@ impl SubGhz for SubGhzDoor<'_> {
     async fn stop(&mut self) {
         // What was said last still goes out, as long as nobody stopped the radio.
         if self.station.goes_on() {
-            self.station.chat.leave().await;
+            self.chat.leave().await;
         }
         self.station.finish().await;
-        *self = Self::new(self.station, self.name);
+        *self = Self::new(self.station, self.chat, self.name);
     }
 
     async fn load_keys(&mut self) -> Keys {
@@ -362,10 +490,10 @@ impl SubGhz for SubGhzDoor<'_> {
     async fn start_chat(&mut self, radio: Radio, frequency: u32) -> Result<(), NoChat> {
         self.station.finish().await;
         let limits = self.station.settings().limits;
-        self.station.chat.renew();
-        self.station.start(Talk { hertz: frequency, from: antenna(radio), limits });
+        self.chat.renew();
+        self.station.start(Task::Talk(Talk { hertz: frequency, from: antenna(radio), limits }));
         let mut starts = pin!(async {
-            if !self.station.chat.starts().await {
+            if !self.chat.starts().await {
                 // How the job ended says why.
                 pending::<()>().await;
             }
@@ -383,16 +511,16 @@ impl SubGhz for SubGhzDoor<'_> {
     }
 
     fn say(&mut self, text: &[u8]) -> bool {
-        self.station.chat.say(text)
+        self.chat.say(text)
     }
 
     fn hear(&mut self, into: &mut [u8]) -> usize {
         self.station.pass_over();
-        self.station.chat.hear(into)
+        self.chat.hear(into)
     }
 
     fn chat_trouble(&mut self) -> Option<ChatTrouble> {
-        self.station.chat.trouble().map(|trouble| match trouble {
+        self.chat.trouble().map(|trouble| match trouble {
             Trouble::Barred(Barred::TimeUp { minutes }) => ChatTrouble::TimeUp { minutes },
             Trouble::Barred(_) => ChatTrouble::Restricted,
             Trouble::Lost => ChatTrouble::Lost,
@@ -434,7 +562,7 @@ fn sign(found: Its) -> Option<Sign> {
     }
 }
 
-impl<S: SubGhz> Takes for SubGhzCommands<S> {
+impl<S: SubGhz, H: Has> Takes for SubGhzCommands<S, H> {
     fn needs(run: &Run) -> Option<Needs> {
         let radio = match run {
             Run::Usage { .. } | Run::DecodeFile { .. } | Run::Encrypt { .. } => return None,
@@ -448,19 +576,5 @@ impl<S: SubGhz> Takes for SubGhzCommands<S> {
             Radio::Inside => Needs::SUBGHZ,
             Radio::Outside => Needs::SUBGHZ_OUTSIDE,
         })
-    }
-}
-
-impl Doing<'_, Work> {
-    /// `tools` has the permit of this work. `held` is a room of the area, which this leaves as it is.
-    pub async fn run(&self, tools: Tools<'_, Permit>, held: &mut Held) {
-        let clock: &dyn Clock = tools.clock;
-        self.go(clock, || async {
-            match work_commands(&self.work, tools, held, self.stop(), &self.tell()).await {
-                Ok(()) => Ending::Done,
-                Err(code) => Ending::Failed(code),
-            }
-        })
-        .await;
     }
 }

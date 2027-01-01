@@ -6,14 +6,47 @@ use std::{cell::RefCell, rc::Rc};
 
 use oxiflipper_storage::{
     BLOCK, Block, Blocks, Error, Fault, Storage,
-    sd::{Card, Cause, Slot, What},
+    sd::{self, Cause, Identity, Slot, What},
 };
 
 mod fake_card;
 
 use fake_card::{Fake, Faults, Kind, Socket, run, run_for};
 
-fn started(kind: Kind) -> (Socket, Card<Socket>) {
+/// The driver, with calls that can be dropped.
+struct Card(sd::Card<Socket>);
+
+impl Card {
+    fn new(socket: Socket) -> Self {
+        Self(sd::Card::new(socket))
+    }
+
+    async fn start(&mut self) -> Result<(), Fault> {
+        Socket::run(|| self.0.start()).await
+    }
+
+    async fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
+        Socket::run(|| self.0.read(first, into)).await
+    }
+
+    async fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
+        Socket::run(|| self.0.write(first, from)).await
+    }
+
+    async fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
+        Socket::run(|| self.0.zero(first, count)).await
+    }
+
+    fn count(&self) -> u32 {
+        self.0.count()
+    }
+
+    fn identity(&self) -> Option<Identity> {
+        self.0.identity()
+    }
+}
+
+fn started(kind: Kind) -> (Socket, Card) {
     let socket = Socket(Rc::new(RefCell::new(Fake::new(kind))));
     let mut card = Card::new(socket.clone());
     run(card.start()).unwrap();
@@ -183,14 +216,14 @@ fn an_empty_slot_and_a_card_that_is_pulled_out() {
 #[test]
 fn a_card_that_comes_back_is_mounted_again() {
     let (socket, card) = started(Kind::Large);
-    let mut files = Storage::new(card);
+    let mut files = Storage::new(card.0);
     run(files.format("", 1, &mut |_| {})).unwrap();
     run(files.create("ours")).unwrap();
-    let mut elsewhere = Storage::new(Card::new(socket.clone()));
+    let mut elsewhere = Storage::new(sd::Card::new(socket.clone()));
     run(elsewhere.mount()).unwrap();
     run(elsewhere.create("theirs")).unwrap();
     run(elsewhere.unmount()).unwrap();
-    run(socket.clone().power_cycle());
+    socket.clone().power_cycle().unwrap();
     assert_eq!(run(files.create("later")).err(), Some(Error::Gone));
     run(files.mount()).unwrap();
     run(files.create("later")).unwrap();
@@ -202,14 +235,14 @@ fn a_card_that_comes_back_is_mounted_again() {
 #[test]
 fn a_card_that_is_only_for_reading_is_read_and_says_so_when_it_is_changed() {
     let (socket, card) = started(Kind::Large);
-    let mut files = Storage::new(card);
+    let mut files = Storage::new(card.0);
     run(files.format("", 1, &mut |_| {})).unwrap();
     run(files.create("ours")).unwrap();
     run(files.unmount()).unwrap();
 
     socket.0.borrow_mut().faults.is_locked = true;
     let before = socket.0.borrow().blocks.clone();
-    let mut files = Storage::new(Card::new(socket.clone()));
+    let mut files = Storage::new(sd::Card::new(socket.clone()));
     run(files.mount()).unwrap();
     assert!(run(files.stat("ours")).is_ok());
     assert_eq!(run(files.create("theirs")).err(), Some(Error::Locked));
@@ -315,7 +348,7 @@ fn starts_a_card_that_was_left_in_the_middle() {
 #[test]
 fn files_on_a_card() {
     let (socket, card) = started(Kind::Large);
-    let mut files = Storage::new(card);
+    let mut files = Storage::new(card.0);
     run(files.format("Flipper SD", 1, &mut |_| {})).unwrap();
     run(async {
         let mut save = files.save("tv.ir").await.unwrap();
@@ -327,7 +360,7 @@ fn files_on_a_card() {
     // Dropped at any byte, and the next mount is the one of a device that starts over.
     for polls in (1..4000).step_by(7) {
         run_for(polls, files.rename("tv.ir", "a much longer name for it.ir"));
-        files = Storage::new(Card::new(socket.clone()));
+        files = Storage::new(sd::Card::new(socket.clone()));
         run(files.mount()).unwrap();
         let (one, other) = (run(files.stat("tv.ir")), run(files.stat("a much longer name for it.ir")));
         assert!(one.is_ok() != other.is_ok(), "{polls}: {one:?} {other:?}");

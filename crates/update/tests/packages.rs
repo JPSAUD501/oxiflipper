@@ -197,7 +197,7 @@ fn a_card_that_cannot_be_read_says_which_file_it_was_about() {
             let mut card = flipper.card.clone();
             let mut block = [[0; 512]];
             for at in 0..card.count() {
-                card.read(at, &mut block).await.expect("a card");
+                card.read(at, &mut block).expect("a card");
                 if is_it(&block[0]) {
                     return at;
                 }

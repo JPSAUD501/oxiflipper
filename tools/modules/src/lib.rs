@@ -28,10 +28,13 @@ use object::elf::{
     SHF_ALLOC,
 };
 use object::read::elf::ElfFile32;
-use object::{Object, ObjectSection, ObjectSymbol, RelocationFlags, RelocationTarget, SectionFlags, SectionKind};
+use object::{
+    Object, ObjectSection, ObjectSymbol, RelocationFlags, RelocationTarget, SectionFlags, SectionKind, SymbolSection,
+};
 use oxiflipper_modules::{ALIGN, Mover, Moves};
 
-pub use parts::{Origin, Part, Parts};
+pub use linker::{Linker, names};
+pub use parts::{ELSEWHERE, Linked, Origin, Part, Parts, START, numbers};
 
 pub const TARGET: &str = "thumbv7em-none-eabihf";
 
@@ -138,6 +141,10 @@ impl Program {
                 };
                 let symbol = file.symbol_by_index(symbol).map_err(|why| why.to_string())?;
                 let name = symbol.name().unwrap_or("something");
+                // It is of another program, which stays where it is: see `cargo cut`.
+                if symbol.section() == SymbolSection::Absolute {
+                    continue;
+                }
                 if symbol.section_index().is_none() && r_type != R_ARM_NONE {
                     if let Some(name) = name.strip_prefix(LENT).filter(|_| r_type == R_ARM_ABS32) {
                         read.lent.insert(piece_of(place)?, name.to_owned());
@@ -378,7 +385,7 @@ pub fn run(command: &mut Command) -> Result<(), Box<dyn Error>> {
 }
 
 /// Writes it only when it is not there yet, so that whoever needs it is not built again.
-fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let is_same = fs::read(path).is_ok_and(|old| old == bytes);
     if is_same { Ok(()) } else { fs::write(path, bytes) }
 }

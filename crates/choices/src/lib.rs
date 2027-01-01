@@ -166,8 +166,11 @@ enum Offer {
         which: Which,
         theirs: Option<Shared>,
     },
-    /// The card has this now.
-    Written(Shared),
+    /// The card has it now, which is this in short.
+    Written {
+        which: Which,
+        sum: u32,
+    },
 }
 
 impl Visits {
@@ -245,9 +248,8 @@ impl Choices {
         }
         shell.settings_are_kept(changed.unwrap_or_else(|| shell.settings_in_short()));
         let is_news = Which::ALL.into_iter().any(|which| {
-            let last = self.kept.borrow().shared(which);
-            let is_other = |ours: Shared| last.map_or(ours != Shared::first(which), |last| last != ours.in_short());
-            Shared::of(shell, which).is_some_and(is_other)
+            let last = self.kept.borrow().shared(which).unwrap_or_else(|| Shared::first(which).in_short());
+            Shared::of(shell, which).is_some_and(|ours| ours.in_short() != last)
         });
         if is_news {
             self.read_again(Why::Changed);
@@ -320,8 +322,8 @@ impl Choices {
                 None
             }
             Offer::Shared { which, theirs } => self.meet(shell, which, theirs.as_ref()),
-            Offer::Written(ours) => {
-                self.note(&ours);
+            Offer::Written { which, sum } => {
+                self.note(which, sum);
                 None
             }
         }
@@ -358,15 +360,17 @@ impl Choices {
         // Without the area that has these settings, the file is not ours to write.
         let ours = Shared::of(shell, which)?;
         let last = self.kept.borrow().shared(which);
-        let Some(theirs) = theirs else { return (ours != Shared::first(which)).then_some(ours) };
-        if ours == *theirs {
-            self.note(&ours);
+        let short = ours.in_short();
+        let Some(theirs) = theirs else { return (short != Shared::first(which).in_short()).then_some(ours) };
+        let their_short = theirs.in_short();
+        if short == their_short {
+            self.note(which, short);
             return None;
         }
-        if last == Some(theirs.in_short()) {
+        if last == Some(their_short) {
             return Some(ours);
         }
-        let is_as_it_was = last == Some(ours.in_short());
+        let is_as_it_was = last == Some(short);
         theirs.each(&mut |name, value| {
             // This file is read for as long as there is a device, so nobody is asked for one that only they may change.
             let wanted = Wanted::of(shell, name, value, is_as_it_was);
@@ -376,18 +380,20 @@ impl Choices {
             }
         });
         let now = Shared::of(shell, which)?;
-        if is_as_it_was || now == *theirs {
+        let short = now.in_short();
+        if is_as_it_was || short == their_short {
             // The file can have something that is no choice here. It stays there until something is chosen here.
-            self.note(&now);
+            self.note(which, short);
             return None;
         }
         Some(now)
     }
 
-    /// Both sides are this now.
-    fn note(&self, both: &Shared) {
-        if self.kept.borrow().shared(both.which()) != Some(both.in_short()) {
-            self.kept.borrow_mut().set_shared(both);
+    /// Both sides are this now, in short.
+    fn note(&self, which: Which, both: u32) {
+        let mut kept = self.kept.borrow_mut();
+        if kept.shared(which) != Some(both) {
+            kept.set_shared(which, both);
             self.is_stale.set(true);
         }
     }

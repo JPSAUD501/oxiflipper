@@ -3,7 +3,7 @@
 //! How fast a card is, measured as upstream does, so that the numbers can be compared: a file of 16 KB, written and then
 //! read in pieces of one size.
 
-use oxiflipper_storage::{Blocks, Error, Storage, is_draft};
+use oxiflipper_storage::{Blocks, Error, is_draft, plain::Volume};
 
 /// Not the name that upstream has, because a file with that one may be the person's.
 pub const NAME: &str = ".oxiflip-speed.part";
@@ -24,8 +24,8 @@ pub struct Speed {
     pub bytes_per_second: u32,
 }
 
-pub async fn measure<B: Blocks>(
-    storage: &mut Storage<B>,
+pub fn measure<B: Blocks>(
+    storage: &mut Volume<B>,
     is_left: &mut bool,
     piece: &mut Piece,
     now: &dyn Fn() -> u32,
@@ -38,22 +38,22 @@ pub async fn measure<B: Blocks>(
         };
         let start = now();
         *is_left = true;
-        let mut save = storage.save(NAME).await?;
+        let mut save = storage.save(NAME)?;
         for at in (0..LENGTH).step_by(size) {
             piece[..size].fill(at as u8);
-            save.write(&piece[..size]).await?;
+            save.write(&piece[..size])?;
         }
-        save.finish().await?;
+        save.finish()?;
         tell(true, now().wrapping_sub(start));
 
         let start = now();
-        let mut file = storage.open(NAME).await?;
+        let mut file = storage.open(NAME)?;
         for at in (0..LENGTH).step_by(size) {
-            storage.read(&mut file, at.into(), &mut piece[..size]).await?;
+            storage.read(&mut file, at.into(), &mut piece[..size])?;
         }
         tell(false, now().wrapping_sub(start));
     }
-    storage.delete(NAME).await?;
+    storage.delete(NAME)?;
     *is_left = false;
     Ok(())
 }

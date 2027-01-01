@@ -1,15 +1,14 @@
 //! A card in memory that can be pulled out, refuse a write, and answer as slowly as a test wants.
 
-use std::{
-    cell::RefCell,
-    collections::BTreeMap,
-    future::Future,
-    pin::{Pin, pin},
-    rc::Rc,
-    task::{Context, Poll, Waker},
-};
+#[path = "../fake_card/pauses.rs"]
+mod pauses;
+
+use std::{cell::RefCell, collections::BTreeMap, future::Future, rc::Rc};
 
 use oxiflipper_storage::{BLOCK, Block, Blocks, Fault};
+
+use pauses::{pause, work};
+pub use pauses::{run, run_for};
 
 /// The blocks of a card. Those that are missing are zeros, so a card of 64 GB costs nothing.
 #[derive(Clone, PartialEq)]
@@ -118,8 +117,12 @@ impl Ram {
 }
 
 impl Blocks for Ram {
-    async fn start(&mut self) -> Result<(), Fault> {
-        Pause(false).await;
+    fn run<T>(call: impl FnOnce() -> T) -> impl Future<Output = T> {
+        work(call)
+    }
+
+    fn start(&mut self) -> Result<(), Fault> {
+        pause()?;
         Ok(())
     }
 
@@ -127,10 +130,10 @@ impl Blocks for Ram {
         self.0.borrow().image.count
     }
 
-    async fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
+    fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
         self.take(into.len(), FIND_MICROS);
         for (number, block) in (first..).zip(into) {
-            Pause(false).await;
+            pause()?;
             let inside = self.0.borrow();
             if matches!(inside.left, Some((0, Fault::Gone))) {
                 return Err(Fault::Gone);
@@ -141,57 +144,30 @@ impl Blocks for Ram {
             }
             *block = inside.image.get(number);
         }
-        Pause(false).await;
+        pause()?;
         Ok(())
     }
 
-    async fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
+    fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
         self.take(from.len(), DONE_MICROS);
         for (number, block) in (first..).zip(from) {
-            Pause(false).await;
+            pause()?;
             self.put(number, block)?;
         }
-        Pause(false).await;
+        pause()?;
         Ok(())
     }
 
-    async fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
+    fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
         self.take(count as usize, DONE_MICROS);
         for number in first..first + count {
             // Long stretches of zeros are not what is being tested.
             if number < first + 4 {
-                Pause(false).await;
+                pause()?;
             }
             self.put(number, &[0; BLOCK])?;
         }
-        Pause(false).await;
+        pause()?;
         Ok(())
     }
-}
-
-/// Waits for one poll, which is where a future can be dropped.
-struct Pause(bool);
-
-impl Future for Pause {
-    type Output = ();
-
-    fn poll(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<()> {
-        if std::mem::replace(&mut self.0, true) { Poll::Ready(()) } else { Poll::Pending }
-    }
-}
-
-pub fn run<T>(future: impl Future<Output = T>) -> T {
-    run_for(usize::MAX, future).expect("it ends")
-}
-
-/// Drops a future after so many polls. `None` when it was not done by then.
-pub fn run_for<T>(polls: usize, future: impl Future<Output = T>) -> Option<T> {
-    let mut future = pin!(future);
-    let mut context = Context::from_waker(Waker::noop());
-    for _ in 0..polls {
-        if let Poll::Ready(value) = future.as_mut().poll(&mut context) {
-            return Some(value);
-        }
-    }
-    None
 }

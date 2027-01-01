@@ -234,9 +234,10 @@ pub async fn work_whole<N: Near>(
     }
 }
 
-/// The same for a command of the cable, which can take more than one work and has a permit for all of them. The memory is
-/// lent to it, and nothing of the card that the screens have goes to the command. It opens the file that the work is about.
-pub async fn typed<N: Near>(
+/// The same for a command of the cable that reads and writes the pages of an Ultralight. Such a command can take more than
+/// one work, and has a permit for all of them. The memory is lent to it, and nothing of the card that the screens have goes
+/// to it.
+pub async fn typed_pages<N: Near>(
     work: &Work,
     permit: Option<&Permit>,
     ports: Ports<'_, N>,
@@ -244,12 +245,35 @@ pub async fn typed<N: Near>(
     stop: &Stop,
     tell: &Tell<'_, Found>,
 ) -> Ending {
-    let permit = permit.filter(|permit| permit.effect() >= work.effect());
-    if work.effect() > Effect::Listens && permit.is_none() {
-        return Ending::Failed(ProblemCode::Refused);
-    }
+    let permit = match permit_for(work, permit) {
+        Ok(permit) => permit,
+        Err(code) => return Ending::Failed(code),
+    };
     held.lend();
-    ending(parts::typed(work, Doing::new(ports, permit, held, stop, tell)).await, tell).await
+    ending(parts::typed_pages(work, Doing::new(ports, permit, held, stop, tell)).await, tell).await
+}
+
+/// The same for one that puts a card in a file, or acts as the one in a file. It opens the file that the work is about.
+pub async fn typed_with_file<N: Near>(
+    work: &Work,
+    permit: Option<&Permit>,
+    ports: Ports<'_, N>,
+    held: &mut Held,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Ending {
+    let permit = match permit_for(work, permit) {
+        Ok(permit) => permit,
+        Err(code) => return Ending::Failed(code),
+    };
+    held.lend();
+    ending(parts::typed_with_file(work, Doing::new(ports, permit, held, stop, tell)).await, tell).await
+}
+
+/// The permit of a command, which is for the most that one of its works does.
+fn permit_for<'p>(work: &Work, permit: Option<&'p Permit>) -> Result<Option<&'p Permit>, ProblemCode> {
+    let permit = permit.filter(|permit| permit.effect() >= work.effect());
+    if work.effect() > Effect::Listens && permit.is_none() { Err(ProblemCode::Refused) } else { Ok(permit) }
 }
 
 /// Talks with a card for a command that asks one question after the other, until it is stopped. What the bytes do to the
@@ -266,6 +290,27 @@ pub async fn converse<N: Near>(
     }
     let mut air = Air { near: &mut ports.near, clock: ports.clock, ticks: ports.ticks, stop, tell };
     ending(line::converse(&mut air, line).await.map(|never| match never {}), tell).await
+}
+
+/// Asks a card for all that it is, for a command. What it reads for that is only here.
+pub async fn typed_scan<N: Near>(seconds: u32, mut ports: Ports<'_, N>, stop: &Stop, tell: &Tell<'_, Found>) -> Ending {
+    let mut air = Air { near: &mut ports.near, clock: ports.clock, ticks: ports.ticks, stop, tell };
+    ending(scan(&mut air, seconds, &mut Dump::Nothing).await, tell).await
+}
+
+async fn scan<N: Near>(air: &mut Air<'_, N>, seconds: u32, dump: &mut Dump) -> Result<(), Trouble> {
+    let found = match raw::scan(air, seconds, dump).await? {
+        Some((text, lines, scan)) => Found::Speaks(lines, text, scan),
+        None => Found::NoCard,
+    };
+    air.tell.fact(found).await;
+    Ok(())
+}
+
+/// Only the field, for a command, until it is stopped.
+pub async fn typed_field<N: Near>(mut ports: Ports<'_, N>, stop: &Stop, tell: &Tell<'_, Found>) -> Ending {
+    let mut air = Air { near: &mut ports.near, clock: ports.clock, ticks: ports.ticks, stop, tell };
+    ending(raw::field(&mut air).await, tell).await
 }
 
 async fn ending(result: Result<(), Trouble>, tell: &Tell<'_, Found>) -> Ending {
@@ -686,12 +731,7 @@ impl<'a, N: Near, C: Cards> Doing<'a, N, C> {
 
     async fn scan(&mut self, seconds: u32) -> Result<(), Trouble> {
         let (mut air, _, held) = self.apart();
-        let found = match raw::scan(&mut air, seconds, &mut held.dump).await? {
-            Some((text, lines, scan)) => Found::Speaks(lines, text, scan),
-            None => Found::NoCard,
-        };
-        self.say(found).await;
-        Ok(())
+        scan(&mut air, seconds, &mut held.dump).await
     }
 
     async fn talk(&mut self, exchange: &Exchange) -> Result<(), Trouble> {

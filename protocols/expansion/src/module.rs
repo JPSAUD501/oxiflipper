@@ -4,7 +4,7 @@ use core::mem;
 
 use crate::frame::{Control, Fault, Frame, Packet, Reader, Status};
 use crate::steps::Steps;
-use crate::talk::Talk;
+use crate::talk::{Sessions, Talk};
 use crate::{FIRST_SPEED, SILENCE};
 
 /// Nothing may be said for 25 milliseconds after the speed changed. Of 26 on the clock, 25 are whole.

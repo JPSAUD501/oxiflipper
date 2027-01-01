@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Who is there besides the jobs, for as long as the device is on: what a program on a computer or a phone talks to, the
-//! updater, the theme, the lock, the keyboard and the beacon. `src/start.rs` starts none of them yet.
+//! updater, the theme, the lock and the keyboard. `src/start.rs` starts none of them yet.
 
 use core::cell::RefCell;
 
 use embassy_executor::Spawner;
-use embassy_futures::select::{Either3, select3};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
 use embassy_time::Instant;
-use oxiflipper_area_find as find;
 use oxiflipper_area_home as home;
+use oxiflipper_operations::{Calls, Unpacking};
 use oxiflipper_packages::Own as Chosens;
 use oxiflipper_parts::identity::Identity;
 use oxiflipper_ports::{Asking, KeyDesk, Keys, Links, Pool, disk::Disk, mods::Shelf};
@@ -20,11 +19,12 @@ use oxiflipper_usb::Serial;
 use crate::{
     arena::Arena,
     card::Keeper,
-    handed,
+    handed, pieces,
     platform::{
         self,
-        beacon::{Finder, Rounds},
+        beacon::Finder,
         cable::{CommandLine, Guest, Role, Users},
+        commands::{self, Code, Drivers},
         console::{Console, Doors, Memory},
         home::{Home, Why},
         link::{Host, Sessions},
@@ -35,11 +35,9 @@ use crate::{
         theme::{self, Tools, Wardrobe},
     },
     ports::{
-        battery,
         bench::cable::PlugRole,
         bridge::Adapter,
         card_reader::CardRole,
-        clock::Ticking,
         device::{Files, Own},
         disk::DiskRole,
         files::OwnDesk,
@@ -49,10 +47,10 @@ use crate::{
         links::Everybody,
         machine::{self, Machine},
         mods,
+        offer::Offer,
         store::Store,
         tester::Tester,
         update::Updates,
-        updating::{self, Updating},
     },
     rooms::Shelves,
     shared::Shared,
@@ -102,10 +100,12 @@ pub struct World {
     pub store: &'static Store,
     pub keeper: &'static Keeper,
     identity: &'static Identity,
-    updating: &'static Updating,
+    calls: &'static Calls,
+    offer: &'static Offer,
+    unpacking: &'static Unpacking,
     sessions: &'static Sessions,
     pub console: &'static Console,
-    finder: &'static Finder<'static>,
+    pub finder: &'static Finder<'static>,
 }
 
 impl World {
@@ -117,14 +117,14 @@ impl World {
         let (arena, keeper): (&'static Arena, &'static Keeper) = (handed(), handed());
         let identity = lasting!(Identity, handed());
         let machine = lasting!(Machine, Machine::new(*identity, store, keeper, shared.bluetooth, arena, shared));
-        let updates =
-            || Updates::new(machine, Chosens { store, chosen: handed() }, arena, crate::made::MANIFEST.modules);
-        let updating = lasting!(Updating, Updating::new(updates(), arena));
+        let chosens = Chosens { store, chosen: handed() };
+        let updates = lasting!(Updates, Updates::new(machine, chosens, arena, crate::made::MANIFEST.modules));
+        let (calls, offer) = (lasting!(Calls, Calls::new()), lasting!(Offer, Offer::new()));
+        let unpacking = lasting!(Unpacking, Unpacking::new());
 
         let own = lasting!(Own, Own::new(shared, identity, arena));
-        let files = lasting!(Files, Files::new(keeper, identity, arena));
-        let (sessions, console) =
-            programs(Doors { own, files, tester: Tester::new(roles), updating }, shared, arena, store);
+        let files = lasting!(Files, Files::new(keeper, identity, unpacking));
+        let (sessions, console) = programs(Doors { own, files, offer, calls }, shared, arena, store);
         let links = lasting!(Everybody<'static>, Everybody::new(roles, sessions));
 
         let me = platform::guise::put_on(&handed(), identity);
@@ -155,11 +155,13 @@ impl World {
                 mods: mods.front,
                 wardrobe: lasting!(Wardrobe, theme::wardrobe(handed::<ThemeName>())),
                 machine,
-                updates: lasting!(Updates, updates()),
+                updates,
                 store,
                 keeper,
                 identity,
-                updating,
+                calls,
+                offer,
+                unpacking,
                 sessions,
                 console,
                 finder,
@@ -195,7 +197,8 @@ pub struct Guests {
     pub notices: Notices,
     pub lock: &'static Lock,
     pub wardrobe: &'static Wardrobe,
-    pub updating: &'static Updating,
+    pub calls: &'static Calls,
+    pub offer: &'static Offer,
     pub console: &'static Console,
     pub sessions: &'static Sessions,
     pub updates: &'static Updates,
@@ -208,11 +211,11 @@ pub struct Guests {
 #[inline(never)]
 pub fn start(tasks: Spawner, lent: &crate::works::Lent) {
     let world = lent.world;
-    let World { shared, keeper, store, roles, machine, .. } = *world;
+    let World { shared, keeper, store, roles, machine, arena, .. } = *world;
     tasks.spawn(defmt::unwrap!(machine::run(machine)));
-    tasks.spawn(defmt::unwrap!(updating::run(world.updating, handed())));
+    start_commands(tasks, world);
     tasks.spawn(defmt::unwrap!(run_sessions(world.sessions)));
-    tasks.spawn(defmt::unwrap!(run_console(world.console)));
+    tasks.spawn(defmt::unwrap!(pieces::command_line(world.console, arena, keeper)));
     tasks.spawn(defmt::unwrap!(keyboard::run(world.keyboard, roles)));
     // What a computer sees while nobody else wants the cable. `src/start.rs` has nobody there.
     let usual: &'static dyn Role = world.console;
@@ -221,9 +224,8 @@ pub fn start(tasks: Spawner, lent: &crate::works::Lent) {
     let lock: &Lock = lasting!(Lock, Lock::new(store, machine));
     tasks.spawn(defmt::unwrap!(lock::run(lock)));
     let desk = lasting!(Mutex<NoopRawMutex, OwnDesk>, Mutex::new(handed()));
-    let tools = Tools { flash: &shared.flash, core: &shared.second_core, store, desk };
-    tasks.spawn(defmt::unwrap!(theme::run(world.wardrobe, keeper, tools)));
-    tasks.spawn(defmt::unwrap!(beacon(world.finder, keeper, handed())));
+    let tools = Tools { flash: &shared.flash, core: &shared.second_core, store, desk, arena, keeper };
+    tasks.spawn(defmt::unwrap!(theme::run(world.wardrobe, tools)));
 
     let crash = |why, is_kept| {
         let why = match why {
@@ -246,7 +248,8 @@ pub fn start(tasks: Spawner, lent: &crate::works::Lent) {
         notices: Notices::new(notices),
         lock,
         wardrobe: world.wardrobe,
-        updating: world.updating,
+        calls: world.calls,
+        offer: world.offer,
         console: world.console,
         sessions: world.sessions,
         updates: world.updates,
@@ -258,38 +261,29 @@ pub fn start(tasks: Spawner, lent: &crate::works::Lent) {
     crate::apps::start(tasks, world);
 }
 
+/// The commands that come from the card, each with the drivers of its radio.
+#[inline(never)]
+fn start_commands(tasks: Spawner, world: &'static World) {
+    let World { shared, store, arena, shelves, keeper, calls, .. } = *world;
+    let code = Code { calls, shelves, arena, keeper };
+    let drivers = Drivers {
+        shared,
+        store,
+        desk: handed(),
+        random: world.random,
+        tester: Tester::new(world.roles),
+        identity: world.identity,
+        law: world.country.law(),
+        choices: handed(),
+        updates: world.updates,
+        offer: world.offer,
+    };
+    tasks.spawn(defmt::unwrap!(pieces::commands(code, drivers)));
+    tasks.spawn(defmt::unwrap!(commands::keep_pins(calls, shared)));
+    tasks.spawn(defmt::unwrap!(commands::take_apart(code, world.unpacking, handed())));
+}
+
 #[embassy_executor::task]
 async fn run_sessions(sessions: &'static Sessions) {
     sessions.run().await
-}
-
-#[embassy_executor::task]
-async fn run_console(console: &'static Console) {
-    console.run().await
-}
-
-/// The owner of the beacon. It does each work of the area that a job of the screen or a program asks for.
-#[embassy_executor::task]
-async fn beacon(finder: &'static Finder<'static>, keeper: &'static Keeper, mut desk: OwnDesk) {
-    let parts = find::Parts { card: desk.card(), clock: &Ticking, battery: &battery::Kept, beacons: finder };
-    let mut owner = find::Keeper::new(parts, finder.is_left_on());
-    let mut rounds = Rounds::new(keeper.listen());
-    loop {
-        if let Some(options) = owner.tend().await {
-            core::hint::black_box(options);
-        }
-        let (mut tell, silent) = (|found: find::Found| _ = core::hint::black_box(found), finder.silent());
-        let asked = async { handed::<(find::Work, Option<oxiflipper_ui::Permit>)>() };
-        match select3(rounds.next(), finder.silence(silent), asked).await {
-            Either3::First(()) => {}
-            Either3::Second(silent) => _ = core::hint::black_box(silent),
-            Either3::Third((work, permit)) => {
-                let ending = owner.work(&work, permit.as_ref(), handed(), &mut tell).await;
-                core::hint::black_box(ending);
-                owner.ends(handed());
-            }
-        }
-        owner.set(&handed());
-        finder.keep(owner.was_on());
-    }
 }

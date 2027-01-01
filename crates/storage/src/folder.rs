@@ -3,7 +3,7 @@
 //! Finding a file in its folder, and changing what the folder has.
 
 use crate::{
-    Error, Storage,
+    Error,
     blocks::Blocks,
     entry::{
         CARD_LABEL, ENTRY, ERASED, FILE, Found, IN_USE, LABEL, LETTERS, LONG_NAME, NewSet, PER_BLOCK, PER_LETTERS,
@@ -12,8 +12,9 @@ use crate::{
     names::{LONGEST_NAME, NUMBERED, Name, PLAN, Short, upper},
     numbers::{put_long, put_wide, put_word, word},
     shape::{Chain, Shape},
-    storage::Spare,
     table::{Link, Loose, PIECE},
+    volume::Spare,
+    volume::Volume,
 };
 
 /// The most entries that a folder of FAT has. The one of exFAT is larger than any card needs.
@@ -111,13 +112,13 @@ impl Folder {
     }
 }
 
-impl<B: Blocks> Storage<B> {
+impl<B: Blocks> Volume<B> {
     /// Starts at the entry with this number.
-    pub(crate) async fn walk(&mut self, shape: &Shape, folder: Folder, index: u32) -> Result<Walk, Error> {
+    pub(crate) fn walk(&mut self, shape: &Shape, folder: Folder, index: u32) -> Result<Walk, Error> {
         let mut cluster = folder.chain.first;
         if !folder.is_fixed(shape) {
             for number in 0..index.saturating_sub(1) / (PER_BLOCK << shape.shift) {
-                match self.after(shape, folder.chain, cluster, number).await? {
+                match self.after(shape, folder.chain, cluster, number)? {
                     Some(next) => cluster = next,
                     None => return Ok(Walk { folder, index: u32::MAX, cluster: 0 }),
                 }
@@ -127,7 +128,7 @@ impl<B: Blocks> Storage<B> {
     }
 
     /// The block and the place of the next entry. `None` at the end of the folder, which can grow from there.
-    pub(crate) async fn step(&mut self, shape: &Shape, walk: &mut Walk) -> Result<Option<(u32, usize)>, Error> {
+    pub(crate) fn step(&mut self, shape: &Shape, walk: &mut Walk) -> Result<Option<(u32, usize)>, Error> {
         let index = walk.index;
         let at = (index % PER_BLOCK) as usize * ENTRY;
         let block = if walk.folder.is_fixed(shape) {
@@ -142,7 +143,7 @@ impl<B: Blocks> Storage<B> {
                 return Ok(None);
             }
             if index > 0 && index.is_multiple_of(per_cluster) {
-                match self.after(shape, walk.folder.chain, walk.cluster, index / per_cluster - 1).await? {
+                match self.after(shape, walk.folder.chain, walk.cluster, index / per_cluster - 1)? {
                     Some(cluster) => walk.cluster = cluster,
                     None => return Ok(None),
                 }
@@ -157,11 +158,11 @@ impl<B: Blocks> Storage<B> {
     }
 
     /// The next file or folder. Its name is in `self.name`.
-    pub(crate) async fn next(&mut self, shape: &Shape, walk: &mut Walk) -> Result<Option<Found>, Error> {
-        self.next_with(shape, walk, None).await
+    pub(crate) fn next(&mut self, shape: &Shape, walk: &mut Walk) -> Result<Option<Found>, Error> {
+        self.next_with(shape, walk, None)
     }
 
-    async fn next_with(
+    fn next_with(
         &mut self,
         shape: &Shape,
         walk: &mut Walk,
@@ -170,8 +171,8 @@ impl<B: Blocks> Storage<B> {
         let mut set: Option<Gathered> = None;
         loop {
             let index = walk.index;
-            let Some((block, at)) = self.step(shape, walk).await? else { return Ok(None) };
-            let slot = self.cache.load(&mut self.card, block).await?;
+            let Some((block, at)) = self.step(shape, walk)? else { return Ok(None) };
+            let slot = self.cache.load(&mut self.card, block)?;
             let entry = raw(self.cache.get(slot), at);
             let is_free = if shape.is_exfat() { entry[0] & 0x80 == 0 } else { matches!(entry[0], 0 | ERASED) };
             if let Some(room) = room.as_mut() {
@@ -316,19 +317,19 @@ impl<B: Blocks> Storage<B> {
         })
     }
 
-    pub(crate) async fn find(&mut self, shape: &Shape, folder: Folder, name: &str) -> Result<Option<Found>, Error> {
-        let mut walk = self.walk(shape, folder, 0).await?;
-        self.find_with(shape, &mut walk, name, None).await
+    pub(crate) fn find(&mut self, shape: &Shape, folder: Folder, name: &str) -> Result<Option<Found>, Error> {
+        let mut walk = self.walk(shape, folder, 0)?;
+        self.find_with(shape, &mut walk, name, None)
     }
 
-    async fn find_with(
+    fn find_with(
         &mut self,
         shape: &Shape,
         walk: &mut Walk,
         name: &str,
         mut room: Option<&mut Room>,
     ) -> Result<Option<Found>, Error> {
-        while let Some(found) = self.next_with(shape, walk, room.as_deref_mut()).await? {
+        while let Some(found) = self.next_with(shape, walk, room.as_deref_mut())? {
             if Name(&self.name[..found.letters.into()]).is(name) {
                 return Ok(Some(found));
             }
@@ -345,10 +346,10 @@ impl<B: Blocks> Storage<B> {
     }
 
     /// The folder at a path. When the one with the entries `barred` is on the way, it is an error.
-    pub(crate) async fn folder(&mut self, shape: &Shape, path: &str, barred: Option<Span>) -> Result<Folder, Error> {
+    pub(crate) fn folder(&mut self, shape: &Shape, path: &str, barred: Option<Span>) -> Result<Folder, Error> {
         let mut folder = Folder::root(shape);
         for name in path.split('/').filter(|name| !name.is_empty()) {
-            let found = self.find(shape, folder, name).await?.ok_or(Error::NotFound)?;
+            let found = self.find(shape, folder, name)?.ok_or(Error::NotFound)?;
             if !found.is_folder() {
                 return Err(Error::NotAFolder);
             }
@@ -362,7 +363,7 @@ impl<B: Blocks> Storage<B> {
 
     /// Free entries for a new name, for which the folder may grow, and the short name to give it. If the name is
     /// there already, and it is not at the entry `but`, it is an error.
-    pub(crate) async fn make_room(
+    pub(crate) fn make_room(
         &mut self,
         shape: &Shape,
         folder: &mut Folder,
@@ -371,16 +372,16 @@ impl<B: Blocks> Storage<B> {
     ) -> Result<(Span, Short), Error> {
         let mut short = Short::new(name);
         let mut room = Room::new(NewSet::needs(shape, name, &short), short);
-        let mut walk = self.walk(shape, *folder, 0).await?;
-        while let Some(found) = self.find_with(shape, &mut walk, name, Some(&mut room)).await? {
+        let mut walk = self.walk(shape, *folder, 0)?;
+        while let Some(found) = self.find_with(shape, &mut walk, name, Some(&mut room))? {
             if but.is_none_or(|but| but.span != found.span) {
                 return Err(Error::Exists);
             }
         }
-        self.fill_room(shape, folder, &mut walk, &mut room).await?;
+        self.fill_room(shape, folder, &mut walk, &mut room)?;
         if !short.whole && !shape.is_exfat() {
             let mut number = (!room.taken).trailing_zeros();
-            while number >= u32::from(NUMBERED) && self.has_short(shape, *folder, &short.numbered(number)).await? {
+            while number >= u32::from(NUMBERED) && self.has_short(shape, *folder, &short.numbered(number))? {
                 number += 1;
             }
             short.letters = short.numbered(number);
@@ -389,30 +390,24 @@ impl<B: Blocks> Storage<B> {
     }
 
     /// Goes on past the last entry in use until there is room, and makes the folder larger for that.
-    async fn fill_room(
-        &mut self,
-        shape: &Shape,
-        folder: &mut Folder,
-        walk: &mut Walk,
-        room: &mut Room,
-    ) -> Result<(), Error> {
+    fn fill_room(&mut self, shape: &Shape, folder: &mut Folder, walk: &mut Walk, room: &mut Room) -> Result<(), Error> {
         walk.index += u32::from(room.at_end);
         while !room.is_enough() {
-            match self.step(shape, walk).await? {
+            match self.step(shape, walk)? {
                 Some((block, at)) => room.free(block, at),
-                None => self.grow(shape, folder, walk).await?,
+                None => self.grow(shape, folder, walk)?,
             }
         }
         Ok(())
     }
 
     /// The entry with the label of the card, or a free one for it in its place.
-    pub(crate) async fn label_place(&mut self, shape: &Shape, needs_one: bool) -> Result<Option<LabelPlace>, Error> {
+    pub(crate) fn label_place(&mut self, shape: &Shape, needs_one: bool) -> Result<Option<LabelPlace>, Error> {
         let mut folder = Folder::root(shape);
-        let mut walk = self.walk(shape, folder, 0).await?;
+        let mut walk = self.walk(shape, folder, 0)?;
         let mut room = Room::new(1, Short::new(""));
-        while let Some((block, at)) = self.step(shape, &mut walk).await? {
-            let slot = self.cache.load(&mut self.card, block).await?;
+        while let Some((block, at)) = self.step(shape, &mut walk)? {
+            let slot = self.cache.load(&mut self.card, block)?;
             let entry = raw(self.cache.get(slot), at);
             let (is_free, is_label) = if shape.is_exfat() {
                 (entry[0] & IN_USE == 0, entry[0] == CARD_LABEL)
@@ -433,13 +428,13 @@ impl<B: Blocks> Storage<B> {
         if !needs_one {
             return Ok(None);
         }
-        self.fill_room(shape, &mut folder, &mut walk, &mut room).await?;
+        self.fill_room(shape, &mut folder, &mut walk, &mut room)?;
         Ok(room.span.place(0).map(|(block, at)| LabelPlace { block, at, entry: None }))
     }
 
-    async fn has_short(&mut self, shape: &Shape, folder: Folder, letters: &[u8; 11]) -> Result<bool, Error> {
-        let mut walk = self.walk(shape, folder, 0).await?;
-        while let Some(found) = self.next(shape, &mut walk).await? {
+    fn has_short(&mut self, shape: &Shape, folder: Folder, letters: &[u8; 11]) -> Result<bool, Error> {
+        let mut walk = self.walk(shape, folder, 0)?;
+        while let Some(found) = self.next(shape, &mut walk)? {
             if found.head[..11] == *letters {
                 return Ok(true);
             }
@@ -448,21 +443,21 @@ impl<B: Blocks> Storage<B> {
     }
 
     /// One more cluster of free entries. This is a change of its own: a folder with more room looks the same.
-    async fn grow(&mut self, shape: &Shape, folder: &mut Folder, walk: &mut Walk) -> Result<(), Error> {
+    fn grow(&mut self, shape: &Shape, folder: &mut Folder, walk: &mut Walk) -> Result<(), Error> {
         let most = if shape.is_exfat() { MOST_EXFAT } else { MOST };
         if folder.is_fixed(shape) || walk.index >= most {
             return Err(Error::FolderFull);
         }
         // Whoever came here went through all that the folder has, which takes longer than one more cluster of zeros. So
         // only the first one is worth to come back for.
-        let cluster = self.take_clean(shape, walk.cluster, folder.chain.count > 0).await?;
-        let chain = self.attach(shape, folder.chain, walk.cluster).await?;
+        let cluster = self.take_clean(shape, walk.cluster, folder.chain.count > 0)?;
+        let chain = self.attach(shape, folder.chain, walk.cluster)?;
         if let Some(home) = folder.home.filter(|_| shape.is_exfat()) {
             let size = u64::from(chain.count) * shape.cluster();
-            self.plan_place(&home, chain, size, size, true).await?;
+            self.plan_place(&home, chain, size, size, true)?;
         }
         self.decide(Chain::NONE)?;
-        self.settle().await?;
+        self.settle()?;
         folder.chain = chain;
         walk.folder.chain = chain;
         if walk.cluster == 0 {
@@ -471,15 +466,15 @@ impl<B: Blocks> Storage<B> {
         Ok(())
     }
 
-    /// Takes a cluster for a folder, and fills it with zeros. It is loose then, and `last` is as in [`Storage::take`]. In
+    /// Takes a cluster for a folder, and fills it with zeros. It is loose then, and `last` is as in [`Volume::take`]. In
     /// pieces a large one is the spare one until it is ready, so that others can use the card.
-    pub(crate) async fn take_clean(&mut self, shape: &Shape, last: u32, in_one: bool) -> Result<u32, Error> {
+    pub(crate) fn take_clean(&mut self, shape: &Shape, last: u32, in_one: bool) -> Result<u32, Error> {
         let size = 1 << shape.shift;
         let in_one = in_one || !self.is_in_pieces();
         if self.spare().is_none_or(|spare| !shape.can_lead(last, spare.cluster)) {
-            let (cluster, _) = self.take(shape, last, 1).await?;
+            let (cluster, _) = self.take(shape, last, 1)?;
             if in_one || size <= PIECE || self.spare().is_some() {
-                self.clean(shape, cluster, 0, size).await?;
+                self.clean(shape, cluster, 0, size)?;
                 return Ok(cluster);
             }
             (self.loose, self.spare) = (Loose::NOTHING, Some(Spare { cluster, clean: 0 }));
@@ -492,7 +487,7 @@ impl<B: Blocks> Storage<B> {
                 return Ok(cluster);
             }
             let count = PIECE.min(size - clean);
-            self.clean(shape, cluster, clean, count).await?;
+            self.clean(shape, cluster, clean, count)?;
             self.spare = Some(Spare { cluster, clean: clean + count });
             if !in_one && clean + count < size {
                 return Err(Error::Unfinished);
@@ -500,14 +495,14 @@ impl<B: Blocks> Storage<B> {
         }
     }
 
-    async fn clean(&mut self, shape: &Shape, cluster: u32, from: u32, count: u32) -> Result<(), Error> {
+    fn clean(&mut self, shape: &Shape, cluster: u32, from: u32, count: u32) -> Result<(), Error> {
         let first = shape.block_of(cluster) + from;
         self.cache.forget_blocks(first, count);
-        Ok(self.card.zero(first, count).await?)
+        Ok(self.card.zero(first, count)?)
     }
 
     /// Hangs what is loose on the end of a chain, in the plan, and gives the chain that this makes.
-    pub(crate) async fn attach(&mut self, shape: &Shape, chain: Chain, last: u32) -> Result<Chain, Error> {
+    pub(crate) fn attach(&mut self, shape: &Shape, chain: Chain, last: u32) -> Result<Chain, Error> {
         let new = self.loose.chain;
         if new.first == 0 {
             return Ok(chain);
@@ -521,18 +516,18 @@ impl<B: Blocks> Storage<B> {
         }
         // While the card says that the clusters are in a row, nobody reads the table for them, so it can be written.
         if new.solid {
-            self.write_links(shape, new.first, new.count, Link::End).await?;
+            self.write_links(shape, new.first, new.count, Link::End)?;
         }
         if chain.solid {
-            self.link_solid(shape, chain, new.first).await?;
+            self.link_solid(shape, chain, new.first)?;
         } else {
-            self.plan_link(shape, last, Link::To(new.first)).await?;
+            self.plan_link(shape, last, Link::To(new.first))?;
         }
         Ok(Chain { first: chain.first, count, solid: false })
     }
 
     /// Adds to the plan where a file is, how large it is, and that it changed just now.
-    pub(crate) async fn plan_place(
+    pub(crate) fn plan_place(
         &mut self,
         span: &Span,
         chain: Chain,
@@ -542,11 +537,11 @@ impl<B: Blocks> Storage<B> {
     ) -> Result<(), Error> {
         let now = self.now.packed();
         let (block, at) = span.place(0).ok_or(Error::Corrupt)?;
-        let slot = self.cache.load(&mut self.card, block).await?;
+        let slot = self.cache.load(&mut self.card, block)?;
         let mut head = raw(self.cache.get(slot), at);
         if !self.is_exfat() {
             let (block, at) = span.last().ok_or(Error::Corrupt)?;
-            let slot = self.cache.load(&mut self.card, block).await?;
+            let slot = self.cache.load(&mut self.card, block)?;
             head = raw(self.cache.get(slot), at);
             set_fat_place(&mut head, chain, size);
             if changed {
@@ -563,7 +558,7 @@ impl<B: Blocks> Storage<B> {
         let mut stream = [0; ENTRY];
         for number in 1..span.len() {
             let (block, at) = span.place(number).ok_or(Error::Corrupt)?;
-            let slot = self.cache.load(&mut self.card, block).await?;
+            let slot = self.cache.load(&mut self.card, block)?;
             let mut entry = raw(self.cache.get(slot), at);
             if number == 1 {
                 set_exfat_place(&mut entry, chain, size, valid);
@@ -582,7 +577,7 @@ impl<B: Blocks> Storage<B> {
     }
 
     /// Adds a new file to the plan, in entries that are free.
-    pub(crate) async fn plan_set(&mut self, span: &Span, set: &NewSet<'_>) -> Result<(), Error> {
+    pub(crate) fn plan_set(&mut self, span: &Span, set: &NewSet<'_>) -> Result<(), Error> {
         // A few entries in one block are one write. More of them are first written as not in use, which nobody
         // sees, and what the plan does is to wake them up.
         const FEW: usize = 7;
@@ -598,14 +593,14 @@ impl<B: Blocks> Storage<B> {
         }
         let mut number = 0;
         for piece in span.pieces() {
-            let slot = self.cache.load(&mut self.card, piece.block).await?;
+            let slot = self.cache.load(&mut self.card, piece.block)?;
             let (entries, _) = self.cache.change(slot)[piece.at.into()..].as_chunks_mut();
             for entry in entries.iter_mut().take(piece.count.into()) {
                 *entry = set.entry(number);
                 entry[0] = asleep(entry[0], set.is_exfat);
                 number += 1;
             }
-            self.cache.store(&mut self.card, slot, piece.block).await?;
+            self.cache.store(&mut self.card, slot, piece.block)?;
         }
         // The one that makes the others count goes last: on FAT it is at the end, and on exFAT at the start.
         let last = span.pieces().count() - 1;
@@ -622,13 +617,13 @@ impl<B: Blocks> Storage<B> {
     }
 
     /// Adds to the plan that some entries are no longer in use.
-    pub(crate) async fn plan_erase(&mut self, span: &Span) -> Result<(), Error> {
+    pub(crate) fn plan_erase(&mut self, span: &Span) -> Result<(), Error> {
         // The one that makes the others count goes first, for the same reason.
         let is_exfat = self.is_exfat();
         let last = span.pieces().count();
         for turn in 0..last {
             let Some(piece) = span.pieces().nth(if is_exfat { turn } else { last - 1 - turn }) else { break };
-            let slot = self.cache.load(&mut self.card, piece.block).await?;
+            let slot = self.cache.load(&mut self.card, piece.block)?;
             let (entries, _) = self.cache.get(slot)[piece.at.into()..].as_chunks::<ENTRY>();
             let room = self.plan.room_apart(piece.block, piece.at.into(), piece.count.into())?;
             for (byte, entry) in room.iter_mut().zip(entries) {
@@ -640,7 +635,7 @@ impl<B: Blocks> Storage<B> {
 
     /// The sum of a name, with the large letters of the card itself. Only the letters past the English ones can
     /// differ from one card to another.
-    pub(crate) async fn name_sum(&mut self, shape: &Shape, name: &str) -> Result<u16, Error> {
+    pub(crate) fn name_sum(&mut self, shape: &Shape, name: &str) -> Result<u16, Error> {
         let mut length = 0;
         for (place, letter) in self.name.iter_mut().zip(name.encode_utf16()) {
             *place = upper(letter);
@@ -657,9 +652,9 @@ impl<B: Blocks> Storage<B> {
             let in_cluster = number % (1 << (shape.shift + 8));
             if number > 0 && in_cluster == 0 {
                 let index = (number >> (shape.shift + 8)) - 1;
-                cluster = self.after(shape, shape.letters, cluster, index).await?.ok_or(Error::Corrupt)?;
+                cluster = self.after(shape, shape.letters, cluster, index)?.ok_or(Error::Corrupt)?;
             }
-            let slot = self.cache.load(&mut self.card, shape.block_of(cluster) + in_cluster / 256).await?;
+            let slot = self.cache.load(&mut self.card, shape.block_of(cluster) + in_cluster / 256)?;
             let large = word(self.cache.get(slot), (in_cluster % 256) as usize * 2) as u16;
             if core::mem::take(&mut skips) {
                 letter += u32::from(large);

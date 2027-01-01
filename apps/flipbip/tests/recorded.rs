@@ -154,7 +154,7 @@ fn the_files_we_write_are_those_of_momentum() {
 
 fn known(node: Node) -> Known {
     let mut point = Multiply::new(node.secret());
-    Known { public: whole(|| point.go_on()), node }
+    Known { public: whole(|| point.go_on()).short, node }
 }
 
 #[test]

@@ -271,12 +271,16 @@ impl<G: Ground, E> Inside<G, E> {
         Some(Task::Forget(forgotten))
     }
 
+    fn keep(&mut self, part: &'static Listed, code: G::Code) {
+        self.codes.rotate_right(1);
+        self.codes[0] = Some((part, code));
+    }
+
     fn loaded(&mut self, part: &'static Listed, code: Result<G::Code, Cut<E>>, is_unwanted: bool) {
         self.comes = None;
         let news = match code {
             Ok(code) => {
-                self.codes.rotate_right(1);
-                self.codes[0] = Some((part, code));
+                self.keep(part, code);
                 Ok(())
             }
             Err(Cut::Refused(refusal)) => Err(Trouble::Code(refusal)),
@@ -364,6 +368,30 @@ impl<G: Ground, E> Store<G, E> {
     pub fn code_here(&self, part: &'static Listed) -> Option<G::Code> {
         let inside = self.inside.borrow();
         inside.codes.iter().flatten().find(|(other, _)| ptr::eq(*other, part)).map(|(_, code)| code.clone())
+    }
+
+    /// The code of a part for whoever works beside the shell, which can ask for something else meanwhile. It takes the memory
+    /// of code that nobody uses, and of nothing else: what the person has open stays. `card` waits for a turn with it.
+    pub async fn code_beside<F: Files<Error = E>>(
+        &self,
+        part: &'static Listed,
+        card: impl AsyncFnOnce() -> Result<F, E>,
+    ) -> Result<G::Code, Refusal<E>> {
+        if let Some(code) = self.code_here(part) {
+            return Ok(code);
+        }
+        let mut files = card().await.map_err(Refusal::Unread)?;
+        let block = self.ground.block_for(part).or_else(|| {
+            self.forget_codes();
+            self.ground.block_for(part)
+        });
+        let mut block = block.ok_or(Refusal::NoRoom)?;
+        let mut file = files.part(part).await.map_err(Refusal::Unread)?;
+        let (bytes, base) = G::bytes(&mut block);
+        read(self.manifest, part, &mut file, bytes, base).await?;
+        let code = self.ground.begin(part, block);
+        self.inside.borrow_mut().keep(part, code.clone());
+        Ok(code)
     }
 
     /// Memory for what an area knows. What is on its way from the card meanwhile is for nobody.

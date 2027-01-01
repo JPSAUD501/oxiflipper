@@ -278,7 +278,7 @@ impl<S: Secrets> Commands for SecretCommands<S> {
 
     const LIST: &'static List = &LIST;
 
-    fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         let way = match arguments.word() {
             Some("encrypt") => Way::Encrypt,
             Some("decrypt") => Way::Decrypt,

@@ -178,6 +178,21 @@ pub trait Gate<C: Cases> {
     fn hears(&self, room: C::Lent<'_>, what: Hears<'_, C>);
 }
 
+/// The [`Gate`] of a part that has no area.
+pub struct NoScreens;
+
+impl<C: Cases> Gate<C> for NoScreens {
+    fn fill(&self, _: C::Lent<'_>, _: Option<C::Lent<'_>>) {}
+
+    fn asks<'a>(&self, _: C::Seen<'a>, _: Asks<'a, '_, C>) {}
+
+    fn does(&self, _: C::Lent<'_>, _: Happens<'_, '_, C>, _: Within<'_, '_, C>) -> Step {
+        Change::Stay.into()
+    }
+
+    fn hears(&self, _: C::Lent<'_>, _: Hears<'_, C>) {}
+}
+
 /// What the works of one area are, for whoever keeps them and does not know that area. It is always in the program: two
 /// works are compared more often than parts come and go, and then it is there once and not in each part.
 pub trait Judge<C: Cases> {

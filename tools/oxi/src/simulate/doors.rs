@@ -5,8 +5,8 @@
 
 use oxiflipper_design::{Key, Text};
 use oxiflipper_device::{
-    Boot, Card, DateOrder, Device, End, Facts, Firmware, HeapTrack, Hours, Light, LogLevel, Memory, Moment, Power,
-    PowerDebug, Rail, Setting, Settings, State, Still, Task, Units, Unpacked,
+    Boot, Card, DateOrder, Device, End, Facts, Firmware, HeapTrack, Hours, Light, LogLevel, Memory, Moment, NotOpen,
+    Power, PowerDebug, Rail, Setting, Settings, State, Still, Task, Units, Unpacked,
 };
 use oxiflipper_ports::bench::{Charging, Inside as _};
 use oxiflipper_protocol::gui::{InputKey, InputType};
@@ -75,13 +75,13 @@ impl Card for CardDoor<'_, '_> {
         Ok(self.room.storage.lock().await.go_on_formatting(format).await?.1.is_some())
     }
 
-    async fn unpack(&mut self, archive: &str, folder: &str) -> bool {
+    async fn unpack(&mut self, archive: &str, folder: &str) -> Result<(), NotOpen> {
         let mut work = Box::new(Workspace::new());
         let storage = &mut *self.room.storage.lock().await;
-        let open = Extraction::new(storage, archive, folder, &mut work).await.ok();
-        let is_open = open.is_some();
-        *self.room.unpacking.lock().await = open.map(|open| (open, work));
-        is_open
+        let open = Extraction::new(storage, archive, folder, &mut work).await;
+        let open = open.map_err(|_| NotOpen::NoArchive)?;
+        *self.room.unpacking.lock().await = Some((open, work));
+        Ok(())
     }
 
     async fn go_on_unpacking(&mut self, name: &mut [u8]) -> Unpacked {

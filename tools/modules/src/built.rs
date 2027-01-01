@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::error::Error;
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use gimli::{AttributeValue, DwAt, EndianSlice, LittleEndian};
 use object::elf::SHF_ALLOC;
@@ -229,12 +229,16 @@ fn sources(entries: &HashMap<usize, Entry>) -> HashMap<u64, String> {
     sources
 }
 
-/// Reads what the compiler wrote for a debugger: the functions, and how large the largest future is.
-fn describe(file: &object::File<'_>, root: &Path) -> Result<(HashMap<usize, Entry>, u64), Box<dyn Error>> {
-    let dwarf = gimli::Dwarf::load(|id| -> Result<_, object::Error> {
+fn dwarf<'a>(file: &object::File<'a>) -> Result<gimli::Dwarf<Slice<'a>>, object::Error> {
+    gimli::Dwarf::load(|id| {
         let data = file.section_by_name(id.name()).map_or(Ok(&[][..]), |section| section.data())?;
         Ok(EndianSlice::new(data, LittleEndian))
-    })?;
+    })
+}
+
+/// Reads what the compiler wrote for a debugger: the functions, and how large the largest future is.
+fn describe(file: &object::File<'_>, root: &Path) -> Result<(HashMap<usize, Entry>, u64), Box<dyn Error>> {
+    let dwarf = dwarf(file)?;
     let (mut found, mut largest) = (HashMap::new(), 0);
     let mut units = dwarf.units();
     while let Some(header) = units.next()? {
@@ -279,6 +283,29 @@ fn describe(file: &object::File<'_>, root: &Path) -> Result<(HashMap<usize, Entr
     Ok((found, largest))
 }
 
+/// Where the code of these source files is: each address that one of their lines has, also where a function of them was
+/// written into another one. What the linker left out has the addresses that it gave that.
+pub fn lines(
+    program: &[u8],
+    root: &Path,
+    is_wanted: impl Fn(&str) -> bool,
+) -> Result<Vec<(u64, String)>, Box<dyn Error>> {
+    let file = object::File::parse(program)?;
+    let dwarf = dwarf(&file)?;
+    let (mut found, mut units) = (Vec::new(), dwarf.units());
+    while let Some(header) = units.next()? {
+        let unit = dwarf.unit(header)?;
+        let files = files(&dwarf, &unit, root)?;
+        let Some(program) = unit.line_program.clone() else { continue };
+        let mut rows = program.rows();
+        while let Some((_, row)) = rows.next_row()? {
+            let file = files.get(&row.file_index()).filter(|file| !row.end_sequence() && is_wanted(file));
+            found.extend(file.map(|file| (row.address(), file.clone())));
+        }
+    }
+    Ok(found)
+}
+
 /// The paths of the files that a unit names by a number.
 fn files(
     dwarf: &gimli::Dwarf<Slice<'_>>,
@@ -296,6 +323,14 @@ fn files(
         for part in [file.directory(header), Some(file.path_name())].into_iter().flatten() {
             path.push(&*dwarf.attr_string(unit, part)?.to_string_lossy());
         }
+        // A module with a `#[path]` can go up and down again.
+        let path = path.components().fold(PathBuf::new(), |mut path, part| {
+            match part {
+                Component::ParentDir => _ = path.pop(),
+                part => path.push(part),
+            }
+            path
+        });
         let path = path.strip_prefix(root).unwrap_or(&path);
         files.insert(index, path.to_string_lossy().into_owned());
     }

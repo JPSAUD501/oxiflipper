@@ -2,8 +2,9 @@
 
 use core::{array, iter::Chain, option};
 
-use oxiflipper_bluetooth::{Address, Beacon, LONGEST, Name, Pace, Power};
-use oxiflipper_files::{Data, Error, Fault, Header, Kind, Line, Value, header, parts};
+use oxiflipper_bluetooth::{Address, Beacon, LONGEST, Name};
+use oxiflipper_files::{Data, Error, Fault, Header, Kind, Line, Value, Writer, header, parts};
+use oxiflipper_stays::Stays;
 
 use crate::{Battery, Network, Tag};
 
@@ -15,7 +16,7 @@ const NAME: &str = "FindMy Flipper State";
 const KINDS: &[Kind<()>] = &[Kind { name: NAME, versions: 1..=1, kind: () }];
 
 /// A number that a person chooses from `LEAST` to `MOST`. The default is `USUAL`.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Choice<const LEAST: u8, const MOST: u8, const USUAL: u8>(u8);
 
 /// The time from one signal to the next.
@@ -36,13 +37,15 @@ pub struct State {
     /// The file with the keys that it goes through, when it has several: the tag is one of them. Upstream does not know it,
     /// and goes on with the tag.
     pub keys: Option<Name<LONGEST_PATH>>,
+    /// The file that somebody looked at last, for the list of files to open on. Upstream does not know it either.
+    pub last: Option<Name<LONGEST_PATH>>,
 }
 
 /// In bytes.
 pub const LONGEST_PATH: usize = 255;
 
-/// The lines of the file. The last one is only there when there is a file with several keys.
-pub type Lines<'a> = Chain<array::IntoIter<Line<'a>, 9>, option::IntoIter<Line<'a>>>;
+/// The lines of the file. Of the last two each is only there when there is such a file.
+pub type Lines<'a> = Chain<Chain<array::IntoIter<Line<'a>, 9>, option::IntoIter<Line<'a>>>, option::IntoIter<Line<'a>>>;
 
 impl<const LEAST: u8, const MOST: u8, const USUAL: u8> Choice<LEAST, MOST, USUAL> {
     pub fn new(number: u32) -> Option<Self> {
@@ -86,10 +89,8 @@ impl State {
                 "tag_type" => network = number().and_then(Network::of_number),
                 "show_mac" => state.shows_address = switch(),
                 "mac" => address = field.value.bytes().all().ok().map(|bytes| Address(Address(bytes).reversed())),
-                "Keys file" => {
-                    let path = field.value.text().ok().filter(|path| (1..=LONGEST_PATH).contains(&path.len()));
-                    state.keys = path.map(Name::new);
-                }
+                "Keys file" => state.keys = path(field.value),
+                "Last file" => state.last = path(field.value),
                 "data" => data = bytes(field.value).unwrap_or_default(),
                 _ => {}
             }
@@ -125,21 +126,24 @@ impl State {
             Line::Field("mac", Data::Bytes(&address)),
             Line::Field("data", Data::Bytes(tag.data())),
         ];
-        write(lines.into_iter().chain(keys))
+        let last = self.last.as_ref().map(|path| Line::Field("Last file", Data::Text(path.as_str())));
+        write(lines.into_iter().chain(keys).chain(last))
     }
 
-    /// What to send, or None when it is off or there is no tag. It has the level of the battery in it, so whoever sends it
-    /// asks again when the level changes.
-    pub fn beacon(&self, battery: Battery) -> Option<Beacon> {
-        /// So that two tags with the same time do not go on sending over each other.
-        const SPREAD_MS: u32 = 150;
-        let tag = self.tag.filter(|_| self.is_on)?;
-        let every = u32::from(self.every.get()) * 1000;
-        let power = Power::up_to_dbm(self.strength.get().cast_signed());
-        let data = tag.data_with(battery);
-        let data = data.get(..tag.network().length())?;
-        Beacon::new(tag.address(), tag.kind(), Pace::between(every, every + SPREAD_MS), power, data)
+    /// The file, in this room. There is always enough of it with 1024 bytes.
+    pub fn text<'t>(&self, room: &'t mut [u8]) -> &'t [u8] {
+        let length = self.lines(|lines| Writer::new(lines).fill(room));
+        room.get(..length).unwrap_or(&[])
     }
+
+    /// What to send, or None when it is off or there is no tag.
+    pub fn beacon(&self, battery: Battery) -> Option<Beacon> {
+        self.tag.filter(|_| self.is_on)?.beacon(self.every, self.strength, battery)
+    }
+}
+
+fn path(value: Value<'_>) -> Option<Name<LONGEST_PATH>> {
+    value.text().ok().filter(|path| (1..=LONGEST_PATH).contains(&path.len())).map(Name::new)
 }
 
 /// The bytes of the data, and how many there are.

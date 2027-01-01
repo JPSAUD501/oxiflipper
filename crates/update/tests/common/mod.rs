@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use oxiflipper_bundle::{Parts, image, updater};
-use oxiflipper_pretend::{Card, Device as Pretend, run as finish};
+use oxiflipper_pretend::{Card, Device as Pretend};
 use oxiflipper_rescue::{
     Disk, Flash, Journal, LARGEST_UPDATER, NotWritten, Notes, PAGE, PIECES, POINTER, Page, Piece, Program, Seen, Start,
     State, Torn, Vectors, find_updater, start,
@@ -239,8 +239,8 @@ impl Flipper {
     /// The updater that the resident part finds on the card.
     pub fn updater(&self, state: &State) -> Option<Vec<u8>> {
         let mut memory = vec![0; LARGEST_UPDATER];
-        let mut disk = finish(Disk::mount(self.card.clone())).ok()?;
-        let length = finish(find_updater(&mut disk, state, &mut memory)).ok()?;
+        let mut disk = Disk::mount(self.card.clone()).ok()?;
+        let length = find_updater(&mut disk, state, &mut memory).ok()?;
         memory.truncate(length);
         Some(memory)
     }

@@ -21,11 +21,10 @@ pub struct Desks {
     pub asked: OwnDesk,
     /// The beacon by which others find this Flipper.
     pub beacon: OwnDesk,
+    /// What a command on the cable does.
+    pub typed: OwnDesk,
     /// The settings that a card brings.
     pub settings: OwnDesk,
-    /// The disk image that a job of the screen has open, for its blocks. One is tidied up while nobody asks it anything,
-    /// so it cannot share the desk of that job.
-    pub image: OwnDesk,
     /// The app or the script that is open.
     pub guest: OwnDesk,
     /// Who paired by Bluetooth, as other firmwares keep it on the card.
@@ -50,15 +49,15 @@ impl OwnDesk {
     }
 }
 
-/// There is one set of them, and only the first call gets it. They take 2.3 KB, so each is made where it stays.
+/// There is one set of them, and only the first call gets it. They take 2.6 KB, so each is made where it stays.
 #[inline(never)]
 pub fn desks() -> (Desks, All) {
     let places = defmt::unwrap!(cortex_m::singleton!(
         : [MaybeUninit<Desk>; COUNT] = [const { MaybeUninit::uninit() }; COUNT]
     ));
     let all: All = places.each_mut().map(|place| &*place.write(Desk::new()));
-    let [front, listening, asked, beacon, settings, image, guest, pairings, device] = all.map(OwnDesk);
-    (Desks { front, listening, asked, beacon, settings, image, guest, pairings, device }, all)
+    let [front, listening, asked, beacon, typed, settings, guest, pairings, device] = all.map(OwnDesk);
+    (Desks { front, listening, asked, beacon, typed, settings, guest, pairings, device }, all)
 }
 
 /// The card, for who does not ask at a desk. Who saves a file has it until that is whole, and nobody waits for that without

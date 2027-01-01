@@ -2149,6 +2149,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-findmy",
+ "oxiflipper-hash",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-storage",
@@ -2835,6 +2836,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-cut"
+version = "0.1.0"
+dependencies = [
+ "object",
+ "oxiflipper-hash",
+ "oxiflipper-modules",
+ "oxiflipper-pack",
+ "rustc-demangle",
+]
+
+[[package]]
 name = "oxiflipper-desfire"
 version = "0.1.0"
 dependencies = [
@@ -3085,6 +3097,7 @@ dependencies = [
  "oxiflipper-expansion",
  "oxiflipper-felica",
  "oxiflipper-files",
+ "oxiflipper-findmy",
  "oxiflipper-firmware-modules",
  "oxiflipper-firmware-script",
  "oxiflipper-foreman",
@@ -3099,6 +3112,7 @@ dependencies = [
  "oxiflipper-link",
  "oxiflipper-modules",
  "oxiflipper-nfc",
+ "oxiflipper-operations",
  "oxiflipper-packages",
  "oxiflipper-parts",
  "oxiflipper-ports",
@@ -3117,6 +3131,7 @@ dependencies = [
  "oxiflipper-speaker",
  "oxiflipper-st25r3916",
  "oxiflipper-st25tb",
+ "oxiflipper-stays",
  "oxiflipper-storage",
  "oxiflipper-subghz",
  "oxiflipper-tetris",
@@ -3158,6 +3173,22 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-modules",
  "oxiflipper-ports",
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-firmware-commands"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-device",
+ "oxiflipper-modules",
+ "oxiflipper-nfc",
+ "oxiflipper-operations",
+ "oxiflipper-ports",
+ "oxiflipper-signal",
  "oxiflipper-ui",
 ]
 
@@ -3307,7 +3338,9 @@ dependencies = [
  "oxiflipper-area-subghz",
  "oxiflipper-area-update",
  "oxiflipper-badusb",
+ "oxiflipper-device",
  "oxiflipper-nfc",
+ "oxiflipper-operations",
  "oxiflipper-packages",
  "oxiflipper-ports",
  "oxiflipper-protocol",
@@ -4050,6 +4083,7 @@ dependencies = [
 name = "oxiflipper-operations"
 version = "0.1.0"
 dependencies = [
+ "embassy-futures",
  "oxiflipper-app",
  "oxiflipper-area-ibutton",
  "oxiflipper-area-infrared",
@@ -4063,12 +4097,12 @@ dependencies = [
  "oxiflipper-console",
  "oxiflipper-design",
  "oxiflipper-device",
- "oxiflipper-ears",
  "oxiflipper-golden",
  "oxiflipper-ibutton",
  "oxiflipper-infrared",
  "oxiflipper-iso15693",
  "oxiflipper-nfc",
+ "oxiflipper-packages",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
@@ -4079,6 +4113,8 @@ dependencies = [
  "oxiflipper-tags",
  "oxiflipper-ui",
  "oxiflipper-ultralight",
+ "oxiflipper-update",
+ "oxiflipper-updating",
 ]
 
 [[package]]
@@ -4285,6 +4321,7 @@ dependencies = [
  "oxiflipper-ears",
  "oxiflipper-edges",
  "oxiflipper-files",
+ "oxiflipper-findmy",
  "oxiflipper-hid",
  "oxiflipper-nfc",
  "oxiflipper-pocsag",
@@ -4312,6 +4349,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-ears",
  "oxiflipper-files",
+ "oxiflipper-findmy",
  "oxiflipper-golden",
  "oxiflipper-hid",
  "oxiflipper-ibutton",
@@ -4594,6 +4632,7 @@ dependencies = [
  "oxiflipper-bluetooth",
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-findmy",
  "oxiflipper-golden",
  "oxiflipper-hid",
  "oxiflipper-parts",

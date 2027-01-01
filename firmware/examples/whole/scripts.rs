@@ -186,7 +186,6 @@ pub async fn work(
     tell: Tell<'_, Found>,
     world: &'static World,
     card: &dyn Card,
-    image: &dyn Card,
 ) -> Ending {
     let World { arena, shared, random, roles, keeper, .. } = *world;
     let Some(printed) = lasting(arena, || [0; PRINTED]) else { return NO_ROOM };
@@ -234,7 +233,7 @@ pub async fn work(
     };
     let later = later(changes, |work| work.look::<Scripts>().cloned());
     let served = async {
-        match disk_of(arena, &slot, &sheet, image) {
+        match disk_of(arena, &slot, &sheet, keeper) {
             Some(disk) => disk.await,
             None => core::future::pending().await,
         }

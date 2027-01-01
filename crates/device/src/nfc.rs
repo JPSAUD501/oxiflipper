@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::marker::PhantomData;
 use core::str::FromStr;
 
 use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Page, Wrong};
@@ -257,7 +258,7 @@ const GREETING: &str = concat!(
     "\r\n\x1b[97mWelcome to NFC Command Line Interface!\r\n",
     "Run `help` or `?` to list available commands\r\n\x1b[0m",
 );
-const LIST: List = List::These(&[
+pub const LIST: List = List::These(&[
     Command::new("nfc", "", "Opens the command line for cards of 13.56 MHz").opens(SHELL, GREETING),
     Command::new("apdu", "[-p <protocol>] -d <payloads>", "Sends payloads to a card, and shows its answers")
         .within(SHELL),
@@ -598,8 +599,49 @@ impl Action {
 }
 
 /// The command line that `nfc` opens.
-pub struct NfcCommands<N> {
+pub struct NfcCommands<N, H = All> {
     nfc: N,
+    has: PhantomData<H>,
+}
+
+/// Which of the commands are there. What only the others do stays out of a program that has a part of them.
+pub trait Has {
+    /// `scanner`.
+    const SCANS: bool = false;
+    /// `field`, `raw` and `apdu`.
+    const TALKS: bool = false;
+    /// `mfu`.
+    const PAGES: bool = false;
+    /// `dump` and `emulate`.
+    const FILES: bool = false;
+}
+
+pub struct All;
+impl Has for All {
+    const SCANS: bool = true;
+    const TALKS: bool = true;
+    const PAGES: bool = true;
+    const FILES: bool = true;
+}
+
+pub struct Scans;
+impl Has for Scans {
+    const SCANS: bool = true;
+}
+
+pub struct Talks;
+impl Has for Talks {
+    const TALKS: bool = true;
+}
+
+pub struct Pages;
+impl Has for Pages {
+    const PAGES: bool = true;
+}
+
+pub struct WithFiles;
+impl Has for WithFiles {
+    const FILES: bool = true;
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is only one, and no heap for it")]
@@ -851,9 +893,9 @@ fn say_exchange(sent: &[u8], check: Option<[u8; 2]>, ended: Result<(), CardTroub
     }
 }
 
-impl<N: Nfc> NfcCommands<N> {
+impl<N: Nfc, H: Has> NfcCommands<N, H> {
     pub const fn new(nfc: N) -> Self {
-        Self { nfc }
+        Self { nfc, has: PhantomData }
     }
 
     async fn end(&mut self) -> Next {
@@ -903,8 +945,49 @@ impl<N: Nfc> NfcCommands<N> {
         self.end().await
     }
 
-    async fn page(&mut self, number: u16, bytes: Option<[u8; PAGE]>, page: &mut Page<'_>) -> Option<Next> {
-        match self.nfc.ended()? {
+    async fn field(&mut self, is_on: &mut bool, page: &mut Page<'_>) -> Next {
+        if !*is_on {
+            *is_on = true;
+            self.nfc.start(Work::Field).await;
+            page.text("Field is on. Don't leave device in this mode for too long.\r\n");
+            page.text("Press Ctrl+C to abort\r\n");
+        }
+        Next::Listen
+    }
+
+    async fn scan(&mut self, as_tree: bool, is_on: &mut bool, now: u64, page: &mut Page<'_>) -> Next {
+        if !*is_on {
+            *is_on = true;
+            self.nfc.start(Work::Scan).await;
+            page.text("Press Ctrl+C to abort\r\n\n");
+            return Next::At(now + LOOK_EVERY);
+        }
+        if self.nfc.ended().is_none() {
+            return Next::At(now + LOOK_EVERY);
+        }
+        if as_tree {
+            self.say_tree(page);
+        } else {
+            self.say_kinds(page);
+        }
+        self.end().await
+    }
+
+    async fn page(
+        &mut self,
+        number: u16,
+        bytes: Option<[u8; PAGE]>,
+        is_on: &mut bool,
+        now: u64,
+        page: &mut Page<'_>,
+    ) -> Next {
+        if !*is_on {
+            *is_on = true;
+            self.nfc.start(bytes.map_or(Work::ReadPage(number), |bytes| Work::WritePage(number, bytes))).await;
+            return Next::At(now + LOOK_EVERY);
+        }
+        let Some(ended) = self.nfc.ended() else { return Next::At(now + LOOK_EVERY) };
+        match ended {
             Ok(()) => {
                 page.text(if bytes.is_some() { "\x1b[92m\r\nSuccess\r\n\x1b[0m" } else { "\r\n" });
                 page.text("Block: ").number(number.into()).text(" Data: ");
@@ -913,7 +996,7 @@ impl<N: Nfc> NfcCommands<N> {
             }
             Err(trouble) => say_red("Error: ", trouble_of_ultralight(trouble), "", page),
         }
-        Some(self.end().await)
+        self.end().await
     }
 
     async fn info(&mut self, part: &mut Part, now: u64, page: &mut Page<'_>) -> Next {
@@ -1183,12 +1266,12 @@ fn cut<const ROOM: usize>(text: &str) -> Text<ROOM> {
     cut
 }
 
-impl<N: Nfc> Commands for NfcCommands<N> {
+impl<N: Nfc, H: Has> Commands for NfcCommands<N, H> {
     type Run = Run;
 
     const LIST: &'static List = &LIST;
 
-    fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         if self.nfc.is_busy() {
             return Err(BUSY);
         }
@@ -1244,50 +1327,25 @@ impl<N: Nfc> Commands for NfcCommands<N> {
 
     async fn next(&mut self, run: &mut Run, around: Around<'_, '_>) -> Next {
         let now = around.now;
-        match run {
+        let next = match run {
             Run::Fails { action, why, key, value } => {
                 say_fault(*action, *why, key.bytes(), value.bytes(), around.page);
-                self.end().await
+                return self.end().await;
             }
-            Run::Field { is_on: true } | Run::Emulate { is_on: true, .. } => Next::Listen,
-            Run::Field { is_on } => {
-                *is_on = true;
-                self.nfc.start(Work::Field).await;
-                around.page.text("Field is on. Don't leave device in this mode for too long.\r\n");
-                around.page.text("Press Ctrl+C to abort\r\n");
-                Next::Listen
-            }
+            Run::Field { is_on } => only!(H::TALKS, self.field(is_on, around.page)),
+            Run::Scan { as_tree, is_on } => only!(H::SCANS, self.scan(*as_tree, is_on, now, around.page)),
+            Run::Emulate { is_on: true, .. } => return Next::Listen,
             Run::Emulate { path, is_on } => {
                 *is_on = true;
-                self.emulate(path.text(), around.page).await
+                only!(H::FILES, self.emulate(path.text(), around.page))
             }
-            Run::Scan { is_on: is_on @ false, .. } => {
-                *is_on = true;
-                self.nfc.start(Work::Scan).await;
-                around.page.text("Press Ctrl+C to abort\r\n\n");
-                Next::At(now + LOOK_EVERY)
+            Run::Dump { path, kind, key, timeout, step } => {
+                only!(H::FILES, self.dump(path, kind, *key, *timeout, step, around))
             }
-            Run::Scan { as_tree, .. } => {
-                if self.nfc.ended().is_none() {
-                    return Next::At(now + LOOK_EVERY);
-                }
-                if *as_tree {
-                    self.say_tree(around.page)
-                } else {
-                    self.say_kinds(around.page)
-                }
-                self.end().await
+            Run::Page { number, bytes, is_on } => {
+                only!(H::PAGES, self.page(*number, *bytes, is_on, now, around.page))
             }
-            Run::Page { number, bytes, is_on: is_on @ false } => {
-                *is_on = true;
-                self.nfc.start(bytes.map_or(Work::ReadPage(*number), |bytes| Work::WritePage(*number, bytes))).await;
-                Next::At(now + LOOK_EVERY)
-            }
-            Run::Page { number, bytes, .. } => {
-                self.page(*number, *bytes, around.page).await.unwrap_or(Next::At(now + LOOK_EVERY))
-            }
-            Run::Info(part) => self.info(part, now, around.page).await,
-            Run::Dump { path, kind, key, timeout, step } => self.dump(path, kind, *key, *timeout, step, around).await,
+            Run::Info(part) => only!(H::PAGES, self.info(part, now, around.page)),
             Run::Raw { technology, selects, adds_check, waits, keeps, bytes, step } => {
                 let exchange = Exchange {
                     technology: *technology,
@@ -1296,12 +1354,13 @@ impl<N: Nfc> Commands for NfcCommands<N> {
                     waits: *waits,
                     bytes: bytes.bytes(),
                 };
-                self.exchange(exchange, *keeps, step, around).await
+                only!(H::TALKS, self.exchange(exchange, *keeps, step, around))
             }
             Run::Apdu { protocol, tried, payloads, at, step } => {
-                self.apdu(protocol, tried, payloads.bytes(), at, step, around).await
+                only!(H::TALKS, self.apdu(protocol, tried, payloads.bytes(), at, step, around))
             }
-        }
+        };
+        next.unwrap_or(Next::Done)
     }
 
     async fn stop(&mut self, _: &mut Run) {

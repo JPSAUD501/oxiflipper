@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_app::Needs;
+use oxiflipper_app::{Needs, Tell};
 use oxiflipper_area_nfc::{
     self as area, As, Chip, Found as Its, Held, How, Method, Paged, Ports, Risk, Room, Secret, Source, Unlocked, Wants,
     Where, Work, Written,
@@ -11,18 +11,23 @@ use oxiflipper_design::{Line, Text};
 use oxiflipper_device::{
     Moment,
     nfc::{
-        Answer, CardKey, CardTrouble, Chosen, Counter, Counters, Exchange, Kind, Nfc as Antenna, NfcCommands,
-        NotLoaded, Place, Protocol as Payloads, Run, Technology, Ultralight, Work as Asked,
+        self as commands, Answer, CardKey, CardTrouble, Chosen, Counter, Counters, Exchange, Has, Kind, Nfc as Antenna,
+        NfcCommands, NotLoaded, Place, Protocol as Payloads, Run, Technology, Ultralight, Work as Asked,
     },
 };
 use oxiflipper_nfc::{Protocol, Scan, Trouble, blocks::Message};
-use oxiflipper_ports::{Clock, Near};
+use oxiflipper_ports::{Card, Clock, Files, Near, Random, Stop, Ticks};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_tags::Hearing;
-use oxiflipper_ui::{Ending, Language, Work as _};
+use oxiflipper_ui::{Ending, Language, Permit, Work as _};
 use oxiflipper_ultralight::Outcome;
 
-use crate::{Doing, Found, Station, Takes, keep, station::Came};
+use crate::{
+    Calls, Takes, keep,
+    station::{self, Came, Does, Fact},
+};
+
+type Station<'s> = station::Station<'s, Nfc, Heard>;
 
 /// How long a card can say nothing new before a command that waits for none gives up, in milliseconds.
 const PATIENCE: u64 = 2_000;
@@ -31,14 +36,14 @@ const MOST_KINDS: usize = 8;
 
 /// What is done for a command with a card.
 #[allow(clippy::large_enum_variant, reason = "there is only one, and no heap for it")]
-pub enum Nfc {
+enum Nfc {
     Job(Work),
     /// The questions of the command, for as long as it wants the field.
     Talk,
 }
 
-impl Nfc {
-    pub(crate) fn effect(&self) -> Effect {
+impl Does for Nfc {
+    fn effect(&self) -> Effect {
         match self {
             Self::Job(work) => work.effect(),
             // Nobody knows what the bytes do to the card.
@@ -50,7 +55,7 @@ impl Nfc {
 /// What a command takes of what a job finds.
 #[derive(Clone)]
 #[allow(clippy::large_enum_variant, reason = "it is looked at at once, and there is no heap for it")]
-pub(crate) enum Heard {
+enum Heard {
     Card(area::Kind),
     Speaks(Scan),
     Paged(Paged),
@@ -68,7 +73,7 @@ pub(crate) enum Heard {
 
 /// What is on the back while a card is waited for.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Sees {
+enum Sees {
     Nobody,
     /// One that cannot be understood, or not as what was asked for.
     Another,
@@ -96,10 +101,87 @@ impl From<Its> for Heard {
     }
 }
 
-impl From<Its> for Found {
+impl From<Its> for Fact<Heard> {
     fn from(found: Its) -> Self {
-        Self::Nfc(found.into())
+        Self::Found(found.into())
     }
+}
+
+/// What a job of these commands gets from the device.
+pub struct NfcDrivers<'d, N: Near> {
+    pub card: &'d dyn Card,
+    pub near: &'d mut N,
+    pub random: &'d dyn Random,
+    pub clock: &'d dyn Clock,
+    pub ticks: &'d dyn Ticks,
+}
+
+/// The most that a command was let do, as its job hears it.
+type Permits<'p> = Option<&'p Permit>;
+
+/// The line of another part of these commands never comes.
+const NOT_HERE: Ending = Ending::Failed(ProblemCode::Unsupported);
+
+/// The commands that say to a card what the person types, and the one with only the field, for as long as this is there.
+/// Without drivers they only read a line.
+pub async fn serve_nfc<N: Near>(calls: &Calls, drivers: Option<NfcDrivers<'_, N>>) -> ! {
+    let line = line::Line::new();
+    let works =
+        async |work: &Nfc, permit: Permits<'_>, ports: Ports<'_, &mut N>, stop: &Stop, tell: &Tell<'_, Its>| match work
+        {
+            Nfc::Talk => area::converse(&line, permit, ports, stop, tell).await,
+            Nfc::Job(Work::Field) => area::typed_field(ports, stop, tell).await,
+            Nfc::Job(_) => NOT_HERE,
+        };
+    serve::<N, commands::Talks>(calls, drivers, &line, works).await
+}
+
+/// The same for the one that asks any card for all that it is.
+pub async fn serve_nfc_scan<N: Near>(calls: &Calls, drivers: Option<NfcDrivers<'_, N>>) -> ! {
+    let works = async |work: &Nfc, _: Permits<'_>, ports: Ports<'_, &mut N>, stop: &Stop, tell: &Tell<'_, Its>| {
+        let Nfc::Job(Work::Scan { seconds }) = work else { return NOT_HERE };
+        area::typed_scan(*seconds, ports, stop, tell).await
+    };
+    serve::<N, commands::Scans>(calls, drivers, &line::Line::new(), works).await
+}
+
+/// The same for `mfu`, which knows the pages of a card. The card that it reads is here and not where the screens have theirs,
+/// which stays as it is.
+pub async fn serve_nfc_pages<N: Near>(calls: &Calls, drivers: Option<NfcDrivers<'_, N>>) -> ! {
+    let mut held = Held::default();
+    let works = async |work: &Nfc, permit: Permits<'_>, ports: Ports<'_, &mut N>, stop: &Stop, tell: &Tell<'_, Its>| {
+        let Nfc::Job(work) = work else { return NOT_HERE };
+        area::typed_pages(work, permit, ports, &mut held, stop, tell).await
+    };
+    serve::<N, commands::Pages>(calls, drivers, &line::Line::new(), works).await
+}
+
+/// The same for those that put a card in a file, and act as the one in a file.
+pub async fn serve_nfc_files<N: Near>(calls: &Calls, drivers: Option<NfcDrivers<'_, N>>) -> ! {
+    let mut held = Held::default();
+    let works = async |work: &Nfc, permit: Permits<'_>, ports: Ports<'_, &mut N>, stop: &Stop, tell: &Tell<'_, Its>| {
+        let Nfc::Job(work) = work else { return NOT_HERE };
+        area::typed_with_file(work, permit, ports, &mut held, stop, tell).await
+    };
+    serve::<N, commands::WithFiles>(calls, drivers, &line::Line::new(), works).await
+}
+
+async fn serve<N: Near, H: Has>(
+    calls: &Calls,
+    mut drivers: Option<NfcDrivers<'_, N>>,
+    line: &line::Line,
+    mut works: impl AsyncFnMut(&Nfc, Permits<'_>, Ports<'_, &mut N>, &Stop, &Tell<'_, Its>) -> Ending,
+) -> ! {
+    let station = Station::new(&calls.turns);
+    let clock = drivers.as_ref().map(|drivers| drivers.clock);
+    let does = async |doing: &station::Doing<'_, Nfc, Heard>| {
+        let Some(NfcDrivers { card, near, random, clock, ticks }) = &mut drivers else { return };
+        let (files, clock) = (Files::new(*card), *clock);
+        let ports = Ports { files, near: &mut **near, clock, ticks: *ticks, random: *random };
+        let (permit, stop, tell) = (doing.permit(), doing.stop(), &doing.tell());
+        doing.go(clock, || works(&doing.work, permit, ports, stop, tell)).await;
+    };
+    station.serve(calls, NfcCommands::<_, H>::new(NfcDoor::new(&station, line, clock)), does).await
 }
 
 /// What goes on for the command.
@@ -122,9 +204,11 @@ enum Stage {
 }
 
 /// The antenna for cards of 13.56 MHz, as the commands ask for it.
-pub struct NfcDoor<'s> {
-    station: &'s Station,
-    clock: &'s dyn Clock,
+struct NfcDoor<'s> {
+    station: &'s Station<'s>,
+    line: &'s line::Line,
+    /// None where a line is only read.
+    clock: Option<&'s dyn Clock>,
     stage: Stage,
     kinds: [Option<Kind>; MOST_KINDS],
     answer: Option<line::Answer>,
@@ -142,9 +226,10 @@ pub struct NfcDoor<'s> {
 }
 
 impl<'s> NfcDoor<'s> {
-    pub const fn new(station: &'s Station, clock: &'s dyn Clock) -> Self {
+    const fn new(station: &'s Station<'s>, line: &'s line::Line, clock: Option<&'s dyn Clock>) -> Self {
         Self {
             station,
+            line,
             clock,
             stage: Stage::Free,
             kinds: [None; MOST_KINDS],
@@ -159,6 +244,10 @@ impl<'s> NfcDoor<'s> {
         }
     }
 
+    fn now(&self) -> u64 {
+        self.clock.map_or(0, Clock::now)
+    }
+
     /// The job before is over.
     fn go_on(&mut self, stage: Stage, work: Work) {
         self.stage = stage;
@@ -166,7 +255,7 @@ impl<'s> NfcDoor<'s> {
     }
 
     fn read(&mut self, stage: Stage, ways: As) {
-        (self.sees, self.since) = (Sees::Nobody, self.clock.now());
+        (self.sees, self.since) = (Sees::Nobody, self.now());
         self.go_on(stage, Work::read(ways));
     }
 
@@ -178,7 +267,7 @@ impl<'s> NfcDoor<'s> {
             self.station.start(Nfc::Talk);
         }
         self.answer = None;
-        self.station.line.ask(question);
+        self.line.ask(question);
     }
 
     /// Does what needs no card, and says the last thing that it found.
@@ -188,7 +277,7 @@ impl<'s> NfcDoor<'s> {
         let mut last = Heard::Other;
         loop {
             match self.station.news().await {
-                Came::Fact(Found::Nfc(heard)) if !matches!(heard, Heard::Other) => last = heard,
+                Came::Fact(heard) if !matches!(heard, Heard::Other) => last = heard,
                 Came::Fact(_) | Came::Progress(_) => {}
                 Came::Over(Ending::Done) => return Ok(last),
                 Came::Over(ending) => return Err(ending),
@@ -457,7 +546,7 @@ impl Antenna for NfcDoor<'_> {
 
     fn ended(&mut self) -> Option<Result<(), CardTrouble>> {
         if self.stage == Stage::Talks
-            && let Some((how, answer)) = self.station.line.take_answer()
+            && let Some((how, answer)) = self.line.take_answer()
         {
             let ended = trouble_of(how, &answer);
             self.answer = Some(answer);
@@ -465,14 +554,13 @@ impl Antenna for NfcDoor<'_> {
         }
         while let Some(came) = self.station.look() {
             match came {
-                Came::Fact(Found::Nfc(heard)) => {
-                    self.since = self.clock.now();
+                Came::Fact(heard) => {
+                    self.since = self.now();
                     if let Some(ended) = self.hear(heard) {
                         return Some(ended);
                     }
                 }
-                Came::Fact(_) => {}
-                Came::Progress(_) => (self.sees, self.since) = (Sees::It, self.clock.now()),
+                Came::Progress(_) => (self.sees, self.since) = (Sees::It, self.now()),
                 Came::Over(Ending::Done) => {
                     if let Some(ended) = self.is_over() {
                         return Some(ended);
@@ -482,7 +570,7 @@ impl Antenna for NfcDoor<'_> {
             }
         }
         // The job waits for a card as long as it takes, and this command does not.
-        let is_late = self.stage == Stage::Chip && self.clock.now().saturating_sub(self.since) >= PATIENCE;
+        let is_late = self.stage == Stage::Chip && self.now().saturating_sub(self.since) >= PATIENCE;
         is_late.then(|| Err(self.why_late()))
     }
 
@@ -549,7 +637,7 @@ impl Antenna for NfcDoor<'_> {
     }
 
     fn time(&self) -> Moment {
-        let now = self.clock.date();
+        let Some(now) = self.clock.map(Clock::date) else { return Moment::default() };
         Moment {
             year: now.year,
             month: now.month,
@@ -597,7 +685,7 @@ impl Antenna for NfcDoor<'_> {
     }
 }
 
-impl<N: Antenna> Takes for NfcCommands<N> {
+impl<N: Antenna, H: Has> Takes for NfcCommands<N, H> {
     fn needs(run: &Run) -> Option<Needs> {
         match run {
             Run::Fails { .. } => None,
@@ -607,19 +695,5 @@ impl<N: Antenna> Takes for NfcCommands<N> {
 
     fn goes_on(run: &Run) -> bool {
         matches!(run, Run::Raw { .. })
-    }
-}
-
-impl Doing<'_, Nfc> {
-    /// `held` is the one that the screens have. A card of theirs that is in a file is read from there once more when they
-    /// want it, and with one that is in none no command gets here.
-    pub async fn run<N: Near>(&self, ports: Ports<'_, N>, held: &mut Held, clock: &dyn Clock) {
-        self.go(clock, || async {
-            match &self.work {
-                Nfc::Job(work) => area::typed(work, self.permit(), ports, held, self.stop(), &self.tell()).await,
-                Nfc::Talk => area::converse(self.line(), self.permit(), ports, self.stop(), &self.tell()).await,
-            }
-        })
-        .await;
     }
 }

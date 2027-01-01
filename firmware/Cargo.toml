@@ -77,6 +77,7 @@ oxiflipper-device.workspace = true
 oxiflipper-edges.workspace = true
 oxiflipper-expansion.workspace = true
 oxiflipper-files.workspace = true
+oxiflipper-findmy = { path = "../protocols/findmy" }
 oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-foreman.workspace = true
 oxiflipper-header.workspace = true
@@ -87,6 +88,7 @@ oxiflipper-kit.workspace = true
 oxiflipper-link.workspace = true
 oxiflipper-modules.workspace = true
 oxiflipper-nfc = { path = "../protocols/nfc" }
+oxiflipper-operations = { path = "../crates/operations" }
 oxiflipper-packages.workspace = true
 oxiflipper-parts.workspace = true
 oxiflipper-ports.workspace = true
@@ -100,6 +102,7 @@ oxiflipper-shortcuts.workspace = true
 oxiflipper-signal.workspace = true
 oxiflipper-speaker.workspace = true
 oxiflipper-st25r3916 = { path = "../crates/st25r3916" }
+oxiflipper-stays.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-subghz = { path = "../protocols/subghz" }
 oxiflipper-theme.workspace = true

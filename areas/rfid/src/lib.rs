@@ -40,7 +40,10 @@ mod work;
 
 use card::{Does, folder, numbers};
 pub use card::{InHand, Kind};
-pub use job::{Ports, copy, keep, read, record, type_in, unlock, work, work_commands};
+pub use job::{
+    Ports, copy, keep, read, record, type_in, unlock, work, work_act_commands, work_commands, work_raw_commands,
+    work_write_commands,
+};
 use rest::Rest;
 use screen::{Hand, Part, Place, Recordings, Screen, Then, Way};
 pub use waiting::Draft;

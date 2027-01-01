@@ -13,6 +13,8 @@
 
 #[macro_use]
 mod list;
+mod antenna;
+pub mod commands;
 mod entry;
 mod key_pins;
 mod login_chip;

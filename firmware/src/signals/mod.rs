@@ -76,6 +76,16 @@ impl Rings<'static> {
 }
 
 impl<'b> Rings<'b> {
+    /// For memory that somebody else has after this, and that is free again only once the DMA stands still.
+    ///
+    /// # Safety
+    /// Whoever has a driver with them drops it, and never forgets it: the DMA would go on in memory of somebody else.
+    pub unsafe fn lent<const LENGTH: usize>(memory: &'b mut [[AtomicU32; LENGTH]; 2]) -> Self {
+        const { Rings::fits(LENGTH) }
+        let [first, second] = memory;
+        Self { first, second }
+    }
+
     pub fn reborrow(&mut self) -> Rings<'_> {
         Rings { first: self.first, second: self.second }
     }

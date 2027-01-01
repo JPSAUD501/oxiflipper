@@ -10,7 +10,9 @@ use core::{fmt, ops::Range};
 use crate::blocks::{BLOCK, Block, Blocks, Fault};
 
 /// Where the card is plugged in: the bus, which others can use too, and the power.
-#[allow(async_fn_in_trait, reason = "the device has one core and one executor, so no future is ever sent")]
+///
+/// Its functions come back when what they wait for is there. Once one of them, or one of a [`Line`], gives
+/// [`Fault::Stopped`], all that wait give it, until the call of the storage ends.
 pub trait Slot {
     /// It is [`Blocks::IS_SHARED`].
     const IS_SHARED: bool = true;
@@ -22,14 +24,19 @@ pub trait Slot {
     /// room to tell anyone.
     type Reason: Reason;
 
+    /// It is [`Blocks::run`].
+    fn run<T>(work: impl FnOnce() -> T) -> impl Future<Output = T> {
+        async { work() }
+    }
+
     /// Waits for the bus, and has it until the turn is dropped.
-    async fn turn(&mut self) -> Self::Turn<'_>;
+    fn turn(&mut self) -> Result<Self::Turn<'_>, Fault>;
     /// Gives at least 74 clocks at the slow pace, with the card not selected. A card needs them to wake up.
-    async fn wake(&mut self);
+    fn wake(&mut self) -> Result<(), Fault>;
     /// Takes the power from the card for as long as it needs to forget everything, where the hardware can do that.
-    async fn power_cycle(&mut self);
+    fn power_cycle(&mut self) -> Result<(), Fault>;
     /// Waits, with the bus free for others. It is [`Fault::Gone`] when the slot can tell that no card is in it.
-    async fn wait(&mut self, micros: u32) -> Result<(), Fault>;
+    fn wait(&mut self, micros: u32) -> Result<(), Fault>;
     /// Hears why a call failed, for a log. It is once for a call, and not again for the next ones that fail in the same
     /// way. A slot that is empty is no failure, and one that only keeps [`What`] never hears it.
     fn went_wrong(&mut self, cause: Cause);
@@ -50,13 +57,12 @@ pub trait Turn {
 /// The bus, while the card is selected. A card has to stay selected from a command to the end of its data, or it may
 /// forget what it was doing. The one time that it does not have to is while it is busy with what it got, and then both
 /// the line and the turn are dropped, for others to use the bus.
-#[allow(async_fn_in_trait, reason = "as above")]
 pub trait Line {
-    async fn write(&mut self, bytes: &[u8]) -> Result<(), Fault>;
+    fn write(&mut self, bytes: &[u8]) -> Result<(), Fault>;
     /// Reads while it sends ones, which is what a card takes for silence.
-    async fn read(&mut self, into: &mut [u8]) -> Result<(), Fault>;
+    fn read(&mut self, into: &mut [u8]) -> Result<(), Fault>;
     /// As [`Slot::wait`], but nobody else can use the bus.
-    async fn wait(&mut self, micros: u32) -> Result<(), Fault>;
+    fn wait(&mut self, micros: u32) -> Result<(), Fault>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,7 +120,7 @@ struct Started {
     identity: Identity,
 }
 
-/// What the card was doing when a call was dropped or failed, and what has to be done about it before the next one.
+/// What the card was doing when a call was stopped or failed, and what has to be done about it before the next one.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Unfinished {
     Read,
@@ -233,6 +239,8 @@ enum Trouble<R> {
     Failed(R),
     /// The slot is empty.
     Gone,
+    /// Nobody waits for the call any more. It goes straight up from where it came, and says nothing about the card.
+    Stopped,
 }
 
 impl<R: Reason> Trouble<R> {
@@ -249,6 +257,7 @@ impl<R: Reason> Trouble<R> {
         match self {
             Self::Failed(reason) => Self::Failed(reason.of(command)),
             Self::Gone => Self::Gone,
+            Self::Stopped => Self::Stopped,
         }
     }
 
@@ -262,6 +271,7 @@ impl<R: Reason> From<Fault> for Trouble<R> {
         match fault {
             Fault::Gone => Self::Gone,
             Fault::Damaged => Self::Failed(R::new(What::Garbled, None)),
+            Fault::Stopped => Self::Stopped,
         }
     }
 }
@@ -360,11 +370,11 @@ struct Patience {
 impl Patience {
     const NEW: Self = Self { waited: 0, step: 20 };
 
-    async fn wait<S: Slot>(&mut self, slot: &mut S) -> Result<(), Trouble<S::Reason>> {
+    fn wait<S: Slot>(&mut self, slot: &mut S) -> Result<(), Trouble<S::Reason>> {
         if self.waited >= BUSY_LIMIT {
             return Err(Trouble::silent());
         }
-        slot.wait(self.step).await?;
+        slot.wait(self.step)?;
         self.waited += self.step;
         self.step = (self.step * 2).min(1000);
         Ok(())
@@ -386,18 +396,18 @@ impl<S: Slot> Card<S> {
     }
 
     /// Sends a command, and gives the first byte of the answer.
-    async fn command(line: &mut impl Line, index: u8, value: u32) -> Result<u8, Trouble<S::Reason>> {
+    fn command(line: &mut impl Line, index: u8, value: u32) -> Result<u8, Trouble<S::Reason>> {
         let [a, b, c, d] = value.to_be_bytes();
         let mut frame = [0xff, 0x40 | index, a, b, c, d, 0];
         frame[6] = crc7(&frame[1..6]) | 1;
-        line.write(&frame).await?;
+        line.write(&frame)?;
         let mut byte = [0];
         if index == STOP {
             // This one comes in the middle of a block, and the byte after it is still of the block.
-            line.read(&mut byte).await?;
+            line.read(&mut byte)?;
         }
         for _ in 0..10 {
-            line.read(&mut byte).await?;
+            line.read(&mut byte)?;
             if byte[0] & 0x80 == 0 {
                 return Ok(byte[0]);
             }
@@ -406,8 +416,8 @@ impl<S: Slot> Card<S> {
     }
 
     /// Sends a command that has to be taken without a complaint.
-    async fn order(line: &mut impl Line, index: u8, value: u32) -> Result<(), Trouble<S::Reason>> {
-        let answer = Self::command(line, index, value).await?;
+    fn order(line: &mut impl Line, index: u8, value: u32) -> Result<(), Trouble<S::Reason>> {
+        let answer = Self::command(line, index, value)?;
         let what = match answer {
             0 => return Ok(()),
             // It started over by itself, as after a bad contact with the power.
@@ -419,15 +429,15 @@ impl<S: Slot> Card<S> {
     }
 
     /// Reads a block that the card is about to send, or one of the shorter ones about itself.
-    async fn receive(line: &mut impl Line, into: &mut [u8]) -> Result<(), Trouble<S::Reason>> {
+    fn receive(line: &mut impl Line, into: &mut [u8]) -> Result<(), Trouble<S::Reason>> {
         const STEP: u32 = 50;
         let (mut byte, mut quick, mut waited) = ([0xff], 32, 0);
         loop {
-            line.read(&mut byte).await?;
+            line.read(&mut byte)?;
             match byte[0] {
                 0xff if quick > 0 => quick -= 1,
                 0xff if waited < READ_LIMIT => {
-                    line.wait(STEP).await?;
+                    line.wait(STEP)?;
                     waited += STEP;
                 }
                 0xff => return Err(Trouble::silent()),
@@ -437,31 +447,31 @@ impl<S: Slot> Card<S> {
                 other => return Err(Trouble::said(What::Garbled, other)),
             }
         }
-        line.read(into).await?;
+        line.read(into)?;
         let mut sum = [0; 2];
-        line.read(&mut sum).await?;
+        line.read(&mut sum)?;
         if u16::from_be_bytes(sum) == crc16(into) { Ok(()) } else { Err(Trouble::from(Fault::Damaged)) }
     }
 
     /// Sends a block, or one of zeros, and gives whether the card took it.
-    async fn send(line: &mut impl Line, mark: u8, block: Option<&Block>) -> Result<(), Trouble<S::Reason>> {
-        line.write(&[0xff, mark]).await?;
+    fn send(line: &mut impl Line, mark: u8, block: Option<&Block>) -> Result<(), Trouble<S::Reason>> {
+        line.write(&[0xff, mark])?;
         let sum = match block {
             Some(block) => {
-                line.write(block).await?;
+                line.write(block)?;
                 crc16(block)
             }
             None => {
                 for _ in 0..BLOCK / ZEROS.len() {
-                    line.write(&ZEROS).await?;
+                    line.write(&ZEROS)?;
                 }
                 0
             }
         };
-        line.write(&sum.to_be_bytes()).await?;
+        line.write(&sum.to_be_bytes())?;
         let mut byte = [0xff];
         for _ in 0..8 {
-            line.read(&mut byte).await?;
+            line.read(&mut byte)?;
             match byte[0] & 0x1f {
                 0x1f => {}
                 0x05 => return Ok(()),
@@ -473,10 +483,10 @@ impl<S: Slot> Card<S> {
     }
 
     /// Whether the card is done with what it got. It says that it is busy with zeros.
-    async fn is_ready(line: &mut impl Line) -> Result<bool, Trouble<S::Reason>> {
+    fn is_ready(line: &mut impl Line) -> Result<bool, Trouble<S::Reason>> {
         for _ in 0..4 {
             let mut bytes = [0; 8];
-            line.read(&mut bytes).await?;
+            line.read(&mut bytes)?;
             match bytes[7] {
                 0 => return Ok(false),
                 0xff => return Ok(true),
@@ -493,26 +503,26 @@ impl<S: Slot> Card<S> {
         self.started.map(|started| started.identity)
     }
 
-    async fn wake_up(&mut self) -> Result<Started, Trouble<S::Reason>> {
-        self.slot.wait(1000).await?;
-        self.slot.wake().await;
-        if !self.go_idle(2).await {
+    fn wake_up(&mut self) -> Result<Started, Trouble<S::Reason>> {
+        self.slot.wait(1000)?;
+        self.slot.wake()?;
+        if !self.go_idle(2)? {
             // It may still be in the middle of what it did before the device started over.
-            self.clear(Pace::Slow, Unfinished::WriteMany).await?;
-            if !self.go_idle(8).await {
+            self.clear(Pace::Slow, Unfinished::WriteMany)?;
+            if !self.go_idle(8)? {
                 return Err(Trouble::silent().of(GO_IDLE));
             }
         }
         let is_new = {
-            let turn = &mut self.slot.turn().await;
+            let turn = &mut self.slot.turn()?;
             let line = &mut turn.select(Pace::Slow);
-            Self::command(line, CHECKS, 1).await?;
+            Self::command(line, CHECKS, 1)?;
             // 3.3 V, and a pattern that has to come back. The first cards do not know the question.
-            if Self::command(line, VOLTAGE, 0x1aa).await? & ILLEGAL != 0 {
+            if Self::command(line, VOLTAGE, 0x1aa)? & ILLEGAL != 0 {
                 false
             } else {
                 let mut answer = [0; 4];
-                line.read(&mut answer).await?;
+                line.read(&mut answer)?;
                 if answer[2] & 0xf != 1 || answer[3] != 0xaa {
                     return Err(Trouble::said(What::Garbled, answer[3]).of(VOLTAGE));
                 }
@@ -524,10 +534,10 @@ impl<S: Slot> Card<S> {
         let mut offer = if is_new { 0x4000_0000 } else { 0 };
         loop {
             let answer = {
-                let turn = &mut self.slot.turn().await;
+                let turn = &mut self.slot.turn()?;
                 let line = &mut turn.select(Pace::Slow);
-                Self::command(line, SPECIAL, 0).await?;
-                Self::command(line, START_UP, offer).await?
+                Self::command(line, SPECIAL, 0)?;
+                Self::command(line, START_UP, offer)?
             };
             match answer {
                 0 => break,
@@ -537,76 +547,82 @@ impl<S: Slot> Card<S> {
                 _ if waited >= START_LIMIT => return Err(Trouble::said(What::Silent, answer).of(START_UP)),
                 _ => {}
             }
-            self.slot.wait(step).await?;
+            self.slot.wait(step)?;
             waited += step;
             step = (step * 2).min(20_000);
         }
         let mut conditions = [0; 4];
         if is_new {
-            let turn = &mut self.slot.turn().await;
+            let turn = &mut self.slot.turn()?;
             let line = &mut turn.select(Pace::Slow);
-            Self::order(line, CONDITIONS, 0).await?;
-            line.read(&mut conditions).await?;
+            Self::order(line, CONDITIONS, 0)?;
+            line.read(&mut conditions)?;
         }
         let counts_blocks = conditions[0] & 0x40 != 0;
         if !counts_blocks {
-            Self::order(&mut self.slot.turn().await.select(Pace::Slow), BLOCK_LENGTH, BLOCK as u32).await?;
+            Self::order(&mut self.slot.turn()?.select(Pace::Slow), BLOCK_LENGTH, BLOCK as u32)?;
         }
         let (mut layout, mut identity) = ([0; 16], [0; 16]);
         for (index, into) in [(LAYOUT, &mut layout), (IDENTITY, &mut identity)] {
-            self.ask(index, 0, into).await?;
+            self.ask(index, 0, into)?;
         }
         let count = capacity(&layout).ok_or(Trouble::said(What::Refused, layout[0]).of(LAYOUT))?;
-        let pace = if bits(&layout, SWITCHES, 1) == 1 { self.speed_up().await } else { Pace::Fast };
+        let pace = if bits(&layout, SWITCHES, 1) == 1 { self.speed_up()? } else { Pace::Fast };
         // Bits 13 and 12: for good, or for now (5.3.2, PERM_WRITE_PROTECT and TMP_WRITE_PROTECT).
         let is_locked = layout[14] & 0x30 != 0;
         Ok(Started { counts_blocks, count, pace, is_locked, identity: Identity(identity) })
     }
 
     /// Asks the card something about itself.
-    async fn ask(&mut self, index: u8, value: u32, into: &mut [u8]) -> Result<(), Trouble<S::Reason>> {
-        let turn = &mut self.slot.turn().await;
+    fn ask(&mut self, index: u8, value: u32, into: &mut [u8]) -> Result<(), Trouble<S::Reason>> {
+        let turn = &mut self.slot.turn()?;
         let line = &mut turn.select(Pace::Fast);
-        Self::order(line, index, value).await?;
-        Self::receive(line, into).await.map_err(|trouble| trouble.of(index))
+        Self::order(line, index, value)?;
+        Self::receive(line, into).map_err(|trouble| trouble.of(index))
     }
 
     /// Asks for the faster of the two speeds, and leaves everything else as it is (4.3.10). A card that says nothing
     /// about it goes on at the speed that every card has.
-    async fn speed_up(&mut self) -> Pace {
+    fn speed_up(&mut self) -> Result<Pace, Trouble<S::Reason>> {
         let mut answer = [0; 64];
-        match self.ask(SWITCH, 0x80ff_fff1, &mut answer).await {
+        match self.ask(SWITCH, 0x80ff_fff1, &mut answer) {
             // It counts from eight clocks after the answer, which are over when the card is let go.
-            Ok(()) if answer[16] & 0xf == 1 => Pace::High,
-            Ok(()) => Pace::Fast,
+            Ok(()) if answer[16] & 0xf == 1 => Ok(Pace::High),
+            Ok(()) => Ok(Pace::Fast),
+            Err(Trouble::Stopped) => Err(Trouble::Stopped),
             Err(_) => {
                 self.unfinished = Some(Unfinished::Read);
-                Pace::Fast
+                Ok(Pace::Fast)
             }
         }
     }
 
-    async fn go_idle(&mut self, tries: u32) -> bool {
+    fn go_idle(&mut self, tries: u32) -> Result<bool, Trouble<S::Reason>> {
         for _ in 0..tries {
-            if Self::command(&mut self.slot.turn().await.select(Pace::Slow), GO_IDLE, 0).await == Ok(IDLE) {
-                return true;
+            match Self::command(&mut self.slot.turn()?.select(Pace::Slow), GO_IDLE, 0) {
+                Ok(IDLE) => return Ok(true),
+                Err(Trouble::Stopped) => return Err(Trouble::Stopped),
+                _ => {}
             }
-            if self.slot.wait(1000).await.is_err() {
-                break;
+            match self.slot.wait(1000) {
+                Ok(()) => {}
+                Err(Fault::Stopped) => return Err(Trouble::Stopped),
+                Err(_) => break,
             }
         }
-        false
+        Ok(false)
     }
 
     /// Starts the card, and tries again without power in between if that does not work.
-    async fn begin(&mut self) -> Result<Started, Fault> {
+    fn begin(&mut self) -> Result<Started, Fault> {
         let mut tries = Tries::NONE;
         loop {
             if tries.count > 0 {
-                self.slot.power_cycle().await;
+                self.slot.power_cycle()?;
             }
-            let trouble = match self.wake_up().await {
+            let trouble = match self.wake_up() {
                 Ok(started) => return Ok(started),
+                Err(Trouble::Stopped) => return Err(Fault::Stopped),
                 Err(trouble) => trouble,
             };
             tries = Tries { count: tries.count + 1, last: Some(trouble) };
@@ -631,50 +647,50 @@ impl<S: Slot> Card<S> {
 
     /// Waits until the card is done with what it got. Others can use the bus meanwhile. It is for a card that is in the
     /// middle of nothing, because it is let go at the end.
-    async fn until_ready(&mut self, pace: Pace) -> Result<(), Trouble<S::Reason>> {
+    fn until_ready(&mut self, pace: Pace) -> Result<(), Trouble<S::Reason>> {
         let mut patience = Patience::NEW;
-        while !Self::is_ready(&mut self.slot.turn().await.select(pace)).await? {
-            patience.wait(&mut self.slot).await?;
+        while !Self::is_ready(&mut self.slot.turn()?.select(pace))? {
+            patience.wait(&mut self.slot)?;
         }
         Ok(())
     }
 
     /// Leads the card out of whatever it is in the middle of.
-    async fn clear(&mut self, pace: Pace, unfinished: Unfinished) -> Result<(), Trouble<S::Reason>> {
+    fn clear(&mut self, pace: Pace, unfinished: Unfinished) -> Result<(), Trouble<S::Reason>> {
         // In the middle of a read it is not busy, and zeros are what it reads.
         if unfinished != Unfinished::Read {
-            self.until_ready(pace).await?;
+            self.until_ready(pace)?;
         }
         {
-            let turn = &mut self.slot.turn().await;
+            let turn = &mut self.slot.turn()?;
             let line = &mut turn.select(pace);
             // The rest of the block that was on its way. The card counts it, sees that the sum is wrong, and drops it.
             for _ in 0..9 {
-                line.write(&ONES).await?;
+                line.write(&ONES)?;
             }
             if matches!(unfinished, Unfinished::Write | Unfinished::WriteMany) {
                 // Or it was still waiting for the block. Then it gets one, also with a wrong sum.
-                line.write(&[if unfinished == Unfinished::Write { DATA } else { DATA_OF_MANY }]).await?;
+                line.write(&[if unfinished == Unfinished::Write { DATA } else { DATA_OF_MANY }])?;
                 for _ in 0..8 {
-                    line.write(&ONES).await?;
+                    line.write(&ONES)?;
                 }
-                line.write(&[0, 0, 0xff, 0xff]).await?;
+                line.write(&[0, 0, 0xff, 0xff])?;
             }
             if unfinished != Unfinished::Write {
                 // After a block with a wrong sum, a long write ends with this too, and not with the mark that it has
                 // for its end (7.3.3.1). When there is nothing to stop, the card says so, and that is fine.
-                _ = Self::command(line, STOP, 0).await;
+                _ = Self::command(line, STOP, 0);
             }
         }
-        self.until_ready(pace).await
+        self.until_ready(pace)
     }
 
-    async fn status(&mut self, pace: Pace) -> Result<(), Trouble<S::Reason>> {
-        let turn = &mut self.slot.turn().await;
+    fn status(&mut self, pace: Pace) -> Result<(), Trouble<S::Reason>> {
+        let turn = &mut self.slot.turn()?;
         let line = &mut turn.select(pace);
-        let first = Self::order(line, STATUS, 0).await;
+        let first = Self::order(line, STATUS, 0);
         let mut second = [0];
-        line.read(&mut second).await?;
+        line.read(&mut second)?;
         first?;
         match second[0] {
             0 => Ok(()),
@@ -685,27 +701,36 @@ impl<S: Slot> Card<S> {
     }
 
     /// Gets the card ready for the next command, which is about this block and may have been tried before.
-    async fn ready(&mut self, tries: Tries<S::Reason>, block: u32) -> Result<Started, Fault> {
+    fn ready(&mut self, tries: Tries<S::Reason>, block: u32) -> Result<Started, Fault> {
         let started = self.started.ok_or(Fault::Gone)?;
         let Some(unfinished) = self.unfinished else { return Ok(started) };
         let mut waited = 0;
         let last = loop {
-            let mut cleared = self.clear(started.pace, unfinished).await;
+            let mut cleared = self.clear(started.pace, unfinished);
             // The first answer can be about what was cut short.
-            if cleared.is_ok() && self.status(started.pace).await.is_err() {
-                cleared = self.status(started.pace).await;
+            if cleared.is_ok() && self.status(started.pace).is_err() {
+                cleared = self.status(started.pace);
             }
-            let Err(trouble) = cleared else {
-                self.unfinished = None;
-                return Ok(started);
+            let trouble = match cleared {
+                Ok(()) => {
+                    self.unfinished = None;
+                    return Ok(started);
+                }
+                // It is as unfinished as before.
+                Err(Trouble::Stopped) => return Err(Fault::Stopped),
+                Err(trouble) => trouble,
             };
             // A card can still be looking for the block that nobody wants anymore, and it may hear nothing until it
             // sent that.
             const STEP: u32 = 10_000;
-            if unfinished != Unfinished::Read || waited >= READ_LIMIT || self.slot.wait(STEP).await.is_err() {
+            if unfinished != Unfinished::Read || waited >= READ_LIMIT {
                 break trouble;
             }
-            waited += STEP;
+            match self.slot.wait(STEP) {
+                Ok(()) => waited += STEP,
+                Err(Fault::Stopped) => return Err(Fault::Stopped),
+                Err(_) => break trouble,
+            }
         };
         self.unfinished = None;
         // Only a card that lost its power has to start again. It may be another one, or have been in another device,
@@ -720,37 +745,37 @@ impl<S: Slot> Card<S> {
     }
 
     /// Reads as many blocks as go well, and counts them.
-    async fn read_run(
+    fn read_run<'b>(
         &mut self,
         (pace, at): (Pace, u32),
-        into: impl ExactSizeIterator<Item = &mut Block>,
+        into: impl ExactSizeIterator<Item = &'b mut Block>,
         done: &mut u32,
     ) -> Result<(), Trouble<S::Reason>> {
         let is_many = into.len() > 1;
         let index = if is_many { READ_MANY } else { READ };
         self.unfinished = Some(Unfinished::Read);
         {
-            let turn = &mut self.slot.turn().await;
+            let turn = &mut self.slot.turn()?;
             let line = &mut turn.select(pace);
-            Self::order(line, index, at).await?;
+            Self::order(line, index, at)?;
             for block in into {
-                Self::receive(line, block).await.map_err(|trouble| trouble.of(index))?;
+                Self::receive(line, block).map_err(|trouble| trouble.of(index))?;
                 *done += 1;
             }
             if is_many {
                 self.unfinished = Some(Unfinished::Stop);
                 // Past the last block of a card some complain here, and what was read is still right.
-                Self::command(line, STOP, 0).await?;
+                Self::command(line, STOP, 0)?;
             }
         }
         if is_many {
-            self.until_ready(pace).await.map_err(|trouble| trouble.of(STOP))?;
+            self.until_ready(pace).map_err(|trouble| trouble.of(STOP))?;
         }
         self.unfinished = None;
         Ok(())
     }
 
-    async fn write_run(
+    fn write_run(
         &mut self,
         (pace, at): (Pace, u32),
         from: Source<'_>,
@@ -763,52 +788,52 @@ impl<S: Slot> Card<S> {
         let (mut next, mut patience) = (Next::Order, Patience::NEW);
         'write: loop {
             {
-                let turn = &mut self.slot.turn().await;
+                let turn = &mut self.slot.turn()?;
                 let line = &mut turn.select(pace);
                 // As long as the card keeps up, it stays selected.
-                while Self::is_ready(line).await? {
+                while Self::is_ready(line)? {
                     patience = Patience::NEW;
                     if let Next::Block(number) = next {
                         *done = number;
                     }
                     next = match next {
                         Next::Order => {
-                            Self::order(line, index, at).await?;
+                            Self::order(line, index, at)?;
                             Next::Block(range.start)
                         }
                         Next::Block(number) if number < range.end => {
                             let mark = if is_many { DATA_OF_MANY } else { DATA };
-                            let sent = Self::send(line, mark, from.get(number)).await;
+                            let sent = Self::send(line, mark, from.get(number));
                             sent.map_err(|trouble| trouble.of(index))?;
                             Next::Block(number + 1)
                         }
                         Next::Block(_) if is_many => {
-                            line.write(&[NO_MORE, 0xff]).await?;
+                            line.write(&[NO_MORE, 0xff])?;
                             Next::Nothing
                         }
                         Next::Block(_) | Next::Nothing => break 'write,
                     };
                 }
             }
-            patience.wait(&mut self.slot).await.map_err(|trouble| trouble.of(index))?;
+            patience.wait(&mut self.slot).map_err(|trouble| trouble.of(index))?;
         }
         self.unfinished = None;
         // Taking a block is one thing, and having it is another. The card does not say which one it lost.
-        self.status(pace).await.inspect_err(|_| *done = range.start)
+        self.status(pace).inspect_err(|_| *done = range.start)
     }
 
     fn address(started: &Started, block: u32) -> u32 {
         if started.counts_blocks { block } else { block * BLOCK as u32 }
     }
 
-    async fn write_all(&mut self, first: u32, from: Source<'_>) -> Result<(), Fault> {
+    fn write_all(&mut self, first: u32, from: Source<'_>) -> Result<(), Fault> {
         let (mut done, mut tries) = (0, Tries::NONE);
         while done < from.len() {
-            let started = self.ready(tries, first + done).await?;
+            let started = self.ready(tries, first + done)?;
             self.check(&started, first, from.len(), WRITE)?;
             let (at, range) = (Self::address(&started, first + done), done..from.len().min(done + RUN));
-            if let Err(trouble) = self.write_run((started.pace, at), from, range, &mut done).await {
-                self.bear(trouble, &mut tries, first + done).await?;
+            if let Err(trouble) = self.write_run((started.pace, at), from, range, &mut done) {
+                self.bear(trouble, &mut tries, first + done)?;
             }
         }
         Ok(())
@@ -824,12 +849,10 @@ impl<S: Slot> Card<S> {
     }
 
     /// Whether to try again after some trouble with a block.
-    async fn bear(
-        &mut self,
-        trouble: Trouble<S::Reason>,
-        tries: &mut Tries<S::Reason>,
-        block: u32,
-    ) -> Result<(), Fault> {
+    fn bear(&mut self, trouble: Trouble<S::Reason>, tries: &mut Tries<S::Reason>, block: u32) -> Result<(), Fault> {
+        if trouble == Trouble::Stopped {
+            return Err(Fault::Stopped);
+        }
         tries.last = Some(trouble);
         // The wires can be the reason for anything that goes wrong at the higher speed.
         if let Some(started) = &mut self.started
@@ -843,7 +866,7 @@ impl<S: Slot> Card<S> {
             return Ok(());
         }
         // What comes from a card that is on its way out says nothing about the card.
-        self.slot.wait(0).await?;
+        self.slot.wait(0)?;
         self.tell(*tries, Some(block));
         Err(Fault::Damaged)
     }
@@ -852,9 +875,13 @@ impl<S: Slot> Card<S> {
 impl<S: Slot> Blocks for Card<S> {
     const IS_SHARED: bool = S::IS_SHARED;
 
-    async fn start(&mut self) -> Result<(), Fault> {
+    fn run<T>(work: impl FnOnce() -> T) -> impl Future<Output = T> {
+        S::run(work)
+    }
+
+    fn start(&mut self) -> Result<(), Fault> {
         (self.started, self.unfinished) = (None, None);
-        self.started = Some(self.begin().await?);
+        self.started = Some(self.begin()?);
         self.told = None;
         Ok(())
     }
@@ -867,26 +894,26 @@ impl<S: Slot> Blocks for Card<S> {
         self.started.is_some_and(|started| started.is_locked)
     }
 
-    async fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
+    fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
         let (mut done, mut tries) = (0, Tries::NONE);
         while (done as usize) < into.len() {
-            let started = self.ready(tries, first + done).await?;
+            let started = self.ready(tries, first + done)?;
             self.check(&started, first, into.len() as u32, READ)?;
             let at = Self::address(&started, first + done);
             let rest = into[done as usize..].iter_mut().take(RUN as usize);
-            if let Err(trouble) = self.read_run((started.pace, at), rest, &mut done).await {
-                self.bear(trouble, &mut tries, first + done).await?;
+            if let Err(trouble) = self.read_run((started.pace, at), rest, &mut done) {
+                self.bear(trouble, &mut tries, first + done)?;
             }
         }
         Ok(())
     }
 
-    async fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
-        self.write_all(first, Source::These(from)).await
+    fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
+        self.write_all(first, Source::These(from))
     }
 
-    async fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
-        self.write_all(first, Source::Zeros(count)).await
+    fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
+        self.write_all(first, Source::Zeros(count))
     }
 }
 

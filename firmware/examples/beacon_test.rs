@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Puts the beacon on trial by which the person finds the Flipper: it goes on beside whatever has the radio, gives way to
-//! an app, and comes back after a restart. scripts/beacon-test/run.py runs it in the emulator, plays the person and the
+//! an app, goes from one of its keys to the next, and comes back after a restart. scripts/beacon-test/run.py runs it in the emulator, plays the person and the
 //! phone, and says if it held.
 //!
 //! Nothing is in the air until somebody presses a key:
@@ -12,6 +12,8 @@
 //! - Up: phones find the device, or not any more.
 //! - Down: a remote takes the radio, or gives it back.
 //! - Back: starts again, when what was changed is in the flash.
+//!
+//! A quarter of an hour is over here in a second. The keys are of nobody, so nobody finds the Flipper by them.
 
 #![no_std]
 #![no_main]
@@ -30,16 +32,21 @@ use embassy_stm32::{
     interrupt::{InterruptExt, Priority},
     pac::RCC,
 };
-use embassy_time::{Duration, Ticker};
+use embassy_time::{Duration, Instant, Ticker};
 use oxiflipper_bluetooth::{Address, AddressKind, Beacon, Name, Pace, Power, information};
+use oxiflipper_design::Text;
+use oxiflipper_findmy::{PublicKey, Tag};
 use oxiflipper_hid::BluetoothIdentity;
-use oxiflipper_ports::{Beacons, Desk, LastingYes, Permit, Silent};
+use oxiflipper_ports::{
+    Beacons, Desk, Files, LastingYes, Permit, Silent,
+    finding::{Finding, Owner},
+};
 use oxiflipper_second_core::{About, Book, Me, Shelf, Use};
 use oxiflipper_storage::Stamp;
 use panic_probe as _;
 
 #[path = "../src/platform/beacon.rs"]
-#[expect(dead_code, reason = "there is no keeper of a finder tag here, and no screen")]
+#[expect(dead_code, reason = "there is no screen here")]
 mod beacon;
 #[path = "../src/ports/beacons.rs"]
 mod beacons;
@@ -114,6 +121,8 @@ struct Report {
     is_left_on: AtomicU32,
     /// Why nothing goes out: 0 when nothing is in the way, then in the order of [`Silent`].
     silent: AtomicU32,
+    /// Which of the [`KEYS`] is in use.
+    key: AtomicU32,
 }
 
 static REPORT: Report = Report {
@@ -123,6 +132,7 @@ static REPORT: Report = Report {
     starts: AtomicU32::new(0),
     is_left_on: AtomicU32::new(0),
     silent: AtomicU32::new(0),
+    key: AtomicU32::new(0),
 };
 
 mod state {
@@ -147,6 +157,9 @@ fn count_the_start() {
     STARTS.store(starts, Relaxed);
     REPORT.starts.store(starts, Relaxed);
 }
+
+/// Those of a file with several.
+const KEYS: [PublicKey; 3] = [PublicKey([1; 28]), PublicKey([2; 28]), PublicKey([3; 28])];
 
 /// Somebody pressed a key for it, just now.
 struct Pressed;
@@ -234,12 +247,15 @@ async fn own(bluetooth: &'static Bluetooth, roles: &'static Roles, store: &'stat
 #[embassy_executor::task]
 async fn person(keys: Keys, roles: &'static Roles, store: &'static Store) {
     let finder = Finder::new(roles, store);
-    let port: &dyn Beacons = &finder;
+    let desk = Desk::new();
+    if finder.finds().tag.is_none() {
+        // Right after a start nothing else waits to be written.
+        defmt::assert!(finder.keep_keys(&KEYS).is_ok());
+        finder.replace(Tag::of_key(&KEYS[0]), KEYS.len() as u32, 0);
+    }
     let yes = LastingYes::from_permit(&Pressed);
     let (mut app, mut remote) = (None, None);
     let mut has_phones = false;
-    // As the shell has it: whether it is on, and whether by the person.
-    let mut is_on = finder.is_left_on().then_some(true);
     // A key that is still held from before the restart is not pressed again.
     let mut before = [true; 6];
     let mut look = Ticker::every(Duration::from_millis(20));
@@ -250,8 +266,13 @@ async fn person(keys: Keys, roles: &'static Roles, store: &'static Store) {
             Silent::InUse => 3,
         });
         REPORT.silent.store(silent, Relaxed);
-        REPORT.is_left_on.store(finder.is_left_on().into(), Relaxed);
+        let finds = finder.finds();
+        REPORT.is_left_on.store(finds.is_on.into(), Relaxed);
+        REPORT.key.store(finds.tag.map_or(0, |tag| tag.address().0[5].into()), Relaxed);
         look.next().await;
+        let seconds = Instant::now().as_secs();
+        let (hour, minute) = ((seconds / 4 % 24) as u8, (seconds % 4 * 15) as u8);
+        finder.round(Stamp { hour, minute, ..Stamp::EARLIEST }, None, &mut Files::new(&desk)).await;
         let now = [
             keys.up.is_low(),
             keys.down.is_low(),
@@ -264,16 +285,12 @@ async fn person(keys: Keys, roles: &'static Roles, store: &'static Store) {
         before = now;
 
         if ok || right {
-            is_on = is_on.is_none().then_some(ok);
-            match beacon(1).filter(|_| is_on.is_some()) {
-                Some(beacon) => port.send(&beacon, &yes),
-                None => port.rest(),
-            }
-            finder.keep(is_on == Some(true));
+            let owner = if ok { Owner::Person } else { Owner::Agent(Text::of("agent")) };
+            if finds.owner.is_some() { finder.end(false) } else { finder.begin(owner, &yes) }
         }
         if left {
             app = if app.is_some() { None } else { Some(OfGuest::new(roles)) };
-            if let (Some(app), Some(beacon)) = (&app, beacon(2)) {
+            if let (Some(app), Some(beacon)) = (&app, beacon()) {
                 app.send(&beacon, &yes);
             }
         }
@@ -306,9 +323,9 @@ fn about() -> About {
 
 /// One that says who made it, with the number that Bluetooth keeps for tests, and nothing else. So no network takes it for
 /// a finder tag.
-fn beacon(number: u8) -> Option<Beacon> {
-    let address = Address([0xC0, 0x01, 0x02, 0x03, 0x04, number]);
-    let data = [4, 0xFF, 0xFF, 0xFF, number];
+fn beacon() -> Option<Beacon> {
+    let address = Address([0xC0, 0x01, 0x02, 0x03, 0x04, 0x05]);
+    let data = [4, 0xFF, 0xFF, 0xFF, 0];
     Beacon::new(address, AddressKind::RandomStatic, Pace::between(200, 300), Power::up_to_dbm(-10), &data)
 }
 

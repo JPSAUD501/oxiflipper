@@ -11,7 +11,7 @@ pub trait Buzzer {
     fn sound(&mut self, frequency: Option<u32>);
 }
 
-const LIST: List = List::These(&[Command::new(
+pub const LIST: List = List::These(&[Command::new(
     "buzzer",
     "<freq|note> <frequency|name> [<0-...>[<ms|s|m|h>]]",
     "Sounds at a frequency, or a note such as a4",
@@ -69,7 +69,7 @@ impl<B: Buzzer> Commands for BuzzerCommands<B> {
 
     const LIST: &'static List = &LIST;
 
-    fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         let wrong = Wrong::Argument("buzzer", "<freq|note>");
         let word = arguments.word().ok_or(wrong)?;
         match self.buzzer.still() {
