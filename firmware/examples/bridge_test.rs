@@ -10,7 +10,8 @@
 use core::{
     cell::{Cell, RefCell},
     fmt::Write,
-    future::{pending, poll_fn},
+    future::poll_fn,
+    pin::pin,
 };
 
 use cortex_m::{asm, singleton};
@@ -26,7 +27,7 @@ use oxiflipper_parts::charger::{self, ADDRESS, STATE};
 use oxiflipper_ports::{
     Bridge, BridgeNews, ByteFormat, Computer, Parity, Passed, Pin, SerialBridge, StopBits, Taken, Uart,
 };
-use oxiflipper_usb::{By, Gone};
+use oxiflipper_usb::{By, Gone, KeyboardState, Serial};
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
@@ -144,8 +145,8 @@ use header::{
     serial::{Came, Hears, Port, Which},
 };
 use placed::Placed;
-use platform::cable::{Claim, Guest, Role, Stage, Users};
-use ports::bridge::{Adapter, CommandLine, Wired as Bridges};
+use platform::cable::{Claim, CommandLine, Guest, Role, Stage, Users};
+use ports::bridge::{Adapter, Wired as Bridges};
 use shared::Shared;
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
@@ -212,7 +213,7 @@ async fn draw() {
 struct Echo;
 
 impl CommandLine for Echo {
-    async fn session(&self, port: &mut usb::Serial<'_>, guest: &Guest<'_>) {
+    async fn session(&self, port: &mut Serial<'_>, guest: &Guest<'_>) {
         guest.is_called("computer.py");
         let mut packet = [0; 64];
         while let Ok(count) = port.reader.read(&mut packet).await {
@@ -223,7 +224,7 @@ impl CommandLine for Echo {
 
 impl Role for Echo {
     fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
-        let session = async |port: &mut usb::Serial<'_>, guest: &Guest<'_>| self.session(port, guest).await;
+        let session = async |port: &mut Serial<'_>, guest: &Guest<'_>| self.session(port, guest).await;
         Placed::new(arena, || usb::command_line(stage, NAME, session))
     }
 }
@@ -232,12 +233,10 @@ impl Role for Echo {
 struct Keys;
 
 impl Role for Keys {
-    fn play<'s>(&'s self, mut stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
-        let users = stage.users;
+    fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
         Placed::new(arena, || async move {
             let identity = UsbIdentity::default();
-            let keyboard = usb::keyboard(&mut stage, &identity, async |_| pending::<()>().await);
-            select(users.recalled(), keyboard).await;
+            stage.play(&stage.room(KeyboardState::new(&identity)), pin!(stage.users.recalled())).await;
         })
     }
 }

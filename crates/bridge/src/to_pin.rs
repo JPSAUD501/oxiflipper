@@ -12,7 +12,7 @@ use embassy_futures::{
     select::{Either4, select4},
 };
 use embassy_time::{Duration, Timer};
-use oxiflipper_usb::{Driver, Gone, Reader, Signals};
+use oxiflipper_usb::{Gone, Reader, Signals};
 
 use crate::{Own, Speaks, Tally};
 
@@ -48,11 +48,11 @@ impl<'t> ToPin<'t> {
     }
 
     /// Ends once the computer `changed` the line, when all that it had said before that is on the wire.
-    pub async fn pass<'d, D: Driver<'d>>(
+    pub async fn pass(
         &mut self,
-        reader: &mut Reader<'d, D>,
+        reader: &mut Reader<'_>,
         speaks: &mut impl Speaks,
-        signals: &Signals<'d>,
+        signals: &Signals<'_>,
         own: &Own,
         changed: impl AsyncFn(),
     ) {
@@ -91,10 +91,10 @@ impl Batch {
 
     /// Ends when what is here has to leave and what was before it `is_said`. It gives true when the computer wants another
     /// line, and then all that is here is from before that.
-    async fn gather<'d, D: Driver<'d>>(
+    async fn gather(
         &mut self,
-        reader: &mut Reader<'d, D>,
-        signals: &Signals<'d>,
+        reader: &mut Reader<'_>,
+        signals: &Signals<'_>,
         tally: &Tally,
         own: &Own,
         is_said: &Cell<bool>,
@@ -144,7 +144,7 @@ impl Batch {
         }
     }
 
-    async fn read<'d, D: Driver<'d>>(&mut self, reader: &mut Reader<'d, D>, signals: &Signals<'d>) -> usize {
+    async fn read(&mut self, reader: &mut Reader<'_>, signals: &Signals<'_>) -> usize {
         let Some(room) = self.bytes.get_mut(self.count..).and_then(<[u8]>::first_chunk_mut) else {
             return pending().await;
         };

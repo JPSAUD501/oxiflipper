@@ -3,19 +3,16 @@
 use core::{
     cell::{Cell, RefCell},
     future::poll_fn,
-    task::Poll,
+    task::{Context, Poll},
 };
 
-use embassy_futures::select::{Either, select};
-use embassy_sync::waitqueue::MultiWakerRegistration;
-use embassy_time::{Duration, Instant, Timer};
-use embassy_usb::driver::EndpointError;
+use embassy_sync::waitqueue::WakerRegistration;
+use embassy_time::Instant;
 
-use crate::Gone;
+use crate::{End, Gone, Wires};
 
-/// A computer that starts over asks what the device is at once. Momentum gives it half a second five times, and then
-/// comes back as if the cable had been out. Why it needs to is not said there.
-const PATIENCE: Duration = Duration::from_millis(2500);
+/// What moves in one packet of an endpoint, at most.
+pub(crate) const PACKET: usize = 64;
 
 /// How the computer is, at a glance.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -26,9 +23,12 @@ pub enum Computer {
     Asleep,
 }
 
-/// Whether the computer is there. The cable itself only the charger sees: here, one that is out looks like a computer
-/// that sleeps.
-pub struct Line {
+/// Whether the computer is there, and what moves while it is. The cable itself only the charger sees: here, one that is
+/// out looks like a computer that sleeps.
+///
+/// Everybody who waits for something here is in one task.
+pub struct Line<'d> {
+    pub(crate) wires: &'d dyn Wires,
     is_set_up: Cell<bool>,
     /// How many times a computer did that.
     visit: Cell<u32>,
@@ -36,30 +36,28 @@ pub struct Line {
     /// The computer lets the device wake it.
     may_wake: Cell<bool>,
     has_to_wake: Cell<bool>,
-    /// The device goes away, and nothing may wait any more.
-    is_over: Cell<bool>,
     /// Since when the computer has not asked what the device is.
     starts_over: Cell<Option<Instant>>,
-    bell: RefCell<MultiWakerRegistration<2>>,
+    bell: RefCell<WakerRegistration>,
 }
 
-impl Line {
-    pub(crate) const fn new() -> Self {
+impl<'d> Line<'d> {
+    pub(crate) const fn new(wires: &'d dyn Wires) -> Self {
         Self {
+            wires,
             is_set_up: Cell::new(false),
             visit: Cell::new(0),
             is_asleep: Cell::new(false),
             may_wake: Cell::new(false),
             has_to_wake: Cell::new(false),
-            is_over: Cell::new(false),
             starts_over: Cell::new(None),
-            bell: RefCell::new(MultiWakerRegistration::new()),
+            bell: RefCell::new(WakerRegistration::new()),
         }
     }
 
     /// The computer set the device up, and is awake.
     pub fn is_here(&self) -> bool {
-        self.is_set_up.get() && !self.is_asleep.get()
+        self.computer() == Computer::Here
     }
 
     pub const fn computer(&self) -> Computer {
@@ -75,24 +73,6 @@ impl Line {
         self.visit.get()
     }
 
-    /// Waits for a time after this one.
-    pub(crate) async fn visit_after(&self, last: Option<u32>) -> u32 {
-        self.until(|| Some(self.visit()).filter(|now| self.is_set_up.get() && Some(*now) != last)).await
-    }
-
-    /// Does this for as long as that time lasts, also while the computer sleeps.
-    pub(crate) async fn during<T>(
-        &self,
-        visit: u32,
-        work: impl Future<Output = Result<T, EndpointError>>,
-    ) -> Result<T, Gone> {
-        let is_over = self.until(|| (!self.is_set_up.get() || self.visit() != visit).then_some(()));
-        match select(is_over, work).await {
-            Either::First(()) | Either::Second(Err(_)) => Err(Gone),
-            Either::Second(Ok(done)) => Ok(done),
-        }
-    }
-
     pub async fn here(&self) {
         self.until(|| self.is_here().then_some(())).await;
     }
@@ -106,47 +86,86 @@ impl Line {
         if self.is_here() {
             return Ok(());
         }
-        if !self.is_set_up.get() || !self.may_wake.get() {
+        if !self.asks_to_wake() {
             return Err(Gone);
         }
-        self.has_to_wake.set(true);
-        self.ring();
         self.until(|| (!self.has_to_wake.get()).then_some(())).await;
         if self.is_asleep.get() { Err(Gone) } else { Ok(()) }
     }
 
+    /// Whether the computer allows it, and then it happens.
+    pub(crate) fn asks_to_wake(&self) -> bool {
+        let may_it = self.is_set_up.get() && self.may_wake.get();
+        if may_it && !self.has_to_wake.replace(true) {
+            self.ring();
+        }
+        may_it
+    }
+
     /// Waits until this gives something. It is asked again after each thing that the computer does.
     pub(crate) async fn until<R>(&self, mut look: impl FnMut() -> Option<R>) -> R {
-        poll_fn(|context| {
-            if let Some(found) = look() {
-                return Poll::Ready(found);
+        poll_fn(|cx| match look() {
+            Some(found) => Poll::Ready(found),
+            None => {
+                self.hears_news(cx);
+                Poll::Pending
             }
-            self.bell.borrow_mut().register(context.waker());
-            Poll::Pending
         })
         .await
     }
 
-    /// Does this for as long as the computer is there.
-    pub(crate) async fn while_here<T, E>(&self, work: impl Future<Output = Result<T, E>>) -> Result<T, Gone> {
-        match select(self.gone(), work).await {
-            Either::First(()) | Either::Second(Err(_)) => Err(Gone),
-            Either::Second(Ok(done)) => Ok(done),
-        }
+    /// Otherwise whoever waits hears when it is there no more.
+    fn is_still_here(&self, cx: &mut Context<'_>) -> Result<(), Gone> {
+        self.hears_news(cx);
+        if self.is_here() { Ok(()) } else { Err(Gone) }
     }
 
-    pub(crate) fn ends(&self) {
-        self.is_over.set(true);
+    /// From now on it wakes this one.
+    pub(crate) fn hears_news(&self, cx: &mut Context<'_>) {
+        self.bell.borrow_mut().register(cx.waker());
     }
 
-    pub(crate) const fn is_over(&self) -> bool {
-        self.is_over.get()
+    /// The next packet, and how long it was. Dropped before it ends, it leaves the packet for the next.
+    pub(crate) async fn read(&self, end: End, room: &mut [u8]) -> Result<usize, Gone> {
+        poll_fn(|cx| {
+            self.is_still_here(cx)?;
+            self.wires.poll_read(cx, end, room)
+        })
+        .await
+    }
+
+    /// Ends when the last packet has a place in the hardware. None of them is empty, unless there is nothing to write.
+    pub(crate) async fn write(&self, end: End, bytes: &[u8]) -> Result<(), Gone> {
+        let mut rest = bytes;
+        poll_fn(|cx| {
+            self.is_still_here(cx)?;
+            loop {
+                let (packet, after) = rest.split_at(rest.len().min(PACKET));
+                match self.wires.poll_write(cx, end, packet) {
+                    Poll::Ready(Ok(())) if !after.is_empty() => rest = after,
+                    other => return other,
+                }
+            }
+        })
+        .await
+    }
+
+    /// Ends when the computer has taken all that was written. When nobody listens it may never end.
+    pub(crate) async fn settle(&self, end: End) -> Result<(), Gone> {
+        poll_fn(|cx| {
+            self.is_still_here(cx)?;
+            self.wires.poll_taken(cx, end)
+        })
+        .await
     }
 
     pub(crate) fn ring(&self) {
         self.bell.borrow_mut().wake();
     }
+}
 
+/// The side of the device.
+impl Line<'_> {
     pub(crate) fn starts_over(&self, since: Option<Instant>) {
         self.starts_over.set(since);
         self.is_set_up.set(false);
@@ -156,9 +175,12 @@ impl Line {
         self.ring();
     }
 
+    pub(crate) fn since_start(&self) -> Option<Instant> {
+        self.starts_over.get()
+    }
+
     pub(crate) fn was_asked(&self) {
         self.starts_over.set(None);
-        self.ring();
     }
 
     pub(crate) fn set_up(&self, is_set_up: bool) {
@@ -167,6 +189,10 @@ impl Line {
         }
         self.is_set_up.set(is_set_up);
         self.ring();
+    }
+
+    pub(crate) const fn is_set_up(&self) -> bool {
+        self.is_set_up.get()
     }
 
     pub(crate) fn sleeps(&self, is_asleep: bool) {
@@ -181,24 +207,12 @@ impl Line {
         self.may_wake.set(may_wake);
     }
 
-    pub(crate) async fn has_to_wake(&self) {
-        self.until(|| self.has_to_wake.get().then_some(())).await;
+    pub(crate) const fn may_wake(&self) -> bool {
+        self.may_wake.get()
     }
 
-    /// The driver could not.
-    pub(crate) fn stays_asleep(&self) {
-        self.has_to_wake.set(false);
-        self.ring();
-    }
-
-    /// Ends when the computer started over and then forgot to ask what the device is.
-    pub(crate) async fn is_stuck(&self) {
-        loop {
-            let since = self.until(|| self.starts_over.get()).await;
-            let goes_on = self.until(|| (self.starts_over.get() != Some(since)).then_some(()));
-            if let Either::Second(()) = select(goes_on, Timer::at(since + PATIENCE)).await {
-                return;
-            }
-        }
+    pub(crate) fn wants_to_wake(&self, cx: &mut Context<'_>) -> bool {
+        self.hears_news(cx);
+        self.has_to_wake.get()
     }
 }

@@ -5,8 +5,11 @@
 //! [`Serial`] is one port or two, for the command line, for agents and for the bridge to a UART. [`Keyboard`] is also a
 //! mouse and media keys. [`SecurityKey`] is for logins, [`Disk`] is an image file, and [`CardReader`] has a smart card that
 //! is a program. What `oxiflipper-ports` asks of the last two is here too: [`Lender`] is the port of whoever lends a file
-//! to the computer, and [`CardPort`] the one of a card. Each starts from the hardware's driver and a [`Room`], and gives a
-//! [`Device`] that somebody has to run while the role lasts. Without any of them the computer sees nothing.
+//! to the computer, and [`CardPort`] the one of a card.
+//!
+//! There is one [`Device`] for all of them, which somebody has to run while the role lasts. What makes it a keyboard or a
+//! disk is the [`Role`] in its [`Room`], and the packets go through the [`Wires`] of the chip. Without any of them the
+//! computer sees nothing.
 //!
 //! An app can be some of these too, and [`Own`], which is a device that only the app knows. It never waits, so between it
 //! and the role there is a [`Desk`].
@@ -30,7 +33,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-mod asks;
 mod card_reader;
 mod desk;
 mod device;
@@ -41,31 +43,29 @@ mod keyboard;
 mod line;
 mod login_desk;
 mod own;
+mod page;
 mod security_key;
 mod serial;
 mod users;
+mod wires;
 
-pub use asks::{Asks, AsksBus};
-pub use card_reader::{CardHeard, CardPort, CardReader, CardRooms, Cards, KNOWN_READER, READER};
+pub use card_reader::{CardHeard, CardPort, CardReader, CardReaderState, CardRooms, Cards, KNOWN_READER, READER};
 pub use desk::{Desk, Heard, LONGEST_REQUEST, PIECE};
-pub use device::{Device, Room};
-pub use disk::{Disk, DiskNumber, DiskState, Ended};
-pub use embassy_usb::{
-    class::{
-        cdc_acm::{LineCoding, ParityType, StopBits},
-        msc::device::AsyncBlockDevice,
-    },
-    driver::Driver,
-};
+pub use device::{Device, Looks, Request, Role, Room};
+pub use disk::{BLOCK, Blocks, Disk, DiskNumber, DiskState, Ended};
 pub use image::{ImageFile, Lender, Loan, Loans};
 pub use keyboard::{Keyboard, KeyboardState, Lights, Unsent};
 pub use line::{Computer, Line};
 pub use login_desk::LoginDesk;
-pub use own::{Own, OwnRoom, Shape};
+pub use own::{Own, OwnState, Shape};
 pub use oxiflipper_ccid::Commands;
+pub use page::Page;
 pub use security_key::{SecurityKey, SecurityKeyState};
-pub use serial::{Raised, Reader, Serial, SerialState, Signals, Visit, Wanted, Writer};
+pub use serial::{
+    LineCoding, ParityType, Raised, Reader, Serial, SerialState, Signals, StopBits, Visit, Wanted, Writer,
+};
 pub use users::{By, Claim, Guest, Look, Part, Plug, State, User, Users, Who};
+pub use wires::{CONTROL_PACKET, Control, End, Event, Kind, Wires};
 
 use embassy_time::Duration;
 

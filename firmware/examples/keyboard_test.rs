@@ -40,6 +40,7 @@ use oxiflipper_ports::{
 };
 use oxiflipper_second_core::{About, Me as Device, Shelf};
 use oxiflipper_storage::Stamp;
+use oxiflipper_usb::Serial;
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
@@ -106,7 +107,7 @@ use platform::{
 use ports::keyboard::{self, Keyboard};
 use random::Random;
 use second_core::SecondCore;
-use usb::{Cable, Serial, Wires};
+use usb::{Cable, Wires};
 
 /// How many letters a script types, each pressed and let go: a, b, and so on, again and again.
 const LETTERS: u32 = 1000;
@@ -234,7 +235,7 @@ fn main() -> ! {
         ok: Input::new(p.PH3, Pull::Down),
         back: Input::new(p.PC13, Pull::Up),
     };
-    let wires = Wires { port: p.USB, minus: p.PA11, plus: p.PA12, quiet_since: Instant::now() };
+    let wires = Wires::new(p.USB, p.PA11, p.PA12);
     let bus = bus::Wires { i2c: p.I2C1, clock: p.PA9, data: p.PA10 };
 
     for number in [interrupt::USB_LP, interrupt::I2C1_EV, interrupt::I2C1_ER] {

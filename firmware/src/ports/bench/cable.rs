@@ -3,19 +3,18 @@
 //! What a computer finds on the cable, for who tests that. The roles say who the device is and do nothing: no key is
 //! pressed, no login is answered, and what a program writes to a port goes nowhere.
 
-use core::{cell::Cell, future::Future, pin::pin};
+use core::{cell::Cell, pin::pin};
 
 use embassy_futures::{join::join, select::select};
 use oxiflipper_hid::{Name, UsbIdentity};
 use oxiflipper_ports::bench::{self, Look, Plug, Refused};
-use oxiflipper_usb::{By, State};
+use oxiflipper_usb::{By, KeyboardState, SecurityKeyState, Serial, SerialState, State};
 
 use super::NAME;
 use crate::{
     arena::Arena,
     placed::Placed,
     platform::cable::{Claim, Role, Stage, Users},
-    usb::{self, Serial},
 };
 
 /// What the test has on the cable. There is one, for as long as the device is on.
@@ -28,35 +27,30 @@ impl PlugRole {
 }
 
 impl Role for PlugRole {
-    fn play<'s>(&'s self, mut stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
+    fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
         let Plug { role, is_connected, .. } = self.0.get();
         let users = stage.users;
         if !is_connected {
             return Placed::new(arena, || users.recalled());
         }
         match role {
-            bench::Role::OnePort => Placed::new(arena, || async move {
-                usb::serial(&mut stage, None, async |[port]: [Serial<'_>; 1]| during(users, swallow(port)).await).await;
-            }),
-            bench::Role::TwoPorts => Placed::new(arena, || async move {
-                usb::serial(&mut stage, None, async |[first, second]: [Serial<'_>; 2]| {
-                    during(users, async { _ = join(swallow(first), swallow(second)).await }).await;
-                })
-                .await;
+            bench::Role::OnePort | bench::Role::TwoPorts => Placed::new(arena, || async move {
+                let room = stage.room(SerialState::new(None, role == bench::Role::TwoPorts));
+                let [first, second] = Serial::both(&room);
+                let job = async {
+                    select(users.recalled(), join(swallow(first), swallow(second))).await;
+                };
+                stage.play(&room, pin!(job)).await;
             }),
             bench::Role::Keyboard | bench::Role::OtherId => Placed::new(arena, || async move {
                 let identity = if role == bench::Role::OtherId { other() } else { UsbIdentity::default() };
-                usb::keyboard(&mut stage, &identity, async |_| users.recalled().await).await;
+                stage.play(&stage.room(KeyboardState::new(&identity)), pin!(users.recalled())).await;
             }),
             bench::Role::LoginKey => Placed::new(arena, || async move {
-                usb::security_key(&mut stage, async |_| users.recalled().await).await;
+                stage.play(&stage.room(SecurityKeyState), pin!(users.recalled())).await;
             }),
         }
     }
-}
-
-async fn during(users: &Users, work: impl Future) {
-    select(users.recalled(), pin!(work)).await;
 }
 
 async fn swallow(mut port: Serial<'_>) {

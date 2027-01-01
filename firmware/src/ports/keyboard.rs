@@ -5,6 +5,7 @@
 
 use core::{
     future::pending,
+    pin::pin,
     task::{Context, Poll},
 };
 
@@ -18,7 +19,7 @@ use oxiflipper_hid::{Lamps, Report};
 use oxiflipper_ports::{Gone, NotReady, computer::Way};
 use oxiflipper_second_core::{Book, Me, Taken, Use};
 use oxiflipper_typist::{Owner, Standing, Typist, What, Wire};
-use oxiflipper_usb::{By, Computer, State as CableState, Unsent, User};
+use oxiflipper_usb::{By, Computer, KeyboardState, State as CableState, Unsent, User};
 
 use crate::{
     arena::Arena,
@@ -28,7 +29,6 @@ use crate::{
         cable::{Claim, Role, Stage, Users},
         roles::{self, Hold, Roles},
     },
-    usb,
 };
 
 /// Longer than a keyboard ever rests, because the typist gives the cable back itself.
@@ -79,13 +79,15 @@ pub async fn run(keyboard: &'static Keyboard, roles: &'static Roles) {
 }
 
 impl Role for Keyboard {
-    fn play<'s>(&'s self, mut stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
+    fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
         let Some((turn, What::Cable(identity))) = self.turn() else {
             // It was given back since the owner looked, and he hears of that next.
             return Placed::new(arena, pending);
         };
         Placed::new(arena, || async move {
-            usb::keyboard(&mut stage, &identity, async |keys| self.serve(turn, &mut Wires(keys)).await).await;
+            let room = stage.room(KeyboardState::new(&identity));
+            let mut wires = Wires(oxiflipper_usb::Keyboard::new(&room));
+            stage.play(&room, pin!(self.serve(turn, &mut wires))).await;
         })
     }
 }
@@ -179,7 +181,7 @@ const fn by_radio(standing: roles::Standing) -> Standing {
     }
 }
 
-struct Wires<'d>(usb::Keyboard<'d>);
+struct Wires<'d>(oxiflipper_usb::Keyboard<'d>);
 
 impl Wire for Wires<'_> {
     async fn here(&self) {

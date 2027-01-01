@@ -25,7 +25,7 @@ mod to_pin;
 use embassy_futures::select::{Either, Either3, select, select3};
 use oxiflipper_header::Line;
 use oxiflipper_ports::Bridge;
-use oxiflipper_usb::{Driver, Raised, Serial, Signals};
+use oxiflipper_usb::{Raised, Serial, Signals};
 
 use from_pin::FromPin;
 pub use line::chosen;
@@ -71,8 +71,8 @@ pub enum Came {
 pub const START: Line = Line::at(115_200);
 
 /// Is the adapter until it is dropped. The computer sees `port`, and `raise` puts RTS and DTR where they go.
-pub async fn run<'d, D: Driver<'d>>(
-    port: &mut Serial<'d, D>,
+pub async fn run(
+    port: &mut Serial<'_>,
     wire: &mut impl Wire,
     mut raise: impl FnMut(Raised),
     how: &Bridge,
@@ -89,7 +89,7 @@ pub async fn run<'d, D: Driver<'d>>(
     let speed = async {
         loop {
             let wanted = signals.wanted();
-            tally.asked_for(wanted.coding.data_rate());
+            tally.asked_for(wanted.coding.speed);
             signals.other_than(wanted).await;
         }
     };

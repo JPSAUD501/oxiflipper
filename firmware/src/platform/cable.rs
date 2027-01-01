@@ -5,7 +5,7 @@
 
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Timer};
-use oxiflipper_usb::{ENDS_WITHIN, GAP};
+use oxiflipper_usb::{ENDS_WITHIN, Serial};
 
 use crate::{arena::Arena, placed::Placed, usb::Cable};
 
@@ -30,6 +30,13 @@ pub trait Role {
     fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>>;
 }
 
+/// The command line, for a role that has it on the first of two ports.
+#[allow(dead_code, reason = "as above")]
+pub trait CommandLine {
+    /// Goes on for as long as a program has the port open, and may be dropped wherever it is.
+    async fn session(&self, port: &mut Serial<'_>, guest: &Guest<'_>);
+}
+
 /// How long after there was no memory for a role to look again. Nobody says when some is free.
 const TRIES_AGAIN: Duration = Duration::from_secs(1);
 
@@ -37,13 +44,13 @@ const TRIES_AGAIN: Duration = Duration::from_secs(1);
 #[embassy_executor::task(name = "cable")]
 pub async fn run(users: &'static Users, wires: &'static Cable, arena: &'static Arena, usual: &'static dyn Role) {
     // For good. The clocks go on only while a role is there, so this turn does not hold them.
-    let mut wires = wires.take_asleep().await;
+    let wires = wires.take_asleep().await;
     loop {
         // Before it asks, so that what was wanted only meanwhile takes no memory.
-        Timer::at(wires.quiet_since + GAP).await;
+        Timer::at(wires.free_at()).await;
         let part = users.next().await;
         let role = part.role.unwrap_or(usual);
-        let mut playing = role.play(Stage { wires: &mut wires, users }, arena);
+        let mut playing = role.play(Stage { wires: &wires, users }, arena);
         part.has_room(playing.is_some());
         let Some(role) = &mut playing else {
             select(Timer::after(TRIES_AGAIN), users.recalled()).await;

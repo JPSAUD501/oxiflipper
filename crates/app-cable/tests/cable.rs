@@ -27,15 +27,16 @@ use oxiflipper_kit::{
 };
 use oxiflipper_ports::disk::{self, Disk as _, Image, Passed};
 use oxiflipper_usb::{
-    By as For, CardReader, CardRooms, Cards, Claim, Commands, Desk, Device, GAP, Keyboard, LAST_WORDS, Own, OwnRoom,
-    READER, Room, Serial, Shape, State, User, Users, Who,
+    By as For, CardReader, CardReaderState, CardRooms, Cards, Claim, Commands, Desk, Device, GAP, Keyboard,
+    KeyboardState, LAST_WORDS, Own, OwnState, READER, Role as Plays, Room, Serial, SerialState, Shape, State, User,
+    Users, Who,
 };
 
 #[expect(dead_code, reason = "the tests of the roles use the rest of it")]
 #[path = "../../usb/tests/computer/mod.rs"]
 mod computer;
 
-use computer::{Cable as Wires, Driver, Refused, run};
+use computer::{Cable as Wires, Refused, run};
 
 const CONSOLE: &str = "Hello from the console";
 const GOODBYE: &[u8] = b"Bye";
@@ -75,10 +76,6 @@ impl Flipper {
         }
     }
 
-    fn driver(&self) -> Driver {
-        Driver(self.wires.clone())
-    }
-
     /// As in the firmware.
     async fn owner(&self) -> ! {
         loop {
@@ -87,50 +84,44 @@ impl Flipper {
             let desk = self.desk.borrow().clone();
             match part.role {
                 None => {
-                    let mut room = Room::default();
-                    let (mut device, [port]) = Serial::start(self.driver(), &mut room, None);
-                    self.during(&mut device, self.console(port)).await;
+                    let room = Room::new(&self.wires, SerialState::new(None, false));
+                    self.during(&room, self.console(Serial::first(&room))).await;
                 }
                 Some(Kind::Ports { is_two: false }) => {
-                    let mut room = Room::default();
-                    let (mut device, [first, second]) = Serial::start(self.driver(), &mut room, None);
+                    let room = Room::new(&self.wires, SerialState::new(None, true));
+                    let [first, second] = Serial::both(&room);
                     let role = async { select(self.console(first), desk.serve_ports(&mut [second])).await };
-                    self.during(&mut device, role).await;
+                    self.during(&room, role).await;
                 }
                 Some(Kind::Ports { is_two: true }) => {
-                    let mut room = Room::default();
-                    let (mut device, mut ports) = Serial::start::<2>(self.driver(), &mut room, None);
-                    self.during(&mut device, select(desk.serve_ports(&mut ports), self.users.recalled())).await;
+                    let room = Room::new(&self.wires, SerialState::new(None, true));
+                    let mut ports = Serial::both(&room);
+                    self.during(&room, select(desk.serve_ports(&mut ports), self.users.recalled())).await;
                 }
                 Some(Kind::Controls) => {
-                    let mut room = Room::default();
-                    let (mut device, mut keys) = Keyboard::start(self.driver(), &mut room, &READER);
+                    let room = Room::new(&self.wires, KeyboardState::new(&READER));
+                    let mut keys = Keyboard::new(&room);
                     let role = async {
                         select(self.users.recalled(), desk.serve_keyboard(&mut keys)).await;
                         select(keys.let_go(), Timer::after(LAST_WORDS)).await;
                     };
-                    self.during(&mut device, role).await;
+                    self.during(&room, role).await;
                 }
                 Some(Kind::Own) => {
-                    let (mut room, shape) = (OwnRoom::default(), self.shape.borrow().clone());
-                    let (mut device, mut own) = Own::start(self.driver(), &mut room, &shape, &desk);
-                    self.during(&mut device, select(own.serve(), self.users.recalled())).await;
+                    let shape = self.shape.borrow().clone();
+                    let room = Room::new(&self.wires, OwnState::new(&shape, &desk));
+                    self.during(&room, select(Own::new(&room).serve(), self.users.recalled())).await;
                 }
                 Some(Kind::Card) => {
-                    let mut room = Room::default();
-                    let (mut device, mut reader) = CardReader::start(self.driver(), &mut room, &READER, &self.cards);
-                    self.during(&mut device, select(reader.serve(), self.users.recalled())).await;
+                    let room = Room::new(&self.wires, CardReaderState::new(&READER, &self.cards));
+                    self.during(&room, select(CardReader::new(&room).serve(), self.users.recalled())).await;
                 }
             }
         }
     }
 
-    async fn during<'d>(
-        &self,
-        device: &mut Device<'d, impl oxiflipper_usb::Driver<'d>>,
-        role: impl Future<Output: Sized>,
-    ) {
-        let line = device.line();
+    async fn during(&self, room: &Room<'_, dyn Plays + '_>, role: impl Future<Output: Sized>) {
+        let (line, mut device) = (room.line(), Device::new(room));
         let look = async {
             loop {
                 line.here().await;
@@ -144,8 +135,8 @@ impl Flipper {
     }
 
     /// One session, of a program that says something and then waits.
-    async fn console(&self, mut port: Serial<'_, Driver>) {
-        let session = async |port: &mut Serial<'_, Driver>| {
+    async fn console(&self, mut port: Serial<'_>) {
+        let session = async |port: &mut Serial<'_>| {
             let guest = self.users.guest();
             port.writer.write(CONSOLE.as_bytes()).await.unwrap();
             guest.recalled().await;

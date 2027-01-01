@@ -36,7 +36,7 @@ use oxiflipper_kit::{
 };
 use oxiflipper_parts::charger::{self, ADDRESS, STATE};
 use oxiflipper_ports::{Files, Folder, Path};
-use oxiflipper_usb::{CardRooms, Gone};
+use oxiflipper_usb::{CardRooms, Gone, Serial};
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
@@ -125,16 +125,15 @@ mod watch;
 use arena::Arena;
 use board::Board;
 use placed::Placed;
-use platform::cable::{Guest, Role, Stage, Users};
+use platform::cable::{CommandLine, Guest, Role, Stage, Users};
 use ports::{
-    app_cable::{self, AppCableRole, CommandLine, Desks},
+    app_cable::{self, AppCableRole, Desks},
     card_reader::CardRole,
     clock::Ticking,
     disk::DiskRole,
     files::OwnDesk,
 };
 use shared::Shared;
-use usb::Serial;
 
 const NAME: Option<&str> = Some("usbmom-1");
 const FOLDER: Folder = Folder::new("apps_data/cable_test");

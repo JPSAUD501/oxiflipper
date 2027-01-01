@@ -16,11 +16,11 @@ use oxiflipper_ports::{
     disk::{End, Image, Lending, Passed, State},
 };
 use oxiflipper_storage::Error;
-use oxiflipper_usb::{By, Disk, ENDS_WITHIN, ImageFile, Lender, Loans, Room, Users};
+use oxiflipper_usb::{By, Device, Disk, DiskState, ENDS_WITHIN, ImageFile, Lender, Loans, Room, Users};
 
 use crate::{
     NAME,
-    computer::{Cable, Driver, run},
+    computer::{Cable, run},
 };
 
 const FOLDER: Folder = Folder::new("apps_data/mass_storage");
@@ -88,9 +88,8 @@ impl Bench {
         let file = if self.has_card.get() { Ok(self) } else { Err(Error::Gone) };
         let Some(mut file) = loan.opened(file) else { return };
         let (identity, number) = loan.identity(NAME);
-        let mut room = Room::default();
-        let (mut device, mut disk) = Disk::start(Driver(self.cable.clone()), &mut room, &identity, &number);
-        let line = device.line();
+        let room = Room::new(&self.cable, DiskState::new(identity, number));
+        let (mut device, mut disk, line) = (Device::new(&room), Disk::new(&room), room.line());
         let look = async {
             loop {
                 line.here().await;

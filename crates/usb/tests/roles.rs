@@ -13,19 +13,20 @@ use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_ccid::Atr;
 use oxiflipper_hid::{Buttons, DiskIdentity, Key, Keyboard as Keys, Lamps, Mouse, Name, Report, UsbIdentity, usb};
 use oxiflipper_usb::{
-    CardReader, CardRooms, Cards, Commands, Device, Disk, GAP, Gone, Keyboard, LineCoding, LoginDesk, ParityType,
-    READER, Room, SecurityKey, Serial, StopBits, Unsent,
+    CardReader, CardReaderState, CardRooms, Cards, Commands, Device, DiskState, GAP, Gone, Keyboard, KeyboardState,
+    LineCoding, LoginDesk, ParityType, READER, Room, SecurityKey, SecurityKeyState, Serial, SerialState, StopBits,
+    Unsent,
 };
 
 mod computer;
 mod image;
 
-use computer::{Cable, Driver, Refused, run};
+use computer::{Cable, Refused, run};
 
 const NAME: Option<&str> = Some("usbmom-1");
 
 /// The device goes on for as long as the rest takes.
-async fn with<R>(device: &mut Device<'_, Driver>, work: impl Future<Output = R>) -> R {
+async fn with<R>(device: &mut Device<'_>, work: impl Future<Output = R>) -> R {
     match select(device.run(), work).await {
         Either::First(never) => never,
         Either::Second(result) => result,
@@ -58,15 +59,15 @@ fn upstream_keyboard(name: &str) -> BTreeMap<String, Vec<u8>> {
 fn a_computer_reads_what_it_reads_from_momentum() {
     run(async {
         let cable = Cable::default();
-        let mut room = Room::default();
-        let (mut device, [_port]) = Serial::start(Driver(cable.clone()), &mut room, NAME);
+        let room = Room::new(&cable, SerialState::new(NAME, false));
+        let mut device = Device::new(&room);
         with(&mut device, cable.set_up()).await;
         assert_eq!(with(&mut device, cable.describe()).await, upstream("serial"));
     });
     run(async {
         let cable = Cable::default();
-        let mut room = Room::default();
-        let (mut device, [_line, _bridge]) = Serial::start(Driver(cable.clone()), &mut room, NAME);
+        let room = Room::new(&cable, SerialState::new(NAME, true));
+        let mut device = Device::new(&room);
         with(&mut device, cable.set_up()).await;
         assert_eq!(with(&mut device, cable.describe()).await, upstream("serial-twice"));
     });
@@ -75,33 +76,33 @@ fn a_computer_reads_what_it_reads_from_momentum() {
     for (identity, file) in [(UsbIdentity::default(), "keyboard"), (named, "keyboard-named")] {
         run(async {
             let cable = Cable::default();
-            let mut room = Room::default();
-            let (mut device, _keyboard) = Keyboard::start(Driver(cable.clone()), &mut room, &identity);
+            let room = Room::new(&cable, KeyboardState::new(&identity));
+            let mut device = Device::new(&room);
             with(&mut device, cable.set_up()).await;
             assert_eq!(with(&mut device, cable.describe()).await, upstream_keyboard(file));
         });
     }
     run(async {
         let cable = Cable::default();
-        let mut room = Room::default();
-        let (mut device, _key) = SecurityKey::start(Driver(cable.clone()), &mut room);
+        let room = Room::new(&cable, SecurityKeyState);
+        let mut device = Device::new(&room);
         with(&mut device, cable.set_up()).await;
         assert_eq!(with(&mut device, cable.describe()).await, upstream("security-key"));
     });
     run(async {
         let cable = Cable::default();
-        let mut room = Room::default();
         let mut identity = DiskIdentity::default();
         identity.usb.name = Name::new("usbmom-1");
-        let (mut device, _disk) = Disk::start(Driver(cable.clone()), &mut room, &identity, &Name::new("small"));
+        let room = Room::new(&cable, DiskState::new(identity, Name::new("small")));
+        let mut device = Device::new(&room);
         with(&mut device, cable.set_up()).await;
         assert_eq!(with(&mut device, cable.describe()).await, upstream("disk"));
     });
     run(async {
         let cable = Cable::default();
-        let mut room = Room::default();
         let cards = cards(Commands::Short);
-        let (mut device, _reader) = CardReader::start(Driver(cable.clone()), &mut room, &READER, &cards);
+        let room = Room::new(&cable, CardReaderState::new(&READER, &cards));
+        let mut device = Device::new(&room);
         with(&mut device, cable.set_up()).await;
         // On purpose: nobody named it, it has no serial number, it gives 5 V, and it has an endpoint for its news.
         let mut wanted = upstream("card-reader");
@@ -125,17 +126,16 @@ fn a_computer_reads_the_longest_name_whole() {
     let (image, name) = (format!("{:x>126}", 1), format!("{:x>31}", 1));
     run(async {
         let cable = Cable::default();
-        let mut room = Room::default();
-        let (identity, number) = (DiskIdentity::default(), Name::new(&image));
-        let (mut device, _disk) = Disk::start(Driver(cable.clone()), &mut room, &identity, &number);
+        let room = Room::new(&cable, DiskState::new(DiskIdentity::default(), Name::new(&image)));
+        let mut device = Device::new(&room);
         with(&mut device, cable.set_up()).await;
         assert_eq!(with(&mut device, cable.describe()).await["serial"], descriptor(&image));
     });
     let identity = UsbIdentity { name: Name::new(&name), ..UsbIdentity::default() };
     run(async {
         let cable = Cable::default();
-        let mut room = Room::default();
-        let (mut device, _keyboard) = Keyboard::start(Driver(cable.clone()), &mut room, &identity);
+        let room = Room::new(&cable, KeyboardState::new(&identity));
+        let mut device = Device::new(&room);
         with(&mut device, cable.set_up()).await;
         assert_eq!(with(&mut device, cable.describe()).await["product"], descriptor(&name));
     });
@@ -145,8 +145,9 @@ fn a_computer_reads_the_longest_name_whole() {
 fn a_port_moves_bytes_both_ways() {
     run(async {
         let cable = Cable::default();
-        let mut room = Room::default();
-        let (mut device, [mut line, mut bridge]) = Serial::start(Driver(cable.clone()), &mut room, NAME);
+        let room = Room::new(&cable, SerialState::new(NAME, true));
+        let mut device = Device::new(&room);
+        let [mut line, mut bridge] = Serial::both(&room);
         with(&mut device, async {
             let mut buffer = [0; 64];
             assert_eq!(line.reader.read(&mut buffer).await, Err(Gone), "nobody has set it up");
@@ -194,15 +195,16 @@ fn a_port_moves_bytes_both_ways() {
 fn a_port_knows_who_listens_and_what_they_want() {
     run(async {
         let cable = Cable::default();
-        let mut room = Room::default();
-        let (mut device, [line, bridge]) = Serial::start(Driver(cable.clone()), &mut room, NAME);
+        let room = Room::new(&cable, SerialState::new(NAME, true));
+        let mut device = Device::new(&room);
+        let [line, bridge] = Serial::both(&room);
         with(&mut device, async {
             cable.set_up().await;
             let signal = async |port: u16, bits| cable.tell(0x21, 0x22, bits, port * 2, &[]).await.unwrap();
 
             let before = bridge.signals.wanted();
             assert_eq!(before.coding.to_bytes(), [0x00, 0xC2, 0x01, 0x00, 0, 0, 8]);
-            let coding = LineCoding::new(9600, StopBits::Two, ParityType::Even, 7);
+            let coding = LineCoding { speed: 9600, stop_bits: StopBits::Two, parity: ParityType::Even, data_bits: 7 };
             cable.tell(0x21, 0x20, 0, 2, &coding.to_bytes()).await.unwrap();
             assert_eq!(cable.ask(0xA1, 0x21, 0, 2, 7).await, Ok(coding.to_bytes().to_vec()));
             assert_eq!(bridge.signals.other_than(before).await.coding, coding);
@@ -244,10 +246,11 @@ fn a_port_knows_who_listens_and_what_they_want() {
 fn each_program_that_opens_the_port_has_a_session() {
     run(async {
         let cable = Cable::default();
-        let mut room = Room::default();
-        let (mut device, [mut port]) = Serial::start(Driver(cable.clone()), &mut room, NAME);
+        let room = Room::new(&cable, SerialState::new(NAME, false));
+        let mut device = Device::new(&room);
+        let mut port = Serial::first(&room);
         let sessions = Cell::new(0);
-        let count_until_told = async |port: &mut Serial<'_, Driver>| {
+        let count_until_told = async |port: &mut Serial<'_>| {
             sessions.update(|sessions| sessions + 1);
             assert!(port.reader.read(&mut [0; 64]).await.is_ok());
         };
@@ -280,8 +283,9 @@ fn a_keyboard_loses_nothing_with_a_slow_computer() {
     let (a, b) = (Key::A, Key::new(5).unwrap());
     run(async {
         let cable = Cable::default();
-        let (mut room, identity) = (Room::default(), UsbIdentity::default());
-        let (mut device, mut keyboard) = Keyboard::start(Driver(cable.clone()), &mut room, &identity);
+        let identity = UsbIdentity::default();
+        let room = Room::new(&cable, KeyboardState::new(&identity));
+        let (mut device, mut keyboard) = (Device::new(&room), Keyboard::new(&room));
         with(&mut device, async {
             assert_eq!(keyboard.send(press(a)).await, Err(Unsent::Gone));
             cable.set_up().await;
@@ -313,8 +317,9 @@ fn a_keyboard_loses_nothing_with_a_slow_computer() {
 fn a_keyboard_answers_a_setup_screen_and_a_system() {
     run(async {
         let cable = Cable::default();
-        let (mut room, identity) = (Room::default(), UsbIdentity::default());
-        let (mut device, mut keyboard) = Keyboard::start(Driver(cable.clone()), &mut room, &identity);
+        let identity = UsbIdentity::default();
+        let room = Room::new(&cable, KeyboardState::new(&identity));
+        let (mut device, mut keyboard) = (Device::new(&room), Keyboard::new(&room));
         with(&mut device, async {
             cable.set_up().await;
             // The setup screen: only keys, and without a number.
@@ -355,8 +360,9 @@ fn a_keyboard_answers_a_setup_screen_and_a_system() {
 fn a_keyboard_wakes_a_computer_that_lets_it() {
     run(async {
         let cable = Cable::default();
-        let (mut room, identity) = (Room::default(), UsbIdentity::default());
-        let (mut device, mut keyboard) = Keyboard::start(Driver(cable.clone()), &mut room, &identity);
+        let identity = UsbIdentity::default();
+        let room = Room::new(&cable, KeyboardState::new(&identity));
+        let (mut device, mut keyboard) = (Device::new(&room), Keyboard::new(&room));
         with(&mut device, async {
             let nothing = Report::Keyboard(Keys::default());
             cable.set_up().await;
@@ -394,8 +400,8 @@ fn a_keyboard_wakes_a_computer_that_lets_it() {
 fn a_security_key_moves_whole_packets() {
     run(async {
         let cable = Cable::default();
-        let mut room = Room::default();
-        let (mut device, mut key) = SecurityKey::start(Driver(cable.clone()), &mut room);
+        let room = Room::new(&cable, SecurityKeyState);
+        let (mut device, key) = (Device::new(&room), SecurityKey::new(&room));
         with(&mut device, async {
             cable.set_up().await;
             cable.tell(0x21, 0x0A, 0, 0, &[]).await.unwrap();
@@ -413,10 +419,10 @@ fn a_security_key_moves_whole_packets() {
 
 /// A security key whose answers come from somebody else, for as long as the rest takes.
 async fn with_desk<R>(cable: &Cable, desk: &LoginDesk, work: impl Future<Output = R>) -> R {
-    let mut room = Room::default();
-    let (mut device, key) = SecurityKey::start(Driver(cable.clone()), &mut room);
+    let room = Room::new(cable, SecurityKeyState);
+    let (mut device, key) = (Device::new(&room), SecurityKey::new(&room));
     let role = async {
-        desk.play(key, |endpoint| cable.has_all(endpoint.into())).await;
+        desk.play(key).await;
         unreachable!("it plays until it is dropped")
     };
     match with(&mut device, select(role, work)).await {
@@ -523,9 +529,9 @@ async fn be_a_parrot(cards: &Cards) {
 fn a_card_reader_answers_whatever_it_is_asked() {
     run(async {
         let cable = Cable::default();
-        let mut room = Room::default();
         let cards = cards(Commands::Short);
-        let (mut device, mut reader) = CardReader::start(Driver(cable.clone()), &mut room, &READER, &cards);
+        let room = Room::new(&cable, CardReaderState::new(&READER, &cards));
+        let (mut device, mut reader) = (Device::new(&room), CardReader::new(&room));
         let tell = async |kind: u8, slot: u8, own: u8, data: &[u8]| {
             let mut message = vec![kind];
             message.extend((data.len() as u32).to_le_bytes());
@@ -587,9 +593,9 @@ fn a_card_reader_answers_whatever_it_is_asked() {
 fn a_card_that_is_slow_keeps_the_computer_waiting_until_it_is_stopped() {
     run(async {
         let cable = Cable::default();
-        let mut room = Room::default();
         let cards = cards(Commands::Short);
-        let (mut device, mut reader) = CardReader::start(Driver(cable.clone()), &mut room, &READER, &cards);
+        let room = Room::new(&cable, CardReaderState::new(&READER, &cards));
+        let (mut device, mut reader) = (Device::new(&room), CardReader::new(&room));
         let ask = async |kind: u8, data: &[u8]| {
             cable.write(0x01, &[&[kind, data.len() as u8, 0, 0, 0, 0, 7, 0, 0, 0], data].concat()).await;
         };
@@ -646,8 +652,8 @@ fn a_card_that_is_slow_keeps_the_computer_waiting_until_it_is_stopped() {
 fn a_computer_that_forgets_the_device_gets_it_again() {
     run(async {
         let cable = Cable::default();
-        let mut room = Room::default();
-        let (mut device, [_port]) = Serial::start(Driver(cable.clone()), &mut room, NAME);
+        let room = Room::new(&cable, SerialState::new(NAME, false));
+        let mut device = Device::new(&room);
         with(&mut device, async {
             cable.attached(true).await;
             let begin = Instant::now();

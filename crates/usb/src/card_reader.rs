@@ -9,13 +9,9 @@ use core::{
 use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_sync::waitqueue::WakerRegistration;
 use embassy_time::{Duration, Timer};
-use embassy_usb::{
-    control::Request,
-    driver::{Driver, EndpointIn, EndpointOut, EndpointType},
-};
 use oxiflipper_ccid::{
-    ABORT, Atr, CLASS, Command, Commands, DESCRIPTOR, FROM_COMPUTER, Message, NEWS, NEWS_MS, PACKET, Reader, Status,
-    Step, TO_COMPUTER, asked,
+    ABORT, Atr, CLASS, Command, Commands, FROM_COMPUTER, Message, NEWS, NEWS_MS, PACKET, Reader, Status, Step,
+    TO_COMPUTER, asked,
 };
 use oxiflipper_hid::{Name, UsbIdentity};
 use oxiflipper_ports::{
@@ -24,9 +20,9 @@ use oxiflipper_ports::{
 };
 
 use crate::{
-    By, Claim, Device, Gone, Line, Room, Users,
-    device::{Role, add_in, add_out, config, plain},
-    hid,
+    By, Claim, End, Gone, Kind, Line, RELEASE, Room, Users,
+    device::{Looks, Request, Role},
+    page::Page,
 };
 
 const INTERVAL: u8 = 5;
@@ -42,11 +38,14 @@ pub const READER: UsbIdentity =
 pub const KNOWN_READER: UsbIdentity = UsbIdentity { vendor: 0x076B, product: 0x3A21, ..READER };
 
 /// A reader of smart cards with one slot, for a card that is a program. What is in the slot is up to the [`Cards`].
-pub struct CardReader<'d, D: Driver<'d>> {
-    from_computer: D::EndpointOut,
-    to_computer: D::EndpointIn,
-    news: D::EndpointIn,
-    line: &'d Line,
+pub struct CardReader<'d> {
+    line: &'d Line<'d>,
+    cards: &'d Cards,
+}
+
+/// Who the reader is for the computer.
+pub struct CardReaderState<'d> {
+    identity: &'d UsbIdentity,
     cards: &'d Cards,
 }
 
@@ -295,35 +294,12 @@ impl Outbox {
     }
 }
 
-impl<'d, D: Driver<'d>> CardReader<'d, D> {
-    pub fn start(
-        driver: D,
-        room: &'d mut Room<'d, ()>,
-        identity: &'d UsbIdentity,
-        cards: &'d Cards,
-    ) -> (Device<'d, D>, Self) {
-        let line = &room.line;
-        let mut config = config(identity.vendor, identity.product);
-        plain(&mut config);
-        config.manufacturer = Some(identity.manufacturer.as_str()).filter(|text| !text.is_empty());
-        config.product = Some(identity.name.as_str()).filter(|text| !text.is_empty());
-        let mut builder = room.pages.builder(driver, config);
-
-        let [class, subclass, protocol] = CLASS;
-        let mut function = builder.function(class, subclass, protocol);
-        let mut interface = function.interface();
-        let mut it = interface.alt_setting(class, subclass, protocol, None);
-        let [_, _, abilities @ ..] = cards.commands.descriptor();
-        it.descriptor(DESCRIPTOR, &abilities);
-        let to_computer = add_in(&mut it, TO_COMPUTER, EndpointType::Bulk, PACKET as u16, INTERVAL);
-        let from_computer = add_out(&mut it, FROM_COMPUTER, EndpointType::Bulk, PACKET as u16, INTERVAL);
-        let news = add_in(&mut it, NEWS, EndpointType::Interrupt, 8, NEWS_MS);
-        drop(function);
-        let device = Device::new(builder, line, &mut room.requests, Some(cards));
-        (device, Self { from_computer, to_computer, news, line, cards })
+impl<'d> CardReader<'d> {
+    pub const fn new(room: &'d Room<'d, CardReaderState<'d>>) -> Self {
+        Self { line: &room.line, cards: room.role.cards }
     }
 
-    pub const fn line(&self) -> &'d Line {
+    pub const fn line(&self) -> &'d Line<'d> {
         self.line
     }
 
@@ -332,11 +308,8 @@ impl<'d, D: Driver<'d>> CardReader<'d, D> {
         let _end = Quits(self.cards);
         loop {
             self.line.here().await;
-            let (Either::First(Gone) | Either::Second(Gone)) = select(
-                talk(self.line, self.cards, &mut self.from_computer, &mut self.to_computer),
-                tell_news(self.line, self.cards, &mut self.news),
-            )
-            .await;
+            let (Either::First(Gone) | Either::Second(Gone)) =
+                select(talk(self.line, self.cards), tell_news(self.line, self.cards)).await;
         }
     }
 }
@@ -349,18 +322,18 @@ impl Drop for Quits<'_> {
     }
 }
 
-async fn talk(line: &Line, cards: &Cards, from: &mut impl EndpointOut, to: &mut impl EndpointIn) -> Gone {
+async fn talk(line: &Line<'_>, cards: &Cards) -> Gone {
     let mut packet = [0; PACKET];
     loop {
         // An answer goes out before the next message comes in, so there is never more than one.
         let next = cards.table.borrow_mut().outbox.take(&mut packet);
         if let Some(length) = next {
-            if line.while_here(to.write_transfer(&packet[..length], false)).await.is_err() {
+            if line.write(End::to_computer(TO_COMPUTER), &packet[..length]).await.is_err() {
                 return Gone;
             }
             continue;
         }
-        let read = line.while_here(from.read_transfer(&mut packet));
+        let read = line.read(End::from_computer(FROM_COMPUTER), &mut packet);
         let has_answer = cards.until(|table| table.outbox.sent.map(|_| ()));
         match select3(read, has_answer, Timer::after(ASKS_FOR_TIME)).await {
             Either3::First(Ok(length)) => cards.hear(&packet[..length]),
@@ -371,25 +344,53 @@ async fn talk(line: &Line, cards: &Cards, from: &mut impl EndpointOut, to: &mut 
     }
 }
 
-async fn tell_news(line: &Line, cards: &Cards, to: &mut impl EndpointIn) -> Gone {
+async fn tell_news(line: &Line<'_>, cards: &Cards) -> Gone {
     loop {
         let news = cards.until(|table| table.reader.news()).await;
-        if line.while_here(to.write_transfer(&news, false)).await.is_err() {
+        if line.write(End::to_computer(NEWS), &news).await.is_err() {
             return Gone;
         }
     }
 }
 
-impl Role for Cards {
-    fn begins(&self) {
-        self.starts_over();
+impl<'d> CardReaderState<'d> {
+    pub const fn new(identity: &'d UsbIdentity, cards: &'d Cards) -> Self {
+        Self { identity, cards }
+    }
+}
+
+impl Role for CardReaderState<'_> {
+    fn looks(&self) -> Looks<'_> {
+        let UsbIdentity { vendor, product, manufacturer, name } = self.identity;
+        Looks {
+            vendor: *vendor,
+            product: *product,
+            release: RELEASE,
+            class: [0; 3],
+            texts: [manufacturer.as_str(), name.as_str(), ""],
+            power: 500,
+            can_wake: false,
+            is_for_windows: false,
+        }
     }
 
-    fn told(&self, _: &Line, request: Request, _: &[u8]) -> Option<()> {
-        if !hid::is_of_class(request) || request.request != ABORT {
+    fn parts(&self, page: &mut Page<'_>) {
+        page.interface(CLASS, 3, 0);
+        page.put(&self.cards.commands.descriptor());
+        page.end(End::to_computer(TO_COMPUTER), Kind::Bulk, PACKET as u16, INTERVAL, 2);
+        page.end(End::from_computer(FROM_COMPUTER), Kind::Bulk, PACKET as u16, INTERVAL, 2);
+        page.end(End::to_computer(NEWS), Kind::Interrupt, 8, NEWS_MS, 1);
+    }
+
+    fn begins(&self) {
+        self.cards.starts_over();
+    }
+
+    fn told(&self, _: &Line<'_>, request: Request, _: &[u8]) -> Option<()> {
+        if !request.is_of_class(0) || request.request != ABORT {
             return None;
         }
-        self.change(|Table { reader, outbox, .. }| {
+        self.cards.change(|Table { reader, outbox, .. }| {
             // The answer is on its way, so there is nothing to stop any more.
             if outbox.sent.is_some_and(|sent| sent > 0) {
                 return None;
@@ -402,13 +403,12 @@ impl Role for Cards {
         })
     }
 
-    fn asked<'a>(&'a self, request: Request, room: &'a mut [u8]) -> Option<&'a [u8]> {
-        if !hid::is_of_class(request) {
+    fn asked(&self, request: Request, page: &mut Page<'_>) -> Option<()> {
+        if !request.is_of_class(0) {
             return None;
         }
-        let room = room.first_chunk_mut()?;
-        *room = asked(request.request)?;
-        Some(room)
+        page.put(&asked(request.request)?);
+        Some(())
     }
 }
 

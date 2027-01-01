@@ -23,7 +23,7 @@ use oxiflipper_device::{
 use oxiflipper_link::Program;
 use oxiflipper_programs::{Typist, Wants};
 use oxiflipper_protocol::oxi::ActorWay;
-use oxiflipper_usb::Plug;
+use oxiflipper_usb::{Plug, Serial};
 
 use crate::{
     arena::Arena,
@@ -37,7 +37,7 @@ use crate::{
         tester::Tester,
         updating::Updating,
     },
-    usb::{self, Serial},
+    usb,
 };
 
 const PACKET: usize = 64;

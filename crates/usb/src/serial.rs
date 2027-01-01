@@ -1,66 +1,80 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::{array, cell::Cell};
+use core::cell::Cell;
 
 use embassy_futures::select::select;
-use embassy_usb::{
-    Builder,
-    class::cdc_acm::{LineCoding, ParityType, StopBits},
-    control::{Recipient, Request, RequestType},
-    driver::{Driver, EndpointIn, EndpointOut, EndpointType},
-};
 use oxiflipper_hid::Name;
 
 use crate::{
-    Device, Gone, Line, MANUFACTURER, Room, VENDOR,
-    device::{Role, add_in, add_out, config, settle},
+    End, Gone, Kind, Line, MANUFACTURER, RELEASE, Room, VENDOR,
+    device::{Looks, Request, Role},
+    line::PACKET,
+    page::Page,
 };
 
 /// ST's for a serial port. Programs find the Flipper by it and by [`VENDOR`].
 const PRODUCT: u16 = 0x5740;
 
-const COMMUNICATIONS: u8 = 0x02;
-const MODEM: u8 = 0x02;
-const DATA: u8 = 0x0A;
-/// The type of the class's own descriptors, of which the version comes first.
-const FUNCTIONAL: u8 = 0x24;
-const VERSION: [u8; 3] = [0x00, 0x10, 0x01];
-/// The port says that it can do nothing beyond moving bytes. It takes the line's settings all the same, as Momentum's
-/// does, and a break it does not.
-const CAN: [u8; 2] = [0x02, 0x00];
+const COMMUNICATIONS: [u8; 3] = [0x02, 0x02, 0];
+const DATA: [u8; 3] = [0x0A, 0, 0];
+/// For the news of a modem, of which there are none.
+const NEWS_PACKET: u16 = 8;
+const NEWS_INTERVAL: u8 = 255;
+/// A bulk endpoint has two, so that one goes while the other is made.
+const PLACES: u8 = 2;
 
 const SET_LINE_CODING: u8 = 0x20;
 const GET_LINE_CODING: u8 = 0x21;
 const SET_SIGNALS: u8 = 0x22;
 
-/// What moves in one packet, in either direction.
-const PACKET: usize = 64;
-/// For the news of a modem, of which there are none.
-const NEWS_PACKET: u16 = 8;
-const NEWS_INTERVAL: u8 = 255;
-
 /// One serial port. Whoever has it can give its parts to jobs that go on at the same time.
-pub struct Serial<'d, D: Driver<'d>> {
-    pub reader: Reader<'d, D>,
-    pub writer: Writer<'d, D>,
+pub struct Serial<'d> {
+    pub reader: Reader<'d>,
+    pub writer: Writer<'d>,
     pub signals: Signals<'d>,
 }
 
-pub struct Reader<'d, D: Driver<'d>> {
-    endpoint: D::EndpointOut,
-    line: &'d Line,
+pub struct Reader<'d> {
+    line: &'d Line<'d>,
+    end: End,
 }
 
-pub struct Writer<'d, D: Driver<'d>> {
-    endpoint: D::EndpointIn,
-    line: &'d Line,
+pub struct Writer<'d> {
+    line: &'d Line<'d>,
+    end: End,
 }
 
 /// What the program at the computer says about the line, next to what it sends.
 #[derive(Clone, Copy)]
 pub struct Signals<'d> {
-    line: &'d Line,
+    line: &'d Line<'d>,
     port: &'d Port,
+}
+
+/// How the bytes are on a line, as the program chose it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct LineCoding {
+    /// In bits of each second.
+    pub speed: u32,
+    pub stop_bits: StopBits,
+    pub parity: ParityType,
+    pub data_bits: u8,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum StopBits {
+    One,
+    OnePointFive,
+    Two,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ParityType {
+    None,
+    Odd,
+    Even,
+    Mark,
+    Space,
 }
 
 /// How the program wants the line to be, for a UART behind the port.
@@ -89,10 +103,11 @@ pub struct Visit<'d> {
     number: u32,
 }
 
-pub struct SerialState<const PORTS: usize> {
+pub struct SerialState {
     name: Name<16>,
     number: Name<16>,
-    ports: [Port; PORTS],
+    ports: [Port; 2],
+    count: u8,
 }
 
 struct Port {
@@ -107,64 +122,79 @@ struct Port {
 /// nobody follows them, and then the last is what counts.
 const CHANGES: usize = 4;
 
-impl<const PORTS: usize> Default for SerialState<PORTS> {
+impl Default for LineCoding {
     fn default() -> Self {
-        let coding = LineCoding::new(115_200, StopBits::One, ParityType::None, 8);
-        let wanted = Wanted { coding, is_ready: false, asks_to_send: false };
-        let ports = array::from_fn(|_| Port {
-            wanted: Cell::new(wanted),
-            visits: Cell::new(0),
-            raised: Cell::new(([Raised::default(); _], 0)),
-        });
-        Self { name: Name::EMPTY, number: Name::EMPTY, ports }
+        Self { speed: 115_200, stop_bits: StopBits::One, parity: ParityType::None, data_bits: 8 }
     }
 }
 
-impl<'d, D: Driver<'d>> Serial<'d, D> {
-    /// As many ports as the room has: one, or two of which the first is the command line. The name is the Flipper's.
-    pub fn start<const PORTS: usize>(
-        driver: D,
-        room: &'d mut Room<'d, SerialState<PORTS>>,
-        name: Option<&str>,
-    ) -> (Device<'d, D>, [Self; PORTS]) {
-        const { assert!(PORTS == 1 || PORTS == 2) };
-        room.state.name = Name::new(name.unwrap_or("Flipper"));
-        room.state.number = Name::new("flip_");
-        room.state.number.push(name.unwrap_or(""));
-        let (line, state) = (&room.line, &room.state);
-
-        let mut config = config(VENDOR, PRODUCT);
-        config.manufacturer = Some(MANUFACTURER);
-        config.product = Some(state.name.as_str());
-        config.serial_number = Some(state.number.as_str());
-        let mut builder = room.pages.builder(driver, config);
-        let ports = array::from_fn(|index| Self::add(&mut builder, line, &state.ports[index], index as u8));
-        (Device::new(builder, line, &mut room.requests, Some(state)), ports)
+impl LineCoding {
+    /// As it comes from the computer. What no line has is taken for the usual.
+    pub const fn from_bytes([a, b, c, d, stop, parity, data_bits]: [u8; 7]) -> Self {
+        let stop_bits = match stop {
+            1 => StopBits::OnePointFive,
+            2 => StopBits::Two,
+            _ => StopBits::One,
+        };
+        let parity = match parity {
+            1 => ParityType::Odd,
+            2 => ParityType::Even,
+            3 => ParityType::Mark,
+            4 => ParityType::Space,
+            _ => ParityType::None,
+        };
+        Self { speed: u32::from_le_bytes([a, b, c, d]), stop_bits, parity, data_bits }
     }
 
-    /// The endpoints are numbered as there: 1 and 2 for the data of the first port, and 3 for its news.
-    fn add(builder: &mut Builder<'d, D>, line: &'d Line, port: &'d Port, index: u8) -> Self {
-        let (talk, data) = (index * 2, index * 2 + 1);
-        let endpoint = index * 3 + 1;
+    pub const fn to_bytes(self) -> [u8; 7] {
+        let [a, b, c, d] = self.speed.to_le_bytes();
+        [a, b, c, d, self.stop_bits as u8, self.parity as u8, self.data_bits]
+    }
+}
 
-        let mut function = builder.function(COMMUNICATIONS, MODEM, 0);
-        let mut interface = function.interface();
-        let mut it = interface.alt_setting(COMMUNICATIONS, MODEM, 0, None);
-        it.descriptor(FUNCTIONAL, &VERSION);
-        it.descriptor(FUNCTIONAL, &[0x01, 0x00, data]);
-        it.descriptor(FUNCTIONAL, &CAN);
-        it.descriptor(FUNCTIONAL, &[0x06, talk, data]);
-        add_in(&mut it, endpoint + 2, EndpointType::Interrupt, NEWS_PACKET, NEWS_INTERVAL);
-
-        let mut interface = function.interface();
-        let mut it = interface.alt_setting(DATA, 0, 0, None);
-        let from_computer = add_out(&mut it, endpoint, EndpointType::Bulk, PACKET as u16, 1);
-        let to_computer = add_in(&mut it, endpoint + 1, EndpointType::Bulk, PACKET as u16, 1);
+impl SerialState {
+    /// One port, or two of which the first is the command line. The name is the Flipper's.
+    pub fn new(name: Option<&str>, has_two: bool) -> Self {
+        let mut number = Name::new("flip_");
+        number.push(name.unwrap_or(""));
         Self {
-            reader: Reader { endpoint: from_computer, line },
-            writer: Writer { endpoint: to_computer, line },
-            signals: Signals { line, port },
+            name: Name::new(name.unwrap_or("Flipper")),
+            number,
+            ports: [const { Port::new() }; _],
+            count: 1 + has_two as u8,
         }
+    }
+
+    /// The port whose first interface this is for.
+    fn port(&self, request: Request) -> Option<&Port> {
+        if !request.is_of_class(request.index) || !request.index.is_multiple_of(2) {
+            return None;
+        }
+        self.ports.iter().take(self.count.into()).nth(usize::from(request.index / 2))
+    }
+}
+
+impl<'d> Serial<'d> {
+    pub fn first(room: &'d Room<'d, SerialState>) -> Self {
+        let [port, _] = Self::both(room);
+        port
+    }
+
+    /// The second moves nothing when the room has only one.
+    ///
+    /// The endpoints are numbered as there: 1 and 2 for the data of the first port, and 3 for its news.
+    pub fn both(room: &'d Room<'d, SerialState>) -> [Self; 2] {
+        let line = &room.line;
+        let [first, second] = &room.role.ports;
+        [(first, 1), (second, 4)].map(|(port, number)| Self {
+            reader: Reader { line, end: End::from_computer(number) },
+            writer: Writer { line, end: End::to_computer(number + 1) },
+            signals: Signals { line, port },
+        })
+    }
+
+    pub(crate) const fn ends(&self) -> [End; 2] {
+        [self.reader.end, self.writer.end]
     }
 
     /// Gives each program that opens the port one session, which is dropped when the program closes it. A program that is
@@ -180,26 +210,45 @@ impl<'d, D: Driver<'d>> Serial<'d, D> {
     }
 }
 
-impl<const PORTS: usize> SerialState<PORTS> {
-    /// The port whose first interface this is for.
-    fn port(&self, request: Request) -> Option<&Port> {
-        if (request.request_type, request.recipient) != (RequestType::Class, Recipient::Interface)
-            || !request.index.is_multiple_of(2)
-        {
-            return None;
+impl Role for SerialState {
+    fn looks(&self) -> Looks<'_> {
+        Looks {
+            vendor: VENDOR,
+            product: PRODUCT,
+            release: RELEASE,
+            class: Looks::IN_GROUPS,
+            texts: [MANUFACTURER, self.name.as_str(), self.number.as_str()],
+            power: 500,
+            can_wake: false,
+            is_for_windows: false,
         }
-        self.ports.get(usize::from(request.index / 2))
     }
-}
 
-impl<const PORTS: usize> Role for SerialState<PORTS> {
+    fn parts(&self, page: &mut Page<'_>) {
+        for port in 0..self.count {
+            let (talk, data, number) = (port * 2, port * 2 + 1, port * 3 + 1);
+            page.group(2, COMMUNICATIONS);
+            page.interface(COMMUNICATIONS, 1, 0);
+            page.put(&[5, 0x24, 0x00, 0x10, 0x01]);
+            page.put(&[5, 0x24, 0x01, 0x00, data]);
+            // The port says that it can do nothing beyond moving bytes. It takes the line's settings all the same, as
+            // Momentum's does, and a break it does not.
+            page.put(&[4, 0x24, 0x02, 0x00]);
+            page.put(&[5, 0x24, 0x06, talk, data]);
+            page.end(End::to_computer(number + 2), Kind::Interrupt, NEWS_PACKET, NEWS_INTERVAL, 1);
+            page.interface(DATA, 2, 0);
+            page.end(End::from_computer(number), Kind::Bulk, PACKET as u16, 1, PLACES);
+            page.end(End::to_computer(number + 1), Kind::Bulk, PACKET as u16, 1, PLACES);
+        }
+    }
+
     fn reset(&self) {
         for port in &self.ports {
             port.signal(0);
         }
     }
 
-    fn told(&self, line: &Line, request: Request, data: &[u8]) -> Option<()> {
+    fn told(&self, line: &Line<'_>, request: Request, data: &[u8]) -> Option<()> {
         let port = self.port(request)?;
         match request.request {
             SET_LINE_CODING => {
@@ -213,18 +262,24 @@ impl<const PORTS: usize> Role for SerialState<PORTS> {
         Some(())
     }
 
-    fn asked<'a>(&'a self, request: Request, room: &'a mut [u8]) -> Option<&'a [u8]> {
-        let port = self.port(request)?;
-        if request.request != GET_LINE_CODING {
-            return None;
-        }
-        let room = room.first_chunk_mut()?;
-        *room = port.wanted.get().coding.to_bytes();
-        Some(room)
+    fn asked(&self, request: Request, page: &mut Page<'_>) -> Option<()> {
+        let port = self.port(request).filter(|_| request.request == GET_LINE_CODING)?;
+        page.put(&port.wanted.get().coding.to_bytes());
+        Some(())
     }
 }
 
 impl Port {
+    const fn new() -> Self {
+        let coding = LineCoding { speed: 115_200, stop_bits: StopBits::One, parity: ParityType::None, data_bits: 8 };
+        let raised = Raised { is_ready: false, asks_to_send: false };
+        Self {
+            wanted: Cell::new(Wanted { coding, is_ready: false, asks_to_send: false }),
+            visits: Cell::new(0),
+            raised: Cell::new(([raised; _], 0)),
+        }
+    }
+
     fn signal(&self, bits: u16) {
         let before = self.wanted.get();
         let now = Wanted { is_ready: bits & 1 != 0, asks_to_send: bits & 2 != 0, ..before };
@@ -253,11 +308,11 @@ impl Wanted {
     }
 }
 
-impl<'d, D: Driver<'d>> Reader<'d, D> {
+impl Reader<'_> {
     /// What came in one packet, which is never nothing. Dropped before it ends, it leaves the packet for the next.
     pub async fn read(&mut self, buffer: &mut [u8; PACKET]) -> Result<usize, Gone> {
         loop {
-            let length = self.line.while_here(self.endpoint.read_transfer(buffer)).await?;
+            let length = self.line.read(self.end, buffer).await?;
             if length > 0 {
                 return Ok(length);
             }
@@ -265,25 +320,29 @@ impl<'d, D: Driver<'d>> Reader<'d, D> {
     }
 }
 
-impl<'d, D: Driver<'d>> Writer<'d, D> {
+impl Writer<'_> {
     /// Ends when the last packet has a place in the hardware. The computer gets all of it without waiting for more, unless
     /// the port goes away first: see [`settle`](Self::settle).
     pub async fn write(&mut self, bytes: &[u8]) -> Result<(), Gone> {
         if bytes.is_empty() {
             return Ok(());
         }
-        self.line.while_here(self.endpoint.write_transfer(bytes, true)).await
+        self.line.write(self.end, bytes).await?;
+        if bytes.len().is_multiple_of(PACKET) {
+            self.line.write(self.end, &[]).await?;
+        }
+        Ok(())
     }
 
     /// Ends when the computer has taken all that was written, so do it before the port goes away. When nobody listens it
     /// may never end.
     pub async fn settle(&mut self) -> Result<(), Gone> {
-        settle(self.line, &mut self.endpoint).await
+        self.line.settle(self.end).await
     }
 }
 
 impl<'d> Signals<'d> {
-    pub(crate) const fn line(&self) -> &'d Line {
+    pub(crate) const fn line(&self) -> &'d Line<'d> {
         self.line
     }
 

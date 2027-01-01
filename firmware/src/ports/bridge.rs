@@ -8,7 +8,8 @@
 
 use core::{
     cell::Cell,
-    future::poll_fn,
+    future::{pending, poll_fn},
+    pin::pin,
     task::{Context, Poll, ready},
 };
 
@@ -17,7 +18,7 @@ use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_bridge::{Came, Hears, Lost, Own, START, Speaks, Tally, Wire};
 use oxiflipper_header::{Line, Parts, Pin};
 use oxiflipper_ports::{Bridge, BridgeNews, Computer, Holder, SerialBridge, Taken, WakerSlot};
-use oxiflipper_usb::{By, Gone, LAST_WORDS, Raised, State, User};
+use oxiflipper_usb::{By, Raised, Serial, SerialState, State, User};
 
 use super::{
     pins::wired,
@@ -31,7 +32,7 @@ use crate::{
         serial::{self, AWAY, Closed, Port, Which},
     },
     placed::Placed,
-    platform::cable::{Claim, Guest, Role, Stage, Users},
+    platform::cable::{Claim, CommandLine, Guest, Role, Stage, Users},
     usb,
 };
 
@@ -41,12 +42,6 @@ const NAME: &str = "USB-UART";
 /// How long the computer goes on seeing the adapter after its job, so that one with another setting finds the program at
 /// the computer still there. Whoever wants the cable has it at once.
 const STAYS: Duration = Duration::from_secs(1);
-
-/// The command line on the first of two ports.
-pub trait CommandLine {
-    /// Goes on for as long as a program has the port open, and may be dropped wherever it is.
-    async fn session(&self, port: &mut usb::Serial<'_>, guest: &Guest<'_>);
-}
 
 /// What the device is on the cable while it is an adapter. There is one, for good.
 pub struct Adapter<C> {
@@ -101,7 +96,7 @@ impl<C> Adapter<C> {
     }
 
     /// Between the pins and this port, one job after the other.
-    async fn adapt(&self, port: &mut usb::Serial<'_>) -> ! {
+    async fn adapt(&self, port: &mut Serial<'_>) -> ! {
         loop {
             let Work { how, header } = self.until(|work| work).await;
             match Pins::open(&header, &how) {
@@ -126,58 +121,30 @@ impl<C> Adapter<C> {
             }
         }
     }
-
-    async fn alone(&self, port: &mut usb::Serial<'_>) {
-        select(self.users.recalled(), self.adapt(port)).await;
-        // What came from the pins last still arrives, if somebody listens.
-        select(port.writer.settle(), Timer::after(LAST_WORDS)).await;
-    }
-}
-
-impl<C: CommandLine> Adapter<C> {
-    async fn beside(&self, first: &mut usb::Serial<'_>, second: &mut usb::Serial<'_>) {
-        select3(self.users.recalled(), self.adapt(second), self.answer(first)).await;
-        let settle = async {
-            _ = first.writer.settle().await;
-            _ = second.writer.settle().await;
-        };
-        select(settle, Timer::after(LAST_WORDS)).await;
-    }
-
-    /// The command line, but for when the device is locked and the person did not allow it then.
-    async fn answer(&self, port: &mut usb::Serial<'_>) -> ! {
-        loop {
-            let session = async |port: &mut usb::Serial<'_>| self.command_line.session(port, &self.users.guest()).await;
-            select(self.users.closed(), port.serve(session)).await;
-            // What is said to it meanwhile is not there any more when it opens.
-            let refuse = async {
-                let mut packet = [0; _];
-                loop {
-                    if let Err(Gone) = port.reader.read(&mut packet).await {
-                        port.signals.here().await;
-                    }
-                }
-            };
-            select(self.users.opened(), refuse).await;
-        }
-    }
 }
 
 impl<C: CommandLine> Role for Adapter<C> {
-    fn play<'s>(&'s self, mut stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
-        if self.is_second.get() {
-            Placed::new(arena, || async move {
-                let job = async |[mut first, mut second]: [usb::Serial<'_>; 2]| {
-                    self.beside(&mut first, &mut second).await;
+    fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
+        Placed::new(arena, || async move {
+            let is_second = self.is_second.get();
+            let room = stage.room(SerialState::new(self.name, is_second));
+            let job = async {
+                let mut ports = Serial::both(&room);
+                let [first, second] = &mut ports;
+                let (own, other) = if is_second { (second, Some(first)) } else { (first, None) };
+                let console = async {
+                    let Some(port) = other else { pending().await };
+                    let session = async |port: &mut Serial<'_>, guest: &Guest<'_>| {
+                        self.command_line.session(port, guest).await;
+                    };
+                    usb::beside(self.users, port, session).await
                 };
-                usb::serial(&mut stage, self.name, job).await;
-            })
-        } else {
-            Placed::new(arena, || async move {
-                let job = async |[mut port]: [usb::Serial<'_>; 1]| self.alone(&mut port).await;
-                usb::serial(&mut stage, self.name, job).await;
-            })
-        }
+                select3(self.users.recalled(), self.adapt(own), console).await;
+                // What came from the pins last still arrives, if somebody listens.
+                usb::settle(&mut ports).await;
+            };
+            stage.play(&room, pin!(job)).await;
+        })
     }
 }
 

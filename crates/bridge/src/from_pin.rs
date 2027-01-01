@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use embassy_time::{Duration, with_timeout};
-use oxiflipper_usb::{Driver, Writer};
+use oxiflipper_usb::Writer;
 
 use crate::{Came, Hears, Tally};
 
@@ -26,7 +26,7 @@ impl<'t> FromPin<'t> {
     }
 
     /// When it was dropped anywhere, it goes on with the same byte.
-    pub async fn pass<'d, D: Driver<'d>>(&mut self, hears: &mut impl Hears, writer: &mut Writer<'d, D>) -> ! {
+    pub async fn pass(&mut self, hears: &mut impl Hears, writer: &mut Writer<'_>) -> ! {
         loop {
             while self.count == 0 {
                 match hears.hear(&mut self.packet).await {

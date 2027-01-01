@@ -18,13 +18,13 @@ use embassy_time::{Duration, Timer};
 use oxiflipper_bridge::{Came, Hears, Lost, Own, START, Speaks, Tally, Wire};
 use oxiflipper_header::Line;
 use oxiflipper_ports::{Bridge, Computer, Uart};
-use oxiflipper_usb::{LineCoding, ParityType, Raised, Room, Serial, StopBits};
+use oxiflipper_usb::{Device, LineCoding, Raised, Room, Serial, SerialState};
 
 #[path = "../../usb/tests/computer/mod.rs"]
 #[expect(dead_code, reason = "the tests of the roles use the rest")]
 mod computer;
 
-use computer::{Cable, Driver, run};
+use computer::{Cable, run};
 
 const HOW: Bridge = Bridge {
     uart: Uart::First,
@@ -92,8 +92,8 @@ fn with(pins: &Pins, tally: &Tally, raise: impl FnMut(Raised), work: impl AsyncF
 fn with_own(pins: &Pins, tally: &Tally, own: &Own, raise: impl FnMut(Raised), work: impl AsyncFnOnce(&Cable)) {
     run(async {
         let cable = Cable::default();
-        let mut room = Room::default();
-        let (mut device, [mut port]) = Serial::start(Driver(cable.clone()), &mut room, None);
+        let room = Room::new(&cable, SerialState::new(None, false));
+        let (mut device, mut port) = (Device::new(&room), Serial::first(&room));
         let mut wire = Port(Side(pins), Side(pins));
         let adapter = oxiflipper_bridge::run(&mut port, &mut wire, raise, &HOW, tally, own);
         let computer = async {
@@ -112,7 +112,7 @@ fn pins() -> Pins {
 }
 
 async fn ask_for(cable: &Cable, speed: u32) {
-    let coding = LineCoding::new(speed, StopBits::One, ParityType::None, 8);
+    let coding = LineCoding { speed, ..LineCoding::default() };
     cable.tell(0x21, 0x20, 0, 0, &coding.to_bytes()).await.unwrap();
 }
 

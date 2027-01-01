@@ -43,7 +43,7 @@ use oxiflipper_ui::{
     App as _, Area as _, BadCard, Ending, Order, Permit, Place, SdCard, Settings, Shell, Ticket, Told, Work as _,
     settings::LockAfter,
 };
-use oxiflipper_usb::{By, Gone, User};
+use oxiflipper_usb::{By, Gone, Serial, User};
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
@@ -149,7 +149,6 @@ use platform::{
 use ports::{clock::Ticking, disk::DiskRole, files::OwnDesk};
 use rooms::{Erased, Rooms, Shelves};
 use shared::Shared;
-use usb::Serial;
 
 // As the catalog, which has all of them: those that are only begun do not fit on the device together.
 oxiflipper_ui::areas! {

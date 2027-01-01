@@ -7,7 +7,6 @@ use core::{
 
 use embassy_futures::select::{Either3, select3};
 use embassy_time::{Duration, Instant, Timer};
-use embassy_usb::{class::msc::device::AsyncBlockDevice, driver::Driver};
 use oxiflipper_design::Text;
 use oxiflipper_hid::{DiskIdentity, Name, UsbIdentity};
 use oxiflipper_ports::{
@@ -16,9 +15,11 @@ use oxiflipper_ports::{
 };
 use oxiflipper_storage::Error;
 
-use crate::{By, Claim, Disk, DiskNumber, Ended, State, User, Users};
+use crate::{
+    By, Claim, Disk, DiskNumber, Ended, State, User, Users,
+    disk::{BLOCK, Blocks},
+};
 
-const BLOCK: usize = 512;
 /// How often to look whether the card is still there. The one who has the card notices it as often.
 const LOOK: Duration = Duration::from_millis(200);
 /// How long the computer has to hear that a block failed, before the disk goes away.
@@ -140,9 +141,9 @@ impl Loan<'_> {
 
     /// Lets the computer have the file until it is over. That can be before the cable is somebody else's: then
     /// `is_recalled` ends, and what the computer was writing still arrives. The buffer is as for [`Disk::serve`].
-    pub async fn serve<'d, D: Driver<'d>>(
+    pub async fn serve(
         &self,
-        disk: &mut Disk<'d, D>,
+        disk: &mut Disk<'_>,
         file: &mut impl ImageFile,
         is_there: impl Fn() -> bool,
         buffer: &mut [u8],
@@ -220,22 +221,16 @@ impl<F: ImageFile> Door<'_, F> {
     }
 }
 
-impl<F: ImageFile> AsyncBlockDevice for Door<'_, F> {
-    type Error = Error;
-
-    fn block_size(&self) -> u32 {
-        BLOCK as u32
-    }
-
-    fn block_count(&self) -> u32 {
+impl<F: ImageFile> Blocks for Door<'_, F> {
+    fn count(&self) -> u32 {
         u32::try_from(self.file.size() / BLOCK as u64).unwrap_or(u32::MAX)
     }
 
-    fn is_write_protected(&self) -> bool {
+    fn is_read_only(&self) -> bool {
         self.is_read_only
     }
 
-    async fn read_blocks(&mut self, first: u32, into: &mut [u8]) -> Result<(), Error> {
+    async fn read(&mut self, first: u32, into: &mut [u8]) -> Result<(), Error> {
         self.last_use.set(None);
         let read = self.file.read(u64::from(first) * BLOCK as u64, into).await;
         if self.done(read)? < into.len() {
@@ -245,16 +240,11 @@ impl<F: ImageFile> AsyncBlockDevice for Door<'_, F> {
         Ok(())
     }
 
-    async fn write_blocks(&mut self, first: u32, bytes: &[u8]) -> Result<(), Error> {
+    async fn write(&mut self, first: u32, bytes: &[u8]) -> Result<(), Error> {
         self.last_use.set(None);
         let written = self.file.write(u64::from(first) * BLOCK as u64, bytes).await;
         self.done(written)?;
         self.loan.change(|table| table.passed.written += bytes.len() as u64);
-        Ok(())
-    }
-
-    /// Nothing waits anywhere.
-    async fn flush(&mut self) -> Result<(), Error> {
         Ok(())
     }
 }
