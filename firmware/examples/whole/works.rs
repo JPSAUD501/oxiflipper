@@ -222,7 +222,10 @@ pub async fn work(running: &Running<'_>, order: &Order<Work>, held: Option<&mut 
     on_card!(Look, |doing| look(doing, card));
     on_card!(Update, |doing| update(doing, card));
     on_card!(Diagnostics, |doing| crate::diagnostics::work(doing, card));
-    here!(Home, |work, tell| home(work, &changes, stop, tell, world, card));
+    if let Some(work) = order.work.look::<area::Home>() {
+        let telling = order.work.telling::<area::Home>(running.tell());
+        return placed(arena, || home(work, &changes, stop, &telling, world, card)).await;
+    }
     here!(Settings, |work, tell| settings(work, stop, tell, world, card));
     here!(Connection, |work, tell| connection(work, permit, stop, tell, world));
     here!(Parts, |work, tell| parts(work, permit, stop, tell, world, card));
@@ -574,7 +577,7 @@ async fn update(mut doing: Doing<'_, area::Update>, card: &dyn Card) -> Ending {
 /// How many things at once the first screen, the settings and the connections find.
 const AT_ONCE: usize = 8;
 
-async fn mine(doing: Doing<'_, area::Mine>, card: &dyn Card) -> Ending {
+async fn mine(mut doing: Doing<'_, area::Mine>, card: &dyn Card) -> Ending {
     let shelf = doing.world.mods;
     doing.go(MinePorts { files: Files::new(card), shelf, has: &catalog_has }).await
 }
@@ -583,19 +586,20 @@ async fn home(
     work: &oxiflipper_area_home::Work,
     changes: &Changes<'_, Order<Work>>,
     stop: &Stop,
-    tell: Tell<'_, oxiflipper_area_home::Found>,
+    hears: &dyn Hears<oxiflipper_area_home::Found>,
     world: &World,
     card: &dyn Card,
 ) -> Ending {
     use oxiflipper_area_home::{Found, Work as Wants, run};
-    let mut files = Files::new(card);
-    if let Wants::Play(play) = work {
+    if let Wants::Play(first) = work {
         let takes = later(changes, |work| match work.look::<area::Home>()? {
             Wants::Play(play) => Some(play.clone()),
             _ => None,
         });
-        return crate::dolphin::work(play, &takes, &mut files, world.random, stop, &tell).await;
+        let job = crate::dolphin::Job { first, takes: &takes, card, random: world.random, stop, hears };
+        return crate::dolphin::work(job, world.arena, world.keeper).await;
     }
+    let (mut files, tell) = (Files::new(card), Tell::new(hears));
     let mut mods = Mods::new(world.mods);
     let has = |name: &str| catalog_has(name);
     let outbox = oxiflipper_app::Outbox::<Found, AT_ONCE>::new();

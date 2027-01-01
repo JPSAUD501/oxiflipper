@@ -58,6 +58,7 @@ oxiflipper-app-nfc.workspace = true
 oxiflipper-archive.workspace = true
 oxiflipper-area-diagnostics = { path = "../areas/diagnostics" }
 oxiflipper-area-files = { path = "../areas/files" }
+oxiflipper-area-home = { path = "../areas/home" }
 oxiflipper-area-infrared = { path = "../areas/infrared" }
 oxiflipper-area-login = { path = "../areas/login" }
 oxiflipper-area-look = { path = "../areas/look" }
@@ -128,7 +129,6 @@ oxiflipper-area-computer = { path = "../areas/computer" }
 oxiflipper-area-connection = { path = "../areas/connection" }
 oxiflipper-area-files = { path = "../areas/files" }
 oxiflipper-area-find = { path = "../areas/find" }
-oxiflipper-area-home = { path = "../areas/home" }
 oxiflipper-area-ibutton = { path = "../areas/ibutton" }
 oxiflipper-area-mods = { path = "../areas/mods" }
 oxiflipper-area-parts = { path = "../areas/parts" }
