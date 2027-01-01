@@ -4,23 +4,34 @@
 //! functions in the flash directly, and its memory is free again when the errand is over. How `cargo cut` makes the two
 //! out of one program, and what belongs in a piece, is in docs/architecture/pieces.md.
 //!
-//! Only a [`Loaded`] runs one, and only [`load`] gives that. The firmware leads to a piece in no other way, so the linker
-//! leaves it out. A program that `cargo cut` does not make has no files for its pieces, so there they are in the flash.
+//! Only a [`Loaded`] runs one, and only [`load`] and [`Brought::of`] give that. The firmware leads to a piece in no other
+//! way, so the linker leaves it out. A program that `cargo cut` does not make has no files for its pieces, so there they are
+//! in the flash.
 
 #![cfg_attr(not(cut), allow(dead_code, reason = "what reads a piece is only for a program that has them on the card"))]
 
-use core::{alloc::Layout, arch::asm, future::Future, mem, ptr::NonNull};
+use core::{
+    alloc::Layout,
+    arch::asm,
+    future::Future,
+    marker::PhantomData,
+    mem,
+    pin::Pin,
+    ptr::{self, NonNull},
+    task::{Context, Poll},
+};
 
 use oxiflipper_firmware_modules::Begun;
 use oxiflipper_modules::{ALIGN, Build, Listed, Manifest, Refusal};
 use oxiflipper_stays::Stays;
 use oxiflipper_storage::Error;
 
+#[cfg(cut)]
+use crate::kept::Kept;
 use crate::{
     arena::{Arena, Block, Noted},
     card::Keeper,
     from_card::FromCard,
-    kept::Kept,
     loader::read_code,
 };
 
@@ -112,7 +123,7 @@ unsafe fn begin<P: Piece>(place: NonNull<u8>, job: P::Job<'static>) -> NonNull<D
 /// Makes a type a [`Piece`] of its own, with the name of its file. What `owns` names is only for it: when something of these
 /// files is in the firmware too, `cargo cut` says which, and who called it.
 macro_rules! piece {
-    ($Piece:ty, $name:literal, owns $($file:literal)+) => {
+    ($Piece:ty, $name:literal, owns $($file:literal)*) => {
         impl $crate::piece::Cut for $Piece {
             fn record() -> &'static $crate::piece::Record {
                 #[unsafe(export_name = concat!($name, ".record"))]
@@ -135,7 +146,7 @@ macro_rules! piece {
                 #[unsafe(link_section = concat!(".rodata.", $name))]
                 static HEAD: $crate::piece::Head<$Piece> = $crate::piece::Head::new();
 
-                const WORDS: &str = concat!($($file, "\n"),+);
+                const WORDS: &str = concat!($($file, "\n"),*);
                 #[unsafe(export_name = concat!($name, ".owns"))]
                 #[unsafe(link_section = concat!(".rodata.", $name, ".owns"))]
                 static OWNS: [u8; WORDS.len()] = *WORDS.as_bytes().first_chunk().unwrap();
@@ -156,11 +167,36 @@ macro_rules! piece {
 }
 pub(crate) use piece;
 
-/// A piece that is in memory, checked and ready to run once.
-pub struct Loaded<P: Piece> {
-    head: NonNull<Head<P>>,
+/// Which piece, for whoever brings any of them.
+#[derive(Clone, Copy)]
+pub struct Name {
+    record: &'static Record,
+    /// Where it is in the flash, and what its errand takes.
+    #[cfg(not(cut))]
+    head: (NonNull<u8>, usize, usize),
+}
+
+impl Name {
+    pub fn of<P: Piece>() -> Self {
+        #[cfg(not(cut))]
+        let head = P::head();
+        Self {
+            record: P::record(),
+            #[cfg(not(cut))]
+            head: (NonNull::from(head).cast(), head.size, head.align),
+        }
+    }
+}
+
+/// A piece that is in memory, checked and ready to run once. It may be any.
+pub struct Brought {
+    record: &'static Record,
+    head: NonNull<u8>,
     code: Code,
 }
+
+/// The same, when the compiler knows which one it is.
+pub struct Loaded<P>(Brought, PhantomData<fn() -> P>);
 
 struct Code {
     // It goes before the memory does.
@@ -170,39 +206,37 @@ struct Code {
     place: usize,
 }
 
+/// An errand that goes on. When this ends or is dropped, the errand goes first and its code after it.
+pub struct Performs<'j, T> {
+    begun: Begun<'j, T>,
+    _code: Code,
+}
+
+pub async fn load<P: Piece>(arena: &'static Arena, keeper: &'static Keeper) -> Result<Loaded<P>, Refusal<Error>> {
+    Ok(Loaded(bring(Name::of::<P>(), arena, keeper).await?, PhantomData))
+}
+
 /// Brings one from the card. It is at the far end of the arena, beside what is open.
 #[cfg(cut)]
-pub async fn load<P: Piece>(arena: &'static Arena, keeper: &'static Keeper) -> Result<Loaded<P>, Refusal<Error>> {
-    let code = begin_to_bring(as_it_is(P::record()), arena, keeper).ok_or(Refusal::NoRoom)?.pinned().await?;
-    // What `cargo cut` puts first is the head of `P`.
-    Ok(Loaded { head: code.block.start().cast(), code })
+pub async fn bring(name: Name, arena: &'static Arena, keeper: &'static Keeper) -> Result<Brought, Refusal<Error>> {
+    // What it takes meanwhile is in the arena too, or each task with a piece would always have room for it.
+    let mut comes = Kept::new(arena, || read(name.record, arena, keeper)).ok_or(Refusal::NoRoom)?;
+    let code = comes.pinned().await?;
+    // What `cargo cut` puts first is its head.
+    Ok(Brought { record: name.record, head: code.block.start(), code })
 }
 
 /// Only has the memory for the errand.
 #[cfg(not(cut))]
-pub async fn load<P: Piece>(arena: &'static Arena, _: &'static Keeper) -> Result<Loaded<P>, Refusal<Error>> {
-    let head = P::head();
-    let room = Layout::from_size_align(head.size, head.align).map_err(|_| Refusal::NoRoom)?;
+pub async fn bring(name: Name, arena: &'static Arena, _: &'static Keeper) -> Result<Brought, Refusal<Error>> {
+    let (head, size, align) = name.head;
+    let room = Layout::from_size_align(size, align).map_err(|_| Refusal::NoRoom)?;
     let block = arena.block_beside(room).ok_or(Refusal::NoRoom)?;
-    Ok(Loaded { head: NonNull::from(head), code: Code { _noted: None, block, place: 0 } })
+    Ok(Brought { record: name.record, head, code: Code { _noted: None, block, place: 0 } })
 }
 
-/// This is the same for all of them, so the flash has it once. What it takes meanwhile is in the arena too, or each task with
-/// a piece would always have room for it.
-fn begin_to_bring(
-    record: &'static Record,
-    arena: &'static Arena,
-    keeper: &'static Keeper,
-) -> Option<Kept<impl Future<Output = Result<Code, Refusal<Error>>>>> {
-    Kept::new(arena, || bring(record, arena, keeper))
-}
-
-async fn bring(
-    record: &'static Record,
-    arena: &'static Arena,
-    keeper: &'static Keeper,
-) -> Result<Code, Refusal<Error>> {
-    let Record { listed, work } = record;
+async fn read(record: &'static Record, arena: &'static Arena, keeper: &'static Keeper) -> Result<Code, Refusal<Error>> {
+    let Record { listed, work } = as_it_is(record);
     if listed.image == 0 {
         return Err(Refusal::Unknown);
     }
@@ -221,18 +255,33 @@ async fn bring(
     Ok(Code { _noted: Some(noted), block, place })
 }
 
+impl Brought {
+    /// None when it is another piece.
+    pub fn of<P: Piece>(self) -> Option<Loaded<P>> {
+        ptr::eq(self.record, P::record()).then_some(Loaded(self, PhantomData))
+    }
+}
+
 impl<P: Piece> Loaded<P> {
-    /// Runs it. When this ends or is dropped, the errand goes first and its code after it.
-    pub async fn perform(self, job: P::Job<'_>) -> P::Done {
-        // SAFETY: only the lifetime is another one, and `Begun` has the right one again.
+    pub fn perform(self, job: P::Job<'_>) -> Performs<'_, P::Done> {
+        let Self(Brought { head, code, .. }, _) = self;
+        // SAFETY: only the lifetime is another one, and `Performs` has the right one again.
         let job = unsafe { extend::<P>(job) };
-        // SAFETY: `load` compared all bytes with what `cargo cut` made of this same program, and said where the head is. It
-        // stays there for as long as `self`.
-        let head = unsafe { self.head.as_ref() };
-        // SAFETY: the record has the size that the head says, and nobody else has that place. Both stay until `self` is
-        // dropped, which is after this.
-        let begun = unsafe { Begun::new((head.begin)(self.code.block.start().add(self.code.place), job)) };
-        begun.await
+        // SAFETY: `bring` compared all bytes with what `cargo cut` made of this same program, and said where the head is. It
+        // stays there for as long as the code.
+        let head = unsafe { head.cast::<Head<P>>().as_ref() };
+        // SAFETY: the record has the size that the head says, and nobody else has that place. Both stay until the errand is
+        // dropped, which is before the code.
+        let begun = unsafe { Begun::new((head.begin)(code.block.start().add(code.place), job)) };
+        Performs { begun, _code: code }
+    }
+}
+
+impl<T> Future for Performs<'_, T> {
+    type Output = T;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<T> {
+        Pin::new(&mut self.begun).poll(cx)
     }
 }
 

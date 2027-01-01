@@ -270,7 +270,7 @@ async fn front(users: &'static Users, arena: &'static Arena, adapter: &'static A
         users,
         arena,
         whole,
-        bridge: RefCell::new(Bridges::new(adapter)),
+        bridge: RefCell::new(Bridges::new(adapter, adapter)),
         computer: Cell::new(None),
         all: Cell::new(Passed::default()),
         pins: RefCell::new(None),

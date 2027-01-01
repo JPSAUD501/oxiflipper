@@ -68,7 +68,8 @@ impl Piece {
             if base.places.contains_key(&head) {
                 return Err(format!("the firmware leads to the head of {name}, so it has all of it").into());
             }
-            let owns = whole.bytes_of(&format!("{name}{OWNS}")).ok_or("a piece does not say what it owns")?;
+            // One that owns nothing has an empty list, which takes no place in the object.
+            let owns = whole.bytes_of(&format!("{name}{OWNS}")).unwrap_or_default();
             let owns = str::from_utf8(owns)?.lines().map(str::to_owned).collect();
             let gates = whole.callers(record, &base.places).map(|section| section.label.clone()).collect();
             let (mut inside, mut next) = (BTreeSet::new(), vec![head]);

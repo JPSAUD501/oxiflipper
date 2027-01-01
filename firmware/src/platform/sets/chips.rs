@@ -4,13 +4,13 @@
 
 use core::{marker::PhantomData, pin::pin};
 
-use super::{Chips, Done, Lacks, WithChips};
+use super::{Done, Header, Lacks, OnHeader, WithHeader};
 use crate::ports::wires::{Desk, TwoWires, work};
 
-pub async fn drive(does: WithChips<'_>) -> Done {
+pub async fn drive(does: WithHeader<'_>) -> Done {
     let desk = Desk::new();
     let room = pin!(None);
     let mut wires = TwoWires::new(&desk, room, work);
-    let does = does(Chips { wires: &mut wires, longer: PhantomData }).ok_or(Lacks::Room)?;
+    let does = does(Header { driver: OnHeader::Wires(&mut wires), longer: PhantomData }).ok_or(Lacks::Room)?;
     Ok(does.await)
 }

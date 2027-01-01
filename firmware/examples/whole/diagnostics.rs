@@ -22,6 +22,7 @@ use crate::{
     header::owner::{self, Ask, Loan, Parts},
     people::World,
     piece::{Piece, piece},
+    platform::sets::Done,
     ports::{
         bench::{NAME, inside::Within, take},
         clock::Ticking,
@@ -61,15 +62,15 @@ macro_rules! pieces {
         // the screen is a copy.
         $(unsafe impl Piece for $Piece {
             type Job<'j> = (Doing<'j>, &'j dyn Card);
-            type Done = Ending;
+            type Done = Done;
 
-            async fn perform((doing, card): Self::Job<'_>) -> Ending {
+            async fn perform((doing, card): Self::Job<'_>) -> Done {
                 let (permit, stop, line) = (doing.errand.permit, doing.errand.stop, doing.errand.line);
-                let Some(work) = doing.work::<Diagnostics>() else { return Ending::Failed(ProblemCode::Failed) };
+                let Some(work) = doing.work::<Diagnostics>() else { return Ok(Ending::Failed(ProblemCode::Failed)) };
                 let inside = Within::new(doing.world.arena, doing.world.roles);
                 let Doing { part, errand: Errand { work: seen, held, .. }, world } = doing;
                 let test = Test { part, what: &work.what, seen, permit, world, inside: &inside, card, stop, line };
-                test.ends($does(&test, held).await).await
+                Ok(test.ends($does(&test, held).await).await)
             }
         })*
     };
@@ -84,24 +85,19 @@ pub async fn work(doing: Doing<'_>, card: &dyn Card) -> Ending {
     let Some(work) = doing.work::<Diagnostics>() else { return Ending::Failed(ProblemCode::Failed) };
     let (sets, stop) = (doing.world.sets(), doing.errand.stop);
     let job = (doing, card);
-    let done = async {
-        Ok(match work.what {
-            What::Listen(Wave::Subghz { .. }) | What::Send(Wave::Subghz { .. }) => {
-                sets.load::<Air>(stop).await?.perform(job).await
-            }
-            What::Cable
-            | What::Usb(_)
-            | What::Card { .. }
-            | What::Hop { .. }
-            | What::Signals
-            | What::Bursts
-            | What::Field(_)
-            | What::Listen(_)
-            | What::Send(_) => sets.load::<Reach>(stop).await?.perform(job).await,
-            _ => sets.load::<Own>(stop).await?.perform(job).await,
-        })
-    };
-    over(done.await)
+    over(match work.what {
+        What::Listen(Wave::Subghz { .. }) | What::Send(Wave::Subghz { .. }) => sets.run::<Air>(stop, job).await,
+        What::Cable
+        | What::Usb(_)
+        | What::Card { .. }
+        | What::Hop { .. }
+        | What::Signals
+        | What::Bursts
+        | What::Field(_)
+        | What::Listen(_)
+        | What::Send(_) => sets.run::<Reach>(stop, job).await,
+        _ => sets.run::<Own>(stop, job).await,
+    })
 }
 
 /// Why it ended without being done.

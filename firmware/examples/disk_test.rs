@@ -281,7 +281,7 @@ async fn jobs(
     mut other: OwnDesk,
     arena: &'static Arena,
 ) {
-    let mut port = role.port(&bench.users);
+    let mut port = role.port(&bench.users, role);
     let all = arena.free();
     loop {
         let wish = bench.wish.wait().await;

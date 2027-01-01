@@ -461,7 +461,7 @@ fn sized<F>(kind: usize, job: F) -> F {
 #[embassy_executor::task]
 async fn front(room: &'static Room, desk: OwnDesk, adapter: &'static Adapter<Quiet>) {
     let mut desk = desk;
-    let mut bridge = Bridges::new(adapter);
+    let mut bridge = Bridges::new(adapter, adapter);
     let Lane { jobs, held: back, ended } = &room.lanes[FRONT];
     loop {
         let (running, Task { order: Order { work: given, permit, place, .. }, held }) = jobs.next().await;

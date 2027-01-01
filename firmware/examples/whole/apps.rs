@@ -25,6 +25,7 @@ use crate::{
     platform::{
         self,
         app::{Around, Host, Locks},
+        cable::Role,
     },
     ports::{
         app_air::{Asked, ForApps},
@@ -196,8 +197,9 @@ async fn wires(world: &'static World) {
 }
 
 async fn computer(world: &'static World) {
-    let World { arena, users, disk, reader, console, .. } = *world;
-    let role = AppCableRole::new(users, arena, disk, reader, handed(), Terminal(console));
+    let World { arena, users, at_cable, console, .. } = *world;
+    let disk: (_, &dyn Role) = (at_cable.disk.of, &at_cable.disk);
+    let role = AppCableRole::new(users, arena, disk, at_cable.reader.of, handed(), Terminal(console));
     let role = once!(AppCableRole<Terminal>, role);
     let desks = once!(Desks, Desks::new(arena));
     let leader = AppLeader::new(desks.leader());

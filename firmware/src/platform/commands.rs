@@ -498,7 +498,8 @@ async fn pins(code: Code, drivers: &mut Drivers, wanted: Wanted) -> Absent {
     };
     let sets = code.sets(drivers);
     let done = sets
-        .chips(&Stop::new(), &mut |sets::Chips { wires, .. }| {
+        .header(sets::Which::Wires, &Stop::new(), &mut |sets::Header { driver, .. }| {
+            let sets::OnHeader::Wires(wires) = driver else { return None };
             Some(ready.take()?.begin(Some(PinsDrivers { wires, clock: &Ticking })))
         })
         .await;

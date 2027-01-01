@@ -25,6 +25,8 @@ mod apps;
 mod areas;
 #[path = "../src/arena.rs"]
 mod arena;
+#[path = "whole/at_cable.rs"]
+mod at_cable;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/beside.rs"]
@@ -95,6 +97,7 @@ mod placed;
 #[path = "../src/platform"]
 mod platform {
     pub mod app;
+    pub mod at_cable;
     pub mod beacon;
     pub mod cable;
     pub mod card;

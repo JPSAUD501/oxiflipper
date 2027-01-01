@@ -25,14 +25,12 @@ use super::{
     serial_ear::{TURNS, level},
 };
 use crate::{
-    arena::Arena,
     header::{
         Header, Loose,
         owner::{Ask, Loan, Wish},
         serial::{self, AWAY, Closed, Ways, Which, Whole, Wiring},
     },
-    placed::Placed,
-    platform::cable::{Claim, CommandLine, Guest, Role, Stage, Users},
+    platform::cable::{Acts, Claim, CommandLine, Guest, Role, Stage, Users},
     usb,
 };
 
@@ -118,24 +116,22 @@ impl<C> Adapter<C> {
     }
 }
 
-impl<C: CommandLine> Role for Adapter<C> {
-    fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
-        Placed::new(arena, || async move {
-            let is_second = self.is_second.get();
-            let room = stage.room(SerialState::new(self.name, is_second));
-            let job = async {
-                let mut ports = Serial::both(&room);
-                let [first, second] = &mut ports;
-                let (own, other) = if is_second { (second, Some(first)) } else { (first, None) };
-                let session = async |port: &mut Serial<'_>, guest: &Guest<'_>| {
-                    self.command_line.session(port, guest).await;
-                };
-                select(self.adapt(own), usb::beside(self.users, other, session)).await;
-                // What came from the pins last still arrives, if somebody listens.
-                usb::settle(&mut ports).await;
+impl<C: CommandLine> Acts for Adapter<C> {
+    async fn act(&self, stage: Stage<'_>) {
+        let is_second = self.is_second.get();
+        let room = stage.room(SerialState::new(self.name, is_second));
+        let job = async {
+            let mut ports = Serial::both(&room);
+            let [first, second] = &mut ports;
+            let (own, other) = if is_second { (second, Some(first)) } else { (first, None) };
+            let session = async |port: &mut Serial<'_>, guest: &Guest<'_>| {
+                self.command_line.session(port, guest).await;
             };
-            stage.play(&room, pin!(job)).await;
-        })
+            select(self.adapt(own), usb::beside(self.users, other, session)).await;
+            // What came from the pins last still arrives, if somebody listens.
+            usb::settle(&mut ports).await;
+        };
+        stage.play(&room, pin!(job)).await;
     }
 }
 
@@ -209,6 +205,8 @@ fn lines(how: &Bridge) -> Option<[Pin; 2]> {
 /// The port of a job that is the adapter.
 pub struct Wired<C: 'static> {
     adapter: &'static Adapter<C>,
+    /// The same, as the cable has it.
+    role: &'static dyn Role,
     how: Option<Bridge>,
     has: Has,
     /// It stays for a moment after a job.
@@ -225,8 +223,8 @@ enum Has {
 }
 
 impl<C> Wired<C> {
-    pub const fn new(adapter: &'static Adapter<C>) -> Self {
-        Self { adapter, how: None, has: Has::Nothing, claim: None, told: None }
+    pub const fn new(adapter: &'static Adapter<C>, role: &'static dyn Role) -> Self {
+        Self { adapter, role, how: None, has: Has::Nothing, claim: None, told: None }
     }
 
     /// Since the job began, for each direction.
@@ -248,7 +246,7 @@ impl<C: CommandLine> Wired<C> {
         let is_the_same = is_second.replace(how.is_second) == how.is_second;
         if !(is_the_same && self.claim.as_ref().is_some_and(Claim::goes_on)) {
             let by = if takes_over { By::Person } else { By::Program };
-            self.claim = Some(users.claim(NAME, by, self.adapter).map_err(on_the_cable)?);
+            self.claim = Some(users.claim(NAME, by, self.role).map_err(on_the_cable)?);
         }
         self.has = Has::Comes(wish);
         Ok(())

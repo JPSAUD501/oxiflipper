@@ -229,7 +229,7 @@ async fn begin(parts: Parts) {
     let rooms = defmt::unwrap!(singleton!(: CardRooms = CardRooms::new()));
     let card: &CardRole = defmt::unwrap!(singleton!(: CardRole = CardRole::new(rooms)));
     let role: &AppCableRole<Console> = defmt::unwrap!(singleton!(
-        : AppCableRole<Console> = AppCableRole::new(&bench.users, arena, disk, card, NAME, Console(bench))
+        : AppCableRole<Console> = AppCableRole::new(&bench.users, arena, (disk, disk), card, NAME, Console(bench))
     ));
 
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));

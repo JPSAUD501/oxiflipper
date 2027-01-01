@@ -31,15 +31,14 @@ use crate::{
 };
 
 pub async fn run(test: &Test<'_>, held: Lent<'_>) -> Result<Ending, End> {
-    let World { shared, users, plug, reader, roles, .. } = *test.world;
+    let World { shared, users, at_cable, roles, .. } = *test.world;
+    let mut cable = Port::new(users, at_cable.plug.of, &at_cable.plug);
     let idle = &mut Idle::default();
     match test.what {
-        What::Cable | What::Usb(_) => {
-            test.go(Ports { cable: &mut Port::new(users, plug), ..idle.ports(test) }, held, None).await
-        }
+        What::Cable | What::Usb(_) => test.go(Ports { cable: &mut cable, ..idle.ports(test) }, held, None).await,
         What::Card { .. } => {
-            let (cable, reader) = (&mut Port::new(users, plug), &mut reader.port(users));
-            test.go(Ports { cable, reader, ..idle.ports(test) }, held, None).await
+            let reader = &mut at_cable.reader.of.port(users, &at_cable.reader);
+            test.go(Ports { cable: &mut cable, reader, ..idle.ports(test) }, held, None).await
         }
         What::Signals => {
             let Some(mut space) = test.world.sets().rings::<PLACES>() else { return Ok(NO_ROOM) };

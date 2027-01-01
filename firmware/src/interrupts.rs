@@ -99,7 +99,9 @@ pub struct Slot {
 }
 
 impl Slot {
-    const EMPTY: Self = Self { run: AtomicPtr::new(null_mut()), on: AtomicPtr::new(null_mut()) };
+    const fn empty() -> Self {
+        Self { run: AtomicPtr::new(null_mut()), on: AtomicPtr::new(null_mut()) }
+    }
 
     fn set(&self, run: *mut (), on: *mut ()) {
         self.run.store(run, Relaxed);
@@ -118,7 +120,7 @@ macro_rules! lend {
     ($($interrupt:ident),* => $turn_off:expr) => {$(
         impl Lent for $interrupt {
             fn slot() -> &'static Slot {
-                static SLOT: Slot = Slot::EMPTY;
+                static SLOT: Slot = Slot::empty();
                 &SLOT
             }
 

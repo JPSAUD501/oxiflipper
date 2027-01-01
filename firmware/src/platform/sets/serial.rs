@@ -4,11 +4,11 @@
 
 use core::marker::PhantomData;
 
-use super::{Done, Lacks, Serial, WithSerial};
+use super::{Done, Header, Lacks, OnHeader, WithHeader};
 use crate::ports::serial_ear::Ear;
 
-pub async fn drive(does: WithSerial<'_>) -> Done {
+pub async fn drive(does: WithHeader<'_>) -> Done {
     let mut ear = Ear::default();
-    let does = does(Serial { ear: &mut ear, longer: PhantomData }).ok_or(Lacks::Room)?;
+    let does = does(Header { driver: OnHeader::Ear(&mut ear), longer: PhantomData }).ok_or(Lacks::Room)?;
     Ok(does.await)
 }

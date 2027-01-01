@@ -49,6 +49,8 @@ struct Parts {
     users: &'static Users,
     arena: &'static Arena,
     disk: &'static DiskRole,
+    /// The same, as the cable has it.
+    disk_role: &'static dyn Role,
     card: &'static CardRole,
     /// The Flipper's.
     name: Option<&'static str>,
@@ -117,18 +119,19 @@ impl<C: CommandLine + 'static> AppCableRole<C> {
     pub const fn new(
         users: &'static Users,
         arena: &'static Arena,
-        disk: &'static DiskRole,
+        disk: (&'static DiskRole, &'static dyn Role),
         card: &'static CardRole,
         name: Option<&'static str>,
         command_line: C,
     ) -> Self {
-        Self { parts: Parts { users, arena, disk, card, name, work: RefCell::new(None) }, command_line }
+        let (disk, disk_role) = disk;
+        Self { parts: Parts { users, arena, disk, disk_role, card, name, work: RefCell::new(None) }, command_line }
     }
 
     /// The cable for an app, from when it opens until this is dropped, which ends all that it did.
     pub const fn open<'a>(&'static self, name: &'a str) -> AppCable<CableOfApp<'a>> {
         let parts = &self.parts;
-        let disk = parts.disk.port(parts.users);
+        let disk = parts.disk.port(parts.users, parts.disk_role);
         AppCable::new(CableOfApp { role: self, parts, name, claim: None, work: None, disk })
     }
 }

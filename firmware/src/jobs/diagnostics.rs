@@ -182,10 +182,10 @@ impl Test<'_> {
                 self.go(Ports { body: &mut Body::speaker(tones), ..idle.ports(self) }, held, pending()).await
             }
             What::Cable | What::Usb(_) => {
-                self.go(Ports { cable: &mut Port::new(users, plug), ..idle.ports(self) }, held, pending()).await
+                self.go(Ports { cable: &mut Port::new(users, plug, plug), ..idle.ports(self) }, held, pending()).await
             }
             What::Card { .. } => {
-                let (cable, reader) = (&mut Port::new(users, plug), &mut reader.port(users));
+                let (cable, reader) = (&mut Port::new(users, plug, plug), &mut reader.port(users, reader));
                 self.go(Ports { cable, reader, ..idle.ports(self) }, held, pending()).await
             }
             What::Signals => self.signals(rings, idle, held).await,

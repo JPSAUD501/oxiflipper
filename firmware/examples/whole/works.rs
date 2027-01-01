@@ -43,7 +43,7 @@ use crate::{
     placed::Placed,
     platform::{
         ending,
-        sets::{self, Lacks},
+        sets::{self, Lacks, OnHeader, Which},
     },
     ports::{
         antenna::Antenna,
@@ -534,8 +534,9 @@ async fn computer(doing: Doing<'_>, card: &dyn Card, by: oxiflipper_ui::By) -> E
 async fn login(doing: Doing<'_>, card: &dyn Card) -> Ending {
     let World { arena, random, users, .. } = *doing.world;
     let (Some(mut hid), Some(mut curve)) = (packets(arena), Curve::new(arena)) else { return NO_ROOM };
+    let login_key = &doing.world.at_cable.login_key;
     let chip = LoginChip { keys: Keys::new(doing.world.keys), random, clock: &Ticking, curve: &mut curve };
-    let mut cable = KeyCable::new(users, doing.world.login_key);
+    let mut cable = KeyCable::new(users, login_key.of, login_key);
     let asking = doing.world.asking;
     let files = Files::new(card);
     doing.go::<area::Login>(LoginPorts { cable: &mut cable, files, chip, clock: &Ticking, hid: &mut hid, asking }).await
@@ -583,39 +584,33 @@ async fn pins(doing: Doing<'_>, card: &dyn Card) -> Ending {
     };
     let kept = Kept::new("Pins", brings);
     let power = power::Given::to_person(shared);
-    let mut idle = Idle { pins: &kept, power, bridge: Wired::new(doing.world.adapter), nothing: [Nothing; 3] };
-    let mut lends = Some((doing, &mut idle));
-    // Each of these has one driver, and only its code comes from the card.
-    let done = match work.does {
-        Does::FindChips | Does::ReadChip(_) | Does::WriteChip { .. } | Does::FindSfp => {
-            sets.chips(stop, &mut |sets::Chips { wires, .. }| {
-                let (doing, idle) = lends.take()?;
-                doing.begin::<area::Pins>(PinsPorts { wires, ..idle.ports(card) })
-            })
-            .await
+    let adapter = &doing.world.at_cable.adapter;
+    let bridge = Wired::new(adapter.of, adapter);
+    let mut idle = Idle { pins: &kept, power, bridge, nothing: [Nothing; 3] };
+    let which = match work.does {
+        Does::FindChips | Does::ReadChip(_) | Does::WriteChip { .. } | Does::FindSfp => Which::Wires,
+        Does::Hear { .. } | Does::Talk(_) => Which::Ear,
+        Does::HearDoor { .. } => Which::Reader,
+        _ => {
+            return match select(doing.go::<area::Pins>(idle.ports(card)), kept.keep()).await {
+                Either::First(ending) => ending,
+                Either::Second(()) => Ending::Stopped,
+            };
         }
-        Does::Hear { .. } | Does::Talk(_) => {
-            sets.serial(stop, &mut |sets::Serial { ear, .. }| {
-                let (doing, idle) = lends.take()?;
-                doing.begin::<area::Pins>(PinsPorts { ear, ..idle.ports(card) })
-            })
-            .await
-        }
-        Does::HearDoor { .. } => {
-            sets.door(stop, &mut |sets::Door { reader, .. }| {
-                let (doing, idle) = lends.take()?;
-                doing.begin::<area::Pins>(PinsPorts { reader, ..idle.ports(card) })
-            })
-            .await
-        }
-        _ => match lends.take() {
-            None => Err(Lacks::Room),
-            Some((doing, idle)) => match select(doing.go::<area::Pins>(idle.ports(card)), kept.keep()).await {
-                Either::First(ending) => Ok(ending),
-                Either::Second(()) => Err(Lacks::Pin),
-            },
-        },
     };
+    let mut lends = Some((doing, &mut idle));
+    let done = sets
+        .header(which, stop, &mut |sets::Header { driver, .. }| {
+            let (doing, idle) = lends.take()?;
+            let mut ports = idle.ports(card);
+            match driver {
+                OnHeader::Wires(wires) => ports.wires = wires,
+                OnHeader::Ear(ear) => ports.ear = ear,
+                OnHeader::Reader(reader) => ports.reader = reader,
+            }
+            doing.begin::<area::Pins>(ports)
+        })
+        .await;
     over(done)
 }
 

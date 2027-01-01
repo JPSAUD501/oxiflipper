@@ -18,10 +18,12 @@ use oxiflipper_usb::Serial;
 
 use crate::{
     arena::Arena,
+    at_cable::AtCables,
     card::Keeper,
     handed, pieces,
     platform::{
         self,
+        at_cable::AtCable,
         beacon::Finder,
         cable::{CommandLine, Guest, Role, Users},
         commands::{self, Code, Drivers},
@@ -83,13 +85,8 @@ pub struct World {
     pub roles: &'static Roles,
     pub links: &'static dyn Links,
     pub keyboard: &'static Keyboard,
-    pub adapter: &'static Adapter<Terminal>,
+    pub at_cable: &'static AtCables,
     pub lender: &'static RefCell<dyn Disk>,
-    #[cfg(feature = "apps")]
-    pub disk: &'static DiskRole,
-    pub plug: &'static PlugRole,
-    pub reader: &'static CardRole,
-    pub login_key: &'static LoginKey,
     /// Only for the key to log in and for the look at the keys from the factory. The task that answers there is the one that
     /// `src/start.rs` has for the jobs in front, which has one desk.
     pub keys: &'static KeyDesk,
@@ -136,7 +133,19 @@ impl World {
 
         let me = platform::guise::put_on(&handed(), identity);
         let place = defmt::unwrap!(cortex_m::singleton!(: Option<Keyboard> = None));
-        let disk: &DiskRole = lasting!(DiskRole, DiskRole::new(keeper, handed()));
+        let keyboard = keyboard::new(place, users, roles, &me);
+        let at_cable = lasting!(
+            AtCables,
+            AtCables {
+                disk: AtCable::new(lasting!(DiskRole, DiskRole::new(keeper, handed())), arena, keeper),
+                adapter: AtCable::new(adapter(users, console), arena, keeper),
+                reader: AtCable::new(lasting!(CardRole, CardRole::new(handed())), arena, keeper),
+                login_key: AtCable::new(lasting!(LoginKey, LoginKey::new()), arena, keeper),
+                plug: AtCable::new(lasting!(PlugRole, PlugRole::new()), arena, keeper),
+                keyboard: AtCable::new(keyboard, arena, keeper),
+            }
+        );
+        keyboard::is_played_by(keyboard, &at_cable.keyboard);
         let (mods, _) = mods::shelves();
         let world = lasting!(
             World,
@@ -149,14 +158,9 @@ impl World {
                 users,
                 roles,
                 links,
-                keyboard: keyboard::new(place, users, roles, &me),
-                adapter: lasting!(Adapter<Terminal>, Adapter::new(users, handed(), Terminal(console))),
-                lender: lender(disk, users),
-                #[cfg(feature = "apps")]
-                disk,
-                plug: lasting!(PlugRole, PlugRole::new()),
-                reader: lasting!(CardRole, CardRole::new(handed())),
-                login_key: lasting!(LoginKey, LoginKey::new()),
+                keyboard,
+                at_cable,
+                lender: lender(at_cable, users),
                 keys: lasting!(KeyDesk, KeyDesk::new()),
                 asking: lasting!(Asking, Asking::new()),
                 mods: mods.front,
@@ -178,8 +182,12 @@ impl World {
     }
 }
 
-fn lender(disk: &'static DiskRole, users: &'static Users) -> &'static RefCell<dyn Disk> {
-    lasting!(RefCell<oxiflipper_usb::Lender<'static, &'static dyn Role>>, RefCell::new(disk.port(users)))
+fn lender(AtCables { disk, .. }: &'static AtCables, users: &'static Users) -> &'static RefCell<dyn Disk> {
+    lasting!(RefCell<oxiflipper_usb::Lender<'static, &'static dyn Role>>, RefCell::new(disk.of.port(users, disk)))
+}
+
+fn adapter(users: &'static Users, console: &'static Console) -> &'static Adapter<Terminal> {
+    lasting!(Adapter<Terminal>, Adapter::new(users, handed(), Terminal(console)))
 }
 
 /// Apart, because the sessions and the console are large while they are made.

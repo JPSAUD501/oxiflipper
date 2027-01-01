@@ -20,7 +20,7 @@ use crate::{
     arena::{Arena, Block},
     card::Keeper,
     loader::Doing,
-    piece::{Loaded, Piece, load, piece},
+    piece::{Brought, Name, Performs, Piece, bring, piece},
     rooms::Shelves,
     shared::Shared,
     signals::Rings,
@@ -75,30 +75,32 @@ pub struct Ibutton<'s, 'j> {
     longer: PhantomData<&'s &'j ()>,
 }
 
-/// The two wires of I2C on the header.
-pub struct Chips<'s, 'j> {
-    pub wires: &'s mut dyn Wires,
+/// What a work has of the header beside the pins themselves, which is one of these.
+pub struct Header<'s, 'j> {
+    pub driver: OnHeader<'s>,
     longer: PhantomData<&'s &'j ()>,
 }
 
-/// One of the serial ports of the header.
-pub struct Serial<'s, 'j> {
-    pub ear: &'s mut dyn SerialEar,
-    longer: PhantomData<&'s &'j ()>,
+pub enum OnHeader<'s> {
+    /// The two of I2C.
+    Wires(&'s mut dyn Wires),
+    /// One of the serial ports.
+    Ear(&'s mut dyn SerialEar),
+    /// A reader of doors.
+    Reader(&'s mut dyn DoorReader),
 }
 
-/// A reader of doors on the header.
-pub struct Door<'s, 'j> {
-    pub reader: &'s mut dyn DoorReader,
-    longer: PhantomData<&'s &'j ()>,
+#[derive(Clone, Copy)]
+pub enum Which {
+    Wires,
+    Ear,
+    Reader,
 }
 
 /// Each begins something with its set, or gives nothing when that has no memory.
 type WithRfid<'j> = &'j mut dyn for<'s> FnMut(Rfid<'s, 'j>) -> Option<Doing<'s>>;
 type WithIbutton<'j> = &'j mut dyn for<'s> FnMut(Ibutton<'s, 'j>) -> Option<Doing<'s>>;
-type WithChips<'j> = &'j mut dyn for<'s> FnMut(Chips<'s, 'j>) -> Option<Doing<'s>>;
-type WithSerial<'j> = &'j mut dyn for<'s> FnMut(Serial<'s, 'j>) -> Option<Doing<'s>>;
-type WithDoor<'j> = &'j mut dyn for<'s> FnMut(Door<'s, 'j>) -> Option<Doing<'s>>;
+type WithHeader<'j> = &'j mut dyn for<'s> FnMut(Header<'s, 'j>) -> Option<Doing<'s>>;
 
 struct CoilDriver;
 piece!(CoilDriver, "coil.piece", owns "firmware/src/platform/sets/coil.rs");
@@ -131,10 +133,10 @@ piece!(ChipsDriver, "chips.piece", owns "firmware/src/platform/sets/chips.rs");
 
 // SAFETY: the pins go back when it ends, and what the bus needs of the interrupts is in the firmware.
 unsafe impl Piece for ChipsDriver {
-    type Job<'j> = WithChips<'j>;
+    type Job<'j> = (Sets, &'j Stop, WithHeader<'j>);
     type Done = Done;
 
-    async fn perform(does: Self::Job<'_>) -> Done {
+    async fn perform((.., does): Self::Job<'_>) -> Done {
         chips::drive(does).await
     }
 }
@@ -144,10 +146,10 @@ piece!(SerialDriver, "serial.piece", owns "firmware/src/platform/sets/serial.rs"
 
 // SAFETY: as above.
 unsafe impl Piece for SerialDriver {
-    type Job<'j> = WithSerial<'j>;
+    type Job<'j> = (Sets, &'j Stop, WithHeader<'j>);
     type Done = Done;
 
-    async fn perform(does: Self::Job<'_>) -> Done {
+    async fn perform((.., does): Self::Job<'_>) -> Done {
         serial::drive(does).await
     }
 }
@@ -161,7 +163,7 @@ piece!(
 
 // SAFETY: as above, and what its interrupts run is taken out of their places before that.
 unsafe impl Piece for DoorDriver {
-    type Job<'j> = (Sets, &'j Stop, WithDoor<'j>);
+    type Job<'j> = (Sets, &'j Stop, WithHeader<'j>);
     type Done = Done;
 
     async fn perform((sets, stop, does): Self::Job<'_>) -> Done {
@@ -172,38 +174,46 @@ unsafe impl Piece for DoorDriver {
 impl Sets {
     /// Each of these gives its set to `does`. It is there until the end of what that begins.
     pub async fn rfid<'j>(&self, stop: &'j Stop, does: WithRfid<'j>) -> Done {
-        self.load::<CoilDriver>(stop).await?.perform((*self, stop, does)).await
+        self.run::<CoilDriver>(stop, (*self, stop, does)).await
     }
 
     pub async fn ibutton<'j>(&self, stop: &'j Stop, does: WithIbutton<'j>) -> Done {
-        self.load::<ContactDriver>(stop).await?.perform((*self, stop, does)).await
+        self.run::<ContactDriver>(stop, (*self, stop, does)).await
     }
 
-    pub async fn chips<'j>(&self, stop: &'j Stop, does: WithChips<'j>) -> Done {
-        self.load::<ChipsDriver>(stop).await?.perform(does).await
+    pub async fn header<'j>(&self, which: Which, stop: &'j Stop, does: WithHeader<'j>) -> Done {
+        let job = (*self, stop, does);
+        match which {
+            Which::Wires => self.run::<ChipsDriver>(stop, job).await,
+            Which::Ear => self.run::<SerialDriver>(stop, job).await,
+            Which::Reader => self.run::<DoorDriver>(stop, job).await,
+        }
     }
 
-    pub async fn serial<'j>(&self, stop: &'j Stop, does: WithSerial<'j>) -> Done {
-        self.load::<SerialDriver>(stop).await?.perform(does).await
+    /// Does this job with the code of the piece.
+    pub async fn run<P: Piece<Done = Done>>(&self, stop: &Stop, job: P::Job<'_>) -> Done {
+        let mut job = Some(job);
+        self.bring(Name::of::<P>(), stop, &mut |code| Some(code.of::<P>()?.perform(job.take()?))).await
     }
 
-    pub async fn door<'j>(&self, stop: &'j Stop, does: WithDoor<'j>) -> Done {
-        self.load::<DoorDriver>(stop).await?.perform((*self, stop, does)).await
-    }
-
-    /// Its code, beside what is open. What nobody uses of that goes first when there is no room.
-    pub async fn load<P: Piece>(&self, stop: &Stop) -> Result<Loaded<P>, Lacks> {
-        let brings = async || match load::<P>(self.arena, self.keeper).await {
+    /// The code comes beside what is open. What nobody uses of that goes first when there is no room. It is the same for all
+    /// of them, so the flash has it once.
+    async fn bring<'j>(
+        &self,
+        name: Name,
+        stop: &Stop,
+        begin: &mut dyn FnMut(Brought) -> Option<Performs<'j, Done>>,
+    ) -> Done {
+        let brings = async || match bring(name, self.arena, self.keeper).await {
             Err(Refusal::NoRoom) => {
                 self.shelves.0.forget_codes();
-                load::<P>(self.arena, self.keeper).await
+                bring(name, self.arena, self.keeper).await
             }
             brought => brought,
         };
-        match stop.race(brings).await {
-            Ok(brought) => brought.map_err(|why| if why == Refusal::NoRoom { Lacks::Room } else { Lacks::Code(why) }),
-            Err(_) => Err(Lacks::Turn),
-        }
+        let code = stop.race(brings).await.map_err(|_| Lacks::Turn)?;
+        let code = code.map_err(|why| if why == Refusal::NoRoom { Lacks::Room } else { Lacks::Code(why) })?;
+        begin(code).ok_or(Lacks::Room)?.await
     }
 
     /// Memory that the DMA goes round in.
