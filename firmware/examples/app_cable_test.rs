@@ -220,7 +220,7 @@ async fn begin(parts: Parts) {
         users: Users::new(),
         desks: Desks::new(arena),
         wish: Signal::new(),
-        log: RefCell::new(defmt::unwrap!(String::try_from(STARTING))),
+        log: RefCell::new(defmt::unwrap!(String::try_from(STARTING).ok())),
         all: arena.free(),
         took: Cell::new(0),
     }));
