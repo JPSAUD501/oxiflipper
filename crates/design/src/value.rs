@@ -94,7 +94,7 @@ impl Value<'_> {
     /// What Up or Down does, to be told apart from the same key for another number of the same thing: a temperature is
     /// not a time. The number itself may change while the key is down, and what comes with it stays.
     fn step(&self, sign: &str) -> Line {
-        let mut step = Line::from_format(format_args!("{sign}"));
+        let mut step = Line::of(sign);
         let is_of_number = |letter: &char| letter.is_ascii_digit() || matches!(letter, '-' | '−' | '+' | '.' | ',');
         let unit = only_letters(self.number).filter(|letter| !is_of_number(letter));
         let names = self.facts.iter().flat_map(|fact| core::iter::once('\n').chain(fact.name.chars()));
@@ -137,8 +137,8 @@ impl Value<'_> {
         let middle = place.x + times * numerals_width(self.number.trim_end_matches('°')) / 2;
         let (more, less) = (self.step("+"), self.step("−"));
         let [more, less] = [&more, &less].map(|step| Aside::sends(step.as_str(), true));
-        canvas.draw_arrow(Key::Up, middle - 2, place.y - 6, self.sends.then_some(more));
-        canvas.draw_arrow(Key::Down, middle - 2, place.bottom() + 3, self.sends.then_some(less));
+        canvas.draw_arrow(Key::Up, middle - 2, place.y - 6, self.sends.then_some(&more));
+        canvas.draw_arrow(Key::Down, middle - 2, place.bottom() + 3, self.sends.then_some(&less));
         for (key, y) in [(Key::Up, place.y - 7), (Key::Down, place.bottom() + 2)] {
             if is_used(key) {
                 canvas.select(Area::new(middle - 4, y, 9, 5));
@@ -256,10 +256,10 @@ impl Fact<'_> {
             canvas.worsen(Fit::Shortened);
             weight.width(short.as_str())
         };
-        let sends = of.sends.then_some(Aside::sends(self.name, false));
+        let sends = Aside::sends(self.name, false);
         if self.sideways {
             for (key, x) in [(Key::Left, right - width - 6), (Key::Right, right + 3)] {
-                canvas.draw_arrow(key, x, y + 1, sends);
+                canvas.draw_arrow(key, x, y + 1, of.sends.then_some(&sends));
                 if of.pressed == Some(key) {
                     canvas.select(Area::new(x - 1, y, 5, 7));
                 }

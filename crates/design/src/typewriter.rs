@@ -449,7 +449,11 @@ impl Typewriter {
         Text::of(match cap {
             Cap::Pad('-') => "−",
             Cap::Sign(sign) | Cap::Pad(sign) => return Text::of(sign.encode_utf8(&mut [0; 4])),
-            Cap::Function(number) => return Text::from_format(format_args!("F{number}")),
+            Cap::Function(number) => {
+                let mut name = Text::of("F");
+                name.put_decimal(number.into());
+                return name;
+            }
             Cap::Space => words.space,
             Cap::Erase => words.erase,
             Cap::Enter | Cap::PadEnter => words.enter,

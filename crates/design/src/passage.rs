@@ -134,9 +134,11 @@ pub(crate) struct Stage {
     /// What goes on, or how it ended.
     scene: Option<Place>,
     /// Which tab this is, and of how many.
-    tab: Option<(u8, u8)>,
-    is_sheet: bool,
-    has_more: bool,
+    pub tab: Option<(u8, u8)>,
+    /// It asks the person for something, so it comes from below and goes there again.
+    pub is_sheet: bool,
+    /// Down opens more about it, from below.
+    pub has_more: bool,
     /// It brings itself in, so nothing else does.
     comes_in: bool,
 }
@@ -201,20 +203,6 @@ impl Canvas<'_> {
 
     pub(crate) fn hold_ok(&mut self, area: Area) {
         self.stage().ok = Some(self.place(area));
-    }
-
-    pub(crate) fn hold_tab(&mut self, selected: usize, count: usize) {
-        self.stage().tab = Some((selected as u8, count as u8));
-    }
-
-    /// It asks the person for something, so it comes from below and goes there again.
-    pub(crate) fn be_sheet(&mut self) {
-        self.stage().is_sheet = true;
-    }
-
-    /// Down opens more about it, from below.
-    pub(crate) fn have_more(&mut self) {
-        self.stage().has_more = true;
     }
 
     /// Something on it brings it in, as the dolphin does each step of the first start.

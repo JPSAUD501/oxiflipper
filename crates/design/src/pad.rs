@@ -146,8 +146,8 @@ impl Pad<'_> {
             };
             if let Some(side) = side {
                 match side.is_bare {
-                    true => canvas.draw_arrow(key, x, y, side.sends(side.words)),
-                    false => self.with_words(key, false, |words| canvas.draw_arrow(key, x, y, side.sends(words))),
+                    true => canvas.draw_arrow(key, x, y, side.sends(side.words).as_ref()),
+                    false => self.with_words(key, false, |words| canvas.draw_arrow(key, x, y, side.sends(words).as_ref())),
                 }
                 if side.is_bare && self.pressed == Some(key) {
                     canvas.select(match key {
@@ -320,10 +320,10 @@ impl Pad<'_> {
                 // More is up, and more is right.
                 let is_more = matches!(key, Key::Up | Key::Right);
                 let line = match (is_more, is_apart) {
-                    (true, false) => Line::from_format(format_args!("{name} +")),
-                    (false, false) => Line::from_format(format_args!("{name} −")),
-                    (true, true) => Line::from_format(format_args!("+\n{name}")),
-                    (false, true) => Line::from_format(format_args!("{name}\n−")),
+                    (true, false) => Line::joined(&[name, " +"]),
+                    (false, false) => Line::joined(&[name, " −"]),
+                    (true, true) => Line::joined(&["+\n", name]),
+                    (false, true) => Line::joined(&[name, "\n−"]),
                 };
                 act(line.as_str())
             }

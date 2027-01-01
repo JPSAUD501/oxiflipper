@@ -84,19 +84,9 @@ impl Prompt<'_> {
             Who::Cable(words) => (Icon::Usb, words, "", ""),
         };
         let has_name = !matches!(self.who, Who::Cable(_));
-        let action = Some(self.yes.commits());
-        let foot = Foot {
-            action,
-            back: Some(self.no),
-            more: None,
-            left: None,
-            right: None,
-            held: None,
-            state: "",
-            has_rule: true,
-            keeps_place: false,
-        };
-        let place = area.take_bottom(foot.height(canvas));
+        let (no, yes) = (Action::press(self.no), self.yes.commits());
+        let foot = Foot::new([Some(no), None, None, None, Some(yes), None], "", true);
+        let place = area.take_bottom(foot.height(canvas.is_portrait(), false));
 
         // A name with nothing in it, or with spaces that nobody sees, could be taken for another.
         let named = if has_name { who } else { words };

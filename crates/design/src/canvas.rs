@@ -467,7 +467,7 @@ impl<'f> Canvas<'f> {
 
     /// The arrow of a key that does something at once. `does` is for one that acts on something, as an
     /// [`Action::sends`] or an [`Action::commits`] does. While nobody can tell on what, there is no such arrow.
-    pub(crate) fn draw_arrow(&mut self, key: Key, x: i32, y: i32, does: Option<Aside<'_>>) {
+    pub(crate) fn draw_arrow(&mut self, key: Key, x: i32, y: i32, does: Option<&Aside<'_>>) {
         // Nothing that Up and Down do `commits`.
         let drawing = match key {
             Key::Left if does.is_some_and(|does| self.is_too_early(key, &does.action)) => &EARLY_LEFT,
@@ -477,24 +477,17 @@ impl<'f> Canvas<'f> {
         self.draw_arrow_as(drawing, key, x, y, does);
     }
 
-    pub(crate) fn draw_arrow_as(&mut self, drawing: &Drawing<'_>, key: Key, x: i32, y: i32, does: Option<Aside<'_>>) {
+    pub(crate) fn draw_arrow_as(&mut self, drawing: &Drawing<'_>, key: Key, x: i32, y: i32, does: Option<&Aside<'_>>) {
         if !self.is_in_sight(Area::new(x, y, drawing.width(), drawing.height())) {
             return self.worsen(Fit::Broken);
         }
         if let Some(does) = does {
-            self.frame.said.add_arrow(key, &does);
+            self.frame.said.add_arrow(key, does);
             if !self.frame.said.can_offer_hold() {
                 return;
             }
         }
         self.draw(drawing, x, y);
-    }
-
-    /// For keys that do something without an arrow of their own, as those beside a switch.
-    pub(crate) fn act_aside(&mut self, keys: [Key; 2], does: Option<Aside<'_>>) {
-        if let Some(does) = does {
-            keys.iter().for_each(|key| self.frame.said.add_arrow(*key, &does));
-        }
     }
 
     /// Whether this key does not do it yet: see [`Moment::too_early`].

@@ -322,14 +322,18 @@ impl Keyboard {
         let is_known = |letter: char| letter == ' ' || oxiflipper_quick::kind(letter.into()) == 0;
         let is_told = matches!(self.alphabet, Alphabet::Name | Alphabet::Exact | Alphabet::File)
             && !self.text().chars().all(is_known);
-        is_told.then(|| Number::from_format(format_args!("#{:04X}", number_of(self.text()))))
+        is_told.then(|| {
+            let mut number = Number::of("#");
+            number.put_hex(number_of(self.text()).into(), 4);
+            number
+        })
     }
 
     /// What tells it from another name on Save, or how many letters there are, when that cannot be seen or the end is
     /// near. In the field, where the cursor is.
     fn count(&self) -> Option<Number> {
         if self.place == Place::Field && !self.text().is_empty() {
-            return Some(Number::from_format(format_args!("{}/{}", self.cursor, self.text.count())));
+            return Some(Number::of_all(self.cursor, self.text.count()));
         }
         let count = self.text.count();
         let is_name = self.alphabet.is_of_names();
@@ -339,12 +343,12 @@ impl Keyboard {
         }
         // What is missing until it can be saved. An empty field has the name in this place.
         if (1..self.least.into()).contains(&count) {
-            return Some(Number::from_format(format_args!("{count}/{}", self.least)));
+            return Some(Number::of_all(count, self.least.into()));
         }
         let next =
             (count..self.longest).find(|length| self.lengths != 0 && self.may_have(*length)).unwrap_or(self.longest);
         let shows = if is_name { count + 5 >= self.longest } else { count > 0 };
-        shows.then(|| Number::from_format(format_args!("{count}/{next}")))
+        shows.then(|| Number::of_all(count, next))
     }
 
     /// Beside the words that say why the name is another one, only what tells it apart has a place. In portrait that is

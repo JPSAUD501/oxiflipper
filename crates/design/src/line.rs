@@ -4,6 +4,7 @@ use core::{
     fmt::{self, Write as _},
     slice::SliceIndex,
 };
+use oxiflipper_quick as quick;
 use oxiflipper_stays::Stays;
 
 /// This part of a text, or nothing when the text has no such part.
@@ -140,9 +141,21 @@ impl<const BYTES: usize> Text<BYTES> {
         self.any().put(letters)
     }
 
-    /// The four digits that tell a name from another one.
-    pub(crate) fn put_number(&mut self, number: u16) -> bool {
-        self.put(&[3, 2, 1, 0].map(|at| oxiflipper_quick::digit(number.into(), at).to_ascii_uppercase()))
+    /// So many of the last hexadecimal digits of a number.
+    pub(crate) fn put_hex(&mut self, number: u32, digits: u8) -> bool {
+        (0..digits).rev().all(|at| self.put(&[quick::digit(number, at.into()).to_ascii_uppercase()]))
+    }
+
+    pub(crate) fn put_decimal(&mut self, number: u32) -> bool {
+        self.any().put_decimal(number)
+    }
+
+    /// Which one of so many: "3/12".
+    pub(crate) fn of_all(at: usize, all: usize) -> Self {
+        let mut line = Self::default();
+        let mut any = line.any();
+        let _ = any.put_decimal(at as u32) && any.put(b"/") && any.put_decimal(all as u32);
+        line
     }
 
     /// As `push_all` with the digits of a number. What `core` has for this brings 2 KB into a file of code that has nothing else
@@ -233,6 +246,19 @@ impl Any<'_> {
         room.copy_from_slice(letters);
         *self.length = end;
         true
+    }
+
+    #[inline(never)]
+    fn put_decimal(&mut self, number: u32) -> bool {
+        let (mut digits, mut left, mut from) = ([0; 10], number, 10);
+        loop {
+            from -= 1;
+            digits[from] = b'0' + (left % 10) as u8;
+            left /= 10;
+            if left == 0 || from == 0 {
+                return self.put(&digits[from..]);
+            }
+        }
     }
 
     /// Names are put together letter by letter while they are drawn, so this does not go through the text of one.

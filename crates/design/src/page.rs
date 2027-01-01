@@ -173,9 +173,7 @@ impl<'a> Page<'a> {
             }
             canvas.write(name.as_str(), left - air, y, Align::Right, Weight::Regular);
             for at in 0..across.min(bytes.count - from) {
-                let pair = (bytes.byte)(from + at).map_or(Text::<8>::from_format(format_args!("??")), |byte| {
-                    Text::from_format(format_args!("{byte:02X}"))
-                });
+                let pair = (bytes.byte)(from + at).map_or(Text::of("??"), |byte| hex(byte.into(), 2));
                 canvas.write(pair.as_str(), left + place(at), y, Align::Left, Weight::Regular);
             }
             if self.mark.is_some_and(|mark| (from..from + across).contains(&mark)) {
@@ -209,10 +207,16 @@ const BAR: i32 = 3;
 /// Where a byte is, in as many digits as there is room for. In a whole that needs more they are the last ones.
 fn place_of(at: usize, count: usize, across: usize) -> Text<8> {
     match (across, count) {
-        (4, _) => Text::from_format(format_args!("{:03X}", at & 0xfff)),
-        (_, ..=0x1_0000) => Text::from_format(format_args!("{at:04X}")),
-        _ => Text::from_format(format_args!("{:05X}", at & 0xf_ffff)),
+        (4, _) => hex(at, 3),
+        (_, ..=0x1_0000) => hex(at, 4),
+        _ => hex(at, 5),
     }
+}
+
+fn hex(number: usize, digits: u8) -> Text<8> {
+    let mut text = Text::EMPTY;
+    text.put_hex(number as u32, digits);
+    text
 }
 
 fn bar(canvas: &mut Canvas<'_>, first: usize, shown: usize, count: usize) {

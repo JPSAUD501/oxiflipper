@@ -382,7 +382,7 @@ impl Told {
         }
         if !is_whole {
             told.put(b" #");
-            told.put_number(number_of(label.text));
+            told.put_hex(number_of(label.text).into(), 4);
         }
         told.as_bytes()
     }
