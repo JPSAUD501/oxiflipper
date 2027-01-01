@@ -2865,6 +2865,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-cut"
+version = "0.1.0"
+dependencies = [
+ "object",
+ "oxiflipper-hash",
+ "oxiflipper-modules",
+ "oxiflipper-pack",
+ "rustc-demangle",
+]
+
+[[package]]
 name = "oxiflipper-desfire"
 version = "0.1.0"
 dependencies = [
@@ -3149,6 +3160,7 @@ dependencies = [
  "oxiflipper-speaker",
  "oxiflipper-st25r3916",
  "oxiflipper-st25tb",
+ "oxiflipper-stays",
  "oxiflipper-storage",
  "oxiflipper-subghz",
  "oxiflipper-tetris",

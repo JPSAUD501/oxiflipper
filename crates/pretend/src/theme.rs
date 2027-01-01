@@ -14,7 +14,7 @@ use embassy_futures::{
 };
 use oxiflipper_kept::{NotWritten, PAGE, Pages, Piece, Torn, Writer};
 use oxiflipper_ports::{Desk, Files};
-use oxiflipper_theme::{Shelf, Workshop};
+use oxiflipper_theme::{Shelf, Unused, Wanted, Wardrobe, Workshop};
 
 const PIECES: usize = PAGE / size_of::<Piece>();
 
@@ -140,7 +140,7 @@ impl<'d> ThemeShop<'d> {
 }
 
 impl Workshop for ThemeShop<'_> {
-    type Writer = ThemePages;
+    type Shelf = ThemePages;
 
     /// Nobody presses a key here, and a job comes in the middle: see `jobs`.
     async fn still(&self, _: bool) {}
@@ -155,11 +155,8 @@ impl Workshop for ThemeShop<'_> {
         if let Either::First(result) = select(work, job).await { Some(result) } else { None }
     }
 
-    async fn with_card<T>(&self, work: impl AsyncFnOnce(&mut Files<'_>) -> T) -> T {
-        work(&mut Files::new(self.desk)).await
-    }
-
-    async fn writer(&self) -> Result<ThemePages, NotWritten> {
-        Ok(self.pages.clone())
+    async fn take(&self, wardrobe: &Wardrobe<ThemePages>, wanted: Wanted<'_>) -> Result<(), Unused> {
+        let writer = async || Ok(self.pages.clone());
+        wardrobe.take(&mut Files::new(self.desk), wanted.theme, writer).await
     }
 }

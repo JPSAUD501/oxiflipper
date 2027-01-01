@@ -41,6 +41,11 @@ pub struct Linker {
 impl Linker {
     /// The script has NAME wherever the name of the program goes.
     pub fn find(workspace: &Workspace, script: &'static str) -> Result<Self, Box<dyn Error>> {
+        Ok(Self { program: Self::program(workspace)?, script })
+    }
+
+    /// Where it is.
+    pub fn program(workspace: &Workspace) -> Result<PathBuf, Box<dyn Error>> {
         let ask = |arguments: &[&str]| -> Result<String, Box<dyn Error>> {
             let answer = workspace.rustc().args(arguments).output()?;
             Ok(String::from_utf8(answer.stdout)?)
@@ -49,8 +54,7 @@ impl Linker {
         let host = about.lines().find_map(|line| line.strip_prefix("host: "));
         let host = host.ok_or("rustc does not say where it runs")?;
         let home = ask(&["--print", "sysroot"])?;
-        let program = Path::new(home.trim()).join("lib/rustlib").join(host).join("bin/rust-lld");
-        Ok(Self { program, script })
+        Ok(Path::new(home.trim()).join("lib/rustlib").join(host).join("bin/rust-lld"))
     }
 
     /// `starts` are the places that the script leaves open, and `more` is for the linker.

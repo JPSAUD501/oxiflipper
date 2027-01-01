@@ -12,8 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "emulator"))
 from trial import RAM, RAM_SIZE, NoEmulator, Trial
 
 MARK = b"oxi look test 1\0"
-SHOWS, SCREENS, JOBS, LIGHTS, FUTURES = 32, 16, 8, 3, 3
-NUMBERS = struct.Struct(f"<11I{3 * JOBS}I{1 + SCREENS}I{1 + SHOWS}I{LIGHTS}I{1 + FUTURES}I")
+ANSWERS, SHOWS, SCREENS, JOBS, LIGHTS, FUTURES = 16, 32, 16, 8, 3, 3
+NUMBERS = struct.Struct(f"<5I{2 * ANSWERS}I6I{3 * JOBS}I{1 + SCREENS}I{1 + SHOWS}I{LIGHTS}I{1 + FUTURES}I")
 TEXTS = struct.Struct("<" + "32s" * (2 + SCREENS + JOBS) + "1024s")
 GOES_ON, DONE, STOPPED = 1000, 1001, 1002
 FAILED, IN_USE = 17, 29
@@ -22,6 +22,7 @@ OUT, READY = 0, 2
 KEYS = {"OK": "ret", "Back": "backspace", "Up": "up", "Down": "down", "Left": "left", "Right": "right"}
 PATIENCE = 300
 """In seconds, for what the device does by itself. A busy computer needs that many."""
+NO_ANSWER = 0xFFFF_FFFF
 CALM = 700
 """In milliseconds. After as long on the same screen the shell hears each key again: see crates/ui/src/guards.rs."""
 STACK_END, PAINT = 0x2001_4000, b"\xcc"
@@ -47,6 +48,8 @@ class Report(NamedTuple):
     key_at: int
     pictures: int
     picture_at: int
+    answers: list[tuple[int, int]]
+    """What was free of the arena when each of the last keys went down, and how many microseconds its picture took."""
     dressed: int
     dressed_at: int
     is_themed: int
@@ -72,7 +75,10 @@ class Report(NamedTuple):
         *texts, picture = TEXTS.unpack_from(memory, NUMBERS.size)
         theme, plays, *names = (text.rstrip(b"\0").decode(errors="replace") for text in texts)
 
-        first = take(11)
+        first = take(5)
+        answers = [take(2) for _ in range(ANSWERS)]
+        answers = [answers[number % ANSWERS] for number in last(first[1], ANSWERS)]
+        first += (answers, *take(6))
         job, pasts = first[-1], [take(3) for _ in range(JOBS)]
         works = {number: Job(names[SCREENS + number % JOBS], *pasts[number % JOBS]) for number in last(job + 1, JOBS)}
         works.pop(0, None)
@@ -171,6 +177,3 @@ class Device(Trial):
         ram = memory.read_bytes()[: STACK_END - RAM]
         return len(ram) - ram.rindex(PAINT * 256) - 256
 
-    def card(self, is_in: bool) -> None:
-        if answer := self.ask(f"qom-set /machine sd-card {'on' if is_in else 'off'}").strip():
-            raise NoEmulator(answer)
