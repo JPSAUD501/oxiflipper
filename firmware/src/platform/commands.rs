@@ -119,13 +119,18 @@ pub struct Code {
 }
 
 /// A family that is wanted, and what it gets.
-type Asked<'a> = (Code, &'a mut Drivers, Wanted);
+pub type Asked<'a> = (Code, &'a mut Drivers, Wanted);
 
 #[embassy_executor::task(name = "commands")]
-pub async fn run(code: Code, mut drivers: Drivers) {
+pub async fn run(code: Code, drivers: Drivers) {
+    keep(code, drivers, async |asked| in_room!(code.arena, install, asked)).await
+}
+
+/// `installs` is for the command that installs a package, whose code is in no part.
+pub async fn keep(code: Code, mut drivers: Drivers, installs: impl AsyncFn(Asked<'_>) -> Absent) {
     let brings = async |wanted: Wanted| match wanted.family {
         // Beside the 37 KB for an archive there is no place for what the radios take.
-        Family::Updates => in_room!(code.arena, install, (code, &mut drivers, wanted)),
+        Family::Updates => installs((code, &mut drivers, wanted)).await,
         Family::Copies => in_room!(code.arena, copies, (code, &mut drivers, wanted)),
         _ => in_room!(code.arena, bring, (code, &mut drivers, wanted)),
     };
@@ -235,7 +240,7 @@ async fn unpack(With((code, unpacking, card)): With<(Code, &Unpacking, &dyn Card
 }
 
 /// Commands never leave by themselves.
-type Served = Result<Infallible, Absent>;
+pub type Served = Result<Infallible, Absent>;
 
 /// A part that is in memory with the place for its commands. Only what they are done with is missing.
 struct Ready {
@@ -281,7 +286,7 @@ impl Code {
     }
 }
 
-const fn why(refusal: Refusal<Error>) -> Absent {
+pub const fn why(refusal: Refusal<Error>) -> Absent {
     match refusal {
         Refusal::Unknown | Refusal::OtherBuild(_) | Refusal::Changed | Refusal::Unread(Error::NotFound) => {
             Absent::NoFile
@@ -437,16 +442,21 @@ async fn subghz(ready: Ready, drivers: &mut Drivers, wanted: Wanted) -> Served {
 
 /// This one is in the program and not on the card: its code and the 37 KB for an archive are more than the arena has free
 /// while a cable is in use.
-async fn install(With((code, drivers, wanted)): With<Asked<'_>>, (): ()) -> Absent {
-    let Some(_working) = ending::begin(Kind::Job) else { return Absent::Ends };
-    until_the_end(false, async {
-        let mut space = code.space_for(wanted)?;
-        serve_updates(code.calls, drivers.for_updates(space.as_deref_mut())).await
-    })
-    .await
+async fn install(With(asked): With<Asked<'_>>, (): ()) -> Absent {
+    let calls = asked.0.calls;
+    updates(asked, async |drivers| serve_updates(calls, drivers).await).await
 }
 
-async fn copies(With((code, drivers, wanted)): With<Asked<'_>>, (): ()) -> Absent {
+async fn copies(With(asked): With<Asked<'_>>, (): ()) -> Absent {
+    let code = asked.0;
+    updates(asked, async |drivers| code.ready(modules::Copies::FILE).await?.serve::<modules::CopiesKit>(drivers).await)
+        .await
+}
+
+pub async fn updates(
+    (code, drivers, wanted): Asked<'_>,
+    does: impl AsyncFnOnce(Option<UpdateDrivers<'_>>) -> Served,
+) -> Absent {
     // Settings that come back would be of two times when they are cut.
     let is_critical = wanted.begins == Some(Effect::Replaces);
     let Some(_working) = ending::begin(if is_critical { Kind::Critical } else { Kind::Job }) else {
@@ -454,8 +464,7 @@ async fn copies(With((code, drivers, wanted)): With<Asked<'_>>, (): ()) -> Absen
     };
     until_the_end(is_critical, async {
         let mut space = code.space_for(wanted)?;
-        let ready = code.ready(modules::Copies::FILE).await?;
-        ready.serve::<modules::CopiesKit>(drivers.for_updates(space.as_deref_mut())).await
+        does(drivers.for_updates(space.as_deref_mut())).await
     })
     .await
 }

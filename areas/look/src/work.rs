@@ -8,7 +8,7 @@ use oxiflipper_app::Tell;
 use oxiflipper_design::Text;
 use oxiflipper_ports::{Backlight, Files};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
-use oxiflipper_theme::{Fitting, Summary, ThemeName, Unused};
+use oxiflipper_theme::{Fitting, NoCode, Summary, ThemeName, Unused};
 use oxiflipper_ui::{Needs, Permit, Stays, card_code, options::Rgb};
 
 use crate::{
@@ -127,5 +127,8 @@ const fn problem(why: Unused) -> ProblemCode {
         Unused::Damaged => ProblemCode::Damaged,
         Unused::Card(error) => card_code(error),
         Unused::NotWritten => ProblemCode::Failed,
+        Unused::NoCode(NoCode::NoRoom) => ProblemCode::TooManyOpen,
+        Unused::NoCode(NoCode::OtherBuild) => ProblemCode::Unsupported,
+        Unused::NoCode(NoCode::Damaged) => ProblemCode::Changed,
     }
 }

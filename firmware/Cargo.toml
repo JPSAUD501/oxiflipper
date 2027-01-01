@@ -102,6 +102,7 @@ oxiflipper-shortcuts.workspace = true
 oxiflipper-signal.workspace = true
 oxiflipper-speaker.workspace = true
 oxiflipper-st25r3916 = { path = "../crates/st25r3916" }
+oxiflipper-stays.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-subghz = { path = "../protocols/subghz" }
 oxiflipper-theme.workspace = true

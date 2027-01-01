@@ -47,6 +47,8 @@ mod display;
 mod feedback;
 #[path = "../src/flash.rs"]
 mod flash;
+#[path = "../src/from_card.rs"]
+mod from_card;
 #[path = "../src/gauge.rs"]
 mod gauge;
 #[path = "../src/header/mod.rs"]
@@ -69,6 +71,8 @@ mod loader;
 mod log;
 #[path = "../../crates/foreman/tests/device/made_up.rs"]
 mod made_up;
+#[path = "../src/piece.rs"]
+mod piece;
 #[path = "../src/placed.rs"]
 #[expect(dead_code, reason = "no job wants the cable here")]
 mod placed;

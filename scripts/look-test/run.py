@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Runs firmware/examples/look_test.rs in the emulator, and uses the themes and the first screen as a person does.
 
-    cargo firmware --example look_test
-    run.py [--stops N] [--pulls N] [--seed N] target/thumbv7em-none-eabihf/release/examples/look_test EMULATOR
+    cargo cut --example look_test
+    run.py [--stops N] [--pulls N] [--seed N] target/cut/look_test/look_test EMULATOR
 
 EMULATOR is a folder where scripts/emulator/setup.sh built one. The card is made by card.py, with themes and animations of
-our own. It needs mkfs.vfat and mcopy.
+our own, and with the code that `cargo cut` puts beside the program. It needs mkfs.vfat and mcopy.
 
 What it presses goes through the shell, the works of the areas `look` and `home`, the card and the flash, all of them the
 ones of the firmware. It ends with 0 when all is right, 1 when something is not, and 4 when the emulator did not run.
@@ -23,12 +23,14 @@ from pathlib import Path
 
 import card as cards
 from card import POND, SHOWER, THEMES
-from device import DONE, FAILED, GOES_ON, IN_USE, KEYS, READY, STOPPED, Device, Job, Report, Wrong
+from device import DONE, FAILED, GOES_ON, IN_USE, KEYS, NO_ANSWER, READY, STOPPED, Device, Job, Report, Wrong
 from trial import NoEmulator
 
 ROWS = ["", *sorted(THEMES)]
 """The rows of the screen of the themes after the one that says how to add one. The first is the original."""
 GREEN = 0x00FF00
+CODE = 12_000
+"""In bytes. Nothing else takes as much of the arena for a moment."""
 AT_ONCE = 100
 """In milliseconds. Back does what it does when it is let go, 60 ms after it went down."""
 
@@ -45,8 +47,8 @@ def say(what: str) -> None:
 class Person:
     """Whoever holds the device, and knows on which row they are."""
 
-    def __init__(self, device: Device, image: Path):
-        self.device, self.image = device, image
+    def __init__(self, device: Device, image: Path, code: Path):
+        self.device, self.image, self.code = device, image, code
         self.row = 0
 
     def open_themes(self) -> Report:
@@ -235,6 +237,32 @@ def try_light(person: Person) -> None:
     device.type("Back", "Back", "Back")
 
 
+def try_keys_beside_code(person: Person) -> None:
+    """A theme of the first versions of Momentum, with a name that there is already, stays where it is. So each time that
+    the card comes, the code that moves them is read and runs."""
+    device = person.device
+    person.pulls_card()
+    cards.call("mmd", "-i", str(person.image), "::dolphin_custom", "::dolphin_custom/Rain")
+    device.type("Up")
+    calm, beside = list[int](), list[int]()
+    for turn in range(24):
+        device.card(True)
+        device.type_at_once(("f12", 40 + 5 * turn), *[("down", 40), ("up", 40)] * 4)
+        report = device.until("the card", lambda now: now.card == READY and now.is_calm)
+        most = max(free for free, _ in report.answers)
+        for free, after in report.answers[-8:]:
+            check("each key has a picture", after != NO_ANSWER, report)
+            (beside if free < most - CODE else calm).append(after)
+        device.card(False)
+        device.until("no card", lambda now: now.is_out and now.is_calm)
+    check("some keys came while code was there", beside, report)
+    say(f"{len(beside)} keys while code came from the card and ran: a picture after {min(beside)} to {max(beside)} us")
+    say(f"    and {len(calm)} others: after {min(calm)} to {max(calm)} us")
+    check("as fast as without it", max(beside) <= max(calm) + 1000, report)
+    device.card(True)
+    device.type("Back")
+
+
 def rests(person: Person, wanted: bytes) -> Report:
     """The theme of before is on the screens, and the screen of themes looks as it did."""
     return person.device.until(
@@ -247,7 +275,7 @@ def with_new_card(person: Person) -> bytes:
     """Only Rain, which is worn, was prepared on it. It gives the picture with the row of Snow."""
     device = person.device
     person.pulls_card()
-    cards.make(person.image)
+    cards.make(person.image, person.code)
     person.puts_card()
     person.reads_themes(ROWS[person.row])
     person.takes("Rain")
@@ -330,13 +358,15 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="look-") as scratch:
         try:
             image = Path(scratch) / "card.img"
-            cards.make(image)
+            code = given.firmware.parent / "card" / "oxiflipper"
+            cards.make(image, code)
             with Device(given.firmware, given.emulator, image) as device:
-                person = Person(device, image)
+                person = Person(device, image, code)
                 try_animations(person, "Pond", POND)
                 try_themes(person)
                 try_what_goes_wrong(person)
                 try_light(person)
+                try_keys_beside_code(person)
                 try_stops(person, given.stops)
                 try_pulls(person, given.pulls)
                 report = device.report()
