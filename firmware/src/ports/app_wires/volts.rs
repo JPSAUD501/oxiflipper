@@ -83,20 +83,18 @@ impl AppWires {
     }
 
     /// The app goes on at once, and hears when they do not come back.
-    pub(super) fn restart_power(&self, off: u32) -> Result<(), Refusal> {
+    pub(super) fn restart_power(&self, state: &mut State, off: u32) -> Result<(), Refusal> {
         let is_from_cable = power::known().has_cable || five_volts::state() == Supply::FromCable;
         if is_from_cable {
             return Err(Refusal::NotPossible);
         }
-        self.with(|state| {
-            state.volts = Volts::Off;
-            if five_volts::supply() != Supply::Off && !matches!(five_volts::supply(), Supply::Failed(_)) {
-                // The person has them on, or a module lives from them.
-                state.volts = Volts::Comes(wish(&self.name)?);
-                return Err(Refusal::NotPossible);
-            }
-            state.volts = Volts::Rests(Instant::now() + Duration::from_millis(off.into()));
-            Ok(())
-        })
+        state.volts = Volts::Off;
+        if five_volts::supply() != Supply::Off && !matches!(five_volts::supply(), Supply::Failed(_)) {
+            // The person has them on, or a module lives from them.
+            state.volts = Volts::Comes(wish(&self.name)?);
+            return Err(Refusal::NotPossible);
+        }
+        state.volts = Volts::Rests(Instant::now() + Duration::from_millis(off.into()));
+        Ok(())
     }
 }

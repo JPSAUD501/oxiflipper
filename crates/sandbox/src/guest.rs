@@ -373,7 +373,7 @@ impl<C: Cage, F: Files, S: Sound, D: Device + Slots, H: Drivers> Guest<'_, C, F,
                         let led = || Press { sends: true, commits: false };
                         let press = || if is_led { led() } else { screen.0.borrow().press(event, turn) };
                         let Self { cage, files, drivers, guard, reply, .. } = self;
-                        apart(|| hardware::act(cage, files, drivers, guard, reply, press, request)).await?
+                        apart(|| hardware::act(cage, files, drivers, guard, reply, &press, request)).await?
                     } else if let Some(heard) = hear(&mut self.sound, request) {
                         heard.answer(&mut self.cage)
                     } else if let Some(length) = serve(&mut self.cage, &mut self.device, request) {

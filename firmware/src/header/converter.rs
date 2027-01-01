@@ -166,7 +166,8 @@ impl<'h> Converter<'h> {
         self.convert(what as u8).await
     }
 
-    async fn convert(&mut self, channel: u8) -> u16 {
+    /// Of a pin that goes on with what it does, or rests already.
+    pub async fn convert(&mut self, channel: u8) -> u16 {
         // One that somebody dropped halfway is of another time.
         self.channel = None;
         poll_fn(|context| self.poll_channel(context, channel)).await

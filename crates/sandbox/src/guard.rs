@@ -156,14 +156,14 @@ impl Guard {
         }
     }
 
-    pub fn check(&self, asks: &impl Rules, press: impl FnOnce() -> Press) -> Result<(), Refusal> {
+    pub fn check(&self, asks: &dyn Rules, press: &dyn Fn() -> Press) -> Result<(), Refusal> {
         if let Some(takes) = asks.takes(self.named) {
             self.has(takes, press)?;
         }
         if asks.is_possible() { Ok(()) } else { Err(Refusal::NotPossible) }
     }
 
-    fn has(&self, takes: Takes, press: impl FnOnce() -> Press) -> Result<(), Refusal> {
+    fn has(&self, takes: Takes, press: &dyn Fn() -> Press) -> Result<(), Refusal> {
         let Takes { part, right, nature, needs } = takes;
         let begun = self.begun[part as usize];
         let goes_on = needs == Needs::Begun && begun == Some(nature) || needs == Needs::Any && begun.is_some();
@@ -215,7 +215,7 @@ impl Guard {
     }
 
     /// The driver did it.
-    pub fn done(&mut self, asks: &impl Rules) {
+    pub fn done(&mut self, asks: &dyn Rules) {
         let Some(takes @ Takes { part, nature, needs, .. }) = asks.takes(self.named).filter(|_| !asks.goes_on()) else {
             return;
         };

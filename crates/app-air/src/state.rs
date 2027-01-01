@@ -241,6 +241,15 @@ pub(crate) enum Wish {
 }
 
 impl Order {
+    /// The part that it sends with.
+    pub const fn sends(&self) -> Option<Part> {
+        match self {
+            Self::Light(..) => Some(Part::Infrared),
+            Self::Radio(..) => Some(Part::SubGhz),
+            Self::Listen(_) | Self::Strength(_) | Self::HasModule | Self::Buttons(_) => None,
+        }
+    }
+
     /// None is that it takes no hardware.
     const fn place(&self) -> Option<(Part, Radio)> {
         let radio = match self {

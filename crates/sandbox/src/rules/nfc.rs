@@ -1,14 +1,31 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_calls::NfcRequest;
-use oxiflipper_kit::{Came, Nature, Part, Right, Rights, nfc::Weight};
+use oxiflipper_kit::{
+    Came, Nature, Part, Right, Rights,
+    nfc::{Frame, KnownTag, Weight},
+};
 
 use crate::guard::{Needs, Rules, Takes};
 
 /// What an app wants, and what its frame does to a card.
 pub(crate) struct NfcUse<'a> {
     pub ask: NfcRequest<'a>,
-    pub weight: Weight,
+    weight: Weight,
+}
+
+impl<'a> NfcUse<'a> {
+    pub fn new(ask: NfcRequest<'a>, tag: &KnownTag) -> Self {
+        let weight = match ask {
+            NfcRequest::Send { technology, frame: wave, .. } => {
+                let mut frame = Frame::new();
+                wave.put_in(&mut frame);
+                tag.weigh(technology, &frame)
+            }
+            _ => Weight::Looks,
+        };
+        Self { ask, weight }
+    }
 }
 
 impl Rules for NfcUse<'_> {

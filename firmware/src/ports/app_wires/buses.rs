@@ -104,37 +104,38 @@ impl OnI2c {
     }
 }
 
-impl AppWires {
-    async fn take_i2c(&self) -> Result<Loan, Refusal> {
-        let had = self.with(|state| {
-            state.check(OnI2c::PARTS, Part::I2c)?;
-            state.bus_broken = false;
-            Ok(state.i2c.take().map(|i2c| i2c.loan))
-        })?;
-        match had {
-            Some(loan) => Ok(loan),
-            None => self.lend(OnI2c::PARTS).await,
+impl OnSpi {
+    pub fn parts(settings: &SpiSettings) -> Result<Parts, Refusal> {
+        let parts = Parts::pins([Wire::A7, Wire::A6, Wire::B3]).and(Parts::SPI);
+        match settings.select.map(|pin| Parts::pin(wired(pin))) {
+            Some(select) if parts.has(select) => Err(Refusal::NotPossible),
+            Some(select) => Ok(parts.and(select)),
+            None => Ok(parts),
         }
     }
+}
 
-    pub(super) async fn open_i2c(&self, hertz: u32) -> Result<(), Refusal> {
-        let loan = self.take_i2c().await?;
+impl State {
+    pub(super) fn open_i2c(&mut self, hertz: u32) -> Result<(), Refusal> {
+        let loan = self.lent.take().ok_or(OTHER)?;
         let chips = Chips::new(&loan, hertz, LONGEST).map_err(|why| match why {
             NoBus::Refused(why) => refused(why),
             NoBus::Low(_) => Refusal::Damaged,
         })?;
-        self.with(|state| state.i2c = Some(OnI2c { does: Bus::Asks(chips, hertz), loan }));
+        self.i2c = Some(OnI2c { does: Bus::Asks(chips, hertz), loan });
         Ok(())
     }
 
-    pub(super) async fn overhear(&self) -> Result<(), Refusal> {
-        let loan = self.take_i2c().await?;
+    pub(super) fn overhear(&mut self) -> Result<(), Refusal> {
+        let loan = self.lent.take().ok_or(OTHER)?;
         let spies = Spies::new(&loan).map_err(refused)?;
         let now = Instant::now();
-        self.with(|state| state.i2c = Some(OnI2c { does: Bus::Hears { spies, next: now + SPIES, told: now }, loan }));
+        self.i2c = Some(OnI2c { does: Bus::Hears { spies, next: now + SPIES, told: now }, loan });
         Ok(())
     }
+}
 
+impl AppWires {
     pub(super) async fn talk(
         &self,
         address: I2cAddress,
@@ -189,21 +190,9 @@ impl AppWires {
         Ok(())
     }
 
-    pub(super) async fn open_spi(&self, settings: SpiSettings) -> Result<(), Refusal> {
-        let select = settings.select.map(wired);
-        let pins = Parts::pins([Wire::A7, Wire::A6, Wire::B3]);
-        if select.is_some_and(|pin| pins.has(Parts::pin(pin))) {
-            return Err(Refusal::NotPossible);
-        }
-        let parts = select.map_or(pins, |pin| pins.and(Parts::pin(pin))).and(Parts::SPI);
-        let had = self.with(|state| {
-            state.check(parts, Part::Spi)?;
-            Ok(state.spi.take().filter(|spi| spi.parts == parts).map(|spi| spi.loan))
-        })?;
-        let loan = match had {
-            Some(loan) => loan,
-            None => self.lend(parts).await?,
-        };
+    pub(super) fn open_spi(&self, state: &mut State, settings: SpiSettings) -> Result<(), Refusal> {
+        let parts = OnSpi::parts(&settings)?;
+        let loan = state.lent.take().ok_or(OTHER)?;
         let format = Format {
             hertz: settings.speed,
             mode: match settings.mode {
@@ -214,61 +203,36 @@ impl AppWires {
             },
             bits: settings.bits,
             is_lowest_first: settings.is_lowest_first,
-            select,
+            select: settings.select.map(wired),
         };
-        self.with(|state| {
-            let chip = Chip::new(&self.header(state, &loan, parts)?, format).map_err(refused)?;
-            state.spi = Some(OnSpi { chip, size: format.size(), parts, loan });
-            Ok(())
-        })
+        let chip = Chip::new(&self.header(state, &loan, parts)?, format).map_err(refused)?;
+        state.spi = Some(OnSpi { chip, size: format.size(), parts, loan });
+        Ok(())
     }
 
+    /// Writes, and then reads so many, or else what comes at the same time. Between two pieces the chip stays chosen.
     pub(super) async fn exchange(
         &self,
         write: &[u8],
-        read: u16,
+        read: Option<u16>,
         goes_on: bool,
         words: &mut Words,
         to: &mut Writer<'_>,
     ) -> Result<(), Refusal> {
-        let read = usize::from(read);
         let place = words.0.get_mut(..write.len()).ok_or(Refusal::NotPossible)?;
         place.copy_from_slice(write);
-        self.on_spi([write.len(), read], goes_on, async |chip| {
-            chip.swap(words, write.len()).await?;
-            words.0[..read].fill(0xFF);
-            chip.swap(words, read).await
-        })
-        .await?;
-        to.raw(&words.0[..read]);
-        Ok(())
-    }
-
-    pub(super) async fn transfer(
-        &self,
-        bytes: &[u8],
-        goes_on: bool,
-        words: &mut Words,
-        to: &mut Writer<'_>,
-    ) -> Result<(), Refusal> {
-        let place = words.0.get_mut(..bytes.len()).ok_or(Refusal::NotPossible)?;
-        place.copy_from_slice(bytes);
-        self.on_spi([bytes.len(), 0], goes_on, async |chip| chip.swap(words, bytes.len()).await).await?;
-        to.raw(&words.0[..bytes.len()]);
-        Ok(())
-    }
-
-    /// Between two pieces the chip stays chosen. `lengths` are those of both ways, in bytes.
-    async fn on_spi(
-        &self,
-        lengths: [usize; 2],
-        goes_on: bool,
-        work: impl AsyncFnOnce(&mut Chip<'static>) -> Result<(), header::Refusal>,
-    ) -> Result<(), Refusal> {
+        let after = read.map(usize::from);
         let mut spi = self.with(|state| state.spi.take()).ok_or(NEEDS_KEY)?;
-        let done = if lengths.iter().all(|length| length % spi.size == 0 && *length <= Words::MOST) {
+        let fits = |length: usize| length.is_multiple_of(spi.size) && length <= Words::MOST;
+        let done = if fits(write.len()) && after.is_none_or(fits) {
             spi.chip.select();
-            unless_lost(&spi.loan, pin!(work(&mut spi.chip))).await
+            let work = async {
+                spi.chip.swap(words, write.len()).await?;
+                let Some(after) = after else { return Ok(()) };
+                words.0[..after].fill(0xFF);
+                spi.chip.swap(words, after).await
+            };
+            unless_lost(&spi.loan, pin!(work)).await
         } else {
             Some(Err(header::Refusal::Unable))
         };
@@ -281,50 +245,23 @@ impl AppWires {
             spi.chip.let_go();
         }
         self.with(|state| state.spi = Some(spi));
-        done.map_err(refused)
+        done.map_err(refused)?;
+        to.raw(&words.0[..after.unwrap_or(write.len())]);
+        Ok(())
     }
 
-    pub(super) async fn open_serial(
+    pub(super) fn open_serial(
         &self,
+        state: &mut State,
         port: SerialPort,
         ways: Ways,
         settings: SerialSettings,
     ) -> Result<(), Refusal> {
-        let (which, part) = match port {
-            SerialPort::Main => (Which::Usart, Parts::USART),
-            SerialPort::Second => (Which::Lpuart, Parts::LPUART),
-        };
-        let mut pins = port.pins().map(wired);
-        if settings.is_swapped {
-            pins.reverse();
-        }
-        let (ways, used, talks) = match ways {
-            Ways::Hears => (serial::Ways::Hears, &pins[1..], false),
-            Ways::Talks => (serial::Ways::Speaks, &pins[..1], true),
-            Ways::Both => (serial::Ways::Both, &pins[..], true),
-        };
-        let mut parts = used.iter().fold(part, |parts, pin| parts.and(Parts::pin(*pin)));
-        // One that only hears never talks, so nobody has to say when.
-        let turns = settings.turns.filter(|_| talks).map(|(pin, level)| (wired(pin), on_chip(level)));
-        if let Some((pin, _)) = turns {
-            if parts.has(Parts::pin(pin)) {
-                return Err(Refusal::NotPossible);
-            }
-            parts = parts.and(Parts::pin(pin));
-        }
-        let had = self.with(|state| {
-            state.check(parts, Part::Serial)?;
-            let other = state.serial[1 - port as usize].as_ref();
-            // Its own part is not among them, so what is left are the pins.
-            if other.is_some_and(|other| other.parts.meets(parts)) {
-                return Err(Refusal::InUse(By::App(Part::Serial)));
-            }
-            state.sent[port as usize] = false;
-            Ok(state.serial[port as usize].take().filter(|port| port.parts == parts).map(|port| port.loan))
-        })?;
-        let loan = match had {
-            Some(loan) => loan,
-            None => self.lend(parts).await?,
+        let (parts, wiring) = Serial::wiring(port, ways, &settings)?;
+        let loan = state.lent.take().ok_or(OTHER)?;
+        let which = match port {
+            SerialPort::Main => Which::Usart,
+            SerialPort::Second => Which::Lpuart,
         };
         let line = Line {
             speed: settings.baud,
@@ -346,17 +283,14 @@ impl AppWires {
                 Stops::Two => Stop::Two,
             },
         };
-        let wiring = Wiring { ways, is_swapped: settings.is_swapped, turns };
-        self.with(|state| {
-            let header = self.header(state, &loan, parts)?;
-            let whole = Whole::new(&header, which, line, wiring).map_err(|why| match why {
-                Closed::Refused(why) => refused(why),
-                Closed::Unfit(_) => Refusal::NotPossible,
-                Closed::NoRoom => Refusal::InUse(By::Other),
-            })?;
-            state.serial[port as usize] = Some(Serial { port: whole, parts, talks, loan });
-            Ok(())
-        })
+        let header = self.header(state, &loan, parts)?;
+        let whole = Whole::new(&header, which, line, wiring).map_err(|why| match why {
+            Closed::Refused(why) => refused(why),
+            Closed::Unfit(_) => Refusal::NotPossible,
+            Closed::NoRoom => Refusal::InUse(By::Other),
+        })?;
+        state.serial[port as usize] = Some(Serial { port: whole, parts, talks: ways != Ways::Hears, loan });
+        Ok(())
     }
 }
 
@@ -378,6 +312,32 @@ impl State {
 }
 
 impl Serial {
+    pub fn wiring(port: SerialPort, ways: Ways, settings: &SerialSettings) -> Result<(Parts, Wiring), Refusal> {
+        let part = match port {
+            SerialPort::Main => Parts::USART,
+            SerialPort::Second => Parts::LPUART,
+        };
+        let mut pins = port.pins().map(wired);
+        if settings.is_swapped {
+            pins.reverse();
+        }
+        let (ways, used, talks) = match ways {
+            Ways::Hears => (serial::Ways::Hears, &pins[1..], false),
+            Ways::Talks => (serial::Ways::Speaks, &pins[..1], true),
+            Ways::Both => (serial::Ways::Both, &pins[..], true),
+        };
+        let mut parts = used.iter().fold(part, |parts, pin| parts.and(Parts::pin(*pin)));
+        // One that only hears never talks, so nobody has to say when.
+        let turns = settings.turns.filter(|_| talks).map(|(pin, level)| (wired(pin), on_chip(level)));
+        if let Some((pin, _)) = turns {
+            if parts.has(Parts::pin(pin)) {
+                return Err(Refusal::NotPossible);
+            }
+            parts = parts.and(Parts::pin(pin));
+        }
+        Ok((parts, Wiring { ways, is_swapped: settings.is_swapped, turns }))
+    }
+
     pub fn hear(&mut self, context: &mut Context<'_>, room: &mut Room, channel: u8) -> Option<Fresh> {
         let hears = self.port.hears()?;
         loop {

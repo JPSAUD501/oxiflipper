@@ -6,11 +6,12 @@
 use embassy_futures::select::{Either3, select3};
 use oxiflipper_infrared::{Playback, Raw, Signal};
 use oxiflipper_kit::{Ending, Lasts, Making, News, Part, Refusal};
-use oxiflipper_ports::{Emitter, Sender, Stop, Unsent};
-use oxiflipper_signal::{Carrier, Encoder, Pulse, Source};
+use oxiflipper_ports::{Emitter, Sender, Stop, Unsent, codes::Player};
+use oxiflipper_signal::{Carrier, Encoder, Pulse, Repeat, Source};
 
 use crate::{
     AppAir,
+    card::OnCard,
     hand::unpacked,
     parts::{Pressed, Trouble},
     state::{Cut, Hunger, OnLight},
@@ -68,11 +69,11 @@ impl AppAir<'_> {
     }
 
     /// Sends all that the source has, for so many milliseconds at most.
-    pub(crate) async fn play<S: Source<Error: Into<Trouble>>>(
+    pub(crate) async fn play(
         &self,
         emitter: &mut dyn Emitter,
         carrier: Carrier,
-        source: &mut S,
+        source: &mut Pulses<'_, '_, '_>,
         most: u64,
     ) -> End {
         // The emitter rests when this is dropped, so nobody has to tell it.
@@ -81,7 +82,7 @@ impl AppAir<'_> {
         match select3(self.cut(), sender.play(carrier, source), self.clock.sleep(most)).await {
             Either3::First(cut) => End::Cut(cut),
             Either3::Second(Ok(())) => End::Whole,
-            Either3::Second(Err(Unsent::Source(error))) => End::Refused(error.into().0),
+            Either3::Second(Err(Unsent::Source(error))) => End::Refused(error.0),
             Either3::Second(Err(Unsent::Late | Unsent::Stopped)) => End::Late,
             Either3::Third(()) => End::TooLong,
         }
@@ -96,23 +97,38 @@ impl AppAir<'_> {
         most: u64,
     ) -> End {
         let goes_on = || self.goes_on(lasts);
-        match what {
+        let (signal, mut known, mut kept);
+        let (carrier, mut pulses) = match what {
             OnLight::Message(message) => {
-                let signal = Signal::Known(message);
-                let source = &mut oxiflipper_signal::Repeat::new(
-                    signal.play(is_toggled),
-                    times(lasts, signal.least_sends()),
-                    goes_on,
-                );
-                self.play(emitter, signal.carrier(), source, most).await
+                signal = Signal::Known(message);
+                known = Repeat::new(signal.play(is_toggled), times(lasts, signal.least_sends()), goes_on);
+                (signal.carrier(), Pulses::Known(&mut known))
             }
             OnLight::Lengths(carrier, count) => {
-                let source = &mut oxiflipper_signal::Repeat::new(KeptLight::new(self, count), times(lasts, 1), goes_on);
-                self.play(emitter, carrier, source, most).await
+                kept = Repeat::new(KeptLight::new(self, count), times(lasts, 1), goes_on);
+                (carrier, Pulses::Known(&mut kept))
             }
-            OnLight::Made(carrier) => {
-                self.play(emitter, carrier, &mut Made::new(self, Part::Infrared, lasts), most).await
-            }
+            OnLight::Made(carrier) => (carrier, Pulses::Made(Made::new(self, Part::Infrared, lasts))),
+        };
+        self.play(emitter, carrier, &mut pulses, most).await
+    }
+}
+
+/// Where the pulses of a signal come from. All of them go the same way out.
+pub(crate) enum Pulses<'s, 'a, 'p> {
+    Known(&'s mut dyn Iterator<Item = Pulse>),
+    Made(Made<'s, 'a>),
+    Card(Player<OnCard<'s, 'p>>),
+}
+
+impl Source for Pulses<'_, '_, '_> {
+    type Error = Trouble;
+
+    async fn fill(&mut self, pulses: &mut [Pulse]) -> Result<usize, Trouble> {
+        match self {
+            Self::Known(known) => Ok(pulses.iter_mut().zip(known).map(|(place, pulse)| *place = pulse).count()),
+            Self::Made(made) => made.fill(pulses).await,
+            Self::Card(player) => player.fill(pulses).await,
         }
     }
 }
@@ -230,10 +246,6 @@ impl<'h, 'a> Made<'h, 'a> {
         air.with(|state| self.making.gave(state.given.get(..self.count).unwrap_or_default()));
         Ok(())
     }
-}
-
-impl Source for Made<'_, '_> {
-    type Error = Trouble;
 
     async fn fill(&mut self, into: &mut [Pulse]) -> Result<usize, Trouble> {
         if self.at >= self.count {
