@@ -124,6 +124,16 @@ impl Whole {
         there.filter_map(move |symbol| symbol.name.strip_suffix(end))
     }
 
+    /// What defmt says, for which a program only has a number: the words stay on the computer, with the program. A piece says
+    /// it with the same numbers, so what only a piece says has to be there as well.
+    pub fn messages(&self) -> impl Iterator<Item = &str> {
+        let is_one = |symbol: &&Symbol| {
+            let section = symbol.section.and_then(|section| self.sections.get(&section));
+            !symbol.name.is_empty() && section.is_some_and(|section| section.name.starts_with(".defmt."))
+        };
+        self.symbols.iter().filter(is_one).map(|symbol| &*symbol.name)
+    }
+
     /// The symbols of sections that have a place, with the one that follows for each.
     pub fn expected<'a>(&'a self, places: &'a HashMap<usize, u32>) -> impl Iterator<Item = (&'a str, u32)> {
         self.symbols

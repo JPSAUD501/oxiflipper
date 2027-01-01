@@ -27,7 +27,7 @@ use embassy_futures::{
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Instant, Timer};
-use oxiflipper_app_nfc::{Desk, Port};
+use oxiflipper_app_nfc::Desk;
 use oxiflipper_calls::{Event, LONGEST_CARD};
 use oxiflipper_design::{Content, Key, Line, Touch, Turn};
 use oxiflipper_kit::{
@@ -37,7 +37,7 @@ use oxiflipper_kit::{
 use oxiflipper_modules::Bytes;
 use oxiflipper_parts::keys::Contacts;
 use oxiflipper_ports::{Files, Folder, Pool};
-use oxiflipper_sandbox::{Checked, End, Guest, Home, Now, Screen, Slots, load};
+use oxiflipper_sandbox::{Checked, End, Guest, Home, Now, Screen, Slots, Window, load};
 use oxiflipper_storage::{Error, File};
 
 #[path = "../src/arena.rs"]
@@ -376,7 +376,8 @@ struct Stage {
 
 /// An app that is open, with all that it reaches of the outside.
 struct Opened<'a> {
-    guest: Guest<'a, Cage<'a>, Home<'a>, Mute, Mute, Port<'a>>,
+    guest: Guest<'a, Cage<'a>, Home<'a>, Mute, Mute>,
+    window: &'a Window,
     desk: &'a Desk,
     /// The file that these apps keep.
     files: Files<'a>,
@@ -407,11 +408,17 @@ impl Stage {
             let placed = defmt::unwrap!(load(file, &allowed, block.bytes(), base).await.ok());
             let cage = defmt::unwrap!(Cage::new(&mut self.seat, block, &placed));
             let home = defmt::unwrap!(Home::new(Files::new(own.card()), name, rights, None));
-            let guest = Guest::new(cage, home, Mute, Mute, screen).with_drivers(desk.port(), rights, CARD);
+            let window = &Window::new(rights, CARD);
+            let guest = Guest::new(cage, home, Mute, Mute, screen, window);
             WAITED.store(0, Relaxed);
             let file = Line::from_format(format_args!("apps_data/{name}/Card.nfc"));
             let files = Files::new(look.card());
-            let value = play(Opened { guest, desk: &desk, files, file, screen, bench }).await;
+            let mut room = Frame::new();
+            let app = play(Opened { guest, window, desk: &desk, files, file, screen, bench });
+            let value = match select(desk.serve(window, &mut room), app).await {
+                Either::First(never) => match never {},
+                Either::Second(value) => value,
+            };
             desk.rests().await;
             REPORT.waited.fetch_max(WAITED.load(Relaxed), Relaxed);
             value
@@ -465,8 +472,7 @@ impl Opened<'_> {
 impl Opened<'_> {
     /// The person leaves what is sent.
     fn leave(&mut self) {
-        self.desk.leave(Leaves::Back);
-        self.guest.leaves(Leaves::Back);
+        self.window.leaves(Leaves::Back);
     }
 
     /// Puts what the app kept where run.py finds it. Without any it is as if it was empty.
@@ -490,7 +496,6 @@ impl Opened<'_> {
 
 /// The app is there for whoever has the keys, until they leave it.
 async fn person(mut app: Opened<'_>) {
-    let mut room = Frame::new();
     let mut end = app.tell(Event::Open { file: None, random: 1 }).await;
     PRESSED.reset();
     BACK.reset();
@@ -506,16 +511,15 @@ async fn person(mut app: Opened<'_>) {
                 None => core::future::pending().await,
             }
         };
-        let desk = app.desk;
-        end = match select4(BACK.wait(), PRESSED.wait(), desk.news(&mut room), wake).await {
-            Either4::First(()) if desk.is_sending() => {
+        end = match select4(app.window.comes(), BACK.wait(), PRESSED.wait(), wake).await {
+            Either4::First(()) => app.guest.come(now(), |_| ()).await.map(drop),
+            Either4::Second(()) if app.desk.is_sending() => {
                 app.leave();
                 Ok(())
             }
-            Either4::First(()) => break,
-            Either4::Second(Key::Ok) => app.ok().await,
-            Either4::Second(_) => Ok(()),
-            Either4::Third(news) => app.guest.news(&news, now(), |_| ()).await.map(drop),
+            Either4::Second(()) => break,
+            Either4::Third(Key::Ok) => app.ok().await,
+            Either4::Third(_) => Ok(()),
             Either4::Fourth(()) => app.tell(Event::Wake).await,
         };
     }
@@ -603,17 +607,15 @@ const HALFWAYS: u64 = 30;
 impl Opened<'_> {
     /// The same as `press`, with Back after so many milliseconds. It says also how long the radio was busy after that.
     async fn press_and_leave(&mut self, file: &str, after: u64) -> (Result<(), End>, u32) {
-        let (desk, bench) = (self.desk, self.bench);
+        let (window, bench) = (self.window, self.bench);
         let leave = async {
             Timer::after_millis(after).await;
             // It has the radio by then, or this would prove nothing.
             let is_busy = bench.try_take().is_none();
-            desk.leave(Leaves::Back);
+            window.leaves(Leaves::Back);
             if is_busy { until_free(bench).await } else { u32::MAX }
         };
-        let done = join(self.press(file), leave).await;
-        self.guest.leaves(Leaves::Back);
-        done
+        join(self.press(file), leave).await
     }
 }
 

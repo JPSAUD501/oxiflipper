@@ -1,27 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::{cell::RefCell, ops::Range};
+use core::{cell::RefCell, future::poll_fn, ops::Range};
 
 use oxiflipper_calls::{
-    BLOCKS, Bad, Call, Called, DESK, Did, Event, LONGEST_FACTS, LONGEST_MADE, LONGEST_NAME, LONGEST_SAMPLES,
-    LONGEST_STROKES, NO_MORE, REQUEST, Reader, Request, Rest, Said, Tune, Writer, put_entry, put_news, put_reply,
-    read_facts, read_pulses, read_samples, read_strokes, show,
+    BLOCKS, Bad, Call, Called, DESK, Did, Event, LONGEST_FACTS, LONGEST_NAME, LONGEST_SAMPLES, NO_MORE, REQUEST,
+    Reader, Request, Rest, Said, Tune, Writer, put_answer, put_entry, put_reply, read_facts, read_samples, show,
 };
 use oxiflipper_design::{Canvas, Edit, Fact, Frame, Key, Line, Moment, Scroll, Signal, Text, Touch, Turn, View};
 use oxiflipper_kit::{
-    Battery, Block, Clock, Device, Entry, LONGEST_LOG, Language, Leaves, Led, LogLevel, MADE, NOTES, Naming, News,
-    NoKey, Note, Part, Rights, SAMPLES, SLOTS, STROKES, Sound, Stroke, Trouble, Units, bluetooth::Name, signal::Pulse,
+    Battery, Block, Clock, Device, Entry, LONGEST_LOG, Language, LogLevel, NOTES, Naming, NoKey, Note, Refusal,
+    SAMPLES, SLOTS, Sound, Trouble, Units, bluetooth::Name,
 };
 
 use crate::{
     apart::apart,
     cage::{Cage, Left},
-    drivers::{Drivers, NoDrivers},
     fault::Fault,
     files::{Files, Piece, Pieces},
-    guard::{Guard, Press},
-    hardware,
+    guard::Press,
     secrets::Slots,
+    window::{self, Comes, Hears, Window, Wonders},
 };
 
 /// How long an app sleeps at least, in milliseconds. The display does not show more pictures than that.
@@ -169,53 +167,29 @@ impl Last {
 ///
 /// Nothing that it says is believed. It is copied first, since the app may change its own memory at any time, and then
 /// looked at whole.
-pub struct Guest<'s, C, F, S, D, H = NoDrivers> {
+pub struct Guest<'s, C, F, S, D> {
     cage: C,
     files: F,
     sound: S,
     device: D,
     screen: &'s Screen,
-    /// What it asked for last, and what goes back. They are here because a future with them is too large to be moved about.
-    request: [u8; REQUEST],
-    reply: [u8; REQUEST],
-    drivers: H,
-    guard: Guard,
+    window: &'s Window,
 }
 
 impl<'s, C: Cage, F: Files, S: Sound, D: Device + Slots> Guest<'s, C, F, S, D> {
-    /// The first thing to tell it is [`Event::Open`]. The screen is for this app from here on.
+    /// The first thing to tell it is [`Event::Open`]. The screen is for this app from here on, and so is the window, which
+    /// is a new one.
     ///
     /// Whoever has the speaker knows what is on the display, so `sound` takes nothing while something else is. The same is
     /// so for what `device` does once. It also knows the rights of the app, for [`Fact::right`](oxiflipper_kit::Fact::right).
-    pub fn new(cage: C, files: F, sound: S, device: D, screen: &'s Screen) -> Self {
+    pub fn new(cage: C, files: F, sound: S, device: D, screen: &'s Screen, window: &'s Window) -> Self {
         let mut last = screen.0.borrow_mut();
         (last.length, last.wakes, last.is_at_work, last.end) = (0, None, false, None);
-        let guard = Guard::new(Rights::NONE, Rights::NONE);
-        Self { cage, files, sound, device, screen, request: [0; _], reply: [0; _], drivers: NoDrivers, guard }
+        Self { cage, files, sound, device, screen, window }
     }
 
-    /// The same with the radios, the readers, the cable and the pins. `named` are the rights that the package names, and
-    /// `given` those that the person gave.
-    pub fn with_drivers<H: Drivers>(self, drivers: H, named: Rights, given: Rights) -> Guest<'s, C, F, S, D, H> {
-        let Self { cage, files, sound, device, screen, request, reply, .. } = self;
-        Guest { cage, files, sound, device, screen, request, reply, drivers, guard: Guard::new(named, given) }
-    }
-}
-
-impl<C: Cage, F: Files, S: Sound, D: Device + Slots, H: Drivers> Guest<'_, C, F, S, D, H> {
-    pub const fn drivers(&mut self) -> &mut H {
-        &mut self.drivers
-    }
-
-    /// Under the lock the app gets nothing of the hardware, and what a key began is over but for the 5 V. Whoever has the
-    /// drivers ends it there, and the app hears of it with [`news`](Self::news).
-    pub fn lock(&mut self, is_locked: bool) {
-        self.guard.lock(is_locked);
-    }
-
-    /// The same for what else a person does that ends what they have to watch.
-    pub fn leaves(&mut self, how: Leaves) {
-        self.guard.leaves(how);
+    pub const fn window(&self) -> &'s Window {
+        self.window
     }
 
     /// To say what the person chose, before the app hears of it.
@@ -227,24 +201,29 @@ impl<C: Cage, F: Files, S: Sound, D: Device + Slots, H: Drivers> Guest<'_, C, F,
     /// it is over, so is the app.
     pub async fn tell<T>(&mut self, event: Event<'_>, now: Now, hear: impl FnOnce(Did<'_>) -> T) -> Result<T, End> {
         let is_from_person = matches!(event, Event::Touch { .. } | Event::Back | Event::Answered(_));
-        let length = self.answer(event, None, now).await?;
+        let length = self.answer(event, false, now).await?;
         self.hear(length, now, is_from_person, hear)
     }
 
-    /// The same for what came of the hardware. Whoever has the drivers gives only what the app listens to, as the bench of
-    /// `stage` decides it. None is that it does not cross, and then the app heard nothing.
-    pub async fn news<T>(
-        &mut self,
-        news: &News<'_>,
-        now: Now,
-        hear: impl FnOnce(Did<'_>) -> T,
-    ) -> Result<Option<T>, End> {
-        self.guard.told(news);
-        if !put_news(news, &mut Writer::new(&mut [])) {
-            return Ok(None);
-        }
-        let length = self.answer(Event::News(Rest::FOLLOWS), Some(&Came { news, put: put_news }), now).await?;
-        self.hear(length, now, false, hear).map(Some)
+    /// The same for what [came](Window::comes) of the hardware. None is that it is for the drivers, which the app gave what
+    /// they wanted. Its screen stays as it is then.
+    pub async fn come<T>(&mut self, now: Now, hear: impl FnOnce(Did<'_>) -> T) -> Result<Option<T>, End> {
+        let event = match self.window.take() {
+            None => return Ok(None),
+            Some(Comes::News { is_key }) => {
+                let length = self.answer(Event::News(Rest::FOLLOWS), is_key, now).await?;
+                return self.hear(length, now, false, hear).map(Some);
+            }
+            Some(Comes::Pulses { part, most }) => Event::Pulses { part, most },
+            Some(Comes::Strokes { from, most }) => Event::Strokes { from, most },
+        };
+        let length = self.answer(event, false, now).await?;
+        let given = copy(&mut self.cage, &mut *self.window.request(), length).map(|given| given.len());
+        let given = match given {
+            Ok(length) => self.window.give(length).await.map_err(|Bad| End::Nonsense),
+            Err(end) => Err(end),
+        };
+        given.map(|()| None).inspect_err(|end| over(&mut self.screen.0.borrow_mut(), &mut self.device, *end))
     }
 
     fn hear<T>(
@@ -270,41 +249,16 @@ impl<C: Cage, F: Files, S: Sound, D: Device + Slots, H: Drivers> Guest<'_, C, F,
     /// Asks the app for the next samples of its stream, a while before they are heard, and says how many it gave. Fewer than
     /// there is room for is the end of the stream. Its screen stays as it is.
     pub async fn samples(&mut self, now: Now, into: &mut [i16; SAMPLES]) -> Result<usize, End> {
-        let length = self.answer(Event::Samples, None, now).await?;
+        let length = self.answer(Event::Samples, false, now).await?;
         let mut bytes = [0; LONGEST_SAMPLES];
         let given = copy(&mut self.cage, &mut bytes, length);
         let count = given.and_then(|bytes| read_samples(bytes, into).map_err(|Bad| End::Nonsense));
         count.inspect_err(|end| over(&mut self.screen.0.borrow_mut(), &mut self.device, *end))
     }
 
-    /// Asks the app for what is typed from this stroke on, as many as there is room for, which is at most [`STROKES`]. Fewer
-    /// are the last ones. Whoever types them wipes each, and besides those the device keeps none.
-    pub async fn strokes<'i>(&mut self, now: Now, from: u32, into: &'i mut [Stroke]) -> Result<&'i [Stroke], End> {
-        // One more than it has room for is no answer.
-        let most = into.len().min(STROKES) as u8;
-        let length = self.answer(Event::Strokes { from, most }, None, now).await?;
-        let mut bytes = [0; LONGEST_STROKES];
-        let given = copy(&mut self.cage, &mut bytes, length);
-        let strokes = given.and_then(|bytes| read_strokes(bytes, into).map_err(|Bad| End::Nonsense));
-        // It may be a password. The compiler may not say that nobody reads this.
-        core::hint::black_box(&mut bytes).fill(0);
-        core::hint::black_box(&bytes);
-        strokes.inspect_err(|end| over(&mut self.screen.0.borrow_mut(), &mut self.device, *end))
-    }
-
-    /// Asks the app for the next pulses of the signal that it makes with this part, as many as there is room for, which is at
-    /// most [`MADE`]. [`Making`](oxiflipper_kit::Making) says when, and for how many. None is the end of the signal.
-    pub async fn pulses<'i>(&mut self, now: Now, part: Part, into: &'i mut [Pulse]) -> Result<&'i [Pulse], End> {
-        let most = into.len().min(MADE) as u8;
-        let length = self.answer(Event::Pulses { part, most }, None, now).await?;
-        let mut bytes = [0; LONGEST_MADE];
-        let given = copy(&mut self.cage, &mut bytes, length);
-        let pulses = given.and_then(|bytes| read_pulses(bytes, into).map_err(|Bad| End::Nonsense));
-        pulses.inspect_err(|end| over(&mut self.screen.0.borrow_mut(), &mut self.device, *end))
-    }
-
-    /// How long its answer is, which is on the desk now.
-    async fn answer(&mut self, event: Event<'_>, news: Option<&Came<'_>>, now: Now) -> Result<usize, End> {
+    /// How long its answer is, which is on the desk now. What a program presses that leads the app `is_led`: it is a key that
+    /// the person let it press.
+    async fn answer(&mut self, event: Event<'_>, is_led: bool, now: Now) -> Result<usize, End> {
         {
             let mut last = self.screen.0.borrow_mut();
             let is_dropped = core::mem::replace(&mut last.is_at_work, true);
@@ -315,7 +269,7 @@ impl<C: Cage, F: Files, S: Sound, D: Device + Slots, H: Drivers> Guest<'_, C, F,
                 last.wakes = None;
             }
         }
-        let answer = apart(|| self.talk(event, news, now)).await;
+        let answer = apart(|| self.talk(event, is_led, now)).await;
         let mut last = self.screen.0.borrow_mut();
         last.is_at_work = false;
         answer.inspect_err(|end| over(&mut last, &mut self.device, *end))
@@ -324,14 +278,14 @@ impl<C: Cage, F: Files, S: Sound, D: Device + Slots, H: Drivers> Guest<'_, C, F,
     /// Asks an app that is not open what is on the card in this file, which it may read for that and which it was told to
     /// [`files`](Self::files) before. It has nothing to do with the hardware meanwhile. After this the app is over.
     pub async fn explain(&mut self, now: Now, file: &str, hear: &mut dyn FnMut(Fact<'_>)) -> Result<(), End> {
-        self.guard.close();
-        let length = self.answer(Event::Explain { file }, None, now).await?;
+        self.window.guard().close();
+        let length = self.answer(Event::Explain { file }, false, now).await?;
         let mut bytes = [0; LONGEST_FACTS];
         let bytes = copy(&mut self.cage, &mut bytes, length)?;
         read_facts(bytes, hear).map_err(|Bad| End::Nonsense)
     }
 
-    async fn talk(&mut self, event: Event<'_>, news: Option<&Came<'_>>, now: Now) -> Result<usize, End> {
+    async fn talk(&mut self, event: Event<'_>, is_led: bool, now: Now) -> Result<usize, End> {
         let Now { time, language, units, name, turn, clock, battery, naming } = now;
         let reached = {
             let last = self.screen.0.borrow();
@@ -351,49 +305,89 @@ impl<C: Cage, F: Files, S: Sound, D: Device + Slots, H: Drivers> Guest<'_, C, F,
             reached,
             event,
         });
-        if let Some(Came { news, put }) = news {
-            put(news, &mut to);
+        if let Event::News(_) = event {
+            to.raw(&self.window.message());
         }
         // Only a name that is longer than the card can have would not fit.
         let length = to.finish().ok_or(End::Nonsense)?;
-        // What the program presses that leads the app is a key that the person let it press.
-        let is_led = matches!(news, Some(Came { news: News::Led(Led::Press(_) | Led::Tap(_)), .. }));
         // A key that repeats or comes up is still the same one.
-        if is_led || matches!(event, Event::Touch { touch: Touch::Press(_) | Touch::Hold(_), .. }) {
-            self.guard.pressed();
+        let is_press = is_led || matches!(event, Event::Touch { touch: Touch::Press(_), .. });
+        if is_press || matches!(event, Event::Touch { touch: Touch::Hold(_), .. }) {
+            self.window.guard().pressed();
+            self.window.key(true);
+        } else if let Event::Touch { touch: Touch::Release(_), .. } = event {
+            self.window.key(false);
         }
         let mut left = self.cage.call(length).await;
         loop {
             left = match called(left)? {
-                Wants::Next(length) => return Ok(length),
+                Wants::Next(length) => {
+                    // Nobody hears of it when that one comes up.
+                    if is_press {
+                        self.window.key(false);
+                    }
+                    return Ok(length);
+                }
                 Wants::Answer(length) => {
-                    let request = asked(copy(&mut self.cage, &mut self.request, length)?)?;
-                    let length = if hardware::is_asked(&request) {
-                        let screen = self.screen;
-                        let led = || Press { sends: true, commits: false };
-                        let press = || if is_led { led() } else { screen.0.borrow().press(event, turn) };
-                        let Self { cage, files, drivers, guard, reply, .. } = self;
-                        apart(|| hardware::act(cage, files, drivers, guard, reply, &press, request)).await?
-                    } else if let Some(heard) = hear(&mut self.sound, request) {
-                        heard.answer(&mut self.cage)
-                    } else if let Some(length) = serve(&mut self.cage, &mut self.device, request) {
-                        length
-                    } else if let Some(length) = crypt(&mut self.cage, &mut self.device, request).await? {
-                        length
-                    } else {
-                        apart(|| act(&mut self.cage, &mut self.files, &mut self.reply, request)).await?
-                    };
+                    let length = self.does(length, event, is_led, turn).await?;
                     self.cage.go_on(length).await
                 }
             };
         }
     }
-}
 
-/// What came of the hardware, with what writes it. So only a firmware with something to tell has the code for that.
-struct Came<'a> {
-    news: &'a News<'a>,
-    put: fn(&News<'_>, &mut Writer<'_>) -> bool,
+    /// Does what the app asked for with so many bytes, and says how long the answer is that is on the desk now.
+    #[expect(clippy::await_holding_refcell_ref, reason = "only who has the turn looks at it")]
+    async fn does(&mut self, length: usize, event: Event<'_>, is_led: bool, turn: Turn) -> Result<usize, End> {
+        let window = self.window;
+        let mut room = window.request();
+        let request = asked(copy(&mut self.cage, &mut room[..REQUEST], length)?).map_err(|Bad| End::Nonsense)?;
+        let of = window::of(&request);
+        let Some(of) = of else {
+            return if let Some(heard) = hear(&mut self.sound, request) {
+                Ok(heard.answer(&mut self.cage))
+            } else if let Some(length) = serve(&mut self.cage, &mut self.device, request) {
+                Ok(length)
+            } else if let Some(length) = crypt(&mut self.cage, &mut self.device, request).await? {
+                Ok(length)
+            } else {
+                let room = &mut *window.reply();
+                apart(|| act(&mut self.cage, &mut self.files, room, request)).await
+            };
+        };
+        let ends = if let Request::Stop(part) = request { Some(part) } else { None };
+        drop(room);
+        if let Some(part) = ends {
+            window.guard().stop(part);
+        }
+        if window.ask(of, ends.is_some(), length) {
+            return self.hears(event, is_led, turn).await;
+        }
+        let mut to = Writer::new(self.cage.desk());
+        put_answer(&mut to, if ends.is_some() { Ok(()) } else { Err(Refusal::NotPossible) });
+        Ok(to.length())
+    }
+
+    /// The same, as the drivers do it.
+    async fn hears(&mut self, event: Event<'_>, is_led: bool, turn: Turn) -> Result<usize, End> {
+        let window = self.window;
+        loop {
+            match poll_fn(|cx| window.poll_hears(cx)).await {
+                Hears::Done(done) => {
+                    let length = done.map_err(|Bad| End::Nonsense)?;
+                    return Ok(give(&mut self.cage, &window.reply()[..length]));
+                }
+                Hears::Wonders(Wonders::Press) => window.pressed(match is_led {
+                    true => Press { sends: true, commits: false },
+                    false => self.screen.0.borrow().press(event, turn),
+                }),
+                Hears::Wonders(Wonders::Place { is_written }) => {
+                    let name = window.file().clone();
+                    window.placed(self.files.place(name.as_str(), is_written).await);
+                }
+            }
+        }
+    }
 }
 
 /// It goes on never again. Whoever wrote it reads why in the log.
@@ -446,10 +440,12 @@ fn copy<'r>(cage: &mut impl Cage, room: &'r mut [u8], length: usize) -> Result<&
     Ok(room)
 }
 
-fn asked(request: &[u8]) -> Result<Request<'_>, End> {
+/// One for all who read one, as it is long.
+#[inline(never)]
+pub(crate) fn asked(request: &[u8]) -> Result<Request<'_>, Bad> {
     let mut from = Reader::new(request);
-    let request = from.take().map_err(|Bad| End::Nonsense)?;
-    from.finish().map_err(|Bad| End::Nonsense)?;
+    let request = from.take()?;
+    from.finish()?;
     Ok(request)
 }
 
@@ -608,7 +604,7 @@ async fn act(
             }
             saved
         }
-        // Only `Asked` waits for the first two, and `hardware`, `hear`, `serve` and `crypt` took the others.
+        // Only `Asked` waits for the first two, and the drivers, `hear`, `serve` and `crypt` took the others.
         Request::Piece(_)
         | Request::Keep
         | Request::Play(_)
@@ -685,7 +681,7 @@ async fn act(
     Ok(answer(cage, reply))
 }
 
-pub(crate) fn give(cage: &mut impl Cage, answer: &[u8]) -> usize {
+fn give(cage: &mut impl Cage, answer: &[u8]) -> usize {
     cage.desk()[..answer.len()].copy_from_slice(answer);
     answer.len()
 }
@@ -718,7 +714,7 @@ impl<C: Cage> Asked<'_, C> {
         let length = answer(self.cage, Ok(()));
         let Wants::Answer(length) = called(self.cage.go_on(length).await)? else { return Err(End::Nonsense) };
         let request = copy(self.cage, self.piece, length)?;
-        match asked(request)? {
+        match asked(request).map_err(|Bad| End::Nonsense)? {
             Request::Piece(bytes) => Ok(Some(length - bytes.len()..length)),
             Request::Keep => Ok(None),
             _ => Err(End::Nonsense),

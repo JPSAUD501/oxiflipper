@@ -45,7 +45,7 @@ pub use computer::{Computer, ComputerNews, UsbRoleBytes, answer_computer};
 pub use device::{Beats, LONGEST_STROKES, read_strokes};
 pub use event::{Answer, Called, Event, LONGEST_NAME};
 pub use hardware::{Item, ROW, Rest, Row, put_answer, read_answer};
-pub use inside::{Firmware, Inside, TooMuch};
+pub use inside::{Firmware, Inside, LONGEST_TOLD, TooMuch};
 pub use news::{Told, put_news};
 pub use nfc::{Families, LONGEST_FACTS, NfcNews, NfcRequest, Wave, read_facts};
 pub use one_wire::{Commands, WireUse};

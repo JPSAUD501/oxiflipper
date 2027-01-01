@@ -89,7 +89,7 @@ mod placed;
 mod platform {
     pub mod app;
     pub mod card;
-    pub mod drivers;
+    pub mod seldom;
 }
 #[path = "../src/ports"]
 mod ports {
@@ -147,7 +147,10 @@ mod made {
 use arena::Arena;
 use board::Board;
 use cage::Seat;
-use platform::app::{Around, Host, Likes, Locks};
+use platform::{
+    app::{Around, Host, Likes, Locks},
+    seldom::Seldom,
+};
 use ports::{
     app_secrets::AppSecrets,
     files::{Desks, OwnDesk},
@@ -240,6 +243,7 @@ async fn begin(parts: Parts) {
         battery: &|| Battery { percent: Some(80), is_charging: false },
         did: &|_| _ = DEEDS.fetch_add(1, Relaxed),
         serial,
+        seldom: Seldom { arena },
     };
     // Nothing answers these but the store, which keeps what waits to be written: no app here locks anything.
     let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)));

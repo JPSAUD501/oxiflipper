@@ -53,6 +53,9 @@ mod diagnostics;
 mod display;
 #[path = "../src/jobs/dolphin.rs"]
 mod dolphin;
+#[cfg(feature = "apps")]
+#[path = "whole/drivers.rs"]
+mod drivers;
 #[cfg(feature = "scripts")]
 #[path = "../src/engine.rs"]
 mod engine;
@@ -104,11 +107,6 @@ mod platform {
     pub mod commands;
     pub mod condition;
     pub mod console;
-    #[cfg(feature = "apps")]
-    #[path = "../../examples/whole/drivers.rs"]
-    pub mod drivers;
-    #[cfg(not(feature = "apps"))]
-    pub mod drivers;
     pub mod ending;
     pub mod factory_keys;
     pub mod guise;
@@ -124,6 +122,11 @@ mod platform {
     pub mod region;
     pub mod roles;
     pub mod rooms;
+    #[cfg(feature = "apps")]
+    #[path = "../../examples/whole/seldom.rs"]
+    pub mod seldom;
+    #[cfg(not(feature = "apps"))]
+    pub mod seldom;
     pub mod settings;
     pub mod theme;
     pub mod trash;

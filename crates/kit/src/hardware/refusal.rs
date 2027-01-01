@@ -47,6 +47,10 @@ pub enum Missing {
     Chip,
     /// The file is not there, or holds nothing that this part knows.
     File,
+    /// What the app and all that is open take leaves too little for the driver.
+    Memory,
+    /// The driver, which is on the SD card, is not there or is of another version.
+    Driver,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -106,6 +110,14 @@ impl Refusal {
             Self::Missing(Missing::File) => Both {
                 english: message(Icon::File, "This file does not work", "Nothing in it can be used here"),
                 portuguese: message(Icon::File, "Este arquivo não serve", "Nada nele pode ser usado aqui"),
+            },
+            Self::Missing(Missing::Memory) => Both {
+                english: message(Icon::Warning, "Too much is open", "Close something and try again"),
+                portuguese: message(Icon::Warning, "Muita coisa aberta", "Feche algo e tente de novo"),
+            },
+            Self::Missing(Missing::Driver) => Both {
+                english: message(Icon::SdCard, "Part missing", "It is not on the SD card"),
+                portuguese: message(Icon::SdCard, "Falta uma parte", "Não está no cartão SD"),
             },
             Self::NotAllowed(Ban::Right(_)) => Both {
                 english: message(Icon::Lock, "Not allowed", "You can allow it in Mods"),

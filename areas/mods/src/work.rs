@@ -291,6 +291,8 @@ fn code(trouble: Trouble) -> ProblemCode {
         Trouble::Refused(Refusal::Damaged | Refusal::Untold) => ProblemCode::Invalid,
         Trouble::Refused(_) | Trouble::Unsigned => ProblemCode::Unsupported,
         Trouble::Full => ProblemCode::Full,
+        Trouble::NoRoom => ProblemCode::TooManyOpen,
+        Trouble::PartMissing => ProblemCode::PartMissing,
         Trouble::Failed => ProblemCode::Failed,
     }
 }

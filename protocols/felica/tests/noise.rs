@@ -486,6 +486,24 @@ fn what_is_refused_after_a_lost_login_is_not_known() {
     }
 }
 
+/// Each time that it is woken the login begins again, and so does a block, but not for ever.
+#[test]
+fn a_card_that_stops_halfway_is_given_up() {
+    let mut theirs = lite(LITE_S, [2; 8]);
+    let mut chip = Chip::new(&mut theirs, 7);
+    let mut card = Room::new();
+    let reader = Reader::new(Reading::with(&mut card, Some(LOGIN)));
+    let reader = talk(reader, &mut chip, broken(0x06, usize::MAX));
+    assert_eq!((reader.result(), reader.dialog().trust()), (Some(Ok(())), Trust::None));
+
+    chip.field_lost();
+    assert_eq!(write(&mut chip, LiteBlock::Pad(3), [9; 16], None), [0, 0]);
+    let from = lite(LITE_S, [1; 8]);
+    let lose_writes = |frame: &Frame| if frame.bytes().get(1) == Some(&0x08) { Harm::Lose } else { Harm::None };
+    let reader = talk(Reader::new(Writing::new(&from, None)), &mut chip, lose_writes);
+    assert_eq!(reader.result(), Some(Err(Trouble::Silent)));
+}
+
 /// A file has two digits for the number of a block, and a card can have more.
 #[test]
 fn a_service_with_more_blocks_than_a_file_can_say_is_not_whole() {

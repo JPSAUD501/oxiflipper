@@ -96,7 +96,10 @@ pub const fn not_done(why: Reason) -> (Both, Both) {
         Reason::NotHere => {
             (Both("Not in this version", "Não nesta versão"), Both("It comes in a later one", "Vem em uma próxima"))
         }
-        Reason::TooManyOpen => (NOT_DONE, common::TOO_MANY),
+        Reason::TooManyOpen => (common::TOO_MANY, common::GO_BACK_A_FEW),
+        Reason::PartMissing => {
+            (Both("Part missing", "Falta uma parte"), Both("It is not on the SD card", "Não está no cartão SD"))
+        }
         Reason::NotRead => (card::NOT_READ, card::TRY_ANOTHER),
     }
 }

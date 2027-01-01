@@ -98,4 +98,3 @@ An emulator has no caches and no wait for the flash as the chip has, so how fast
 ## What is not done
 
 - Nothing tells a person at the start that files of the firmware are missing. They learn it when they want what needs one.
-- A probe sees no messages of a piece that the firmware does not have too. Such a piece fails to link.

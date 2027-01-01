@@ -1885,9 +1885,12 @@ dependencies = [
 name = "oxiflipper-app-bluetooth"
 version = "0.1.0"
 dependencies = [
+ "embassy-futures",
+ "oxiflipper-calls",
  "oxiflipper-hid",
  "oxiflipper-kit",
  "oxiflipper-ports",
+ "oxiflipper-sandbox",
  "oxiflipper-second-core",
 ]
 
@@ -4655,6 +4658,7 @@ dependencies = [
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
+ "oxiflipper-stays",
  "oxiflipper-storage",
  "oxiflipper-trash",
  "oxiflipper-ui",

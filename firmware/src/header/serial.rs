@@ -110,6 +110,13 @@ static RINGS: [AtomicPtr<Ring>; 2] = [const { AtomicPtr::new(ptr::null_mut()) };
 /// What an [`Own`] sends right now, or a [`Whole`] as soon as it can. DMA reads it, so it cannot be in something that
 /// moves.
 static OUT: [[AtomicU8; AT_ONCE]; 2] = [const { [const { AtomicU8::new(0) }; AT_ONCE] }; 2];
+
+/// For whoever starts an app. DMA reads from these, so they are in the firmware even where all that speaks is in a
+/// [piece](crate::piece).
+#[allow(dead_code, reason = "only what drives the pins for an app comes in a piece")]
+pub fn stays() {
+    core::hint::black_box(&OUT);
+}
 const AT_ONCE: usize = 256;
 
 impl Which {

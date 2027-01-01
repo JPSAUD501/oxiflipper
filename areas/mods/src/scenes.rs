@@ -178,6 +178,8 @@ pub(crate) fn give_all(give: &mut dyn FnMut(&'static str, Mods)) {
         ("planned", Reason::NotHere, Again::Nothing),
         ("deleting", Reason::NotDeleted, Again::Delete),
         ("open", Reason::IsOpen, Again::Delete),
+        ("too-much-open", Reason::TooManyOpen, Again::Open(What::Key(snake().key))),
+        ("part-missing", Reason::PartMissing, Again::Open(What::Key(snake().key))),
     ] {
         give(words, at(snake(), Screen::NotDone { under, why, again }));
     }

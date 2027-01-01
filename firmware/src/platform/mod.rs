@@ -18,7 +18,6 @@ pub mod commands;
 pub mod condition;
 #[expect(dead_code, reason = "whoever starts the tasks does not run it yet")]
 pub mod console;
-pub mod drivers;
 pub mod ending;
 #[expect(dead_code, reason = "nobody opens home yet")]
 pub mod factory_keys;
@@ -40,6 +39,7 @@ pub mod region;
 #[expect(dead_code, reason = "no area that is open takes the radio")]
 pub mod roles;
 pub mod rooms;
+pub mod seldom;
 pub mod settings;
 pub mod theme;
 pub mod trash;

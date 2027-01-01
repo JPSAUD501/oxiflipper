@@ -63,7 +63,7 @@ const TRIALS: [Trial; 7] = [
     // Of each kind of app one.
     Trial { example: "app_test", own: &[HOSTILE], others: &["barcode_app", "counter", "qrcode", "tetris"] },
     Trial { example: "mods_test", own: &[HOSTILE], others: &[] },
-    Trial { example: "wires_test", own: &["greedy", "wires"], others: &[] },
+    Trial { example: "wires_test", own: &["greedy", "rows", "wires"], others: &[] },
 ];
 /// How many functions that are only called through a pointer can be on the stack at a time. A screen goes through two: the
 /// one that it is given to, and the drawing or the row that is in it. Whichever is the deepest one counts this often.

@@ -327,7 +327,10 @@ fn explained_code(code: &str) -> Option<&'static str> {
         "PART_MISSING" => {
             "Tell the person. Call `update.repair` only if they want that: it takes the missing files from a package on the card."
         }
-        "TOO_MANY_OPEN" => "Go back with the key Back, one screen at a time, until it opens.",
+        "TOO_MANY_OPEN" => {
+            "What is open leaves no room for this. Close the app that is open, or go back with the key Back, one screen at a \
+             time, and then ask again."
+        }
         _ => return None,
     })
 }

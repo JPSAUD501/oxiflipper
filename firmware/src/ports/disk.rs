@@ -21,7 +21,7 @@ use crate::{
 /// Momentum moves 4 KB too.
 const BUFFER: usize = 4096;
 
-/// There is one, for as long as the device is on, and [one who lends](Self::port).
+/// There is one, for as long as the device is on, and [one who lends](Self::lends).
 pub struct DiskRole {
     loans: Loans,
     keeper: &'static Keeper,
@@ -34,8 +34,26 @@ impl DiskRole {
         Self { loans: Loans::new(), keeper, name }
     }
 
+    pub const fn lends(&'static self) -> Lends {
+        Lends { role: self, loans: &self.loans }
+    }
+
     pub const fn port(&'static self, users: &'static Users) -> Lender<'static, &'static dyn Role> {
-        Lender::new(users, self, &self.loans)
+        self.lends().port(users)
+    }
+}
+
+/// The disk for one whose code is in a [piece](crate::piece). The cable has the role for a while after that one is gone, so
+/// it is made a `dyn` by somebody who stays.
+#[derive(Clone, Copy)]
+pub struct Lends {
+    role: &'static dyn Role,
+    loans: &'static Loans,
+}
+
+impl Lends {
+    pub const fn port(self, users: &'static Users) -> Lender<'static, &'static dyn Role> {
+        Lender::new(users, self.role, self.loans)
     }
 }
 
