@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::{
-    cell::Cell,
-    future::{Future, pending},
-};
+use core::{cell::Cell, future::pending};
 
 use embassy_sync::{
     blocking_mutex::{Mutex, raw::RawMutex},
@@ -93,7 +90,7 @@ pub trait Parts {
     async fn put_lights_out(&self);
 }
 
-/// One that took longer than its limit.
+/// What the end waits for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Step {
     Work(Kind),
@@ -104,12 +101,28 @@ pub enum Step {
 }
 
 impl Step {
-    /// In milliseconds. Writing the settings can wait three seconds for the second core, which reads the same flash. The
-    /// others are starting points.
-    const SETTINGS: u64 = 3_500;
-    const CARD: u64 = 3_000;
-    const RADIOS: u64 = 1_000;
-    const LIGHTS: u64 = 1_000;
+    /// In this order. The settings come after the work, because a job may keep something as it ends, and one that erases asks
+    /// for it before it ends.
+    const ALL: [Self; 7] = [
+        Self::Work(Kind::Job),
+        Self::Work(Kind::Guest),
+        Self::Work(Kind::Critical),
+        Self::Settings,
+        Self::Card,
+        Self::Radios,
+        Self::Lights,
+    ];
+
+    /// In milliseconds, when the device was told to end this long ago. Writing the settings can wait three seconds for the
+    /// second core, which reads the same flash. The others are starting points.
+    const fn limit(self, ago: u64) -> u64 {
+        match self {
+            Self::Work(kind) => kind.limit().saturating_sub(ago),
+            Self::Settings => 3_500,
+            Self::Card => 3_000,
+            Self::Radios | Self::Lights => 1_000,
+        }
+    }
 }
 
 /// The one end of the device.
@@ -182,21 +195,26 @@ impl<M: RawMutex> Ending<M> {
     pub async fn run(&self, clock: &dyn Clock, parts: &impl Parts, late: &mut dyn FnMut(Step)) -> Next {
         self.begun().await;
         let start = clock.now();
-        for kind in Kind::ALL {
-            let left = (start + kind.limit()).saturating_sub(clock.now());
-            within(clock, left, || self.no_more(kind), || late(Step::Work(kind))).await;
+        for step in Step::ALL {
+            let limit = step.limit(clock.now().saturating_sub(start));
+            if clock.within(limit, || self.rests(step, parts)).await.is_none() {
+                late(step);
+            }
         }
-        // Only now, because a job may keep something as it ends, and one that erases asks for it before it ends.
-        let settings = async || match self.end.try_get().map(|end| end.settings) {
-            Some(Settings::Erased(tells)) => parts.erase_settings(tells).await,
-            Some(Settings::Kept) | None => parts.write_settings().await,
-        };
-        within(clock, Step::SETTINGS, settings, || late(Step::Settings)).await;
-        within(clock, Step::CARD, || parts.release_card(), || late(Step::Card)).await;
-        within(clock, Step::RADIOS, || parts.rest_radios(), || late(Step::Radios)).await;
-        within(clock, Step::LIGHTS, || parts.put_lights_out(), || late(Step::Lights)).await;
-
         self.end.try_get().map_or(Next::Off, |end| end.next)
+    }
+
+    async fn rests(&self, step: Step, parts: &impl Parts) {
+        match step {
+            Step::Work(kind) => self.no_more(kind).await,
+            Step::Settings => match self.end.try_get().map(|end| end.settings) {
+                Some(Settings::Erased(tells)) => parts.erase_settings(tells).await,
+                Some(Settings::Kept) | None => parts.write_settings().await,
+            },
+            Step::Card => parts.release_card().await,
+            Step::Radios => parts.rest_radios().await,
+            Step::Lights => parts.put_lights_out().await,
+        }
     }
 
     async fn no_more(&self, kind: Kind) {
@@ -207,11 +225,5 @@ impl<M: RawMutex> Ending<M> {
 
     fn count(&self, kind: Kind, change: impl FnOnce(u32) -> u32) {
         self.working.lock(|working| working[kind as usize].update(change));
-    }
-}
-
-async fn within<F: Future<Output = ()>>(clock: &dyn Clock, limit: u64, work: impl FnOnce() -> F, late: impl FnOnce()) {
-    if clock.within(limit, work).await.is_none() {
-        late();
     }
 }

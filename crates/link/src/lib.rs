@@ -211,9 +211,9 @@ impl Knows for Ours {
 pub struct Link<'a, const SESSIONS: usize> {
     inboxes: [&'a mut Inbox; SESSIONS],
     /// The one whose message is in the hands of who asked for the last order.
-    given: Option<(usize, Step)>,
+    given: Option<Step>,
     /// The same for an order that cannot be done yet: see [`Link::put_off`].
-    is_put_off: Option<(usize, Step)>,
+    is_put_off: Option<Step>,
     /// Those whose message stays where it is until it is done, and whether more parts of it come.
     kept: [Option<(Ticket, bool)>; SESSIONS],
     state: State<'a, SESSIONS>,
@@ -299,7 +299,6 @@ impl Actor {
 }
 
 /// What comes of hearing a session.
-#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the order in")]
 enum Heard {
     /// There is nothing to hear, or it cannot be done yet.
     Waits,
@@ -310,16 +309,37 @@ enum Heard {
     Order(Step),
 }
 
-/// An [`Order`], without what is still in the inbox.
+/// An [`Order`], without what the link still has: who asked, and what is in the inbox.
 #[derive(Clone, Copy)]
 enum Step {
-    Do { ticket: Ticket, who: Who, has_more: bool },
-    Start { job: u32, who: Who, index: usize },
+    Do { ticket: Ticket, has_more: bool },
+    Start { job: u32, index: usize },
     Draw { index: usize },
-    Other(Order<'static>),
+    Stop { job: u32, code: ProblemCode },
+    Abandon(Ticket),
+    Ask,
+    AskNoMore,
+    Release(InputKey),
+    LeaveApp,
+    EndDisplay,
+    Close(SessionId),
 }
 
-#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the order in")]
+impl Step {
+    /// Where the message is that it came with.
+    const fn place(&self) -> Option<usize> {
+        match *self {
+            Self::Do { ticket, .. } => Some(ticket.session.index),
+            Self::Start { index, .. } | Self::Draw { index } => Some(index),
+            _ => None,
+        }
+    }
+
+    fn is_of(&self, index: usize) -> bool {
+        self.place() == Some(index)
+    }
+}
+
 enum May {
     Go,
     /// Not before the person answered.
@@ -387,7 +407,7 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
         }
         self.state.serial += 1;
         let opened = self.state.serial;
-        self.is_put_off.take_if(|(other, _)| *other == index);
+        self.is_put_off.take_if(|step| step.is_of(index));
         self.kept[index] = None;
         self.inboxes[index].clear();
         *self.state.sessions[index] = Session::open(opened, way, manners);
@@ -422,12 +442,7 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
         self.release();
         self.state.now = now;
         let step = self.step()?;
-        let index = match step {
-            Step::Do { ticket, .. } => ticket.session.index,
-            Step::Start { index, .. } | Step::Draw { index } => index,
-            Step::Other(order) => return Some(order),
-        };
-        Some(self.give(index, step))
+        self.give(step)
     }
 
     /// The order that [`Link::next`] just gave cannot be done yet, because the code for it comes from the card first. Its
@@ -440,31 +455,45 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
     /// The order that was put off, as it was. None when nobody waits for it any more.
     pub fn again(&mut self) -> Option<Order<'_>> {
         self.release();
-        let (index, step) = self.is_put_off.take()?;
-        Some(self.give(index, step))
+        let step = self.is_put_off.take()?;
+        self.give(step)
     }
 
-    fn give(&mut self, index: usize, step: Step) -> Order<'_> {
-        self.given = Some((index, step));
+    fn give(&mut self, step: Step) -> Option<Order<'_>> {
+        let place = step.place();
+        self.given = place.map(|_| step);
         // It was read a moment ago, to know what to do with it.
-        let asked = asked(&*self.inboxes[index]).unwrap_or(Asked::Ours(Request::Unknown));
-        let ours = if let Asked::Ours(request) = asked { request } else { Request::Unknown };
-        match step {
-            Step::Do { ticket, who, has_more } => Order::Do { ticket, who, asked, has_more },
-            Step::Start { job, who, .. } => Order::Start { job, who, asked: ours },
-            Step::Draw { .. } => match asked {
-                Asked::Old(HeardMainContent::GuiScreenFrame(picture)) => Order::Draw(picture),
-                _ => Order::Draw(ScreenFrame::default()),
-            },
-            Step::Other(order) => order,
-        }
+        let asked = place.and_then(|place| asked(&*self.inboxes[place]));
+        let state = &self.state;
+        Some(match step {
+            Step::Do { ticket, has_more } => {
+                Order::Do { ticket, who: state.who(ticket.session.index), asked: asked?, has_more }
+            }
+            Step::Start { job, .. } => {
+                let Some(Asked::Ours(asked)) = asked else { return None };
+                Order::Start { job, who: state.jobs.get(job)?.by?.who, asked }
+            }
+            Step::Draw { .. } => {
+                let Some(Asked::Old(HeardMainContent::GuiScreenFrame(picture))) = asked else { return None };
+                Order::Draw(picture)
+            }
+            Step::Stop { job, code } => Order::Stop { job, code },
+            Step::Abandon(ticket) => Order::Abandon(ticket),
+            Step::Ask => Order::Ask(state.question.as_ref()?.question),
+            Step::AskNoMore => Order::AskNoMore,
+            Step::Release(key) => Order::Release(key),
+            Step::LeaveApp => Order::LeaveApp,
+            Step::EndDisplay => Order::EndDisplay,
+            Step::Close(session) => Order::Close(session),
+        })
     }
 
     /// Leaves the request of this [`Order::Do`] where it is, for whoever takes a while with it: a file that goes to the
     /// card comes from there, and nobody holds the link meanwhile. [`Link::kept`] reads it, until [`Link::let_go`] or until
     /// nobody waits for it any more. Nothing else of that program is heard before.
     pub fn keep(&mut self, ticket: Ticket, has_more: bool) {
-        if let Some((index, _)) = self.given.take_if(|(index, _)| *index == ticket.session.index) {
+        let index = ticket.session.index;
+        if self.given.take_if(|step| step.is_of(index)).is_some() {
             self.kept[index] = Some((ticket, has_more));
         }
     }
@@ -515,7 +544,7 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
     }
 
     fn release(&mut self) {
-        if let Some((index, _)) = self.given.take() {
+        if let Some(index) = self.given.take().and_then(|step| step.place()) {
             self.inboxes[index].clear();
         }
         self.drop_kept();
@@ -523,7 +552,9 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
 
     /// Lets go of the messages that were kept or put off and have their end.
     fn drop_kept(&mut self) {
-        if let Some((index, _)) = self.is_put_off.take_if(|(_, step)| !self.state.is_wanted(step)) {
+        if let Some(step) = self.is_put_off.take_if(|step| !self.state.is_wanted(step))
+            && let Some(index) = step.place()
+        {
             self.inboxes[index].clear();
         }
         for place in 0..SESSIONS {
@@ -537,14 +568,14 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
 
     fn step(&mut self) -> Option<Step> {
         loop {
-            if let Some(order) = self.state.urgent() {
-                return Some(Step::Other(order));
+            if let Some(step) = self.state.urgent() {
+                return Some(step);
             }
             self.drop_kept();
             let mut went_on = false;
             for offset in 0..SESSIONS {
                 let index = (self.state.turn + offset) % SESSIONS;
-                let stays = self.kept[index].is_some() || self.is_put_off.is_some_and(|(other, _)| other == index);
+                let stays = self.kept[index].is_some() || self.is_put_off.is_some_and(|step| step.is_of(index));
                 let frame = if stays { Frame::Coming } else { self.inboxes[index].frame() };
                 let heard = self.state.hear(index, frame).unwrap_or(Heard::Waits);
                 match heard {
@@ -1050,39 +1081,39 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
         match step {
             Step::Do { ticket, .. } => self.waits_for(*ticket),
             Step::Start { job, .. } => self.jobs.get(*job).is_some_and(|job| job.state == JobState::Running),
-            Step::Draw { .. } | Step::Other(_) => false,
+            _ => false,
         }
     }
 
     /// What the device has to do before anything else is heard.
-    fn urgent(&mut self) -> Option<Order<'static>> {
+    fn urgent(&mut self) -> Option<Step> {
         while let Some(job) = self.jobs.stop_when_too_long(self.now) {
             self.job_changed(job);
         }
         if let Some((job, code)) = self.jobs.next_to_tell() {
-            return Some(Order::Stop { job, code });
+            return Some(Step::Stop { job, code });
         }
         if let Some(ticket) = self.sessions.iter_mut().find_map(|session| session.next_abandoned()) {
-            return Some(Order::Abandon(ticket));
+            return Some(Step::Abandon(ticket));
         }
         if let Some(key) = KEYS.into_iter().find(|key| core::mem::take(&mut self.is_released[*key as usize])) {
-            return Some(Order::Release(key));
+            return Some(Step::Release(key));
         }
         if core::mem::take(&mut self.is_app_over) {
-            return Some(Order::LeaveApp);
+            return Some(Step::LeaveApp);
         }
         if core::mem::take(&mut self.is_display_over) {
-            return Some(Order::EndDisplay);
+            return Some(Step::EndDisplay);
         }
         if self.question.as_ref().is_some_and(|asking| self.now >= asking.until) {
             self.withdraw(ProblemCode::NotAnswered);
         }
         if core::mem::take(&mut self.is_withdrawn) {
-            return Some(Order::AskNoMore);
+            return Some(Step::AskNoMore);
         }
         let asking = self.question.as_mut().filter(|asking| !asking.is_shown)?;
         asking.is_shown = true;
-        Some(Order::Ask(asking.question))
+        Some(Step::Ask)
     }
 
     /// Takes the question away before its answer. An old program did not hear anything yet: its message is still in the
@@ -1110,7 +1141,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
                 return Ok(Heard::Waits);
             }
             self.end(id);
-            return Ok(Heard::Order(Step::Other(Order::Close(id))));
+            return Ok(Heard::Order(Step::Close(id)));
         }
         if !session.outbox.has_room_for(ROOM_TO_ANSWER) {
             return Ok(Heard::Waits);
@@ -1453,7 +1484,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
             }
             _ => {}
         }
-        Ok(Heard::Order(Step::Do { ticket, who: self.who(index), has_more: main.has_next }))
+        Ok(Heard::Order(Step::Do { ticket, has_more: main.has_next }))
     }
 
     /// Answers what needs nothing of the device. True when that was all.
@@ -1617,7 +1648,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
                     Reply::Job(started.as_message(by.place(), &self.stops, self.now)).by::<Ours>(),
                 )?;
             }
-            return Ok(Heard::Order(Step::Start { job, who: by.who, index }));
+            return Ok(Heard::Order(Step::Start { job, index }));
         }
         match request {
             Request::Hello(hello) => {
@@ -1715,7 +1746,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
                 };
                 let ticket = self.ticket(index, command_id, &meaning, Voice::Ours);
                 self.sessions[index].pending[place] = Some(ticket);
-                return Ok(Heard::Order(Step::Do { ticket, who: self.who(index), has_more: false }));
+                return Ok(Heard::Order(Step::Do { ticket, has_more: false }));
             }
         }
         Ok(Heard::Done)
