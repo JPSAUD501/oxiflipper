@@ -18,7 +18,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo::rerun-if-env-changed=OXIFLIPPER_MODULES");
     println!("cargo::rerun-if-env-changed=OXIFLIPPER_BEHIND_RESIDENT");
     println!("cargo::rerun-if-env-changed=OXIFLIPPER_NO_STORE");
-    println!("cargo::rerun-if-env-changed=OXIFLIPPER_ANY_SIZE");
+    println!("cargo::rerun-if-env-changed=OXIFLIPPER_OVERSIZED");
     let folder = env::var("OUT_DIR")?;
     fs::write(Path::new(&folder).join("memory.x"), memory()?)?;
     println!("cargo::rustc-link-search={folder}");
@@ -102,7 +102,7 @@ fn memory() -> Result<String, Box<dyn Error>> {
         return Err("memory.x has the flash in other places than build.rs".into());
     }
     let is_given = |name| env::var_os(name).is_some();
-    if is_given("OXIFLIPPER_ANY_SIZE") {
+    if is_given("OXIFLIPPER_OVERSIZED") {
         return Ok(memory.replace(WITH_STORE, ANY_SIZE).replace(ENDS_BEFORE, ENDS_ANYWHERE));
     }
     Ok(match (is_given("OXIFLIPPER_BEHIND_RESIDENT"), is_given("OXIFLIPPER_NO_STORE")) {
