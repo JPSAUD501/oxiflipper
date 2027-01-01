@@ -15,7 +15,7 @@ use core::{
     alloc::Layout,
     cell::Cell,
     fmt::Write as _,
-    mem::{self, MaybeUninit},
+    mem,
     pin::pin,
     task::{Context, Poll, Waker},
 };
@@ -63,6 +63,8 @@ mod areas {
 mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
+#[path = "../src/beside.rs"]
+mod beside;
 #[path = "../src/bluetooth.rs"]
 #[allow(dead_code, reason = "it has no job here")]
 mod bluetooth;
@@ -182,6 +184,7 @@ mod wait_room;
 mod watch;
 
 use arena::{Arena, Block};
+use beside::{beside, beyond};
 use board::Board;
 use bus::{Bus, Error};
 use in_flash::{InFlash, in_flash};
@@ -280,7 +283,7 @@ async fn begin(parts: Parts) {
     let tasks = unsafe { Spawner::for_current_executor() }.await;
     let Parts { shared, card, mailbox, wires } = parts;
     let bench = bench();
-    let keeper: &card::Keeper = defmt::unwrap!(singleton!(: card::Keeper = card::keeper(card.detect, shared)));
+    let keeper = card_keeper(card, shared, &bench.arena);
     let key: &LoginKey = defmt::unwrap!(singleton!(: LoginKey = LoginKey::new()));
     let console: &Console = defmt::unwrap!(singleton!(: Console = Console(bench)));
     let Bench { users, arena, keys, numbers, asking, .. } = bench;
@@ -297,6 +300,12 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(work(bench, login)));
     tasks.spawn(defmt::unwrap!(crowd(bench)));
     tasks.spawn(defmt::unwrap!(interface(bench, keeper, console, wires)));
+}
+
+/// Apart from the first task, as in the firmware.
+#[inline(never)]
+fn card_keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena) -> &'static card::Keeper {
+    defmt::unwrap!(beyond!(card::Keeper, arena)).write(card::keeper(card.detect, shared))
 }
 
 #[inline(never)]
@@ -570,7 +579,7 @@ fn go_on(bench: &Bench, shell: &mut Shell<System>, last: &mut u32) {
 #[inline(never)]
 #[expect(clippy::mut_from_ref, reason = "it is in a place of its own")]
 fn shell(arena: &'static Arena) -> &'static mut Shell<System> {
-    let place = defmt::unwrap!(singleton!(: MaybeUninit<Shell<System>> = MaybeUninit::uninit()));
+    let place = defmt::unwrap!(beside!(Shell<System>, arena));
     let mut settings = Settings::default();
     // The first start is over.
     settings.home.start = Number::near(i32::MAX);

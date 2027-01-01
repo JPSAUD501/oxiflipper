@@ -4,7 +4,7 @@
 
 use oxiflipper_design::Text;
 use oxiflipper_packs::Slides;
-use oxiflipper_ports::{Files, mods::Mods};
+use oxiflipper_ports::{Files, apart, mods::Mods};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_storage::Error;
 use oxiflipper_ui::{Language, Needs, Stays, card_code};
@@ -81,11 +81,12 @@ pub async fn run(
     has: &dyn Fn(&str) -> bool,
     tell: &mut dyn FnMut(Found),
 ) -> Result<(), ProblemCode> {
+    // Each has the stack for itself, as in `run` of home.
     match work {
         Work::Rows(look) => return rows(files, mods, look, has, &mut |seen| tell(Found::Row(seen))).await,
-        Work::Record => record(files, tell).await,
-        Work::Fresh(language) => fresh::look(files, *language, tell).await,
-        Work::Slide(at) => fresh::slide(files, *at, tell).await,
+        Work::Record => apart(|| record(files, tell)).await,
+        Work::Fresh(language) => apart(|| fresh::look(files, *language, tell)).await,
+        Work::Slide(at) => apart(|| fresh::slide(files, *at, tell)).await,
     }
     .map_err(card_code)
 }

@@ -7,7 +7,7 @@ use core::{cmp::Ordering, ops::ControlFlow};
 use oxiflipper_animations::{Piece, Play};
 use oxiflipper_design::{Line, Text};
 use oxiflipper_ports::{
-    Files, Folder, Listed,
+    Files, Folder, Listed, apart,
     mods::{self, Among, Key, Mods},
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
@@ -233,13 +233,16 @@ pub async fn run(
     has: &dyn Fn(&str) -> bool,
     tell: &mut dyn FnMut(Found),
 ) -> Result<(), ProblemCode> {
+    // Each has the stack for itself, or the one for the rows would be there with the room of all others.
     match work {
         Work::Rows(look) => return rows(files, mods, look, has, &mut |seen| tell(Found::Row(seen))).await,
-        Work::Waits => waits(files).await.map(|all| tell(Found::Waits(all))),
-        Work::Things => things(files, tell).await,
+        Work::Waits => apart(|| waits(files)).await.map(|all| tell(Found::Waits(all))),
+        Work::Things => apart(|| things(files, tell)).await,
         Work::Play(_) => return Err(ProblemCode::Unsupported),
-        Work::Untold { is_first } => untold::look(files, *is_first).await.map(|has_some| tell(Found::Untold(has_some))),
-        Work::Sweep => untold::sweep(files).await,
+        Work::Untold { is_first } => {
+            apart(|| untold::look(files, *is_first)).await.map(|has_some| tell(Found::Untold(has_some)))
+        }
+        Work::Sweep => apart(|| untold::sweep(files)).await,
     }
     .map_err(card_code)
 }
@@ -253,8 +256,8 @@ pub(crate) async fn rows(
     tell: &mut dyn FnMut(Seen),
 ) -> Result<(), ProblemCode> {
     match look {
-        Look::List { list, from } => listed(files, mods, *list, *from, has, tell).await,
-        Look::Files(part) => saved(files, part, has, tell).await,
+        Look::List { list, from } => apart(|| listed(files, mods, *list, *from, has, tell)).await,
+        Look::Files(part) => apart(|| saved(files, part, has, tell)).await,
     }
     .map_err(card_code)
 }

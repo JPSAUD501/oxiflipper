@@ -40,7 +40,6 @@ mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/beside.rs"]
-#[allow(unused_imports, reason = "it has no shell in there")]
 mod beside;
 #[path = "../src/bluetooth.rs"]
 mod bluetooth;
@@ -145,6 +144,7 @@ mod wait_room;
 mod watch;
 
 use arena::Arena;
+use beside::beyond;
 use board::Board;
 use platform::ending;
 use ports::{
@@ -259,8 +259,14 @@ fn take_apart() -> Parts {
 
 /// Apart from the first task, as in the firmware.
 #[inline(never)]
-fn card_keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
-    defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
+fn card_keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena) -> &'static card::Keeper {
+    defmt::unwrap!(beyond!(card::Keeper, arena)).write(card::keeper(card.detect, shared))
+}
+
+/// Apart from the first task, as in the firmware.
+#[inline(never)]
+fn store(shared: &'static Shared, arena: &'static Arena) -> &'static Store {
+    defmt::unwrap!(beyond!(Store, arena)).write(Store::new(&shared.flash, &shared.second_core))
 }
 
 /// The first task, which starts the others: what they share is only made for one executor.
@@ -269,9 +275,9 @@ async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
     let Parts { shared, card, identity, mailbox } = parts;
-    let keeper = card_keeper(card, shared);
-    let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)));
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let keeper = card_keeper(card, shared, arena);
+    let store = store(shared, arena);
     let machine: &Machine = defmt::unwrap!(
         cortex_m::singleton!(: Machine = Machine::new(identity, store, keeper, shared.bluetooth, arena, shared))
     );

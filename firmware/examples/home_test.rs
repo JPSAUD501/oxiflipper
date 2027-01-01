@@ -46,6 +46,8 @@ use oxiflipper_ui::{
 mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
+#[path = "../src/beside.rs"]
+mod beside;
 #[path = "../src/bluetooth.rs"]
 mod bluetooth;
 #[path = "../src/board.rs"]
@@ -142,6 +144,7 @@ mod made {
 }
 
 use arena::Arena;
+use beside::beyond;
 use board::Board;
 use platform::home::{Guests, Home, Why};
 use ports::files::OwnDesk;
@@ -478,7 +481,8 @@ async fn begin(parts: Parts) {
     let start = report.starts;
     crash::tell();
     tasks.spawn(defmt::unwrap!(calendar::run()));
-    let keeper = card_keeper(card, shared);
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let keeper = card_keeper(card, shared, arena);
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
     let ports::files::Desks { asked, device, .. } = platform::card::start(tasks, keeper, &ports::clock::Ticking);
     let keys: &KeyDesk = defmt::unwrap!(cortex_m::singleton!(: KeyDesk = KeyDesk::new()));
@@ -490,7 +494,6 @@ async fn begin(parts: Parts) {
         tasks.spawn(defmt::unwrap!(second_core(mailbox, &shared.second_core)));
     }
     let guests = Guests { crash: made, hardware: &HARDWARE, keys: &KEYS };
-    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
     let home = platform::home::start(tasks, keeper, device, Keys::new(keys), &identity, guests, arena);
     tasks.spawn(defmt::unwrap!(walk(home, asked, arena, report, watchdog)));
     if start == 1 {
@@ -500,8 +503,8 @@ async fn begin(parts: Parts) {
 
 /// Apart from the first task, as in the firmware.
 #[inline(never)]
-fn card_keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
-    defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
+fn card_keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena) -> &'static card::Keeper {
+    defmt::unwrap!(beyond!(card::Keeper, arena)).write(card::keeper(card.detect, shared))
 }
 
 fn made(why: Why, is_kept: bool) -> Arrival {

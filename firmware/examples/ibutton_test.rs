@@ -52,6 +52,8 @@ use panic_probe as _;
 mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
+#[path = "../src/beside.rs"]
+mod beside;
 #[path = "../src/bluetooth.rs"]
 mod bluetooth;
 #[path = "../src/board.rs"]
@@ -152,6 +154,7 @@ mod wait_room;
 mod watch;
 
 use arena::Arena;
+use beside::beyond;
 use board::Board;
 use header::five_volts;
 use in_flash::{InFlash, in_flash};
@@ -298,8 +301,8 @@ fn start() {
 
 /// Apart from the first task, as in the firmware.
 #[inline(never)]
-fn keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
-    defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
+fn keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena) -> &'static card::Keeper {
+    defmt::unwrap!(beyond!(card::Keeper, arena)).write(card::keeper(card.detect, shared))
 }
 
 /// What only tasks share is made here, as in the firmware.
@@ -308,8 +311,8 @@ async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
     let Parts { shared, card, display, panel, keys } = parts;
-    let keeper = keeper(card, shared);
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let keeper = keeper(card, shared, arena);
     REPORT.lie_in(arena);
     REPORT.start();
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
