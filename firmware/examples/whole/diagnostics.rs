@@ -5,6 +5,7 @@
 use core::{convert::Infallible, future::pending};
 
 use embassy_futures::select::{Either, select};
+use oxiflipper_app::{Hears, Tell};
 use oxiflipper_area_diagnostics::{Diagnostics, Found, Held, What, Work, job::refuse};
 use oxiflipper_firmware_modules::{DiagnosticsPorts as Ports, Job};
 use oxiflipper_header::Pin;
@@ -15,7 +16,6 @@ use oxiflipper_ports::{
 use oxiflipper_ui::{Ending, Permit};
 
 use crate::{
-    areas::Running,
     handed,
     header::owner::{self, Ask, Loan, Parts},
     people::World,
@@ -52,16 +52,15 @@ use crate::{
 };
 
 pub async fn work(doing: Doing<'_, Diagnostics>, card: &dyn Card) -> Ending {
-    let Doing { part, work, held, permit, stop, change, running, world } = doing;
+    let Doing { part, work, held, permit, stop, change, hears, world } = doing;
     let Some(mut rings) = rings::<EDGES>(world.arena) else { return NO_ROOM };
     let inside = Within::new(world.arena, world.roles);
-    let tell = &running.tell::<Found>();
-    let test = Test { part, work, change, permit, world, inside: &inside, card, stop, running };
+    let test = Test { part, work, change, permit, world, inside: &inside, card, stop, hears };
     // How the module is wired is in the options of another area, which an order does not say yet.
     match test.run(&mut rings, handed(), held).await {
         Ok(ending) => ending,
         Err(End::Stopped) => Ending::Stopped,
-        Err(End::Refused(why)) => Ending::Failed(refuse(why, &inside, tell).await),
+        Err(End::Refused(why)) => Ending::Failed(refuse(why, &inside, &Tell::new(hears)).await),
     }
 }
 
@@ -94,7 +93,7 @@ struct Test<'t> {
     inside: &'t Within,
     card: &'t dyn Card,
     stop: &'t Stop,
-    running: &'t Running<'t>,
+    hears: &'t dyn Hears<Found>,
 }
 
 impl Test<'_> {
@@ -156,8 +155,8 @@ impl Test<'_> {
         held: &'j mut Held,
         beside: impl Future<Output = Infallible>,
     ) -> Result<Ending, End> {
-        let Self { part, work, change, permit, stop, running, world, .. } = *self;
-        let tell = running.tell::<Found>();
+        let Self { part, work, change, permit, stop, hears, world, .. } = *self;
+        let tell = Tell::new(hears);
         let Some(does) =
             world.shelves.begin::<Diagnostics>(part, Job { work, ports, held, permit, stop, change, tell })
         else {
