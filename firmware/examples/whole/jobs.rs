@@ -5,9 +5,8 @@
 use embassy_executor::Spawner;
 use embassy_futures::join::join;
 use oxiflipper_app::Why;
-use oxiflipper_catalog::Work;
 use oxiflipper_foreman::{Foreman as Of, Side, Spot};
-use oxiflipper_ui::{Ending, Order, Work as _};
+use oxiflipper_ui::{Ending, Order};
 use oxiflipper_whole::Kind;
 
 use crate::{
@@ -16,10 +15,12 @@ use crate::{
     platform::ending,
     ports::{clock::Ticking, given::Given, store::Store},
     power,
+    rooms::Rooms,
+    slips::Work,
     works::{self, Lent},
 };
 
-pub type Foreman = Of<Areas, FACTS, SIDES, Held>;
+pub type Foreman = Of<Areas, Rooms, FACTS, SIDES>;
 
 #[embassy_executor::task]
 pub async fn front(foreman: &'static Foreman, store: &'static Store, given: Given) {
@@ -48,7 +49,7 @@ async fn beside(foreman: &'static Foreman, side: Side, store: &'static Store, le
 async fn work(foreman: &'static Foreman, spot: Spot, store: &'static Store, mut lent: Lent) -> ! {
     let does = async |running: &areas::Running<'_>, order: &Order<Work>, held: Option<&mut Held>| {
         let Some(_working) = ending::begin(Kind::Job) else { return Ending::Stopped };
-        let _quiet = order.work.needs().has_bench().then(|| (power::pause_charging(), store.hold_still()));
+        let _quiet = running.needs().has_bench().then(|| (power::pause_charging(), store.hold_still()));
         works::work(running, order, held, &mut lent).await
     };
     foreman.work_with(spot, &Ticking, does).await

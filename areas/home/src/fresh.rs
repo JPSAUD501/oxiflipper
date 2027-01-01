@@ -7,19 +7,19 @@
 use core::{ops::ControlFlow, str};
 
 use oxiflipper_design::{
-    Action, Canvas, Content, Icon, Ink, Key, Line, Message, Name, Page as Reading, Picture, Scroll, Signal, Text,
-    Touch, Turn, View, brand::MARK,
+    Action, Canvas, Content, Ink, Key, Line, Name, Page as Reading, Scroll, Signal, Text, Touch, Turn, View,
+    brand::MARK,
 };
 use oxiflipper_files::Place;
 use oxiflipper_packages::{news_in, short};
 use oxiflipper_packs::{Picture as Dots, PictureReader, Size, Slides, slide_length};
 use oxiflipper_ports::{Files, Folder};
 use oxiflipper_storage::{Error, File};
-use oxiflipper_ui::{Around, Change, End, Ending, Language, Nature, NoOptions, Says, Shown, Sight, Stays};
+use oxiflipper_ui::{Around, Change, End, Ending, Language, Nature, NoOptions, Now, Says, Shown, Sight, Stays};
 use oxiflipper_update::{LAST, PICTURES, Step, UNTOLD};
 
 use crate::{
-    HOUR,
+    HOUR, notes,
     words::*,
     work::{Found, Work},
 };
@@ -239,28 +239,27 @@ impl Fresh {
     }
 
     pub fn show(&self, read: Option<&Read>, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        let press = |words| Some(Action::press(sight.say(words)));
-        let title = Name(self.name.as_str());
         let updated = Text::<64>::from_format(format_args!("{} {}", sight.say(UPDATED_TO), short(self.name.as_str())));
         let updated = Name(updated.as_str());
         match &self.page {
             Page::Looks => {}
             Page::News(scroll) => {
                 let content = Content::Page(Reading::new(read.map_or("", Read::text), scroll));
-                to.view("news", &View { action: press(GOT_IT), ..View::new(updated, content) });
+                to.view(
+                    "news",
+                    &View { action: Some(Action::press(sight.say(GOT_IT))), ..View::new(updated, content) },
+                );
             }
             Page::Ended(outcome) => {
-                let (name, title, heading, body) = match outcome {
-                    Outcome::Done => ("news.updated", updated, ALL_SET, AS_IT_WAS),
-                    Outcome::WithoutFiles => ("news.files", title, FILES_MISSING, NEW_BUT),
-                    Outcome::WithoutSettings => ("news.settings", updated, CHECK_SETTINGS, SETTINGS_LOST),
-                    Outcome::Failed => ("news.failed", title, NOT_UPDATED, SAME_AS_BEFORE),
+                let (note, title) = match outcome {
+                    Outcome::Done => (notes::UPDATED, updated),
+                    Outcome::WithoutFiles => (notes::WITHOUT_FILES, Name(self.name.as_str())),
+                    Outcome::WithoutSettings => (notes::WITHOUT_SETTINGS, updated),
+                    Outcome::Failed => (notes::UPDATE_FAILED, Name(self.name.as_str())),
                 };
-                let is_good = *outcome == Outcome::Done;
-                let picture = if is_good { Picture::Dolphin } else { Picture::Icon(Icon::Warning) };
-                let message = Message { picture, heading: sight.say(heading), body: sight.say(body), progress: None };
-                let ok = if !is_good && sight.has(DONE_PAGE) { DETAILS } else { GOT_IT };
-                to.view(name, &View { action: press(ok), ..View::new(title, Content::Message(message)) });
+                let has_more = *outcome != Outcome::Done && sight.has(DONE_PAGE);
+                let note = note.ok(if has_more { DETAILS } else { GOT_IT });
+                note.show(&Now { title: Some(title.into()), ..Now::default() }, to, sight.language());
             }
             Page::Slide { slides, .. } => {
                 let Some(read) = read else { return };

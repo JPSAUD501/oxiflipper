@@ -29,6 +29,7 @@ mod lock;
 mod look;
 mod memory;
 mod naming;
+mod note;
 mod opening;
 pub mod options;
 mod sdcard;
@@ -65,6 +66,7 @@ pub use lock::{Answer as PasscodeAnswer, Code, Erase, Erased, LockRecord, Tries,
 pub use look::Look;
 pub use memory::{Both as BothBlocks, Found, Library, Memory, NotHere, PartId, Typed, Wanted};
 pub use naming::{NewNames, first_free};
+pub use note::{Note, Now, Remark, Sign};
 pub use opening::{Problem, Reason, Said};
 pub use options::{Choice, Groups, NoOptions, Options};
 pub use oxiflipper_app::Needs;
