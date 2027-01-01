@@ -1,705 +1,1109 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Finding a file in its folder, and changing what the folder has.
+//! Finding a file in its folder, and changing what the folder has: a few entries of 32 bytes in a row for each file, with
+//! the name, the size and the place.
 
 use crate::{
-    Error,
-    blocks::Blocks,
-    entry::{
-        CARD_LABEL, ENTRY, ERASED, FILE, Found, IN_USE, LABEL, LETTERS, LONG_NAME, NewSet, PER_BLOCK, PER_LETTERS,
-        PER_LONG, Raw, STREAM, Span, asleep, long_letters, raw, set_sum, short_letters, short_sum,
-    },
-    names::{LONGEST_NAME, NUMBERED, Name, PLAN, Short, upper},
-    numbers::{put_long, put_wide, put_word, word},
-    shape::{Chain, Shape},
-    table::{Link, Loose, PIECE},
-    volume::Spare,
-    volume::Volume,
+    Error, Stamp, Volume,
+    blocks::{BLOCK, Blocks},
+    names::{PLAN, from_code_page, same, to_code_page, upper},
+    numbers::{long, put_long, put_wide, put_word, wide, word},
+    table::{ALL, BEFORE, CASES as LETTER_TABLE, FILE as IT, FOLDER as OPEN, LOOSE, NODES, Node, PIECE, ROOT},
 };
 
-/// The most entries that a folder of FAT has. The one of exFAT is larger than any card needs.
-const MOST: u32 = 65_536;
-const MOST_EXFAT: u32 = 8_388_608;
+pub(crate) const ENTRY: usize = 32;
+pub(crate) type Raw = [u8; ENTRY];
+/// The entries that the volume has: the first two of a file, and one that is being changed.
+pub(crate) const HEAD: usize = 0;
+pub(crate) const STREAM: usize = 1;
+pub(crate) const OTHER: usize = 2;
+/// So many entries of 8 words fit in the plan, beside what else a change has.
+const IN_PLAN: u8 = 4;
+const PER_BLOCK: u32 = (BLOCK / ENTRY) as u32;
 
-/// A folder, as its clusters.
+pub(crate) const READ_ONLY: u8 = 0x01;
+pub(crate) const HIDDEN: u8 = 0x02;
+pub(crate) const SYSTEM: u8 = 0x04;
+const LABEL: u8 = 0x08;
+pub(crate) const FOLDER: u8 = 0x10;
+pub(crate) const ARCHIVE: u8 = 0x20;
+/// How FAT marks an entry that only has letters of a long name.
+const LONG_NAME: u8 = 0x0f;
+/// The first byte of an entry of FAT that is no longer in use.
+const ERASED: u8 = 0xe5;
+pub(crate) const BITMAP: u8 = 0x81;
+pub(crate) const CASES: u8 = 0x82;
+const CARD_LABEL: u8 = 0x83;
+const FILE: u8 = 0x85;
+const STREAM_MARK: u8 = 0xc0;
+const LETTERS: u8 = 0xc1;
+
+/// Where the letters of a long name are in an entry of FAT. One of exFAT has 15, from its third byte on.
+const PLACES: [u8; 13] = [1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30];
+
+/// Entries in a row in a folder. The longest set has 21 of them, which touches three blocks at most.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Span {
+    blocks: [u32; 3],
+    /// Which entry of the first block is the first.
+    at: u8,
+    pub count: u8,
+}
+
+impl Span {
+    pub const NONE: Self = Self { blocks: [0; 3], at: 0, count: 0 };
+
+    fn push(&mut self, block: u32, at: u32) {
+        if self.count == 0 {
+            *self = Self { blocks: [block, 0, 0], at: at as u8, count: 0 };
+        }
+        if let Some(last) = self.blocks.get_mut(usize::from((self.at + self.count) / 16)) {
+            *last = block;
+        }
+        self.count += 1;
+    }
+
+    /// The block of an entry, and its number there.
+    pub fn place(&self, number: u8) -> (u32, usize) {
+        let at = usize::from(self.at + number);
+        (self.blocks.get(at / 16).copied().unwrap_or(0), at % 16)
+    }
+}
+
+/// The short name that every file on FAT has: eight letters and three.
 #[derive(Clone, Copy)]
-pub(crate) struct Folder {
-    pub chain: Chain,
-    /// Its own entries in the folder above, which on exFAT know its size. The root has none.
-    pub home: Option<Span>,
-    is_root: bool,
+pub(crate) struct Short {
+    letters: [u8; 11],
+    /// Which of the two parts is in small letters.
+    small: u8,
+    /// It says everything, so that no long name is needed.
+    is_whole: bool,
+    /// The sum of the long name, which gives it letters when the first numbers are taken.
+    seed: u16,
 }
 
-/// A place in a folder that moves on entry by entry.
-pub(crate) struct Walk {
-    folder: Folder,
-    /// The entry that comes next.
-    pub index: u32,
-    /// The cluster of the entry before it.
-    cluster: u32,
-}
+/// A bit for each letter that no name can have: those below the space, `"*/:<>?\\|` and the one that deletes.
+const BAD: [u32; 4] = [u32::MAX, 0xd400_8404, 0x1000_0000, 0x9000_0000];
 
-/// What a look through a folder is for, besides what it finds.
-struct Room {
-    /// So many free entries in a row are needed.
-    needed: usize,
-    span: Span,
-    /// The short name to give, and which of its numbers are taken.
-    short: Short,
-    taken: u8,
-    /// The last free entry was the first that nobody ever used, so all after it are free too.
-    at_end: bool,
-}
+const SMALL_NAME: u8 = 0x08;
+const SMALL_ENDING: u8 = 0x10;
+/// How many numbers a short name tries before it takes letters from a sum of the long one, and how many it tries in one
+/// look through the folder.
+const NUMBERED: u32 = 4;
+const TRIED: u32 = 32;
 
-impl Room {
-    fn new(needed: usize, short: Short) -> Self {
-        Self { needed, span: Span::default(), short, taken: 0, at_end: false }
-    }
+impl Short {
+    pub const NONE: Self = Self { letters: [0; 11], small: 0, is_whole: false, seed: 0 };
 
-    fn is_enough(&self) -> bool {
-        self.span.len() >= self.needed
-    }
-
-    fn free(&mut self, block: u32, at: usize) {
-        if !self.is_enough() {
-            self.span.push(block, at);
+    fn new(name: &[u16]) -> Self {
+        let mut short = Self { letters: [b' '; 11], small: 0, is_whole: true, seed: 0 };
+        // A name that starts with a dot has no ending.
+        let dot = name.iter().rposition(|&letter| letter == u16::from(b'.')).filter(|&at| at > 0);
+        let (mut at, mut end, mut flag, mut large) = (0, 8, SMALL_NAME, 0);
+        for (number, &letter) in name.iter().enumerate() {
+            short.seed = short.seed.rotate_right(1).wrapping_add(letter);
+            if Some(number) == dot {
+                (at, end, flag) = (8, 11, SMALL_ENDING);
+                continue;
+            }
+            // The second half of a letter that takes two.
+            if matches!(letter, 0xdc00..0xe000) {
+                continue;
+            }
+            let letter = u8::try_from(letter).unwrap_or(0);
+            let fits = letter.is_ascii_alphanumeric()
+                || matches!(letter, b'!' | b'#'..=b')' | b'-' | b'@' | b'^'..=b'`' | b'{' | b'}' | b'~');
+            short.is_whole &= fits && at < end;
+            if matches!(letter, b'.' | b' ') || at >= end {
+                continue;
+            }
+            if letter.is_ascii_uppercase() {
+                large |= flag;
+            }
+            if letter.is_ascii_lowercase() {
+                short.small |= flag;
+            }
+            short.letters[at] = if fits { letter.to_ascii_uppercase() } else { b'_' };
+            at += 1;
         }
-    }
-
-    fn used(&mut self) {
-        if !self.is_enough() {
-            self.span = Span::default();
+        short.is_whole &= large & short.small == 0 && short.letters[0] != b' ';
+        if !short.is_whole {
+            short.small = 0;
         }
+        short
     }
 
-    fn short(&mut self, letters: &[u8]) {
-        for number in 0..NUMBERED {
-            if self.short.numbered(number.into()) == letters[..11] {
-                self.taken |= 1 << number;
+    /// The short name with a number, for when it does not say everything: `REMOTE~1`, and `RE4F2A~1` once those
+    /// with the lower numbers are taken.
+    fn numbered(&self, number: u32) -> [u8; 11] {
+        let mut letters = self.letters;
+        let stem = letters[..8].iter().position(|&letter| letter == b' ').unwrap_or(8);
+        let (mut at, mut digit) = (stem.min(6), b'1' + number as u8);
+        if number >= NUMBERED {
+            let mixed = self.seed.wrapping_add((number as u16).wrapping_mul(0x9e37));
+            (at, digit) = (stem.min(2), b'1');
+            for place in 0..4 {
+                letters[at] = b"0123456789ABCDEF"[usize::from(mixed >> (12 - 4 * place) & 0xf)];
+                at += 1;
             }
         }
+        letters[at..8].fill(b' ');
+        (letters[at], letters[at + 1]) = (b'~', digit);
+        letters
     }
 }
 
-/// Entries of one file that were read so far.
-struct Gathered {
-    index: u32,
-    span: Span,
-    head: Raw,
-    stream: Raw,
-    /// How many are still to come, and the sum: of the short name on FAT, of the set until here on exFAT.
-    left: u8,
-    sum: u16,
-    letters: usize,
+/// The sum that ties the entries of a long name to the short one.
+fn short_sum(entry: &Raw) -> u8 {
+    entry[..11].iter().fold(0, |sum: u8, &letter| sum.rotate_right(1).wrapping_add(letter))
 }
 
-impl Folder {
-    pub fn root(shape: &Shape) -> Self {
-        Self { chain: shape.root, home: None, is_root: true }
-    }
-
-    pub fn of(found: &Found, shape: &Shape) -> Result<Self, Error> {
-        let chain = found.chain(shape)?;
-        // On FAT it has a cluster from the start, with the way back in it.
-        if chain.count == 0 && !shape.is_exfat() {
-            return Err(Error::Corrupt);
+/// Adds an entry to the sum of a set of exFAT. The sum itself, in the first entry, is left out.
+fn set_sum(mut sum: u16, entry: &Raw, is_first: bool) -> u16 {
+    for (at, &byte) in entry.iter().enumerate() {
+        if !is_first || at / 2 != 1 {
+            sum = sum.rotate_right(1).wrapping_add(byte.into());
         }
-        Ok(Self { chain, home: Some(found.span), is_root: false })
     }
+    sum
+}
 
-    fn is_fixed(&self, shape: &Shape) -> bool {
-        self.is_root && shape.fixed_root.1 > 0
+/// The name that the short form alone makes. Gives how many letters it has.
+fn short_letters(head: &Raw, into: &mut [u16]) -> usize {
+    let mut length = 0;
+    let mut spaces = 0;
+    for (at, &letter) in head[..11].iter().enumerate() {
+        if at == 8 {
+            spaces = 0;
+        }
+        if letter == b' ' {
+            spaces += 1;
+            continue;
+        }
+        if at >= 8 && at - spaces == 8 {
+            into[length] = u16::from(b'.');
+            length += 1;
+        }
+        // A space that is not at the end is a letter like the others.
+        for _ in 0..core::mem::take(&mut spaces) {
+            into[length] = u16::from(b' ');
+            length += 1;
+        }
+        // The mark of an erased entry is a letter in some code pages, and this is how it is kept.
+        let letter = if at == 0 && letter == 0x05 { ERASED } else { letter };
+        let small = if at < 8 { SMALL_NAME } else { SMALL_ENDING };
+        let letter = if head[12] & small != 0 { letter.to_ascii_lowercase() } else { letter };
+        into[length] = from_code_page(letter);
+        length += 1;
     }
+    length
+}
+
+/// The entry of the root that has the name of the card. It has 11 letters at most.
+pub(crate) fn label_entry(is_exfat: bool, label: &str) -> Result<Raw, Error> {
+    let mut entry = [0; ENTRY];
+    if is_exfat {
+        entry[0] = CARD_LABEL;
+    } else {
+        entry[..12].copy_from_slice(b"           \x08");
+    }
+    let mut count = 0;
+    for letter in label.encode_utf16() {
+        if count == 11 || letter < 0x20 {
+            return Err(Error::BadName);
+        }
+        if is_exfat {
+            put_word(&mut entry, 2 + 2 * count, letter.into());
+        } else {
+            let byte = to_code_page(upper(letter));
+            if matches!(byte, 0 | b'"' | b'*'..=b',' | b'.' | b'/' | b':'..=b'?' | b'['..=b']' | b'|') {
+                return Err(Error::BadName);
+            }
+            entry[count] = byte;
+        }
+        count += 1;
+    }
+    if is_exfat {
+        entry[1] = count as u8;
+    } else if entry[0] == ERASED {
+        entry[0] = 0x05;
+    }
+    Ok(entry)
 }
 
 impl<B: Blocks> Volume<B> {
-    /// Starts at the entry with this number.
-    pub(crate) fn walk(&mut self, shape: &Shape, folder: Folder, index: u32) -> Result<Walk, Error> {
-        let mut cluster = folder.chain.first;
-        if !folder.is_fixed(shape) {
-            for number in 0..index.saturating_sub(1) / (PER_BLOCK << shape.shift) {
-                match self.after(shape, folder.chain, cluster, number)? {
-                    Some(next) => cluster = next,
-                    None => return Ok(Walk { folder, index: u32::MAX, cluster: 0 }),
-                }
-            }
+    pub(crate) fn entry(&mut self, (block, at): (u32, usize)) -> Option<&mut Raw> {
+        Some(&mut self.load(block)?.as_chunks_mut().0[at % 16])
+    }
+
+    pub(crate) fn attributes(&self) -> u8 {
+        if self.is_exfat() { self.s.e[HEAD][4] } else { self.s.e[HEAD][11] }
+    }
+
+    pub(crate) fn is_folder(&self) -> bool {
+        self.attributes() & FOLDER != 0
+    }
+
+    /// The size of the file that was found, and how much of it was ever written. The rest reads as zeros.
+    pub(crate) fn sizes(&self) -> (u64, u64) {
+        if !self.is_exfat() {
+            let size = long(&self.s.e[HEAD], 28).into();
+            return (size, size);
         }
-        Ok(Walk { folder, index, cluster })
+        let size = wide(&self.s.e[STREAM], 24);
+        (size, size.min(wide(&self.s.e[STREAM], 8)))
     }
 
-    /// The block and the place of the next entry. `None` at the end of the folder, which can grow from there.
-    pub(crate) fn step(&mut self, shape: &Shape, walk: &mut Walk) -> Result<Option<(u32, usize)>, Error> {
-        let index = walk.index;
-        let at = (index % PER_BLOCK) as usize * ENTRY;
-        let block = if walk.folder.is_fixed(shape) {
-            let (first, entries) = shape.fixed_root;
-            if index >= entries {
-                return Ok(None);
-            }
-            first + index / PER_BLOCK
+    /// The first cluster of the file that was found.
+    fn first(&self) -> u32 {
+        if self.is_exfat() {
+            long(&self.s.e[STREAM], 20)
         } else {
-            let per_cluster = PER_BLOCK << shape.shift;
-            if index >= if shape.is_exfat() { MOST_EXFAT } else { MOST } || walk.cluster == 0 {
-                return Ok(None);
-            }
-            if index > 0 && index.is_multiple_of(per_cluster) {
-                match self.after(shape, walk.folder.chain, walk.cluster, index / per_cluster - 1)? {
-                    Some(cluster) => walk.cluster = cluster,
-                    None => return Ok(None),
-                }
-            }
-            if !shape.has(walk.cluster) {
-                return Err(Error::Corrupt);
-            }
-            shape.block_of(walk.cluster) + index % per_cluster / PER_BLOCK
-        };
-        walk.index += 1;
-        Ok(Some((block, at)))
+            word(&self.s.e[HEAD], 26) | (word(&self.s.e[HEAD], 20) & 0x0fff) << 16
+        }
     }
 
-    /// The next file or folder. Its name is in `self.name`.
-    pub(crate) fn next(&mut self, shape: &Shape, walk: &mut Walk) -> Result<Option<Found>, Error> {
-        self.next_with(shape, walk, None)
+    /// Makes the file that was found one of the nodes. The card says where it is, and it can say anything, so this is where
+    /// it is checked. The node is empty if that makes no sense.
+    pub(crate) fn take_up(&mut self, node: usize) -> Option<()> {
+        let (size, valid) = self.sizes();
+        let is_exfat = self.is_exfat();
+        let mut it = Node { first: self.first(), count: ALL, span: self.s.span, size, valid, ..Node::NONE };
+        let is_empty = if is_exfat { size == 0 } else { it.first == 0 };
+        let mut is_whole = self.has(it.first) && !is_empty;
+        if is_exfat {
+            it.solid = self.s.e[STREAM][1] & 2 != 0;
+            let most = if it.solid { (self.s.clusters + 2).wrapping_sub(it.first) } else { self.s.clusters };
+            is_whole &= size <= self.bytes_of(most);
+            it.count = if is_whole { self.clusters_for(size) } else { 0 };
+        }
+        if !is_whole {
+            (it.first, it.count, it.solid) = (0, 0, false);
+        }
+        self.s.n[node % NODES] = it;
+        if is_whole || is_empty { Some(()) } else { self.no(Error::Corrupt) }
     }
 
-    fn next_with(
-        &mut self,
-        shape: &Shape,
-        walk: &mut Walk,
-        mut room: Option<&mut Room>,
-    ) -> Result<Option<Found>, Error> {
-        let mut set: Option<Gathered> = None;
-        loop {
-            let index = walk.index;
-            let Some((block, at)) = self.step(shape, walk)? else { return Ok(None) };
-            let slot = self.cache.load(&mut self.card, block)?;
-            let entry = raw(self.cache.get(slot), at);
-            let is_free = if shape.is_exfat() { entry[0] & 0x80 == 0 } else { matches!(entry[0], 0 | ERASED) };
-            if let Some(room) = room.as_mut() {
-                if is_free {
-                    room.free(block, at)
-                } else {
-                    room.used()
-                }
-                room.at_end = entry[0] == 0;
-            }
-            if entry[0] == 0 {
-                // Nothing in use comes after this one.
-                walk.index = index;
-                return Ok(None);
-            }
-            if is_free {
-                set = None;
+    /// Goes into the folder that was found.
+    pub(crate) fn go_in(&mut self) -> Option<()> {
+        self.take_up(OPEN)?;
+        // On FAT it has a cluster from the start, with the way back in it.
+        if self.s.n[OPEN].first == 0 && !self.is_exfat() {
+            return self.no(Error::Corrupt);
+        }
+        self.start(0);
+        Some(())
+    }
+
+    /// How a folder of FAT calls the one that is open: by its first cluster, and the root is always 0.
+    pub(crate) fn above(&self) -> u32 {
+        if self.s.n[OPEN].span.count > 0 { self.s.n[OPEN].first } else { 0 }
+    }
+
+    /// Goes to the folder that a path is in. The last name of the path is then the one that is wanted, and it has no
+    /// letters when the path is that of the root.
+    pub(crate) fn enter(&mut self, path: &str) -> Option<()> {
+        self.go_along(path, true)
+    }
+
+    /// The same, when something is going to have that name.
+    pub(crate) fn enter_new(&mut self, path: &str, root: Error) -> Option<()> {
+        self.check_new(path, root)?;
+        self.enter(path)
+    }
+
+    /// Whether a file can have the last name of a path, which is said before anything about the folders. `root` is the
+    /// error for the path of the root.
+    fn check_new(&mut self, path: &str, root: Error) -> Option<()> {
+        self.check_root(path, root)?;
+        self.check_name()
+    }
+
+    fn check_root(&mut self, path: &str, root: Error) -> Option<()> {
+        self.go_along(path, false)?;
+        if self.s.wanted_length == 0 { self.no(root) } else { Some(()) }
+    }
+
+    /// Takes one name of a path after the other, and goes into the folder of each but the last, or only past it.
+    fn go_along(&mut self, path: &str, goes_in: bool) -> Option<()> {
+        self.s.n[OPEN] = self.s.n[ROOT];
+        self.s.wanted_length = 0;
+        let mut is_over = false;
+        for letter in path.encode_utf16() {
+            if letter == u16::from(b'/') {
+                is_over = true;
                 continue;
             }
-            let found = if shape.is_exfat() {
-                self.gather_exfat(&mut set, index, &entry, (block, at))
-            } else {
-                if let Some(room) = room.as_mut().filter(|_| entry[11] & LABEL == 0) {
-                    room.short(&entry);
+            if core::mem::take(&mut is_over) {
+                if goes_in {
+                    self.enter_wanted()?;
                 }
-                self.gather_fat(&mut set, index, &entry, (block, at))
-            };
-            if let Some(found) = found {
-                // The hidden file is ours, and nobody is to see it, much less to delete it.
-                let is_ours = self.note.is_ok() && walk.folder.is_root;
-                if !is_ours || !Name(&self.name[..found.letters.into()]).is(PLAN) {
-                    return Ok(Some(found));
-                }
+                self.s.wanted_length = 0;
             }
+            if let Some(place) = self.wanted.get_mut(self.s.wanted_length) {
+                *place = letter;
+            }
+            self.s.wanted_length += 1;
         }
+        Some(())
     }
 
-    fn gather_fat(
-        &mut self,
-        set: &mut Option<Gathered>,
-        index: u32,
-        entry: &Raw,
-        place: (u32, usize),
-    ) -> Option<Found> {
-        if entry[11] & 0x3f == LONG_NAME {
-            let part = entry[0] & 0x3f;
-            let sum = u16::from(entry[13]);
-            if entry[0] & 0x40 != 0 && (1..=20).contains(&part) {
-                let new = Gathered {
-                    index,
-                    span: Span::default(),
-                    head: [0; ENTRY],
-                    stream: [0; ENTRY],
-                    left: part,
-                    sum,
-                    letters: 0,
-                };
-                *set = Some(new);
-            }
-            let Some(now) = set.as_mut().filter(|set| set.left == part && set.sum == sum && part > 0) else {
-                *set = None;
-                return None;
-            };
-            now.span.push(place.0, place.1);
-            now.left -= 1;
-            for (n, letter) in long_letters(entry).into_iter().enumerate() {
-                let at = usize::from(now.left) * PER_LONG + n;
-                if letter == 0 || letter == 0xffff {
-                    break;
-                }
-                if at < LONGEST_NAME {
-                    self.name[at] = letter;
-                    now.letters = now.letters.max(at + 1);
-                }
-            }
-            return None;
+    fn enter_wanted(&mut self) -> Option<()> {
+        if self.s.wanted_length == 0 {
+            return Some(());
         }
-        let long = set.take().filter(|set| set.left == 0 && set.sum == u16::from(short_sum(entry)) && set.letters > 0);
-        // The label of the card, and the two that lead back.
-        if entry[11] & LABEL != 0 || entry[0] == b'.' {
-            return None;
+        if !self.find()? {
+            return self.no(Error::NotFound);
         }
-        let (index, mut span, letters) = match long {
-            Some(long) => (long.index, long.span, long.letters),
-            None => (index, Span::default(), short_letters(entry, &mut self.name)),
-        };
-        span.push(place.0, place.1);
-        Some(Found { index, span, head: *entry, stream: [0; ENTRY], letters: letters as u8, is_exfat: false })
+        if !self.is_folder() {
+            return self.no(Error::NotAFolder);
+        }
+        if self.s.span == self.s.barred {
+            return self.no(Error::Inside);
+        }
+        self.go_in()
     }
 
-    fn gather_exfat(
-        &mut self,
-        set: &mut Option<Gathered>,
-        index: u32,
-        entry: &Raw,
-        place: (u32, usize),
-    ) -> Option<Found> {
-        // A name of 255 letters makes 17 entries after the first two.
-        if entry[0] == FILE && (2..=18).contains(&entry[1]) {
-            let sum = set_sum(0, entry, true);
-            let (span, stream) = (Span::default(), [0; ENTRY]);
-            *set = Some(Gathered { index, span, head: *entry, stream, left: entry[1], sum, letters: 0 });
-        }
-        let now = set.as_mut()?;
-        now.span.push(place.0, place.1);
-        if now.span.len() > 1 {
-            // A file is followed by its stream, and then by its name. Others may come after those.
-            let number = usize::from(now.head[1] - now.left);
-            let expected = if number == 0 { STREAM } else { LETTERS };
-            let is_name = number >= 1 && (number - 1) * PER_LETTERS < usize::from(now.stream[3]);
-            if now.left == 0 || (number == 0 || is_name) && entry[0] != expected || entry[0] & 0x40 == 0 {
-                *set = None;
-                return None;
-            }
-            now.left -= 1;
-            now.sum = set_sum(now.sum, entry, false);
-            if number == 0 {
-                now.stream = *entry;
-            } else if is_name {
-                for n in 0..PER_LETTERS {
-                    let at = (number - 1) * PER_LETTERS + n;
-                    if at < usize::from(now.stream[3]) {
-                        self.name[at] = word(entry, 2 + 2 * n) as u16;
-                        now.letters = at + 1;
-                    }
-                }
-            }
-        }
-        if now.left > 0 {
-            return None;
-        }
-        let set = set.take()?;
-        let letters = set.stream[3];
-        let is_whole = u32::from(set.sum) == word(&set.head, 2) && letters > 0 && set.letters == usize::from(letters);
-        is_whole.then_some(Found {
-            index: set.index,
-            span: set.span,
-            head: set.head,
-            stream: set.stream,
-            letters,
-            is_exfat: true,
-        })
+    /// Goes to the folder that a path leads to.
+    pub(crate) fn enter_folder(&mut self, path: &str) -> Option<()> {
+        self.enter(path)?;
+        self.enter_wanted()
     }
 
-    pub(crate) fn find(&mut self, shape: &Shape, folder: Folder, name: &str) -> Result<Option<Found>, Error> {
-        let mut walk = self.walk(shape, folder, 0)?;
-        self.find_with(shape, &mut walk, name, None)
+    /// Goes to the file or folder that a path leads to. The root is an error, which is the one that is given.
+    pub(crate) fn find_path(&mut self, path: &str, root: Error) -> Option<()> {
+        self.check_root(path, root)?;
+        self.enter(path)?;
+        if self.find()? { Some(()) } else { self.no(Error::NotFound) }
     }
 
-    fn find_with(
-        &mut self,
-        shape: &Shape,
-        walk: &mut Walk,
-        name: &str,
-        mut room: Option<&mut Room>,
-    ) -> Result<Option<Found>, Error> {
-        while let Some(found) = self.next_with(shape, walk, room.as_deref_mut())? {
-            if Name(&self.name[..found.letters.into()]).is(name) {
-                return Ok(Some(found));
+    /// Whether somebody else holds the file that was found.
+    pub(crate) fn check_free(&mut self) -> Option<()> {
+        if self.s.held_span == self.s.span { self.no(Error::InUse) } else { Some(()) }
+    }
+
+    pub(crate) fn find(&mut self) -> Option<bool> {
+        self.start(0);
+        self.look()
+    }
+
+    fn look(&mut self) -> Option<bool> {
+        while self.next()? {
+            let wanted = self.wanted.get(..self.s.wanted_length).unwrap_or_default();
+            if same(&self.name[..self.s.letters_found.min(255)], wanted) {
+                return Some(true);
             }
             // A file of FAT also answers to its short name, for every system that reads the card.
-            if !shape.is_exfat() {
-                let mut short = [0; 12];
-                let length = short_letters(&found.head, &mut short);
-                if Name(&short[..length]).is(name) {
-                    return Ok(Some(found));
+            let mut short = [0; 24];
+            if !self.is_exfat() {
+                let length = short_letters(&self.s.e[HEAD], &mut short);
+                if same(&short[..length], wanted) {
+                    return Some(true);
                 }
             }
         }
-        Ok(None)
+        Some(false)
     }
 
-    /// The folder at a path. When the one with the entries `barred` is on the way, it is an error.
-    pub(crate) fn folder(&mut self, shape: &Shape, path: &str, barred: Option<Span>) -> Result<Folder, Error> {
-        let mut folder = Folder::root(shape);
-        for name in path.split('/').filter(|name| !name.is_empty()) {
-            let found = self.find(shape, folder, name)?.ok_or(Error::NotFound)?;
-            if !found.is_folder() {
-                return Err(Error::NotAFolder);
-            }
-            folder = Folder::of(&found, shape)?;
-            if barred.is_some() && folder.home == barred {
-                return Err(Error::Inside);
-            }
-        }
-        Ok(folder)
+    /// Starts to go through the folder, at the entry with this number.
+    pub(crate) fn start(&mut self, index: u32) {
+        (self.s.index, self.s.here) = (index, 0);
     }
 
-    /// Free entries for a new name, for which the folder may grow, and the short name to give it. If the name is
-    /// there already, and it is not at the entry `but`, it is an error.
-    pub(crate) fn make_room(
-        &mut self,
-        shape: &Shape,
-        folder: &mut Folder,
-        name: &str,
-        but: Option<&Found>,
-    ) -> Result<(Span, Short), Error> {
-        let mut short = Short::new(name);
-        let mut room = Room::new(NewSet::needs(shape, name, &short), short);
-        let mut walk = self.walk(shape, *folder, 0)?;
-        while let Some(found) = self.find_with(shape, &mut walk, name, Some(&mut room))? {
-            if but.is_none_or(|but| but.span != found.span) {
-                return Err(Error::Exists);
+    /// The block of the entry that comes next, or 0 at the end of the folder.
+    fn here(&mut self) -> Option<u32> {
+        // The most entries that a folder of FAT has. The one of exFAT is larger than any card needs.
+        let most = if self.is_exfat() { 8_388_608 } else { 65_536 };
+        if self.s.index >= most {
+            return Some(0);
+        }
+        if self.s.here == 0 || self.s.index.is_multiple_of(PER_BLOCK) {
+            self.s.here = self.block(OPEN, self.s.index / PER_BLOCK, false)?;
+        }
+        Some(self.s.here)
+    }
+
+    /// Goes on to the next file or folder. Its entries and its name are in the volume.
+    pub(crate) fn next(&mut self) -> Option<bool> {
+        let is_exfat = self.is_exfat();
+        let is_root = self.s.n[OPEN].span.count == 0;
+        // How many entries of the file are still to come, which only exFAT says.
+        let mut left = 0;
+        self.s.span = Span::NONE;
+        loop {
+            let index = self.s.index;
+            let block = self.here()?;
+            if block == 0 {
+                return Some(false);
+            }
+            let at = index % PER_BLOCK;
+            let entry = *self.entry((block, at as usize))?;
+            self.s.index += 1;
+            let kind = entry[0];
+            let is_free = if is_exfat { kind & 0x80 == 0 } else { matches!(kind, 0 | ERASED) };
+            if self.s.room.count < self.s.needed {
+                if is_free {
+                    self.s.room.push(block, at);
+                } else {
+                    self.s.room.count = 0;
+                }
+            }
+            if kind == 0 {
+                // Nothing in use comes after this one.
+                return Some(false);
+            }
+            let is_long = !is_exfat && entry[11] & 0x3f == LONG_NAME;
+            // What is free, the first of a file, or the first part of a long name.
+            if is_free || is_exfat && kind == FILE || is_long && kind & 0x40 != 0 || self.s.span.count > 20 {
+                (self.s.span, left) = (Span::NONE, 0);
+            }
+            if is_free {
+                continue;
+            }
+            let is_label = if is_exfat { kind == CARD_LABEL } else { !is_long && entry[11] & LABEL != 0 };
+            if is_label {
+                if is_root {
+                    self.s.label = Span::NONE;
+                    self.s.label.push(block, at);
+                }
+                self.s.span = Span::NONE;
+                continue;
+            }
+            if is_exfat {
+                if is_root && matches!(kind, BITMAP | CASES) {
+                    self.note_table(&entry)?;
+                }
+                if kind == FILE && (2..=18).contains(&entry[1]) {
+                    left = entry[1] + 1;
+                }
+                if left == 0 {
+                    continue;
+                }
+                left -= 1;
+            } else if !is_long {
+                if self.s.needed > 0 && kind == self.s.short.letters[0] {
+                    for number in 0..TRIED {
+                        if self.s.short.numbered(self.s.tried + number) == entry[..11] {
+                            self.s.taken_names |= 1 << number;
+                        }
+                    }
+                }
+                // The two that lead back.
+                if kind == b'.' {
+                    self.s.span = Span::NONE;
+                    continue;
+                }
+            }
+            if self.s.span.count == 0 {
+                self.s.first_index = index;
+            }
+            self.s.span.push(block, at);
+            if left > 0 || is_long {
+                continue;
+            }
+            let mut is_whole = self.read_set()?;
+            if !is_whole && !is_exfat {
+                // The long name is of a file that is gone, and this one has its short name.
+                (self.s.first_index, self.s.span) = (index, Span::NONE);
+                self.s.span.push(block, at);
+                is_whole = self.read_set()?;
+            }
+            // The hidden file is ours, and nobody is to see it, much less to delete it.
+            let is_ours =
+                self.s.note != 0 && is_root && self.has(self.first()) && self.block_of(self.first()) == self.s.note;
+            if is_whole && !is_ours {
+                return Some(true);
+            }
+            self.s.span = Span::NONE;
+        }
+    }
+
+    /// Reads the entries of a file, which are those of `span`, and its name. Gives whether they belong together.
+    pub(crate) fn read_set(&mut self) -> Option<bool> {
+        let (span, is_exfat) = (self.s.span, self.is_exfat());
+        let last = span.count.wrapping_sub(1);
+        self.s.e[HEAD] = *self.entry(span.place(if is_exfat { 0 } else { last }))?;
+        let (mut sum, mut letters, mut is_whole) = (0, 0, true);
+        for number in 0..span.count {
+            let entry = *self.entry(span.place(number))?;
+            if is_exfat {
+                sum = set_sum(sum, &entry, number == 0);
+                if number == 1 {
+                    self.s.e[STREAM] = entry;
+                }
+                // The stream comes first, and then the name. Others may come after those.
+                let (from, most) = (usize::from(number.wrapping_sub(2)) * 15, self.s.e[STREAM][3].into());
+                let kind = match number {
+                    0 => FILE,
+                    1 => STREAM_MARK,
+                    _ if from < most => LETTERS,
+                    _ => entry[0] | 0xc0,
+                };
+                is_whole &= entry[0] == kind;
+                if kind == LETTERS {
+                    letters = self.read_letters(&entry, from, most);
+                }
+                if number == last {
+                    is_whole &= u32::from(sum) == word(&self.s.e[HEAD], 2) && letters > 0 && letters == most;
+                }
+            } else if number < last {
+                // The last part comes first.
+                let part = last - number;
+                is_whole &= entry[0] & 0x3f == part && entry[13] == short_sum(&self.s.e[HEAD]);
+                letters = letters.max(self.read_letters(&entry, usize::from(part - 1) * 13, 255));
+            } else if letters == 0 {
+                letters = short_letters(&entry, &mut self.name);
             }
         }
-        self.fill_room(shape, folder, &mut walk, &mut room)?;
-        if !short.whole && !shape.is_exfat() {
-            let mut number = (!room.taken).trailing_zeros();
-            while number >= u32::from(NUMBERED) && self.has_short(shape, *folder, &short.numbered(number))? {
-                number += 1;
-            }
-            short.letters = short.numbered(number);
+        self.s.letters_found = letters;
+        Some(is_whole)
+    }
+
+    /// A sum of what a file has for as long as it keeps its name: the name itself, and when it was made.
+    pub(crate) fn mark(&self) -> u32 {
+        let mut sum = oxiflipper_hash::Crc32::new();
+        for letter in &self.name[..self.s.letters_found.min(255)] {
+            sum.add(&letter.to_le_bytes());
         }
-        Ok((room.span, short))
+        sum.add(&self.s.e[HEAD][if self.is_exfat() { 8..12 } else { 12..18 }]);
+        sum.sum()
+    }
+
+    /// Where a letter of a name is in an entry.
+    fn letter_at(&self, number: usize) -> usize {
+        if self.is_exfat() { 2 + 2 * number } else { PLACES[number % 13].into() }
+    }
+
+    fn per_entry(&self) -> usize {
+        if self.is_exfat() { 15 } else { 13 }
+    }
+
+    /// Takes the letters of an entry into the name, from a place on. Gives where the name ends by now.
+    fn read_letters(&mut self, entry: &Raw, from: usize, most: usize) -> usize {
+        for number in 0..self.per_entry() {
+            let letter = word(entry, self.letter_at(number) % 31) as u16;
+            let at = from + number;
+            if at >= most || !self.is_exfat() && matches!(letter, 0 | 0xffff) {
+                return at;
+            }
+            self.name[at % 256] = letter;
+        }
+        from + self.per_entry()
+    }
+
+    /// Whether a file may get the name that is wanted.
+    pub(crate) fn check_name(&mut self) -> Option<()> {
+        let name = self.wanted.get(..self.s.wanted_length.min(256)).unwrap_or_default();
+        let is_bad = |&letter: &u16| letter < 128 && BAD[usize::from(letter / 32)] >> (letter % 32) & 1 != 0;
+        // A computer with Windows cannot open a name that ends like this. It also covers "." and "..".
+        let ends_badly = name.last().is_none_or(|&last| last == u16::from(b'.') || last == u16::from(b' '));
+        let is_plan = name.len() == PLAN.len()
+            && name.iter().zip(PLAN.bytes()).all(|(&letter, known)| upper(letter) == known.into());
+        if ends_badly || name.len() > 255 || name.iter().any(is_bad) || is_plan {
+            return self.no(Error::BadName);
+        }
+        Some(())
+    }
+
+    /// Free entries for the name that is wanted, for which the folder may grow, and the short name to give it. If something
+    /// has the name already, it is found and this gives `true`.
+    pub(crate) fn make_room(&mut self) -> Option<bool> {
+        let length = self.s.wanted_length.min(255);
+        self.s.short = Short::new(&self.wanted[..length]);
+        let is_exfat = self.is_exfat();
+        let is_one = self.s.short.is_whole && !is_exfat;
+        let parts = if is_one { 0 } else { length.div_ceil(self.per_entry()) };
+        self.s.tried = 0;
+        loop {
+            (self.s.room, self.s.taken_names) = (Span::NONE, 0);
+            self.s.needed = 1 + u8::from(is_exfat) + parts as u8;
+            self.start(0);
+            while self.look()? {
+                if self.s.span != self.s.barred {
+                    self.s.needed = 0;
+                    return Some(true);
+                }
+            }
+            if is_exfat || is_one {
+                break;
+            }
+            let number = (!self.s.taken_names).trailing_zeros();
+            if number < TRIED {
+                self.s.short.letters = self.s.short.numbered(self.s.tried + number);
+                break;
+            }
+            self.s.tried += TRIED;
+        }
+        self.fill_room()?;
+        Some(false)
     }
 
     /// Goes on past the last entry in use until there is room, and makes the folder larger for that.
-    fn fill_room(&mut self, shape: &Shape, folder: &mut Folder, walk: &mut Walk, room: &mut Room) -> Result<(), Error> {
-        walk.index += u32::from(room.at_end);
-        while !room.is_enough() {
-            match self.step(shape, walk)? {
-                Some((block, at)) => room.free(block, at),
-                None => self.grow(shape, folder, walk)?,
+    pub(crate) fn fill_room(&mut self) -> Option<()> {
+        while self.s.room.count < self.s.needed {
+            let block = self.here()?;
+            if block == 0 {
+                self.grow()?;
+                continue;
             }
+            self.s.room.push(block, self.s.index % PER_BLOCK);
+            self.s.index += 1;
         }
-        Ok(())
-    }
-
-    /// The entry with the label of the card, or a free one for it in its place.
-    pub(crate) fn label_place(&mut self, shape: &Shape, needs_one: bool) -> Result<Option<LabelPlace>, Error> {
-        let mut folder = Folder::root(shape);
-        let mut walk = self.walk(shape, folder, 0)?;
-        let mut room = Room::new(1, Short::new(""));
-        while let Some((block, at)) = self.step(shape, &mut walk)? {
-            let slot = self.cache.load(&mut self.card, block)?;
-            let entry = raw(self.cache.get(slot), at);
-            let (is_free, is_label) = if shape.is_exfat() {
-                (entry[0] & IN_USE == 0, entry[0] == CARD_LABEL)
-            } else {
-                let is_free = matches!(entry[0], 0 | ERASED);
-                (is_free, !is_free && entry[11] & 0x3f != LONG_NAME && entry[11] & LABEL != 0)
-            };
-            if is_label {
-                return Ok(Some(LabelPlace { block, at, entry: Some(entry) }));
-            }
-            if is_free {
-                room.free(block, at);
-            }
-            if entry[0] == 0 {
-                break;
-            }
-        }
-        if !needs_one {
-            return Ok(None);
-        }
-        self.fill_room(shape, &mut folder, &mut walk, &mut room)?;
-        Ok(room.span.place(0).map(|(block, at)| LabelPlace { block, at, entry: None }))
-    }
-
-    fn has_short(&mut self, shape: &Shape, folder: Folder, letters: &[u8; 11]) -> Result<bool, Error> {
-        let mut walk = self.walk(shape, folder, 0)?;
-        while let Some(found) = self.next(shape, &mut walk)? {
-            if found.head[..11] == *letters {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        self.s.needed = 0;
+        Some(())
     }
 
     /// One more cluster of free entries. This is a change of its own: a folder with more room looks the same.
-    fn grow(&mut self, shape: &Shape, folder: &mut Folder, walk: &mut Walk) -> Result<(), Error> {
-        let most = if shape.is_exfat() { MOST_EXFAT } else { MOST };
-        if folder.is_fixed(shape) || walk.index >= most {
-            return Err(Error::FolderFull);
+    fn grow(&mut self) -> Option<()> {
+        let first = self.s.n[OPEN].first;
+        if first == 1 || self.s.index >= 65_536 && !self.is_exfat() {
+            return self.no(Error::FolderFull);
         }
         // Whoever came here went through all that the folder has, which takes longer than one more cluster of zeros. So
         // only the first one is worth to come back for.
-        let cluster = self.take_clean(shape, walk.cluster, folder.chain.count > 0)?;
-        let chain = self.attach(shape, folder.chain, walk.cluster)?;
-        if let Some(home) = folder.home.filter(|_| shape.is_exfat()) {
-            let size = u64::from(chain.count) * shape.cluster();
-            self.plan_place(&home, chain, size, size, true)?;
+        self.take_clean(self.s.n[OPEN].cluster, first != 0)?;
+        self.attach(OPEN)?;
+        if self.s.n[OPEN].span.count > 0 && self.is_exfat() {
+            let size = self.bytes_of(self.s.n[OPEN].count);
+            (self.s.n[OPEN].size, self.s.n[OPEN].valid) = (size, size);
+            self.plan_place(OPEN)?;
         }
-        self.decide(Chain::NONE)?;
+        self.decide()?;
         self.settle()?;
-        folder.chain = chain;
-        walk.folder.chain = chain;
-        if walk.cluster == 0 {
-            walk.cluster = cluster;
-        }
-        Ok(())
+        self.s.here = 0;
+        Some(())
     }
 
     /// Takes a cluster for a folder, and fills it with zeros. It is loose then, and `last` is as in [`Volume::take`]. In
     /// pieces a large one is the spare one until it is ready, so that others can use the card.
-    pub(crate) fn take_clean(&mut self, shape: &Shape, last: u32, in_one: bool) -> Result<u32, Error> {
-        let size = 1 << shape.shift;
-        let in_one = in_one || !self.is_in_pieces();
-        if self.spare().is_none_or(|spare| !shape.can_lead(last, spare.cluster)) {
-            let (cluster, _) = self.take(shape, last, 1)?;
-            if in_one || size <= PIECE || self.spare().is_some() {
-                self.clean(shape, cluster, 0, size)?;
-                return Ok(cluster);
+    pub(crate) fn take_clean(&mut self, last: u32, in_one: bool) -> Option<()> {
+        let size = 1 << self.s.shift;
+        let in_one = in_one || !(B::IS_SHARED && self.in_pieces);
+        if self.s.spare == 0 || !self.can_lead(last, self.s.spare) {
+            self.take(last)?;
+            let cluster = self.s.n[LOOSE].first;
+            if in_one || size <= PIECE || self.s.spare != 0 {
+                return self.zero(self.block_of(cluster), size);
             }
-            (self.loose, self.spare) = (Loose::NOTHING, Some(Spare { cluster, clean: 0 }));
+            (self.s.spare, self.s.clean, self.s.n[LOOSE]) = (cluster, 0, Node::NONE);
         }
-        loop {
-            let Some(Spare { cluster, clean }) = self.spare() else { return Err(Error::Corrupt) };
-            if clean == size {
-                let chain = Chain { first: cluster, count: 1, solid: shape.is_exfat() };
-                (self.loose, self.spare) = (Loose::of(chain, cluster), None);
-                return Ok(cluster);
-            }
-            let count = PIECE.min(size - clean);
-            self.clean(shape, cluster, clean, count)?;
-            self.spare = Some(Spare { cluster, clean: clean + count });
-            if !in_one && clean + count < size {
-                return Err(Error::Unfinished);
+        let first = self.s.spare;
+        while self.s.clean < size {
+            let count = PIECE.min(size - self.s.clean);
+            self.zero(self.block_of(first) + self.s.clean, count)?;
+            self.s.clean += count;
+            if !in_one && self.s.clean < size {
+                return self.no(Error::Unfinished);
             }
         }
+        self.s.spare = 0;
+        self.s.n[LOOSE] = Node { first, count: 1, cluster: first, solid: self.is_exfat(), ..Node::NONE };
+        Some(())
     }
 
-    fn clean(&mut self, shape: &Shape, cluster: u32, from: u32, count: u32) -> Result<(), Error> {
-        let first = shape.block_of(cluster) + from;
-        self.cache.forget_blocks(first, count);
-        Ok(self.card.zero(first, count)?)
-    }
-
-    /// Hangs what is loose on the end of a chain, in the plan, and gives the chain that this makes.
-    pub(crate) fn attach(&mut self, shape: &Shape, chain: Chain, last: u32) -> Result<Chain, Error> {
-        let new = self.loose.chain;
-        if new.first == 0 {
-            return Ok(chain);
-        }
-        if chain.first == 0 {
-            return Ok(new);
-        }
-        let count = chain.count.saturating_add(new.count);
-        if chain.solid && new.solid && new.first == last + 1 {
-            return Ok(Chain { count, ..chain });
-        }
-        // While the card says that the clusters are in a row, nobody reads the table for them, so it can be written.
-        if new.solid {
-            self.write_links(shape, new.first, new.count, Link::End)?;
-        }
-        if chain.solid {
-            self.link_solid(shape, chain, new.first)?;
-        } else {
-            self.plan_link(shape, last, Link::To(new.first))?;
-        }
-        Ok(Chain { first: chain.first, count, solid: false })
-    }
-
-    /// Adds to the plan where a file is, how large it is, and that it changed just now.
-    pub(crate) fn plan_place(
-        &mut self,
-        span: &Span,
-        chain: Chain,
-        size: u64,
-        valid: u64,
-        changed: bool,
-    ) -> Result<(), Error> {
+    /// Starts the entries of something new, with its dates.
+    pub(crate) fn new_head(&mut self, attributes: u8) {
         let now = self.now.packed();
-        let (block, at) = span.place(0).ok_or(Error::Corrupt)?;
-        let slot = self.cache.load(&mut self.card, block)?;
-        let mut head = raw(self.cache.get(slot), at);
-        if !self.is_exfat() {
-            let (block, at) = span.last().ok_or(Error::Corrupt)?;
-            let slot = self.cache.load(&mut self.card, block)?;
-            head = raw(self.cache.get(slot), at);
-            set_fat_place(&mut head, chain, size);
-            if changed {
-                put_long(&mut head, 22, now);
-            }
-            return self.plan.write(block, at + 20, &head[20..]);
+        self.s.e = [[0; ENTRY]; 4];
+        let head = &mut self.s.e[HEAD];
+        if self.s.is_exfat {
+            head[4] = attributes;
+            put_long(head, 8, now);
+            put_long(head, 12, now);
+            put_long(head, 16, now);
+        } else {
+            head[11] = attributes;
+            put_long(head, 14, now);
+            put_word(head, 18, now >> 16);
+            put_long(head, 22, now);
         }
-        if changed {
-            put_long(&mut head, 12, now);
-            // The hundredths, and the time zone, which nobody here knows.
-            (head[21], head[23]) = (0, 0);
-        }
-        let mut sum = set_sum(0, &head, true);
-        let mut stream = [0; ENTRY];
-        for number in 1..span.len() {
-            let (block, at) = span.place(number).ok_or(Error::Corrupt)?;
-            let slot = self.cache.load(&mut self.card, block)?;
-            let mut entry = raw(self.cache.get(slot), at);
-            if number == 1 {
-                set_exfat_place(&mut entry, chain, size, valid);
-                stream = entry;
-            }
-            sum = set_sum(sum, &entry, false);
-        }
-        put_word(&mut head, 2, sum.into());
-        self.plan.write(block, at + 2, &head[2..24])?;
-        let (second, at) = span.place(1).ok_or(Error::Corrupt)?;
-        if second != block {
-            // The sum in the first block is about both, and a file with a wrong one is not there.
-            self.plan.turns_here();
-        }
-        self.plan.write(second, at + 1, &stream[1..])
     }
 
-    /// Adds a new file to the plan, in entries that are free.
-    pub(crate) fn plan_set(&mut self, span: &Span, set: &NewSet<'_>) -> Result<(), Error> {
-        // A few entries in one block are one write. More of them are first written as not in use, which nobody
-        // sees, and what the plan does is to wake them up.
-        const FEW: usize = 7;
-        let mut pieces = span.pieces();
-        if let (Some(only), None) = (pieces.next(), pieces.next())
-            && set.count <= FEW
-        {
-            let room = self.plan.room(only.block, only.at.into(), set.count * ENTRY)?;
-            for (number, entry) in room.as_chunks_mut().0.iter_mut().enumerate() {
-                *entry = set.entry(number);
-            }
-            return Ok(());
+    /// Says in an entry of the volume where a node is: in the first of FAT, and in the second of exFAT.
+    fn set_place(&mut self, which: usize, node: usize) {
+        let Node { first, size, valid, solid, .. } = self.s.n[node % NODES];
+        let entry = &mut self.s.e[which % 4];
+        if self.s.is_exfat {
+            // It can have clusters, and they are in a row or not.
+            entry[1] = 1 | u8::from(solid) << 1;
+            put_wide(entry, 8, valid);
+            put_long(entry, 20, first);
+            put_wide(entry, 24, size);
+        } else {
+            put_word(entry, 20, first >> 16);
+            put_word(entry, 26, first);
+            put_long(entry, 28, size as u32);
         }
-        let mut number = 0;
-        for piece in span.pieces() {
-            let slot = self.cache.load(&mut self.card, piece.block)?;
-            let (entries, _) = self.cache.change(slot)[piece.at.into()..].as_chunks_mut();
-            for entry in entries.iter_mut().take(piece.count.into()) {
-                *entry = set.entry(number);
-                entry[0] = asleep(entry[0], set.is_exfat);
-                number += 1;
-            }
-            self.cache.store(&mut self.card, slot, piece.block)?;
-        }
-        // The one that makes the others count goes last: on FAT it is at the end, and on exFAT at the start.
-        let last = span.pieces().count() - 1;
-        for turn in 0..=last {
-            let turn = if set.is_exfat { last - turn } else { turn };
-            let first: usize = span.pieces().take(turn).map(|piece| usize::from(piece.count)).sum();
-            let Some(piece) = span.pieces().nth(turn) else { break };
-            let room = self.plan.room_apart(piece.block, piece.at.into(), piece.count.into())?;
-            for (n, byte) in room.iter_mut().enumerate() {
-                *byte = set.entry(first + n)[0];
-            }
-        }
-        Ok(())
     }
 
-    /// Adds to the plan that some entries are no longer in use.
-    pub(crate) fn plan_erase(&mut self, span: &Span) -> Result<(), Error> {
-        // The one that makes the others count goes first, for the same reason.
-        let is_exfat = self.is_exfat();
-        let last = span.pieces().count();
-        for turn in 0..last {
-            let Some(piece) = span.pieces().nth(if is_exfat { turn } else { last - 1 - turn }) else { break };
-            let slot = self.cache.load(&mut self.card, piece.block)?;
-            let (entries, _) = self.cache.get(slot)[piece.at.into()..].as_chunks::<ENTRY>();
-            let room = self.plan.room_apart(piece.block, piece.at.into(), piece.count.into())?;
-            for (byte, entry) in room.iter_mut().zip(entries) {
-                *byte = asleep(entry[0], is_exfat);
+    /// Adds to the plan that the file that the call is about has the name that is wanted, in the entries that were found
+    /// for it. The rest of what it says is there already, except where it is.
+    pub(crate) fn plan_new(&mut self) -> Option<()> {
+        self.set_place(if self.is_exfat() { STREAM } else { HEAD }, IT);
+        if self.is_exfat() {
+            let sum = self.name_sum()?;
+            (self.s.e[STREAM][0], self.s.e[STREAM][3]) = (STREAM_MARK, self.s.wanted_length as u8);
+            put_word(&mut self.s.e[STREAM], 4, sum.into());
+            (self.s.e[HEAD][0], self.s.e[HEAD][1]) = (FILE, self.s.room.count - 1);
+            let mut sum = 0;
+            for number in 0..self.s.room.count {
+                sum = set_sum(sum, &self.new_entry(number), number == 0);
             }
+            put_word(&mut self.s.e[HEAD], 2, sum.into());
+        } else {
+            self.s.e[HEAD][..11].copy_from_slice(&self.s.short.letters);
+            self.s.e[HEAD][12] = self.s.short.small;
         }
-        Ok(())
+        // Most names are short, and then the whole of them is in the plan, which spares the card a write.
+        let (room, count) = (self.s.room, self.s.room.count);
+        let in_plan = count <= IN_PLAN && room.place(0).0 == room.place(count - 1).0;
+        for number in 0..count {
+            let mut entry = self.new_entry(number);
+            if in_plan {
+                self.s.e[OTHER] = entry;
+                self.plan_entry(room.place(number), OTHER)?;
+                continue;
+            }
+            entry[0] = self.asleep(entry[0]);
+            let (block, at) = room.place(number);
+            // Nobody may find the end of the folder before one of these.
+            if at == 0 {
+                self.flush()?;
+            }
+            self.change(block)?.as_chunks_mut().0[at % 16] = entry;
+        }
+        if in_plan { Some(()) } else { self.plan_set(room, true) }
     }
 
-    /// The sum of a name, with the large letters of the card itself. Only the letters past the English ones can
-    /// differ from one card to another.
-    pub(crate) fn name_sum(&mut self, shape: &Shape, name: &str) -> Result<u16, Error> {
-        let mut length = 0;
-        for (place, letter) in self.name.iter_mut().zip(name.encode_utf16()) {
-            *place = upper(letter);
-            length += 1;
-        }
-        if name.is_ascii() {
-            return Ok(self.sum_of(length));
-        }
-        for (place, letter) in self.name.iter_mut().zip(name.encode_utf16()) {
-            *place = letter;
-        }
-        let (mut cluster, mut letter, mut skips) = (shape.letters.first, 0u32, false);
-        for number in 0..shape.letters_length / 2 {
-            let in_cluster = number % (1 << (shape.shift + 8));
-            if number > 0 && in_cluster == 0 {
-                let index = (number >> (shape.shift + 8)) - 1;
-                cluster = self.after(shape, shape.letters, cluster, index)?.ok_or(Error::Corrupt)?;
+    /// One of the entries of the file that is going to be there.
+    fn new_entry(&self, number: u8) -> Raw {
+        let (is_exfat, count) = (self.is_exfat(), self.s.room.count);
+        let mut entry = [0; ENTRY];
+        let part;
+        if is_exfat {
+            if number < 2 {
+                return if number == 0 { self.s.e[HEAD] } else { self.s.e[STREAM] };
             }
-            let slot = self.cache.load(&mut self.card, shape.block_of(cluster) + in_cluster / 256)?;
-            let large = word(self.cache.get(slot), (in_cluster % 256) as usize * 2) as u16;
-            if core::mem::take(&mut skips) {
-                letter += u32::from(large);
-            } else if large == 0xffff && letter < 0xffff {
-                skips = true;
+            part = number - 2;
+            entry[0] = LETTERS;
+        } else {
+            // The long name comes before the short one, its last part first.
+            if number + 1 == count {
+                return self.s.e[HEAD];
+            }
+            part = count - 2 - number;
+            entry[0] = (part + 1) | if number == 0 { 0x40 } else { 0 };
+            entry[11] = LONG_NAME;
+            entry[13] = short_sum(&self.s.e[HEAD]);
+        }
+        for letter in 0..self.per_entry() {
+            let at = usize::from(part) * self.per_entry() + letter;
+            let value = if at < self.s.wanted_length {
+                self.wanted[at % 256]
+            } else if is_exfat || at == self.s.wanted_length {
+                0
             } else {
-                for (place, original) in self.name.iter_mut().zip(name.encode_utf16()) {
-                    if u32::from(original) == letter {
-                        *place = large;
-                    }
+                0xffff
+            };
+            put_word(&mut entry, self.letter_at(letter) % 31, value.into());
+        }
+        entry
+    }
+
+    /// The first byte of an entry once it is no longer in use.
+    fn asleep(&self, first: u8) -> u8 {
+        if self.is_exfat() { first & 0x7f } else { ERASED }
+    }
+
+    /// Adds to the plan that some entries wake up as what is new, or are no longer in use. The one that makes the others
+    /// count is the first on exFAT and the last on FAT. It wakes up last, and goes first.
+    pub(crate) fn plan_set(&mut self, span: Span, is_new: bool) -> Option<()> {
+        for turn in 0..span.count {
+            let number = if self.is_exfat() == is_new { span.count - 1 - turn } else { turn };
+            let (block, at) = span.place(number);
+            let new = if is_new { self.new_entry(number)[0] } else { 0 };
+            let is_exfat = self.is_exfat();
+            let word = self.plan_word(block, at * 8)?;
+            word[0] = if is_new {
+                new
+            } else if is_exfat {
+                word[0] & 0x7f
+            } else {
+                ERASED
+            };
+        }
+        Some(())
+    }
+
+    /// Adds to the plan where a node is, how large it is, and that it changed just now.
+    pub(crate) fn plan_place(&mut self, node: usize) -> Option<()> {
+        let now = self.now.packed();
+        let span = self.s.n[node % NODES].span;
+        self.s.span = span;
+        self.read_set()?;
+        if !self.is_exfat() {
+            self.set_place(HEAD, node);
+            put_long(&mut self.s.e[HEAD], 22, now);
+            return self.plan_entry(span.place(span.count.wrapping_sub(1)), HEAD);
+        }
+        self.set_place(STREAM, node);
+        let head = &mut self.s.e[HEAD];
+        put_long(head, 12, now);
+        // The hundredths, and the time zone, which nobody here knows.
+        (head[21], head[23]) = (0, 0);
+        let mut sum = set_sum(set_sum(0, &self.s.e[HEAD], true), &self.s.e[STREAM], false);
+        for number in 2..span.count {
+            sum = set_sum(sum, self.entry(span.place(number))?, false);
+        }
+        put_word(&mut self.s.e[HEAD], 2, sum.into());
+        self.plan_entry(span.place(0), HEAD)?;
+        if span.place(1).1 == 0 {
+            // The sum in the first block is about both, and a file with a wrong one is not there.
+            self.turns_here();
+        }
+        self.plan_entry(span.place(1), STREAM)
+    }
+
+    /// The sum of the name that is wanted, with the large letters of the card itself. Only the letters past the English ones
+    /// can differ from one card to another.
+    fn name_sum(&mut self) -> Option<u16> {
+        let length = self.s.wanted_length.min(255);
+        let mut is_plain = true;
+        for (place, &letter) in self.name.iter_mut().zip(&self.wanted[..length]) {
+            *place = upper(letter);
+            is_plain &= letter < 128;
+        }
+        if !is_plain {
+            self.name = self.wanted;
+            let (mut letter, mut skips) = (0u32, false);
+            for number in 0..self.s.letters_length / 2 {
+                let block = self.block(LETTER_TABLE, number / 256, false)?;
+                if block == 0 {
+                    return self.no(Error::Corrupt);
                 }
-                letter += 1;
+                let large = word(self.load(block)?, number as usize % 256 * 2);
+                if core::mem::take(&mut skips) {
+                    letter += large;
+                } else if large == 0xffff && letter < 0xffff {
+                    skips = true;
+                } else {
+                    for (place, &original) in self.name.iter_mut().zip(&self.wanted[..length]) {
+                        if u32::from(original) == letter {
+                            *place = large as u16;
+                        }
+                    }
+                    letter += 1;
+                }
             }
         }
-        Ok(self.sum_of(length))
+        let mut sum = 0u16;
+        for letter in &self.name[..length] {
+            for byte in letter.to_le_bytes() {
+                sum = sum.rotate_right(1).wrapping_add(byte.into());
+            }
+        }
+        Some(sum)
     }
 
-    fn sum_of(&self, length: usize) -> u16 {
-        self.name[..length]
-            .iter()
-            .flat_map(|letter| letter.to_le_bytes())
-            .fold(0, |sum: u16, byte| sum.rotate_right(1).wrapping_add(byte.into()))
+    /// Looks for the entry with the label of the card. Gives whether there is one.
+    fn find_label(&mut self) -> Option<bool> {
+        self.s.n[OPEN] = self.s.n[ROOT];
+        self.s.label = Span::NONE;
+        self.start(0);
+        while self.next()? {}
+        Some(self.s.label.count > 0)
     }
 
-    fn is_exfat(&self) -> bool {
-        self.shape.is_some_and(|shape| shape.is_exfat())
+    pub(crate) fn label(&mut self) -> Option<usize> {
+        if !self.find_label()? {
+            return Some(0);
+        }
+        let entry = *self.entry(self.s.label.place(0))?;
+        if !self.is_exfat() {
+            let mut length = 0;
+            for (at, &letter) in entry[..11].iter().enumerate() {
+                self.name[at] = from_code_page(if at == 0 && letter == 0x05 { ERASED } else { letter });
+                if letter != b' ' {
+                    length = at + 1;
+                }
+            }
+            return Some(length);
+        }
+        self.read_letters(&entry, 0, usize::from(entry[1]).min(11));
+        Some(usize::from(entry[1]).min(11))
+    }
+
+    pub(crate) fn set_label(&mut self, label: &str) -> Option<()> {
+        let label = label.trim_end_matches(' ');
+        self.s.e[OTHER] = match label_entry(self.is_exfat(), label) {
+            Ok(entry) => entry,
+            Err(error) => return self.no(error),
+        };
+        (self.s.needed, self.s.room) = (1, Span::NONE);
+        let is_there = self.find_label()?;
+        if label.is_empty() {
+            if !is_there {
+                return Some(());
+            }
+            self.s.e[OTHER] = *self.entry(self.s.label.place(0))?;
+            self.s.e[OTHER][0] = self.asleep(self.s.e[OTHER][0]);
+        } else {
+            if !is_there {
+                self.fill_room()?;
+                self.s.label = self.s.room;
+            }
+            if !self.is_exfat() {
+                put_long(&mut self.s.e[OTHER], 22, self.now.packed());
+            }
+        }
+        self.plan_entry(self.s.label.place(0), OTHER)?;
+        self.decide()
+    }
+
+    pub(crate) fn stat(&mut self, path: &str, info: &mut crate::Info) -> Option<()> {
+        self.enter(path)?;
+        if self.s.wanted_length == 0 {
+            let modified = Stamp::EARLIEST;
+            *info = crate::Info { is_folder: true, is_read_only: false, is_hidden: false, size: 0, modified };
+            return Some(());
+        }
+        if !self.find()? {
+            return self.no(Error::NotFound);
+        }
+        *info = self.info();
+        Some(())
+    }
+
+    /// Makes something new with the name of a path: a folder, or a file with nothing in it.
+    pub(crate) fn make(&mut self, path: &str, attributes: u8) -> Option<()> {
+        let is_folder = attributes == FOLDER;
+        self.enter_new(path, if is_folder { Error::Exists } else { Error::IsAFolder })?;
+        self.make_new(attributes)
+    }
+
+    pub(crate) fn make_new(&mut self, attributes: u8) -> Option<()> {
+        let is_folder = attributes == FOLDER;
+        if self.make_room()? {
+            return self.no(Error::Exists);
+        }
+        if is_folder {
+            self.take_clean(0, false)?;
+        }
+        self.new_head(attributes);
+        self.s.n[IT] = self.s.n[LOOSE];
+        let mut size = self.bytes_of(self.s.n[LOOSE].count);
+        if is_folder && !self.is_exfat() {
+            // A folder of FAT starts with itself and with the one it is in, and has no size.
+            size = 0;
+            let here = self.block_of(self.s.n[LOOSE].first);
+            let first = [self.s.n[LOOSE].first, self.above()];
+            self.blank(here)?;
+            for (number, first) in first.into_iter().enumerate() {
+                let mut own = self.s.e[HEAD];
+                own[..11].copy_from_slice(b".          ");
+                if number == 1 {
+                    own[1] = b'.';
+                }
+                put_word(&mut own, 20, first >> 16);
+                put_word(&mut own, 26, first);
+                *self.entry((here, number))? = own;
+            }
+        }
+        if attributes & SYSTEM != 0 {
+            size = BLOCK as u64;
+        }
+        (self.s.n[IT].size, self.s.n[IT].valid) = (size, size);
+        self.plan_new()?;
+        self.decide()
+    }
+
+    /// Deletes a file, or a folder that has nothing in it.
+    pub(crate) fn delete(&mut self, path: &str) -> Option<()> {
+        self.find_path(path, Error::IsAFolder)?;
+        self.check_free()?;
+        self.check_open()?;
+        let span = self.s.span;
+        if self.is_folder() {
+            self.go_in()?;
+            if self.next()? {
+                return self.no(Error::NotEmpty);
+            }
+            self.hand(OPEN, BEFORE);
+        } else {
+            // When it does not say where it is, nothing is freed.
+            let _ = self.take_up(BEFORE);
+        }
+        self.plan_set(span, false)?;
+        self.decide()
+    }
+
+    /// Whether the file that was found says that it is only for reading.
+    pub(crate) fn check_open(&mut self) -> Option<()> {
+        if self.attributes() & READ_ONLY != 0 { self.no(Error::Protected) } else { Some(()) }
+    }
+
+    /// Gives a file or folder another name, in the same folder or in another one.
+    pub(crate) fn rename(&mut self, from: &str, to: &str, replaces: bool) -> Option<()> {
+        self.check_root(from, Error::Inside)?;
+        self.check_new(to, Error::Exists)?;
+        self.find_path(from, Error::Inside)?;
+        self.check_free()?;
+        self.take_up(IT)?;
+        let (span, above, is_folder) = (self.s.span, self.above(), self.is_folder());
+        self.s.barred = span;
+        self.enter(to)?;
+        if self.make_room()? {
+            if !replaces {
+                return self.no(Error::Exists);
+            }
+            self.check_free()?;
+            if is_folder || self.is_folder() {
+                return self.no(Error::IsAFolder);
+            }
+            self.check_open()?;
+            let _ = self.take_up(BEFORE);
+            self.s.n[IT].span = self.s.span;
+            self.plan_place(IT)?;
+        } else {
+            self.s.span = span;
+            self.read_set()?;
+            self.plan_new()?;
+        }
+        // From here on, two names lead to the same clusters, and whoever deletes one hurts the other.
+        self.turns_here();
+        self.plan_set(span, false)?;
+        if is_folder && !self.is_exfat() && self.above() != above {
+            let place = (self.block_of(self.s.n[IT].first), 1);
+            self.s.e[OTHER] = *self.entry(place)?;
+            if self.s.e[OTHER][..2] == *b".." {
+                let above = self.above();
+                put_word(&mut self.s.e[OTHER], 20, above >> 16);
+                put_word(&mut self.s.e[OTHER], 26, above);
+                self.plan_entry(place, OTHER)?;
+            }
+        }
+        self.decide()
     }
 }
 
-pub(crate) struct LabelPlace {
-    pub block: u32,
-    pub at: usize,
-    pub entry: Option<Raw>,
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-pub(crate) fn set_fat_place(head: &mut Raw, chain: Chain, size: u64) {
-    put_word(head, 20, chain.first >> 16);
-    put_word(head, 26, chain.first);
-    put_long(head, 28, size as u32);
-}
+    fn short(name: &str) -> ([u8; 11], bool) {
+        let short = Short::new(&name.encode_utf16().collect::<Vec<_>>());
+        (if short.is_whole { short.letters } else { short.numbered(0) }, short.is_whole)
+    }
 
-pub(crate) fn set_exfat_place(stream: &mut Raw, chain: Chain, size: u64, valid: u64) {
-    // It can have clusters, and they are in a row or not.
-    stream[1] = 0x01 | if chain.solid { 0x02 } else { 0 };
-    put_wide(stream, 8, valid);
-    put_long(stream, 20, chain.first);
-    put_wide(stream, 24, size);
+    #[test]
+    fn a_short_name_is_what_windows_makes() {
+        assert_eq!(short("tv.ir"), (*b"TV      IR ", true));
+        assert_eq!(short("README"), (*b"README     ", true));
+        assert_eq!(short("Tv.ir"), (*b"TV~1    IR ", false));
+        assert_eq!(short("a long name.with.dots"), (*b"ALONGN~1DOT", false));
+        assert_eq!(short("portão.sub"), (*b"PORT_O~1SUB", false));
+        assert_eq!(short(".int"), (*b"INT~1      ", false));
+        assert_eq!(short("日本"), (*b"__~1       ", false));
+        assert_eq!(short("a🐬b"), (*b"A_B~1      ", false));
+    }
 }

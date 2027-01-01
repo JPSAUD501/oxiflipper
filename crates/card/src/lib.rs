@@ -11,7 +11,10 @@
 //! [`Keeper::hold`] gives one file for longer than a turn. While somebody has it, everybody else hears that it is
 //! [in use](Error::InUse), whichever way they get to the files.
 //!
-//! What the card is comes from there too: its name, its size and its file system from the storage, and its maker and its
+//! Whatever takes more than a question is a [`Job`], and each is plain code that has the card until it is done. What is
+//! around it only waits for the turn.
+//!
+//! What the card is comes from the files too: its name, its size and its file system from the storage, and its maker and its
 //! number from [`Storage::card`]. Whoever needs its blocks, as a computer does over USB, unmounts it within the turn.
 //! When that turn ends, the card is mounted again.
 //!
@@ -31,6 +34,7 @@ mod held;
 mod news;
 mod speed;
 
+use core::cell::RefCell;
 use core::ops::{Deref, DerefMut};
 
 use embassy_futures::{
@@ -40,16 +44,16 @@ use embassy_futures::{
 use embassy_sync::{
     blocking_mutex::{Mutex, raw::RawMutex},
     signal::Signal,
-    watch::Watch,
 };
 use oxiflipper_ports::Disk;
 use oxiflipper_storage::{
-    Error, Format, Place, Stamp, Storage, System,
+    Act, Error, Format, Place, Stamp, Storage, System, Volume,
     sd::{Card, Identity, Slot},
 };
 use oxiflipper_turns::{Rest, Turn, Turns};
 
 use held::Hold;
+use news::News;
 
 pub use held::Held;
 pub use news::{Listener, Seen};
@@ -102,38 +106,67 @@ pub enum Step {
     FileSystem,
 }
 
-/// How many can listen at once: the interface, two sessions with a program, and what is read again from a new card.
-const LISTENERS: usize = 8;
-
 /// In milliseconds. How often the contact is looked at, because it has no interrupt, and how long it has to stay the
 /// same to count, because it bounces.
 const LOOK: u32 = 200;
 const BOUNCE: u32 = 20;
 /// How long after the last use the card gets what makes its next start faster.
 const IDLE: u32 = 2000;
-/// A card that does not start is tried so often, with a pause in between. Each time its power is cut too, unless the
-/// header needs it.
+/// A card that does not start is tried so often, with a pause in between, in microseconds. Each time its power is cut too,
+/// unless the header needs it.
 const TRIES: u32 = 3;
-const PAUSE: u32 = 500;
+const PAUSE: u32 = 500_000;
 
 const LABEL: &str = "Flipper SD";
 
 pub struct Keeper<M: RawMutex, S, O> {
     part: Turns<M, Part<S>>,
     outside: O,
-    /// There is none until somebody looked at the slot.
-    state: Watch<M, State, LISTENERS>,
+    news: Mutex<M, RefCell<News>>,
     /// Somebody used the card, or the contact changed.
     work: Signal<M, ()>,
     hold: Mutex<M, Hold>,
 }
 
+/// An image on the card has the same code, so that is of a [`Disk`].
+type OfCard<S> = Disk<'static, Card<S>>;
+
 struct Part<S> {
-    storage: Storage<Disk<'static, Card<S>>>,
-    /// The file of a measurement that did not end is still on the card.
+    storage: Storage<OfCard<S>>,
+    left: Left,
+}
+
+/// What goes from the card when nobody waits for it.
+struct Left {
+    /// The file of a measurement that did not end.
     has_test_file: bool,
     /// The next app whose drafts of before go.
     apps: Option<Place>,
+}
+
+impl Left {
+    const NOTHING: Self = Self { has_test_file: false, apps: None };
+}
+
+/// One thing that the keeper does with the card.
+enum Job<'j> {
+    /// Gets a new card ready, or does what is left to do with the one that is there.
+    Look {
+        is_idle: bool,
+        after: &'j mut After,
+    },
+    Release,
+    UseAgain,
+    StartFormat(&'j mut Format),
+    Format(&'j mut Format),
+    Measure(&'j mut Piece, &'j mut dyn FnMut(Speed)),
+}
+
+/// How it goes on after a look.
+#[derive(Default)]
+struct After {
+    has_more: bool,
+    was_used: bool,
 }
 
 impl<S> Rest for Part<S> {
@@ -148,7 +181,7 @@ pub struct Files<'k, M: RawMutex, S> {
 }
 
 impl<M: RawMutex, S> Deref for Files<'_, M, S> {
-    type Target = Storage<Disk<'static, Card<S>>>;
+    type Target = Storage<OfCard<S>>;
 
     fn deref(&self) -> &Self::Target {
         &self.part.storage
@@ -170,25 +203,25 @@ impl<M: RawMutex, S> Drop for Files<'_, M, S> {
 impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
     pub fn new(slot: S, outside: O) -> Self {
         Self {
-            part: Turns::new(Part {
-                storage: Storage::new(Disk::Card(Card::new(slot))),
-                has_test_file: false,
-                apps: None,
-            }),
+            part: Turns::new(Part { storage: Storage::new(Disk::Card(Card::new(slot))), left: Left::NOTHING }),
             outside,
-            state: Watch::new(),
+            news: Mutex::new(RefCell::new(News::new())),
             work: Signal::new(),
             hold: Mutex::new(Hold::Free),
         }
     }
 
-    pub fn state(&self) -> State {
-        self.state.try_get().unwrap_or(State::Empty)
+    fn told(&self) -> Option<State> {
+        self.news.lock(|news| news.borrow().state)
     }
 
-    /// To hear of each change once. There are a few of these, and none when all are taken.
-    pub fn listen(&self) -> Option<Listener<'_, M>> {
-        self.state.receiver().map(Listener::new)
+    pub fn state(&self) -> State {
+        self.told().unwrap_or(State::Empty)
+    }
+
+    /// To hear of each change once.
+    pub const fn listen(&self) -> Listener<'_, M> {
+        Listener::new(&self.news)
     }
 
     /// Waits for a turn with the files. While a card is prepared that can take some seconds, and [`Keeper::state`] says
@@ -196,19 +229,10 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
     /// noticed, one can still be answered with what was read before.
     pub async fn files(&self) -> Files<'_, M, S> {
         // When the device starts, nobody hears that there is no card before the slot was looked at.
-        while self.state.try_get().is_none() {
+        while self.told().is_none() {
             self.outside.wait(BOUNCE).await;
         }
-        self.lend(self.part.take().await)
-    }
-
-    /// There is none while somebody has them or waits for them.
-    pub fn try_files(&self) -> Option<Files<'_, M, S>> {
-        self.state.try_get()?;
-        self.part.try_take().map(|part| self.lend(part))
-    }
-
-    fn lend<'k>(&'k self, mut part: Turn<'k, M, Part<S>>) -> Files<'k, M, S> {
+        let mut part = self.part.take().await;
         part.storage.set_now(self.outside.date());
         part.storage.in_pieces(false);
         if self.hold.lock(|hold| hold.is_over()) {
@@ -217,88 +241,60 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
         Files { part, work: &self.work }
     }
 
-    /// As [`Keeper::files`], and it waits for a format to end, which others only hear of.
-    async fn files_after_a_format(&self) -> Files<'_, M, S> {
+    /// Does a job when its turn comes. It waits for a format to end, which others only hear of.
+    async fn turn(&self, job: Job<'_>) -> Result<(), Error> {
         loop {
-            let files = self.files().await;
-            if self.state() != State::Formatting {
-                return files;
+            let mut files = self.files().await;
+            if matches!(job, Job::Format(_)) || self.state() != State::Formatting {
+                return self.with(&mut files.part, job).await;
             }
             drop(files);
             self.outside.wait(BOUNCE).await;
         }
     }
 
+    async fn with(&self, part: &mut Part<S>, job: Job<'_>) -> Result<(), Error> {
+        let Part { storage, left } = part;
+        storage.run(|card| self.does(card, left, job)).await
+    }
+
     /// Lets go of the card, for the person to take it out, or for the device to turn off. It waits for whoever has the
     /// files. When this gives an error, the card is let go of too.
     pub async fn release(&self) -> Result<(), Error> {
-        let mut files = self.files_after_a_format().await;
-        if self.state() == State::Empty {
-            return Err(Error::Gone);
-        }
-        let result = if files.system().is_some() { files.unmount().await } else { Ok(()) };
-        self.conclude(State::Released);
-        result
+        self.turn(Job::Release).await
     }
 
     /// Prepares a card that was released, or that could not be read.
-    pub async fn use_again(&self) -> Result<System, Error> {
-        let mut files = self.files_after_a_format().await;
-        if let (State::Ready { system, .. }, Some(_)) = (self.state(), files.system()) {
-            return Ok(system);
-        }
-        self.begin(State::Starting)?;
-        self.mount(&mut files.part).await
+    pub async fn use_again(&self) -> Result<(), Error> {
+        self.turn(Job::UseAgain).await
     }
 
     /// Deletes everything on the card, and makes it ready for files. `progress` gets how much is done, up to 100. It takes
     /// a turn for each piece. When it is dropped, the card is mounted again, with what is left on it. It is refused while
     /// somebody [holds](Self::hold) a file.
-    pub async fn format(&self, progress: &mut dyn FnMut(u8)) -> Result<System, Error> {
+    pub async fn format(&self, progress: &mut dyn FnMut(u8)) -> Result<(), Error> {
         let mut formatting = self.start_format().await?;
         loop {
-            let (percent, system) = formatting.go_on().await?;
+            let percent = formatting.go_on().await?;
             progress(percent);
-            if let Some(system) = system {
-                return Ok(system);
+            if percent == 100 {
+                return Ok(());
             }
         }
     }
 
     /// The same one piece at a time, for who has something else to do between them.
     pub async fn start_format(&self) -> Result<Formatting<'_, M, S, O>, Error> {
-        let mut files = self.files_after_a_format().await;
-        if files.is_held() {
-            return Err(Error::InUse);
-        }
-        self.begin(State::Formatting)?;
-        let begun = Begun(self);
-        // Two cards should not get the same one, and hardly can: it is made of the day and the microsecond.
-        let date = self.outside.date();
-        let day = u32::from(date.year) << 9 | u32::from(date.month) << 5 | u32::from(date.day);
-        let serial = day.rotate_right(16) ^ self.outside.now();
-        match files.start_format(LABEL, serial).await {
-            Ok(format) => Ok(Formatting { begun, format }),
-            Err(error) => Err(self.end_format(&mut files, Err(error)).err().unwrap_or(error)),
-        }
-    }
-
-    fn end_format(&self, files: &mut Files<'_, M, S>, result: Result<System, Error>) -> Result<System, Error> {
-        match self.state() {
-            State::Formatting => self.say(self.outcome(files, result)),
-            // It is out, or it was and is prepared again.
-            _ => return result.or(Err(Error::Gone)),
-        }
-        result
+        let mut format = Format::NOTHING;
+        self.turn(Job::StartFormat(&mut format)).await?;
+        Ok(Formatting { keeper: self, format })
     }
 
     /// Measures how fast files are written and read, in pieces of each of the [`SIZES`]. `each` gets one after the other.
     /// Nothing of it stays. When the card is pulled out meanwhile, it goes when it comes again. Whoever asks lends the
     /// `piece`, whatever is in it.
     pub async fn measure(&self, piece: &mut Piece, each: &mut dyn FnMut(Speed)) -> Result<(), Error> {
-        let files = &mut self.files_after_a_format().await;
-        let Part { storage, has_test_file, .. } = &mut *files.part;
-        storage.run(|storage| speed::measure(storage, has_test_file, piece, &|| self.outside.now(), each)).await
+        self.turn(Job::Measure(piece, each)).await
     }
 
     /// Notices the cards that go in and out, and looks after the one that is there. Nothing works without it.
@@ -310,7 +306,6 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
     /// Keeps the files until the card that was in the slot at the start is ready. So whoever asks meanwhile waits for it.
     async fn look_first(&self) -> bool {
         let mut part = self.part.take().await;
-        part.storage.set_now(self.outside.date());
         let has_card = loop {
             let has_card = self.outside.has_card();
             if self.stays(has_card).await {
@@ -318,9 +313,8 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
             }
         };
         self.notice(has_card);
-        if has_card {
-            _ = self.mount(&mut part).await;
-        }
+        // Whatever is wrong with the card, the state says it.
+        _ = self.with(&mut part, Job::Look { is_idle: false, after: &mut After::default() }).await;
         has_card
     }
 
@@ -352,55 +346,105 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
     }
 
     async fn look_after_the_card(&self) -> ! {
-        let mut was_used = false;
-        let mut has_more = false;
+        let mut after = After::default();
         loop {
-            let is_idle = if has_more {
+            let is_idle = if after.has_more {
                 true
-            } else if was_used {
+            } else if after.was_used {
                 matches!(select(self.work.wait(), self.outside.wait(IDLE)).await, Either::Second(()))
             } else {
                 self.work.wait().await;
                 false
             };
             // Not as files, or it would give itself work.
-            let part = &mut self.part.take().await;
-            part.storage.set_now(self.outside.date());
-            part.storage.in_pieces(false);
-            has_more = false;
+            let mut part = self.part.take().await;
+            after = After::default();
             // Whatever is wrong with the card, the next one who asks is told.
-            match (self.state(), part.storage.system()) {
-                // Also when it was pulled out in the middle of a format.
-                (State::Empty | State::Released, _) => _ = part.storage.unmount().await,
-                (State::Starting, _) | (State::Ready { .. }, None) => {
-                    self.say(State::Starting);
-                    has_more = self.mount(part).await.is_ok();
-                }
-                (State::Ready { .. }, Some(_)) if part.has_test_file => {
-                    part.has_test_file = false;
-                    _ = part.storage.delete(speed::NAME).await;
-                }
-                (State::Ready { .. }, Some(_))
-                    if let Some(place) = part.apps
-                        && !self.outside.has_open_app() =>
-                {
-                    part.storage.in_pieces(true);
-                    match part.storage.run(|storage| drafts::clear_app(storage, place)).await {
-                        Ok(next) => part.apps = next,
-                        Err(Error::Unfinished) => {}
-                        Err(_) => part.apps = None,
-                    }
-                    (has_more, was_used) = (part.apps.is_some(), true);
-                    continue;
-                }
-                (State::Ready { .. }, Some(_)) if is_idle => {
-                    part.storage.in_pieces(true);
-                    has_more = part.storage.rest().await == Err(Error::Unfinished);
-                }
-                _ => {}
-            }
-            was_used = !is_idle && matches!(self.state(), State::Ready { .. });
+            _ = self.with(&mut part, Job::Look { is_idle, after: &mut after }).await;
         }
+    }
+
+    /// Does a job. When whoever wanted it goes away, this fails with [`Error::Unfinished`] at the next thing that the card is
+    /// asked for, and whoever looks after the card goes on with what it left.
+    fn does(&self, card: &mut Volume<OfCard<S>>, left: &mut Left, job: Job<'_>) -> Result<(), Error> {
+        match job {
+            Job::Look { is_idle, after } => self.look(card, left, is_idle, after),
+            Job::Release => {
+                if self.state() == State::Empty {
+                    return Err(Error::Gone);
+                }
+                let result = if card.system().is_some() { card.act(Act::Unmount) } else { Ok(()) };
+                self.conclude(State::Released);
+                result
+            }
+            Job::UseAgain => {
+                if matches!(self.state(), State::Ready { .. }) && card.system().is_some() {
+                    return Ok(());
+                }
+                self.begin(State::Starting)?;
+                self.mount(card, left)
+            }
+            Job::StartFormat(format) => {
+                if card.is_held() {
+                    return Err(Error::InUse);
+                }
+                self.begin(State::Formatting)?;
+                // Two cards should not get the same one, and hardly can: it is made of the day and the microsecond.
+                let serial = self.outside.date().packed().rotate_right(16) ^ self.outside.now();
+                let result = card.act(Act::StartFormat(LABEL, serial, format));
+                if result.is_ok() { Ok(()) } else { self.end_format(card, result) }
+            }
+            Job::Format(format) => {
+                card.in_pieces(true);
+                let result = card.act(Act::GoOnFormatting(format));
+                if result.is_ok() && format.percent() < 100 { Ok(()) } else { self.end_format(card, result) }
+            }
+            Job::Measure(piece, each) => {
+                speed::measure(card, &mut left.has_test_file, piece, &|| self.outside.now(), each)
+            }
+        }
+    }
+
+    fn look(
+        &self,
+        card: &mut Volume<OfCard<S>>,
+        left: &mut Left,
+        is_idle: bool,
+        after: &mut After,
+    ) -> Result<(), Error> {
+        card.set_now(self.outside.date());
+        card.in_pieces(false);
+        match (self.state(), card.system()) {
+            // Also when it was pulled out in the middle of a format.
+            (State::Empty | State::Released, _) => return card.act(Act::Unmount),
+            (State::Starting, _) | (State::Ready { .. }, None) => {
+                self.say(State::Starting);
+                self.mount(card, left)?;
+                (after.has_more, after.was_used) = (true, !is_idle);
+            }
+            (State::Ready { .. }, Some(_)) => {
+                after.was_used = !is_idle;
+                if core::mem::take(&mut left.has_test_file) {
+                    return card.act(Act::Delete(speed::NAME));
+                }
+                card.in_pieces(true);
+                if let Some(place) = left.apps
+                    && !self.outside.has_open_app()
+                {
+                    after.was_used = true;
+                    match drafts::clear_app(card, place) {
+                        Ok(next) => left.apps = next,
+                        Err(Error::Unfinished) => {}
+                        Err(_) => left.apps = None,
+                    }
+                    after.has_more = left.apps.is_some();
+                } else if is_idle {
+                    after.has_more = card.act(Act::Rest) == Err(Error::Unfinished);
+                }
+            }
+            (State::Formatting | State::Unread { .. }, _) => {}
+        }
+        Ok(())
     }
 
     /// Says what goes on with the card, if there is one.
@@ -412,36 +456,42 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
         Ok(())
     }
 
-    async fn mount(&self, part: &mut Part<S>) -> Result<System, Error> {
-        (part.has_test_file, part.apps) = (false, None);
-        let mut result = part.storage.mount().await;
+    fn mount(&self, card: &mut Volume<OfCard<S>>, left: &mut Left) -> Result<(), Error> {
+        *left = Left::NOTHING;
+        let mut result = card.act(Act::Mount);
         for _ in 1..TRIES {
             // Trying again finds no file system where there is none.
-            let is_final = matches!(result, Ok(_) | Err(Error::Unknown | Error::Corrupt));
+            let is_final = matches!(result, Ok(()) | Err(Error::Unknown | Error::Corrupt | Error::Unfinished));
             if is_final || self.state() == State::Empty {
                 break;
             }
-            self.outside.wait(PAUSE).await;
-            result = part.storage.mount().await;
+            if let Disk::Card(card) = card.card() {
+                card.pause(PAUSE)?;
+            }
+            result = card.act(Act::Mount);
         }
         if result.is_ok() {
             // A card that no longer takes a write is still good to read from.
-            _ = part.storage.run(|storage| drafts::clear(storage, "")).await;
-            part.apps = Some(Place::START);
+            if let Err(Error::Unfinished) = drafts::clear(card, "") {
+                return Err(Error::Unfinished);
+            }
+            left.apps = Some(Place::START);
         }
-        self.conclude(self.outcome(&mut part.storage, result));
+        if result != Err(Error::Unfinished) {
+            self.conclude(outcome(card, result));
+        }
         result
     }
 
-    fn outcome(&self, storage: &mut Storage<Disk<'static, Card<S>>>, result: Result<System, Error>) -> State {
-        let identity = storage.card().card().and_then(Card::identity);
-        match (result, identity) {
-            (Ok(system), Some(identity)) => State::Ready { system, identity },
-            (Ok(_), None) => State::Unread { step: Step::Start, error: Error::Gone },
-            (Err(error @ (Error::Unknown | Error::Corrupt)), _) => State::Unread { step: Step::FileSystem, error },
-            (Err(error), Some(_)) => State::Unread { step: Step::Read, error },
-            (Err(error), None) => State::Unread { step: Step::Start, error },
+    fn end_format(&self, card: &mut Volume<OfCard<S>>, result: Result<(), Error>) -> Result<(), Error> {
+        match self.state() {
+            // Whoever wanted it went away, and the card is looked at again.
+            State::Formatting if result == Err(Error::Unfinished) => self.notice(true),
+            State::Formatting => self.say(outcome(card, result)),
+            // It is out, or it was and is prepared again.
+            _ => return result.and(Err(Error::Gone)),
         }
+        result
     }
 
     /// Says what came of the card, unless it was pulled out meanwhile.
@@ -452,41 +502,41 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
     }
 
     fn say(&self, state: State) {
-        self.state.sender().send_if_modified(|now| {
-            let is_new = *now != Some(state);
-            *now = Some(state);
-            is_new
-        });
+        self.news.lock(|news| news.borrow_mut().say(state));
+    }
+}
+
+fn outcome<S: Slot>(card: &mut Volume<OfCard<S>>, result: Result<(), Error>) -> State {
+    let system = card.system();
+    let identity = card.card().card().and_then(Card::identity);
+    match (result, system, identity) {
+        (Ok(()), Some(system), Some(identity)) => State::Ready { system, identity },
+        (Err(error @ (Error::Unknown | Error::Corrupt)), ..) => State::Unread { step: Step::FileSystem, error },
+        (result, ..) => State::Unread {
+            step: if identity.is_some() { Step::Read } else { Step::Start },
+            error: result.err().unwrap_or(Error::Gone),
+        },
     }
 }
 
 /// A format that goes on. When it is dropped before its end, the card is mounted again, with what is left on it.
 pub struct Formatting<'k, M: RawMutex, S: Slot, O: Outside> {
-    begun: Begun<'k, M, S, O>,
+    keeper: &'k Keeper<M, S, O>,
     format: Format,
 }
 
 impl<M: RawMutex, S: Slot, O: Outside> Formatting<'_, M, S, O> {
-    /// Does the next piece, and gives how much is done, up to 100. After the last one there is a file system.
-    pub async fn go_on(&mut self) -> Result<(u8, Option<System>), Error> {
-        let Begun(keeper) = self.begun;
-        let mut files = keeper.files().await;
-        files.in_pieces(true);
-        match files.go_on_formatting(&mut self.format).await {
-            Ok((percent, None)) => Ok((percent, None)),
-            Ok((percent, Some(system))) => Ok((percent, Some(keeper.end_format(&mut files, Ok(system))?))),
-            Err(error) => Err(keeper.end_format(&mut files, Err(error)).err().unwrap_or(error)),
-        }
+    /// Does the next piece, and gives how much is done. With 100 there is a file system.
+    pub async fn go_on(&mut self) -> Result<u8, Error> {
+        self.keeper.turn(Job::Format(&mut self.format)).await?;
+        Ok(self.format.percent())
     }
 }
 
-/// Whoever drops it leaves a card to be looked at.
-struct Begun<'k, M: RawMutex, S: Slot, O: Outside>(&'k Keeper<M, S, O>);
-
-impl<M: RawMutex, S: Slot, O: Outside> Drop for Begun<'_, M, S, O> {
+impl<M: RawMutex, S: Slot, O: Outside> Drop for Formatting<'_, M, S, O> {
     fn drop(&mut self) {
-        if self.0.state() == State::Formatting {
-            self.0.notice(true);
+        if self.keeper.state() == State::Formatting {
+            self.keeper.notice(true);
         }
     }
 }

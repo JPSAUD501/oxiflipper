@@ -523,7 +523,7 @@ async fn person(between: &'static Between, screens: Screens) {
     let Between { jobs, wardrobe, .. } = between;
     display::start(display, bus, panel);
     let mut keys = Keys::new(keys);
-    let mut cards = defmt::unwrap!(keeper.listen());
+    let mut cards = keeper.listen();
     let mut place = defmt::unwrap!(between.arena.block(Layout::new::<Shell<System>>()));
     let shell = shell(&mut place, &between.arena);
     let (mut contacts, mut wish) = (Contacts::default(), Wish::default());

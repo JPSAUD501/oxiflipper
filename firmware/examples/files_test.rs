@@ -274,7 +274,7 @@ async fn begin(parts: Parts) {
 
 #[embassy_executor::task(pool_size = 2)]
 async fn listen(keeper: &'static card::Keeper, heard: &'static Heard) {
-    let mut listener = defmt::unwrap!(keeper.listen());
+    let mut listener = keeper.listen();
     loop {
         let seen = match listener.next().await {
             Seen::Missing => 1,

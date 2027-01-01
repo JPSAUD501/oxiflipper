@@ -109,7 +109,7 @@ impl Machine {
             Deed::TakeBack => match self.keeper.use_again().await {
                 Err(Error::Gone) => Err(Trouble::NoCard),
                 // What it is now says why, when it could not be read.
-                Ok(_) | Err(_) => self.card().await,
+                Ok(()) | Err(_) => self.card().await,
             },
             Deed::Measure => self.measure(progress).await,
             Deed::Restart(Start::Again) => end(End::then(Next::Again)).await,
@@ -234,7 +234,7 @@ impl Machine {
 
     async fn format(&self, progress: &dyn Fn(u32, u32)) -> Result<(), Trouble> {
         self.has_a_turn().await?;
-        self.keeper.format(&mut |percent| progress(percent.into(), 100)).await.map(|_| ()).map_err(trouble)
+        self.keeper.format(&mut |percent| progress(percent.into(), 100)).await.map_err(trouble)
     }
 
     /// The person said yes to one card, and it may have been changed for another one since.

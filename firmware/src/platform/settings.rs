@@ -79,7 +79,7 @@ pub fn start(
 #[embassy_executor::task]
 async fn run(mut tools: Tools) {
     let choices = tools.choices;
-    let mut listener = defmt::unwrap!(tools.keeper.listen());
+    let mut listener = tools.keeper.listen();
     let mut news = listener.next().await;
     loop {
         news = if let Seen::Ready { serial } = news {

@@ -2,8 +2,6 @@
 
 use core::fmt;
 
-use crate::Error;
-
 /// The longest name, in the letters of UTF-16. Both file systems have this limit.
 pub const LONGEST_NAME: usize = 255;
 
@@ -29,38 +27,12 @@ impl Name<'_> {
         }
         str::from_utf8(&into[..end]).ok()
     }
-
-    /// Whether both are the name of the same file. Large and small letters are the same, in any alphabet.
-    pub fn is(&self, other: &str) -> bool {
-        self.0.iter().copied().map(upper).eq(other.encode_utf16().map(upper))
-    }
 }
 
 impl fmt::Display for Name<'_> {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.letters().try_for_each(|letter| fmt::Write::write_char(out, letter))
     }
-}
-
-fn is_one_of(these: &[u8], letter: char) -> bool {
-    u8::try_from(letter).is_ok_and(|letter| these.contains(&letter))
-}
-
-/// Whether a file may get this name.
-pub(crate) fn check(name: &str) -> Result<(), Error> {
-    // Searched as bytes: to look for a letter in a text brings a kilobyte more, and the updater has no room for it.
-    let refused = |letter: char| letter < ' ' || letter == '\u{7f}' || is_one_of(b"\\/:*?\"<>|", letter);
-    let length = name.encode_utf16().count();
-    // A computer with Windows cannot open a name that ends like this. It also covers "." and "..".
-    let ends_badly = name.ends_with(['.', ' ']);
-    if length == 0 || length > LONGEST_NAME || ends_badly || name.contains(refused) || is_plan(name) {
-        return Err(Error::BadName);
-    }
-    Ok(())
-}
-
-pub(crate) fn is_plan(name: &str) -> bool {
-    name.eq_ignore_ascii_case(PLAN)
 }
 
 /// The folder that a path is in, and its own name. `None` is the root, which is in nothing.
@@ -78,6 +50,11 @@ fn cut(text: &str, sign: u8) -> (&str, &str) {
     (text.get(..after.saturating_sub(1)).unwrap_or_default(), text.get(after..).unwrap_or_default())
 }
 
+/// Whether both are the name of the same file. Large and small letters are the same, in any alphabet.
+pub(crate) fn same(one: &[u16], other: &[u16]) -> bool {
+    one.len() == other.len() && one.iter().zip(other).all(|(&one, &other)| upper(one) == upper(other))
+}
+
 /// The large form of a letter, as the exFAT specification recommends it and as Windows uses it for both systems.
 pub(crate) fn upper(letter: u16) -> u16 {
     if letter < 0x80 {
@@ -86,7 +63,8 @@ pub(crate) fn upper(letter: u16) -> u16 {
     let after = SMALL.partition_point(|run| run.0 <= letter);
     let Some(&(first, count, apart, add)) = SMALL[..after].last() else { return letter };
     let past = letter - first;
-    let is_small = past.is_multiple_of(u16::from(apart)) && past / u16::from(apart) < u16::from(count);
+    let step = u16::from(apart) - 1;
+    let is_small = past & step == 0 && past >> step < u16::from(count);
     if is_small { letter.wrapping_add_signed(add) } else { letter }
 }
 
@@ -127,7 +105,7 @@ impl Iterator for Table {
     }
 }
 
-/// The letters that have a large form: the first, how many, how far apart, and what leads to the large one.
+/// The letters that have a large form: the first, how many, how far apart, which is one or two, and what leads to the large one.
 const SMALL: [(u16, u8, u8, i16); 119] = [
     (0x0061, 26, 1, -32),
     (0x00e0, 23, 1, -32),
@@ -251,111 +229,34 @@ const SMALL: [(u16, u8, u8, i16); 119] = [
 ];
 
 /// The upper half of code page 850, which is what the other firmware writes in the short names of FAT.
-const CODE_PAGE: &str = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜø£Ø×ƒáíóúñÑªº¿®¬½¼¡«»░▒▓│┤ÁÂÀ©╣║╗╝¢¥┐└┴┬├─┼ãÃ╚╔╩╦╠═╬¤ðÐÊËÈıÍÎÏ┘┌█▄¦Ì▀ÓßÔÒõÕµþÞÚÛÙýÝ¯´\u{ad}±‗¾¶§÷¸°¨·¹³²■\u{a0}";
+const CODE_PAGE: [u16; 128] = [
+    0x00c7, 0x00fc, 0x00e9, 0x00e2, 0x00e4, 0x00e0, 0x00e5, 0x00e7, 0x00ea, 0x00eb, 0x00e8, 0x00ef, 0x00ee, 0x00ec,
+    0x00c4, 0x00c5, 0x00c9, 0x00e6, 0x00c6, 0x00f4, 0x00f6, 0x00f2, 0x00fb, 0x00f9, 0x00ff, 0x00d6, 0x00dc, 0x00f8,
+    0x00a3, 0x00d8, 0x00d7, 0x0192, 0x00e1, 0x00ed, 0x00f3, 0x00fa, 0x00f1, 0x00d1, 0x00aa, 0x00ba, 0x00bf, 0x00ae,
+    0x00ac, 0x00bd, 0x00bc, 0x00a1, 0x00ab, 0x00bb, 0x2591, 0x2592, 0x2593, 0x2502, 0x2524, 0x00c1, 0x00c2, 0x00c0,
+    0x00a9, 0x2563, 0x2551, 0x2557, 0x255d, 0x00a2, 0x00a5, 0x2510, 0x2514, 0x2534, 0x252c, 0x251c, 0x2500, 0x253c,
+    0x00e3, 0x00c3, 0x255a, 0x2554, 0x2569, 0x2566, 0x2560, 0x2550, 0x256c, 0x00a4, 0x00f0, 0x00d0, 0x00ca, 0x00cb,
+    0x00c8, 0x0131, 0x00cd, 0x00ce, 0x00cf, 0x2518, 0x250c, 0x2588, 0x2584, 0x00a6, 0x00cc, 0x2580, 0x00d3, 0x00df,
+    0x00d4, 0x00d2, 0x00f5, 0x00d5, 0x00b5, 0x00fe, 0x00de, 0x00da, 0x00db, 0x00d9, 0x00fd, 0x00dd, 0x00af, 0x00b4,
+    0x00ad, 0x00b1, 0x2017, 0x00be, 0x00b6, 0x00a7, 0x00f7, 0x00b8, 0x00b0, 0x00a8, 0x00b7, 0x00b9, 0x00b3, 0x00b2,
+    0x25a0, 0x00a0,
+];
 
 pub(crate) fn from_code_page(byte: u8) -> u16 {
     match byte {
         0..0x80 => u16::from(byte),
-        _ => CODE_PAGE.chars().nth(usize::from(byte - 0x80)).map_or(0xfffd, |letter| letter as u16),
+        _ => CODE_PAGE[usize::from(byte % 128)],
     }
 }
 
-pub(crate) fn to_code_page(letter: char) -> Option<u8> {
-    match letter {
-        ' '..='~' => Some(letter as u8),
-        _ => CODE_PAGE.chars().position(|known| known == letter).map(|place| 0x80 + place as u8),
-    }
-}
-
-/// The short name that every file on FAT has: eight letters and three.
-#[derive(Clone, Copy)]
-pub(crate) struct Short {
-    pub letters: [u8; 11],
-    /// Which of the two parts is in small letters.
-    pub small: u8,
-    /// It says everything, so that no long name is needed.
-    pub whole: bool,
-    seed: u16,
-}
-
-pub(crate) const SMALL_NAME: u8 = 0x08;
-pub(crate) const SMALL_ENDING: u8 = 0x10;
-/// How many numbers a short name tries before it takes letters from a sum of the long one.
-pub(crate) const NUMBERED: u8 = 4;
-
-impl Short {
-    pub fn new(name: &str) -> Self {
-        // A name that starts with a dot has no ending.
-        let (stem, ending) = match cut(name, b'.') {
-            ("", _) => (name, ""),
-            both => both,
-        };
-        let mut short = Self { letters: [b' '; 11], small: 0, whole: true, seed: sum(name) };
-        let (first, last) = short.letters.split_at_mut(8);
-        for (part, letters, flag) in [(stem, first, SMALL_NAME), (ending, last, SMALL_ENDING)] {
-            let mut at = 0;
-            let (mut large, mut small) = (false, false);
-            for letter in part.chars() {
-                let fits = letter.is_ascii_alphanumeric() || is_one_of(b"!#$%&'()-@^_`{}~", letter);
-                short.whole &= fits && at < letters.len();
-                if letter == '.' || letter == ' ' || at >= letters.len() {
-                    continue;
-                }
-                large |= letter.is_ascii_uppercase();
-                small |= letter.is_ascii_lowercase();
-                letters[at] = if fits { letter.to_ascii_uppercase() as u8 } else { b'_' };
-                at += 1;
-            }
-            short.whole &= !(large && small);
-            if small {
-                short.small |= flag;
-            }
-        }
-        short.whole &= short.letters[0] != b' ';
-        if !short.whole {
-            short.small = 0;
-        }
-        short
-    }
-
-    /// The short name with a number, for when it does not say everything: `REMOTE~1`, and `RE4F2A~1` once those
-    /// with the lower numbers are taken.
-    pub fn numbered(&self, number: u32) -> [u8; 11] {
-        let mut letters = self.letters;
-        let stem = letters[..8].iter().position(|&letter| letter == b' ').unwrap_or(8);
-        let (at, digit) = if number < u32::from(NUMBERED) {
-            (stem.min(6), b'1' + number as u8)
-        } else {
-            let start = stem.min(2);
-            let mixed = self.seed.wrapping_add((number as u16).wrapping_mul(0x9e37));
-            for place in 0..4 {
-                letters[start + place] = b"0123456789ABCDEF"[usize::from(mixed >> (12 - 4 * place) & 0xf)];
-            }
-            (start + 4, b'1')
-        };
-        letters[at] = b'~';
-        letters[at + 1] = digit;
-        letters[at + 2..8].fill(b' ');
-        letters
-    }
-}
-
-fn sum(name: &str) -> u16 {
-    name.encode_utf16().fold(0, |sum: u16, letter| sum.rotate_right(1).wrapping_add(letter))
+/// The byte of a letter, or 0 when there is none.
+pub(crate) fn to_code_page(letter: u16) -> u8 {
+    (0x20..=0xff).find(|&byte| byte != 0x7f && from_code_page(byte) == letter).unwrap_or(0)
 }
 
 #[cfg(test)]
 mod tests {
-    extern crate std;
-    use std::string::String;
-
     use super::*;
-
-    fn short(name: &str) -> (String, bool) {
-        let short = Short::new(name);
-        let letters = if short.whole { short.letters } else { short.numbered(0) };
-        (String::from_utf8_lossy(&letters).into_owned(), short.whole)
-    }
 
     /// The table is written from the runs, and a card with another one would not find its own files on a computer.
     #[test]
@@ -364,16 +265,5 @@ mod tests {
         let (length, sum) =
             bytes.fold((0, 0u32), |(n, sum), byte| (n + 1, sum.rotate_right(1).wrapping_add(byte.into())));
         assert_eq!((length, sum), (Table::LENGTH, Table::SUM));
-    }
-
-    #[test]
-    fn a_short_name_is_what_windows_makes() {
-        assert_eq!(short("tv.ir"), ("TV      IR ".into(), true));
-        assert_eq!(short("README"), ("README     ".into(), true));
-        assert_eq!(short("Tv.ir"), ("TV~1    IR ".into(), false));
-        assert_eq!(short("a long name.with.dots"), ("ALONGN~1DOT".into(), false));
-        assert_eq!(short("portão.sub"), ("PORT_O~1SUB".into(), false));
-        assert_eq!(short(".int"), ("INT~1      ".into(), false));
-        assert_eq!(short("日本"), ("__~1       ".into(), false));
     }
 }

@@ -1,16 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use core::ops::{ControlFlow, Range};
-use core::pin::Pin;
-use core::task::{Context, Poll, ready};
 
 use oxiflipper_files::{self as text, Line, Part, Piece, Reader, Writer};
 use oxiflipper_storage::{Blank, Error, File, Info, Place, Space, System};
 
-use crate::{Answer, Ask, Card, Listed, Path, ROOM};
-
-/// An answer that belongs to another question. No [`Card`] gives one.
-pub(super) const MIXED_UP: Error = Error::Corrupt;
+use super::ask::{Asked, Kind, Opening, With};
+use crate::{Ask, Card, Listed, Path, ROOM, Waiting};
 
 /// The files of the card, for one job.
 ///
@@ -41,31 +37,19 @@ impl<'p> Files<'p> {
         self.card
     }
 
-    fn ask<'a>(&'a mut self, ask: Ask<'a>) -> Asking<'a, Answer> {
-        wait(self.card, ask)
-    }
-
     /// Nothing stays open, so there is no call to close a file.
-    pub fn open<'a>(&'a mut self, path: Path<'a>) -> impl Future<Output = Result<File, Error>> {
-        Asking::new(self.card, Ok(Ask::Open(path)), |answer| match answer {
-            Answer::File(file) => Some(file),
-            _ => None,
-        })
+    pub const fn open<'a>(&'a mut self, path: Path<'a>) -> Opening<'a> {
+        Opening(Asked::new(self.card, Ask::about(Kind::Open, path)))
     }
 
     /// Makes an empty file, to write to while something goes on. What is known as a whole is better [saved](Self::save).
-    pub async fn create(&mut self, path: Path<'_>) -> Result<File, Error> {
-        match self.ask_for_new(path, Ask::Create).await? {
-            Answer::File(file) => Ok(file),
-            _ => Err(MIXED_UP),
-        }
+    /// The folder of the area is made when it is missing.
+    pub const fn create<'a>(&'a mut self, path: Path<'a>) -> Opening<'a> {
+        Opening(Asked::new(self.card, Ask::about(Kind::Create, path)))
     }
 
-    pub fn stat<'a>(&'a mut self, path: Path<'a>) -> impl Future<Output = Result<Info, Error>> {
-        Asking::new(self.card, Ok(Ask::Stat(path)), |answer| match answer {
-            Answer::Info(info) => Some(info),
-            _ => None,
-        })
+    pub const fn stat<'a>(&'a mut self, path: Path<'a>) -> Waiting<'a, Info> {
+        Waiting::new(self.card, Ask::about(Kind::Stat, path))
     }
 
     /// Goes through a folder, in the order of the card, from a place on. `each` breaks when it has no use for an entry
@@ -76,27 +60,12 @@ impl<'p> Files<'p> {
         from: Place,
         mut each: impl FnMut(Listed<'_>) -> ControlFlow<()>,
     ) -> Result<Option<Place>, Error> {
-        let mut from = from;
-        loop {
-            let mut is_over = false;
-            let mut one = |listed: Listed<'_>| {
-                let flow = each(listed);
-                is_over = flow.is_break();
-                flow
-            };
-            let Answer::Next(next) = self.ask(Ask::List { folder, from, each: &mut one }).await? else {
-                return Err(MIXED_UP);
-            };
-            match next {
-                Some(place) if !is_over => from = place,
-                next => return Ok(next),
-            }
-        }
+        Waiting::new(self.card, Ask::list(folder, from, &mut each)).await
     }
 
     /// Reads from a place of a file, and gives how much it was. It is less than there is room for only at the end.
-    pub async fn read(&mut self, file: &mut File, at: u64, into: &mut [u8]) -> Result<usize, Error> {
-        read(self.card, file, at, into).await
+    pub fn read<'a>(&'a mut self, file: &'a mut File, at: u64, into: &'a mut [u8]) -> Waiting<'a, usize> {
+        Waiting::new(self.card, Ask::read(file, at, With::Into(into)))
     }
 
     /// Reads a text line by line, from a place on, until its end or until `each` breaks. It uses the memory of the desk,
@@ -111,17 +80,13 @@ impl<'p> Files<'p> {
     }
 
     /// Writes to a place of a file. It can end after a part of the bytes, when the card is pulled out or this is dropped.
-    pub async fn write(&mut self, file: &mut File, at: u64, bytes: &[u8]) -> Result<(), Error> {
-        for (piece, bytes) in bytes.chunks(ROOM).enumerate() {
-            let at = at.checked_add((piece * ROOM) as u64).ok_or(Error::TooLarge)?;
-            self.ask(Ask::Write { file, at, fill: &mut |room| copy(bytes, room) }).await?;
-        }
-        Ok(())
+    pub fn write<'a>(&'a mut self, file: &'a mut File, at: u64, bytes: &'a [u8]) -> Waiting<'a, ()> {
+        Waiting::new(self.card, Ask::write(file, at, bytes))
     }
 
     /// Takes away what the file has after this size.
-    pub fn shorten<'a>(&'a mut self, file: &'a mut File, size: u64) -> impl Future<Output = Result<(), Error>> {
-        order(self.card, Ok(Ask::Shorten { file, size }))
+    pub const fn shorten<'a>(&'a mut self, file: &'a mut File, size: u64) -> Waiting<'a, ()> {
+        Waiting::new(self.card, Ask::of(Kind::Shorten, file, size))
     }
 
     /// Makes a new file that is the image of a disk with nothing on it, for a [`Disk`](crate::Disk). The serial is any number
@@ -167,68 +132,42 @@ impl<'p> Files<'p> {
     /// up in between, the file stays as long as it is by then.
     ///
     /// On a card with exFAT it is fast, however large the size. With FAT it takes as long as to write all of it.
-    pub async fn lengthen(&mut self, file: &mut File, size: u64) -> Result<u64, Error> {
-        self.ask(Ask::Lengthen { file, size }).await?;
-        Ok(file.size())
+    pub const fn lengthen<'a>(&'a mut self, file: &'a mut File, size: u64) -> Waiting<'a, u64> {
+        Waiting::new(self.card, Ask::of(Kind::Lengthen, file, size))
     }
 
     /// As [`Slot::space`].
-    pub async fn space(&mut self) -> Result<Space, Error> {
-        Slot::new(self.card).space().await
+    pub const fn space(&mut self) -> Waiting<'_, Space> {
+        Waiting::new(self.card, Ask::new(Kind::Space))
     }
 
     /// Makes a folder in one that is there. The folder of the area is made when it is missing.
-    pub async fn make_folder(&mut self, path: Path<'_>) -> Result<(), Error> {
-        self.ask_for_new(path, Ask::MakeFolder).await.map(drop)
+    pub const fn make_folder<'a>(&'a mut self, path: Path<'a>) -> Waiting<'a, ()> {
+        Waiting::new(self.card, Ask::about(Kind::MakeFolder, path))
     }
 
-    /// Asks for what is not there yet, and once more when the folder of the area had to be made for it.
-    async fn ask_for_new<'a>(&mut self, path: Path<'a>, ask: fn(Path<'a>) -> Ask<'a>) -> Result<Answer, Error>
-    where
-        'p: 'a,
-    {
-        let mut is_made = false;
-        loop {
-            match wait(self.card, ask(path)).await {
-                Err(Error::NotFound) if !is_made => {}
-                answer => return answer,
-            }
-            for folder in path.folder().way() {
-                match self.ask(Ask::MakeFolder(folder.itself())).await {
-                    Ok(_) | Err(Error::Exists) => {}
-                    Err(error) => return Err(error),
-                }
-            }
-            is_made = true;
-        }
-    }
-
-    /// Deletes a file, or a folder that has nothing in it.
-    pub fn delete<'a>(&'a mut self, path: Path<'a>) -> impl Future<Output = Result<(), Error>> {
-        order(self.card, named(path).map(|()| Ask::Delete(path)))
+    /// Deletes a file, or a folder that has nothing in it. The folder of the area is not for a job to delete or to give
+    /// another name.
+    pub const fn delete<'a>(&'a mut self, path: Path<'a>) -> Waiting<'a, ()> {
+        Waiting::new(self.card, Ask::about(Kind::Delete, path))
     }
 
     /// Gives a file or folder another name or another place. Nothing may have that name yet.
-    pub fn rename<'a>(&'a mut self, from: Path<'a>, to: Path<'a>) -> impl Future<Output = Result<(), Error>> {
-        order(self.card, named(from).map(|()| Ask::Rename { from, to }))
+    pub const fn rename<'a>(&'a mut self, from: Path<'a>, to: Path<'a>) -> Waiting<'a, ()> {
+        Waiting::new(self.card, Ask::move_to(Kind::Rename, from, to))
     }
 
     /// As [`Files::rename`], for a file that may take the place of another file.
-    pub fn replace<'a>(&'a mut self, from: Path<'a>, to: Path<'a>) -> impl Future<Output = Result<(), Error>> {
-        order(self.card, named(from).map(|()| Ask::Replace { from, to }))
+    pub const fn replace<'a>(&'a mut self, from: Path<'a>, to: Path<'a>) -> Waiting<'a, ()> {
+        Waiting::new(self.card, Ask::move_to(Kind::Replace, from, to))
     }
 
     /// Starts to save a file, new or in the place of the one with this name. That one stays as it is until the new one
     /// is whole. The folder of the area is made when it is missing.
     pub async fn save(&mut self, path: Path<'_>) -> Result<Saving<'_>, Error> {
-        self.ask_for_new(path, Ask::Save).await?;
-        Ok(Saving { card: self.card, size: 0, is_over: false })
+        Waiting::<()>::new(self.card, Ask::about(Kind::Save, path)).await?;
+        Ok(Saving { card: self.card, size: 0 })
     }
-}
-
-/// The folder of the area is not for a job to delete or to give another name.
-pub(super) fn named(path: Path<'_>) -> Result<(), Error> {
-    if path.rest().is_empty() { Err(Error::Protected) } else { Ok(()) }
 }
 
 /// The start of the name of a file, without its ending.
@@ -238,27 +177,6 @@ fn label(path: Path<'_>) -> &str {
     let name = path.rest().rsplit('/').next().unwrap_or_default();
     let name = name.rsplit_once('.').map_or(name, |(name, _)| name);
     name.char_indices().nth(LONGEST).map_or(name, |(end, _)| &name[..end])
-}
-
-pub(super) fn copy(bytes: &[u8], room: &mut [u8]) -> usize {
-    room.iter_mut().zip(bytes).map(|(place, byte)| *place = *byte).count()
-}
-
-async fn read(card: &dyn Card, file: &mut File, at: u64, into: &mut [u8]) -> Result<usize, Error> {
-    let mut done = 0;
-    while let room = into.len() - done
-        && room > 0
-    {
-        let place = at.checked_add(done as u64).ok_or(Error::TooLarge)?;
-        let mut keep = |bytes: &[u8]| done += copy(bytes, into.get_mut(done..).unwrap_or_default());
-        let Answer::Count(count) = wait(card, Ask::Read { file, at: place, room, into: &mut keep }).await? else {
-            return Err(MIXED_UP);
-        };
-        if count == 0 {
-            break;
-        }
-    }
-    Ok(done)
 }
 
 /// Only this little is there again for each thing that somebody looks for in a file.
@@ -284,81 +202,21 @@ async fn read_parts(
     each: &mut dyn FnMut(Part<'_>) -> ControlFlow<()>,
 ) -> Result<(), Error> {
     let mut reader = Reader::<256>::at(from);
-    let mut at = u64::from(from.offset);
-    loop {
-        let mut flow = ControlFlow::Continue(());
-        let mut into = |mut bytes: &[u8]| {
-            while flow.is_continue()
-                && let Some(part) = reader.next(&mut bytes)
-            {
-                flow = each(part);
-            }
-        };
-        let Answer::Count(count) = wait(card, Ask::Read { file, at, room: ROOM, into: &mut into }).await? else {
-            return Err(MIXED_UP);
-        };
-        if flow.is_break() {
-            return Ok(());
+    let mut is_over = false;
+    let mut into = |bytes: &mut [u8]| {
+        let mut text = &*bytes;
+        while !is_over && let Some(part) = reader.next(&mut text) {
+            is_over = each(part).is_break();
         }
-        if count == 0 {
-            // It is the last one, whatever comes of it.
-            let _ = reader.finish().map(each);
-            return Ok(());
-        }
-        at += count as u64;
+        // Less than all of it is the end.
+        if is_over { 0 } else { bytes.len() }
+    };
+    Waiting::<()>::new(card, Ask::read(file, from.offset.into(), With::Each(&mut into))).await?;
+    if !is_over {
+        // It is the last one, whatever comes of it.
+        let _ = reader.finish().map(each);
     }
-}
-
-/// A question to the card. When this is dropped before the answer, the question is taken back.
-///
-/// Every job waits here for each thing that it does with a file, so what it takes to wait is there once, and not again at
-/// each of those places.
-struct Asking<'a, T> {
-    card: &'a dyn Card,
-    ask: Result<Ask<'a>, Error>,
-    take: fn(Answer) -> Option<T>,
-    is_asked: bool,
-}
-
-impl<'a, T> Asking<'a, T> {
-    /// `take` gives none for the answer to another question. An error is given back, and the card hears nothing of it.
-    const fn new(card: &'a dyn Card, ask: Result<Ask<'a>, Error>, take: fn(Answer) -> Option<T>) -> Self {
-        Self { card, ask, take, is_asked: false }
-    }
-}
-
-impl<T> Future for Asking<'_, T> {
-    type Output = Result<T, Error>;
-
-    #[inline(never)]
-    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        let Self { card, ask, take, is_asked } = self.get_mut();
-        let ask = match ask {
-            Ok(ask) => ask,
-            Err(error) => return Poll::Ready(Err(*error)),
-        };
-        *is_asked = true;
-        let answer = ready!(card.poll_ask(cx, ask));
-        *is_asked = false;
-        Poll::Ready(answer.and_then(|answer| take(answer).ok_or(MIXED_UP)))
-    }
-}
-
-impl<T> Drop for Asking<'_, T> {
-    fn drop(&mut self) {
-        if self.is_asked {
-            self.card.give_up();
-        }
-    }
-}
-
-const fn wait<'a>(card: &'a dyn Card, ask: Ask<'a>) -> Asking<'a, Answer> {
-    Asking::new(card, Ok(ask), Some)
-}
-
-/// For what has no more of an answer than that it is done.
-const fn order<'a>(card: &'a dyn Card, ask: Result<Ask<'a>, Error>) -> Asking<'a, ()> {
-    Asking::new(card, ask, |_| Some(()))
+    Ok(())
 }
 
 /// A file on its way to the card. It is there whole once it is [finished](Self::finish), and not at all before.
@@ -369,7 +227,6 @@ const fn order<'a>(card: &'a dyn Card, ask: Result<Ask<'a>, Error>) -> Asking<'a
 pub struct Saving<'f> {
     card: &'f dyn Card,
     size: u64,
-    is_over: bool,
 }
 
 impl Saving<'_> {
@@ -378,12 +235,8 @@ impl Saving<'_> {
         self.size
     }
 
-    pub async fn write(&mut self, bytes: &[u8]) -> Result<(), Error> {
-        for bytes in bytes.chunks(ROOM) {
-            wait(self.card, Ask::Append(&mut |room| copy(bytes, room))).await?;
-            self.size += bytes.len() as u64;
-        }
-        Ok(())
+    pub const fn write<'a>(&'a mut self, bytes: &'a [u8]) -> Waiting<'a, ()> {
+        Waiting::new(self.card, Ask::append(With::From(bytes), Some(&mut self.size)))
     }
 
     pub async fn write_text<'a>(&mut self, lines: impl IntoIterator<Item = Line<'a>>) -> Result<(), Error> {
@@ -392,34 +245,20 @@ impl Saving<'_> {
     }
 
     /// Asks for one room full after another, and ends with the first one that is not. So nobody else keeps the bytes meanwhile.
-    pub async fn write_with(&mut self, with: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<(), Error> {
-        loop {
-            let mut count = 0;
-            let mut fill = |room: &mut [u8]| {
-                count = with(room);
-                count
-            };
-            wait(self.card, Ask::Append(&mut fill)).await?;
-            self.size += count as u64;
-            if count < ROOM {
-                return Ok(());
-            }
-        }
+    pub fn write_with<'a>(&'a mut self, with: &'a mut dyn FnMut(&mut [u8]) -> usize) -> Waiting<'a, ()> {
+        Waiting::new(self.card, Ask::append(With::Each(with), Some(&mut self.size)))
     }
 
     /// Copies a part of another file.
-    pub async fn copy(&mut self, file: &mut File, range: Range<u64>) -> Result<(), Error> {
-        let length = range.end.saturating_sub(range.start);
-        wait(self.card, Ask::Copy { file, range }).await?;
-        self.size += length;
-        Ok(())
+    pub fn copy<'a>(&'a mut self, file: &'a mut File, range: Range<u64>) -> Waiting<'a, ()> {
+        Waiting::new(self.card, Ask::copy(file, range, Some(&mut self.size)))
     }
 
     /// Makes a file of what there is until now, as far as it fills clusters of the card. That stays when this is dropped, so it
     /// is for something large in a place where nobody takes the half of it for the whole: what is not kept would stay taken
     /// on a card that is pulled out, and no file would have it.
-    pub fn keep(&mut self) -> impl Future<Output = Result<(), Error>> {
-        order(self.card, Ok(Ask::Keep))
+    pub const fn keep(&mut self) -> Waiting<'_, ()> {
+        Waiting::new(self.card, Ask::new(Kind::Keep))
     }
 
     /// Makes a file again from the one that exists, with what changed in it.
@@ -438,8 +277,8 @@ impl Saving<'_> {
     }
 
     /// Reads from another file on the way.
-    pub async fn read(&mut self, file: &mut File, at: u64, into: &mut [u8]) -> Result<usize, Error> {
-        read(self.card, file, at, into).await
+    pub fn read<'a>(&'a mut self, file: &'a mut File, at: u64, into: &'a mut [u8]) -> Waiting<'a, usize> {
+        Waiting::new(self.card, Ask::read(file, at, With::Into(into)))
     }
 
     /// As [`Files::read_text`], on the way.
@@ -453,18 +292,15 @@ impl Saving<'_> {
     }
 
     /// The file is there.
-    pub async fn finish(mut self) -> Result<(), Error> {
-        let answer = order(self.card, Ok(Ask::Finish)).await;
-        self.is_over = true;
-        answer
+    pub async fn finish(self) -> Result<(), Error> {
+        Waiting::new(self.card, Ask::new(Kind::Finish)).await
     }
 }
 
 impl Drop for Saving<'_> {
+    /// It changes nothing for one that is finished.
     fn drop(&mut self) {
-        if !self.is_over {
-            self.card.give_up();
-        }
+        self.card.give_up();
     }
 }
 
@@ -479,24 +315,18 @@ impl<'p> Slot<'p> {
     }
 
     /// Finds the files of the card that is in the slot.
-    pub fn mount(&mut self) -> impl Future<Output = Result<System, Error>> {
-        Asking::new(self.card, Ok(Ask::Mount), |answer| match answer {
-            Answer::System(system) => Some(system),
-            _ => None,
-        })
+    pub const fn mount(&mut self) -> Waiting<'_, System> {
+        Waiting::new(self.card, Ask::new(Kind::Mount))
     }
 
     /// Completes what goes on, and lets go of the card. Whoever looks after the card on a device mounts it again right
     /// away, so for the person to take it out, that one is asked.
-    pub fn unmount(&mut self) -> impl Future<Output = Result<(), Error>> {
-        order(self.card, Ok(Ask::Unmount))
+    pub const fn unmount(&mut self) -> Waiting<'_, ()> {
+        Waiting::new(self.card, Ask::new(Kind::Unmount))
     }
 
     /// How large the card is, and how much of it is free. The first time this can take seconds.
-    pub fn space(&mut self) -> impl Future<Output = Result<Space, Error>> {
-        Asking::new(self.card, Ok(Ask::Space), |answer| match answer {
-            Answer::Space(space) => Some(space),
-            _ => None,
-        })
+    pub const fn space(&mut self) -> Waiting<'_, Space> {
+        Waiting::new(self.card, Ask::new(Kind::Space))
     }
 }

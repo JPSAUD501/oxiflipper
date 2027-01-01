@@ -2,13 +2,13 @@
 
 //! The parts of the device that `oxiflipper-pretend` has in another way, or not at all.
 
-use std::cell::Cell;
+use std::cell::RefCell;
 
 use oxiflipper_codes::Cipher;
 use oxiflipper_ports as ports;
 use oxiflipper_pretend as pretend;
 use oxiflipper_rescue::{Flash, NotWritten, PAGE, Page, Piece, Torn};
-use oxiflipper_storage::{Block, Blocks, Error, Fault};
+use oxiflipper_storage::{Block, Blocks, Fault};
 
 /// How long a card takes to begin with something, and then for each block, in microseconds. Assumed: a card that is
 /// neither good nor bad, on a bus of 16 MHz.
@@ -18,38 +18,39 @@ const READS: u32 = 300;
 const BEGINS_TO_WRITE: u32 = 3_000;
 const WRITES: u32 = 400;
 
+thread_local! {
+    /// What the last call took in microseconds, and the clock that it is waited for with.
+    static OWED: RefCell<Option<(pretend::Clock, u32)>> = const { RefCell::new(None) };
+}
+
 /// The card of the device, at the speed of a real one. A call is done at once, and what it took is waited for before the
 /// next one.
 pub struct Slow {
     card: pretend::Card,
     clock: pretend::Clock,
-    /// In microseconds.
-    owed: Cell<u32>,
 }
 
 impl Slow {
     pub const fn new(card: pretend::Card, clock: pretend::Clock) -> Self {
-        Self { card, clock, owed: Cell::new(0) }
+        Self { card, clock }
     }
 
     fn take(&self, microseconds: u32) {
-        self.owed.set(self.owed.get() + microseconds);
+        OWED.with_borrow_mut(|owed| owed.get_or_insert_with(|| (self.clock.clone(), 0)).1 += microseconds);
     }
 }
 
 impl Blocks for Slow {
-    fn lend(&self) -> impl Future<Output = Result<impl Sized + use<>, Error>> + use<> {
+    async fn run(work: &mut dyn FnMut()) {
         // The clock counts milliseconds, and most of what a card does takes less.
-        let owed = self.owed.get();
-        self.owed.set(owed % 1_000);
-        let clock = self.clock.clone();
-        async move {
-            if owed >= 1_000 {
-                let clock: &dyn ports::Clock = &clock;
-                clock.sleep(u64::from(owed / 1_000)).await;
-            }
-            Ok(())
+        let owed = OWED.with_borrow_mut(|owed| {
+            owed.as_mut().map(|(clock, owed)| (clock.clone(), core::mem::replace(owed, *owed % 1_000) / 1_000))
+        });
+        if let Some((clock, owed @ 1..)) = owed {
+            let clock: &dyn ports::Clock = &clock;
+            clock.sleep(owed.into()).await;
         }
+        work();
     }
 
     fn start(&mut self) -> Result<(), Fault> {

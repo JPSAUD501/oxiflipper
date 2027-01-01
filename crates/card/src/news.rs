@@ -1,8 +1,38 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use embassy_sync::{blocking_mutex::raw::RawMutex, watch::Receiver};
+use core::cell::RefCell;
+use core::future::poll_fn;
+use core::task::Poll;
 
-use crate::{LISTENERS, State, Step};
+use embassy_sync::{
+    blocking_mutex::{Mutex, raw::RawMutex},
+    waitqueue::MultiWakerRegistration,
+};
+
+use crate::{State, Step};
+
+/// How many can listen at once without asking again and again: the interface, two sessions with a program, and what is read
+/// again from a new card.
+const LISTENERS: usize = 8;
+
+/// How the card is, and who wants to hear when that changes.
+pub(crate) struct News {
+    /// There is none until somebody looked at the slot.
+    pub state: Option<State>,
+    wakers: MultiWakerRegistration<LISTENERS>,
+}
+
+impl News {
+    pub const fn new() -> Self {
+        Self { state: None, wakers: MultiWakerRegistration::new() }
+    }
+
+    pub fn say(&mut self, state: State) {
+        if self.state.replace(state) != Some(state) {
+            self.wakers.wake();
+        }
+    }
+}
 
 /// How the card is for whoever uses its files, shows it or tells a program about it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,22 +62,30 @@ impl From<State> for Seen {
 /// Hears each change of the card once, and first how it is. Whoever does not listen for a while hears only what is true
 /// by then.
 pub struct Listener<'k, M: RawMutex> {
-    states: Receiver<'k, M, State, LISTENERS>,
+    news: &'k Mutex<M, RefCell<News>>,
     last: Option<Seen>,
 }
 
 impl<'k, M: RawMutex> Listener<'k, M> {
-    pub(crate) fn new(states: Receiver<'k, M, State, LISTENERS>) -> Self {
-        Self { states, last: None }
+    pub(crate) const fn new(news: &'k Mutex<M, RefCell<News>>) -> Self {
+        Self { news, last: None }
     }
 
     /// Nothing is lost when this is dropped.
     pub async fn next(&mut self) -> Seen {
-        loop {
-            let seen = Seen::from(self.states.changed().await);
-            if self.last.replace(seen) != Some(seen) {
-                return seen;
-            }
-        }
+        poll_fn(|cx| {
+            self.news.lock(|news| {
+                let news = &mut *news.borrow_mut();
+                let seen = news.state.map(Seen::from);
+                if let Some(seen) = seen
+                    && self.last.replace(seen) != Some(seen)
+                {
+                    return Poll::Ready(seen);
+                }
+                news.wakers.register(cx.waker());
+                Poll::Pending
+            })
+        })
+        .await
     }
 }

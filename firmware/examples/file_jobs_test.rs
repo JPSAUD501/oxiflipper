@@ -493,7 +493,7 @@ fn paint() {
 async fn interface(seat: Seat) {
     let Seat { mut keys, keeper, arena, mut asked, desk } = seat;
     let shell = shell(arena);
-    let mut listener = defmt::unwrap!(keeper.listen());
+    let mut listener = keeper.listen();
     let asks = defmt::unwrap!(cortex_m::singleton!(: Asks = Asks(Text::default())));
     let mut contacts = Contacts::default();
     let mut now = Instant::now();

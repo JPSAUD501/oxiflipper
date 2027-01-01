@@ -62,7 +62,7 @@ pub fn look(image: &Image) -> Result<Look, String> {
     let mut look = look_at_all(image)?;
     // Anything else with that name is a file like the others.
     if let Some(Some(there)) = look.view.get(HIDDEN) {
-        check!(!there.starts_with(b"OXI1"), "a change still waits in the hidden file");
+        check!(!there.starts_with(b"OXI2"), "a change still waits in the hidden file");
         if there == &[0; 512] {
             look.view.remove(HIDDEN);
         }

@@ -281,7 +281,7 @@ async fn begin(parts: Parts) {
 /// Whoever reads the settings says it in the firmware. No card here has anything in its trash.
 #[embassy_executor::task]
 async fn says_of_trash(keeper: &'static card::Keeper) {
-    let mut listener = defmt::unwrap!(keeper.listen());
+    let mut listener = keeper.listen();
     loop {
         if let Seen::Ready { serial } = listener.next().await {
             platform::trash::tell(serial, false);

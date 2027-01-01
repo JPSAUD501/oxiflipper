@@ -12,11 +12,11 @@ use oxiflipper_badusb::Layout;
 use oxiflipper_design::Text;
 use oxiflipper_hid::{Key, Lamps, Name, Report};
 use oxiflipper_ports::{
-    Answer, Ask, Bridge, BridgeNews, Card, Clock, Connected, DoorNews, DoorReader, Drives, Fault, Gone, HeardByte,
-    Holder, Keyboard, Me, ModuleEnd, Modules, NoAnswer, NoneLeft, NotReady, Pin, PinSet, Pins, Power, Pull, Random,
+    Ask, Bridge, BridgeNews, Card, Clock, Connected, DoorNews, DoorReader, Drives, Fault, Gone, HeardByte, Holder,
+    Keyboard, Me, ModuleEnd, Modules, NoAnswer, NoneLeft, NotReady, Pin, PinSet, Pins, Power, Pull, Random,
     SerialBridge, SerialEar, SerialLine, Supply, Taken, Use, Wires,
 };
-use oxiflipper_storage::{Error, Stamp};
+use oxiflipper_storage::{Error, File, Stamp};
 
 pub struct Time;
 
@@ -41,7 +41,7 @@ impl Clock for Time {
 pub struct NoCard;
 
 impl Card for NoCard {
-    fn poll_ask(&self, _: &mut Context<'_>, _: &mut Ask<'_>) -> Poll<Result<Answer, Error>> {
+    fn poll_ask(&self, _: &mut Context<'_>, _: &mut Ask<'_>, _: Option<&mut File>) -> Poll<Result<(), Error>> {
         Poll::Ready(Err(Error::Gone))
     }
 

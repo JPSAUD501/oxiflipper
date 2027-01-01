@@ -5,15 +5,15 @@
 //! because the one who asked can want files of the card too before the next one.
 
 use core::cell::{Cell, RefCell};
-use core::future::{Future, poll_fn};
+use core::future::Future;
 use core::ops::DerefMut;
-use core::pin::pin;
 use core::str;
 use core::task::{Context, Poll};
 
-use oxiflipper_storage::{BLOCK, Block, Blocks, Error, Fault, File, Storage};
+use oxiflipper_storage::{Act, BLOCK, Block, Blocks, Error, Fault, File, Storage};
 
-use crate::{Answer, Ask, Card, Clock, DeskOf, Path, Sheet, Slot, WakerSlot, serve};
+use super::desk::Round;
+use crate::{Ask, Card, Clock, DeskOf, Path, Sheet, Slot};
 
 /// The slot for one disk image. What is asked of it as a [`Card`] is about the files of the image that is in it, where each
 /// path begins as on the card. A job uses it through [`open_image`].
@@ -84,22 +84,29 @@ where
     C: Blocks,
     L: DerefMut<Target = Storage<C>>,
 {
-    let loan = Loan::new();
-    let storage = RefCell::new(Storage::new(Disk::<B>::Image(Image { slot: &slot.inside, card: &loan, file: None })));
+    let card = RefCell::new(None);
+    let image = Image { slot: &slot.inside, card: &card, file: None };
+    let mut storage = Storage::new(Disk::<B>::Image(image));
     let desks = [&slot.desk];
-    let mut answers = pin!(serve(async || storage.borrow_mut(), &desks, sheet, clock));
-    let mut loans = pin!(loan.bring(lend));
-    poll_fn(|cx| {
-        let polled = answers.as_mut().poll(cx);
-        _ = loans.as_mut().poll(cx);
-        polled
-    })
-    .await
+    let mut round = Round::new(&desks, sheet, clock);
+    loop {
+        let next = round.next().await;
+        match lend().await {
+            Ok(mut lent) => {
+                // A part of an answer is of no use to an image.
+                lent.in_pieces(false);
+                card.replace(Some(lent));
+                round.go(&mut storage, next, false).await;
+                card.take();
+            }
+            Err(error) => round.refuse(next, error),
+        }
+    }
 }
 
 impl Card for ImageSlot<'_> {
-    fn poll_ask(&self, cx: &mut Context<'_>, ask: &mut Ask<'_>) -> Poll<Result<Answer, Error>> {
-        self.desk.poll_ask(cx, ask).map(|answer| {
+    fn poll_ask(&self, cx: &mut Context<'_>, ask: &mut Ask<'_>, opened: Option<&mut File>) -> Poll<Result<(), Error>> {
+        self.desk.poll_ask(cx, ask, opened).map(|answer| {
             let refusal = self.inside.refusal.take();
             answer.map_err(|error| refusal.unwrap_or(error))
         })
@@ -118,111 +125,14 @@ impl Images for ImageSlot<'_> {
     }
 }
 
-/// The card, for one call of an image at a time.
+/// The card, which is there for one act of an image at a time. It waits for the card where it is.
 trait Lender {
-    fn poll_lend(&self, cx: &mut Context<'_>) -> Poll<Result<(), Error>>;
-    fn take_back(&self);
-    /// These wait for the card where they are, and it is lent.
-    fn open(&self, path: &str) -> Result<File, Error>;
-    fn read(&self, file: &mut File, at: u64, into: &mut [u8]) -> Result<usize, Error>;
-    fn write(&self, file: &mut File, at: u64, bytes: &[u8]) -> Result<(), Error>;
+    fn act(&self, act: Act<'_>) -> Result<(), Error>;
 }
 
-/// Between a call of the image and who waits for a turn with the card for it.
-struct Loan<L> {
-    /// Somebody waits for it, and it is not lent yet.
-    is_wanted: Cell<bool>,
-    /// A call that waits for the card has this in use, so nobody else may look at it then.
-    card: RefCell<Option<Result<L, Error>>>,
-    /// Who wants it.
-    asker: WakerSlot,
-    lender: WakerSlot,
-}
-
-impl<L> Loan<L> {
-    const fn new() -> Self {
-        Self {
-            is_wanted: Cell::new(false),
-            card: RefCell::new(None),
-            asker: WakerSlot::new(),
-            lender: WakerSlot::new(),
-        }
-    }
-
-    async fn bring(&self, lend: impl AsyncFn() -> Result<L, Error>) -> ! {
-        loop {
-            poll_fn(|cx| {
-                self.lender.register(cx.waker());
-                if self.is_wanted.get() { Poll::Ready(()) } else { Poll::Pending }
-            })
-            .await;
-            let card = lend().await;
-            if self.is_wanted.replace(false) {
-                *self.card.borrow_mut() = Some(card);
-                self.asker.wake();
-            }
-        }
-    }
-}
-
-impl<B: Blocks, L: DerefMut<Target = Storage<B>>> Loan<L> {
-    fn with<T>(&self, work: impl FnOnce(&mut Storage<B>) -> Result<T, Error>) -> Result<T, Error> {
-        match &mut *self.card.borrow_mut() {
-            Some(Ok(card)) => {
-                // A part of an answer is of no use to an image.
-                card.in_pieces(false);
-                work(card)
-            }
-            Some(Err(error)) => Err(*error),
-            None => Err(Error::InUse),
-        }
-    }
-}
-
-impl<B: Blocks, L: DerefMut<Target = Storage<B>>> Lender for Loan<L> {
-    fn poll_lend(&self, cx: &mut Context<'_>) -> Poll<Result<(), Error>> {
-        self.asker.register(cx.waker());
-        if let Some(card) = &*self.card.borrow() {
-            return Poll::Ready(card.as_ref().map(|_| ()).map_err(|error| *error));
-        }
-        if !self.is_wanted.replace(true) {
-            self.lender.wake();
-        }
-        Poll::Pending
-    }
-
-    fn take_back(&self) {
-        self.is_wanted.set(false);
-        self.card.borrow_mut().take();
-    }
-
-    fn open(&self, path: &str) -> Result<File, Error> {
-        self.with(|card| card.plain().open(path))
-    }
-
-    fn read(&self, file: &mut File, at: u64, into: &mut [u8]) -> Result<usize, Error> {
-        self.with(|card| card.plain().read(file, at, into))
-    }
-
-    fn write(&self, file: &mut File, at: u64, bytes: &[u8]) -> Result<(), Error> {
-        let (mut at, mut bytes) = (at, bytes);
-        self.with(|card| {
-            while !bytes.is_empty() {
-                let count = card.plain().write(file, at, bytes)?;
-                at += count as u64;
-                bytes = &bytes[count..];
-            }
-            Ok(())
-        })
-    }
-}
-
-/// The card is lent until this is dropped.
-struct Lent<'a>(&'a dyn Lender);
-
-impl Drop for Lent<'_> {
-    fn drop(&mut self) {
-        self.0.take_back();
+impl<B: Blocks, L: DerefMut<Target = Storage<B>>> Lender for RefCell<Option<L>> {
+    fn act(&self, act: Act<'_>) -> Result<(), Error> {
+        self.borrow_mut().as_mut().ok_or(Error::InUse)?.plain().act(act)
     }
 }
 
@@ -252,22 +162,13 @@ impl Inside {
 /// Each goes to the card through a pointer, and is a function of its own, because `cargo budget` knows by these that the
 /// stack gets a call of the card on top of one of the image.
 impl<'a> Blocks for Image<'a> {
-    fn lend(&self) -> impl Future<Output = Result<impl Sized + use<'a>, Error>> + use<'a> {
-        let card = self.card;
-        async move {
-            let lent = Lent(card);
-            poll_fn(|cx| card.poll_lend(cx)).await?;
-            Ok(lent)
-        }
-    }
-
     #[inline(never)]
     fn start(&mut self) -> Result<(), Fault> {
         self.file = None;
         let Name { bytes, length } = self.slot.path.get();
         let path = str::from_utf8(&bytes[..length]).map_err(|_| Fault::Damaged)?;
-        self.file = Some(self.card.open(path).map_err(|error| self.slot.fault(error))?);
-        Ok(())
+        let file = self.file.insert(File::NONE);
+        self.card.act(Act::Open(path, file)).map_err(|error| self.slot.fault(error))
     }
 
     fn count(&self) -> u32 {
@@ -278,8 +179,10 @@ impl<'a> Blocks for Image<'a> {
     fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
         let file = self.file.as_mut().ok_or(Fault::Gone)?;
         let into = into.as_flattened_mut();
-        let count = self.card.read(file, u64::from(first) * SIZE, into).map_err(|error| self.slot.fault(error))?;
-        if count < into.len() { Err(Fault::Damaged) } else { Ok(()) }
+        let (mut count, length) = (0, into.len());
+        let read = Act::Read(file, u64::from(first) * SIZE, into, &mut count);
+        self.card.act(read).map_err(|error| self.slot.fault(error))?;
+        if count < length { Err(Fault::Damaged) } else { Ok(()) }
     }
 
     #[inline(never)]
@@ -289,7 +192,14 @@ impl<'a> Blocks for Image<'a> {
         if u64::from(first) + from.len() as u64 > count.into() {
             return Err(Fault::Damaged);
         }
-        self.card.write(file, u64::from(first) * SIZE, from.as_flattened()).map_err(|error| self.slot.fault(error))
+        let (mut at, mut bytes) = (u64::from(first) * SIZE, from.as_flattened());
+        while !bytes.is_empty() {
+            let mut count = 0;
+            self.card.act(Act::Write(file, at, bytes, &mut count)).map_err(|error| self.slot.fault(error))?;
+            at += count as u64;
+            bytes = bytes.get(count..).unwrap_or_default();
+        }
+        Ok(())
     }
 
     fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
@@ -317,22 +227,8 @@ impl<B> Disk<'_, B> {
 }
 
 impl<'a, B: Blocks> Blocks for Disk<'a, B> {
-    fn run<T>(work: impl FnOnce() -> T) -> impl Future<Output = T> {
+    fn run(work: &mut dyn FnMut()) -> impl Future<Output = ()> {
         B::run(work)
-    }
-
-    fn lend(&self) -> impl Future<Output = Result<impl Sized + use<'a, B>, Error>> + use<'a, B> {
-        let (card, image) = match self {
-            Self::Card(card) => (Some(card.lend()), None),
-            Self::Image(image) => (None, Some(image.lend())),
-        };
-        async {
-            Ok(match (card, image) {
-                (Some(card), _) => (Some(card.await?), None),
-                (_, Some(image)) => (None, Some(image.await?)),
-                (None, None) => (None, None),
-            })
-        }
     }
 
     fn start(&mut self) -> Result<(), Fault> {

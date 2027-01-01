@@ -267,6 +267,49 @@ fn what_was_given_up_before_the_card_came_is_not_done() {
     }
 }
 
+/// The one before stays until the new one is whole, and what a part of that took is free again.
+#[test]
+fn a_file_whose_saving_is_dropped_anywhere_is_the_old_one_or_the_new() {
+    let room = Room::new();
+    let path = NFC.path("one").expect("a name");
+    let [old, new] = [vec![1; 2000], vec![2; 3000]];
+    let mut tasks = room.tasks();
+    tasks.finish(Slot::new(&room.desks[1]).mount()).expect("a card");
+    let (mut is_over, mut steps) = (false, 0);
+    while !is_over {
+        steps += 1 + steps / 50;
+        for bytes in [&old, &new] {
+            let saves = tasks.add(async {
+                let mut files = room.files();
+                let mut saving = files.save(path).await.expect("room");
+                saving.write(bytes).await.expect("room");
+                saving.finish().await.expect("room");
+            });
+            if bytes == &new {
+                (0..steps).all(|_| tasks.step());
+                is_over = tasks.is_over(saves);
+                tasks.drop(saves);
+            }
+            tasks.settle();
+        }
+        let found = tasks.finish(async {
+            let mut files = Files::new(&room.desks[1]);
+            let mut found = vec![0; 4000];
+            let mut file = files.open(path).await?;
+            let count = files.read(&mut file, 0, &mut found).await?;
+            found.truncate(count);
+            Ok::<_, Error>(found)
+        });
+        assert!(found.as_ref() == Ok(&new) || !is_over && found.as_ref() == Ok(&old), "{steps}");
+        tasks.settle();
+        let size = found.map_or(0, |found| found.len() as u64);
+        let other = Room::new();
+        other.card().put("nfc/one", &vec![0; size as usize]);
+        assert_eq!(room.card().free(), other.card().free(), "{steps}");
+    }
+    assert!(steps > 40, "{steps}");
+}
+
 /// A card can take longer to be prepared than anybody waits for one that is in use, and that is not the same.
 #[test]
 fn whoever_waits_too_long_is_told_that_the_card_is_in_use_unless_it_is_prepared() {
@@ -286,7 +329,7 @@ fn whoever_waits_too_long_is_told_that_the_card_is_in_use_unless_it_is_prepared(
     let is_mounted = Cell::new(false);
     let mut tasks = Tasks::new();
     tasks.add(async {
-        join(serve(lend, &desks, Box::leak(Box::default()), clock), refuse_late(&desks, clock, || is_preparing.get()))
+        join(serve(lend, &desks, Box::leak(Box::default()), clock), refuse_late(&desks, clock, &|| is_preparing.get()))
             .await
     });
     tasks.add(async { is_mounted.set(Slot::new(&room.desks[1]).mount().await.is_ok()) });

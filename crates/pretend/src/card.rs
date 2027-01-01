@@ -221,13 +221,12 @@ impl Inside {
 }
 
 impl Blocks for Card {
-    async fn run<T>(work: impl FnOnce() -> T) -> T {
+    async fn run(work: &mut dyn FnMut()) {
         WAITS.set(0);
-        let value = work();
+        work();
         for _ in 0..WAITS.take() {
             Pause::default().await;
         }
-        value
     }
 
     fn start(&mut self) -> Result<(), Fault> {

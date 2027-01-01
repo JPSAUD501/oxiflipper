@@ -22,19 +22,19 @@ impl Card {
     }
 
     async fn start(&mut self) -> Result<(), Fault> {
-        Socket::run(|| self.0.start()).await
+        fake_card::work(|| self.0.start()).await
     }
 
     async fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
-        Socket::run(|| self.0.read(first, into)).await
+        fake_card::work(|| self.0.read(first, into)).await
     }
 
     async fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
-        Socket::run(|| self.0.write(first, from)).await
+        fake_card::work(|| self.0.write(first, from)).await
     }
 
     async fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
-        Socket::run(|| self.0.zero(first, count)).await
+        fake_card::work(|| self.0.zero(first, count)).await
     }
 
     fn count(&self) -> u32 {
