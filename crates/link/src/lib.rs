@@ -1255,7 +1255,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
                 self.take_back(index, Some(Effect::Open), ProblemCode::Locked);
             }
         }
-        self.stop_jobs(ProblemCode::Locked, |state, job| {
+        self.stop_jobs(ProblemCode::Locked, &|state, job| {
             let works =
                 |id: SessionId| state.sessions[id.index].is(id) && state.sessions[id.index].manners.works_locked;
             job.by.is_some_and(|by| !works(by.session))
@@ -1267,7 +1267,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
     fn revoke(&mut self, index: usize, code: ProblemCode) {
         self.take_back(index, Some(Effect::Open), code);
         let id = self.id(index);
-        self.stop_jobs(code, |_, job| job.is_by(id));
+        self.stop_jobs(code, &|_, job| job.is_by(id));
         let session = &mut self.sessions[index];
         (session.paired, session.mirrors, session.follows) = (None, None, None);
     }
@@ -1312,7 +1312,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
                 self.sessions[index].is_stopped = self.stops.carry(self.id(index), before, self.place(index), self.now);
             }
         }
-        self.stop_jobs(ProblemCode::NotPaired, |_, job| job.by.is_some_and(|by| by.paired == Some(paired)));
+        self.stop_jobs(ProblemCode::NotPaired, &|_, job| job.by.is_some_and(|by| by.paired == Some(paired)));
         // The next program that is paired can get its place.
         self.stops.clear(Place::of(ActorWay::Usb, Some(paired)));
         self.jobs.forget(paired);
@@ -1322,7 +1322,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
     /// Ends what a program does and has, as the person stopped it.
     fn end_all_of(&mut self, place: Place) {
         let code = ProblemCode::StoppedByPerson;
-        self.stop_jobs(code, |_, job| job.by.is_some_and(|by| by.place() == place));
+        self.stop_jobs(code, &|_, job| job.by.is_some_and(|by| by.place() == place));
         for index in 0..SESSIONS {
             if self.sessions[index].is_open && self.place(index) == place {
                 self.take_back(index, Some(Effect::Reads), code);
@@ -1702,7 +1702,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
                 };
                 if job.state == JobState::Running {
                     self.write_down(index, &meaning);
-                    self.stop_jobs(ProblemCode::Stopped, |_, job| job.number == asked.job);
+                    self.stop_jobs(ProblemCode::Stopped, &|_, job| job.number == asked.job);
                 }
                 let place = self.place(index);
                 let job = self.jobs.get(asked.job).map(|job| job.as_message(place, &self.stops, self.now));
@@ -1828,9 +1828,14 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
                 (self.now < at + SEEN_FOR).then_some((by, false))
             }
             _ => {
-                let is_over = |job| self.is_ending_for_person(job) || job.code == ProblemCode::NotPaired;
-                let ending = self.jobs.running().filter_map(|job| Some((job.by?, is_over(job))));
-                ending.min_by_key(|(_, is_over)| *is_over)
+                let mut ended = None;
+                for job in self.jobs.running().filter(|job| job.by.is_some()) {
+                    if job.code != ProblemCode::NotPaired && !self.is_ending_for_person(job) {
+                        return Some((job.by?, false));
+                    }
+                    ended = ended.or(Some(job));
+                }
+                Some((ended?.by?, true))
             }
         }
     }
@@ -1875,7 +1880,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
     }
 
     /// Tells each of these to stop.
-    fn stop_jobs(&mut self, code: ProblemCode, is_it: impl Fn(&Self, &Job) -> bool) {
+    fn stop_jobs(&mut self, code: ProblemCode, is_it: &dyn Fn(&Self, &Job) -> bool) {
         let mut numbers = [0; MOST_JOBS];
         for (place, job) in numbers.iter_mut().zip(self.jobs.running().filter(|job| is_it(self, job))) {
             *place = job.number;
@@ -1904,7 +1909,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
         if self.question.as_ref().is_some_and(|asking| asking.session == id) {
             self.withdraw(ProblemCode::LinkLost);
         }
-        self.stop_jobs(ProblemCode::LinkLost, |_, job| job.sends_for(id));
+        self.stop_jobs(ProblemCode::LinkLost, &|_, job| job.sends_for(id));
     }
 }
 
