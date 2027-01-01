@@ -11,7 +11,7 @@ use oxiflipper_stays::Stays;
 
 use crate::{
     Knows,
-    wire::{Broken, Kept, Nothing, Read, Reader, Shape, Slot, Value, Write, Writer, Written, fields},
+    wire::{Broken, Choice, Kept, Nothing, Read, Reader, Shape, Slot, Write, Writer, Written, fields},
 };
 
 pub mod pb {
@@ -619,11 +619,9 @@ pub mod pb {
         ErrorGpioUnknownPinMode = 59,
     }
 
-    impl TryFrom<Value<'_>> for CommandStatus {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for CommandStatus {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Ok,
                 1 => Self::Error,
                 2 => Self::ErrorDecode,
@@ -649,8 +647,9 @@ pub mod pb {
                 22 => Self::ErrorAppCmdError,
                 58 => Self::ErrorGpioModeIncorrect,
                 59 => Self::ErrorGpioUnknownPinMode,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -833,15 +832,14 @@ pub mod app {
         AppStarted = 1,
     }
 
-    impl TryFrom<Value<'_>> for AppState {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for AppState {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::AppClosed,
                 1 => Self::AppStarted,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 }
@@ -1055,11 +1053,9 @@ pub mod gpio {
         Pa7 = 7,
     }
 
-    impl TryFrom<Value<'_>> for GpioPin {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for GpioPin {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Pc0,
                 1 => Self::Pc1,
                 2 => Self::Pc3,
@@ -1068,8 +1064,9 @@ pub mod gpio {
                 5 => Self::Pa4,
                 6 => Self::Pa6,
                 7 => Self::Pa7,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -1080,15 +1077,14 @@ pub mod gpio {
         Input = 1,
     }
 
-    impl TryFrom<Value<'_>> for GpioPinMode {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for GpioPinMode {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Output,
                 1 => Self::Input,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -1100,16 +1096,15 @@ pub mod gpio {
         Down = 2,
     }
 
-    impl TryFrom<Value<'_>> for GpioInputPull {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for GpioInputPull {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::No,
                 1 => Self::Up,
                 2 => Self::Down,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -1120,15 +1115,14 @@ pub mod gpio {
         On = 1,
     }
 
-    impl TryFrom<Value<'_>> for GpioOtgMode {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for GpioOtgMode {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Off,
                 1 => Self::On,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 }
@@ -1255,19 +1249,18 @@ pub mod gui {
         Back = 5,
     }
 
-    impl TryFrom<Value<'_>> for InputKey {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for InputKey {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Up,
                 1 => Self::Down,
                 2 => Self::Right,
                 3 => Self::Left,
                 4 => Self::Ok,
                 5 => Self::Back,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -1281,18 +1274,17 @@ pub mod gui {
         Repeat = 4,
     }
 
-    impl TryFrom<Value<'_>> for InputType {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for InputType {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Press,
                 1 => Self::Release,
                 2 => Self::Short,
                 3 => Self::Long,
                 4 => Self::Repeat,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -1305,17 +1297,16 @@ pub mod gui {
         VerticalFlip = 3,
     }
 
-    impl TryFrom<Value<'_>> for ScreenOrientation {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for ScreenOrientation {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Horizontal,
                 1 => Self::HorizontalFlip,
                 2 => Self::Vertical,
                 3 => Self::VerticalFlip,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 }
@@ -1419,15 +1410,14 @@ pub mod storage {
         Dir = 1,
     }
 
-    impl TryFrom<Value<'_>> for FileType {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for FileType {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::File,
                 1 => Self::Dir,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -1874,16 +1864,15 @@ pub mod system {
         Update = 2,
     }
 
-    impl TryFrom<Value<'_>> for RebootRequestRebootMode {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for RebootRequestRebootMode {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Os,
                 1 => Self::Dfu,
                 2 => Self::Update,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -2060,11 +2049,9 @@ pub mod system {
         UnspecifiedError = 10,
     }
 
-    impl TryFrom<Value<'_>> for UpdateResponseUpdateResultCode {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for UpdateResponseUpdateResultCode {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Ok,
                 1 => Self::ManifestPathInvalid,
                 2 => Self::ManifestFolderNotFound,
@@ -2076,8 +2063,9 @@ pub mod system {
                 8 => Self::OutdatedManifestVersion,
                 9 => Self::IntFull,
                 10 => Self::UnspecifiedError,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -2196,16 +2184,15 @@ pub mod oxi {
         Signed = 2,
     }
 
-    impl TryFrom<Value<'_>> for AppGetResultTrust {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for AppGetResultTrust {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Unsigned,
                 1 => Self::Accepted,
                 2 => Self::Signed,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -2344,11 +2331,9 @@ pub mod oxi {
         Identity = 10,
     }
 
-    impl TryFrom<Value<'_>> for AppGetResultRightName {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for AppGetResultRightName {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Unknown,
                 1 => Self::Keyboard,
                 2 => Self::AllFiles,
@@ -2360,8 +2345,9 @@ pub mod oxi {
                 8 => Self::Accessory,
                 9 => Self::Terminal,
                 10 => Self::Identity,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -2389,11 +2375,9 @@ pub mod oxi {
         Stopped = 12,
     }
 
-    impl TryFrom<Value<'_>> for AppRefusal {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for AppRefusal {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Runs,
                 1 => Self::Gone,
                 2 => Self::Broken,
@@ -2407,8 +2391,9 @@ pub mod oxi {
                 10 => Self::NotAlone,
                 11 => Self::TooBig,
                 12 => Self::Stopped,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -2539,11 +2524,9 @@ pub mod oxi {
         NameCut = 15,
     }
 
-    impl TryFrom<Value<'_>> for BadusbTroubleKind {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for BadusbTroubleKind {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Unknown,
                 1 => Self::LineTooLong,
                 2 => Self::MissingValue,
@@ -2560,8 +2543,9 @@ pub mod oxi {
                 13 => Self::IdentityTooLate,
                 14 => Self::IdentityNotUnderstood,
                 15 => Self::NameCut,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -2612,16 +2596,15 @@ pub mod oxi {
         Bluetooth = 2,
     }
 
-    impl TryFrom<Value<'_>> for BadusbTypeBy {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for BadusbTypeBy {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Usual,
                 1 => Self::Cable,
                 2 => Self::Bluetooth,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -2795,17 +2778,16 @@ pub mod oxi {
         Starting = 3,
     }
 
-    impl TryFrom<Value<'_>> for CardReadResultState {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for CardReadResultState {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::InUse,
                 1 => Self::Released,
                 2 => Self::NotRead,
                 3 => Self::Starting,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -2946,16 +2928,15 @@ pub mod oxi {
         Bluetooth = 2,
     }
 
-    impl TryFrom<Value<'_>> for ComputerConnectWay {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for ComputerConnectWay {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::AsSet,
                 1 => Self::Cable,
                 2 => Self::Bluetooth,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -3116,16 +3097,15 @@ pub mod oxi {
         Middle = 2,
     }
 
-    impl TryFrom<Value<'_>> for ComputerPointButton {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for ComputerPointButton {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Left,
                 1 => Self::Right,
                 2 => Self::Middle,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -3140,18 +3120,17 @@ pub mod oxi {
         Up = 4,
     }
 
-    impl TryFrom<Value<'_>> for ComputerPointThen {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for ComputerPointThen {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Nothing,
                 1 => Self::Click,
                 2 => Self::ClickTwice,
                 3 => Self::Down,
                 4 => Self::Up,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -3292,17 +3271,16 @@ pub mod oxi {
         Talk = 3,
     }
 
-    impl TryFrom<Value<'_>> for MeetingPressWhat {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for MeetingPressWhat {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Microphone,
                 1 => Self::Camera,
                 2 => Self::Hand,
                 3 => Self::Talk,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -3314,16 +3292,15 @@ pub mod oxi {
         Macos = 2,
     }
 
-    impl TryFrom<Value<'_>> for MeetingPressSystem {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for MeetingPressSystem {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::AsSet,
                 1 => Self::WindowsOrLinux,
                 2 => Self::Macos,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -3380,19 +3357,18 @@ pub mod oxi {
         Asleep = 5,
     }
 
-    impl TryFrom<Value<'_>> for ComputerReadResultState {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for ComputerReadResultState {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Nothing,
                 1 => Self::Waits,
                 2 => Self::Connected,
                 3 => Self::InUse,
                 4 => Self::NoBluetooth,
                 5 => Self::Asleep,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -3459,16 +3435,15 @@ pub mod oxi {
         Unfit = 2,
     }
 
-    impl TryFrom<Value<'_>> for ConnectionListResultBluetooth {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for ConnectionListResultBluetooth {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Works,
                 1 => Self::Missing,
                 2 => Self::Unfit,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -3543,17 +3518,16 @@ pub mod oxi {
         Computer = 3,
     }
 
-    impl TryFrom<Value<'_>> for ConnectionListResultThingKind {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for ConnectionListResultThingKind {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Unknown,
                 1 => Self::Program,
                 2 => Self::Phone,
                 3 => Self::Computer,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -3728,19 +3702,18 @@ pub mod oxi {
         Trace = 5,
     }
 
-    impl TryFrom<Value<'_>> for LogReadLevel {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for LogReadLevel {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Any,
                 1 => Self::Error,
                 2 => Self::Warning,
                 3 => Self::Info,
                 4 => Self::Debug,
                 5 => Self::Trace,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -3943,19 +3916,18 @@ pub mod oxi {
         Back = 5,
     }
 
-    impl TryFrom<Value<'_>> for KeysFollowResultKey {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for KeysFollowResultKey {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Up,
                 1 => Self::Down,
                 2 => Self::Left,
                 3 => Self::Right,
                 4 => Self::Ok,
                 5 => Self::Back,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -4025,19 +3997,18 @@ pub mod oxi {
         Speed = 5,
     }
 
-    impl TryFrom<Value<'_>> for DisplayTestPattern {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for DisplayTestPattern {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Full,
                 1 => Self::Across,
                 2 => Self::Down,
                 3 => Self::Board,
                 4 => Self::Block,
                 5 => Self::Speed,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -4049,16 +4020,15 @@ pub mod oxi {
         Seventh = 2,
     }
 
-    impl TryFrom<Value<'_>> for DisplayTestBias {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for DisplayTestBias {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::AsItIs,
                 1 => Self::Ninth,
                 2 => Self::Seventh,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -4225,17 +4195,16 @@ pub mod oxi {
         Code = 3,
     }
 
-    impl TryFrom<Value<'_>> for RadioSendSays {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for RadioSendSays {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Carrier,
                 1 => Self::Hopping,
                 2 => Self::Packets,
                 3 => Self::Code,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -4250,19 +4219,18 @@ pub mod oxi {
         Zeros = 5,
     }
 
-    impl TryFrom<Value<'_>> for RadioSendPattern {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for RadioSendPattern {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Prbs9,
                 1 => Self::Halves,
                 2 => Self::Alternating,
                 3 => Self::Prbs15,
                 4 => Self::Ones,
                 5 => Self::Zeros,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -4581,16 +4549,15 @@ pub mod oxi {
         Bluetooth = 2,
     }
 
-    impl TryFrom<Value<'_>> for RadioUsed {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for RadioUsed {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Subghz,
                 1 => Self::SubghzOutside,
                 2 => Self::Bluetooth,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -4605,18 +4572,17 @@ pub mod oxi {
         Mhz868 = 4,
     }
 
-    impl TryFrom<Value<'_>> for RadioPath {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for RadioPath {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Automatic,
                 1 => Self::Isolated,
                 2 => Self::Mhz315,
                 3 => Self::Mhz433,
                 4 => Self::Mhz868,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -4634,19 +4600,18 @@ pub mod oxi {
         LoginKey = 5,
     }
 
-    impl TryFrom<Value<'_>> for UsbRole {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for UsbRole {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Other,
                 1 => Self::OnePort,
                 2 => Self::TwoPorts,
                 3 => Self::Keyboard,
                 4 => Self::OtherId,
                 5 => Self::LoginKey,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -4788,18 +4753,17 @@ pub mod oxi {
         Color = 4,
     }
 
-    impl TryFrom<Value<'_>> for SettingsGetResultKind {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for SettingsGetResultKind {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Switch,
                 1 => Self::Choice,
                 2 => Self::Number,
                 3 => Self::Text,
                 4 => Self::Color,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -4991,15 +4955,14 @@ pub mod oxi {
         Later = 1,
     }
 
-    impl TryFrom<Value<'_>> for AlarmAnswerAnswer {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for AlarmAnswerAnswer {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Stop,
                 1 => Self::Later,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -5078,18 +5041,17 @@ pub mod oxi {
         Resting = 4,
     }
 
-    impl TryFrom<Value<'_>> for BatteryReadResultState {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for BatteryReadResultState {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::InUse,
                 1 => Self::Charging,
                 2 => Self::Full,
                 3 => Self::Held,
                 4 => Self::Resting,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -5124,16 +5086,15 @@ pub mod oxi {
         NextStart = 2,
     }
 
-    impl TryFrom<Value<'_>> for SettingCounts {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for SettingCounts {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::AtOnce,
                 1 => Self::NextConnection,
                 2 => Self::NextStart,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -5600,11 +5561,9 @@ pub mod oxi {
         Stopped = 7,
     }
 
-    impl TryFrom<Value<'_>> for DiskLendResultState {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for DiskLendResultState {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::NoCable,
                 1 => Self::Waits,
                 2 => Self::Lent,
@@ -5613,8 +5572,9 @@ pub mod oxi {
                 5 => Self::Taken,
                 6 => Self::Empty,
                 7 => Self::Stopped,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -5671,16 +5631,15 @@ pub mod oxi {
         Replace = 2,
     }
 
-    impl TryFrom<Value<'_>> for OnTaken {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for OnTaken {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Refuse,
                 1 => Self::Number,
                 2 => Self::Replace,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -5778,16 +5737,15 @@ pub mod oxi {
         Agent = 2,
     }
 
-    impl TryFrom<Value<'_>> for FindStateOwner {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for FindStateOwner {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Nobody,
                 1 => Self::Person,
                 2 => Self::Agent,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -5804,17 +5762,16 @@ pub mod oxi {
         InUse = 3,
     }
 
-    impl TryFrom<Value<'_>> for FindStateSilence {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for FindStateSilence {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Nothing,
                 1 => Self::NoBluetooth,
                 2 => Self::Cannot,
                 3 => Self::InUse,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -5828,18 +5785,17 @@ pub mod oxi {
         Critical = 4,
     }
 
-    impl TryFrom<Value<'_>> for FindStateBattery {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for FindStateBattery {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Unsaid,
                 1 => Self::Full,
                 2 => Self::Medium,
                 3 => Self::Low,
                 4 => Self::Critical,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -5852,17 +5808,16 @@ pub mod oxi {
         Tile = 3,
     }
 
-    impl TryFrom<Value<'_>> for FindNetwork {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for FindNetwork {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::NotSaid,
                 1 => Self::Apple,
                 2 => Self::Samsung,
                 3 => Self::Tile,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -5919,11 +5874,9 @@ pub mod oxi {
         Action = 6,
     }
 
-    impl TryFrom<Value<'_>> for ShortcutKind {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for ShortcutKind {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Nothing,
                 1 => Self::Thing,
                 2 => Self::Mod,
@@ -5931,8 +5884,9 @@ pub mod oxi {
                 4 => Self::Folder,
                 5 => Self::Place,
                 6 => Self::Action,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -6259,17 +6213,16 @@ pub mod oxi {
         Left = 3,
     }
 
-    impl TryFrom<Value<'_>> for ArrowKey {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for ArrowKey {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Up,
                 1 => Self::Down,
                 2 => Self::Right,
                 3 => Self::Left,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -6406,19 +6359,18 @@ pub mod oxi {
         Settings = 5,
     }
 
-    impl TryFrom<Value<'_>> for AppKind {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for AppKind {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Any,
                 1 => Self::Tool,
                 2 => Self::Game,
                 3 => Self::Script,
                 4 => Self::BuiltIn,
                 5 => Self::Settings,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -6584,18 +6536,17 @@ pub mod oxi {
         Asking = 4,
     }
 
-    impl TryFrom<Value<'_>> for AppStatusResultState {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for AppStatusResultState {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::None,
                 1 => Self::Loading,
                 2 => Self::Running,
                 3 => Self::Paused,
                 4 => Self::Asking,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -6750,16 +6701,15 @@ pub mod oxi {
         Angry = 2,
     }
 
-    impl TryFrom<Value<'_>> for DolphinMood {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for DolphinMood {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Happy,
                 1 => Self::Calm,
                 2 => Self::Angry,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -6795,16 +6745,15 @@ pub mod oxi {
         Anger = 2,
     }
 
-    impl TryFrom<Value<'_>> for DolphinSetWhat {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for DolphinSetWhat {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Level,
                 1 => Self::Points,
                 2 => Self::Anger,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -7298,17 +7247,16 @@ pub mod oxi {
         Raw = 3,
     }
 
-    impl TryFrom<Value<'_>> for InfraredListenHearAs {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for InfraredListenHearAs {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Chosen,
                 1 => Self::Automatic,
                 2 => Self::Known,
                 3 => Self::Raw,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -7493,11 +7441,9 @@ pub mod oxi {
         Recognize = 6,
     }
 
-    impl TryFrom<Value<'_>> for InfraredEditChange {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for InfraredEditChange {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Nothing,
                 1 => Self::Rename,
                 2 => Self::Move,
@@ -7505,8 +7451,9 @@ pub mod oxi {
                 4 => Self::Carrier,
                 5 => Self::Replace,
                 6 => Self::Recognize,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -7570,11 +7517,9 @@ pub mod oxi {
         Broken = 7,
     }
 
-    impl TryFrom<Value<'_>> for LoginResultState {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for LoginResultState {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Closed,
                 1 => Self::Opening,
                 2 => Self::NoComputer,
@@ -7583,8 +7528,9 @@ pub mod oxi {
                 5 => Self::InUse,
                 6 => Self::NoKey,
                 7 => Self::Broken,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -7609,11 +7555,9 @@ pub mod oxi {
         Count = 9,
     }
 
-    impl TryFrom<Value<'_>> for LoginResultTrouble {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for LoginResultTrouble {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::None,
                 1 => Self::Damaged,
                 2 => Self::OtherFlipper,
@@ -7624,8 +7568,9 @@ pub mod oxi {
                 7 => Self::CardFull,
                 8 => Self::CardLocked,
                 9 => Self::Count,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -7639,17 +7584,16 @@ pub mod oxi {
         ATouch = 3,
     }
 
-    impl TryFrom<Value<'_>> for LoginResultWants {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for LoginResultWants {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Nothing,
                 1 => Self::ToLogIn,
                 2 => Self::ToAddThisKey,
                 3 => Self::ATouch,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -7664,16 +7608,15 @@ pub mod oxi {
         FromCardBroken = 2,
     }
 
-    impl TryFrom<Value<'_>> for LoginResultCertificate {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for LoginResultCertificate {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Own,
                 1 => Self::FromCard,
                 2 => Self::FromCardBroken,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -7802,11 +7745,9 @@ pub mod oxi {
         Damaged = 6,
     }
 
-    impl TryFrom<Value<'_>> for LookCheckResultWhy {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for LookCheckResultWhy {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Unknown,
                 1 => Self::TooBig,
                 2 => Self::CutShort,
@@ -7814,8 +7755,9 @@ pub mod oxi {
                 4 => Self::Missing,
                 5 => Self::NotAFont,
                 6 => Self::Damaged,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -7990,16 +7932,15 @@ pub mod oxi {
         No = 2,
     }
 
-    impl TryFrom<Value<'_>> for NfcEditAnyPassword {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for NfcEditAnyPassword {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Stays,
                 1 => Self::Yes,
                 2 => Self::No,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -8066,17 +8007,16 @@ pub mod oxi {
         Toniebox = 3,
     }
 
-    impl TryFrom<Value<'_>> for NfcOpenMethod {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for NfcOpenMethod {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Password,
                 1 => Self::Amiibo,
                 2 => Self::Xiaomi,
                 3 => Self::Toniebox,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -8133,11 +8073,9 @@ pub mod oxi {
         Risky = 7,
     }
 
-    impl TryFrom<Value<'_>> for NfcOpenResultEnd {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for NfcOpenResultEnd {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::None,
                 1 => Self::Opened,
                 2 => Self::Same,
@@ -8146,8 +8084,9 @@ pub mod oxi {
                 5 => Self::OtherKind,
                 6 => Self::NoChange,
                 7 => Self::Risky,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -8242,16 +8181,15 @@ pub mod oxi {
         NoCardThere = 2,
     }
 
-    impl TryFrom<Value<'_>> for NfcScanResultEnd {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for NfcScanResultEnd {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::None,
                 1 => Self::Answered,
                 2 => Self::NoCardThere,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -8304,11 +8242,9 @@ pub mod oxi {
         FramesF = 6,
     }
 
-    impl TryFrom<Value<'_>> for NfcSendHow {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for NfcSendHow {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Commands,
                 1 => Self::CommandsA,
                 2 => Self::CommandsB,
@@ -8316,8 +8252,9 @@ pub mod oxi {
                 4 => Self::FramesB,
                 5 => Self::FramesV,
                 6 => Self::FramesF,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -8367,19 +8304,18 @@ pub mod oxi {
         TooLong = 5,
     }
 
-    impl TryFrom<Value<'_>> for NfcSendResultStop {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for NfcSendResultStop {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::None,
                 1 => Self::NoCardThere,
                 2 => Self::OtherKind,
                 3 => Self::Silence,
                 4 => Self::Damaged,
                 5 => Self::TooLong,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -8482,11 +8418,9 @@ pub mod oxi {
         NoChange = 6,
     }
 
-    impl TryFrom<Value<'_>> for PageResultEnd {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for PageResultEnd {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::None,
                 1 => Self::Done,
                 2 => Self::Same,
@@ -8494,8 +8428,9 @@ pub mod oxi {
                 4 => Self::OtherCard,
                 5 => Self::OtherKind,
                 6 => Self::NoChange,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -8516,11 +8451,9 @@ pub mod oxi {
         ForGood = 6,
     }
 
-    impl TryFrom<Value<'_>> for PageResultWhy {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for PageResultWhy {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::NotSaid,
                 1 => Self::Password,
                 2 => Self::Locked,
@@ -8528,8 +8461,9 @@ pub mod oxi {
                 4 => Self::NoSuchPage,
                 5 => Self::Hidden,
                 6 => Self::ForGood,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -8602,11 +8536,9 @@ pub mod oxi {
         Ground = 8,
     }
 
-    impl TryFrom<Value<'_>> for PinsLookResultDoes {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for PinsLookResultDoes {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Unknown,
                 1 => Self::Free,
                 2 => Self::High,
@@ -8616,8 +8548,9 @@ pub mod oxi {
                 6 => Self::PowerOn,
                 7 => Self::PowerOff,
                 8 => Self::Ground,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -8713,15 +8646,14 @@ pub mod oxi {
         ThreeVolts = 1,
     }
 
-    impl TryFrom<Value<'_>> for PinsPowerRail {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for PinsPowerRail {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::FiveVolts,
                 1 => Self::ThreeVolts,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -8756,17 +8688,16 @@ pub mod oxi {
         Charging = 3,
     }
 
-    impl TryFrom<Value<'_>> for PinsPowerResultFault {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for PinsPowerResultFault {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::None,
                 1 => Self::TooMuchCurrent,
                 2 => Self::BatteryLow,
                 3 => Self::Charging,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -8807,16 +8738,15 @@ pub mod oxi {
         Down = 2,
     }
 
-    impl TryFrom<Value<'_>> for PinsWatchPull {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for PinsWatchPull {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::None,
                 1 => Self::Up,
                 2 => Self::Down,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -8891,15 +8821,14 @@ pub mod oxi {
         Pins1516 = 1,
     }
 
-    impl TryFrom<Value<'_>> for SerialOpenPort {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for SerialOpenPort {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Pins1314,
                 1 => Self::Pins1516,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -8916,11 +8845,9 @@ pub mod oxi {
         F8n2 = 6,
     }
 
-    impl TryFrom<Value<'_>> for SerialOpenFormat {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for SerialOpenFormat {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Computer,
                 1 => Self::F8n1,
                 2 => Self::F8e1,
@@ -8928,8 +8855,9 @@ pub mod oxi {
                 4 => Self::F7e1,
                 5 => Self::F7o1,
                 6 => Self::F8n2,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -8943,17 +8871,16 @@ pub mod oxi {
         Pins1615 = 3,
     }
 
-    impl TryFrom<Value<'_>> for SerialOpenLines {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for SerialOpenLines {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::None,
                 1 => Self::Pins23,
                 2 => Self::Pins67,
                 3 => Self::Pins1615,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -9058,16 +8985,15 @@ pub mod oxi {
         SendsHigh = 2,
     }
 
-    impl TryFrom<Value<'_>> for SerialWriteDirection {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for SerialWriteDirection {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::None,
                 1 => Self::SendsLow,
                 2 => Self::SendsHigh,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -9424,15 +9350,14 @@ pub mod oxi {
         Dallas = 1,
     }
 
-    impl TryFrom<Value<'_>> for DoorReadResultWay {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for DoorReadResultWay {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Wiegand,
                 1 => Self::Dallas,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -9445,16 +9370,15 @@ pub mod oxi {
         Wrong = 2,
     }
 
-    impl TryFrom<Value<'_>> for DoorReadResultCheck {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for DoorReadResultCheck {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::None,
                 1 => Self::Right,
                 2 => Self::Wrong,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -9498,16 +9422,15 @@ pub mod oxi {
         Pins1516 = 2,
     }
 
-    impl TryFrom<Value<'_>> for ModulesLookResultListens {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for ModulesLookResultListens {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Off,
                 1 => Self::Pins1314,
                 2 => Self::Pins1516,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -9526,18 +9449,17 @@ pub mod oxi {
         NoPower = 4,
     }
 
-    impl TryFrom<Value<'_>> for ModulesLookResultEnd {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for ModulesLookResultEnd {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::None,
                 1 => Self::Quiet,
                 2 => Self::Garbled,
                 3 => Self::LetGo,
                 4 => Self::NoPower,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -9701,11 +9623,9 @@ pub mod oxi {
         Keyboard = 10,
     }
 
-    impl TryFrom<Value<'_>> for ScreenKind {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for ScreenKind {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Drawing,
                 1 => Self::List,
                 2 => Self::Menu,
@@ -9717,8 +9637,9 @@ pub mod oxi {
                 8 => Self::Page,
                 9 => Self::Graph,
                 10 => Self::Keyboard,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -9735,19 +9656,18 @@ pub mod oxi {
         Asking = 5,
     }
 
-    impl TryFrom<Value<'_>> for ScreenSays {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for ScreenSays {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Nothing,
                 1 => Self::Working,
                 2 => Self::Listening,
                 3 => Self::Sending,
                 4 => Self::Critical,
                 5 => Self::Asking,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -9802,17 +9722,16 @@ pub mod oxi {
         PortraitFlipped = 3,
     }
 
-    impl TryFrom<Value<'_>> for ScreenImageResultTurn {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for ScreenImageResultTurn {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Landscape,
                 1 => Self::LandscapeFlipped,
                 2 => Self::Portrait,
                 3 => Self::PortraitFlipped,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -9880,19 +9799,18 @@ pub mod oxi {
         Back = 5,
     }
 
-    impl TryFrom<Value<'_>> for ScreenPressKey {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for ScreenPressKey {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Up,
                 1 => Self::Down,
                 2 => Self::Right,
                 3 => Self::Left,
                 4 => Self::Ok,
                 5 => Self::Back,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -10093,19 +10011,18 @@ pub mod oxi {
         Another = 5,
     }
 
-    impl TryFrom<Value<'_>> for ScriptRunResultEnd {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for ScriptRunResultEnd {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Runs,
                 1 => Self::Done,
                 2 => Self::Failed,
                 3 => Self::Ended,
                 4 => Self::Paused,
                 5 => Self::Another,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -11764,18 +11681,17 @@ pub mod oxi {
         Makes = 4,
     }
 
-    impl TryFrom<Value<'_>> for SubghzStepDoes {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for SubghzStepDoes {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Person,
                 1 => Self::Sends,
                 2 => Self::Hears,
                 3 => Self::Chooses,
                 4 => Self::Makes,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -11917,17 +11833,16 @@ pub mod oxi {
         Ibutton = 3,
     }
 
-    impl TryFrom<Value<'_>> for TagReadTechnology {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for TagReadTechnology {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Any,
                 1 => Self::Nfc,
                 2 => Self::Rfid,
                 3 => Self::Ibutton,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -11943,16 +11858,15 @@ pub mod oxi {
         Indala = 2,
     }
 
-    impl TryFrom<Value<'_>> for TagReadWay {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for TagReadWay {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::AnyWay,
                 1 => Self::Most,
                 2 => Self::Indala,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -12336,15 +12250,14 @@ pub mod oxi {
         Memory = 1,
     }
 
-    impl TryFrom<Value<'_>> for TagCopyPart {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for TagCopyPart {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Number,
                 1 => Self::Memory,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -12405,11 +12318,9 @@ pub mod oxi {
         NoChange = 6,
     }
 
-    impl TryFrom<Value<'_>> for TagCopyResultEnd {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for TagCopyResultEnd {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::None,
                 1 => Self::Copied,
                 2 => Self::Same,
@@ -12417,8 +12328,9 @@ pub mod oxi {
                 4 => Self::OtherCard,
                 5 => Self::OtherKind,
                 6 => Self::NoChange,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -12434,17 +12346,16 @@ pub mod oxi {
         NotTaken = 3,
     }
 
-    impl TryFrom<Value<'_>> for TagCopyResultWhy {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for TagCopyResultWhy {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::NotSaid,
                 1 => Self::Password,
                 2 => Self::Locked,
                 3 => Self::NotTaken,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -12807,17 +12718,16 @@ pub mod oxi {
         Protected = 3,
     }
 
-    impl TryFrom<Value<'_>> for TagReadResultMissingWhy {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for TagReadResultMissingWhy {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Unknown,
                 1 => Self::NoKey,
                 2 => Self::TagGone,
                 3 => Self::Protected,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -14084,69 +13994,69 @@ pub mod oxi {
 
         /// None for what belongs to no operation.
         pub const fn operation(&self) -> Option<Operation> {
-            Some(match self {
-                Self::Hello(_) => Operation::Hello,
-                Self::Pair(_) => Operation::Pair,
-                Self::Status(_) => Operation::Status,
-                Self::JobGet(_) => Operation::JobGet,
-                Self::JobStop(_) => Operation::JobStop,
-                Self::EventsFollow(_) => Operation::EventsFollow,
-                Self::EventsLeave => Operation::EventsLeave,
-                Self::HistoryRead(_) => Operation::HistoryRead,
-                Self::ScreenLook(_) => Operation::ScreenLook,
-                Self::ScreenImage(_) => Operation::ScreenImage,
-                Self::ScreenChoose(_) => Operation::ScreenChoose,
-                Self::ScreenPress(_) => Operation::ScreenPress,
-                Self::ScreenType(_) => Operation::ScreenType,
-                Self::ConnectionList(_) => Operation::ConnectionList,
-                Self::ConnectionLeave => Operation::ConnectionLeave,
-                Self::FindRead(_) => Operation::FindRead,
-                Self::FindStart(_) => Operation::FindStart,
-                Self::FindStop(_) => Operation::FindStop,
-                Self::FindSave(_) => Operation::FindSave,
-                Self::LoginRead(_) => Operation::LoginRead,
-                Self::LoginOpen(_) => Operation::LoginOpen,
-                Self::ScriptOutput(_) => Operation::ScriptOutput,
-                Self::SerialPass(_) => Operation::SerialPass,
-                Self::SettingsList(_) => Operation::SettingsList,
-                Self::SettingsGet(_) => Operation::SettingsGet,
-                Self::SettingsSet(_) => Operation::SettingsSet,
-                Self::AlarmList(_) => Operation::AlarmList,
-                Self::AlarmSave(_) => Operation::AlarmSave,
-                Self::AlarmDelete(_) => Operation::AlarmDelete,
-                Self::AlarmAnswer(_) => Operation::AlarmAnswer,
-                Self::DeviceOff => Operation::DeviceOff,
-                Self::FavoritesList(_) => Operation::FavoritesList,
-                Self::FavoritesAdd(_) => Operation::FavoritesAdd,
-                Self::FavoritesMove(_) => Operation::FavoritesMove,
-                Self::FavoritesRemove(_) => Operation::FavoritesRemove,
-                Self::MenuList(_) => Operation::MenuList,
-                Self::MenuAdd(_) => Operation::MenuAdd,
-                Self::MenuMove(_) => Operation::MenuMove,
-                Self::MenuRemove(_) => Operation::MenuRemove,
-                Self::MenuReset(_) => Operation::MenuReset,
-                Self::ArrowsList(_) => Operation::ArrowsList,
-                Self::ArrowsSet(_) => Operation::ArrowsSet,
-                Self::ArrowsReset(_) => Operation::ArrowsReset,
-                Self::HomeOpen(_) => Operation::HomeOpen,
-                Self::AppList(_) => Operation::AppList,
-                Self::AppFind(_) => Operation::AppFind,
-                Self::AppStatus(_) => Operation::AppStatus,
-                Self::AppExit(_) => Operation::AppExit,
-                Self::AppSignal(_) => Operation::AppSignal,
-                Self::LockRead(_) => Operation::LockRead,
-                Self::LockNow(_) => Operation::LockNow,
-                Self::LockOpen(_) => Operation::LockOpen,
-                Self::DolphinRead(_) => Operation::DolphinRead,
-                Self::DolphinSet(_) => Operation::DolphinSet,
-                Self::DolphinGoUp(_) => Operation::DolphinGoUp,
-                Self::NoticeList(_) => Operation::NoticeList,
-                Self::CrashList(_) => Operation::CrashList,
-                Self::CrashRead(_) => Operation::CrashRead,
-                Self::CrashDelete(_) => Operation::CrashDelete,
-                Self::NfcLog(_) => Operation::NfcLog,
-                _ => return None,
-            })
+            match self {
+                Self::Hello(_) => Some(Operation::Hello),
+                Self::Pair(_) => Some(Operation::Pair),
+                Self::Status(_) => Some(Operation::Status),
+                Self::JobGet(_) => Some(Operation::JobGet),
+                Self::JobStop(_) => Some(Operation::JobStop),
+                Self::EventsFollow(_) => Some(Operation::EventsFollow),
+                Self::EventsLeave => Some(Operation::EventsLeave),
+                Self::HistoryRead(_) => Some(Operation::HistoryRead),
+                Self::ScreenLook(_) => Some(Operation::ScreenLook),
+                Self::ScreenImage(_) => Some(Operation::ScreenImage),
+                Self::ScreenChoose(_) => Some(Operation::ScreenChoose),
+                Self::ScreenPress(_) => Some(Operation::ScreenPress),
+                Self::ScreenType(_) => Some(Operation::ScreenType),
+                Self::ConnectionList(_) => Some(Operation::ConnectionList),
+                Self::ConnectionLeave => Some(Operation::ConnectionLeave),
+                Self::FindRead(_) => Some(Operation::FindRead),
+                Self::FindStart(_) => Some(Operation::FindStart),
+                Self::FindStop(_) => Some(Operation::FindStop),
+                Self::FindSave(_) => Some(Operation::FindSave),
+                Self::LoginRead(_) => Some(Operation::LoginRead),
+                Self::LoginOpen(_) => Some(Operation::LoginOpen),
+                Self::ScriptOutput(_) => Some(Operation::ScriptOutput),
+                Self::SerialPass(_) => Some(Operation::SerialPass),
+                Self::SettingsList(_) => Some(Operation::SettingsList),
+                Self::SettingsGet(_) => Some(Operation::SettingsGet),
+                Self::SettingsSet(_) => Some(Operation::SettingsSet),
+                Self::AlarmList(_) => Some(Operation::AlarmList),
+                Self::AlarmSave(_) => Some(Operation::AlarmSave),
+                Self::AlarmDelete(_) => Some(Operation::AlarmDelete),
+                Self::AlarmAnswer(_) => Some(Operation::AlarmAnswer),
+                Self::DeviceOff => Some(Operation::DeviceOff),
+                Self::FavoritesList(_) => Some(Operation::FavoritesList),
+                Self::FavoritesAdd(_) => Some(Operation::FavoritesAdd),
+                Self::FavoritesMove(_) => Some(Operation::FavoritesMove),
+                Self::FavoritesRemove(_) => Some(Operation::FavoritesRemove),
+                Self::MenuList(_) => Some(Operation::MenuList),
+                Self::MenuAdd(_) => Some(Operation::MenuAdd),
+                Self::MenuMove(_) => Some(Operation::MenuMove),
+                Self::MenuRemove(_) => Some(Operation::MenuRemove),
+                Self::MenuReset(_) => Some(Operation::MenuReset),
+                Self::ArrowsList(_) => Some(Operation::ArrowsList),
+                Self::ArrowsSet(_) => Some(Operation::ArrowsSet),
+                Self::ArrowsReset(_) => Some(Operation::ArrowsReset),
+                Self::HomeOpen(_) => Some(Operation::HomeOpen),
+                Self::AppList(_) => Some(Operation::AppList),
+                Self::AppFind(_) => Some(Operation::AppFind),
+                Self::AppStatus(_) => Some(Operation::AppStatus),
+                Self::AppExit(_) => Some(Operation::AppExit),
+                Self::AppSignal(_) => Some(Operation::AppSignal),
+                Self::LockRead(_) => Some(Operation::LockRead),
+                Self::LockNow(_) => Some(Operation::LockNow),
+                Self::LockOpen(_) => Some(Operation::LockOpen),
+                Self::DolphinRead(_) => Some(Operation::DolphinRead),
+                Self::DolphinSet(_) => Some(Operation::DolphinSet),
+                Self::DolphinGoUp(_) => Some(Operation::DolphinGoUp),
+                Self::NoticeList(_) => Some(Operation::NoticeList),
+                Self::CrashList(_) => Some(Operation::CrashList),
+                Self::CrashRead(_) => Some(Operation::CrashRead),
+                Self::CrashDelete(_) => Some(Operation::CrashDelete),
+                Self::NfcLog(_) => Some(Operation::NfcLog),
+                _ => None,
+            }
         }
     }
 
@@ -14260,11 +14170,9 @@ pub mod oxi {
         PartMissing = 30,
     }
 
-    impl TryFrom<Value<'_>> for ProblemCode {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for ProblemCode {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::None,
                 1 => Self::Unsupported,
                 2 => Self::NotPaired,
@@ -14296,8 +14204,9 @@ pub mod oxi {
                 28 => Self::Silent,
                 29 => Self::FileInUse,
                 30 => Self::PartMissing,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -14312,16 +14221,15 @@ pub mod oxi {
         AfterChange = 2,
     }
 
-    impl TryFrom<Value<'_>> for ProblemRetry {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for ProblemRetry {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Never,
                 1 => Self::Later,
                 2 => Self::AfterChange,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -14342,19 +14250,18 @@ pub mod oxi {
         VibrationOff = 5,
     }
 
-    impl TryFrom<Value<'_>> for ProblemAbout {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for ProblemAbout {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Nothing,
                 1 => Self::WrongValue,
                 2 => Self::FreeName,
                 3 => Self::HeldBy,
                 4 => Self::SoundOff,
                 5 => Self::VibrationOff,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -14390,18 +14297,17 @@ pub mod oxi {
         App = 4,
     }
 
-    impl TryFrom<Value<'_>> for ActorWay {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for ActorWay {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Usb,
                 1 => Self::Bluetooth,
                 2 => Self::Header,
                 3 => Self::Simulator,
                 4 => Self::App,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -14596,18 +14502,17 @@ pub mod oxi {
         Failed = 4,
     }
 
-    impl TryFrom<Value<'_>> for JobState {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for JobState {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Running,
                 1 => Self::Stopping,
                 2 => Self::Done,
                 3 => Self::Stopped,
                 4 => Self::Failed,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -15774,144 +15679,144 @@ pub mod oxi {
 
         /// None for what belongs to no operation.
         pub const fn operation(&self) -> Option<Operation> {
-            Some(match self {
-                Self::TagRead(_) => Operation::TagRead,
-                Self::SignalSend(_) => Operation::SignalSend,
-                Self::CardFormat(_) => Operation::CardFormat,
-                Self::FileFind(_) => Operation::FileFind,
-                Self::FileTree(_) => Operation::FileTree,
-                Self::FileCopy(_) => Operation::FileCopy,
-                Self::FileMove(_) => Operation::FileMove,
-                Self::FileUnpack(_) => Operation::FileUnpack,
-                Self::FileDelete(_) => Operation::FileDelete,
-                Self::TrashList(_) => Operation::TrashList,
-                Self::TrashRestore(_) => Operation::TrashRestore,
-                Self::TrashEmpty(_) => Operation::TrashEmpty,
-                Self::FilePack(_) => Operation::FilePack,
-                Self::DiskLend(_) => Operation::DiskLend,
-                Self::DiskMake(_) => Operation::DiskMake,
-                Self::LookThemes(_) => Operation::LookThemes,
-                Self::LookCheck(_) => Operation::LookCheck,
-                Self::LookUse(_) => Operation::LookUse,
-                Self::AppGet(_) => Operation::AppGet,
-                Self::AppInstall(_) => Operation::AppInstall,
-                Self::AppDelete(_) => Operation::AppDelete,
-                Self::ConnectionForget => Operation::ConnectionForget,
-                Self::UpdateList(_) => Operation::UpdateList,
-                Self::UpdateCheck(_) => Operation::UpdateCheck,
-                Self::UpdateInstall(_) => Operation::UpdateInstall,
-                Self::UpdateRepair(_) => Operation::UpdateRepair,
-                Self::UpdateLast(_) => Operation::UpdateLast,
-                Self::SettingsSave(_) => Operation::SettingsSave,
-                Self::SettingsRestore(_) => Operation::SettingsRestore,
-                Self::DeviceRecovery => Operation::DeviceRecovery,
-                Self::PartsList(_) => Operation::PartsList,
-                Self::PartsRepair(_) => Operation::PartsRepair,
-                Self::BadusbCheck(_) => Operation::BadusbCheck,
-                Self::BadusbType(_) => Operation::BadusbType,
-                Self::BadusbLayouts(_) => Operation::BadusbLayouts,
-                Self::BadusbAssign(_) => Operation::BadusbAssign,
-                Self::BadusbShuffle(_) => Operation::BadusbShuffle,
-                Self::ScriptRun(_) => Operation::ScriptRun,
-                Self::ScriptTry(_) => Operation::ScriptTry,
-                Self::ScriptGoOn(_) => Operation::ScriptGoOn,
-                Self::ScriptEnd(_) => Operation::ScriptEnd,
-                Self::ScriptList(_) => Operation::ScriptList,
-                Self::ScriptCheck(_) => Operation::ScriptCheck,
-                Self::ComputerConnect(_) => Operation::ComputerConnect,
-                Self::ComputerPress(_) => Operation::ComputerPress,
-                Self::ComputerType(_) => Operation::ComputerType,
-                Self::ComputerPoint => Operation::ComputerPoint,
-                Self::ComputerClick(_) => Operation::ComputerClick,
-                Self::ComputerKeepAwake(_) => Operation::ComputerKeepAwake,
-                Self::MeetingPress => Operation::MeetingPress,
-                Self::ComputerRead(_) => Operation::ComputerRead,
-                Self::ComputerLeave => Operation::ComputerLeave,
-                Self::PinsLook(_) => Operation::PinsLook,
-                Self::PinsSet(_) => Operation::PinsSet,
-                Self::PinsPower(_) => Operation::PinsPower,
-                Self::PinsWatch(_) => Operation::PinsWatch,
-                Self::SerialOpen(_) => Operation::SerialOpen,
-                Self::ChipsFind(_) => Operation::ChipsFind,
-                Self::ChipsRead(_) => Operation::ChipsRead,
-                Self::ChipsWrite(_) => Operation::ChipsWrite,
-                Self::SfpRead(_) => Operation::SfpRead,
-                Self::DoorRead(_) => Operation::DoorRead,
-                Self::ModulesLook(_) => Operation::ModulesLook,
-                Self::SerialWrite(_) => Operation::SerialWrite,
-                Self::SerialRead(_) => Operation::SerialRead,
-                Self::BatteryRead(_) => Operation::BatteryRead,
-                Self::CardRead(_) => Operation::CardRead,
-                Self::CardRelease(_) => Operation::CardRelease,
-                Self::CardUse(_) => Operation::CardUse,
-                Self::CardMeasure(_) => Operation::CardMeasure,
-                Self::DeviceReset => Operation::DeviceReset,
-                Self::DeviceWipe => Operation::DeviceWipe,
-                Self::TagFacts(_) => Operation::TagFacts,
-                Self::TagSave(_) => Operation::TagSave,
-                Self::TagEdit(_) => Operation::TagEdit,
-                Self::TagContents(_) => Operation::TagContents,
-                Self::TagUse(_) => Operation::TagUse,
-                Self::TagCopy(_) => Operation::TagCopy,
-                Self::IbuttonKinds(_) => Operation::IbuttonKinds,
-                Self::IbuttonSearch(_) => Operation::IbuttonSearch,
-                Self::RfidKinds(_) => Operation::RfidKinds,
-                Self::RfidUnlock(_) => Operation::RfidUnlock,
-                Self::RfidRecord(_) => Operation::RfidRecord,
-                Self::RfidSend(_) => Operation::RfidSend,
-                Self::RfidAnalyze(_) => Operation::RfidAnalyze,
-                Self::SubghzListen(_) => Operation::SubghzListen,
-                Self::SubghzFacts(_) => Operation::SubghzFacts,
-                Self::SubghzSave => Operation::SubghzSave,
-                Self::SubghzEdit(_) => Operation::SubghzEdit,
-                Self::SubghzRecord(_) => Operation::SubghzRecord,
-                Self::SubghzDecode(_) => Operation::SubghzDecode,
-                Self::SubghzFrequencies(_) => Operation::SubghzFrequencies,
-                Self::SubghzFind(_) => Operation::SubghzFind,
-                Self::SubghzRepeat(_) => Operation::SubghzRepeat,
-                Self::SubghzStatus(_) => Operation::SubghzStatus,
-                Self::SubghzKinds(_) => Operation::SubghzKinds,
-                Self::SubghzCreate(_) => Operation::SubghzCreate,
-                Self::SubghzSteps(_) => Operation::SubghzSteps,
-                Self::SubghzRegion(_) => Operation::SubghzRegion,
-                Self::SubghzEncrypt(_) => Operation::SubghzEncrypt,
-                Self::SubghzKeep(_) => Operation::SubghzKeep,
-                Self::SubghzSend(_) => Operation::SubghzSend,
-                Self::RegistersRead(_) => Operation::RegistersRead,
-                Self::MemoryRead(_) => Operation::MemoryRead,
-                Self::TasksRead(_) => Operation::TasksRead,
-                Self::LogRead(_) => Operation::LogRead,
-                Self::LightSet => Operation::LightSet,
-                Self::VibrationSet => Operation::VibrationSet,
-                Self::SoundPlay(_) => Operation::SoundPlay,
-                Self::KeysFollow(_) => Operation::KeysFollow,
-                Self::DisplayTest(_) => Operation::DisplayTest,
-                Self::RadioListen(_) => Operation::RadioListen,
-                Self::RadioSend(_) => Operation::RadioSend,
-                Self::InfraredTest(_) => Operation::InfraredTest,
-                Self::FieldSet(_) => Operation::FieldSet,
-                Self::UsbLook(_) => Operation::UsbLook,
-                Self::UsbSet(_) => Operation::UsbSet,
-                Self::CardFollow(_) => Operation::CardFollow,
-                Self::AppStart(_) => Operation::AppStart,
-                Self::InfraredFacts(_) => Operation::InfraredFacts,
-                Self::InfraredSend(_) => Operation::InfraredSend,
-                Self::InfraredTry(_) => Operation::InfraredTry,
-                Self::InfraredListen(_) => Operation::InfraredListen,
-                Self::InfraredSave(_) => Operation::InfraredSave,
-                Self::InfraredEdit(_) => Operation::InfraredEdit,
-                Self::InfraredLibraries(_) => Operation::InfraredLibraries,
-                Self::NfcUndo(_) => Operation::NfcUndo,
-                Self::NfcKinds(_) => Operation::NfcKinds,
-                Self::NfcEdit(_) => Operation::NfcEdit,
-                Self::NfcOpen(_) => Operation::NfcOpen,
-                Self::NfcListen(_) => Operation::NfcListen,
-                Self::NfcScan(_) => Operation::NfcScan,
-                Self::NfcSend(_) => Operation::NfcSend,
-                Self::PageRead(_) => Operation::PageRead,
-                Self::PageWrite(_) => Operation::PageWrite,
-                _ => return None,
-            })
+            match self {
+                Self::TagRead(_) => Some(Operation::TagRead),
+                Self::SignalSend(_) => Some(Operation::SignalSend),
+                Self::CardFormat(_) => Some(Operation::CardFormat),
+                Self::FileFind(_) => Some(Operation::FileFind),
+                Self::FileTree(_) => Some(Operation::FileTree),
+                Self::FileCopy(_) => Some(Operation::FileCopy),
+                Self::FileMove(_) => Some(Operation::FileMove),
+                Self::FileUnpack(_) => Some(Operation::FileUnpack),
+                Self::FileDelete(_) => Some(Operation::FileDelete),
+                Self::TrashList(_) => Some(Operation::TrashList),
+                Self::TrashRestore(_) => Some(Operation::TrashRestore),
+                Self::TrashEmpty(_) => Some(Operation::TrashEmpty),
+                Self::FilePack(_) => Some(Operation::FilePack),
+                Self::DiskLend(_) => Some(Operation::DiskLend),
+                Self::DiskMake(_) => Some(Operation::DiskMake),
+                Self::LookThemes(_) => Some(Operation::LookThemes),
+                Self::LookCheck(_) => Some(Operation::LookCheck),
+                Self::LookUse(_) => Some(Operation::LookUse),
+                Self::AppGet(_) => Some(Operation::AppGet),
+                Self::AppInstall(_) => Some(Operation::AppInstall),
+                Self::AppDelete(_) => Some(Operation::AppDelete),
+                Self::ConnectionForget => Some(Operation::ConnectionForget),
+                Self::UpdateList(_) => Some(Operation::UpdateList),
+                Self::UpdateCheck(_) => Some(Operation::UpdateCheck),
+                Self::UpdateInstall(_) => Some(Operation::UpdateInstall),
+                Self::UpdateRepair(_) => Some(Operation::UpdateRepair),
+                Self::UpdateLast(_) => Some(Operation::UpdateLast),
+                Self::SettingsSave(_) => Some(Operation::SettingsSave),
+                Self::SettingsRestore(_) => Some(Operation::SettingsRestore),
+                Self::DeviceRecovery => Some(Operation::DeviceRecovery),
+                Self::PartsList(_) => Some(Operation::PartsList),
+                Self::PartsRepair(_) => Some(Operation::PartsRepair),
+                Self::BadusbCheck(_) => Some(Operation::BadusbCheck),
+                Self::BadusbType(_) => Some(Operation::BadusbType),
+                Self::BadusbLayouts(_) => Some(Operation::BadusbLayouts),
+                Self::BadusbAssign(_) => Some(Operation::BadusbAssign),
+                Self::BadusbShuffle(_) => Some(Operation::BadusbShuffle),
+                Self::ScriptRun(_) => Some(Operation::ScriptRun),
+                Self::ScriptTry(_) => Some(Operation::ScriptTry),
+                Self::ScriptGoOn(_) => Some(Operation::ScriptGoOn),
+                Self::ScriptEnd(_) => Some(Operation::ScriptEnd),
+                Self::ScriptList(_) => Some(Operation::ScriptList),
+                Self::ScriptCheck(_) => Some(Operation::ScriptCheck),
+                Self::ComputerConnect(_) => Some(Operation::ComputerConnect),
+                Self::ComputerPress(_) => Some(Operation::ComputerPress),
+                Self::ComputerType(_) => Some(Operation::ComputerType),
+                Self::ComputerPoint => Some(Operation::ComputerPoint),
+                Self::ComputerClick(_) => Some(Operation::ComputerClick),
+                Self::ComputerKeepAwake(_) => Some(Operation::ComputerKeepAwake),
+                Self::MeetingPress => Some(Operation::MeetingPress),
+                Self::ComputerRead(_) => Some(Operation::ComputerRead),
+                Self::ComputerLeave => Some(Operation::ComputerLeave),
+                Self::PinsLook(_) => Some(Operation::PinsLook),
+                Self::PinsSet(_) => Some(Operation::PinsSet),
+                Self::PinsPower(_) => Some(Operation::PinsPower),
+                Self::PinsWatch(_) => Some(Operation::PinsWatch),
+                Self::SerialOpen(_) => Some(Operation::SerialOpen),
+                Self::ChipsFind(_) => Some(Operation::ChipsFind),
+                Self::ChipsRead(_) => Some(Operation::ChipsRead),
+                Self::ChipsWrite(_) => Some(Operation::ChipsWrite),
+                Self::SfpRead(_) => Some(Operation::SfpRead),
+                Self::DoorRead(_) => Some(Operation::DoorRead),
+                Self::ModulesLook(_) => Some(Operation::ModulesLook),
+                Self::SerialWrite(_) => Some(Operation::SerialWrite),
+                Self::SerialRead(_) => Some(Operation::SerialRead),
+                Self::BatteryRead(_) => Some(Operation::BatteryRead),
+                Self::CardRead(_) => Some(Operation::CardRead),
+                Self::CardRelease(_) => Some(Operation::CardRelease),
+                Self::CardUse(_) => Some(Operation::CardUse),
+                Self::CardMeasure(_) => Some(Operation::CardMeasure),
+                Self::DeviceReset => Some(Operation::DeviceReset),
+                Self::DeviceWipe => Some(Operation::DeviceWipe),
+                Self::TagFacts(_) => Some(Operation::TagFacts),
+                Self::TagSave(_) => Some(Operation::TagSave),
+                Self::TagEdit(_) => Some(Operation::TagEdit),
+                Self::TagContents(_) => Some(Operation::TagContents),
+                Self::TagUse(_) => Some(Operation::TagUse),
+                Self::TagCopy(_) => Some(Operation::TagCopy),
+                Self::IbuttonKinds(_) => Some(Operation::IbuttonKinds),
+                Self::IbuttonSearch(_) => Some(Operation::IbuttonSearch),
+                Self::RfidKinds(_) => Some(Operation::RfidKinds),
+                Self::RfidUnlock(_) => Some(Operation::RfidUnlock),
+                Self::RfidRecord(_) => Some(Operation::RfidRecord),
+                Self::RfidSend(_) => Some(Operation::RfidSend),
+                Self::RfidAnalyze(_) => Some(Operation::RfidAnalyze),
+                Self::SubghzListen(_) => Some(Operation::SubghzListen),
+                Self::SubghzFacts(_) => Some(Operation::SubghzFacts),
+                Self::SubghzSave => Some(Operation::SubghzSave),
+                Self::SubghzEdit(_) => Some(Operation::SubghzEdit),
+                Self::SubghzRecord(_) => Some(Operation::SubghzRecord),
+                Self::SubghzDecode(_) => Some(Operation::SubghzDecode),
+                Self::SubghzFrequencies(_) => Some(Operation::SubghzFrequencies),
+                Self::SubghzFind(_) => Some(Operation::SubghzFind),
+                Self::SubghzRepeat(_) => Some(Operation::SubghzRepeat),
+                Self::SubghzStatus(_) => Some(Operation::SubghzStatus),
+                Self::SubghzKinds(_) => Some(Operation::SubghzKinds),
+                Self::SubghzCreate(_) => Some(Operation::SubghzCreate),
+                Self::SubghzSteps(_) => Some(Operation::SubghzSteps),
+                Self::SubghzRegion(_) => Some(Operation::SubghzRegion),
+                Self::SubghzEncrypt(_) => Some(Operation::SubghzEncrypt),
+                Self::SubghzKeep(_) => Some(Operation::SubghzKeep),
+                Self::SubghzSend(_) => Some(Operation::SubghzSend),
+                Self::RegistersRead(_) => Some(Operation::RegistersRead),
+                Self::MemoryRead(_) => Some(Operation::MemoryRead),
+                Self::TasksRead(_) => Some(Operation::TasksRead),
+                Self::LogRead(_) => Some(Operation::LogRead),
+                Self::LightSet => Some(Operation::LightSet),
+                Self::VibrationSet => Some(Operation::VibrationSet),
+                Self::SoundPlay(_) => Some(Operation::SoundPlay),
+                Self::KeysFollow(_) => Some(Operation::KeysFollow),
+                Self::DisplayTest(_) => Some(Operation::DisplayTest),
+                Self::RadioListen(_) => Some(Operation::RadioListen),
+                Self::RadioSend(_) => Some(Operation::RadioSend),
+                Self::InfraredTest(_) => Some(Operation::InfraredTest),
+                Self::FieldSet(_) => Some(Operation::FieldSet),
+                Self::UsbLook(_) => Some(Operation::UsbLook),
+                Self::UsbSet(_) => Some(Operation::UsbSet),
+                Self::CardFollow(_) => Some(Operation::CardFollow),
+                Self::AppStart(_) => Some(Operation::AppStart),
+                Self::InfraredFacts(_) => Some(Operation::InfraredFacts),
+                Self::InfraredSend(_) => Some(Operation::InfraredSend),
+                Self::InfraredTry(_) => Some(Operation::InfraredTry),
+                Self::InfraredListen(_) => Some(Operation::InfraredListen),
+                Self::InfraredSave(_) => Some(Operation::InfraredSave),
+                Self::InfraredEdit(_) => Some(Operation::InfraredEdit),
+                Self::InfraredLibraries(_) => Some(Operation::InfraredLibraries),
+                Self::NfcUndo(_) => Some(Operation::NfcUndo),
+                Self::NfcKinds(_) => Some(Operation::NfcKinds),
+                Self::NfcEdit(_) => Some(Operation::NfcEdit),
+                Self::NfcOpen(_) => Some(Operation::NfcOpen),
+                Self::NfcListen(_) => Some(Operation::NfcListen),
+                Self::NfcScan(_) => Some(Operation::NfcScan),
+                Self::NfcSend(_) => Some(Operation::NfcSend),
+                Self::PageRead(_) => Some(Operation::PageRead),
+                Self::PageWrite(_) => Some(Operation::PageWrite),
+                _ => None,
+            }
         }
     }
 
@@ -16038,16 +15943,15 @@ pub mod oxi {
         Arrows = 2,
     }
 
-    impl TryFrom<Value<'_>> for EventHomeChangedList {
-        type Error = Broken;
-
-        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
-            Ok(match value.number()? {
+    impl Choice for EventHomeChangedList {
+        fn choose(&mut self, number: u32) -> bool {
+            *self = match number {
                 0 => Self::Favorites,
                 1 => Self::Menu,
                 2 => Self::Arrows,
-                _ => return Err(Broken::Value),
-            })
+                _ => return false,
+            };
+            true
         }
     }
 
@@ -16865,204 +16769,204 @@ pub mod oxi {
         /// The same of one whose fields were read.
         #[inline(never)]
         const fn operation_read(&self) -> Option<Operation> {
-            Some(match self {
-                Self::Unknown | Self::Unread(..) => return None,
-                Self::Hello(_) => Operation::Hello,
-                Self::Pair(_) => Operation::Pair,
-                Self::Status => Operation::Status,
-                Self::JobGet(_) => Operation::JobGet,
-                Self::JobStop(_) => Operation::JobStop,
-                Self::EventsFollow(_) => Operation::EventsFollow,
-                Self::EventsLeave => Operation::EventsLeave,
-                Self::HistoryRead(_) => Operation::HistoryRead,
-                Self::ScreenLook(_) => Operation::ScreenLook,
-                Self::ScreenImage => Operation::ScreenImage,
-                Self::ScreenChoose(_) => Operation::ScreenChoose,
-                Self::ScreenPress(_) => Operation::ScreenPress,
-                Self::TagRead(_) => Operation::TagRead,
-                Self::SignalSend(_) => Operation::SignalSend,
-                Self::CardFormat(_) => Operation::CardFormat,
-                Self::ScreenType(_) => Operation::ScreenType,
-                Self::FileFind(_) => Operation::FileFind,
-                Self::FileTree(_) => Operation::FileTree,
-                Self::FileCopy(_) => Operation::FileCopy,
-                Self::FileMove(_) => Operation::FileMove,
-                Self::FileUnpack(_) => Operation::FileUnpack,
-                Self::FileDelete(_) => Operation::FileDelete,
-                Self::TrashList(_) => Operation::TrashList,
-                Self::TrashRestore(_) => Operation::TrashRestore,
-                Self::TrashEmpty(_) => Operation::TrashEmpty,
-                Self::FilePack(_) => Operation::FilePack,
-                Self::DiskLend(_) => Operation::DiskLend,
-                Self::DiskMake(_) => Operation::DiskMake,
-                Self::LookThemes(_) => Operation::LookThemes,
-                Self::LookCheck(_) => Operation::LookCheck,
-                Self::LookUse(_) => Operation::LookUse,
-                Self::AppGet(_) => Operation::AppGet,
-                Self::AppInstall(_) => Operation::AppInstall,
-                Self::AppDelete(_) => Operation::AppDelete,
-                Self::ConnectionList(_) => Operation::ConnectionList,
-                Self::ConnectionLeave => Operation::ConnectionLeave,
-                Self::ConnectionForget(_) => Operation::ConnectionForget,
-                Self::UpdateList(_) => Operation::UpdateList,
-                Self::UpdateCheck(_) => Operation::UpdateCheck,
-                Self::UpdateInstall(_) => Operation::UpdateInstall,
-                Self::UpdateRepair(_) => Operation::UpdateRepair,
-                Self::UpdateLast => Operation::UpdateLast,
-                Self::SettingsSave(_) => Operation::SettingsSave,
-                Self::SettingsRestore(_) => Operation::SettingsRestore,
-                Self::DeviceRecovery(_) => Operation::DeviceRecovery,
-                Self::PartsList => Operation::PartsList,
-                Self::PartsRepair(_) => Operation::PartsRepair,
-                Self::FindRead => Operation::FindRead,
-                Self::FindStart => Operation::FindStart,
-                Self::FindStop => Operation::FindStop,
-                Self::FindSave(_) => Operation::FindSave,
-                Self::LoginRead => Operation::LoginRead,
-                Self::LoginOpen => Operation::LoginOpen,
-                Self::BadusbCheck(_) => Operation::BadusbCheck,
-                Self::BadusbType(_) => Operation::BadusbType,
-                Self::BadusbLayouts => Operation::BadusbLayouts,
-                Self::BadusbAssign(_) => Operation::BadusbAssign,
-                Self::BadusbShuffle => Operation::BadusbShuffle,
-                Self::ScriptRun(_) => Operation::ScriptRun,
-                Self::ScriptTry(_) => Operation::ScriptTry,
-                Self::ScriptGoOn(_) => Operation::ScriptGoOn,
-                Self::ScriptEnd => Operation::ScriptEnd,
-                Self::ScriptList(_) => Operation::ScriptList,
-                Self::ScriptCheck(_) => Operation::ScriptCheck,
-                Self::ScriptOutput => Operation::ScriptOutput,
-                Self::ComputerConnect(_) => Operation::ComputerConnect,
-                Self::ComputerPress(_) => Operation::ComputerPress,
-                Self::ComputerType(_) => Operation::ComputerType,
-                Self::ComputerPoint(_) => Operation::ComputerPoint,
-                Self::ComputerClick(_) => Operation::ComputerClick,
-                Self::ComputerKeepAwake(_) => Operation::ComputerKeepAwake,
-                Self::MeetingPress(_) => Operation::MeetingPress,
-                Self::ComputerRead => Operation::ComputerRead,
-                Self::ComputerLeave => Operation::ComputerLeave,
-                Self::PinsLook => Operation::PinsLook,
-                Self::PinsSet(_) => Operation::PinsSet,
-                Self::PinsPower(_) => Operation::PinsPower,
-                Self::PinsWatch(_) => Operation::PinsWatch,
-                Self::SerialOpen(_) => Operation::SerialOpen,
-                Self::ChipsFind => Operation::ChipsFind,
-                Self::ChipsRead(_) => Operation::ChipsRead,
-                Self::ChipsWrite(_) => Operation::ChipsWrite,
-                Self::SfpRead => Operation::SfpRead,
-                Self::DoorRead(_) => Operation::DoorRead,
-                Self::ModulesLook => Operation::ModulesLook,
-                Self::SerialWrite(_) => Operation::SerialWrite,
-                Self::SerialRead(_) => Operation::SerialRead,
-                Self::SerialPass(_) => Operation::SerialPass,
-                Self::SettingsList(_) => Operation::SettingsList,
-                Self::SettingsGet(_) => Operation::SettingsGet,
-                Self::SettingsSet(_) => Operation::SettingsSet,
-                Self::AlarmList => Operation::AlarmList,
-                Self::AlarmSave(_) => Operation::AlarmSave,
-                Self::AlarmDelete(_) => Operation::AlarmDelete,
-                Self::AlarmAnswer(_) => Operation::AlarmAnswer,
-                Self::DeviceOff => Operation::DeviceOff,
-                Self::BatteryRead => Operation::BatteryRead,
-                Self::CardRead => Operation::CardRead,
-                Self::CardRelease => Operation::CardRelease,
-                Self::CardUse => Operation::CardUse,
-                Self::CardMeasure => Operation::CardMeasure,
-                Self::DeviceReset => Operation::DeviceReset,
-                Self::DeviceWipe => Operation::DeviceWipe,
-                Self::TagFacts(_) => Operation::TagFacts,
-                Self::TagSave(_) => Operation::TagSave,
-                Self::TagEdit(_) => Operation::TagEdit,
-                Self::TagContents(_) => Operation::TagContents,
-                Self::TagUse(_) => Operation::TagUse,
-                Self::TagCopy(_) => Operation::TagCopy,
-                Self::IbuttonKinds => Operation::IbuttonKinds,
-                Self::IbuttonSearch(_) => Operation::IbuttonSearch,
-                Self::RfidKinds(_) => Operation::RfidKinds,
-                Self::RfidUnlock(_) => Operation::RfidUnlock,
-                Self::RfidRecord(_) => Operation::RfidRecord,
-                Self::RfidSend(_) => Operation::RfidSend,
-                Self::RfidAnalyze(_) => Operation::RfidAnalyze,
-                Self::SubghzListen(_) => Operation::SubghzListen,
-                Self::SubghzFacts(_) => Operation::SubghzFacts,
-                Self::SubghzSave(_) => Operation::SubghzSave,
-                Self::SubghzEdit(_) => Operation::SubghzEdit,
-                Self::SubghzRecord(_) => Operation::SubghzRecord,
-                Self::SubghzDecode(_) => Operation::SubghzDecode,
-                Self::SubghzFrequencies(_) => Operation::SubghzFrequencies,
-                Self::SubghzFind(_) => Operation::SubghzFind,
-                Self::SubghzRepeat(_) => Operation::SubghzRepeat,
-                Self::SubghzStatus => Operation::SubghzStatus,
-                Self::SubghzKinds(_) => Operation::SubghzKinds,
-                Self::SubghzCreate(_) => Operation::SubghzCreate,
-                Self::SubghzSteps(_) => Operation::SubghzSteps,
-                Self::SubghzRegion => Operation::SubghzRegion,
-                Self::SubghzEncrypt(_) => Operation::SubghzEncrypt,
-                Self::SubghzKeep(_) => Operation::SubghzKeep,
-                Self::SubghzSend(_) => Operation::SubghzSend,
-                Self::RegistersRead(_) => Operation::RegistersRead,
-                Self::MemoryRead => Operation::MemoryRead,
-                Self::TasksRead(_) => Operation::TasksRead,
-                Self::LogRead(_) => Operation::LogRead,
-                Self::LightSet(_) => Operation::LightSet,
-                Self::VibrationSet(_) => Operation::VibrationSet,
-                Self::SoundPlay(_) => Operation::SoundPlay,
-                Self::KeysFollow(_) => Operation::KeysFollow,
-                Self::DisplayTest(_) => Operation::DisplayTest,
-                Self::RadioListen(_) => Operation::RadioListen,
-                Self::RadioSend(_) => Operation::RadioSend,
-                Self::InfraredTest => Operation::InfraredTest,
-                Self::FieldSet(_) => Operation::FieldSet,
-                Self::UsbLook => Operation::UsbLook,
-                Self::UsbSet(_) => Operation::UsbSet,
-                Self::CardFollow(_) => Operation::CardFollow,
-                Self::FavoritesList(_) => Operation::FavoritesList,
-                Self::FavoritesAdd(_) => Operation::FavoritesAdd,
-                Self::FavoritesMove(_) => Operation::FavoritesMove,
-                Self::FavoritesRemove(_) => Operation::FavoritesRemove,
-                Self::MenuList(_) => Operation::MenuList,
-                Self::MenuAdd(_) => Operation::MenuAdd,
-                Self::MenuMove(_) => Operation::MenuMove,
-                Self::MenuRemove(_) => Operation::MenuRemove,
-                Self::MenuReset(_) => Operation::MenuReset,
-                Self::ArrowsList => Operation::ArrowsList,
-                Self::ArrowsSet(_) => Operation::ArrowsSet,
-                Self::ArrowsReset => Operation::ArrowsReset,
-                Self::HomeOpen(_) => Operation::HomeOpen,
-                Self::AppList(_) => Operation::AppList,
-                Self::AppFind(_) => Operation::AppFind,
-                Self::AppStart(_) => Operation::AppStart,
-                Self::AppStatus => Operation::AppStatus,
-                Self::AppExit => Operation::AppExit,
-                Self::AppSignal(_) => Operation::AppSignal,
-                Self::LockRead => Operation::LockRead,
-                Self::LockNow(_) => Operation::LockNow,
-                Self::LockOpen => Operation::LockOpen,
-                Self::DolphinRead => Operation::DolphinRead,
-                Self::DolphinSet(_) => Operation::DolphinSet,
-                Self::DolphinGoUp => Operation::DolphinGoUp,
-                Self::NoticeList => Operation::NoticeList,
-                Self::CrashList(_) => Operation::CrashList,
-                Self::CrashRead(_) => Operation::CrashRead,
-                Self::CrashDelete(_) => Operation::CrashDelete,
-                Self::InfraredFacts(_) => Operation::InfraredFacts,
-                Self::InfraredSend(_) => Operation::InfraredSend,
-                Self::InfraredTry(_) => Operation::InfraredTry,
-                Self::InfraredListen(_) => Operation::InfraredListen,
-                Self::InfraredSave(_) => Operation::InfraredSave,
-                Self::InfraredEdit(_) => Operation::InfraredEdit,
-                Self::InfraredLibraries(_) => Operation::InfraredLibraries,
-                Self::NfcUndo(_) => Operation::NfcUndo,
-                Self::NfcKinds => Operation::NfcKinds,
-                Self::NfcEdit(_) => Operation::NfcEdit,
-                Self::NfcLog => Operation::NfcLog,
-                Self::NfcOpen(_) => Operation::NfcOpen,
-                Self::NfcListen(_) => Operation::NfcListen,
-                Self::NfcScan(_) => Operation::NfcScan,
-                Self::NfcSend(_) => Operation::NfcSend,
-                Self::PageRead(_) => Operation::PageRead,
-                Self::PageWrite(_) => Operation::PageWrite,
-            })
+            match self {
+                Self::Unknown | Self::Unread(..) => None,
+                Self::Hello(_) => Some(Operation::Hello),
+                Self::Pair(_) => Some(Operation::Pair),
+                Self::Status => Some(Operation::Status),
+                Self::JobGet(_) => Some(Operation::JobGet),
+                Self::JobStop(_) => Some(Operation::JobStop),
+                Self::EventsFollow(_) => Some(Operation::EventsFollow),
+                Self::EventsLeave => Some(Operation::EventsLeave),
+                Self::HistoryRead(_) => Some(Operation::HistoryRead),
+                Self::ScreenLook(_) => Some(Operation::ScreenLook),
+                Self::ScreenImage => Some(Operation::ScreenImage),
+                Self::ScreenChoose(_) => Some(Operation::ScreenChoose),
+                Self::ScreenPress(_) => Some(Operation::ScreenPress),
+                Self::TagRead(_) => Some(Operation::TagRead),
+                Self::SignalSend(_) => Some(Operation::SignalSend),
+                Self::CardFormat(_) => Some(Operation::CardFormat),
+                Self::ScreenType(_) => Some(Operation::ScreenType),
+                Self::FileFind(_) => Some(Operation::FileFind),
+                Self::FileTree(_) => Some(Operation::FileTree),
+                Self::FileCopy(_) => Some(Operation::FileCopy),
+                Self::FileMove(_) => Some(Operation::FileMove),
+                Self::FileUnpack(_) => Some(Operation::FileUnpack),
+                Self::FileDelete(_) => Some(Operation::FileDelete),
+                Self::TrashList(_) => Some(Operation::TrashList),
+                Self::TrashRestore(_) => Some(Operation::TrashRestore),
+                Self::TrashEmpty(_) => Some(Operation::TrashEmpty),
+                Self::FilePack(_) => Some(Operation::FilePack),
+                Self::DiskLend(_) => Some(Operation::DiskLend),
+                Self::DiskMake(_) => Some(Operation::DiskMake),
+                Self::LookThemes(_) => Some(Operation::LookThemes),
+                Self::LookCheck(_) => Some(Operation::LookCheck),
+                Self::LookUse(_) => Some(Operation::LookUse),
+                Self::AppGet(_) => Some(Operation::AppGet),
+                Self::AppInstall(_) => Some(Operation::AppInstall),
+                Self::AppDelete(_) => Some(Operation::AppDelete),
+                Self::ConnectionList(_) => Some(Operation::ConnectionList),
+                Self::ConnectionLeave => Some(Operation::ConnectionLeave),
+                Self::ConnectionForget(_) => Some(Operation::ConnectionForget),
+                Self::UpdateList(_) => Some(Operation::UpdateList),
+                Self::UpdateCheck(_) => Some(Operation::UpdateCheck),
+                Self::UpdateInstall(_) => Some(Operation::UpdateInstall),
+                Self::UpdateRepair(_) => Some(Operation::UpdateRepair),
+                Self::UpdateLast => Some(Operation::UpdateLast),
+                Self::SettingsSave(_) => Some(Operation::SettingsSave),
+                Self::SettingsRestore(_) => Some(Operation::SettingsRestore),
+                Self::DeviceRecovery(_) => Some(Operation::DeviceRecovery),
+                Self::PartsList => Some(Operation::PartsList),
+                Self::PartsRepair(_) => Some(Operation::PartsRepair),
+                Self::FindRead => Some(Operation::FindRead),
+                Self::FindStart => Some(Operation::FindStart),
+                Self::FindStop => Some(Operation::FindStop),
+                Self::FindSave(_) => Some(Operation::FindSave),
+                Self::LoginRead => Some(Operation::LoginRead),
+                Self::LoginOpen => Some(Operation::LoginOpen),
+                Self::BadusbCheck(_) => Some(Operation::BadusbCheck),
+                Self::BadusbType(_) => Some(Operation::BadusbType),
+                Self::BadusbLayouts => Some(Operation::BadusbLayouts),
+                Self::BadusbAssign(_) => Some(Operation::BadusbAssign),
+                Self::BadusbShuffle => Some(Operation::BadusbShuffle),
+                Self::ScriptRun(_) => Some(Operation::ScriptRun),
+                Self::ScriptTry(_) => Some(Operation::ScriptTry),
+                Self::ScriptGoOn(_) => Some(Operation::ScriptGoOn),
+                Self::ScriptEnd => Some(Operation::ScriptEnd),
+                Self::ScriptList(_) => Some(Operation::ScriptList),
+                Self::ScriptCheck(_) => Some(Operation::ScriptCheck),
+                Self::ScriptOutput => Some(Operation::ScriptOutput),
+                Self::ComputerConnect(_) => Some(Operation::ComputerConnect),
+                Self::ComputerPress(_) => Some(Operation::ComputerPress),
+                Self::ComputerType(_) => Some(Operation::ComputerType),
+                Self::ComputerPoint(_) => Some(Operation::ComputerPoint),
+                Self::ComputerClick(_) => Some(Operation::ComputerClick),
+                Self::ComputerKeepAwake(_) => Some(Operation::ComputerKeepAwake),
+                Self::MeetingPress(_) => Some(Operation::MeetingPress),
+                Self::ComputerRead => Some(Operation::ComputerRead),
+                Self::ComputerLeave => Some(Operation::ComputerLeave),
+                Self::PinsLook => Some(Operation::PinsLook),
+                Self::PinsSet(_) => Some(Operation::PinsSet),
+                Self::PinsPower(_) => Some(Operation::PinsPower),
+                Self::PinsWatch(_) => Some(Operation::PinsWatch),
+                Self::SerialOpen(_) => Some(Operation::SerialOpen),
+                Self::ChipsFind => Some(Operation::ChipsFind),
+                Self::ChipsRead(_) => Some(Operation::ChipsRead),
+                Self::ChipsWrite(_) => Some(Operation::ChipsWrite),
+                Self::SfpRead => Some(Operation::SfpRead),
+                Self::DoorRead(_) => Some(Operation::DoorRead),
+                Self::ModulesLook => Some(Operation::ModulesLook),
+                Self::SerialWrite(_) => Some(Operation::SerialWrite),
+                Self::SerialRead(_) => Some(Operation::SerialRead),
+                Self::SerialPass(_) => Some(Operation::SerialPass),
+                Self::SettingsList(_) => Some(Operation::SettingsList),
+                Self::SettingsGet(_) => Some(Operation::SettingsGet),
+                Self::SettingsSet(_) => Some(Operation::SettingsSet),
+                Self::AlarmList => Some(Operation::AlarmList),
+                Self::AlarmSave(_) => Some(Operation::AlarmSave),
+                Self::AlarmDelete(_) => Some(Operation::AlarmDelete),
+                Self::AlarmAnswer(_) => Some(Operation::AlarmAnswer),
+                Self::DeviceOff => Some(Operation::DeviceOff),
+                Self::BatteryRead => Some(Operation::BatteryRead),
+                Self::CardRead => Some(Operation::CardRead),
+                Self::CardRelease => Some(Operation::CardRelease),
+                Self::CardUse => Some(Operation::CardUse),
+                Self::CardMeasure => Some(Operation::CardMeasure),
+                Self::DeviceReset => Some(Operation::DeviceReset),
+                Self::DeviceWipe => Some(Operation::DeviceWipe),
+                Self::TagFacts(_) => Some(Operation::TagFacts),
+                Self::TagSave(_) => Some(Operation::TagSave),
+                Self::TagEdit(_) => Some(Operation::TagEdit),
+                Self::TagContents(_) => Some(Operation::TagContents),
+                Self::TagUse(_) => Some(Operation::TagUse),
+                Self::TagCopy(_) => Some(Operation::TagCopy),
+                Self::IbuttonKinds => Some(Operation::IbuttonKinds),
+                Self::IbuttonSearch(_) => Some(Operation::IbuttonSearch),
+                Self::RfidKinds(_) => Some(Operation::RfidKinds),
+                Self::RfidUnlock(_) => Some(Operation::RfidUnlock),
+                Self::RfidRecord(_) => Some(Operation::RfidRecord),
+                Self::RfidSend(_) => Some(Operation::RfidSend),
+                Self::RfidAnalyze(_) => Some(Operation::RfidAnalyze),
+                Self::SubghzListen(_) => Some(Operation::SubghzListen),
+                Self::SubghzFacts(_) => Some(Operation::SubghzFacts),
+                Self::SubghzSave(_) => Some(Operation::SubghzSave),
+                Self::SubghzEdit(_) => Some(Operation::SubghzEdit),
+                Self::SubghzRecord(_) => Some(Operation::SubghzRecord),
+                Self::SubghzDecode(_) => Some(Operation::SubghzDecode),
+                Self::SubghzFrequencies(_) => Some(Operation::SubghzFrequencies),
+                Self::SubghzFind(_) => Some(Operation::SubghzFind),
+                Self::SubghzRepeat(_) => Some(Operation::SubghzRepeat),
+                Self::SubghzStatus => Some(Operation::SubghzStatus),
+                Self::SubghzKinds(_) => Some(Operation::SubghzKinds),
+                Self::SubghzCreate(_) => Some(Operation::SubghzCreate),
+                Self::SubghzSteps(_) => Some(Operation::SubghzSteps),
+                Self::SubghzRegion => Some(Operation::SubghzRegion),
+                Self::SubghzEncrypt(_) => Some(Operation::SubghzEncrypt),
+                Self::SubghzKeep(_) => Some(Operation::SubghzKeep),
+                Self::SubghzSend(_) => Some(Operation::SubghzSend),
+                Self::RegistersRead(_) => Some(Operation::RegistersRead),
+                Self::MemoryRead => Some(Operation::MemoryRead),
+                Self::TasksRead(_) => Some(Operation::TasksRead),
+                Self::LogRead(_) => Some(Operation::LogRead),
+                Self::LightSet(_) => Some(Operation::LightSet),
+                Self::VibrationSet(_) => Some(Operation::VibrationSet),
+                Self::SoundPlay(_) => Some(Operation::SoundPlay),
+                Self::KeysFollow(_) => Some(Operation::KeysFollow),
+                Self::DisplayTest(_) => Some(Operation::DisplayTest),
+                Self::RadioListen(_) => Some(Operation::RadioListen),
+                Self::RadioSend(_) => Some(Operation::RadioSend),
+                Self::InfraredTest => Some(Operation::InfraredTest),
+                Self::FieldSet(_) => Some(Operation::FieldSet),
+                Self::UsbLook => Some(Operation::UsbLook),
+                Self::UsbSet(_) => Some(Operation::UsbSet),
+                Self::CardFollow(_) => Some(Operation::CardFollow),
+                Self::FavoritesList(_) => Some(Operation::FavoritesList),
+                Self::FavoritesAdd(_) => Some(Operation::FavoritesAdd),
+                Self::FavoritesMove(_) => Some(Operation::FavoritesMove),
+                Self::FavoritesRemove(_) => Some(Operation::FavoritesRemove),
+                Self::MenuList(_) => Some(Operation::MenuList),
+                Self::MenuAdd(_) => Some(Operation::MenuAdd),
+                Self::MenuMove(_) => Some(Operation::MenuMove),
+                Self::MenuRemove(_) => Some(Operation::MenuRemove),
+                Self::MenuReset(_) => Some(Operation::MenuReset),
+                Self::ArrowsList => Some(Operation::ArrowsList),
+                Self::ArrowsSet(_) => Some(Operation::ArrowsSet),
+                Self::ArrowsReset => Some(Operation::ArrowsReset),
+                Self::HomeOpen(_) => Some(Operation::HomeOpen),
+                Self::AppList(_) => Some(Operation::AppList),
+                Self::AppFind(_) => Some(Operation::AppFind),
+                Self::AppStart(_) => Some(Operation::AppStart),
+                Self::AppStatus => Some(Operation::AppStatus),
+                Self::AppExit => Some(Operation::AppExit),
+                Self::AppSignal(_) => Some(Operation::AppSignal),
+                Self::LockRead => Some(Operation::LockRead),
+                Self::LockNow(_) => Some(Operation::LockNow),
+                Self::LockOpen => Some(Operation::LockOpen),
+                Self::DolphinRead => Some(Operation::DolphinRead),
+                Self::DolphinSet(_) => Some(Operation::DolphinSet),
+                Self::DolphinGoUp => Some(Operation::DolphinGoUp),
+                Self::NoticeList => Some(Operation::NoticeList),
+                Self::CrashList(_) => Some(Operation::CrashList),
+                Self::CrashRead(_) => Some(Operation::CrashRead),
+                Self::CrashDelete(_) => Some(Operation::CrashDelete),
+                Self::InfraredFacts(_) => Some(Operation::InfraredFacts),
+                Self::InfraredSend(_) => Some(Operation::InfraredSend),
+                Self::InfraredTry(_) => Some(Operation::InfraredTry),
+                Self::InfraredListen(_) => Some(Operation::InfraredListen),
+                Self::InfraredSave(_) => Some(Operation::InfraredSave),
+                Self::InfraredEdit(_) => Some(Operation::InfraredEdit),
+                Self::InfraredLibraries(_) => Some(Operation::InfraredLibraries),
+                Self::NfcUndo(_) => Some(Operation::NfcUndo),
+                Self::NfcKinds => Some(Operation::NfcKinds),
+                Self::NfcEdit(_) => Some(Operation::NfcEdit),
+                Self::NfcLog => Some(Operation::NfcLog),
+                Self::NfcOpen(_) => Some(Operation::NfcOpen),
+                Self::NfcListen(_) => Some(Operation::NfcListen),
+                Self::NfcScan(_) => Some(Operation::NfcScan),
+                Self::NfcSend(_) => Some(Operation::NfcSend),
+                Self::PageRead(_) => Some(Operation::PageRead),
+                Self::PageWrite(_) => Some(Operation::PageWrite),
+            }
         }
 
         /// The same for whoever gets none but those that `K` knows, without a table of all the others.

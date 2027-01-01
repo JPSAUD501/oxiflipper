@@ -113,16 +113,10 @@ pub enum Slot<'s, 'a> {
     Message(&'s mut dyn Read<'a>),
 }
 
-/// One of a few, by its number.
+/// One of a few.
 pub trait Choice {
-    fn choose(&mut self, value: Value<'_>) -> Result<(), Broken>;
-}
-
-impl<C: for<'v> TryFrom<Value<'v>, Error = Broken>> Choice for C {
-    fn choose(&mut self, value: Value<'_>) -> Result<(), Broken> {
-        *self = value.try_into()?;
-        Ok(())
-    }
+    /// Becomes the one with this number. False when none has it.
+    fn choose(&mut self, number: u32) -> bool;
 }
 
 /// A message that says where each of its fields goes, by the number.
@@ -142,7 +136,11 @@ pub fn read<'a>(bytes: &'a [u8], message: &mut (dyn Read<'a> + '_)) -> Result<()
             Slot::Bool(to) => *to = value.number()? != 0,
             Slot::Text(to, most) => *to = value.text(most)?,
             Slot::Bytes(to, most) => *to = value.bytes(most)?,
-            Slot::Choice(to) => to.choose(value)?,
+            Slot::Choice(to) => {
+                if !to.choose(value.uint32()?) {
+                    return Err(Broken::Value);
+                }
+            }
             Slot::Message(to) => read(value.bytes(usize::MAX)?, to)?,
         }
     }

@@ -24,7 +24,7 @@ pub fn types(definitions: &Definitions) -> Result<String, Box<dyn Error>> {
          //! Made by `cargo protocol` from `crates/protocol/proto`. Change those files, and not this one.\n\n\
          // A match says each field, also where there is one.\n#![allow(clippy::single_match)]\n\n\
          use oxiflipper_stays::Stays;\n\n\
-         use crate::{Knows, wire::{Broken, Shape, Written, Kept, Nothing, Read, Reader, Slot, Value, Write, Writer, fields}};\n\n",
+         use crate::{Knows, wire::{Broken, Choice, Shape, Written, Kept, Nothing, Read, Reader, Slot, Write, Writer, fields}};\n\n",
     );
     for (package, files) in definitions.packages() {
         writeln!(out, "pub mod {} {{\nuse super::*;\n", module(&package))?;
@@ -457,13 +457,13 @@ impl Device<'_> {
         }
         out.push_str(
             "debug_assert!(matches!(self, Self::Unknown), \"whoever gave it does not say that it knows its operation\");\n}\n\n\
-             /// None for what belongs to no operation.\npub const fn operation(&self) -> Option<Operation> {\nSome(match self {\n",
+             /// None for what belongs to no operation.\npub const fn operation(&self) -> Option<Operation> {\nmatch self {\n",
         );
         for field in fields.iter().filter(|field| operations.contains(field.name())) {
             let (variant, is_empty) = (pascal(field.name()), is_empty(&message_of(field)?));
-            writeln!(out, "Self::{variant}{} => Operation::{variant},", if is_empty { "" } else { "(_)" })?;
+            writeln!(out, "Self::{variant}{} => Some(Operation::{variant}),", if is_empty { "" } else { "(_)" })?;
         }
-        out.push_str("_ => return None,\n})\n}\n}\n\n");
+        out.push_str("_ => None,\n}\n}\n}\n\n");
         Ok(())
     }
 
@@ -518,15 +518,15 @@ impl Device<'_> {
              if let Self::Unread(operation, ..) = self { Some(*operation) } else { self.operation_read() }\n}\n\n\
              /// The same of one whose fields were read.\n\
              #[inline(never)]\nconst fn operation_read(&self) -> Option<Operation> {\n\
-             Some(match self {\nSelf::Unknown | Self::Unread(..) => return None,\n",
+             match self {\nSelf::Unknown | Self::Unread(..) => None,\n",
         );
         for operation in &operations {
             let name = pascal(operation.field.name());
             let carried = if is_empty(&operation.request) { "" } else { "(_)" };
-            writeln!(out, "Self::{name}{carried} => Operation::{name},")?;
+            writeln!(out, "Self::{name}{carried} => Some(Operation::{name}),")?;
         }
         out.push_str(
-            "})\n}\n\n/// The same for whoever gets none but those that `K` knows, without a table of all the others.\n\
+            "}\n}\n\n/// The same for whoever gets none but those that `K` knows, without a table of all the others.\n\
              pub fn operation_for<K: Knows>(&self) -> Option<Operation> {\n\
              if let Self::Unread(operation, ..) = self { return Some(*operation); }\n",
         );
@@ -593,12 +593,12 @@ fn enumeration(out: &mut String, kind: &EnumDescriptor) -> fmt::Result {
         let default = if value.number() == 0 { "#[default]\n" } else { "" };
         writeln!(out, "{default}{} = {},", pascal(value.name()), value.number())?;
     }
-    writeln!(out, "}}\n\nimpl TryFrom<Value<'_>> for {name} {{\ntype Error = Broken;\n")?;
-    writeln!(out, "fn try_from(value: Value<'_>) -> Result<Self, Broken> {{\nOk(match value.number()? {{")?;
+    writeln!(out, "}}\n\nimpl Choice for {name} {{\nfn choose(&mut self, number: u32) -> bool {{")?;
+    out.push_str("*self = match number {\n");
     for value in &values {
         writeln!(out, "{} => Self::{},", value.number(), pascal(value.name()))?;
     }
-    writeln!(out, "_ => return Err(Broken::Value),\n}})\n}}\n}}\n")
+    writeln!(out, "_ => return false,\n}};\ntrue\n}}\n}}\n")
 }
 
 fn field_type(definitions: &Definitions, field: &FieldDescriptor) -> String {
