@@ -54,6 +54,8 @@ use panic_probe as _;
 mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
+#[path = "../src/beside.rs"]
+mod beside;
 #[path = "../src/bluetooth.rs"]
 mod bluetooth;
 #[path = "../src/board.rs"]
@@ -147,6 +149,7 @@ mod usb;
 mod watch;
 
 use arena::Arena;
+use beside::beyond;
 use board::Board;
 use header::{Loose, owner::Ask};
 use in_flash::{InFlash, in_flash};
@@ -271,8 +274,8 @@ fn start() {
 
 /// Made in the first task, because only what shares its executor may share this.
 #[inline(never)]
-fn keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
-    defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
+fn keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena) -> &'static card::Keeper {
+    defmt::unwrap!(beyond!(card::Keeper, arena)).write(card::keeper(card.detect, shared))
 }
 
 /// The first task, which starts the others: what they share is only made for one executor.
@@ -281,13 +284,13 @@ async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
     let Parts { shared, card, factory, keys } = parts;
-    let keeper = keeper(card, shared);
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let keeper = keeper(card, shared, arena);
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
     let ports::files::Desks { front, device, .. } = platform::card::start(tasks, keeper, &Ticking);
     let pool: &Pool = defmt::unwrap!(cortex_m::singleton!(: Pool = Pool::new()));
     tasks.spawn(defmt::unwrap!(ports::random::run(pool, &shared.random)));
-    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
     let country = defmt::unwrap!(cortex_m::singleton!(: Country = Country::new(factory)));
     let kept = Kept { shell: shell(arena), radio: radio_desk(arena), pool, front, device };
     tasks.spawn(defmt::unwrap!(run(shared, keeper, country, keys, kept)));

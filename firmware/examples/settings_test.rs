@@ -9,10 +9,7 @@
 #![no_std]
 #![no_main]
 
-use core::{
-    mem::MaybeUninit,
-    sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed},
-};
+use core::sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed};
 
 use cortex_m::asm;
 use defmt_rtt as _;
@@ -34,6 +31,8 @@ use panic_probe as _;
 mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
+#[path = "../src/beside.rs"]
+mod beside;
 #[path = "../src/bluetooth.rs"]
 #[allow(dead_code, reason = "it has no job here")]
 mod bluetooth;
@@ -137,6 +136,8 @@ mod usb;
 #[allow(dead_code, reason = "this needs only some of it")]
 mod watch;
 
+use arena::Arena;
+use beside::{beside, beyond};
 use board::Board;
 use platform::region::Country;
 use ports::store::{Store, table::SETTINGS};
@@ -281,6 +282,11 @@ fn card_keeper(card: board::Card, shared: &'static Shared) -> &'static card::Kee
     defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
 }
 
+#[inline(never)]
+fn store(shared: &'static Shared, arena: &'static Arena) -> &'static Store {
+    defmt::unwrap!(beyond!(Store, arena)).write(Store::new(&shared.flash, &shared.second_core))
+}
+
 /// The first task, which starts the others: what they share is only made for one executor.
 #[embassy_executor::task]
 async fn begin(parts: Parts) {
@@ -291,11 +297,12 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
-    let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)));
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let store = store(shared, arena);
     tasks.spawn(defmt::unwrap!(ports::store::run(store)));
     let desks = platform::card::start(tasks, keeper, &ports::clock::Ticking);
 
-    let shell = shell(store);
+    let shell = shell(store, arena);
     let country: &Country = defmt::unwrap!(cortex_m::singleton!(: Country = Country::new(region)));
     let choices: &Choices = defmt::unwrap!(cortex_m::singleton!(: Choices = Choices::new(store)));
     platform::settings::start(tasks, keeper, desks.settings, choices, country);
@@ -303,9 +310,8 @@ async fn begin(parts: Parts) {
 }
 
 #[inline(never)]
-fn shell(store: &Store) -> &'static mut Shell<Areas> {
-    let place = defmt::unwrap!(cortex_m::singleton!(: MaybeUninit<Shell<Areas>> = MaybeUninit::uninit()));
-    let shell = Shell::new_in(place, Areas::default, Settings::default());
+fn shell(store: &Store, arena: &'static Arena) -> &'static mut Shell<Areas> {
+    let shell = Shell::new_in(defmt::unwrap!(beside!(Shell<Areas>, arena)), Areas::default, Settings::default());
     Choices::bring_back(shell, store);
     shell.start_up(0);
     shell

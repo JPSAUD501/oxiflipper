@@ -16,6 +16,15 @@ use std::{
 /// Asks for a program that only says how large it is, which `cargo budget --oversized` does.
 const OVERSIZED: &str = "OXIFLIPPER_OVERSIZED";
 
+/// What the firmware counts for, as `STACK` in tools/budget. An example with less runs over the end of it where the
+/// firmware does not, and then it says nothing about the firmware. The 32 bytes are the guard of crash.rs. One that has
+/// its stack elsewhere says 0 itself.
+const EXAMPLES: &str = "PROVIDE(_least_stack = 14K);
+ASSERT(_stack_start - ALIGN(_stack_end, 32) - 32 >= _least_stack, \"
+This example leaves less than 14 KB for the stack, which is what the firmware counts for. Keep what is large in beside! or \
+beyond!, as firmware/src/start.rs does. With `cargo firmware-any-size --example NAME` it links all the same.\");
+";
+
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo::rerun-if-changed=memory.x");
     println!("cargo::rerun-if-env-changed=OXIFLIPPER_MODULES");
@@ -24,6 +33,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let folder = env::var("OUT_DIR")?;
     fs::write(Path::new(&folder).join("memory.x"), memory()?)?;
     println!("cargo::rustc-link-search={folder}");
+    fs::write(Path::new(&folder).join("examples.x"), EXAMPLES)?;
+    println!("cargo::rustc-link-arg-examples=-Texamples.x");
     println!("cargo::rustc-link-arg=--build-id=fast");
     // Functions of the same bytes are there once, and so are constants. Then two of them can have one address, which nobody
     // here counts on: wakers and rows of a table are compared, and two that are the same do the same.

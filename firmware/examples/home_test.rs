@@ -46,6 +46,8 @@ use oxiflipper_ui::{
 mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
+#[path = "../src/beside.rs"]
+mod beside;
 #[path = "../src/bluetooth.rs"]
 mod bluetooth;
 #[path = "../src/board.rs"]
@@ -136,6 +138,7 @@ mod made {
 }
 
 use arena::Arena;
+use beside::beyond;
 use board::Board;
 use platform::home::{Guests, Home, Why};
 use ports::files::OwnDesk;
@@ -336,7 +339,7 @@ impl Device {
 
         self.pen.say(format_args!("do card off"));
         self.wait("they go with the card", |device| !device.shell.favorites.is_there()).await;
-        self.pen.check("and cannot be changed then", self.shell.favorites.add(learn(), None).is_err());
+        self.pen.check("and cannot be changed then", self.shell.favorites.remove(&learn()).is_err());
         self.pen.check("the dolphin stays", self.at_home.dolphin.points() == 3);
         self.say_what_is_left();
         crash::doing("home.trial");
@@ -472,7 +475,8 @@ async fn begin(parts: Parts) {
     let start = report.starts;
     crash::tell();
     tasks.spawn(defmt::unwrap!(calendar::run()));
-    let keeper = card_keeper(card, shared);
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let keeper = card_keeper(card, shared, arena);
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
     let ports::files::Desks { asked, device, .. } = platform::card::start(tasks, keeper, &ports::clock::Ticking);
     let keys: &KeyDesk = defmt::unwrap!(cortex_m::singleton!(: KeyDesk = KeyDesk::new()));
@@ -485,7 +489,7 @@ async fn begin(parts: Parts) {
     }
     let guests = Guests { crash: made, hardware: &HARDWARE, keys: &KEYS };
     let home = platform::home::start(tasks, keeper, device, Keys::new(keys), &identity, guests);
-    tasks.spawn(defmt::unwrap!(walk(home, asked, report, watchdog)));
+    tasks.spawn(defmt::unwrap!(walk(home, asked, arena, report, watchdog)));
     if start == 1 {
         tasks.spawn(defmt::unwrap!(look_at_the_keys(keys)));
     }
@@ -493,8 +497,8 @@ async fn begin(parts: Parts) {
 
 /// Apart from the first task, as in the firmware.
 #[inline(never)]
-fn card_keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
-    defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
+fn card_keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena) -> &'static card::Keeper {
+    defmt::unwrap!(beyond!(card::Keeper, arena)).write(card::keeper(card.detect, shared))
 }
 
 fn made(why: Why, is_kept: bool) -> Arrival {
@@ -535,10 +539,9 @@ async fn look_at_the_keys(desk: &'static KeyDesk) {
 /// Not in the task, which would need the room for it on the stack each time that it runs. The shell is in the arena,
 /// because the stack needs the room beside all that is always there.
 #[inline(never)]
-fn device(home: Home, desk: OwnDesk, report: &'static mut Report) -> Device {
+fn device(home: Home, desk: OwnDesk, arena: &'static Arena, report: &'static mut Report) -> Device {
     let mut settings = Settings::default();
     settings.lock.after = LockAfter::Never;
-    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
     let block = defmt::unwrap!(arena.block(Layout::new::<Shell<System<Rooms>>>()));
     let mut place = block.start().cast::<MaybeUninit<Shell<System<Rooms>>>>();
     mem::forget(block);
@@ -556,8 +559,14 @@ fn device(home: Home, desk: OwnDesk, report: &'static mut Report) -> Device {
 }
 
 #[embassy_executor::task]
-async fn walk(home: Home, desk: OwnDesk, report: &'static mut Report, watchdog: Peri<'static, IWDG>) {
-    let mut device = device(home, desk, report);
+async fn walk(
+    home: Home,
+    desk: OwnDesk,
+    arena: &'static Arena,
+    report: &'static mut Report,
+    watchdog: Peri<'static, IWDG>,
+) {
+    let mut device = device(home, desk, arena, report);
     let start = device.pen.0.starts;
     device.pen.say(format_args!("start {start}"));
     match start {
