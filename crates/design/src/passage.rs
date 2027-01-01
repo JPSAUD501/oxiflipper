@@ -62,13 +62,19 @@ impl Place {
         }
     }
 
-    /// Nothing but the line along one side.
-    const fn side(self, side: Side) -> Self {
-        match side {
-            Side::Left => Self { right: self.left, ..self },
-            Side::Right => Self { left: self.right, ..self },
-            Side::Top => Self { bottom: self.top, ..self },
-            Side::Bottom => Self { top: self.bottom, ..self },
+    /// Nothing but the line along one side, which the person sees there.
+    const fn side(self, from: From, turn: Turn) -> Self {
+        // So many quarters of a turn from there to the display as it is built.
+        let turned = match turn {
+            Turn::Landscape => 0,
+            Turn::LeftHanded => 2,
+            Turn::Portrait => 3,
+        };
+        match (from as u8 + turned) % 4 {
+            0 => Self { bottom: self.top, ..self },
+            1 => Self { left: self.right, ..self },
+            2 => Self { top: self.bottom, ..self },
+            _ => Self { right: self.left, ..self },
         }
     }
 
@@ -86,39 +92,7 @@ impl Place {
     /// The rows of it in this column.
     fn rows(self, x: usize) -> u64 {
         let is_here = (self.left..self.right).contains(&(x as u8));
-        if is_here { from_row(self.top.into()) & !from_row(self.bottom.into()) } else { 0 }
-    }
-}
-
-/// A side of the display as it is built.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Side {
-    Top,
-    Bottom,
-    Left,
-    Right,
-}
-
-impl Side {
-    const fn opposite(self) -> Self {
-        match self {
-            Self::Top => Self::Bottom,
-            Self::Bottom => Self::Top,
-            Self::Left => Self::Right,
-            Self::Right => Self::Left,
-        }
-    }
-
-    /// Where this side of the person's picture is.
-    const fn held(self, turn: Turn) -> Self {
-        match (turn, self) {
-            (Turn::Landscape, side) => side,
-            (Turn::LeftHanded, side) => side.opposite(),
-            (Turn::Portrait, Self::Top) => Self::Left,
-            (Turn::Portrait, Self::Bottom) => Self::Right,
-            (Turn::Portrait, Self::Left) => Self::Bottom,
-            (Turn::Portrait, Self::Right) => Self::Top,
-        }
+        if is_here { rows(self.top.into(), self.bottom.into()) } else { 0 }
     }
 }
 
@@ -241,21 +215,9 @@ pub enum Way {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum From {
     Above,
+    Right,
     Below,
     Left,
-    Right,
-}
-
-impl From {
-    const fn side(self, turn: Turn) -> Side {
-        let side = match self {
-            Self::Above => Side::Top,
-            Self::Below => Side::Bottom,
-            Self::Left => Side::Left,
-            Self::Right => Side::Right,
-        };
-        side.held(turn)
-    }
 }
 
 impl Way {
@@ -379,79 +341,92 @@ impl Passage {
     pub fn step(&mut self, next: &Frame, now: u32) -> &Frame {
         let keeps_scene = self.keeps_scene(next);
         self.stepped = Some(now);
-        let (new, gone) = (next.stage(), gone(now.wrapping_sub(self.since), self.way.lasts()));
-        let Self { picture, turn, way, from, .. } = self;
-        let (turn, way) = (*turn, *way);
-        // What grows or shrinks, in which part of the display, and whether the next picture is in it or around it.
-        let (all, from, to, is_inside) = match way {
-            Way::Into => (new.body, from.unwrap_or(new.body.middle()), new.body, true),
-            Way::Back => (new.body, new.body, new.origin().unwrap_or(new.body.middle()), false),
-            Way::Aside(from) => (new.body, new.body.side(from.side(turn)), new.body, true),
-            Way::Over(from) => (Place::ALL, Place::ALL.side(from.side(turn)), Place::ALL, true),
-            Way::Shut => (Place::ALL, Place::ALL.side(From::Above.side(turn)), Place::ALL, true),
-            Way::Away(to) => (Place::ALL, Place::ALL, Place::ALL.side(to.side(turn)), false),
-            Way::Lift => (Place::ALL, Place::ALL, Place::ALL.side(From::Above.side(turn)), false),
-            Way::Change => {
-                let scene = new.scene.filter(|_| keeps_scene);
-                let rows = |x: usize| {
-                    let row = |y: usize| if DITHER[y][x % 4] < gone * 16 / WHOLE { 0x1111 << y } else { 0 };
-                    let some = (0..4).map(row).sum::<u64>() * 0x0001_0001_0001_0001;
-                    Rows { next: some | scene.map_or(0, |scene| scene.rows(x)), dark: 0, clear: 0 }
-                };
-                return picture.mix(next, &rows);
-            }
-            Way::Turn { is_clockwise } => {
-                return picture.mix(next, &|x| Rows::behind(BLADE, BLADE, &|far| swept(x, gone - far, is_clockwise)));
-            }
-            Way::Tide => {
-                let most = if turn == Turn::Portrait { WIDTH } else { HEIGHT } as i32;
-                let level = most - (most + 3) * gone / WHOLE;
-                let step = (now / FRAME % WAVES.len() as u32) as usize;
-                let wave = |along: usize| WAVES[(along + step) % WAVES.len()];
-                // Upright the water rises from one side of the display to the other, so a column of it is all at one depth
-                // but for the waves. This is where they are at least so high.
-                let waves: [u64; 2] = if turn == Turn::Portrait {
-                    [1, 2].map(|high| (0..HEIGHT).fold(0, |rows, y| rows | u64::from(wave(y) >= high) << y))
-                } else {
-                    [0; 2]
-                };
-                let under = |x: usize, far: i32| match turn {
-                    Turn::Landscape => from_row(level + wave(x) + far),
-                    Turn::LeftHanded => !from_row(HEIGHT as i32 - level - wave(x) - far),
-                    Turn::Portrait => match x as i32 - level - far {
-                        ..0 => 0,
-                        0 => !waves[0],
-                        1 => !waves[1],
-                        2.. => u64::MAX,
-                    },
-                };
-                return picture.mix(next, &|x| Rows::behind(1, 2, &|far| under(x, far)));
-            }
+        let (way, turn, new) = (self.way, self.turn, next.stage());
+        let gone = gone(now.wrapping_sub(self.since), way.lasts());
+        // What grows or shrinks, and in which part of the display. When it goes, the next picture is around it.
+        let (body, whole, middle) = (new.body, Place::ALL, new.body.middle());
+        let (all, from, to) = match way {
+            Way::Into => (body, self.from.unwrap_or(middle), body),
+            Way::Back => (body, body, new.origin().unwrap_or(middle)),
+            Way::Aside(from) => (body, body.side(from, turn), body),
+            Way::Over(from) => (whole, whole.side(from, turn), whole),
+            Way::Away(to) => (whole, whole, whole.side(to, turn)),
+            Way::Lift => (whole, whole, whole.side(From::Above, turn)),
+            _ => (whole, whole.side(From::Above, turn), whole),
         };
+        let goes = matches!(way, Way::Back | Way::Away(_) | Way::Lift);
         let part = from.toward(to, gone);
-        // A line along what moves, and some air on its inside.
-        let (line, air) = (part.within(all, way.edge()), part.within(all, way.edge() + 1));
-        picture.mix(next, &|x| {
-            let [all, part, line, air] = [all, part, line, air].map(|place| place.rows(x));
-            Rows { next: if is_inside { !all | part } else { !part }, dark: part & !line, clear: line & !air }
-        })
+        // What is over the picture, what is behind the line at its front, and what is behind the air after that.
+        let levels = [0, way.edge(), way.edge() + 1].map(|less| part.within(all, less));
+        let scene = new.scene.filter(|_| keeps_scene);
+        let water = Water::after(gone, turn, now);
+        let is_turned_over = next.is_turned_over();
+        for x in 0..WIDTH {
+            let level = |at: u8| match way {
+                Way::Change => 0,
+                Way::Turn { is_clockwise } => swept(x, gone - i32::from(at) * BLADE, is_clockwise),
+                Way::Tide => water.rows(x, i32::from(at + at / 2)),
+                _ => levels[usize::from(at)].rows(x),
+            };
+            let (front, inside, behind) = (level(0), level(1), level(2));
+            let rows = match way {
+                Way::Change => dither(x, gone) | scene.map_or(0, |scene| scene.rows(x)),
+                Way::Turn { .. } | Way::Tide => behind,
+                _ if goes => !front,
+                _ => !all.rows(x) | front,
+            };
+            let (line, air) = (front & !inside, inside & !behind);
+            let (dark, clear) = if is_turned_over { (air, line) } else { (line, air) };
+            self.picture.set_column(x, (self.picture.column(x) & !rows | next.column(x) & rows) & !clear | dark);
+        }
+        &self.picture
     }
 }
 
-/// What becomes of the rows of one column. Those that nothing is said about stay.
-struct Rows {
-    next: u64,
-    dark: u64,
-    clear: u64,
+/// The water of the start.
+struct Water {
+    turn: Turn,
+    step: usize,
+    /// Where it is, from the side that it rises to.
+    level: i32,
+    /// Upright it rises from one side of the display to the other, so a column of it is all at one depth but for the waves.
+    /// This is where they are at least so high.
+    waves: [u64; 2],
 }
 
-impl Rows {
-    /// Something goes over the picture with a line at its front, some air behind that, and then the next picture. `over`
-    /// gives the rows that it is this far over by now.
-    fn behind(line: i32, air: i32, over: &dyn Fn(i32) -> u64) -> Self {
-        let [front, inside, next] = [0, line, line + air].map(over);
-        Self { next, dark: front & !inside, clear: inside & !next }
+impl Water {
+    fn after(gone: i32, turn: Turn, now: u32) -> Self {
+        let most = if turn == Turn::Portrait { WIDTH } else { HEIGHT } as i32;
+        let step = (now / FRAME % WAVES.len() as u32) as usize;
+        let mut waves = [0; 2];
+        for y in 0..HEIGHT {
+            for (rows, high) in waves.iter_mut().zip(1..) {
+                *rows |= u64::from(WAVES[(y + step) % WAVES.len()] >= high) << y;
+            }
+        }
+        Self { turn, step, level: most - (most + 3) * gone / WHOLE, waves }
     }
+
+    /// The rows of this column that are so far under it.
+    fn rows(&self, x: usize, far: i32) -> u64 {
+        let (level, wave) = (self.level + far, WAVES[(x + self.step) % WAVES.len()]);
+        match self.turn {
+            Turn::Landscape => from_row(level + wave),
+            Turn::LeftHanded => !from_row(HEIGHT as i32 - level - wave),
+            Turn::Portrait => match x as i32 - level {
+                ..0 => 0,
+                0 => !self.waves[0],
+                1 => !self.waves[1],
+                2.. => u64::MAX,
+            },
+        }
+    }
+}
+
+/// From this row up to another one.
+#[inline(never)]
+fn rows(from: i32, to: i32) -> u64 {
+    from_row(from) & !from_row(to)
 }
 
 /// This row and all under it.
@@ -463,13 +438,20 @@ const fn from_row(row: i32) -> u64 {
     }
 }
 
+/// Dots of the next picture here and there, and more of them each time.
+fn dither(x: usize, gone: i32) -> u64 {
+    /// In which order the dots of each four by four change.
+    const ORDER: [[u8; 4]; 4] = [[0, 12, 3, 15], [8, 4, 11, 7], [2, 14, 1, 13], [10, 6, 9, 5]];
+    let is_next = |order: u8| i32::from(order) < gone * 16 / WHOLE;
+    let four = ORDER[x % 4].iter().rev().fold(0, |rows, order| rows << 1 | u32::from(is_next(*order)));
+    let half = four * 0x1111_1111;
+    u64::from(half) << 32 | u64::from(half)
+}
+
 /// How much of the way it has gone after this time, from 0 to [`WHOLE`]. Its first picture is already on the way.
 fn gone(age: u32, lasts: u32) -> i32 {
     settle(part(age + FRAME, 0, lasts + FRAME))
 }
-
-/// In which order the dots of each four by four change.
-const DITHER: [[i32; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
 
 /// How wide a blade is, as a part of its way.
 const BLADE: i32 = WHOLE / 14;
@@ -486,9 +468,9 @@ fn swept(x: usize, gone: i32, is_clockwise: bool) -> u64 {
     let near = (across.abs() * gone / (WHOLE - gone) + 1) / 2;
     let far = (across.abs() * (WHOLE - gone) + gone - 1) / gone / 2;
     if (across > 0) == is_clockwise {
-        !from_row(MIDDLE - far) | from_row(MIDDLE) & !from_row(MIDDLE + near)
+        rows(0, MIDDLE - far) | rows(MIDDLE, MIDDLE + near)
     } else {
-        from_row(MIDDLE - near) & !from_row(MIDDLE) | from_row(MIDDLE + far)
+        rows(MIDDLE - near, MIDDLE) | rows(MIDDLE + far, HEIGHT as i32)
     }
 }
 
@@ -496,15 +478,5 @@ impl Frame {
     /// Whether something on it brings it in, so that no [`Passage`] leads here.
     pub const fn comes_in(&self) -> bool {
         self.stage().comes_in
-    }
-
-    fn mix(&mut self, next: &Self, rows: &dyn Fn(usize) -> Rows) -> &Self {
-        let is_turned_over = next.is_turned_over();
-        for x in 0..WIDTH {
-            let Rows { next: rows, dark, clear } = rows(x);
-            let (dark, clear) = if is_turned_over { (clear, dark) } else { (dark, clear) };
-            self.set_column(x, (self.column(x) & !rows | next.column(x) & rows) & !clear | dark);
-        }
-        self
     }
 }

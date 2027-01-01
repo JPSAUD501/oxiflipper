@@ -123,10 +123,7 @@ impl Scale {
     }
 
     pub(crate) fn draw(self, canvas: &mut Canvas<'_>, drawing: &Drawing<'_>, x: i32, y: i32) {
-        match self {
-            Self::Huge => canvas.draw_huge(drawing, x, y),
-            Self::Large => canvas.draw_large(drawing, x, y),
-        }
+        canvas.draw_scaled(drawing, x, y, self as i32);
     }
 }
 

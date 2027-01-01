@@ -217,12 +217,15 @@ fn seen(start: i32, from: i32, end: i32) -> u16 {
     before(end) & !before(from)
 }
 
-/// The first eight of these dots, each with a clear one after it.
-const fn apart(dots: u32) -> u16 {
-    let dots = dots & 0xff;
-    let dots = (dots << 4 | dots) & 0x0f0f;
-    let dots = (dots << 2 | dots) & 0x3333;
-    ((dots << 1 | dots) & 0x5555) as u16
+/// The first of these dots, with room between them: eight for two times their size, or five for three times.
+const fn apart(dots: u32, times: i32) -> u16 {
+    const WAYS: [[(u32, u32); 3]; 2] = [[(4, 0x0f0f), (2, 0x3333), (1, 0x5555)], [(8, 0x100f), (4, 0x10c3), (2, 0x1249)]];
+    let (ways, mut dots, mut at) = (&WAYS[(times == 3) as usize], dots & if times == 3 { 0x1f } else { 0xff }, 0);
+    while at < ways.len() {
+        dots = (dots << ways[at].0 | dots) & ways[at].1;
+        at += 1;
+    }
+    dots as u16
 }
 
 impl<'f> Canvas<'f> {
@@ -301,12 +304,17 @@ impl<'f> Canvas<'f> {
     /// says and what the keys do on it is known from drawing it at rest, before this.
     pub(crate) fn again(&mut self, area: Area, draw: impl FnOnce(&mut Canvas<'_>)) {
         let said = self.frame.said;
+        draw(&mut self.cleared(area));
+        self.frame.said = said;
+    }
+
+    #[inline(never)]
+    fn cleared(&mut self, area: Area) -> Canvas<'_> {
         let place = self.placed(area);
         let mut canvas = self.part(self.area());
         (canvas.visible, canvas.is_again) = (canvas.visible.common(place), true);
         canvas.fill(area, Ink::Clear);
-        draw(&mut canvas);
-        self.frame.said = said;
+        canvas
     }
 
     /// The same area in the whole picture.
@@ -632,65 +640,44 @@ impl<'f> Canvas<'f> {
 
     /// The drawing at twice its size, with its stairs smoothed.
     pub fn draw_large(&mut self, drawing: &Drawing<'_>, x: i32, y: i32) {
-        for column in (0..drawing.width()).step_by(8) {
-            // With one more on each side.
-            let part = |row| drawing.part(column - 1, row);
-            let (mut up, mut here) = (0, part(0));
-            for row in 0..drawing.height() {
-                let down = part(row + 1);
-                let (left, right) = (here << 1, here >> 1);
-                let rows = [up, down].map(|edge| {
-                    let half = |side: u32| {
-                        let is_smooth = !(side ^ edge) & (up ^ down) & (left ^ right);
-                        apart((side & is_smooth | here & !is_smooth) >> 1)
-                    };
-                    half(left) | half(right) << 1
-                });
-                self.strokes(x + 2 * column, y + 2 * row, &rows, Way::Across);
-                (up, here) = (here, down);
-            }
-        }
+        self.draw_scaled(drawing, x, y, 2);
     }
 
-    /// The same at three times its size, for the one picture of a whole display.
-    pub(crate) fn draw_huge(&mut self, drawing: &Drawing<'_>, x: i32, y: i32) {
-        /// How many of its columns go together: three dots of each, in the sixteen of a row.
-        const TOGETHER: i32 = 5;
-        for from in (0..drawing.width()).step_by(TOGETHER as usize) {
+    /// The drawing at two or three times its size. A stair is cut, and a corner stays one.
+    #[inline(never)]
+    pub(crate) fn draw_scaled(&mut self, drawing: &Drawing<'_>, x: i32, y: i32, times: i32) {
+        for from in (0..drawing.width()).step_by(if times == 3 { 5 } else { 8 }) {
             // With one more on each side.
             let part = |row| drawing.part(from - 1, row);
             let (mut up, mut here) = (0, part(0));
             for row in 0..drawing.height() {
                 let down = part(row + 1);
-                let mut rows = [0_u16; 3];
-                for column in 1..=TOGETHER.min(drawing.width() - from) {
-                    let around =
-                        [up, here, down].map(|row| [column - 1, column, column + 1].map(|at| row >> at & 1 == 1));
-                    for (to, dots) in rows.iter_mut().zip(thrice(around)) {
-                        *to |= dots << (3 * (column - 1));
-                    }
+                let (left, right) = (here << 1, here >> 1);
+                // Where the two sides of a corner are alike, and unlike the other two.
+                let corner = |side: u32, edge: u32| !(side ^ edge) & (up ^ down) & (left ^ right);
+                let over = [corner(left, up), corner(right, up)];
+                let under = [corner(left, down), corner(right, down)];
+                let of = |is_cut: u32, side: u32| apart((side & is_cut | here & !is_cut) >> 1, times);
+                // Where the dot in the middle of a side goes with the cut of one of its two corners.
+                let middle = |cuts: [u32; 2], far: [u32; 2], side: u32| {
+                    of(cuts[0] & (here ^ far[1]) | cuts[1] & (here ^ far[0]), side)
+                };
+                let line = |cuts: [u32; 2], edge: u32| {
+                    let (first, last) = (of(cuts[0], left), of(cuts[1], right));
+                    if times == 3 { first | middle(cuts, [edge << 1, edge >> 1], edge) << 1 | last << 2 } else { first | last << 1 }
+                };
+                let (first, last) = (line(over, up), line(under, down));
+                let (x, y) = (x + times * from, y + times * row);
+                if times == 3 {
+                    let first_side = middle([over[0], under[0]], [up << 1, down << 1], left);
+                    let last_side = middle([over[1], under[1]], [up >> 1, down >> 1], right);
+                    let between = first_side | of(0, 0) << 1 | last_side << 2;
+                    self.strokes(x, y, &[first, between, last], Way::Across);
+                } else {
+                    self.strokes(x, y, &[first, last], Way::Across);
                 }
-                self.strokes(x + 3 * from, y + 3 * row, &rows, Way::Across);
                 (up, here) = (here, down);
             }
         }
     }
-}
-
-/// The nine dots that one becomes among those around it. A stair is cut, and a corner stays one.
-fn thrice([[a, b, c], [d, e, f], [g, h, i]]: [[bool; 3]; 3]) -> [u16; 3] {
-    // Whether the two sides of each corner are alike, and unlike the other two.
-    let [ab, bc, dg, gi] = [
-        d == b && b != f && d != h,
-        b == f && b != d && f != h,
-        d == h && d != b && h != f,
-        h == f && h != d && f != b,
-    ];
-    let of = |is_cut: bool, side: bool| if is_cut { side } else { e };
-    let row = |[left, middle, right]: [bool; 3]| u16::from(left) | u16::from(middle) << 1 | u16::from(right) << 2;
-    [
-        row([of(ab, d), of(ab && e != c || bc && e != a, b), of(bc, f)]),
-        row([of(ab && e != g || dg && e != a, d), e, of(bc && e != i || gi && e != c, f)]),
-        row([of(dg, d), of(dg && e != i || gi && e != g, h), of(gi, f)]),
-    ]
 }
