@@ -11,6 +11,8 @@ publish.workspace = true
 # The lock of the interrupts, as a computer has one.
 critical-section = { version = "1.2", features = ["std"] }
 aes = "0.9"
+# A stack of its own for plain code that waits.
+corosensei = "0.3"
 ecdsa = { version = "0.17", default-features = false, features = ["algorithm"] }
 embassy-futures.workspace = true
 oxiflipper-area-login = { path = "../../areas/login" }

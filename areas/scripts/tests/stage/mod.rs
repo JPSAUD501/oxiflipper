@@ -3,15 +3,16 @@
 //! A pretend device with a card and the engine, and what the area would hear of a script.
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
-use oxiflipper_app::{Job, Needs, News, Runner, Why};
+use oxiflipper_app::{Job, Needs, News, Runner, Running, Why};
 use oxiflipper_area_scripts::engine::{AtHand, Console, Drivers, Engine, Ports};
 use oxiflipper_area_scripts::{Act, END, Found, ListRow, Made as Screen, Run, Said, Uses, Work, Wrong};
 use oxiflipper_design::Line;
 use oxiflipper_ports::codes::Cipher;
-use oxiflipper_ports::{Desk, Files, ImageSlot, Limits, Permit, Slot, serve};
-use oxiflipper_pretend::{Device, Tasks};
+use oxiflipper_ports::{Desk, Files, Here, ImageSlot, Limits, Permit, Slot, Stand, serve};
+use oxiflipper_pretend::{Device, Tasks, standing};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_script_library::code;
 use oxiflipper_storage::Storage;
@@ -55,55 +56,64 @@ impl Cipher for NoKeys {
 }
 
 /// The task of the device that has the scripts.
-async fn works(room: &Room) {
-    let mut printed = vec![0; 8 * 1024];
-    let mut engine =
-        Engine::new(AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(|part| code(part.file())), &CHIP, &mut printed);
-    let Device { clock, battery, random, person, header, .. } = &room.device;
-    let (mut pins, mut serial, mut wires) = (header.pins.clone(), header.ear.clone(), header.wires.clone());
-    let (mut keyboard, mut disk) = (room.device.keyboard.clone(), room.device.disk.clone());
-    let (mut radio, mut codes) = (room.device.radio.clone(), oxiflipper_subghz::Engine::default());
+async fn works(room: &'static Room) {
+    let machine = AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(|part| code(part.file()));
+    let engine = Engine::new(machine, &CHIP, vec![0; 8 * 1024].leak());
+    let kept = Rc::new(RefCell::new((engine, oxiflipper_subghz::Engine::default())));
     loop {
         let (running, work) = room.jobs.next().await;
-        let (stop, tell, changes) = (running.stop(), running.tell(), running.changes());
-        let files = Files::new(&room.desks[0]);
-        let mut ports = Ports {
-            files,
-            images: &room.images,
-            clock,
-            battery,
-            random,
-            person,
-            name: "Oxi",
-            language: room.language.get(),
-            console: &room.console,
-            drivers: Drivers {
-                permit: room.has_yes.get().then_some(&Yes as &dyn Permit),
-                pins: Some(&mut pins),
-                serial: Some(&mut serial),
-                wires: Some(&mut wires),
-                keyboard: Some(&mut keyboard),
-                beacons: Some(&room.device.beacons),
-                disk: Some(&mut disk),
-                radio: Some(&mut radio),
-                cipher: Some(&mut NoKeys),
-                codes: Some(&mut codes),
-                limits: Limits::Region,
-            },
-        };
-        if room.wants_memory.take() {
-            room.put_away.set(Some(engine.put_away(&mut ports.files).await));
-            assert!(room.put_away.get() != Some(Ok(())) || !engine.holds());
-        }
-        let ending = running.run(clock, || engine.work(work, &mut ports, || changes.take(), stop, &tell)).await;
-        room.ending.set(ending);
+        let (running, kept) = (Rc::new(running), kept.clone());
+        let job = running.clone();
+        let does = || standing(move |here| does(room, &mut kept.borrow_mut(), &job, work, here));
+        room.ending.set(running.run(&room.device.clock, does).await);
     }
 }
 
+type Kept = (Engine<'static, AtHand<{ 48 * 1024 }, { 16 * 1024 }>>, oxiflipper_subghz::Engine);
+
+fn does(room: &Room, kept: &mut Kept, job: &Running<'_, Work, Found, 2>, work: Work, here: &dyn Here) -> Ending {
+    let (engine, codes) = kept;
+    let Device { clock, battery, random, person, header, .. } = &room.device;
+    let (mut pins, mut serial, mut wires) = (header.pins.clone(), header.ear.clone(), header.wires.clone());
+    let (mut keyboard, mut disk) = (room.device.keyboard.clone(), room.device.disk.clone());
+    let (mut radio, here) = (room.device.radio.clone(), Stand::new(here, job.stop()));
+    let mut ports = Ports {
+        files: Files::new(&room.desks[0]),
+        images: &room.images,
+        clock,
+        battery,
+        random,
+        person,
+        name: "Oxi",
+        language: room.language.get(),
+        console: &room.console,
+        here,
+        drivers: Drivers {
+            permit: room.has_yes.get().then_some(&Yes as &dyn Permit),
+            pins: Some(&mut pins),
+            serial: Some(&mut serial),
+            wires: Some(&mut wires),
+            keyboard: Some(&mut keyboard),
+            beacons: Some(&room.device.beacons),
+            disk: Some(&mut disk),
+            radio: Some(&mut radio),
+            cipher: Some(&mut NoKeys),
+            codes: Some(codes),
+            limits: Limits::Region,
+        },
+    };
+    if room.wants_memory.take() {
+        room.put_away.set(Some(engine.put_away(ports.files.at(here))));
+        assert!(room.put_away.get() != Some(Ok(())) || !engine.holds());
+    }
+    let changes = job.changes();
+    engine.work(work, &mut ports, &|| changes.take(), &job.tell())
+}
+
 /// The area as far as the engine knows it: what it asks for, and all that it was told of the last work.
-pub struct Stage<'r> {
-    pub room: &'r Room,
-    pub tasks: Tasks<'r>,
+pub struct Stage {
+    pub room: &'static Room,
+    pub tasks: Tasks<'static>,
     pub number: u32,
     pub run: Run,
     pub found: Vec<Found>,
@@ -111,8 +121,8 @@ pub struct Stage<'r> {
 
 pub const SCRIPT: &str = "/ext/apps/Scripts/x.js";
 
-impl<'r> Stage<'r> {
-    pub fn new(room: &'r Room, files: &[(&str, &[u8])]) -> Self {
+impl Stage {
+    pub fn new(room: &'static Room, files: &[(&str, &[u8])]) -> Self {
         for (path, bytes) in files {
             room.device.card.put(path, bytes);
         }
@@ -277,8 +287,9 @@ impl<'r> Stage<'r> {
     }
 }
 
-pub fn room() -> Room {
-    Room {
+/// One for each test, which has it for as long as it runs.
+pub fn room() -> &'static Room {
+    Box::leak(Box::new(Room {
         device: Device::new(),
         jobs: Runner::new(),
         desks: [Desk::new(), Desk::new()],
@@ -289,7 +300,7 @@ pub fn room() -> Room {
         put_away: Cell::new(None),
         console: Console::default(),
         has_yes: Cell::new(true),
-    }
+    }))
 }
 
 pub fn example(name: &str) -> Vec<u8> {
@@ -299,5 +310,5 @@ pub fn example(name: &str) -> Vec<u8> {
 
 /// Runs one script.
 pub fn outcome(files: &[(&str, &[u8])]) -> (String, Option<Wrong>) {
-    Stage::new(&room(), files).ends()
+    Stage::new(room(), files).ends()
 }

@@ -101,7 +101,10 @@ impl Where {
     /// As a script writes it.
     pub fn shown(&self) -> Line {
         let rest = self.as_str().strip_prefix(CARD).unwrap_or_default();
-        Line::from_format(format_args!("{}{rest}", if self.on == On::Card { CARD } else { "/mnt" }))
+        let mut shown = Line::of(if self.on == On::Card { CARD } else { "/mnt" });
+        // It is no longer than the path, and that has room.
+        _ = shown.push_all(rest);
+        shown
     }
 
     /// The folder that is made when a script first writes to it by its short name.

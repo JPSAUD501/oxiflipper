@@ -3,11 +3,11 @@
 //! What the Bluetooth of the device says to everybody: the module `blebeacon`.
 
 use oxiflipper_bluetooth::{Address, AddressKind, Beacon, LONGEST, Pace, Power};
-use oxiflipper_ports::{Beacons, LastingYes, Permit, Silent};
-use oxiflipper_script::{Bytes, Class, Fault, Value, Values};
+use oxiflipper_ports::{LastingYes, Silent};
+use oxiflipper_script::{Bytes, Fault, Value, Values};
 
 use super::Ports;
-use super::devices::{Called, Device, Which};
+use super::devices::{Called, Device, Job, Which};
 use super::life::Reply;
 use super::things::things;
 use crate::work::Refusal;
@@ -41,39 +41,6 @@ const PACE: (u32, u32) = (50, 150);
 /// How long a script that is over stays at a time, in milliseconds.
 const STAY: u64 = 60 * 60 * 1000;
 
-pub struct Air<'p> {
-    beacons: Option<&'p dyn Beacons>,
-    permit: Option<&'p dyn Permit>,
-    is_sending: bool,
-}
-
-impl Air<'_> {
-    fn send(&mut self, beacon: &Beacon) -> Result<(), Refusal> {
-        let permit = self.permit.ok_or(Refusal::Unsaid)?;
-        let beacons = self.beacons.ok_or(Refusal::Later)?;
-        if matches!(beacons.silent(), Some(Silent::NoStack | Silent::CannotDoIt)) {
-            return Err(Refusal::NoBluetooth);
-        }
-        beacons.send(beacon, &LastingYes::from_permit(permit));
-        self.is_sending = true;
-        Ok(())
-    }
-
-    fn rest(&mut self) {
-        if core::mem::take(&mut self.is_sending)
-            && let Some(beacons) = self.beacons
-        {
-            beacons.rest();
-        }
-    }
-}
-
-impl Drop for Air<'_> {
-    fn drop(&mut self) {
-        self.rest();
-    }
-}
-
 #[derive(Clone, Copy)]
 struct Config {
     address: Address,
@@ -88,26 +55,22 @@ pub struct BleBeacon {
     is_on: bool,
     /// The script stays on the display after its last line, so that the person sees that it sends and can stop it.
     is_kept: bool,
+    /// In this job, and not in one before a pause.
+    is_sending: bool,
 }
 
 impl Device for BleBeacon {
-    const CLASSES: &'static [Class] = CLASSES;
-    type Held<'p> = Air<'p>;
-
-    fn holds<'p>(ports: &mut Ports<'p>) -> Air<'p> {
-        let drivers = &ports.drivers;
-        Air { beacons: drivers.beacons, permit: drivers.permit, is_sending: false }
-    }
-
-    fn new(_: &str) -> Self {
-        Self { config: None, data: [0; LONGEST], length: 0, is_on: false, is_kept: false }
-    }
-
     fn module(&mut self, _: &mut dyn Values) -> Result<Value, Fault> {
         Ok(Thing::BleBeacon.id().into())
     }
 
-    fn call(&mut self, values: &mut dyn Values, called: Called, air: &mut Air<'_>) -> Result<Reply, Fault> {
+    fn call(
+        &mut self,
+        values: &mut dyn Values,
+        called: Called,
+        _: &mut Option<Job>,
+        ports: &mut Ports<'_>,
+    ) -> Result<Reply, Fault> {
         match find(called.class, called.item).ok_or(Refusal::Later.fault())? {
             Does::IsOn => return Ok(Value::bool(self.is_on).into()),
             Does::Configure if self.is_on => return Err(Refusal::IsOn.fault()),
@@ -117,17 +80,17 @@ impl Device for BleBeacon {
                 self.data.get_mut(..given.len()).ok_or(Fault::BadArgument(0))?.copy_from_slice(given);
                 self.length = given.len();
                 if self.is_on {
-                    self.send(air)?;
+                    self.send(ports)?;
                 }
             }
             Does::Start if self.is_on => return Err(Refusal::IsOn.fault()),
             Does::Start => {
-                self.send(air)?;
+                self.send(ports)?;
                 self.is_on = true;
             }
             Does::Stop if !self.is_on => return Err(Refusal::IsOff.fault()),
             Does::Stop => {
-                air.rest();
+                self.rests(ports);
                 self.is_on = false;
             }
             Does::KeepAlive => self.is_kept = values.argument(0)?,
@@ -135,10 +98,10 @@ impl Device for BleBeacon {
         Ok(Value::UNDEFINED.into())
     }
 
-    fn passes(&mut self, _: u64, air: &mut Air<'_>) -> Option<u64> {
+    fn passes(&mut self, _: u64, _: Option<&mut Job>, ports: &mut Ports<'_>) -> Option<u64> {
         // It was paused, and is on again with the script. Bluetooth answered before, and a script cannot do more about it.
-        if self.is_on && !air.is_sending {
-            _ = self.send(air);
+        if self.is_on && !self.is_sending {
+            _ = self.send(ports);
         }
         None
     }
@@ -146,14 +109,33 @@ impl Device for BleBeacon {
     fn stays(&self, now: u64) -> Option<u64> {
         (self.is_on && self.is_kept).then_some(now + STAY)
     }
+
+    fn rests(&mut self, ports: &mut Ports<'_>) {
+        if core::mem::take(&mut self.is_sending)
+            && let Some(beacons) = ports.drivers.beacons
+        {
+            beacons.rest();
+        }
+    }
 }
 
 impl BleBeacon {
-    fn send(&self, air: &mut Air<'_>) -> Result<(), Fault> {
+    pub const fn new() -> Self {
+        Self { config: None, data: [0; LONGEST], length: 0, is_on: false, is_kept: false, is_sending: false }
+    }
+
+    fn send(&mut self, ports: &mut Ports<'_>) -> Result<(), Fault> {
         let Some(Config { address, pace, power }) = self.config else { return Err(Refusal::NotSetUp.fault()) };
         let data = self.data.get(..self.length).unwrap_or_default();
         let beacon = Beacon::new(address, AddressKind::Public, pace, power, data).ok_or(Refusal::NotSetUp.fault())?;
-        air.send(&beacon).map_err(Refusal::fault)
+        let permit = ports.drivers.permit.ok_or(Refusal::Unsaid.fault())?;
+        let beacons = ports.drivers.beacons.ok_or(Refusal::Later.fault())?;
+        if matches!(beacons.silent(), Some(Silent::NoStack | Silent::CannotDoIt)) {
+            return Err(Refusal::NoBluetooth.fault());
+        }
+        beacons.send(&beacon, &LastingYes::from_permit(permit));
+        self.is_sending = true;
+        Ok(())
     }
 }
 

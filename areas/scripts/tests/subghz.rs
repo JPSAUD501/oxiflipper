@@ -59,7 +59,7 @@ fn pulses(code: &Code) -> usize {
     Saying(&mut codes).count()
 }
 
-fn on_air(room: &stage::Room) -> Vec<Play> {
+fn on_air(room: &'static stage::Room) -> Vec<Play> {
     room.device.radio.emitter.plays()
 }
 
@@ -68,7 +68,7 @@ fn with_radio(script: &str) -> String {
     format!("let radio = require(\"subghz\"); radio.setup(); {script}")
 }
 
-fn staged<'r>(room: &'r stage::Room, script: &str) -> Stage<'r> {
+fn staged(room: &'static stage::Room, script: &str) -> Stage {
     let mut stage = Stage::new(
         room,
         &[
@@ -84,12 +84,12 @@ fn staged<'r>(room: &'r stage::Room, script: &str) -> Stage<'r> {
 
 /// Runs a script to its end, and gives what it printed and what was wrong.
 #[track_caller]
-fn outcome(room: &stage::Room, script: &str) -> (String, Option<(Fault, String)>) {
+fn outcome(room: &'static stage::Room, script: &str) -> (String, Option<(Fault, String)>) {
     let (text, wrong) = staged(room, script).ends();
     (text, wrong.map(|wrong| (wrong.why, wrong.about.as_str().to_owned())))
 }
 
-fn wrong(stage: &Stage<'_>) -> Option<Fault> {
+fn wrong(stage: &Stage) -> Option<Fault> {
     stage.found.iter().find_map(|found| match found {
         Found::Wrong(wrong) => Some(wrong.why),
         _ => None,
@@ -102,7 +102,7 @@ fn the_example_measures_and_sends_as_it_is() {
     room.device.radio.set_strength(-725);
     let script = String::from_utf8(example("subghz.js")).expect("it is a text");
     room.device.card.put("subghz/0.sub", file(AM650, &doorbell()).as_bytes());
-    let (text, wrong) = outcome(&room, &script);
+    let (text, wrong) = outcome(room, &script);
     assert_eq!(wrong, None);
     let lines: Vec<_> = text.lines().collect();
     assert_eq!(lines[..2], ["IDLE", "RX"]);
@@ -110,7 +110,7 @@ fn the_example_measures_and_sends_as_it_is() {
     assert!(lines[2].contains("-72.5") && lines[2].contains("433919830") && lines[2].ends_with("false"), "{text}");
     assert_eq!(lines[3..5], ["Sending 0.sub", "Send success"]);
     assert!(lines[5].contains("314999664"), "{text}");
-    let [play] = &on_air(&room)[..] else { panic!("it sent once") };
+    let [play] = &on_air(room)[..] else { panic!("it sent once") };
     assert_eq!((play.carrier.frequency, play.pulses.len()), (433_920_000, 10 * pulses(&doorbell())));
 }
 
@@ -118,9 +118,9 @@ fn the_example_measures_and_sends_as_it_is() {
 fn a_file_goes_out_as_often_as_it_has_to() {
     let sent = |call: &str| {
         let room = room();
-        let (text, wrong) = outcome(&room, &with_radio(&format!("print(radio.transmitFile({call}));")));
+        let (text, wrong) = outcome(room, &with_radio(&format!("print(radio.transmitFile({call}));")));
         assert_eq!((text.as_str(), wrong), ("true", None), "{call}");
-        on_air(&room)
+        on_air(room)
     };
     let [bell] = &sent(r#""/ext/subghz/bell.sub", 3"#)[..] else { panic!("one press") };
     assert_eq!(bell.pulses.len(), 3 * pulses(&doorbell()));
@@ -141,9 +141,9 @@ fn a_counter_goes_on_in_its_file_before_it_goes_out() {
     let room = room();
     let script =
         with_radio(r#"radio.transmitFile("/ext/subghz/gate.sub"); radio.transmitFile("/ext/subghz/gate.sub");"#);
-    assert_eq!(outcome(&room, &script).1, None);
+    assert_eq!(outcome(room, &script).1, None);
     assert_eq!(counter(&room.device.card.file("subghz/gate.sub").expect("it is there")), Some(9));
-    assert_eq!(on_air(&room).len(), 2);
+    assert_eq!(on_air(room).len(), 2);
 }
 
 #[test]
@@ -156,8 +156,8 @@ fn a_file_goes_out_however_it_was_recorded() {
     for preset in usual.iter().map(String::as_str).chain([own]) {
         let room = room();
         room.device.card.put("own.sub", file(preset, &doorbell()).as_bytes());
-        assert_eq!(outcome(&room, &with_radio(r#"radio.transmitFile("/ext/own.sub");"#)).1, None, "{preset}");
-        assert_eq!(on_air(&room).len(), 1);
+        assert_eq!(outcome(room, &with_radio(r#"radio.transmitFile("/ext/own.sub");"#)).1, None, "{preset}");
+        assert_eq!(on_air(room).len(), 1);
     }
 }
 
@@ -165,7 +165,7 @@ fn a_file_goes_out_however_it_was_recorded() {
 fn back_silences_it_and_what_was_stopped_is_not_sent_again() {
     let room = room();
     let mut stage = staged(
-        &room,
+        room,
         &with_radio(r#"print(radio.transmitFile("/ext/subghz/bell.sub", 100)); print(radio.getState());"#),
     );
     stage.begin(true);
@@ -173,21 +173,21 @@ fn back_silences_it_and_what_was_stopped_is_not_sent_again() {
     assert!(room.device.radio.emitter.is_sending());
     stage.pause();
     assert!(!room.device.radio.emitter.is_sending());
-    let before = on_air(&room);
+    let before = on_air(room);
     stage.begin(false);
     stage.wait(10_000);
-    assert_eq!(on_air(&room), before);
+    assert_eq!(on_air(room), before);
     stage.does(Work::Printed { from: u32::MAX });
     assert_eq!(stage.text().0, "false\nIDLE");
 
     // Between two times of a recording it is the same.
-    let mut stage = staged(&room, &with_radio(r#"print(radio.transmitFile("/ext/subghz/tape.sub", 3));"#));
+    let mut stage = staged(room, &with_radio(r#"print(radio.transmitFile("/ext/subghz/tape.sub", 3));"#));
     stage.begin(true);
     stage.wait(100);
     stage.pause();
     stage.begin(false);
     stage.wait(10_000);
-    assert_eq!(on_air(&room).len(), before.len() + 1);
+    assert_eq!(on_air(room).len(), before.len() + 1);
 }
 
 #[test]
@@ -196,7 +196,7 @@ fn to_listen_needs_nobody_and_to_send_does() {
     let sends = with_radio(r#"radio["transmit" + "File"]("/ext/subghz/bell.sub");"#);
     let says = |script: &str| {
         let room = room();
-        let mut stage = staged(&room, script);
+        let mut stage = staged(room, script);
         stage.does(Work::Read { path: Line::of(SCRIPT), from: 0 });
         let Found::Script(uses) = stage.found[0] else { panic!("it is not said") };
         uses
@@ -206,13 +206,13 @@ fn to_listen_needs_nobody_and_to_send_does() {
     assert_eq!(says(&with_radio("radio.transmitFile(path);")), listening.with(Use::Radio));
 
     let room = room();
-    let mut stage = staged(&room, &listens);
+    let mut stage = staged(room, &listens);
     stage.run.uses = listening;
     room.has_yes.set(false);
     assert_eq!(stage.ends(), ("-100".to_owned(), None));
 
     // Its page does not say that it sends, so it stops before that. From then on the page does.
-    let mut stage = staged(&room, &sends);
+    let mut stage = staged(room, &sends);
     stage.run.uses = listening;
     assert_eq!(stage.ends().1.expect("nobody said yes to that").why, Refusal::Unsaid.fault());
     stage.does(Work::Read { path: Line::of(SCRIPT), from: 0 });
@@ -220,7 +220,7 @@ fn to_listen_needs_nobody_and_to_send_does() {
     // Whatever the page said, without the yes of somebody nothing goes out.
     stage.run.uses = Uses::ALL;
     assert_eq!(stage.ends().1.expect("nobody said yes to that").why, Refusal::Unsaid.fault());
-    assert_eq!(on_air(&room), []);
+    assert_eq!(on_air(room), []);
 }
 
 #[test]
@@ -233,7 +233,7 @@ fn it_listens_again_after_a_pause() {
         for (;;) { delay(100); print(radio.getState(), radio.getRssi(), radio.getFrequency() > 868000000); }
     "#,
     );
-    let mut stage = staged(&room, &script);
+    let mut stage = staged(room, &script);
     stage.begin(true);
     stage.wait(150);
     stage.pause();
@@ -251,23 +251,23 @@ fn it_listens_again_after_a_pause() {
 fn the_module_outside_is_the_one_that_works_until_the_script_says_otherwise() {
     let room = room();
     room.device.radio.set_module(true);
-    assert_eq!(outcome(&room, &with_radio("print(radio.isExternal());")).0, "true");
+    assert_eq!(outcome(room, &with_radio("print(radio.isExternal());")).0, "true");
     let inside = r#"let radio = require("subghz"); radio.setup({ radio: "internal" }); print(radio.isExternal());"#;
-    assert_eq!(outcome(&room, inside).0, "false");
+    assert_eq!(outcome(room, inside).0, "false");
 
     // One that is pulled out is not another one in its place.
-    let mut stage = staged(&room, &with_radio("radio.setRx(); delay(1000); radio.getRssi();"));
+    let mut stage = staged(room, &with_radio("radio.setRx(); delay(1000); radio.getRssi();"));
     stage.begin(true);
     room.device.radio.set_module(false);
     stage.wait(2000);
     assert_eq!(wrong(&stage), Some(Refusal::NoRadio.fault()));
     let outside = r#"require("subghz").setup({ radio: "external" });"#;
-    assert_eq!(outcome(&room, outside).1, Some((Refusal::NoOutsideRadio.fault(), String::new())));
+    assert_eq!(outcome(room, outside).1, Some((Refusal::NoOutsideRadio.fault(), String::new())));
 }
 
 #[test]
 fn a_script_hears_what_it_did_wrong_with_the_radio() {
-    let wrong = |script: &str| outcome(&room(), script).1;
+    let wrong = |script: &str| outcome(room(), script).1;
     let of = |refusal: Refusal| Some((refusal.fault(), String::new()));
     for call in [
         "end()",
@@ -289,12 +289,12 @@ fn a_script_hears_what_it_did_wrong_with_the_radio() {
     assert!(matches!(wrong(&with_radio("radio.setRx(\"AM\");")), Some((Fault::BadArgument(0), _))));
     assert!(matches!(wrong(&with_radio("radio.transmitFile(5);")), Some((Fault::WrongArgument { .. }, _))));
     let nothing = with_radio("print(radio.getRssi()); radio.setRx(); radio.setIdle(); print(radio.getRssi());");
-    assert_eq!(outcome(&room(), &nothing), ("undefined\nundefined".to_owned(), None));
+    assert_eq!(outcome(room(), &nothing), ("undefined\nundefined".to_owned(), None));
 }
 
 #[test]
 fn a_script_hears_why_a_file_did_not_go_out() {
-    let sends = |room: &stage::Room, path: &str| {
+    let sends = |room: &'static stage::Room, path: &str| {
         let wrong = outcome(room, &with_radio(&format!("radio.transmitFile(\"{path}\");"))).1;
         assert_eq!(on_air(room), [], "{path}");
         wrong.expect("it cannot be sent")
@@ -319,16 +319,16 @@ fn a_script_hears_why_a_file_did_not_go_out() {
     ] {
         let room = room();
         room.device.card.put("a.sub", text.as_bytes());
-        assert_eq!(sends(&room, "/ext/a.sub"), why, "{text}");
+        assert_eq!(sends(room, "/ext/a.sub"), why, "{text}");
     }
-    assert_eq!(sends(&room(), "/ext/none.sub"), named(Refusal::Unopened, "/ext/none.sub"));
-    assert_eq!(sends(&room(), "/ext/u2f/key.sub").0, Fault::BadArgument(0));
+    assert_eq!(sends(room(), "/ext/none.sub"), named(Refusal::Unopened, "/ext/none.sub"));
+    assert_eq!(sends(room(), "/ext/u2f/key.sub").0, Fault::BadArgument(0));
 
     let bell = "/ext/subghz/bell.sub";
     for (region, why) in [(Some(Region::JAPAN), Refusal::NotInRegion), (None, Refusal::NoRegion)] {
         let room = room();
         room.device.radio.set_region(region);
-        assert_eq!(sends(&room, bell), named(why, bell));
+        assert_eq!(sends(room, bell), named(why, bell));
     }
 
     // One percent of an hour are 36 seconds, and this has more.
@@ -337,11 +337,11 @@ fn a_script_hears_why_a_file_did_not_go_out() {
     let portugal = room();
     portugal.device.radio.set_region(Some(Region::new(*b"PT", [band])));
     portugal.device.card.put("long.sub", long.as_bytes());
-    let up = outcome(&portugal, &with_radio("radio.transmitFile(\"/ext/long.sub\");")).1;
+    let up = outcome(portugal, &with_radio("radio.transmitFile(\"/ext/long.sub\");")).1;
     assert_eq!(up, Some(named(Refusal::RegionLimit(65), "/ext/long.sub")));
 
     let room = room();
-    let mut stage = staged(&room, &with_radio("delay(100); radio.transmitFile(\"/ext/subghz/bell.sub\");"));
+    let mut stage = staged(room, &with_radio("delay(100); radio.transmitFile(\"/ext/subghz/bell.sub\");"));
     stage.begin(true);
     room.device.radio.fail(Some(Untuned::NoRadio));
     stage.wait(1000);
@@ -356,6 +356,6 @@ fn no_key_of_a_maker_is_heard_by_a_script() {
     room.device.card.put("flor.sub", file(AM650, &flor).as_bytes());
     let sends = with_radio(r#"radio.transmitFile("/ext/flor.sub");"#);
     // Only that it is missing, and for which file.
-    assert_eq!(outcome(&room, &sends).1, Some((Refusal::NoMakerKey.fault(), "/ext/flor.sub".to_owned())));
-    assert_eq!(on_air(&room), []);
+    assert_eq!(outcome(room, &sends).1, Some((Refusal::NoMakerKey.fault(), "/ext/flor.sub".to_owned())));
+    assert_eq!(on_air(room), []);
 }

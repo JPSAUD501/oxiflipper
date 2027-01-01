@@ -5,8 +5,11 @@
 use oxiflipper_design::Text as Written;
 use oxiflipper_script::{Fault, Kind, Text, Value, Values};
 
-use super::life::refuse;
+use super::Ports;
+use super::devices::{Called, Device, Job, Which};
+use super::life::{Reply, refuse};
 use super::texts::utf8;
+use super::things::things;
 use crate::work::Refusal;
 
 #[derive(Clone, Copy)]
@@ -14,6 +17,33 @@ pub enum Check {
     Fail,
     IsEqual,
     IsClose,
+}
+
+things! {
+    Check, Which::Tests.first();
+    Tests {
+        "fail": Check::Fail,
+        "assert_eq": Check::IsEqual,
+        "assert_float_close": Check::IsClose,
+    }
+}
+
+pub struct Checks;
+
+impl Device for Checks {
+    fn module(&mut self, _: &mut dyn Values) -> Result<Value, Fault> {
+        Ok(Thing::Tests.id().into())
+    }
+
+    fn call(
+        &mut self,
+        values: &mut dyn Values,
+        called: Called,
+        _: &mut Option<Job>,
+        _: &mut Ports<'_>,
+    ) -> Result<Reply, Fault> {
+        call(values, find(called.class, called.item).ok_or(Refusal::Later.fault())?).map(Reply::Value)
+    }
 }
 
 /// What a check that failed says. The engine keeps a little less of it.
@@ -44,7 +74,7 @@ const fn name(kind: Kind) -> &'static str {
     }
 }
 
-pub fn call(values: &mut dyn Values, check: Check) -> Result<Value, Fault> {
+fn call(values: &mut dyn Values, check: Check) -> Result<Value, Fault> {
     let mut message = Message::default();
     let (wanted, found): (Value, Value) = match check {
         Check::Fail => {

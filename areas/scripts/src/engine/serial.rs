@@ -7,11 +7,11 @@
 use core::future::poll_fn;
 use core::task::{Context, Poll};
 
-use oxiflipper_ports::{ByteFormat, HeardByte, Parity, SerialEar, SerialLine, StopBits, Taken, Uart};
-use oxiflipper_script::{Bytes, CallId, Choice, Class, Fault, List, Object, OneOf, ScriptDoor, Text, Value, Values};
+use oxiflipper_ports::{ByteFormat, HeardByte, Parity, SerialLine, StopBits, Taken, Uart};
+use oxiflipper_script::{Bytes, Choice, Fault, List, Object, OneOf, Text, Value, Values};
 
 use super::Ports;
-use super::devices::{Called, Device, Given, Needs, Which, taken};
+use super::devices::{Called, Device, Halt, Job, Needs, Which, given, taken};
 use super::life::{Reply, Source, What};
 use super::things::things;
 use crate::work::Refusal;
@@ -116,37 +116,8 @@ impl Ring {
     }
 }
 
-/// The port, once the script set it up.
-pub struct Port<'p> {
-    ear: Given<'p, dyn SerialEar + 'p>,
-    is_open: bool,
-}
-
-impl Port<'_> {
-    fn open(&mut self, line: &SerialLine) -> Result<Result<(), Taken>, Refusal> {
-        let begun = self.ear.get()?.begin(line, false);
-        self.is_open = begun.is_ok();
-        Ok(begun)
-    }
-
-    fn rest(&mut self) {
-        if core::mem::take(&mut self.is_open)
-            && let Ok(ear) = self.ear.get()
-        {
-            ear.rest();
-        }
-    }
-}
-
-impl Drop for Port<'_> {
-    fn drop(&mut self) {
-        self.rest();
-    }
-}
-
 #[derive(Clone, Copy)]
-struct Errand {
-    call: CallId,
+pub struct Errand {
     does: Does,
     /// How many bytes it wants.
     count: usize,
@@ -160,7 +131,8 @@ pub struct Serial {
     /// How it was set up.
     line: Option<SerialLine>,
     ring: Ring,
-    errand: Option<Errand>,
+    /// This job has the port.
+    is_open: bool,
     /// Something came that the errand did not look at, and that who listens did not hear of.
     is_new: bool,
     is_news: bool,
@@ -169,19 +141,6 @@ pub struct Serial {
 }
 
 impl Device for Serial {
-    const CLASSES: &'static [Class] = CLASSES;
-    type Held<'p> = Port<'p>;
-
-    fn holds<'p>(ports: &mut Ports<'p>) -> Port<'p> {
-        let drivers = &mut ports.drivers;
-        Port { ear: Given::new(drivers.serial.take(), drivers.permit), is_open: false }
-    }
-
-    fn new(_: &str) -> Self {
-        let ring = Ring { bytes: [0; ROOM], first: 0, count: 0 };
-        Self { line: None, ring, errand: None, is_new: false, is_news: false, lost: None }
-    }
-
     fn module(&mut self, values: &mut dyn Values) -> Result<Value, Fault> {
         let module = values.new_handle(Thing::Serial.id(), 0)?;
         let data = Source::Device(Which::Serial, 0).give(values)?;
@@ -189,7 +148,13 @@ impl Device for Serial {
         Ok(module.into())
     }
 
-    fn call(&mut self, values: &mut dyn Values, called: Called, port: &mut Port<'_>) -> Result<Reply, Fault> {
+    fn call(
+        &mut self,
+        values: &mut dyn Values,
+        called: Called,
+        job: &mut Option<Job>,
+        ports: &mut Ports<'_>,
+    ) -> Result<Reply, Fault> {
         let does = find(called.class, called.item).ok_or(Refusal::Later.fault())?;
         match does {
             Does::SetUp => {
@@ -197,13 +162,13 @@ impl Device for Serial {
                     return Err(Refusal::SetUp.fault());
                 }
                 let line = line(values)?;
-                port.open(&line).map_err(Refusal::fault)?.map_err(|by| taken(values, &by))?;
+                self.open(&line, ports).map_err(Refusal::fault)?.map_err(|by| taken(values, &by))?;
                 self.line = Some(line);
                 self.ring.drop_first(ROOM);
                 return Ok(Value::UNDEFINED.into());
             }
             Does::End => {
-                port.rest();
+                self.rests(ports);
                 (self.line, self.lost) = (None, None);
                 self.ring.drop_first(ROOM);
                 return Ok(Value::UNDEFINED.into());
@@ -238,22 +203,18 @@ impl Device for Serial {
             }
         }
         let until = patience.map(|patience| called.now + u64::from(patience));
-        self.errand = Some(Errand { call: called.id, does, count, sent: (0, 0), until, is_late: false });
+        *job = Some(Job::Serial(Errand { does, count, sent: (0, 0), until, is_late: false }));
         self.is_new = true;
         Ok(Reply::Later)
     }
 
-    fn left(&mut self, call: CallId) {
-        self.errand.take_if(|errand| errand.call == call);
-    }
-
-    fn hears(&mut self, cx: &mut Context<'_>, port: &mut Port<'_>) -> bool {
-        let Some(line) = &self.line else { return false };
-        if !port.is_open && self.lost.is_none() {
+    fn hears(&mut self, cx: &mut Context<'_>, ports: &mut Ports<'_>) -> bool {
+        let Some(line) = self.line else { return false };
+        if !self.is_open && self.lost.is_none() {
             // It was paused, and somebody else may have the port by now.
-            self.lost = port.open(line).ok().and_then(Result::err);
+            self.lost = self.open(&line, ports).ok().and_then(Result::err);
         }
-        let Some(ear) = port.ear.get().ok().filter(|_| port.is_open) else { return self.lost.is_some() };
+        let Some(ear) = given!(ports.drivers, serial).ok().filter(|_| self.is_open) else { return self.lost.is_some() };
         let mut has_come = false;
         let mut bytes = [0; PIECE];
         // Whoever sends without an end cannot keep the script from its turn.
@@ -278,48 +239,56 @@ impl Device for Serial {
         core::mem::take(&mut self.is_news).then_some((0, What::Nothing))
     }
 
-    fn passes(&mut self, now: u64, _: &mut Port<'_>) -> Option<u64> {
-        let errand = self.errand.as_mut()?;
+    fn passes(&mut self, now: u64, job: Option<&mut Job>, _: &mut Ports<'_>) -> Option<u64> {
+        let Some(Job::Serial(errand)) = job else { return None };
         errand.is_late = errand.until.is_some_and(|until| until <= now);
         errand.until.filter(|_| !errand.is_late)
     }
 
-    fn needs(&self, _: Option<&dyn Values>) -> Option<Needs> {
-        let errand = self.errand.as_ref()?;
+    fn needs(&self, job: &Job, _: Option<&dyn Values>) -> Option<Needs> {
+        let Job::Serial(errand) = job else { return None };
         let is_due = match errand.does {
             Does::Write => true,
             _ => self.is_new || errand.is_late || self.lost.is_some(),
         };
-        is_due.then_some(Needs { room: Some((64 + self.ring.count, 4)), is_long: false })
+        is_due.then_some(Needs { room: (64 + self.ring.count, 4), is_long: false })
     }
 
-    async fn does(&mut self, script: &mut dyn ScriptDoor, port: &mut Self::Held<'_>, _: &mut Ports<'_>) {
-        let Some(errand) = self.errand else { return };
-        let Some(values) = script.values() else { return };
-        let answer = if let Some(by) = self.lost.take() {
+    fn does(&mut self, values: &mut dyn Values, job: &mut Job, ports: &mut Ports<'_>) -> Result<Option<Value>, Halt> {
+        let Job::Serial(errand) = job else { return Err(Refusal::Later.into()) };
+        if let Some(by) = self.lost.take() {
             // The next function finds out whether it is free again.
-            port.rest();
-            Err(taken(values, &by))
-        } else if errand.does == Does::Write {
-            self.sends(values, port).await
-        } else {
-            self.is_new = false;
-            self.reads(values, errand)
-        };
-        match answer {
-            Ok(None) => return,
-            Ok(Some(value)) => script.answer(errand.call, value),
-            Err(fault) => script.fail(errand.call, fault),
-        };
-        self.errand = None;
+            self.rests(ports);
+            return Err(taken(values, &by).into());
+        }
+        if errand.does == Does::Write {
+            return self.sends(values, errand, ports);
+        }
+        self.is_new = false;
+        Ok(self.reads(values, *errand)?)
     }
 
-    fn gives_up(&mut self) -> Option<CallId> {
-        self.errand.take().map(|errand| errand.call)
+    fn rests(&mut self, ports: &mut Ports<'_>) {
+        if core::mem::take(&mut self.is_open)
+            && let Ok(ear) = given!(ports.drivers, serial)
+        {
+            ear.rest();
+        }
     }
 }
 
 impl Serial {
+    pub const fn new() -> Self {
+        let ring = Ring { bytes: [0; ROOM], first: 0, count: 0 };
+        Self { line: None, ring, is_open: false, is_new: false, is_news: false, lost: None }
+    }
+
+    fn open(&mut self, line: &SerialLine, ports: &mut Ports<'_>) -> Result<Result<(), Taken>, Refusal> {
+        let begun = given!(ports.drivers, serial)?.begin(line, false);
+        self.is_open = begun.is_ok();
+        Ok(begun)
+    }
+
     /// What the script waits for, or nothing while it is not there.
     fn reads(&mut self, values: &mut dyn Values, errand: Errand) -> Result<Option<Value>, Fault> {
         let mut into = [0; ROOM];
@@ -364,8 +333,13 @@ impl Serial {
     }
 
     /// Sends a piece of what the script gave.
-    async fn sends(&mut self, values: &mut dyn Values, port: &mut Port<'_>) -> Result<Option<Value>, Fault> {
-        let Some(Errand { sent: (argument, at), .. }) = &mut self.errand else { return Ok(None) };
+    fn sends(
+        &mut self,
+        values: &mut dyn Values,
+        errand: &mut Errand,
+        ports: &mut Ports<'_>,
+    ) -> Result<Option<Value>, Halt> {
+        let (argument, at) = &mut errand.sent;
         let Some(given) = values.given(*argument) else { return Ok(Some(Value::UNDEFINED)) };
         let mut piece = [0; PIECE];
         let mut count = 0;
@@ -381,12 +355,12 @@ impl Serial {
             (*argument, *at) = (*argument + 1, 0);
             return Ok(None);
         }
-        let ear = port.ear.get().map_err(Refusal::fault)?;
-        match poll_fn(|cx| ear.poll_send(cx, &piece[..count])).await {
+        let ear = given!(ports.drivers, serial)?;
+        match ports.here.wait(poll_fn(|cx| ear.poll_send(cx, &piece[..count])))? {
             Ok(count) => *at += count,
             Err(by) => {
-                port.rest();
-                return Err(taken(values, &by));
+                self.rests(ports);
+                return Err(taken(values, &by).into());
             }
         }
         Ok(None)

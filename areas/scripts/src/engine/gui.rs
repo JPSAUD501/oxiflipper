@@ -412,23 +412,9 @@ impl Gui {
         }
     }
 
-    /// Makes a picture of what its file has.
-    pub fn loaded(&mut self, values: &mut dyn Values, file: &[u8]) -> Result<Value, Fault> {
-        let number = |at: usize| file.get(at..at + 4)?.try_into().ok().map(|bytes| u32::from_le_bytes(bytes) as usize);
-        let sizes = number(0).zip(number(4)).zip(number(8));
-        let bits = file.get(HEAD..).unwrap_or_default();
-        let sizes = sizes.filter(|((length, width), height)| {
-            let is_seen = (1..=128).contains(width) && (1..=128).contains(height);
-            is_seen && *length >= 8 + width.div_ceil(8) * height && bits.len() >= width.div_ceil(8) * height
-        });
-        let Some(((_, width), height)) = sizes else { return Err(Refusal::BadPicture.fault()) };
-        // What stays is one byte for each of its sizes, and its dots.
-        let mut head = [0; 2 + 16 * 128];
-        let count = width.div_ceil(8) * height;
-        (head[0], head[1]) = (width as u8, height as u8);
-        head[2..2 + count].copy_from_slice(&bits[..count]);
+    /// Has a picture from now on, whose bytes are in this buffer: one for each of its sizes, and its dots.
+    pub fn loaded(&mut self, values: &mut dyn Values, picture: Value) -> Result<Value, Fault> {
         let (at, place) = room(&mut self.pictures)?;
-        let picture = values.new_buffer(&head[..2 + count])?;
         *place = Some(values.keep(picture)?);
         values.new_handle(Thing::Picture.id(), Image::Loaded(at.into()).number()).map(Value::from)
     }

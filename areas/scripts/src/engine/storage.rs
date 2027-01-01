@@ -9,14 +9,13 @@
 use core::ops::ControlFlow;
 
 use oxiflipper_design::Text as Written;
-use oxiflipper_script::{
-    Bytes, CallId, Choice, Class, Fault, Kept, List, Object, OneOf, ScriptDoor, Text, Value, Values,
-};
+use oxiflipper_ports::{Stop, Stopped};
+use oxiflipper_script::{Bytes, Choice, Fault, Kept, List, Object, OneOf, Text, Value, Values};
 use oxiflipper_storage::{Error, Info, Place, Stamp};
 use oxiflipper_trash::join;
 
 use super::Ports;
-use super::devices::{Called, Device, Needs, Which};
+use super::devices::{self, Called, Device, Job as Any, Needs, Which};
 use super::life::{Reply, refuse};
 use super::paths::Where;
 use super::store::{Access, Cards, How, PIECE, Store, Why};
@@ -172,8 +171,7 @@ enum Job {
     Quit,
 }
 
-struct Errand {
-    call: CallId,
+pub struct Errand {
     does: Does,
     job: Job,
     /// The card may have done it already, when nobody was there to hear so.
@@ -199,6 +197,12 @@ impl From<Error> for Halt {
     }
 }
 
+impl From<Stopped> for Halt {
+    fn from(stopped: Stopped) -> Self {
+        Self::Why(stopped.into())
+    }
+}
+
 impl From<Fault> for Halt {
     fn from(fault: Fault) -> Self {
         Self::Fault(fault)
@@ -221,7 +225,6 @@ pub struct Storage {
     /// What the script got with `require`, which says what went wrong.
     module: Option<Kept>,
     store: Store,
-    errand: Option<Errand>,
 }
 
 /// How many things of a folder are looked at in one part, and how long their names can be together.
@@ -229,16 +232,6 @@ const ENTRIES: usize = 4;
 const NAMES: usize = 256;
 
 impl Device for Storage {
-    const CLASSES: &'static [Class] = CLASSES;
-    /// What is open can be opened again by its path, so a job has nothing that somebody else could want.
-    type Held<'p> = ();
-
-    fn holds<'p>(_: &mut Ports<'p>) {}
-
-    fn new(script: &str) -> Self {
-        Self { script: Written::of(script), module: None, store: Store::new(), errand: None }
-    }
-
     fn module(&mut self, values: &mut dyn Values) -> Result<Value, Fault> {
         // It has a field that changes.
         let module = values.new_handle(Thing::Storage.id(), 0)?;
@@ -246,12 +239,18 @@ impl Device for Storage {
         Ok(module.into())
     }
 
-    fn call(&mut self, values: &mut dyn Values, called: Called, (): &mut ()) -> Result<Reply, Fault> {
+    fn call(
+        &mut self,
+        values: &mut dyn Values,
+        called: Called,
+        job: &mut Option<Any>,
+        _: &mut Ports<'_>,
+    ) -> Result<Reply, Fault> {
         let does = find(called.class, called.item).ok_or(Refusal::Later.fault())?;
         match self.begin(values, does, called.is_tidy) {
             Ok(Begun::Is(value)) => Ok(value.into()),
-            Ok(Begun::Needs(job)) => {
-                self.errand = Some(Errand { call: called.id, does, job, is_tried: false });
+            Ok(Begun::Needs(needed)) => {
+                *job = Some(Any::Storage(Errand { does, job: needed, is_tried: false }));
                 Ok(Reply::Later)
             }
             Ok(Begun::Tidies) => Ok(Reply::Tidies),
@@ -264,15 +263,8 @@ impl Device for Storage {
         self.store.gone(number);
     }
 
-    fn left(&mut self, call: CallId) {
-        self.errand.take_if(|errand| errand.call == call);
-    }
-
-    fn needs(&self, values: Option<&dyn Values>) -> Option<Needs> {
-        if self.store.has_left() {
-            return Some(Needs { room: None, is_long: false });
-        }
-        let job = &self.errand.as_ref()?.job;
+    fn needs(&self, job: &Any, values: Option<&dyn Values>) -> Option<Needs> {
+        let Any::Storage(Errand { job, .. }) = job else { return None };
         let room = match job {
             Job::Read { made: None, count, .. } => (128 + count, 8),
             Job::List { made, folder, .. } => {
@@ -281,52 +273,67 @@ impl Device for Storage {
             }
             _ => (512, 16),
         };
-        Some(Needs { room: Some(room), is_long: matches!(job, Job::Remove(_) | Job::Copy(..) | Job::Space(_)) })
+        Some(Needs { room, is_long: matches!(job, Job::Remove(_) | Job::Copy(..) | Job::Space(_)) })
     }
 
-    async fn does(&mut self, script: &mut dyn ScriptDoor, _: &mut Self::Held<'_>, ports: &mut Ports<'_>) {
-        let mut cards = Cards::new(ports, &self.script);
-        if self.store.has_left() {
-            return self.store.close_left(&mut cards).await;
+    fn does(
+        &mut self,
+        values: &mut dyn Values,
+        job: &mut Any,
+        ports: &mut Ports<'_>,
+    ) -> Result<Option<Value>, devices::Halt> {
+        let Any::Storage(errand) = job else { return Err(Refusal::Later.into()) };
+        match errand.part(&mut self.store, values, Cards::new(ports, self.script.as_str())) {
+            Ok(answer) => Ok(answer),
+            Err(Halt::Why(Why::Stopped)) => Err(devices::Halt::Stopped),
+            Err(Halt::Why(why)) => {
+                Ok(failed(values, errand.does, errand.written(), why, self.module.as_ref()).map(Some)?)
+            }
+            Err(Halt::Fault(fault)) => Err(fault.into()),
         }
-        let Some(errand) = &mut self.errand else { return };
-        let Some(values) = script.values() else { return };
-        let end = match errand.part(&mut self.store, values, &mut cards).await {
-            Ok(None) => return,
-            Ok(Some(value)) => Ok(value),
-            Err(Halt::Why(why)) => failed(values, errand.does, errand.written(), why, self.module.as_ref()),
-            Err(Halt::Fault(fault)) => Err(fault),
-        };
-        let call = errand.call;
-        self.errand = None;
-        match end {
-            Ok(value) => script.answer(call, value),
-            Err(fault) => script.fail(call, fault),
-        };
     }
 
-    fn gives_up(&mut self) -> Option<CallId> {
-        self.errand.take().map(|errand| errand.call)
+    fn has_left(&self) -> bool {
+        self.store.has_left()
     }
 
-    async fn rests(&mut self, ports: &mut Ports<'_>) {
+    fn tidies(&mut self, ports: &mut Ports<'_>) {
+        self.store.close_left(Cards::new(ports, self.script.as_str()));
+    }
+
+    fn rests(&mut self, ports: &mut Ports<'_>) {
+        let stop = Stop::new();
         // What was written is on the card already.
-        _ = self.store.rests(&mut Cards::new(ports, &self.script)).await;
+        _ = self.store.rests(Cards::new(ports, self.script.as_str()).until(&stop));
     }
 
-    async fn ends(&mut self, has_failed: bool, ports: &mut Ports<'_>) {
-        let half = self.errand.take().and_then(|errand| match errand.job {
-            Job::Write { file, .. } | Job::Grow(file, _) | Job::CopyTo { to: file, .. } => Some(file),
+    fn ends(&mut self, has_failed: bool, job: Option<&Any>, ports: &mut Ports<'_>) {
+        let half = match job {
+            Some(Any::Storage(Errand {
+                job: Job::Write { file, .. } | Job::Grow(file, _) | Job::CopyTo { to: file, .. },
+                ..
+            })) => Some(*file),
             _ => None,
-        });
-        self.store.end(has_failed, half, &mut Cards::new(ports, &self.script)).await;
+        };
+        let stop = Stop::new();
+        self.store.end(has_failed, half, Cards::new(ports, self.script.as_str()).until(&stop));
     }
 }
 
 impl Storage {
-    /// Another module made this for the script.
-    pub fn made(&mut self, place: &Where) {
-        self.store.made(place);
+    /// For the script with this name.
+    pub fn new(script: &str) -> Self {
+        Self { script: Written::of(script), module: None, store: Store::new() }
+    }
+
+    /// As [`Store::has_to_end`].
+    pub const fn has_to_end(&self) -> bool {
+        self.store.has_to_end()
+    }
+
+    /// Another module made what has this [number](super::store::number) for the script.
+    pub fn made(&mut self, number: u64) {
+        self.store.add(number);
     }
 
     fn begin(&mut self, values: &mut dyn Values, does: Does, is_tidy: bool) -> Result<Begun, Halt> {
@@ -490,24 +497,19 @@ impl Errand {
     }
 
     /// Does one part, and gives the answer when it was the last one.
-    async fn part(
-        &mut self,
-        store: &mut Store,
-        values: &mut dyn Values,
-        cards: &mut Cards<'_>,
-    ) -> Result<Option<Value>, Halt> {
+    fn part(&mut self, store: &mut Store, values: &mut dyn Values, cards: Cards<'_>) -> Result<Option<Value>, Halt> {
         let is_tried = &mut self.is_tried;
         match &mut self.job {
             Job::Open(place, access, how) => {
-                let at = store.open(place, *access, *how, is_tried, cards).await?;
+                let at = store.open(place, *access, *how, is_tried, cards)?;
                 let number = store.number(at).unwrap_or_default();
                 return Ok(Some(values.new_handle(Thing::File.id(), number)?.into()));
             }
-            Job::Close(file) => store.put_in_place(*file, is_tried, cards).await?,
+            Job::Close(file) => store.put_in_place(*file, is_tried, cards)?,
             Job::Read { file, to, count, done, made } => {
                 let mut piece = [0; PIECE];
                 let room = PIECE.min(*count - *done);
-                let read = store.read(*file, *done as u64, &mut piece[..room], cards).await?;
+                let read = store.read(*file, *done as u64, &mut piece[..room], cards)?;
                 if read < room {
                     return Err(Error::Changed.into());
                 }
@@ -536,22 +538,22 @@ impl Errand {
                 let bytes = given_bytes(values)?;
                 let rest = bytes.get(*done..).unwrap_or_default();
                 let piece = rest.get(..PIECE).unwrap_or(rest);
-                store.write(*file, piece, cards).await?;
+                store.write(*file, piece, cards)?;
                 *done += piece.len();
                 let (done, whole) = (*done, bytes.len());
                 return Ok(if done < whole { None } else { Some(values.new_number(whole as f64)?) });
             }
             Job::Grow(file, to) => {
-                if !store.grow(*file, *to, cards).await? {
+                if !store.grow(*file, *to, cards)? {
                     return Ok(None);
                 }
             }
-            Job::Cut(file) => store.cut(*file, cards).await?,
+            Job::Cut(file) => store.cut(*file, cards)?,
             Job::CopyTo { from, to, left } => {
                 let mut piece = [0; PIECE];
                 let room = (*left).min(PIECE as u64) as usize;
-                let read = store.read(*from, 0, &mut piece[..room], cards).await?;
-                store.write(*to, &piece[..read], cards).await?;
+                let read = store.read(*from, 0, &mut piece[..room], cards)?;
+                store.write(*to, &piece[..read], cards)?;
                 store.get(*from)?.at += read as u64;
                 *left -= read as u64;
                 if read < room {
@@ -562,7 +564,7 @@ impl Errand {
                 }
             }
             Job::Look(place) => {
-                let info = store.look(place, cards).await?;
+                let info = store.look(place, cards)?;
                 return match self.does {
                     Does::Exists(sort) => Ok(Some(Value::bool(info.is_some_and(|info| match sort {
                         Sort::File => !info.is_folder,
@@ -585,7 +587,7 @@ impl Errand {
                 let mut names = Written::<NAMES>::default();
                 let mut found = [None; ENTRIES];
                 let mut count = 0;
-                let each = |listed: oxiflipper_ports::Listed<'_>| {
+                let mut each = |listed: oxiflipper_ports::Listed<'_>| {
                     // Nothing opens one with such a name.
                     if listed.is_cut {
                         return ControlFlow::Continue(());
@@ -600,7 +602,7 @@ impl Errand {
                     count += 1;
                     ControlFlow::Continue(())
                 };
-                let rest = store.list(folder, *next, each, cards).await?;
+                let rest = store.list(folder, *next, &mut each, cards)?;
                 for (start, end, info) in found.into_iter().flatten() {
                     let name = names.as_str().get(start..end).unwrap_or_default();
                     let whole = match join(folder.shown().as_str(), name) {
@@ -621,12 +623,12 @@ impl Errand {
                     None => Some(list.into()),
                 });
             }
-            Job::MakeFolder(place) => store.make_folder(place, cards).await?,
-            Job::Remove(place) => store.remove(place, self.does == Does::Remove(true), cards).await?,
-            Job::Rename(from, to) => store.rename(from, to, is_tried, cards).await?,
-            Job::Copy(from, to) => store.copy(from, to, is_tried, cards).await?,
+            Job::MakeFolder(place) => store.make_folder(place, cards)?,
+            Job::Remove(place) => store.remove(place, self.does == Does::Remove(true), cards)?,
+            Job::Rename(from, to) => store.rename(from, to, is_tried, cards)?,
+            Job::Copy(from, to) => store.copy(from, to, is_tried, cards)?,
             Job::Space(place) => {
-                let space = store.space(place.on, cards).await?;
+                let space = store.space(place.on, cards)?;
                 let object = values.new_object()?;
                 for (name, bytes) in [("totalSpace", space.total), ("freeSpace", space.free)] {
                     let bytes = values.new_number(bytes as f64)?;
@@ -638,17 +640,19 @@ impl Errand {
                 let name = next_name(values, *number)?;
                 let end = values.argument::<Text>(2)?;
                 let end: Written<NAMES> = super::texts::cut(values.text(end));
-                let place = Written::<NAMES>::from_format(format_args!("{}{}", name.as_str(), end.as_str()));
-                let place = join(folder.shown().as_str(), place.as_str()).ok_or(Error::BadName)?;
-                if store.look(&Where::new(place.as_str().as_bytes())?, cards).await?.is_some() {
+                let mut place = join(folder.shown().as_str(), name.as_str()).ok_or(Error::BadName)?;
+                if !place.push_all(end.as_str()) {
+                    return Err(Error::BadName.into());
+                }
+                if store.look(&Where::new(place.as_str().as_bytes())?, cards)?.is_some() {
                     *number += 1;
                     return Ok(None);
                 }
                 return Ok(Some(values.new_text(name.as_str().as_bytes())?));
             }
-            Job::Init(place) => store.init(place, cards).await?,
-            Job::Mount => store.mount(cards).await?,
-            Job::Quit => store.quit(cards).await?,
+            Job::Init(place) => store.init(place, cards)?,
+            Job::Mount => store.mount(cards)?,
+            Job::Quit => store.quit(cards)?,
         }
         Ok(Some(if matches!(self.does, Does::Init | Does::Mount | Does::Quit) {
             Value::UNDEFINED
@@ -685,12 +689,15 @@ fn next_name(values: &dyn Values, number: u32) -> Result<Written<NAMES>, Fault> 
     if number == 0 {
         return Ok(name);
     }
-    let digits = Written::<10>::from_format(format_args!("{number}"));
+    let mut digits = Written::<10>::default();
+    _ = digits.push_number(number.into());
     let most = (values.argument::<u32>(3)? as usize).min(NAMES).saturating_sub(digits.as_str().len());
     let name = name.as_str();
     // Without room for one letter, nothing of the name is left.
     let end = if most == 0 { name.len() } else { name.floor_char_boundary(most) };
-    Ok(Written::from_format(format_args!("{}{}", &name[..end], digits.as_str())))
+    let mut numbered = Written::of(name.get(..end).unwrap_or_default());
+    _ = numbered.push_all(digits.as_str());
+    Ok(numbered)
 }
 
 /// What a script hears of a file or a folder.

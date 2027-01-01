@@ -13,9 +13,6 @@ use super::gui::{Child, Gui, Image, image};
 use super::host::{PICTURES, Sort};
 use super::texts::utf8;
 
-/// The dots of a whole display, as [`Found::Dots`](crate::Found::Dots) has them.
-pub type Bits = [u8; 1024];
-
 /// How tall a capital is.
 const CAPITAL: i32 = 7;
 
@@ -193,7 +190,7 @@ fn aligned(values: &dyn Values, child: Child) -> (Align, i32) {
 }
 
 impl Gui {
-    fn draw(&self, canvas: &mut Canvas<'_>, values: &dyn Values, image: Image, left: i32, top: i32) {
+    fn draw_image(&self, canvas: &mut Canvas<'_>, values: &dyn Values, image: Image, left: i32, top: i32) {
         self.dots(values, image, &mut |x, y| canvas.dot(left + x, top + y, Ink::Dark));
     }
 
@@ -234,27 +231,19 @@ impl Gui {
         panel.step(if is_new { Touch::Press(key) } else { Touch::Repeat(key) }, Turn::Portrait)
     }
 
-    /// The dots of the picture on the display.
-    pub fn bits(&mut self, values: &dyn Values) -> Bits {
-        let mut frame = Frame::new();
-        let mut bits = [0; 1024];
-        let Some((at, view)) = self.seen() else { return bits };
+    /// Draws the picture on the display. It says whether that is upright.
+    pub fn draw(&mut self, values: &dyn Values, frame: &mut Frame) -> bool {
+        let Some((at, view)) = self.seen() else { return false };
         let (sort, selected) = (view.sort, view.at);
         let is_panel = sort == Sort::Panel;
         let turn = if is_panel { Turn::Portrait } else { Turn::Landscape };
-        let mut canvas = Canvas::new(&mut frame, turn, Moment::default());
+        let mut canvas = Canvas::new(frame, turn, Moment::default());
         if is_panel {
             self.draw_panel(&mut canvas, values, at, selected);
         } else {
             self.draw_widget(&mut canvas, values, at, selected);
         }
-        let (width, height) = if is_panel { (64, 128) } else { (128, 64) };
-        for (x, y) in (0..height).flat_map(|y| (0..width).map(move |x| (x, y))) {
-            // The display as it is built, from the picture as it is seen.
-            let is_dark = if is_panel { frame.is_dark(y, 63 - x) } else { frame.is_dark(x, y) };
-            bits[(y * width + x) / 8] |= u8::from(is_dark) << (x % 8);
-        }
-        bits
+        is_panel
     }
 
     fn draw_widget(&mut self, canvas: &mut Canvas<'_>, values: &dyn Values, at: u8, first_line: usize) {
@@ -328,7 +317,7 @@ impl Gui {
                 }
                 "icon" => {
                     if let Some(image) = picture(values, child, "iconData") {
-                        self.draw(canvas, values, image, x, y);
+                        self.draw_image(canvas, values, image, x, y);
                     }
                 }
                 "rect" => {
@@ -375,7 +364,7 @@ impl Gui {
                 button == selected + 1
             };
             let other = picture(values, child, "iconSelected").filter(|_| is_selected).unwrap_or(image);
-            self.draw(canvas, values, other, x, y);
+            self.draw_image(canvas, values, other, x, y);
             // Many of Momentum's pairs are one picture here.
             let is_same = match (image, other) {
                 (Image::Ours(one), Image::Ours(other)) => {

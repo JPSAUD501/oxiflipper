@@ -7,9 +7,10 @@ use core::ops::{ControlFlow, Range};
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, free_name};
-use oxiflipper_ports::{Files, Folder, Path};
+use oxiflipper_ports::{Folder, Missed, Path, PlainFiles, Stand, Stopped};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::{Error, File, Place};
+use oxiflipper_ui::Ending;
 
 use super::host::plain;
 use super::texts::{BACK, Long, part, tell_part};
@@ -33,6 +34,62 @@ pub const fn problem(error: Error) -> ProblemCode {
     }
 }
 
+/// Why a work comes to its end before it is done.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Halt {
+    Stopped,
+    Problem(ProblemCode),
+}
+
+impl From<Stopped> for Halt {
+    fn from(Stopped: Stopped) -> Self {
+        Self::Stopped
+    }
+}
+
+impl From<ProblemCode> for Halt {
+    fn from(code: ProblemCode) -> Self {
+        Self::Problem(code)
+    }
+}
+
+impl From<Error> for Halt {
+    fn from(error: Error) -> Self {
+        Self::Problem(problem(error))
+    }
+}
+
+impl From<Missed> for Halt {
+    fn from(missed: Missed) -> Self {
+        match missed {
+            Missed::Stopped => Self::Stopped,
+            Missed::Card(error) => error.into(),
+        }
+    }
+}
+
+impl From<Halt> for Ending {
+    fn from(halt: Halt) -> Self {
+        match halt {
+            Halt::Stopped => Self::Stopped,
+            Halt::Problem(code) => Self::Failed(code),
+        }
+    }
+}
+
+/// Where a job tells what it finds out. It waits until there is room for that.
+#[derive(Clone, Copy)]
+pub struct Says<'s> {
+    pub tell: &'s Tell<'s, Found>,
+    pub here: Stand<'s>,
+}
+
+impl Says<'_> {
+    pub fn fact(self, found: Found) -> Result<(), Stopped> {
+        self.here.end(self.tell.fact(found))
+    }
+}
+
 /// A path as a script and a person write it.
 pub fn on_card(path: &str) -> Result<Path<'_>, Error> {
     if path == "/ext" {
@@ -43,7 +100,7 @@ pub fn on_card(path: &str) -> Result<Path<'_>, Error> {
 }
 
 /// The scripts of a folder, inside of the two that have scripts, but for the one that is over the others.
-pub async fn list(files: &mut Files<'_>, folder: &Way, first: &str, tell: &Tell<'_, Found>) -> Result<(), Error> {
+pub fn list(files: PlainFiles<'_>, folder: &Way, first: &str, says: Says<'_>) -> Result<(), Halt> {
     for (kind, sort) in [(TYPES, Sort::Types), (PROGRAMS, Sort::Program)] {
         let root = kind.0;
         let path = match folder.as_str() {
@@ -54,7 +111,7 @@ pub async fn list(files: &mut Files<'_>, folder: &Way, first: &str, tell: &Tell<
         while let Some(place) = from {
             // The card is free again before anything is told.
             let mut one = None;
-            let list = files.list(on_card(path.as_str())?, place, |listed| {
+            let list = files.list(on_card(path.as_str())?, place, &mut |listed| {
                 if one.is_some() {
                     return ControlFlow::Break(());
                 }
@@ -63,15 +120,15 @@ pub async fn list(files: &mut Files<'_>, folder: &Way, first: &str, tell: &Tell<
                 }
                 ControlFlow::Continue(())
             });
-            from = match list.await {
+            from = match list {
                 Ok(next) => next,
-                Err(Error::NotFound) => None,
-                Err(error) => return Err(error),
+                Err(Missed::Card(Error::NotFound)) => None,
+                Err(missed) => return Err(missed.into()),
             };
             let Some((name, sort)) = one else { continue };
             let is_first = first.strip_prefix(path.as_str()).and_then(|rest| rest.strip_prefix('/'));
             if is_first != Some(name.as_str()) {
-                tell.fact(Found::Entry { name, sort }).await;
+                says.fact(Found::Entry { name, sort })?;
             }
         }
     }
@@ -96,11 +153,11 @@ impl Long for Piece {
 }
 
 /// The text of a file around this place.
-pub async fn read(files: &mut Files<'_>, file: &mut File, look: u32, tell: &Tell<'_, Found>) -> Result<(), Error> {
+pub fn read(files: PlainFiles<'_>, file: &mut File, look: u32, says: Says<'_>) -> Result<(), Halt> {
     let whole = file.size() as usize;
     let look = (look as usize).min(whole.saturating_sub(ROOM / 2));
     let mut piece = Piece { bytes: [0; _], count: 0, from: look.saturating_sub(BACK) };
-    piece.count = files.read(file, piece.from as u64, &mut piece.bytes).await?;
+    piece.count = files.read(file, piece.from as u64, &mut piece.bytes)?;
     let mut range = part(&piece, look as u32);
     // The first line at hand began before that.
     if piece.from > 0 && range.start == piece.from {
@@ -108,16 +165,15 @@ pub async fn read(files: &mut Files<'_>, file: &mut File, look: u32, tell: &Tell
         let letter = || (range.start..end).find(|at| piece.is_between(*at)).unwrap_or(range.start);
         range.start = piece.line(range.start..end).unwrap_or_else(letter);
     }
-    tell_part(tell, &piece, range, whole).await;
-    Ok(())
+    Ok(tell_part(says, &piece, range, whole)?)
 }
 
 /// Where a line begins. The first one is number 1.
-pub async fn line_at(files: &mut Files<'_>, file: &mut File, line: u32) -> Result<u32, Error> {
+pub fn line_at(files: PlainFiles<'_>, file: &mut File, line: u32) -> Result<u32, Halt> {
     let (mut at, mut left) = (0, line.saturating_sub(1));
     let mut bytes = [0; 256];
     while left > 0 {
-        let count = files.read(file, at, &mut bytes).await?;
+        let count = files.read(file, at, &mut bytes)?;
         if count == 0 {
             break;
         }
@@ -137,12 +193,12 @@ const STEP: usize = 256;
 const AHEAD: usize = 96;
 
 /// What a script can do, by the modules that it names.
-pub async fn uses(files: &mut Files<'_>, file: &mut File) -> Result<Uses, Error> {
+pub fn uses(files: PlainFiles<'_>, file: &mut File) -> Result<Uses, Halt> {
     let mut names = Names::default();
     let mut bytes = [0; STEP + AHEAD];
     let mut at = 0;
     loop {
-        let count = files.read(file, at, &mut bytes).await?;
+        let count = files.read(file, at, &mut bytes)?;
         let is_last = count < bytes.len();
         names.look(&bytes[..count], if is_last { count } else { STEP });
         if is_last {
@@ -232,31 +288,27 @@ impl Names {
 }
 
 /// Makes another file beside a script, with the same in it and the next name that is free.
-pub async fn copy(files: &mut Files<'_>, path: &str) -> Result<Line, Error> {
+pub fn copy(files: PlainFiles<'_>, path: &str) -> Result<Line, Halt> {
     let (folder, name) = path.rsplit_once('/').ok_or(Error::BadName)?;
     for number in 1_u32..1000 {
         let left = Cell::new(number);
         // The ones that were looked at are there.
         let to = free_name(name, |_| left.replace(left.get().saturating_sub(1)) > 0).ok_or(Error::BadName)?;
         let to = Line::from_format(format_args!("{folder}/{}", to.as_str()));
-        match files.stat(on_card(to.as_str())?).await {
-            Ok(_) => continue,
-            Err(Error::NotFound) => {}
-            Err(error) => return Err(error),
+        if files.find(on_card(to.as_str())?)?.is_some() {
+            continue;
         }
-        let mut file = files.open(on_card(path)?).await?;
+        let mut file = files.open(on_card(path)?)?;
         let size = file.size();
-        let mut saving = files.save(on_card(to.as_str())?).await?;
-        saving.copy(&mut file, 0..size).await?;
-        saving.finish().await?;
+        files.save(on_card(to.as_str())?, &mut |saving| saving.copy(&mut file, 0..size))?;
         return Ok(to);
     }
-    Err(Error::Exists)
+    Err(Error::Exists.into())
 }
 
 /// The scripts of a folder as a program gets them: their paths, one to a line, as many as there is room for. The folders
 /// that are in it end with a slash. `from` is how many it had before.
-pub async fn paths(files: &mut Files<'_>, folder: &str, from: u32) -> Result<Listed, Error> {
+pub fn paths(files: PlainFiles<'_>, folder: &str, from: u32) -> Result<Listed, Halt> {
     let mut listed = Listed::default();
     let mut seen = 0;
     for (kind, _) in [(TYPES, Sort::Types), (PROGRAMS, Sort::Program)] {
@@ -266,7 +318,7 @@ pub async fn paths(files: &mut Files<'_>, folder: &str, from: u32) -> Result<Lis
         };
         let mut place = Some(Place::default());
         while let Some(from_here) = place {
-            let list = files.list(on_card(path.as_str())?, from_here, |one| {
+            let list = files.list(on_card(path.as_str())?, from_here, &mut |one| {
                 if listed.next > 0 {
                     return ControlFlow::Break(());
                 }
@@ -279,10 +331,10 @@ pub async fn paths(files: &mut Files<'_>, folder: &str, from: u32) -> Result<Lis
                 }
                 ControlFlow::Continue(())
             });
-            place = match list.await {
+            place = match list {
                 Ok(next) if listed.next == 0 => next,
-                Ok(_) | Err(Error::NotFound) => None,
-                Err(error) => return Err(error),
+                Ok(_) | Err(Missed::Card(Error::NotFound)) => None,
+                Err(missed) => return Err(missed.into()),
             };
         }
     }

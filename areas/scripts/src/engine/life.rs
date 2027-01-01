@@ -6,17 +6,17 @@
 //! What is kept here has no address of it, so all of this stays as it is while the script lies on the card.
 
 use oxiflipper_design::Line;
-use oxiflipper_ports::{Battery, Random};
+use oxiflipper_ports::{Random, Stand};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_script::{
     CallId, Code, Event, Fault, Function, Kept, List, Object, OneOf, Part, ScriptDoor, Text, Value, Values,
 };
 
-use super::Library;
-use super::checks;
-use super::devices::{Called, Devices, Held, Which};
+use super::Ports;
+use super::devices::{Called, Devices, Kit, Which};
 use super::gui::Gui;
 use super::host::{self, Call, Module, Often, Thing, has_feature};
+use super::machine::{Extra, Library};
 use super::paths::Where;
 use super::texts::{Printed, cut};
 use oxiflipper_ui::{CardTrouble, Language};
@@ -49,15 +49,11 @@ impl<V: Into<Value>> From<V> for Reply {
 }
 
 /// What a script reaches while it runs, besides its own things.
-pub struct Reach<'a, 'p, 'h> {
-    pub printed: &'a mut Printed<'p>,
-    pub battery: &'a dyn Battery,
-    pub random: &'a dyn Random,
-    /// What the person calls the device.
-    pub name: &'a str,
-    pub language: Language,
-    /// What the devices have of the hardware for as long as this job runs.
-    pub held: &'a mut Held<'h>,
+pub struct Reach<'a, 'b, 'p> {
+    pub printed: &'a mut Printed<'b>,
+    pub ports: &'a mut Ports<'p>,
+    /// The code that came for it.
+    pub kit: &'a Kit,
 }
 
 /// A stack with an end.
@@ -133,8 +129,8 @@ pub enum Wants {
     Console,
     /// A part of the library of the engine.
     Part(Part),
-    /// Code for the chip that is a file of its own.
-    Code(Code),
+    /// Code that is a file of its own.
+    Extra(Extra),
     /// The bytes of a picture. It is no code, so nobody reads it but this.
     Picture(Line, CallId),
 }
@@ -432,7 +428,7 @@ fn arguments(values: &dyn Values) -> impl Iterator<Item = Value> + use<'_> {
 impl Life {
     /// The script with this path, or lines that are typed when there is none.
     pub fn new(path: Line, said: Uses) -> Self {
-        let devices = Devices::new(name_of(path.as_str()));
+        let devices = Devices::new(path.as_str());
         let is_try = path.as_str().is_empty();
         let wants = if is_try { Wants::Console } else { Wants::Script { path: path.clone(), names: None, load: None } };
         Self {
@@ -515,7 +511,7 @@ impl Life {
         let is_unopened = core::mem::take(&mut self.is_unopened);
         let runs = match self.wants.take() {
             None => return,
-            Some(Wants::Code(code)) => return is_not_whole(script, code.module()),
+            Some(Wants::Extra(extra)) => return is_not_whole(script, extra.module()),
             Some(Wants::Script { path, load: Some((call, kept)), .. }) if is_unopened => {
                 if let Some(values) = script.values() {
                     kept.into_iter().for_each(|kept| values.release(kept));
@@ -539,10 +535,11 @@ impl Life {
     }
 
     /// Copies the code of a part into the script, or goes on to where there is room for it. A problem is one of the card.
-    pub async fn takes_part(
+    pub fn takes_part(
         &mut self,
         script: &mut dyn ScriptDoor,
-        library: &mut impl Library,
+        library: &mut dyn Library,
+        here: Stand<'_>,
         part: Part,
     ) -> Result<(), ProblemCode> {
         let Some(size) = library.size(part) else {
@@ -560,7 +557,7 @@ impl Life {
                 return Ok(());
             }
         };
-        match library.read(part, place).await {
+        match library.read(here, part, place) {
             Ok(()) => script.start_part(part),
             Err(code) if CardTrouble::of(code).is_some() => return Err(code),
             Err(_) => is_not_whole(script, part.file()),
@@ -592,8 +589,8 @@ impl Life {
     }
 
     pub fn step(&mut self, script: &mut dyn ScriptDoor, reach: &mut Reach<'_, '_, '_>) -> Step {
-        let due = self.devices.passes(self.time, reach.held);
-        while let Some((which, at, what)) = self.devices.happened() {
+        let due = self.devices.passes(self.time, reach.kit, reach.ports);
+        while let Some((which, at, what)) = self.devices.happened(reach.kit) {
             let source = Source::Device(which, at);
             if self.is_listening(source) {
                 // A script that is so slow misses some.
@@ -606,25 +603,24 @@ impl Life {
             Step::Over(None) | Step::Line => {
                 self.is_done = matches!(step, Step::Over(_));
                 // A signal in its last line is heard like any other.
-                self.devices.stays(self.time).map_or(step, |end| Step::Rest(Some(due.unwrap_or(end))))
+                self.devices.stays(self.time, reach.kit).map_or(step, |end| Step::Rest(Some(due.unwrap_or(end))))
             }
             step => step,
         }
     }
 
     fn moves(&mut self, script: &mut dyn ScriptDoor, reach: &mut Reach<'_, '_, '_>) -> Step {
-        let needs = self.devices.needs(script.values().map(|values| &*values));
+        if let Some(which) = self.devices.leaves(reach.kit) {
+            return Step::Device(which, false);
+        }
+        let needs = self.devices.needs(reach.kit, script.values().map(|values| &*values));
         if let Some((which, needs)) = needs {
-            let has_room = match needs.room {
-                None => Ok(true),
-                Some(_) if script.values().is_none() => Ok(false),
-                Some(room) => self.has_room(script, room),
-            };
+            let has_room = if script.values().is_none() { Ok(false) } else { self.has_room(script, needs.room) };
             match has_room {
                 Ok(true) => return Step::Device(which, needs.is_long),
                 Ok(false) => {}
                 Err(fault) => {
-                    if let Some(call) = self.devices.gives_up(which) {
+                    if let Some(call) = self.devices.gives_up() {
                         script.fail(call, fault);
                     }
                 }
@@ -681,7 +677,7 @@ impl Life {
                 } else if class == Thing::Picture.id() {
                     self.gui.picture_gone(values, number);
                 } else if let Some((which, _)) = Which::of(class) {
-                    self.devices.gone(which, number);
+                    self.devices.gone(which, number, reach.kit);
                 }
             }
             Event::Returned(id, value) => return self.returned(script, id, value),
@@ -696,11 +692,13 @@ impl Life {
                 }
             }
             Event::Needs(part) => self.wants = Some(Wants::Part(part)),
-            Event::NeedsCode(code) => self.wants = Some(Wants::Code(code)),
+            Event::NeedsCode(code) => self.wants = Some(Wants::Extra(Extra::Code(code))),
             Event::Failed(why) => return Ok(Step::Over(Some(self.wrong(script, why, reach.printed.count() > 0)))),
             Event::Idle if self.tidies > 0 => self.tidies -= 1,
             // It looked for room, and somebody else has to do something now.
-            Event::Idle if self.asked.is_some() || self.wants.is_some() || self.devices.needs(None).is_some() => {}
+            Event::Idle if self.asked.is_some() || self.wants.is_some() => {}
+            Event::Idle
+                if self.devices.leaves(reach.kit).is_some() || self.devices.needs(reach.kit, None).is_some() => {}
             Event::Idle => return self.rest(script),
         }
         Ok(Step::Busy)
@@ -1020,7 +1018,8 @@ impl Life {
         let Some(mut asked) = self.asked.take() else { return Ok(Step::Busy) };
         let room = match (asked.call, script.values()) {
             // The engine has room for so little at every call.
-            (Call::Print | Call::Warn | Call::Log | Call::Delay | Call::Math(_) | Call::MathOfTwo(_), _) => (0, 0),
+            (Call::Print | Call::Warn | Call::Log | Call::Delay, _) => (0, 0),
+            (Call::Math(_) | Call::MathOfTwo(_) | Call::Curve(..), _) => (0, 0),
             (Call::Send, Some(values)) => (8 * self.messages(values), 1),
             (call, Some(values)) => self.gui.room_for(values, call, &asked).unwrap_or(ROOM),
             (_, None) => ROOM,
@@ -1099,7 +1098,10 @@ impl Life {
                 return self.waits(asked, Wait::Until(self.time + u64::from(time)));
             }
             Call::Load => return self.load(values, asked),
-            Call::Require => self.require(values)?,
+            Call::Require => match self.require(values, reach.kit)? {
+                Some(value) => value,
+                None => return Ok(Reply::More),
+            },
             Call::CheckVersion | Call::CheckFeatures => {
                 let fits = if matches!(asked.call, Call::CheckVersion) {
                     version(values)?
@@ -1169,10 +1171,10 @@ impl Life {
                 Value::UNDEFINED
             }
 
-            Call::Name => values.new_text(reach.name.as_bytes())?,
+            Call::Name => values.new_text(reach.ports.name.as_bytes())?,
             // Momentum has no such function, so a script asks whether it is there.
             Call::Language => {
-                let code = match reach.language {
+                let code = match reach.ports.language {
                     Language::English => "en",
                     Language::Portuguese => "pt",
                 };
@@ -1180,7 +1182,7 @@ impl Life {
             }
             Call::Model => values.new_text(b"Flipper Zero")?,
             Call::Charge => {
-                let percent = reach.battery.charge().percent.unwrap_or(0);
+                let percent = reach.ports.battery.charge().percent.unwrap_or(0);
                 values.new_number(percent.into())?
             }
 
@@ -1192,21 +1194,30 @@ impl Life {
                 let (one, other) = (values.argument(0)?, values.argument(1)?);
                 values.new_number(does(one, other))?
             }
+            Call::Curve(which, count) => {
+                let number = values.argument(0)?;
+                let other = if count > 1 { values.argument(1)? } else { 0.0 };
+                let Some(curves) = reach.kit.curves else {
+                    self.wants = Some(Wants::Extra(Extra::Code(Code::Curves)));
+                    return Ok(Reply::More);
+                };
+                values.new_number(curves(which, number, other))?
+            }
             Call::IsEqual => {
                 let [one, other, most]: [f64; 3] = [values.argument(0)?, values.argument(1)?, values.argument(2)?];
                 Value::bool(libm::fabs(one - other) <= most)
             }
             Call::Random => {
-                let number = self.chance.next(reach.random, self.time);
+                let number = self.chance.next(reach.ports.random, self.time);
                 values.new_number(f64::from(number) / 4_294_967_296.0)?
             }
 
             Call::Device(which, class, item) => {
-                self.is_said(values, which.wants(class, item), which.name())?;
-                let called = Called { id: asked.id, class, item, now: self.time, is_tidy: asked.done > 0 };
-                return self.devices.call(which, values, called, reach.held);
+                let does = self.devices.wants(which, reach.kit, class, item);
+                self.is_said(values, does, which.name())?;
+                let called = Called { class, item, now: self.time, is_tidy: asked.done > 0 };
+                return self.devices.call(which, asked.id, values, called, reach.kit, reach.ports);
             }
-            Call::Check(check) => checks::call(values, check)?,
 
             Call::PickFile => {
                 let (folder, files): (Text, Text) = (values.argument(0)?, values.argument(1)?);
@@ -1276,7 +1287,8 @@ impl Life {
         Err(refuse(values, Refusal::Unsaid, about))
     }
 
-    fn require(&mut self, values: &mut dyn Values) -> Result<Value, Fault> {
+    /// None when the code of the module has to come first.
+    fn require(&mut self, values: &mut dyn Values, kit: &Kit) -> Result<Option<Value>, Fault> {
         let name: Text = values.argument(0)?;
         let name: Short = cut(values.text(name));
         let name = host::plain(name.as_str());
@@ -1286,15 +1298,20 @@ impl Life {
         }
         self.is_said(values, Use::of(name), name)?;
         if let Some(there) = &self.modules[module.index()] {
-            return Ok(values.kept(there));
+            return Ok(Some(values.kept(there)));
         }
         let value = match module {
-            Module::Device(which) => self.devices.module(which, values)?,
+            Module::Device(which) => match self.devices.module(which, kit, values)? {
+                Some(value) => value,
+                None => {
+                    self.wants = Some(Wants::Extra(Extra::Device(which)));
+                    return Ok(None);
+                }
+            },
             Module::EventLoop => Thing::EventLoop.id().into(),
             Module::Pictures => Thing::Pictures.id().into(),
             Module::Picker => Thing::Picker.id().into(),
             Module::Math => Thing::Math.id().into(),
-            Module::Tests => Thing::Tests.id().into(),
             Module::Views(sort) => values.new_handle(Thing::Factory.id(), sort as u32)?.into(),
             Module::Gui => self.gui.dispatcher(values)?,
             Module::Flipper => {
@@ -1309,7 +1326,7 @@ impl Life {
             }
         };
         self.modules[module.index()] = Some(values.keep(value)?);
-        Ok(value)
+        Ok(Some(value))
     }
 
     fn subscribe(&mut self, values: &mut dyn Values) -> Result<Value, Fault> {

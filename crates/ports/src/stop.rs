@@ -3,7 +3,7 @@
 use core::cell::Cell;
 use core::future::{Future, poll_fn};
 use core::pin::pin;
-use core::task::Poll;
+use core::task::{Context, Poll};
 
 use crate::{WakerSlot, apart::begin};
 
@@ -57,6 +57,15 @@ impl Stop {
     /// Whether it has to stop now. What writes to a tag asks this between two blocks, where it leaves nothing by halves.
     pub fn is_stopped(&self) -> bool {
         self.asked.get() == Asked::ToStop
+    }
+
+    /// Ready once it has to stop now.
+    pub fn poll_stopped(&self, cx: &mut Context<'_>) -> Poll<()> {
+        if self.is_stopped() {
+            return Poll::Ready(());
+        }
+        self.waker.register(cx.waker());
+        Poll::Pending
     }
 
     /// Waits for something, and drops it when it is time to stop.

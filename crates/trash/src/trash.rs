@@ -90,13 +90,13 @@ pub fn room(card: u64) -> u64 {
 
 /// What is in [`FOLDER`], by its name. Whatever else is there is not ours.
 #[derive(Clone, Copy)]
-enum Entry {
+pub(crate) enum Entry {
     Thing(u32),
     Record { id: u32, bytes: u64 },
 }
 
 impl Entry {
-    fn of(name: &str, is_folder: bool) -> Option<Self> {
+    pub(crate) fn of(name: &str, is_folder: bool) -> Option<Self> {
         let entry = match name.strip_suffix(".txt").and_then(|name| name.split_once('-')) {
             Some((id, bytes)) if !is_folder => Self::Record { id: id.parse().ok()?, bytes: bytes.parse().ok()? },
             None if is_folder => Self::Thing(name.parse().ok()?),
@@ -106,14 +106,17 @@ impl Entry {
         (split(entry.path().as_str()).1 == name).then_some(entry)
     }
 
-    fn path(self) -> Line {
-        match self {
-            Self::Thing(id) => Line::from_format(format_args!("{FOLDER}/{id}")),
-            Self::Record { id, bytes } => Line::from_format(format_args!("{FOLDER}/{id}-{bytes}.txt")),
+    pub(crate) fn path(self) -> Line {
+        // There is room for all of it.
+        let mut path = Line::of(FOLDER);
+        _ = path.push('/') && path.push_number(self.id().into());
+        if let Self::Record { bytes, .. } = self {
+            _ = path.push('-') && path.push_number(bytes) && path.push_all(".txt");
         }
+        path
     }
 
-    const fn id(self) -> u32 {
+    pub(crate) const fn id(self) -> u32 {
         match self {
             Self::Thing(id) | Self::Record { id, .. } => id,
         }

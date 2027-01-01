@@ -12,8 +12,8 @@ use crate::{copy::HALF, trash::FOLDER};
 
 /// The path of something in a folder. There is none when it is longer than a path can be.
 pub fn join(folder: &str, name: &str) -> Option<Line> {
-    let path = Line::from_format(format_args!("{folder}/{name}"));
-    (path.as_str().len() == folder.len() + 1 + name.len()).then_some(path)
+    let mut path = Line::of(folder);
+    (path.as_str().len() == folder.len() && path.push('/') && path.push_all(name)).then_some(path)
 }
 
 /// The folder that something is in, and its name there.
