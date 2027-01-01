@@ -7,7 +7,7 @@ use oxiflipper_hash::keccak256;
 
 use crate::{
     base58,
-    keys::{HARD, Known, Multiply, Node, Seed, Stretch, hash160, whole},
+    keys::{HARD, Known, Multiply, Node, Public, Seed, Stretch, hash160},
     phrase::Phrase,
     secret::Secret,
 };
@@ -87,12 +87,10 @@ impl Coin {
         }
     }
 
-    fn hash(self, public: &[u8; 33]) -> Hash {
-        let Self::Ethereum = self else { return hash160(public) };
+    fn hash(self, public: &Public) -> Hash {
+        let Self::Ethereum = self else { return hash160(&public.short) };
         let mut hash = [0; 20];
-        if let Some(whole) = whole(public) {
-            hash.copy_from_slice(&keccak256(&whole)[12..]);
-        }
+        hash.copy_from_slice(&keccak256(&public.whole())[12..]);
         hash
     }
 
@@ -239,13 +237,14 @@ impl Keys {
     }
 
     fn go_on(&mut self) -> Option<Wallet> {
-        let known = Known { public: self.point.go_on()?, node: self.node.clone() };
+        let public = self.point.go_on()?;
+        let known = Known { public: public.short, node: self.node.clone() };
         (self.at, self.node) = match self.at {
             At::Coin => (At::Account, known.child(HARD)),
             At::Account => (At::Branch, self.account.insert(known).child(0)),
             At::Branch => (At::Address(0), self.branch.insert(known).child(0)),
             At::Address(at) => {
-                self.addresses[at] = self.coin.hash(&known.public);
+                self.addresses[at] = self.coin.hash(&public);
                 match &self.branch {
                     Some(branch) if at + 1 < ADDRESSES => (At::Address(at + 1), branch.child(at as u32 + 1)),
                     _ => return self.wallet(),
