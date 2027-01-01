@@ -95,7 +95,7 @@ impl Span {
     }
 }
 
-/// A file or folder, as its folder has it. The letters of its name are in [`crate::Storage::name`].
+/// A file or folder, as its folder has it. The letters of its name are in [`crate::Volume::name`].
 #[derive(Clone, Copy)]
 pub(crate) struct Found {
     /// The number of its first entry, to start a list there.

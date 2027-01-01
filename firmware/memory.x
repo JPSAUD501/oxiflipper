@@ -25,6 +25,8 @@ MEMORY
 
 SECTIONS
 {
+  /* The stack of the card, the first thing in the memory: nothing is below that, so one that runs over is a fault. */
+  .card_stack (NOLOAD) : ALIGN(8) { _card_stack = .; *(.card_stack) _card_stack_end = .; } > RAM
   .shared (NOLOAD) : ALIGN(4) { *(.shared) } > SHARED
   .beside (NOLOAD) : ALIGN(8) { *(.beside) } > SHARED
   .beyond (NOLOAD) : ALIGN(8) { *(.beyond) } > BEYOND

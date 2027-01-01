@@ -23,9 +23,6 @@ pub struct Desks {
     pub beacon: OwnDesk,
     /// The settings that a card brings.
     pub settings: OwnDesk,
-    /// The disk image that a job of the screen has open, for its blocks. One is tidied up while nobody asks it anything,
-    /// so it cannot share the desk of that job.
-    pub image: OwnDesk,
     /// The app or the script that is open.
     pub guest: OwnDesk,
     /// Who paired by Bluetooth, as other firmwares keep it on the card.
@@ -35,7 +32,7 @@ pub struct Desks {
     pub device: OwnDesk,
 }
 
-const COUNT: usize = 9;
+const COUNT: usize = 8;
 
 /// The desks as the one who answers sees them.
 pub type All = [&'static Desk; COUNT];
@@ -57,8 +54,8 @@ pub fn desks() -> (Desks, All) {
         : [MaybeUninit<Desk>; COUNT] = [const { MaybeUninit::uninit() }; COUNT]
     ));
     let all: All = places.each_mut().map(|place| &*place.write(Desk::new()));
-    let [front, listening, asked, beacon, settings, image, guest, pairings, device] = all.map(OwnDesk);
-    (Desks { front, listening, asked, beacon, settings, image, guest, pairings, device }, all)
+    let [front, listening, asked, beacon, settings, guest, pairings, device] = all.map(OwnDesk);
+    (Desks { front, listening, asked, beacon, settings, guest, pairings, device }, all)
 }
 
 /// The card, for who does not ask at a desk. Who saves a file has it until that is whole, and nobody waits for that without

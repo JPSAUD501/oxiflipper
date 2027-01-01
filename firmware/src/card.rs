@@ -4,6 +4,10 @@
 
 use core::sync::atomic::Ordering::Relaxed;
 
+/// Inside of this, so that a trial which takes the card needs nothing else.
+#[path = "fiber.rs"]
+mod fiber;
+
 use embassy_futures::yield_now;
 use embassy_stm32::{
     Peri,
@@ -61,8 +65,8 @@ fn has_card() -> bool {
     pac::GPIOC.idr().read().idr(10) == pac::gpio::vals::Idr::Low
 }
 
-async fn wait(micros: u32) -> Result<(), Fault> {
-    Timer::after_micros(micros.into()).await;
+fn wait(micros: u32) -> Result<(), Fault> {
+    fiber::wait(Timer::after_micros(micros.into()))?;
     if has_card() { Ok(()) } else { Err(Fault::Gone) }
 }
 
@@ -70,40 +74,45 @@ impl Slot for Socket {
     type Turn<'a> = OnBus<'a>;
     type Reason = sd::Detail;
 
-    async fn turn(&mut self) -> OnBus<'_> {
-        // The other tasks run in between, also with a card that never lets us wait. The one of the emulator is like that.
-        yield_now().await;
-        OnBus(self.bus.take().await)
+    fn run<T>(work: impl FnOnce() -> T) -> impl Future<Output = T> {
+        fiber::run(work)
     }
 
-    async fn wake(&mut self) {
-        let mut bus = self.bus.take().await;
+    fn turn(&mut self) -> Result<OnBus<'_>, Fault> {
+        // The other tasks run in between, also with a card that never lets us wait. The one of the emulator is like that.
+        fiber::wait(yield_now())?;
+        Ok(OnBus(fiber::wait(self.bus.take())?))
+    }
+
+    fn wake(&mut self) -> Result<(), Fault> {
+        let mut bus = fiber::wait(self.bus.take())?;
         // It cannot fail without DMA and without anything to receive.
         _ = link(&mut bus, Pace::Slow).0.blocking_write(&[0xff_u8; 10]);
+        Ok(())
     }
 
     /// As upstream does it. The card has no power only when none comes through its wires either.
-    async fn power_cycle(&mut self) {
+    fn power_cycle(&mut self) -> Result<(), Fault> {
         // Somebody uses the 3.3 V of the header, and would lose them too.
         let Some(mut supply) = self.supply.try_take() else {
             defmt::warn!("the card keeps its power, because the header needs it");
-            return;
+            return Ok(());
         };
         {
-            let mut bus = self.bus.take().await;
+            let mut bus = fiber::wait(self.bus.take())?;
             let bus = &mut *bus;
             let _wire = Output::new(bus.spi_in.reborrow(), Level::Low, Speed::Low);
             let _contact = Grounded::new(&mut self.contact);
             bus.card.set_low();
             supply.0.set_low();
-            Timer::after_millis(250).await;
+            fiber::wait(Timer::after_millis(250))?;
         }
         drop(supply);
-        Timer::after_millis(100).await;
+        fiber::wait(Timer::after_millis(100))
     }
 
-    async fn wait(&mut self, micros: u32) -> Result<(), Fault> {
-        wait(micros).await
+    fn wait(&mut self, micros: u32) -> Result<(), Fault> {
+        wait(micros)
     }
 
     fn went_wrong(&mut self, cause: Cause) {
@@ -194,25 +203,28 @@ impl Drop for Selected<'_> {
 }
 
 impl sd::Line for Selected<'_> {
-    async fn write(&mut self, bytes: &[u8]) -> Result<(), Fault> {
-        let sent =
-            if self.is_short(bytes.len()) { self.spi.blocking_write(bytes) } else { self.spi.write(bytes).await };
+    fn write(&mut self, bytes: &[u8]) -> Result<(), Fault> {
+        let sent = if self.is_short(bytes.len()) {
+            self.spi.blocking_write(bytes)
+        } else {
+            fiber::wait(self.spi.write(bytes))?
+        };
         sent.map_err(failed)
     }
 
-    async fn read(&mut self, into: &mut [u8]) -> Result<(), Fault> {
+    fn read(&mut self, into: &mut [u8]) -> Result<(), Fault> {
         // What comes takes the place of the ones that go.
         into.fill(0xff);
         let read = if self.is_short(into.len()) {
             self.spi.blocking_transfer_in_place(into)
         } else {
-            self.spi.transfer_in_place(into).await
+            fiber::wait(self.spi.transfer_in_place(into))?
         };
         read.map_err(failed)
     }
 
-    async fn wait(&mut self, micros: u32) -> Result<(), Fault> {
-        wait(micros).await
+    fn wait(&mut self, micros: u32) -> Result<(), Fault> {
+        wait(micros)
     }
 }
 

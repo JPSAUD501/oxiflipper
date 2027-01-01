@@ -5,6 +5,9 @@
 //! [`Storage`] has the files, over anything that is [`Blocks`]. It reads and writes FAT12, FAT16, FAT32 and exFAT.
 //! [`sd::Card`] is an SD card over SPI, as [`Blocks`].
 //!
+//! The calls of a [`Storage`] are futures, for whoever has something else to do while the card works. What they do is
+//! [`plain`]: functions that come back when the card is done, and [`Blocks::run`] says how the others go on meanwhile.
+//!
 //! Dropping any call at any point leaves the card as if the call was done or was never made. What it left halfway
 //! is completed or given back by the next call, so nobody has to do anything about it. The last of the calls is
 //! [`Storage::unmount`].
@@ -35,16 +38,22 @@ mod shape;
 mod stamp;
 mod storage;
 mod table;
+mod volume;
 
 pub use blocks::{BLOCK, Block, Blocks, Fault};
 pub use draft::{LONGEST_DRAFT, is_draft};
 pub use file::File;
 pub use format::{Blank, Format};
 pub use names::{LONGEST_NAME, Name, split_path};
-pub use save::Save;
 pub use shape::System;
 pub use stamp::Stamp;
-pub use storage::{Entry, Info, Place, Space, Storage};
+pub use storage::{Save, Storage};
+pub use volume::{Entry, Info, Place, Space};
+
+/// The calls that wait for the card where they are.
+pub mod plain {
+    pub use crate::{save::Save, volume::Volume};
+}
 
 use oxiflipper_stays::Stays;
 
@@ -90,7 +99,8 @@ pub enum Error {
     /// several says, or is making it ready with [`Storage::start_format`]. It can be asked again.
     InUse,
     /// A part is done, and the same call goes on from there. Only a [`Storage`] that works [in pieces](Storage::in_pieces)
-    /// says this, and whoever lends it asks again, so nobody else ever hears it.
+    /// says this, and whoever lends it asks again, so nobody else ever hears it. A [`plain`] call that was
+    /// [stopped](Fault::Stopped) gives it too, to nobody.
     Unfinished,
 }
 
@@ -99,6 +109,7 @@ impl From<Fault> for Error {
         match fault {
             Fault::Gone => Self::Gone,
             Fault::Damaged => Self::Damaged,
+            Fault::Stopped => Self::Unfinished,
         }
     }
 }

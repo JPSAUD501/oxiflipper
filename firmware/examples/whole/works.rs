@@ -3,12 +3,7 @@
 //! What the works of each area get from the drivers. The code of most of them is on the card, so here are only its ports
 //! and what goes on beside it. The areas whose works are in the flash are called at the end.
 
-use core::{
-    array,
-    cell::{Cell, RefCell},
-    mem::MaybeUninit,
-    pin::pin,
-};
+use core::{array, cell::Cell, mem::MaybeUninit, pin::pin};
 
 use embassy_futures::select::{Either, select};
 use oxiflipper_app::{Changes, Hears, Tell};
@@ -20,9 +15,10 @@ use oxiflipper_firmware_modules::{
 };
 use oxiflipper_packages::Asker;
 use oxiflipper_ports::{
-    Card, Files, ImageSlot, Images, Keys, Permit as Allows, Sender, Sheet, Slot, Stop, codes::Cipher, mods::Mods, serve,
+    Card, Files, ImageSlot, Images, Keys, Permit as Allows, Sender, Sheet, Slot, Stop, codes::Cipher, mods::Mods,
+    serve_image,
 };
-use oxiflipper_storage::{Storage, sd};
+use oxiflipper_storage::sd;
 use oxiflipper_ui::{
     Area as _, Beside, Ending, NewNames, Order, Permit,
     oxi::{Effect, ProblemCode},
@@ -31,7 +27,7 @@ use oxiflipper_ui::{
 use crate::{
     areas::{Held, Running},
     arena::Arena,
-    card::Socket,
+    card::{Keeper, Socket},
     handed,
     header::owner::{Ask, Brings},
     people::World,
@@ -50,7 +46,7 @@ use crate::{
         ear::InfraredEar,
         ears::Ears,
         emitter::{InfraredLight, Lamp, ModulePin},
-        files::OwnDesk,
+        files::{OwnDesk, turn},
         given::Given,
         gps::Receiver,
         key_cable::{KeyCable, packets},
@@ -91,19 +87,17 @@ pub const NO_ROOM: Ending = Ending::Failed(ProblemCode::Busy);
 pub struct Lent {
     pub world: &'static World,
     pub card: OwnDesk,
-    /// For the blocks of a disk image that its job has open.
-    image: OwnDesk,
 }
 
 impl Lent {
     pub fn new(given: Given, store: &'static Store) -> Self {
         let (world, card) = World::new(given, store);
-        Self { world, card, image: handed() }
+        Self { world, card }
     }
 
     /// For another place. Which desk each of them has is for `src/start.rs` to say.
     pub fn again(&self) -> Self {
-        Self { world: self.world, card: handed(), image: handed() }
+        Self { world: self.world, card: handed() }
     }
 }
 
@@ -167,8 +161,8 @@ pub(crate) use {dma, wires};
 /// Does the work of this order with the ports of its area. What it has while it goes on is in the arena, or each task would
 /// keep the room for the largest one.
 pub async fn work(running: &Running<'_>, order: &Order<Work>, held: Option<&mut Held>, lent: &mut Lent) -> Ending {
-    let Lent { world, card, image } = lent;
-    let (world, card, image) = (*world, card.card(), image.card());
+    let Lent { world, card } = lent;
+    let (world, card) = (*world, card.card());
     let arena = world.arena;
     let (permit, stop) = (order.permit.as_ref(), running.stop());
     let changes = running.changes();
@@ -217,7 +211,7 @@ pub async fn work(running: &Running<'_>, order: &Order<Work>, held: Option<&mut 
     on_card!(Nfc, |doing| nfc(doing, card));
     on_card!(Rfid, |doing| rfid(doing, card));
     on_card!(Ibutton, |doing| ibutton(doing, card, order.place.opening));
-    on_card!(Files, |doing| files(doing, card, image));
+    on_card!(Files, |doing| files(doing, card));
     on_card!(Badusb, |doing| badusb(doing, card));
     on_card!(Computer, |doing| computer(doing, card, order.by));
     on_card!(Login, |doing| login(doing, card));
@@ -232,7 +226,7 @@ pub async fn work(running: &Running<'_>, order: &Order<Work>, held: Option<&mut 
     here!(Connection, |work, tell| connection(work, permit, stop, tell, world));
     here!(Parts, |work, tell| parts(work, permit, stop, tell, world, card));
     #[cfg(feature = "scripts")]
-    here!(Scripts, |work, tell| crate::scripts::work(work, permit, &changes, stop, tell, world, card, image));
+    here!(Scripts, |work, tell| crate::scripts::work(work, permit, &changes, stop, tell, world, card));
     Ending::Failed(ProblemCode::Unsupported)
 }
 
@@ -441,20 +435,19 @@ pub fn disk_of<'a>(
     arena: &'a Arena,
     slot: &'a ImageSlot<'a>,
     sheet: &'a Sheet,
-    image: &'a dyn Card,
+    keeper: &'static Keeper,
 ) -> Option<Placed<'a>> {
-    Placed::new(arena, || async {
-        let storage: RefCell<Storage<oxiflipper_ports::Disk<'_, sd::Card<Socket>>>> =
-            RefCell::new(Storage::new(oxiflipper_ports::Disk::Image(slot.blocks(image))));
-        serve(async || storage.borrow_mut(), &[slot.desk()], sheet, &Ticking).await
+    Placed::new(arena, || async move {
+        serve_image::<sd::Card<Socket>, _, _>(slot, async || turn(keeper).await, sheet, &Ticking).await
     })
 }
 
-async fn files(mut doing: Doing<'_, area::Files>, card: &dyn Card, image: &dyn Card) -> Ending {
+async fn files(mut doing: Doing<'_, area::Files>, card: &dyn Card) -> Ending {
     let arena = doing.world.arena;
     let mut window = arena.block(core::alloc::Layout::new::<[u8; oxiflipper_archive::WINDOW]>());
     let (sheet, slot) = (Sheet::new(), ImageSlot::new());
-    let disk = if doing.work.may_open_image(doing.held) { disk_of(arena, &slot, &sheet, image) } else { None };
+    let disk =
+        if doing.work.may_open_image(doing.held) { disk_of(arena, &slot, &sheet, doing.world.keeper) } else { None };
     let images = disk.is_some().then_some(&slot as &dyn Images);
     let space = window.as_mut().and_then(|window| window.bytes().as_mut_array());
     let works = doing.go(FilesPorts { card, images, clock: &Ticking, space });

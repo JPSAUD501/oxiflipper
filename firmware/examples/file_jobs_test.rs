@@ -361,10 +361,10 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
-    let Desks { front, image, asked, .. } = platform::card::start(tasks, keeper, &Ticking);
+    let Desks { front, asked, .. } = platform::card::start(tasks, keeper, &Ticking);
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
     let desk = desk();
-    tasks.spawn(defmt::unwrap!(hands(desk, front, image, arena)));
+    tasks.spawn(defmt::unwrap!(hands(desk, front, keeper, arena)));
     tasks.spawn(defmt::unwrap!(somebody_else(keeper)));
     display::start(display, &shared.display_and_card, panel);
     let seat = Seat { keys: Keys::new(keys), keeper, arena, asked, desk };
@@ -418,8 +418,7 @@ fn desk() -> &'static Desk {
 }
 
 #[embassy_executor::task]
-async fn hands(desk: &'static Desk, front: OwnDesk, image: OwnDesk, arena: &'static Arena) {
-    let (mut front, mut image) = (front, image);
+async fn hands(desk: &'static Desk, mut front: OwnDesk, keeper: &'static card::Keeper, arena: &'static Arena) {
     loop {
         let (running, ()) = desk.runner.next().await;
         let Some(mut doing) = desk.doing.take() else { continue };
@@ -429,13 +428,13 @@ async fn hands(desk: &'static Desk, front: OwnDesk, image: OwnDesk, arena: &'sta
             let part = given.part().map_or(0, |part| part.part);
             let telling = given.telling::<area::Files>(running.tell());
             let tell = Tell::new(&telling);
-            let (card, image, running) = (front.card(), image.card(), &running);
+            let (card, running) = (front.card(), &running);
             let ending = Cell::new(Ending::Stopped);
             // As large as the largest work, and only there while one goes on.
             let placed = Placed::new(arena, || async {
                 let (permit, stop) = (permit.as_ref(), running.stop());
                 let how = running
-                    .run(&Ticking, || jobs::files::work(part, work, permit, card, image, arena, held, stop, &tell))
+                    .run(&Ticking, || jobs::files::work(part, work, permit, card, keeper, arena, held, stop, &tell))
                     .await;
                 ending.set(how.unwrap_or(Ending::Stopped));
             });

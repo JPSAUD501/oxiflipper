@@ -29,6 +29,16 @@ const TASKS: &str = "LCD";
 const START: &str = "::take_apart";
 /// The same, and while it runs no interrupt comes either.
 const ALONE: &str = "::make_first";
+/// What a call of the card goes through when it waits, and the start of the stack that it is on, from
+/// `firmware/src/fiber.rs`. The stack gets each call through a pointer.
+const WAITS: &str = "::fiber::leave";
+const CARD: &str = "::fiber::enter";
+const CARD_STACK: &str = "::fiber::STACK";
+/// Where a call of a disk image goes on to the card, and what it goes to there, through a pointer. Both are from
+/// `crates/ports/src/card/image.rs`.
+const IMAGE: [(&str, &str); 3] = [("start", "open"), ("read", "read"), ("write", "write")];
+/// What `crates/card` does with a card, which it never does with an image.
+const CARD_ALONE: &str = "oxiflipper_card::";
 /// How many urgencies there are above the tasks in `firmware/src/interrupts.rs` and `watch.rs`: signals, drivers,
 /// pictures and the watch. An interrupt is only on top of what is less urgent, so there is one of each at the most.
 const URGENCIES: usize = 4;
@@ -58,6 +68,11 @@ pub struct Image {
     pub stack: Layers,
     /// How much stack there is.
     pub room: u64,
+    /// The stack that the card has for itself: the deepest way through it with the interrupts on top, and how much there
+    /// is. Without a panic, which is not worth keeping so much for: where one finds no room, the record of the crash says
+    /// that the stack ran over, and still who called whom.
+    #[serde(default)]
+    pub card: (Depth, u64),
     /// How much there is for what comes and goes.
     pub arena: u64,
     /// The most that an `async` function or block keeps while it waits.
@@ -116,6 +131,8 @@ pub struct Ways {
     pub stack: Option<Depth>,
     /// None for a part, which is on the stack of the firmware.
     pub room: Option<u64>,
+    /// Of the stack of the card, and how much there is. None for a part.
+    pub card: Option<(Depth, u64)>,
     pub groups: Vec<(&'static str, Vec<Way>)>,
 }
 
@@ -161,12 +178,12 @@ impl Ways {
             Some(file) => Program::read(&fs::read(file)?, &root)?,
             None => Programs::build()?.firmware()?,
         };
+        let named = |way: &[(u64, u64)]| Way {
+            bytes: taken(way),
+            steps: way.iter().map(|(at, bytes)| (program.name_of(*at), *bytes)).collect(),
+        };
         let all = |stack: &Stack, addresses: &[u64]| {
-            let ways = addresses.iter().take(DEEPEST).map(|address| Way {
-                bytes: stack.from(*address).bytes,
-                steps: stack.way(*address).into_iter().map(|(at, bytes)| (program.name_of(at), bytes)).collect(),
-            });
-            ways.collect()
+            addresses.iter().take(DEEPEST).map(|address| named(&stack.way(*address))).collect()
         };
         if program.free.is_none() {
             let stack = Stack::of(&program, is_panic);
@@ -174,18 +191,26 @@ impl Ways {
             let mut doors: Vec<u64> = program.functions.iter().map(|function| function.address).collect();
             doors.retain(|address| !stack.is_called(*address));
             doors.sort_by_key(|address| Reverse(stack.from(*address).bytes));
-            return Ok(Self { stack: None, room: None, groups: vec![("Into the part", all(&stack, &doors))] });
+            return Ok(Self {
+                stack: None,
+                room: None,
+                card: None,
+                groups: vec![("Into the part", all(&stack, &doors))],
+            });
         }
         let stacks = Stacks::of(&program)?;
         Ok(Self {
             stack: has_start(&program).then(|| stacks.layers(&program).all()),
             room: Some(room(&program)?),
+            card: Some(stacks.card(&program)),
             groups: vec![
                 ("Before any task runs", all(&stacks.starting, &[stacks.main])),
                 ("The same without interrupts", all(&stacks.alone, &[stacks.main])),
                 ("Below the tasks", all(&stacks.running, &[stacks.main, stacks.tasks])),
                 ("The deepest tasks", all(&stacks.running, &stacks.deepest_tasks)),
                 ("The deepest interrupts", all(&stacks.running, &stacks.deepest_interrupts)),
+                ("The deepest calls of the card, on its own stack", all(&stacks.running, &stacks.deepest_on_card)),
+                ("The same for a disk image", stacks.deepest_of_images.iter().map(|way| named(way)).collect()),
             ],
         })
     }
@@ -214,11 +239,13 @@ fn image(program: &Program) -> Result<Image, Box<dyn Error>> {
         return Err("the firmware has no start that is over when the tasks run".into());
     }
     let arena = program.arena.as_ref().ok_or("the firmware does not say where its arena is")?;
+    let stacks = Stacks::of(program)?;
     Ok(Image {
         flash: program.flash,
         memory: free(program)?.start.saturating_sub(MEMORY),
-        stack: Stacks::of(program)?.layers(program),
+        stack: stacks.layers(program),
         room: room(program)?,
+        card: stacks.card(program),
         arena: arena.end.saturating_sub(arena.start),
         future: program.largest_future,
         quotes: program.functions.iter().any(|function| function.name.contains(QUOTES)),
@@ -283,6 +310,30 @@ fn is_panic(function: &Function) -> bool {
     ["core::panicking::panic_fmt", "rust_begin_unwind"].iter().any(|name| function.name.ends_with(name))
 }
 
+fn taken(way: &[(u64, u64)]) -> u64 {
+    way.iter().map(|(_, bytes)| bytes).sum()
+}
+
+/// For each place where an image goes on to the card the deepest way there, and on through the card. The deepest first.
+fn of_images(program: &Program, stack: &Stack, calls: &[u64]) -> Vec<Vec<(u64, u64)>> {
+    let find = |kind: &str, what: &str| {
+        let ends = format!(" as {kind}>::{what}");
+        let is_it = |function: &&Function| function.name.contains("::image::") && function.name.ends_with(&ends);
+        program.functions.iter().find(is_it).map(|function| function.address)
+    };
+    let of_card = program.functions.iter().filter(|function| function.name.starts_with(CARD_ALONE));
+    let of_card: Vec<_> = of_card.map(|function| function.address).collect();
+    let way = |(image, card): &(&str, &str)| {
+        let at = find("oxiflipper_storage::blocks::Blocks", image)?;
+        let card = find("oxiflipper_ports::card::image::Lender", card)?;
+        let way = calls.iter().filter_map(|call| stack.between(*call, at, &of_card)).max_by_key(|way| taken(way))?;
+        Some([way, stack.way(card)].concat())
+    };
+    let mut ways: Vec<_> = IMAGE.iter().filter_map(way).collect();
+    ways.sort_by_key(|way| Reverse(taken(way)));
+    ways
+}
+
 /// Who is on the stack of the firmware, by address.
 struct Stacks {
     /// With what can be called before the tasks run.
@@ -297,6 +348,10 @@ struct Stacks {
     deepest_tasks: Vec<u64>,
     /// The ones that can be on top of a task, the deepest first.
     deepest_interrupts: Vec<u64>,
+    /// What is on the stack of the card and not on this one, the deepest first.
+    deepest_on_card: Vec<u64>,
+    /// The ways of those that are about a disk image, with a call of the card on top.
+    deepest_of_images: Vec<Vec<(u64, u64)>>,
 }
 
 impl Stacks {
@@ -318,28 +373,63 @@ impl Stacks {
             addresses.sort_by_key(|address| Reverse(running.from(*address).bytes));
             addresses
         };
-        let deepest_tasks = sorted(program.functions.iter().filter(is_task).map(|task| task.address).collect());
+        let waits = program.functions.iter().find(|function| function.name.ends_with(WAITS)).map(|one| one.address);
+        let (deepest_on_card, deepest_tasks) = program
+            .functions
+            .iter()
+            .filter(is_task)
+            .map(|task| task.address)
+            .partition(|task| waits.is_some_and(|waits| running.between(*task, waits, &[]).is_some()));
+        let (deepest_on_card, deepest_tasks) = (sorted(deepest_on_card), sorted(deepest_tasks));
+        let deepest_of_images = of_images(program, &running, &deepest_on_card);
         let deepest_interrupts = sorted(program.functions.iter().filter(is_interrupt).map(|one| one.address).collect());
         let main = program.handlers.first().copied().unwrap_or_default();
         let starting = Stack::of(program, |function| is_end(function) || is_alone(function));
         let alone = Stack::of(program, |function| is_end(function) || is_start(function));
-        Ok(Self { starting, alone, running, main, tasks, deepest_tasks, deepest_interrupts })
+        Ok(Self {
+            starting,
+            alone,
+            running,
+            main,
+            tasks,
+            deepest_tasks,
+            deepest_interrupts,
+            deepest_on_card,
+            deepest_of_images,
+        })
     }
 
     fn layers(&self, program: &Program) -> Layers {
         let deepest = self.deepest_tasks.first().copied().unwrap_or_default();
-        let panics = program.functions.iter().filter(|function| is_panic(function));
-        let interrupts = self.deepest_interrupts.iter().take(URGENCIES);
         Layers {
             start: self.starting.from(self.main),
             alone: self.alone.from(self.main),
             main: self.running.from(self.main),
             task: self.running.from(deepest).on(self.running.from(self.tasks)).on(ENTRY),
             task_name: program.name_of(deepest),
-            interrupts: interrupts
-                .map(|address| self.running.from(*address).on(ENTRY))
-                .fold(Depth::default(), |all, one| one.on(all)),
-            panic: Depth::deepest(panics.map(|function| self.running.from(function.address))),
+            interrupts: self.interrupts(),
+            panic: self.panic(program),
         }
+    }
+
+    /// The deepest that the stack of the card gets, and all of it.
+    fn card(&self, program: &Program) -> (Depth, u64) {
+        let enter = program.functions.iter().find(|function| function.name.ends_with(CARD));
+        let stack = program.values.iter().find(|value| value.name.ends_with(CARD_STACK));
+        let Some((enter, stack)) = enter.zip(stack) else { return (Depth::default(), 0) };
+        let call = self.deepest_on_card.first().map(|address| self.running.from(*address)).unwrap_or_default();
+        let image = self.deepest_of_images.first().map(|way| taken(way)).unwrap_or_default();
+        let call = call.or(Depth { bytes: image, is_open: true });
+        (self.interrupts().on(call).on(self.running.from(enter.address)), stack.size)
+    }
+
+    fn interrupts(&self) -> Depth {
+        let interrupts = self.deepest_interrupts.iter().take(URGENCIES);
+        interrupts.map(|address| self.running.from(*address).on(ENTRY)).fold(Depth::default(), |all, one| one.on(all))
+    }
+
+    fn panic(&self, program: &Program) -> Depth {
+        let panics = program.functions.iter().filter(|function| is_panic(function));
+        Depth::deepest(panics.map(|function| self.running.from(function.address)))
     }
 }

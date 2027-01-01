@@ -117,7 +117,9 @@ impl Oversized {
             let sections = program.sections.iter().filter(|section| names.contains(&&*section.name));
             sections.map(|section| section.size).sum::<u64>()
         };
-        let start = program.sections.iter().find(|section| section.name == ".data").ok_or("there is no .data")?.address;
+        // The stack of the card is before the rest, in a firmware that has one.
+        let first = program.sections.iter().filter(|section| [".card_stack", ".data"].contains(&&*section.name));
+        let start = first.map(|section| section.address).min().ok_or("there is no .data")?;
         let end = program.free.as_ref().ok_or("the firmware does not say where its stack is")?.start;
         let always_there = end - start;
         let memory = u64::from(guard(end.try_into()?).end) - start + STACK;

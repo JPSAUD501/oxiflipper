@@ -3,19 +3,21 @@
 
 #![allow(clippy::unwrap_used, reason = "a test that cannot go on has failed")]
 
+mod pauses;
+
 use std::{
     cell::RefCell,
     collections::{BTreeMap, VecDeque},
     future::Future,
-    pin::{Pin, pin},
     rc::Rc,
-    task::{Context, Poll, Waker},
 };
 
 use oxiflipper_storage::{
     BLOCK, Block, Fault,
     sd::{Cause, Detail, Line, Pace, Slot, Turn},
 };
+
+pub use pauses::*;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
@@ -402,8 +404,8 @@ impl Selected {
     }
 }
 
-async fn wait(fake: &RefCell<Fake>, micros: u32) -> Result<(), Fault> {
-    Pause(false).await;
+fn wait(fake: &RefCell<Fake>, micros: u32) -> Result<(), Fault> {
+    pause()?;
     let mut fake = fake.borrow_mut();
     fake.pass(micros);
     if fake.is_gone() && !fake.faults.has_no_contact { Err(Fault::Gone) } else { Ok(()) }
@@ -413,29 +415,34 @@ impl Slot for Socket {
     type Turn<'a> = Bus;
     type Reason = Detail;
 
-    async fn turn(&mut self) -> Bus {
-        Pause(false).await;
-        Bus(self.0.clone())
+    fn run<T>(call: impl FnOnce() -> T) -> impl Future<Output = T> {
+        work(call)
     }
 
-    async fn wake(&mut self) {
-        Pause(false).await;
+    fn turn(&mut self) -> Result<Bus, Fault> {
+        pause()?;
+        Ok(Bus(self.0.clone()))
     }
 
-    async fn power_cycle(&mut self) {
-        Pause(false).await;
+    fn wake(&mut self) -> Result<(), Fault> {
+        pause()
+    }
+
+    fn power_cycle(&mut self) -> Result<(), Fault> {
+        pause()?;
         let mut fake = self.0.borrow_mut();
         fake.power_cycles += 1;
         (fake.is_idle, fake.is_started, fake.is_high, fake.busy) = (false, false, false, 0);
         fake.now = Now::Waiting;
         fake.answer.clear();
         fake.command.clear();
+        Ok(())
     }
 
-    async fn wait(&mut self, micros: u32) -> Result<(), Fault> {
+    fn wait(&mut self, micros: u32) -> Result<(), Fault> {
         let is_busy = self.0.borrow().busy > 0;
         self.0.borrow_mut().shared += u32::from(is_busy);
-        wait(&self.0, micros).await
+        wait(&self.0, micros)
     }
 
     fn went_wrong(&mut self, cause: Cause) {
@@ -452,53 +459,28 @@ impl Turn for Bus {
 }
 
 impl Line for Selected {
-    async fn write(&mut self, bytes: &[u8]) -> Result<(), Fault> {
+    fn write(&mut self, bytes: &[u8]) -> Result<(), Fault> {
         // A transfer can be dropped at any of its bytes. A few of them stand for all.
         for (n, &byte) in bytes.iter().enumerate() {
             if n % 97 == 0 {
-                Pause(false).await;
+                pause()?;
             }
             self.exchange(byte);
         }
         Ok(())
     }
 
-    async fn read(&mut self, into: &mut [u8]) -> Result<(), Fault> {
+    fn read(&mut self, into: &mut [u8]) -> Result<(), Fault> {
         for (n, byte) in into.iter_mut().enumerate() {
             if n % 97 == 0 {
-                Pause(false).await;
+                pause()?;
             }
             *byte = self.exchange(0xff);
         }
         Ok(())
     }
 
-    async fn wait(&mut self, micros: u32) -> Result<(), Fault> {
-        wait(&self.fake, micros).await
+    fn wait(&mut self, micros: u32) -> Result<(), Fault> {
+        wait(&self.fake, micros)
     }
-}
-
-struct Pause(bool);
-
-impl Future for Pause {
-    type Output = ();
-
-    fn poll(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<()> {
-        if std::mem::replace(&mut self.0, true) { Poll::Ready(()) } else { Poll::Pending }
-    }
-}
-
-pub fn run_for<T>(polls: usize, future: impl Future<Output = T>) -> Option<T> {
-    let mut future = pin!(future);
-    let mut context = Context::from_waker(Waker::noop());
-    for _ in 0..polls {
-        if let Poll::Ready(value) = future.as_mut().poll(&mut context) {
-            return Some(value);
-        }
-    }
-    None
-}
-
-pub fn run<T>(future: impl Future<Output = T>) -> T {
-    run_for(usize::MAX, future).unwrap()
 }
