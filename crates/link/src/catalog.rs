@@ -4,11 +4,13 @@
 //! fields have to be. Every message of the old protocol is here, also when no area does it yet.
 
 use oxiflipper_protocol::{
-    Shape,
+    Flat, Form, Shape,
     app::{AppButtonPressReleaseRequest, AppButtonPressRequest, AppLoadFileRequest, DataExchangeRequest, StartRequest},
+    count, forms,
     gpio::{GetPinMode, ReadPin, SetInputPull, SetOtgMode, SetPinMode, WritePin},
     gui::{ScreenFrame, SendAsciiEventRequest, SendInputEventRequest, StartVirtualDisplayRequest},
-    oxi::{self, Effect, Operation},
+    is_same,
+    oxi::{Effect, Operation},
     pb::HeardMain as Main,
     property::GetRequest,
     storage::{
@@ -17,8 +19,6 @@ use oxiflipper_protocol::{
     },
     system::{DateTime, PingRequest, RebootRequest, SetDateTimeRequest, UpdateRequest},
 };
-
-use crate::heard::Kinds;
 
 /// The part of the firmware that does it. One that the device does not have answers that it is not implemented.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,14 +106,14 @@ pub(crate) struct Row {
     pub number: u16,
     pub area: Area,
     pub effect: Effect,
-    /// Which of [`KINDS`] it has.
-    pub kinds: u8,
+    /// Which of [`SHAPES`] it has.
+    pub fields: u8,
     /// The field that says what it acts on, or 0.
     pub target: u8,
 }
 
 const fn row(number: u32, fields: &[Shape], area: Area, effect: Effect, name: &'static str, target: u32) -> Row {
-    Row { name, number: number as u16, area, effect, kinds: place(fields), target: target as u8 }
+    Row { name, number: number as u16, area, effect, fields: place(fields), target: target as u8 }
 }
 
 /// What a program says in the words of every Flipper, by the numbers that `flipper.proto` gives it.
@@ -263,7 +263,7 @@ pub(crate) const OLD: &[Row] = {
 
 /// Every row of fields that is heard. One with a message in it comes before what that has. Messages with the same fields
 /// have one row, and one whose fields are not here does not build.
-const SHAPES: [&[Shape]; 29] = [
+const SHAPES: &[&[Shape]] = &[
     NOTHING,
     ReadRequest::FIELDS,
     ListRequest::FIELDS,
@@ -285,69 +285,47 @@ const SHAPES: [&[Shape]; 29] = [
     SetInputPull::FIELDS,
     WritePin::FIELDS,
     SetOtgMode::FIELDS,
-    oxi::Hello::FIELDS,
-    oxi::Pair::FIELDS,
-    oxi::ScreenChoose::FIELDS,
-    oxi::ScreenPress::FIELDS,
-    oxi::ScreenType::FIELDS,
-    oxi::ConnectionForget::FIELDS,
-    oxi::RadioListen::FIELDS,
-    oxi::RadioSend::FIELDS,
 ];
 
 const NOTHING: &[Shape] = &[];
 
-pub(crate) const KINDS: [Kinds; SHAPES.len()] = {
-    let mut kinds = [Kinds(0); SHAPES.len()];
-    let mut at = 0;
-    while at < SHAPES.len() {
-        kinds[at] = Kinds::of(SHAPES[at]);
-        at += 1;
-    }
-    kinds
+pub(crate) static FORMS: &[Form] = {
+    const ROWS: [Form; count(SHAPES)] = forms(SHAPES);
+    &ROWS
 };
 
-/// Which of [`KINDS`] these fields have.
+/// Which of [`SHAPES`] these fields are.
 const fn place(fields: &[Shape]) -> u8 {
     let mut at = 0;
-    while KINDS[at].0 != Kinds::of(fields).0 || !is_followed(fields, at + 1) {
+    while !is_same(SHAPES[at], fields) {
         at += 1;
     }
     at as u8
 }
 
-/// Whether the message in these fields, when there is one, has the kinds at a place.
-const fn is_followed(fields: &[Shape], at: usize) -> bool {
-    let mut one = 0;
-    while one < fields.len() {
-        if let Shape::Message(inner) = fields[one] {
-            return KINDS[at].0 == Kinds::of(inner).0;
-        }
-        one += 1;
-    }
-    true
-}
-
 /// What is answered without an area. Of the others only the field that says what they act on is read here.
-pub(crate) const KINDS_OF_OURS: &[(Operation, u8)] = &[
-    (Operation::Hello, place(oxi::Hello::FIELDS)),
-    (Operation::Pair, place(oxi::Pair::FIELDS)),
-    (Operation::JobGet, place(oxi::JobGet::FIELDS)),
-    (Operation::JobStop, place(oxi::JobStop::FIELDS)),
-    (Operation::EventsFollow, place(oxi::EventsFollow::FIELDS)),
-    (Operation::HistoryRead, place(oxi::HistoryRead::FIELDS)),
-    (Operation::ScreenLook, place(oxi::ScreenLook::FIELDS)),
-    (Operation::ScreenChoose, place(oxi::ScreenChoose::FIELDS)),
-    (Operation::ScreenPress, place(oxi::ScreenPress::FIELDS)),
-    (Operation::ScreenType, place(oxi::ScreenType::FIELDS)),
-    (Operation::ConnectionList, place(oxi::ConnectionList::FIELDS)),
-    (Operation::ConnectionForget, place(oxi::ConnectionForget::FIELDS)),
-    (Operation::CardFormat, place(oxi::CardFormat::FIELDS)),
-    (Operation::AlarmAnswer, place(oxi::AlarmAnswer::FIELDS)),
-    // Whether they take the radio that somebody is connected by.
-    (Operation::RadioListen, place(oxi::RadioListen::FIELDS)),
-    (Operation::RadioSend, place(oxi::RadioSend::FIELDS)),
-];
+pub(crate) const fn is_read_here(operation: Operation) -> bool {
+    matches!(
+        operation,
+        Operation::Hello
+            | Operation::Pair
+            | Operation::JobGet
+            | Operation::JobStop
+            | Operation::EventsFollow
+            | Operation::HistoryRead
+            | Operation::ScreenLook
+            | Operation::ScreenChoose
+            | Operation::ScreenPress
+            | Operation::ScreenType
+            | Operation::ConnectionList
+            | Operation::ConnectionForget
+            | Operation::CardFormat
+            | Operation::AlarmAnswer
+            // Whether they take the radio that somebody is connected by.
+            | Operation::RadioListen
+            | Operation::RadioSend
+    )
+}
 
 pub(crate) fn area_of(operation: Operation) -> Area {
     AREAS.get(operation as usize).copied().unwrap_or(Area::Link)

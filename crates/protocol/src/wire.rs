@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The bytes of protobuf. The generated types say which field has which number, and everything that is the same for all of
-//! them is here once: a message is read and written through a `dyn`, so another message costs its fields and nothing else.
+//! them is here once: a message is written through a `dyn`, so another one costs its fields and nothing else.
 
 use core::{fmt, iter::from_fn};
 
@@ -23,22 +23,6 @@ pub enum Value<'a> {
     /// first of them, by its bits, and a `double` the second.
     Fixed32(u32),
     Fixed64(u64),
-}
-
-/// What a field of a message has to be, for what reads many messages by a table and not by their types.
-#[derive(Clone, Copy)]
-pub enum Shape {
-    /// No such number, or one that only the type of the message reads.
-    Unknown,
-    /// With the most bytes that it takes.
-    Text(usize),
-    Bytes(usize),
-    Uint32,
-    Int32,
-    Bool,
-    /// One of the numbers from 0 to this one.
-    Choice(i32),
-    Message(&'static [Shape]),
 }
 
 impl<'a> Value<'a> {
@@ -93,84 +77,6 @@ impl<'a> Value<'a> {
     /// A message that has no fields, or none that we know.
     pub fn nothing(self) -> Result<(), Broken> {
         self.bytes(usize::MAX).map(|_| ())
-    }
-}
-
-/// Where a field goes, and which value it takes. A message says only this of each field, and [`read`] does the rest once
-/// for all of them.
-pub enum Slot<'s, 'a> {
-    /// A field that we do not know. It is left out.
-    Unknown,
-    /// A message without fields. That it is there says it all.
-    Nothing,
-    Uint32(&'s mut u32),
-    Int32(&'s mut i32),
-    Bool(&'s mut bool),
-    /// With the most bytes that it may have.
-    Text(&'s mut &'a str, usize),
-    Bytes(&'s mut &'a [u8], usize),
-    Choice(&'s mut dyn Choice),
-    Message(&'s mut dyn Read<'a>),
-}
-
-/// One of a few.
-pub trait Choice {
-    /// Becomes the one with this number. False when none has it.
-    fn choose(&mut self, number: u32) -> bool;
-}
-
-/// A message that says where each of its fields goes, by the number.
-pub trait Read<'a> {
-    fn slot(&mut self, number: u32) -> Slot<'_, 'a>;
-}
-
-/// Reads the fields of a message into it, in any order. When a field comes twice the last one counts.
-pub fn read<'a>(bytes: &'a [u8], message: &mut (dyn Read<'a> + '_)) -> Result<(), Broken> {
-    for field in fields(bytes) {
-        let (number, value) = field?;
-        match message.slot(number) {
-            Slot::Unknown => {}
-            Slot::Nothing => value.nothing()?,
-            Slot::Uint32(to) => *to = value.uint32()?,
-            Slot::Int32(to) => *to = value.int32()?,
-            Slot::Bool(to) => *to = value.number()? != 0,
-            Slot::Text(to, most) => *to = value.text(most)?,
-            Slot::Bytes(to, most) => *to = value.bytes(most)?,
-            Slot::Choice(to) => {
-                if !to.choose(value.uint32()?) {
-                    return Err(Broken::Value);
-                }
-            }
-            Slot::Message(to) => read(value.bytes(usize::MAX)?, to)?,
-        }
-    }
-    Ok(())
-}
-
-/// [`read`] of the program that took the message, which goes with it: a part of an area calls that, and has none of its own.
-#[derive(Clone, Copy)]
-pub struct Reader(for<'a, 'm> fn(&'a [u8], &'m mut (dyn Read<'a> + 'm)) -> Result<(), Broken>);
-
-impl Reader {
-    pub(crate) const HERE: Self = Self(read);
-
-    pub(crate) fn read<'a>(self, bytes: &'a [u8], message: &mut (dyn Read<'a> + '_)) -> Result<(), Broken> {
-        (self.0)(bytes, message)
-    }
-}
-
-/// It says nothing about the message.
-impl PartialEq for Reader {
-    fn eq(&self, _: &Self) -> bool {
-        true
-    }
-}
-
-impl Eq for Reader {}
-
-impl fmt::Debug for Reader {
-    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
-        to.write_str("Reader")
     }
 }
 
@@ -245,7 +151,7 @@ pub struct Writer<'b> {
     length: usize,
     is_full: bool,
     /// How the program that made the writer puts a field in it. A part that writes its message into it has no code of its
-    /// own for that, as with [`Reader`].
+    /// own for that, as with [`Reader`](crate::said::Reader).
     put_field: fn(&mut Self, u32, Field<'_>),
 }
 

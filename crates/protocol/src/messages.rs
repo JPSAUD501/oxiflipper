@@ -11,7 +11,8 @@ use oxiflipper_stays::Stays;
 
 use crate::{
     Knows,
-    wire::{Broken, Choice, Kept, Nothing, Read, Reader, Shape, Slot, Write, Writer, Written, fields},
+    said::{Choice, Flat, Form, Reader, Said, Shape, count, forms},
+    wire::{Broken, Kept, Nothing, Value, Write, Writer, Written, fields},
 };
 
 pub mod pb {
@@ -77,325 +78,125 @@ pub mod pb {
         Oxi(oxi::HeardMessage<'a>),
     }
 
-    impl<'a> Read<'a> for HeardMainContent<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                5 => {
-                    *self = Self::SystemPingRequest(Default::default());
-                    match self {
-                        Self::SystemPingRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                7 => {
-                    *self = Self::StorageListRequest(Default::default());
-                    match self {
-                        Self::StorageListRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                9 => {
-                    *self = Self::StorageReadRequest(Default::default());
-                    match self {
-                        Self::StorageReadRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                11 => {
-                    *self = Self::StorageWriteRequest(Default::default());
-                    match self {
-                        Self::StorageWriteRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                12 => {
-                    *self = Self::StorageDeleteRequest(Default::default());
-                    match self {
-                        Self::StorageDeleteRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                13 => {
-                    *self = Self::StorageMkdirRequest(Default::default());
-                    match self {
-                        Self::StorageMkdirRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                14 => {
-                    *self = Self::StorageMd5sumRequest(Default::default());
-                    match self {
-                        Self::StorageMd5sumRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                16 => {
-                    *self = Self::AppStartRequest(Default::default());
-                    match self {
-                        Self::AppStartRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
+    impl<'a> HeardMainContent<'a> {
+        fn take(number: u32, value: Value<'a>) -> Result<Option<Self>, Broken> {
+            Ok(Some(match number {
+                5 => Self::SystemPingRequest(system::PingRequest::read(value.bytes(usize::MAX)?)?),
+                7 => Self::StorageListRequest(storage::ListRequest::read(value.bytes(usize::MAX)?)?),
+                9 => Self::StorageReadRequest(storage::ReadRequest::read(value.bytes(usize::MAX)?)?),
+                11 => Self::StorageWriteRequest(storage::WriteRequest::read(value.bytes(usize::MAX)?)?),
+                12 => Self::StorageDeleteRequest(storage::DeleteRequest::read(value.bytes(usize::MAX)?)?),
+                13 => Self::StorageMkdirRequest(storage::MkdirRequest::read(value.bytes(usize::MAX)?)?),
+                14 => Self::StorageMd5sumRequest(storage::Md5sumRequest::read(value.bytes(usize::MAX)?)?),
+                16 => Self::AppStartRequest(app::StartRequest::read(value.bytes(usize::MAX)?)?),
                 17 => {
-                    *self = Self::AppLockStatusRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::AppLockStatusRequest
                 }
                 19 => {
-                    *self = Self::StopSession;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::StopSession
                 }
                 20 => {
-                    *self = Self::GuiStartScreenStreamRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::GuiStartScreenStreamRequest
                 }
                 21 => {
-                    *self = Self::GuiStopScreenStreamRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::GuiStopScreenStreamRequest
                 }
-                22 => {
-                    *self = Self::GuiScreenFrame(Default::default());
-                    match self {
-                        Self::GuiScreenFrame(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                23 => {
-                    *self = Self::GuiSendInputEventRequest(Default::default());
-                    match self {
-                        Self::GuiSendInputEventRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                24 => {
-                    *self = Self::StorageStatRequest(Default::default());
-                    match self {
-                        Self::StorageStatRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                26 => {
-                    *self = Self::GuiStartVirtualDisplayRequest(Default::default());
-                    match self {
-                        Self::GuiStartVirtualDisplayRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
+                22 => Self::GuiScreenFrame(gui::ScreenFrame::read(value.bytes(usize::MAX)?)?),
+                23 => Self::GuiSendInputEventRequest(gui::SendInputEventRequest::read(value.bytes(usize::MAX)?)?),
+                24 => Self::StorageStatRequest(storage::StatRequest::read(value.bytes(usize::MAX)?)?),
+                26 => Self::GuiStartVirtualDisplayRequest(gui::StartVirtualDisplayRequest::read(
+                    value.bytes(usize::MAX)?,
+                )?),
                 27 => {
-                    *self = Self::GuiStopVirtualDisplayRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::GuiStopVirtualDisplayRequest
                 }
-                28 => {
-                    *self = Self::StorageInfoRequest(Default::default());
-                    match self {
-                        Self::StorageInfoRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                30 => {
-                    *self = Self::StorageRenameRequest(Default::default());
-                    match self {
-                        Self::StorageRenameRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                31 => {
-                    *self = Self::SystemRebootRequest(Default::default());
-                    match self {
-                        Self::SystemRebootRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
+                28 => Self::StorageInfoRequest(storage::InfoRequest::read(value.bytes(usize::MAX)?)?),
+                30 => Self::StorageRenameRequest(storage::RenameRequest::read(value.bytes(usize::MAX)?)?),
+                31 => Self::SystemRebootRequest(system::RebootRequest::read(value.bytes(usize::MAX)?)?),
                 32 => {
-                    *self = Self::SystemDeviceInfoRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::SystemDeviceInfoRequest
                 }
                 34 => {
-                    *self = Self::SystemFactoryResetRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::SystemFactoryResetRequest
                 }
                 35 => {
-                    *self = Self::SystemGetDatetimeRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::SystemGetDatetimeRequest
                 }
-                37 => {
-                    *self = Self::SystemSetDatetimeRequest(Default::default());
-                    match self {
-                        Self::SystemSetDatetimeRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
+                37 => Self::SystemSetDatetimeRequest(system::SetDateTimeRequest::read(value.bytes(usize::MAX)?)?),
                 38 => {
-                    *self = Self::SystemPlayAudiovisualAlertRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::SystemPlayAudiovisualAlertRequest
                 }
                 39 => {
-                    *self = Self::SystemProtobufVersionRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::SystemProtobufVersionRequest
                 }
-                41 => {
-                    *self = Self::SystemUpdateRequest(Default::default());
-                    match self {
-                        Self::SystemUpdateRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                42 => {
-                    *self = Self::StorageBackupCreateRequest(Default::default());
-                    match self {
-                        Self::StorageBackupCreateRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                43 => {
-                    *self = Self::StorageBackupRestoreRequest(Default::default());
-                    match self {
-                        Self::StorageBackupRestoreRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
+                41 => Self::SystemUpdateRequest(system::UpdateRequest::read(value.bytes(usize::MAX)?)?),
+                42 => Self::StorageBackupCreateRequest(storage::BackupCreateRequest::read(value.bytes(usize::MAX)?)?),
+                43 => Self::StorageBackupRestoreRequest(storage::BackupRestoreRequest::read(value.bytes(usize::MAX)?)?),
                 44 => {
-                    *self = Self::SystemPowerInfoRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::SystemPowerInfoRequest
                 }
                 47 => {
-                    *self = Self::AppExitRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::AppExitRequest
                 }
-                48 => {
-                    *self = Self::AppLoadFileRequest(Default::default());
-                    match self {
-                        Self::AppLoadFileRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                49 => {
-                    *self = Self::AppButtonPressRequest(Default::default());
-                    match self {
-                        Self::AppButtonPressRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
+                48 => Self::AppLoadFileRequest(app::AppLoadFileRequest::read(value.bytes(usize::MAX)?)?),
+                49 => Self::AppButtonPressRequest(app::AppButtonPressRequest::read(value.bytes(usize::MAX)?)?),
                 50 => {
-                    *self = Self::AppButtonReleaseRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::AppButtonReleaseRequest
                 }
-                51 => {
-                    *self = Self::GpioSetPinMode(Default::default());
-                    match self {
-                        Self::GpioSetPinMode(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                52 => {
-                    *self = Self::GpioSetInputPull(Default::default());
-                    match self {
-                        Self::GpioSetInputPull(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                53 => {
-                    *self = Self::GpioGetPinMode(Default::default());
-                    match self {
-                        Self::GpioGetPinMode(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                55 => {
-                    *self = Self::GpioReadPin(Default::default());
-                    match self {
-                        Self::GpioReadPin(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                57 => {
-                    *self = Self::GpioWritePin(Default::default());
-                    match self {
-                        Self::GpioWritePin(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                59 => {
-                    *self = Self::StorageTimestampRequest(Default::default());
-                    match self {
-                        Self::StorageTimestampRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                61 => {
-                    *self = Self::PropertyGetRequest(Default::default());
-                    match self {
-                        Self::PropertyGetRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
+                51 => Self::GpioSetPinMode(gpio::SetPinMode::read(value.bytes(usize::MAX)?)?),
+                52 => Self::GpioSetInputPull(gpio::SetInputPull::read(value.bytes(usize::MAX)?)?),
+                53 => Self::GpioGetPinMode(gpio::GetPinMode::read(value.bytes(usize::MAX)?)?),
+                55 => Self::GpioReadPin(gpio::ReadPin::read(value.bytes(usize::MAX)?)?),
+                57 => Self::GpioWritePin(gpio::WritePin::read(value.bytes(usize::MAX)?)?),
+                59 => Self::StorageTimestampRequest(storage::TimestampRequest::read(value.bytes(usize::MAX)?)?),
+                61 => Self::PropertyGetRequest(property::GetRequest::read(value.bytes(usize::MAX)?)?),
                 63 => {
-                    *self = Self::AppGetErrorRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::AppGetErrorRequest
                 }
-                65 => {
-                    *self = Self::AppDataExchangeRequest(Default::default());
-                    match self {
-                        Self::AppDataExchangeRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
+                65 => Self::AppDataExchangeRequest(app::DataExchangeRequest::read(value.bytes(usize::MAX)?)?),
                 66 => {
-                    *self = Self::DesktopIsLockedRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::DesktopIsLockedRequest
                 }
                 67 => {
-                    *self = Self::DesktopUnlockRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::DesktopUnlockRequest
                 }
                 68 => {
-                    *self = Self::DesktopStatusSubscribeRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::DesktopStatusSubscribeRequest
                 }
                 69 => {
-                    *self = Self::DesktopStatusUnsubscribeRequest;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::DesktopStatusUnsubscribeRequest
                 }
-                71 => {
-                    *self = Self::StorageTarExtractRequest(Default::default());
-                    match self {
-                        Self::StorageTarExtractRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
+                71 => Self::StorageTarExtractRequest(storage::TarExtractRequest::read(value.bytes(usize::MAX)?)?),
                 72 => {
-                    *self = Self::GpioGetOtgMode;
-                    Slot::Nothing
+                    value.nothing()?;
+                    Self::GpioGetOtgMode
                 }
-                74 => {
-                    *self = Self::GpioSetOtgMode(Default::default());
-                    match self {
-                        Self::GpioSetOtgMode(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                75 => {
-                    *self = Self::AppButtonPressReleaseRequest(Default::default());
-                    match self {
-                        Self::AppButtonPressReleaseRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                100 => {
-                    *self = Self::GuiSendAsciiEventRequest(Default::default());
-                    match self {
-                        Self::GuiSendAsciiEventRequest(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                300 => {
-                    *self = Self::Oxi(Default::default());
-                    match self {
-                        Self::Oxi(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
-                }
-                _ => Slot::Unknown,
-            }
+                74 => Self::GpioSetOtgMode(gpio::SetOtgMode::read(value.bytes(usize::MAX)?)?),
+                75 => Self::AppButtonPressReleaseRequest(app::AppButtonPressReleaseRequest::read(
+                    value.bytes(usize::MAX)?,
+                )?),
+                100 => Self::GuiSendAsciiEventRequest(gui::SendAsciiEventRequest::read(value.bytes(usize::MAX)?)?),
+                300 => Self::Oxi(oxi::HeardMessage::read(value.bytes(usize::MAX)?)?),
+                _ => return Ok(None),
+            }))
         }
     }
 
@@ -407,14 +208,24 @@ pub mod pb {
         pub content: HeardMainContent<'a>,
     }
 
-    impl<'a> Read<'a> for HeardMain<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.command_id),
-                2 => Slot::Choice(&mut self.command_status),
-                3 => Slot::Bool(&mut self.has_next),
-                _ => self.content.slot(number),
+    impl<'a> HeardMain<'a> {
+        /// Reads all of one by its type, for a computer. A device reads it by a table.
+        pub fn read(bytes: &'a [u8]) -> Result<Self, Broken> {
+            let mut own = Self::default();
+            for field in fields(bytes) {
+                let (number, value) = field?;
+                match number {
+                    1 => own.command_id = value.uint32()?,
+                    2 => own.command_status = Choice::of(value.uint32()?),
+                    3 => own.has_next = value.number()? != 0,
+                    _ => {
+                        if let Some(one) = HeardMainContent::take(number, value)? {
+                            own.content = one;
+                        }
+                    }
+                }
             }
+            Ok(own)
         }
     }
 
@@ -620,9 +431,8 @@ pub mod pb {
     }
 
     impl Choice for CommandStatus {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Ok,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Error,
                 2 => Self::ErrorDecode,
                 3 => Self::ErrorNotImplemented,
@@ -647,9 +457,8 @@ pub mod pb {
                 22 => Self::ErrorAppCmdError,
                 58 => Self::ErrorGpioModeIncorrect,
                 59 => Self::ErrorGpioUnknownPinMode,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -669,21 +478,17 @@ pub mod app {
         pub args: &'a str,
     }
 
-    impl<'a> Read<'a> for StartRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.name, usize::MAX),
-                2 => Slot::Text(&mut self.args, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for StartRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { name: said.text(1), args: said.text(2) }
         }
     }
 
     impl StartRequest<'_> {
         pub const NAME: u32 = 1;
         pub const ARGS: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Text(usize::MAX)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -706,19 +511,16 @@ pub mod app {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for AppLoadFileRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for AppLoadFileRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
     }
 
     impl AppLoadFileRequest<'_> {
         pub const PATH: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -727,21 +529,17 @@ pub mod app {
         pub index: i32,
     }
 
-    impl<'a> Read<'a> for AppButtonPressRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.args, usize::MAX),
-                2 => Slot::Int32(&mut self.index),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for AppButtonPressRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Int32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { args: said.text(1), index: said.signed(2) }
         }
     }
 
     impl AppButtonPressRequest<'_> {
         pub const ARGS: u32 = 1;
         pub const INDEX: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Int32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -750,21 +548,17 @@ pub mod app {
         pub index: i32,
     }
 
-    impl<'a> Read<'a> for AppButtonPressReleaseRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.args, usize::MAX),
-                2 => Slot::Int32(&mut self.index),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for AppButtonPressReleaseRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Int32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { args: said.text(1), index: said.signed(2) }
         }
     }
 
     impl AppButtonPressReleaseRequest<'_> {
         pub const ARGS: u32 = 1;
         pub const INDEX: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Int32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -810,19 +604,16 @@ pub mod app {
         }
     }
 
-    impl<'a> Read<'a> for DataExchangeRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Bytes(&mut self.data, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for DataExchangeRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Bytes(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { data: said.bytes(1) }
         }
     }
 
     impl DataExchangeRequest<'_> {
         pub const DATA: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Bytes(usize::MAX)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -833,13 +624,11 @@ pub mod app {
     }
 
     impl Choice for AppState {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::AppClosed,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::AppStarted,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 }
@@ -872,21 +661,17 @@ pub mod gpio {
         pub mode: GpioPinMode,
     }
 
-    impl<'a> Read<'a> for SetPinMode {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.pin),
-                2 => Slot::Choice(&mut self.mode),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SetPinMode {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(7), Shape::Choice(1)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { pin: said.choice(1), mode: said.choice(2) }
         }
     }
 
     impl SetPinMode {
         pub const PIN: u32 = 1;
         pub const MODE: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Choice(7), Shape::Choice(1)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -895,21 +680,17 @@ pub mod gpio {
         pub pull_mode: GpioInputPull,
     }
 
-    impl<'a> Read<'a> for SetInputPull {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.pin),
-                2 => Slot::Choice(&mut self.pull_mode),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SetInputPull {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(7), Shape::Choice(2)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { pin: said.choice(1), pull_mode: said.choice(2) }
         }
     }
 
     impl SetInputPull {
         pub const PIN: u32 = 1;
         pub const PULL_MODE: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Choice(7), Shape::Choice(2)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -917,19 +698,16 @@ pub mod gpio {
         pub pin: GpioPin,
     }
 
-    impl<'a> Read<'a> for GetPinMode {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.pin),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for GetPinMode {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(7)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { pin: said.choice(1) }
         }
     }
 
     impl GetPinMode {
         pub const PIN: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Choice(7)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -952,19 +730,16 @@ pub mod gpio {
         pub pin: GpioPin,
     }
 
-    impl<'a> Read<'a> for ReadPin {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.pin),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ReadPin {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(7)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { pin: said.choice(1) }
         }
     }
 
     impl ReadPin {
         pub const PIN: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Choice(7)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -988,21 +763,17 @@ pub mod gpio {
         pub value: u32,
     }
 
-    impl<'a> Read<'a> for WritePin {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.pin),
-                2 => Slot::Uint32(&mut self.value),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for WritePin {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(7), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { pin: said.choice(1), value: said.number(2) }
         }
     }
 
     impl WritePin {
         pub const PIN: u32 = 1;
         pub const VALUE: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Choice(7), Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1025,19 +796,16 @@ pub mod gpio {
         pub mode: GpioOtgMode,
     }
 
-    impl<'a> Read<'a> for SetOtgMode {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.mode),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SetOtgMode {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(1)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { mode: said.choice(1) }
         }
     }
 
     impl SetOtgMode {
         pub const MODE: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Choice(1)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1054,9 +822,8 @@ pub mod gpio {
     }
 
     impl Choice for GpioPin {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Pc0,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Pc1,
                 2 => Self::Pc3,
                 3 => Self::Pb2,
@@ -1064,9 +831,8 @@ pub mod gpio {
                 5 => Self::Pa4,
                 6 => Self::Pa6,
                 7 => Self::Pa7,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -1078,13 +844,11 @@ pub mod gpio {
     }
 
     impl Choice for GpioPinMode {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Output,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Input,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -1097,14 +861,12 @@ pub mod gpio {
     }
 
     impl Choice for GpioInputPull {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::No,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Up,
                 2 => Self::Down,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -1116,13 +878,11 @@ pub mod gpio {
     }
 
     impl Choice for GpioOtgMode {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Off,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::On,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 }
@@ -1144,14 +904,15 @@ pub mod gui {
         }
     }
 
-    impl<'a> Read<'a> for ScreenFrame<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Bytes(&mut self.data, usize::MAX),
-                2 => Slot::Choice(&mut self.orientation),
-                3 => Slot::Uint32(&mut self.bg_color),
-                4 => Slot::Uint32(&mut self.fg_color),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for ScreenFrame<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Bytes(usize::MAX), Shape::Choice(3), Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                data: said.bytes(1),
+                orientation: said.choice(2),
+                bg_color: said.number(3),
+                fg_color: said.number(4),
             }
         }
     }
@@ -1161,9 +922,6 @@ pub mod gui {
         pub const ORIENTATION: u32 = 2;
         pub const BG_COLOR: u32 = 3;
         pub const FG_COLOR: u32 = 4;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] =
-            &[Shape::Bytes(usize::MAX), Shape::Choice(3), Shape::Uint32, Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1178,21 +936,17 @@ pub mod gui {
         }
     }
 
-    impl<'a> Read<'a> for SendInputEventRequest {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.key),
-                2 => Slot::Choice(&mut self.r#type),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SendInputEventRequest {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(5), Shape::Choice(4)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { key: said.choice(1), r#type: said.choice(2) }
         }
     }
 
     impl SendInputEventRequest {
         pub const KEY: u32 = 1;
         pub const TYPE: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Choice(5), Shape::Choice(4)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1200,19 +954,16 @@ pub mod gui {
         pub value: u32,
     }
 
-    impl<'a> Read<'a> for SendAsciiEventRequest {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.value),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SendAsciiEventRequest {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { value: said.number(1) }
         }
     }
 
     impl SendAsciiEventRequest {
         pub const VALUE: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1221,21 +972,17 @@ pub mod gui {
         pub send_input: bool,
     }
 
-    impl<'a> Read<'a> for StartVirtualDisplayRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Message(self.first_frame.insert(Default::default())),
-                2 => Slot::Bool(&mut self.send_input),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for StartVirtualDisplayRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Message(ScreenFrame::FIELDS), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { first_frame: said.message(1), send_input: said.is(2) }
         }
     }
 
     impl StartVirtualDisplayRequest<'_> {
         pub const FIRST_FRAME: u32 = 1;
         pub const SEND_INPUT: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Message(ScreenFrame::FIELDS), Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1250,17 +997,15 @@ pub mod gui {
     }
 
     impl Choice for InputKey {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Up,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Down,
                 2 => Self::Right,
                 3 => Self::Left,
                 4 => Self::Ok,
                 5 => Self::Back,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -1275,16 +1020,14 @@ pub mod gui {
     }
 
     impl Choice for InputType {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Press,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Release,
                 2 => Self::Short,
                 3 => Self::Long,
                 4 => Self::Repeat,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -1298,15 +1041,13 @@ pub mod gui {
     }
 
     impl Choice for ScreenOrientation {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Horizontal,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::HorizontalFlip,
                 2 => Self::Vertical,
                 3 => Self::VerticalFlip,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 }
@@ -1319,19 +1060,16 @@ pub mod property {
         pub key: &'a str,
     }
 
-    impl<'a> Read<'a> for GetRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.key, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for GetRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { key: said.text(1) }
         }
     }
 
     impl GetRequest<'_> {
         pub const KEY: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1374,15 +1112,22 @@ pub mod storage {
         }
     }
 
-    impl<'a> Read<'a> for File<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.r#type),
-                2 => Slot::Text(&mut self.name, usize::MAX),
-                3 => Slot::Uint32(&mut self.size),
-                4 => Slot::Bytes(&mut self.data, usize::MAX),
-                5 => Slot::Text(&mut self.md5sum, usize::MAX),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for File<'a> {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Choice(1),
+            Shape::Text(usize::MAX),
+            Shape::Uint32,
+            Shape::Bytes(usize::MAX),
+            Shape::Text(usize::MAX),
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                r#type: said.choice(1),
+                name: said.text(2),
+                size: said.number(3),
+                data: said.bytes(4),
+                md5sum: said.text(5),
             }
         }
     }
@@ -1393,14 +1138,6 @@ pub mod storage {
         pub const SIZE: u32 = 3;
         pub const DATA: u32 = 4;
         pub const MD5SUM: u32 = 5;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[
-            Shape::Choice(1),
-            Shape::Text(usize::MAX),
-            Shape::Uint32,
-            Shape::Bytes(usize::MAX),
-            Shape::Text(usize::MAX),
-        ];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1411,13 +1148,11 @@ pub mod storage {
     }
 
     impl Choice for FileType {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::File,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Dir,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -1426,19 +1161,16 @@ pub mod storage {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for InfoRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for InfoRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
     }
 
     impl InfoRequest<'_> {
         pub const PATH: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1463,19 +1195,16 @@ pub mod storage {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for TimestampRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for TimestampRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
     }
 
     impl TimestampRequest<'_> {
         pub const PATH: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1498,19 +1227,16 @@ pub mod storage {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for StatRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for StatRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
     }
 
     impl StatRequest<'_> {
         pub const PATH: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1537,14 +1263,11 @@ pub mod storage {
         pub filter_max_size: u32,
     }
 
-    impl<'a> Read<'a> for ListRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, usize::MAX),
-                2 => Slot::Bool(&mut self.include_md5),
-                3 => Slot::Uint32(&mut self.filter_max_size),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ListRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Bool, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), include_md5: said.is(2), filter_max_size: said.number(3) }
         }
     }
 
@@ -1552,8 +1275,6 @@ pub mod storage {
         pub const PATH: u32 = 1;
         pub const INCLUDE_MD5: u32 = 2;
         pub const FILTER_MAX_SIZE: u32 = 3;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Bool, Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1578,19 +1299,16 @@ pub mod storage {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for ReadRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ReadRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
     }
 
     impl ReadRequest<'_> {
         pub const PATH: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1616,21 +1334,17 @@ pub mod storage {
         pub file: Option<File<'a>>,
     }
 
-    impl<'a> Read<'a> for WriteRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, usize::MAX),
-                2 => Slot::Message(self.file.insert(Default::default())),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for WriteRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Message(File::FIELDS)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), file: said.message(2) }
         }
     }
 
     impl WriteRequest<'_> {
         pub const PATH: u32 = 1;
         pub const FILE: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Message(File::FIELDS)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1639,21 +1353,17 @@ pub mod storage {
         pub recursive: bool,
     }
 
-    impl<'a> Read<'a> for DeleteRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, usize::MAX),
-                2 => Slot::Bool(&mut self.recursive),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for DeleteRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), recursive: said.is(2) }
         }
     }
 
     impl DeleteRequest<'_> {
         pub const PATH: u32 = 1;
         pub const RECURSIVE: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1661,19 +1371,16 @@ pub mod storage {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for MkdirRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for MkdirRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
     }
 
     impl MkdirRequest<'_> {
         pub const PATH: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1681,19 +1388,16 @@ pub mod storage {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for Md5sumRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for Md5sumRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
     }
 
     impl Md5sumRequest<'_> {
         pub const PATH: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1717,21 +1421,17 @@ pub mod storage {
         pub new_path: &'a str,
     }
 
-    impl<'a> Read<'a> for RenameRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.old_path, usize::MAX),
-                2 => Slot::Text(&mut self.new_path, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for RenameRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { old_path: said.text(1), new_path: said.text(2) }
         }
     }
 
     impl RenameRequest<'_> {
         pub const OLD_PATH: u32 = 1;
         pub const NEW_PATH: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Text(usize::MAX)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1739,19 +1439,16 @@ pub mod storage {
         pub archive_path: &'a str,
     }
 
-    impl<'a> Read<'a> for BackupCreateRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.archive_path, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for BackupCreateRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { archive_path: said.text(1) }
         }
     }
 
     impl BackupCreateRequest<'_> {
         pub const ARCHIVE_PATH: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1759,19 +1456,16 @@ pub mod storage {
         pub archive_path: &'a str,
     }
 
-    impl<'a> Read<'a> for BackupRestoreRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.archive_path, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for BackupRestoreRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { archive_path: said.text(1) }
         }
     }
 
     impl BackupRestoreRequest<'_> {
         pub const ARCHIVE_PATH: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1780,21 +1474,17 @@ pub mod storage {
         pub out_path: &'a str,
     }
 
-    impl<'a> Read<'a> for TarExtractRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.tar_path, usize::MAX),
-                2 => Slot::Text(&mut self.out_path, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for TarExtractRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { tar_path: said.text(1), out_path: said.text(2) }
         }
     }
 
     impl TarExtractRequest<'_> {
         pub const TAR_PATH: u32 = 1;
         pub const OUT_PATH: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Text(usize::MAX)];
     }
 }
 
@@ -1806,19 +1496,16 @@ pub mod system {
         pub data: &'a [u8],
     }
 
-    impl<'a> Read<'a> for PingRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Bytes(&mut self.data, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for PingRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Bytes(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { data: said.bytes(1) }
         }
     }
 
     impl PingRequest<'_> {
         pub const DATA: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Bytes(usize::MAX)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1841,19 +1528,16 @@ pub mod system {
         pub mode: RebootRequestRebootMode,
     }
 
-    impl<'a> Read<'a> for RebootRequest {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.mode),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for RebootRequest {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(2)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { mode: said.choice(1) }
         }
     }
 
     impl RebootRequest {
         pub const MODE: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Choice(2)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1865,14 +1549,12 @@ pub mod system {
     }
 
     impl Choice for RebootRequestRebootMode {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Os,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Dfu,
                 2 => Self::Update,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -1915,19 +1597,16 @@ pub mod system {
         pub datetime: Option<DateTime>,
     }
 
-    impl<'a> Read<'a> for SetDateTimeRequest {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Message(self.datetime.insert(Default::default())),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SetDateTimeRequest {
+        const FIELDS: &'static [Shape] = &[Shape::Message(DateTime::FIELDS)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { datetime: said.message(1) }
         }
     }
 
     impl SetDateTimeRequest {
         pub const DATETIME: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Message(DateTime::FIELDS)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1953,17 +1632,19 @@ pub mod system {
         }
     }
 
-    impl<'a> Read<'a> for DateTime {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.hour),
-                2 => Slot::Uint32(&mut self.minute),
-                3 => Slot::Uint32(&mut self.second),
-                4 => Slot::Uint32(&mut self.day),
-                5 => Slot::Uint32(&mut self.month),
-                6 => Slot::Uint32(&mut self.year),
-                7 => Slot::Uint32(&mut self.weekday),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for DateTime {
+        const FIELDS: &'static [Shape] =
+            &[Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                hour: said.number(1),
+                minute: said.number(2),
+                second: said.number(3),
+                day: said.number(4),
+                month: said.number(5),
+                year: said.number(6),
+                weekday: said.number(7),
             }
         }
     }
@@ -1976,9 +1657,6 @@ pub mod system {
         pub const MONTH: u32 = 5;
         pub const YEAR: u32 = 6;
         pub const WEEKDAY: u32 = 7;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] =
-            &[Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -2003,19 +1681,16 @@ pub mod system {
         pub update_manifest: &'a str,
     }
 
-    impl<'a> Read<'a> for UpdateRequest<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.update_manifest, usize::MAX),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for UpdateRequest<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { update_manifest: said.text(1) }
         }
     }
 
     impl UpdateRequest<'_> {
         pub const UPDATE_MANIFEST: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -2050,9 +1725,8 @@ pub mod system {
     }
 
     impl Choice for UpdateResponseUpdateResultCode {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Ok,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::ManifestPathInvalid,
                 2 => Self::ManifestFolderNotFound,
                 3 => Self::ManifestInvalid,
@@ -2063,9 +1737,8 @@ pub mod system {
                 8 => Self::OutdatedManifestVersion,
                 9 => Self::IntFull,
                 10 => Self::UnspecifiedError,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -2097,19 +1770,16 @@ pub mod oxi {
         pub id: &'a str,
     }
 
-    impl<'a> Read<'a> for AppGet<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.id, 32),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for AppGet<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(32)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { id: said.text(1) }
         }
     }
 
     impl AppGet<'_> {
         pub const ID: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(32)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -2185,14 +1855,12 @@ pub mod oxi {
     }
 
     impl Choice for AppGetResultTrust {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Unsigned,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Accepted,
                 2 => Self::Signed,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -2206,14 +1874,11 @@ pub mod oxi {
         pub may_be_unsigned: bool,
     }
 
-    impl<'a> Read<'a> for AppInstall<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.group, 32),
-                3 => Slot::Bool(&mut self.may_be_unsigned),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for AppInstall<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(32), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), group: said.text(2), may_be_unsigned: said.is(3) }
         }
     }
 
@@ -2221,8 +1886,6 @@ pub mod oxi {
         pub const PATH: u32 = 1;
         pub const GROUP: u32 = 2;
         pub const MAY_BE_UNSIGNED: u32 = 3;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(32), Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -2254,14 +1917,11 @@ pub mod oxi {
         pub keep_files: bool,
     }
 
-    impl<'a> Read<'a> for AppDelete<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.id, 32),
-                2 => Slot::Bool(&mut self.for_good),
-                3 => Slot::Bool(&mut self.keep_files),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for AppDelete<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(32), Shape::Bool, Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { id: said.text(1), for_good: said.is(2), keep_files: said.is(3) }
         }
     }
 
@@ -2269,8 +1929,6 @@ pub mod oxi {
         pub const ID: u32 = 1;
         pub const FOR_GOOD: u32 = 2;
         pub const KEEP_FILES: u32 = 3;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(32), Shape::Bool, Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -2332,9 +1990,8 @@ pub mod oxi {
     }
 
     impl Choice for AppGetResultRightName {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Unknown,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Keyboard,
                 2 => Self::AllFiles,
                 3 => Self::Write,
@@ -2345,9 +2002,8 @@ pub mod oxi {
                 8 => Self::Accessory,
                 9 => Self::Terminal,
                 10 => Self::Identity,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -2376,9 +2032,8 @@ pub mod oxi {
     }
 
     impl Choice for AppRefusal {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Runs,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Gone,
                 2 => Self::Broken,
                 3 => Self::NoManifest,
@@ -2391,9 +2046,8 @@ pub mod oxi {
                 10 => Self::NotAlone,
                 11 => Self::TooBig,
                 12 => Self::Stopped,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -2407,14 +2061,11 @@ pub mod oxi {
         pub layout: &'a str,
     }
 
-    impl<'a> Read<'a> for BadusbCheck<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.text, 255),
-                3 => Slot::Text(&mut self.layout, 48),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for BadusbCheck<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(255), Shape::Text(48)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), text: said.text(2), layout: said.text(3) }
         }
     }
 
@@ -2422,8 +2073,6 @@ pub mod oxi {
         pub const PATH: u32 = 1;
         pub const TEXT: u32 = 2;
         pub const LAYOUT: u32 = 3;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(255), Shape::Text(48)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -2525,9 +2174,8 @@ pub mod oxi {
     }
 
     impl Choice for BadusbTroubleKind {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Unknown,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::LineTooLong,
                 2 => Self::MissingValue,
                 3 => Self::NotANumber,
@@ -2543,9 +2191,8 @@ pub mod oxi {
                 13 => Self::IdentityTooLate,
                 14 => Self::IdentityNotUnderstood,
                 15 => Self::NameCut,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -2563,15 +2210,17 @@ pub mod oxi {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for BadusbType<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.text, 255),
-                2 => Slot::Text(&mut self.layout, 48),
-                3 => Slot::Choice(&mut self.by),
-                4 => Slot::Bool(&mut self.anyway),
-                5 => Slot::Text(&mut self.path, 255),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for BadusbType<'a> {
+        const FIELDS: &'static [Shape] =
+            &[Shape::Text(255), Shape::Text(48), Shape::Choice(2), Shape::Bool, Shape::Text(255)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                text: said.text(1),
+                layout: said.text(2),
+                by: said.choice(3),
+                anyway: said.is(4),
+                path: said.text(5),
             }
         }
     }
@@ -2582,9 +2231,6 @@ pub mod oxi {
         pub const BY: u32 = 3;
         pub const ANYWAY: u32 = 4;
         pub const PATH: u32 = 5;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] =
-            &[Shape::Text(255), Shape::Text(48), Shape::Choice(2), Shape::Bool, Shape::Text(255)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -2597,14 +2243,12 @@ pub mod oxi {
     }
 
     impl Choice for BadusbTypeBy {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Usual,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Cable,
                 2 => Self::Bluetooth,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -2654,21 +2298,17 @@ pub mod oxi {
         pub layout: &'a str,
     }
 
-    impl<'a> Read<'a> for BadusbAssign<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.layout, 48),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for BadusbAssign<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(48)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), layout: said.text(2) }
         }
     }
 
     impl BadusbAssign<'_> {
         pub const PATH: u32 = 1;
         pub const LAYOUT: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(48)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -2779,15 +2419,13 @@ pub mod oxi {
     }
 
     impl Choice for CardReadResultState {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::InUse,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Released,
                 2 => Self::NotRead,
                 3 => Self::Starting,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -2845,19 +2483,16 @@ pub mod oxi {
         pub serial: u32,
     }
 
-    impl<'a> Read<'a> for CardFormat {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.serial),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for CardFormat {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { serial: said.number(1) }
         }
     }
 
     impl CardFormat {
         pub const SERIAL: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -2904,19 +2539,16 @@ pub mod oxi {
         pub way: ComputerConnectWay,
     }
 
-    impl<'a> Read<'a> for ComputerConnect {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.way),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ComputerConnect {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(2)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { way: said.choice(1) }
         }
     }
 
     impl ComputerConnect {
         pub const WAY: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Choice(2)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -2929,14 +2561,12 @@ pub mod oxi {
     }
 
     impl Choice for ComputerConnectWay {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::AsSet,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Cable,
                 2 => Self::Bluetooth,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -2970,14 +2600,11 @@ pub mod oxi {
         pub times: u32,
     }
 
-    impl<'a> Read<'a> for ComputerPress<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.keys, 64),
-                2 => Slot::Uint32(&mut self.hold_ms),
-                3 => Slot::Uint32(&mut self.times),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ComputerPress<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(64), Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { keys: said.text(1), hold_ms: said.number(2), times: said.number(3) }
         }
     }
 
@@ -2985,8 +2612,6 @@ pub mod oxi {
         pub const KEYS: u32 = 1;
         pub const HOLD_MS: u32 = 2;
         pub const TIMES: u32 = 3;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(64), Shape::Uint32, Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -3016,15 +2641,11 @@ pub mod oxi {
         pub text_file: &'a str,
     }
 
-    impl<'a> Read<'a> for ComputerType<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.text, 255),
-                2 => Slot::Uint32(&mut self.gap_ms),
-                3 => Slot::Text(&mut self.layout, 48),
-                4 => Slot::Text(&mut self.text_file, 64),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ComputerType<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32, Shape::Text(48), Shape::Text(64)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { text: said.text(1), gap_ms: said.number(2), layout: said.text(3), text_file: said.text(4) }
         }
     }
 
@@ -3033,8 +2654,6 @@ pub mod oxi {
         pub const GAP_MS: u32 = 2;
         pub const LAYOUT: u32 = 3;
         pub const TEXT_FILE: u32 = 4;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32, Shape::Text(48), Shape::Text(64)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -3065,15 +2684,17 @@ pub mod oxi {
         pub then: ComputerPointThen,
     }
 
-    impl<'a> Read<'a> for ComputerPoint {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Int32(&mut self.x),
-                2 => Slot::Int32(&mut self.y),
-                3 => Slot::Int32(&mut self.wheel),
-                4 => Slot::Choice(&mut self.button),
-                5 => Slot::Choice(&mut self.then),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for ComputerPoint {
+        const FIELDS: &'static [Shape] =
+            &[Shape::Int32, Shape::Int32, Shape::Int32, Shape::Choice(2), Shape::Choice(4)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                x: said.signed(1),
+                y: said.signed(2),
+                wheel: said.signed(3),
+                button: said.choice(4),
+                then: said.choice(5),
             }
         }
     }
@@ -3084,9 +2705,6 @@ pub mod oxi {
         pub const WHEEL: u32 = 3;
         pub const BUTTON: u32 = 4;
         pub const THEN: u32 = 5;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] =
-            &[Shape::Int32, Shape::Int32, Shape::Int32, Shape::Choice(2), Shape::Choice(4)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -3098,14 +2716,12 @@ pub mod oxi {
     }
 
     impl Choice for ComputerPointButton {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Left,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Right,
                 2 => Self::Middle,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -3121,16 +2737,14 @@ pub mod oxi {
     }
 
     impl Choice for ComputerPointThen {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Nothing,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Click,
                 2 => Self::ClickTwice,
                 3 => Self::Down,
                 4 => Self::Up,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -3144,15 +2758,11 @@ pub mod oxi {
         pub for_ms: u32,
     }
 
-    impl<'a> Read<'a> for ComputerClick {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.button),
-                2 => Slot::Uint32(&mut self.rate),
-                3 => Slot::Uint32(&mut self.times),
-                4 => Slot::Uint32(&mut self.for_ms),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ComputerClick {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(2), Shape::Uint32, Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { button: said.choice(1), rate: said.number(2), times: said.number(3), for_ms: said.number(4) }
         }
     }
 
@@ -3161,8 +2771,6 @@ pub mod oxi {
         pub const RATE: u32 = 2;
         pub const TIMES: u32 = 3;
         pub const FOR_MS: u32 = 4;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Choice(2), Shape::Uint32, Shape::Uint32, Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -3192,14 +2800,15 @@ pub mod oxi {
         pub at_most_ms: u32,
     }
 
-    impl<'a> Read<'a> for ComputerKeepAwake {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.every_ms),
-                2 => Slot::Uint32(&mut self.for_ms),
-                3 => Slot::Uint32(&mut self.at_least_ms),
-                4 => Slot::Uint32(&mut self.at_most_ms),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for ComputerKeepAwake {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                every_ms: said.number(1),
+                for_ms: said.number(2),
+                at_least_ms: said.number(3),
+                at_most_ms: said.number(4),
             }
         }
     }
@@ -3209,8 +2818,6 @@ pub mod oxi {
         pub const FOR_MS: u32 = 2;
         pub const AT_LEAST_MS: u32 = 3;
         pub const AT_MOST_MS: u32 = 4;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -3239,15 +2846,11 @@ pub mod oxi {
         pub hold_ms: u32,
     }
 
-    impl<'a> Read<'a> for MeetingPress<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.program, 32),
-                2 => Slot::Choice(&mut self.system),
-                3 => Slot::Choice(&mut self.what),
-                4 => Slot::Uint32(&mut self.hold_ms),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for MeetingPress<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(32), Shape::Choice(2), Shape::Choice(3), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { program: said.text(1), system: said.choice(2), what: said.choice(3), hold_ms: said.number(4) }
         }
     }
 
@@ -3256,8 +2859,6 @@ pub mod oxi {
         pub const SYSTEM: u32 = 2;
         pub const WHAT: u32 = 3;
         pub const HOLD_MS: u32 = 4;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(32), Shape::Choice(2), Shape::Choice(3), Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -3272,15 +2873,13 @@ pub mod oxi {
     }
 
     impl Choice for MeetingPressWhat {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Microphone,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Camera,
                 2 => Self::Hand,
                 3 => Self::Talk,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -3293,14 +2892,12 @@ pub mod oxi {
     }
 
     impl Choice for MeetingPressSystem {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::AsSet,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::WindowsOrLinux,
                 2 => Self::Macos,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -3358,17 +2955,15 @@ pub mod oxi {
     }
 
     impl Choice for ComputerReadResultState {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Nothing,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Waits,
                 2 => Self::Connected,
                 3 => Self::InUse,
                 4 => Self::NoBluetooth,
                 5 => Self::Asleep,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -3379,19 +2974,16 @@ pub mod oxi {
         pub first: u32,
     }
 
-    impl<'a> Read<'a> for ConnectionList {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.first),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ConnectionList {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { first: said.number(1) }
         }
     }
 
     impl ConnectionList {
         pub const FIRST: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3436,14 +3028,12 @@ pub mod oxi {
     }
 
     impl Choice for ConnectionListResultBluetooth {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Works,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Missing,
                 2 => Self::Unfit,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -3458,14 +3048,11 @@ pub mod oxi {
         pub all: bool,
     }
 
-    impl<'a> Read<'a> for ConnectionForget<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.thing),
-                2 => Slot::Text(&mut self.name, 32),
-                3 => Slot::Bool(&mut self.all),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ConnectionForget<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Text(32), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { thing: said.number(1), name: said.text(2), all: said.is(3) }
         }
     }
 
@@ -3473,8 +3060,6 @@ pub mod oxi {
         pub const THING: u32 = 1;
         pub const NAME: u32 = 2;
         pub const ALL: u32 = 3;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Text(32), Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3519,15 +3104,13 @@ pub mod oxi {
     }
 
     impl Choice for ConnectionListResultThingKind {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Unknown,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Program,
                 2 => Self::Phone,
                 3 => Self::Computer,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -3538,19 +3121,16 @@ pub mod oxi {
         pub first: u32,
     }
 
-    impl<'a> Read<'a> for RegistersRead {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.first),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for RegistersRead {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { first: said.number(1) }
         }
     }
 
     impl RegistersRead {
         pub const FIRST: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3619,21 +3199,17 @@ pub mod oxi {
         pub first: u32,
     }
 
-    impl<'a> Read<'a> for TasksRead {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.over_ms),
-                2 => Slot::Uint32(&mut self.first),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for TasksRead {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { over_ms: said.number(1), first: said.number(2) }
         }
     }
 
     impl TasksRead {
         pub const OVER_MS: u32 = 1;
         pub const FIRST: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3671,14 +3247,11 @@ pub mod oxi {
         pub wait_ms: u32,
     }
 
-    impl<'a> Read<'a> for LogRead {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.after),
-                2 => Slot::Choice(&mut self.level),
-                3 => Slot::Uint32(&mut self.wait_ms),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for LogRead {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Choice(5), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { after: said.number(1), level: said.choice(2), wait_ms: said.number(3) }
         }
     }
 
@@ -3686,8 +3259,6 @@ pub mod oxi {
         pub const AFTER: u32 = 1;
         pub const LEVEL: u32 = 2;
         pub const WAIT_MS: u32 = 3;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Choice(5), Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -3703,17 +3274,15 @@ pub mod oxi {
     }
 
     impl Choice for LogReadLevel {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Any,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Error,
                 2 => Self::Warning,
                 3 => Self::Info,
                 4 => Self::Debug,
                 5 => Self::Trace,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -3753,16 +3322,18 @@ pub mod oxi {
         pub lasts_ms: u32,
     }
 
-    impl<'a> Read<'a> for LightSet {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.red),
-                2 => Slot::Uint32(&mut self.green),
-                3 => Slot::Uint32(&mut self.blue),
-                4 => Slot::Uint32(&mut self.display),
-                5 => Slot::Bool(&mut self.blinks),
-                6 => Slot::Uint32(&mut self.lasts_ms),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for LightSet {
+        const FIELDS: &'static [Shape] =
+            &[Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Bool, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                red: said.number(1),
+                green: said.number(2),
+                blue: said.number(3),
+                display: said.number(4),
+                blinks: said.is(5),
+                lasts_ms: said.number(6),
             }
         }
     }
@@ -3774,9 +3345,6 @@ pub mod oxi {
         pub const DISPLAY: u32 = 4;
         pub const BLINKS: u32 = 5;
         pub const LASTS_MS: u32 = 6;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] =
-            &[Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Bool, Shape::Uint32];
     }
 
     /// Turns the motor on. It is refused while a setting keeps it still.
@@ -3786,19 +3354,16 @@ pub mod oxi {
         pub lasts_ms: u32,
     }
 
-    impl<'a> Read<'a> for VibrationSet {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.lasts_ms),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for VibrationSet {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { lasts_ms: said.number(1) }
         }
     }
 
     impl VibrationSet {
         pub const LASTS_MS: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     /// Plays a tune or a tone. It is refused while a setting keeps the device silent.
@@ -3813,15 +3378,11 @@ pub mod oxi {
         pub volume: u32,
     }
 
-    impl<'a> Read<'a> for SoundPlay<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.tune, 256),
-                2 => Slot::Uint32(&mut self.hertz),
-                3 => Slot::Uint32(&mut self.lasts_ms),
-                4 => Slot::Uint32(&mut self.volume),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SoundPlay<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(256), Shape::Uint32, Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { tune: said.text(1), hertz: said.number(2), lasts_ms: said.number(3), volume: said.number(4) }
         }
     }
 
@@ -3830,8 +3391,6 @@ pub mod oxi {
         pub const HERTZ: u32 = 2;
         pub const LASTS_MS: u32 = 3;
         pub const VOLUME: u32 = 4;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(256), Shape::Uint32, Shape::Uint32, Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3860,19 +3419,16 @@ pub mod oxi {
         pub longest_ms: u32,
     }
 
-    impl<'a> Read<'a> for KeysFollow {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.longest_ms),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for KeysFollow {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { longest_ms: said.number(1) }
         }
     }
 
     impl KeysFollow {
         pub const LONGEST_MS: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3917,17 +3473,15 @@ pub mod oxi {
     }
 
     impl Choice for KeysFollowResultKey {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Up,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Down,
                 2 => Self::Left,
                 3 => Self::Right,
                 4 => Self::Ok,
                 5 => Self::Back,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -3949,17 +3503,26 @@ pub mod oxi {
         pub bias: DisplayTestBias,
     }
 
-    impl<'a> Read<'a> for DisplayTest {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.pattern),
-                2 => Slot::Uint32(&mut self.size),
-                3 => Slot::Bool(&mut self.is_swapped),
-                4 => Slot::Uint32(&mut self.contrast),
-                5 => Slot::Uint32(&mut self.lasts_ms),
-                6 => Slot::Uint32(&mut self.ratio),
-                7 => Slot::Choice(&mut self.bias),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for DisplayTest {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Choice(5),
+            Shape::Uint32,
+            Shape::Bool,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Choice(2),
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                pattern: said.choice(1),
+                size: said.number(2),
+                is_swapped: said.is(3),
+                contrast: said.number(4),
+                lasts_ms: said.number(5),
+                ratio: said.number(6),
+                bias: said.choice(7),
             }
         }
     }
@@ -3972,16 +3535,6 @@ pub mod oxi {
         pub const LASTS_MS: u32 = 5;
         pub const RATIO: u32 = 6;
         pub const BIAS: u32 = 7;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[
-            Shape::Choice(5),
-            Shape::Uint32,
-            Shape::Bool,
-            Shape::Uint32,
-            Shape::Uint32,
-            Shape::Uint32,
-            Shape::Choice(2),
-        ];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -3998,17 +3551,15 @@ pub mod oxi {
     }
 
     impl Choice for DisplayTestPattern {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Full,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Across,
                 2 => Self::Down,
                 3 => Self::Board,
                 4 => Self::Block,
                 5 => Self::Speed,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -4021,14 +3572,12 @@ pub mod oxi {
     }
 
     impl Choice for DisplayTestBias {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::AsItIs,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Ninth,
                 2 => Self::Seventh,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -4062,17 +3611,26 @@ pub mod oxi {
         pub longest_ms: u32,
     }
 
-    impl<'a> Read<'a> for RadioListen {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.radio),
-                2 => Slot::Uint32(&mut self.kilohertz),
-                3 => Slot::Choice(&mut self.antenna),
-                4 => Slot::Uint32(&mut self.channel),
-                5 => Slot::Bool(&mut self.counts_packets),
-                6 => Slot::Bool(&mut self.is_fast),
-                7 => Slot::Uint32(&mut self.longest_ms),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for RadioListen {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Choice(2),
+            Shape::Uint32,
+            Shape::Choice(4),
+            Shape::Uint32,
+            Shape::Bool,
+            Shape::Bool,
+            Shape::Uint32,
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                radio: said.choice(1),
+                kilohertz: said.number(2),
+                antenna: said.choice(3),
+                channel: said.number(4),
+                counts_packets: said.is(5),
+                is_fast: said.is(6),
+                longest_ms: said.number(7),
             }
         }
     }
@@ -4085,16 +3643,6 @@ pub mod oxi {
         pub const COUNTS_PACKETS: u32 = 5;
         pub const IS_FAST: u32 = 6;
         pub const LONGEST_MS: u32 = 7;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[
-            Shape::Choice(2),
-            Shape::Uint32,
-            Shape::Choice(4),
-            Shape::Uint32,
-            Shape::Bool,
-            Shape::Bool,
-            Shape::Uint32,
-        ];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -4140,20 +3688,32 @@ pub mod oxi {
         pub longest_ms: u32,
     }
 
-    impl<'a> Read<'a> for RadioSend {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.radio),
-                2 => Slot::Uint32(&mut self.kilohertz),
-                3 => Slot::Choice(&mut self.antenna),
-                4 => Slot::Uint32(&mut self.channel),
-                5 => Slot::Choice(&mut self.says),
-                6 => Slot::Uint32(&mut self.code),
-                7 => Slot::Uint32(&mut self.power),
-                8 => Slot::Choice(&mut self.pattern),
-                9 => Slot::Bool(&mut self.is_fast),
-                10 => Slot::Uint32(&mut self.longest_ms),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for RadioSend {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Choice(2),
+            Shape::Uint32,
+            Shape::Choice(4),
+            Shape::Uint32,
+            Shape::Choice(3),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Choice(5),
+            Shape::Bool,
+            Shape::Uint32,
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                radio: said.choice(1),
+                kilohertz: said.number(2),
+                antenna: said.choice(3),
+                channel: said.number(4),
+                says: said.choice(5),
+                code: said.number(6),
+                power: said.number(7),
+                pattern: said.choice(8),
+                is_fast: said.is(9),
+                longest_ms: said.number(10),
             }
         }
     }
@@ -4169,19 +3729,6 @@ pub mod oxi {
         pub const PATTERN: u32 = 8;
         pub const IS_FAST: u32 = 9;
         pub const LONGEST_MS: u32 = 10;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[
-            Shape::Choice(2),
-            Shape::Uint32,
-            Shape::Choice(4),
-            Shape::Uint32,
-            Shape::Choice(3),
-            Shape::Uint32,
-            Shape::Uint32,
-            Shape::Choice(5),
-            Shape::Bool,
-            Shape::Uint32,
-        ];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -4196,15 +3743,13 @@ pub mod oxi {
     }
 
     impl Choice for RadioSendSays {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Carrier,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Hopping,
                 2 => Self::Packets,
                 3 => Self::Code,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -4220,17 +3765,15 @@ pub mod oxi {
     }
 
     impl Choice for RadioSendPattern {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Prbs9,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Halves,
                 2 => Self::Alternating,
                 3 => Self::Prbs15,
                 4 => Self::Ones,
                 5 => Self::Zeros,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -4282,15 +3825,11 @@ pub mod oxi {
         pub longest_ms: u32,
     }
 
-    impl<'a> Read<'a> for FieldSet {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Bool(&mut self.is_nfc),
-                2 => Slot::Uint32(&mut self.period),
-                3 => Slot::Uint32(&mut self.pulse),
-                4 => Slot::Uint32(&mut self.longest_ms),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for FieldSet {
+        const FIELDS: &'static [Shape] = &[Shape::Bool, Shape::Uint32, Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { is_nfc: said.is(1), period: said.number(2), pulse: said.number(3), longest_ms: said.number(4) }
         }
     }
 
@@ -4299,8 +3838,6 @@ pub mod oxi {
         pub const PERIOD: u32 = 2;
         pub const PULSE: u32 = 3;
         pub const LONGEST_MS: u32 = 4;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Bool, Shape::Uint32, Shape::Uint32, Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -4360,14 +3897,11 @@ pub mod oxi {
         pub lasts_ms: u32,
     }
 
-    impl<'a> Read<'a> for UsbSet {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.role),
-                2 => Slot::Bool(&mut self.is_disconnected),
-                3 => Slot::Uint32(&mut self.lasts_ms),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for UsbSet {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(5), Shape::Bool, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { role: said.choice(1), is_disconnected: said.is(2), lasts_ms: said.number(3) }
         }
     }
 
@@ -4375,8 +3909,6 @@ pub mod oxi {
         pub const ROLE: u32 = 1;
         pub const IS_DISCONNECTED: u32 = 2;
         pub const LASTS_MS: u32 = 3;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Choice(5), Shape::Bool, Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -4409,19 +3941,16 @@ pub mod oxi {
         pub longest_ms: u32,
     }
 
-    impl<'a> Read<'a> for CardFollow {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.longest_ms),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for CardFollow {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { longest_ms: said.number(1) }
         }
     }
 
     impl CardFollow {
         pub const LONGEST_MS: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -4550,14 +4079,12 @@ pub mod oxi {
     }
 
     impl Choice for RadioUsed {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Subghz,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::SubghzOutside,
                 2 => Self::Bluetooth,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -4573,16 +4100,14 @@ pub mod oxi {
     }
 
     impl Choice for RadioPath {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Automatic,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Isolated,
                 2 => Self::Mhz315,
                 3 => Self::Mhz433,
                 4 => Self::Mhz868,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -4601,17 +4126,15 @@ pub mod oxi {
     }
 
     impl Choice for UsbRole {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Other,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::OnePort,
                 2 => Self::TwoPorts,
                 3 => Self::Keyboard,
                 4 => Self::OtherId,
                 5 => Self::LoginKey,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -4624,21 +4147,17 @@ pub mod oxi {
         pub after: u32,
     }
 
-    impl<'a> Read<'a> for SettingsList<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.page, 32),
-                2 => Slot::Uint32(&mut self.after),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SettingsList<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(32), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { page: said.text(1), after: said.number(2) }
         }
     }
 
     impl SettingsList<'_> {
         pub const PAGE: u32 = 1;
         pub const AFTER: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(32), Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -4669,19 +4188,16 @@ pub mod oxi {
         pub key: &'a str,
     }
 
-    impl<'a> Read<'a> for SettingsGet<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.key, 48),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SettingsGet<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(48)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { key: said.text(1) }
         }
     }
 
     impl SettingsGet<'_> {
         pub const KEY: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(48)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -4754,16 +4270,14 @@ pub mod oxi {
     }
 
     impl Choice for SettingsGetResultKind {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Switch,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Choice,
                 2 => Self::Number,
                 3 => Self::Text,
                 4 => Self::Color,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -4778,15 +4292,11 @@ pub mod oxi {
         pub was: &'a str,
     }
 
-    impl<'a> Read<'a> for SettingsSet<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.key, 48),
-                2 => Slot::Text(&mut self.value, 96),
-                3 => Slot::Bool(&mut self.is_first),
-                4 => Slot::Text(&mut self.was, 96),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SettingsSet<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(48), Shape::Text(96), Shape::Bool, Shape::Text(96)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { key: said.text(1), value: said.text(2), is_first: said.is(3), was: said.text(4) }
         }
     }
 
@@ -4795,8 +4305,6 @@ pub mod oxi {
         pub const VALUE: u32 = 2;
         pub const IS_FIRST: u32 = 3;
         pub const WAS: u32 = 4;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(48), Shape::Text(96), Shape::Bool, Shape::Text(96)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -4881,15 +4389,16 @@ pub mod oxi {
         pub is_off: bool,
     }
 
-    impl<'a> Read<'a> for AlarmSave<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.number),
-                2 => Slot::Uint32(&mut self.hour),
-                3 => Slot::Uint32(&mut self.minute),
-                4 => Slot::Text(&mut self.days, 32),
-                5 => Slot::Bool(&mut self.is_off),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for AlarmSave<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Text(32), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                number: said.number(1),
+                hour: said.number(2),
+                minute: said.number(3),
+                days: said.text(4),
+                is_off: said.is(5),
             }
         }
     }
@@ -4900,9 +4409,6 @@ pub mod oxi {
         pub const MINUTE: u32 = 3;
         pub const DAYS: u32 = 4;
         pub const IS_OFF: u32 = 5;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] =
-            &[Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Text(32), Shape::Bool];
     }
 
     /// Deletes an alarm. The answer says which one it was, so it can be made again.
@@ -4911,19 +4417,16 @@ pub mod oxi {
         pub number: u32,
     }
 
-    impl<'a> Read<'a> for AlarmDelete {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.number),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for AlarmDelete {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { number: said.number(1) }
         }
     }
 
     impl AlarmDelete {
         pub const NUMBER: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     /// Answers the alarm that rings right now, as a key of the device does.
@@ -4932,19 +4435,16 @@ pub mod oxi {
         pub answer: AlarmAnswerAnswer,
     }
 
-    impl<'a> Read<'a> for AlarmAnswer {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.answer),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for AlarmAnswer {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(1)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { answer: said.choice(1) }
         }
     }
 
     impl AlarmAnswer {
         pub const ANSWER: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Choice(1)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -4956,13 +4456,11 @@ pub mod oxi {
     }
 
     impl Choice for AlarmAnswerAnswer {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Stop,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Later,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -5042,16 +4540,14 @@ pub mod oxi {
     }
 
     impl Choice for BatteryReadResultState {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::InUse,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Charging,
                 2 => Self::Full,
                 3 => Self::Held,
                 4 => Self::Resting,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -5087,14 +4583,12 @@ pub mod oxi {
     }
 
     impl Choice for SettingCounts {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::AtOnce,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::NextConnection,
                 2 => Self::NextStart,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -5127,14 +4621,11 @@ pub mod oxi {
         pub from: u32,
     }
 
-    impl<'a> Read<'a> for FileFind<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.text, 64),
-                2 => Slot::Text(&mut self.folder, 255),
-                3 => Slot::Uint32(&mut self.from),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for FileFind<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(64), Shape::Text(255), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { text: said.text(1), folder: said.text(2), from: said.number(3) }
         }
     }
 
@@ -5142,8 +4633,6 @@ pub mod oxi {
         pub const TEXT: u32 = 1;
         pub const FOLDER: u32 = 2;
         pub const FROM: u32 = 3;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(64), Shape::Text(255), Shape::Uint32];
     }
 
     /// Lists a folder with all that is in it, however deep.
@@ -5155,14 +4644,11 @@ pub mod oxi {
         pub from: u32,
     }
 
-    impl<'a> Read<'a> for FileTree<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.folder, 255),
-                2 => Slot::Uint32(&mut self.depth),
-                3 => Slot::Uint32(&mut self.from),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for FileTree<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { folder: said.text(1), depth: said.number(2), from: said.number(3) }
         }
     }
 
@@ -5170,8 +4656,6 @@ pub mod oxi {
         pub const FOLDER: u32 = 1;
         pub const DEPTH: u32 = 2;
         pub const FROM: u32 = 3;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32, Shape::Uint32];
     }
 
     /// Copies a file, or a folder with all that is in it. When it stops halfway, nothing of the copy is left.
@@ -5183,14 +4667,11 @@ pub mod oxi {
         pub on_taken: OnTaken,
     }
 
-    impl<'a> Read<'a> for FileCopy<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.to, 255),
-                3 => Slot::Choice(&mut self.on_taken),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for FileCopy<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(255), Shape::Choice(2)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), to: said.text(2), on_taken: said.choice(3) }
         }
     }
 
@@ -5198,8 +4679,6 @@ pub mod oxi {
         pub const PATH: u32 = 1;
         pub const TO: u32 = 2;
         pub const ON_TAKEN: u32 = 3;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(255), Shape::Choice(2)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -5229,15 +4708,11 @@ pub mod oxi {
         pub merge: bool,
     }
 
-    impl<'a> Read<'a> for FileMove<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.to, 255),
-                3 => Slot::Choice(&mut self.on_taken),
-                4 => Slot::Bool(&mut self.merge),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for FileMove<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(255), Shape::Choice(2), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), to: said.text(2), on_taken: said.choice(3), merge: said.is(4) }
         }
     }
 
@@ -5246,8 +4721,6 @@ pub mod oxi {
         pub const TO: u32 = 2;
         pub const ON_TAKEN: u32 = 3;
         pub const MERGE: u32 = 4;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(255), Shape::Choice(2), Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -5277,21 +4750,17 @@ pub mod oxi {
         pub to: &'a str,
     }
 
-    impl<'a> Read<'a> for FileUnpack<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.to, 255),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for FileUnpack<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(255)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), to: said.text(2) }
         }
     }
 
     impl FileUnpack<'_> {
         pub const PATH: u32 = 1;
         pub const TO: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(255)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -5317,21 +4786,17 @@ pub mod oxi {
         pub for_good: bool,
     }
 
-    impl<'a> Read<'a> for FileDelete<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Bool(&mut self.for_good),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for FileDelete<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), for_good: said.is(2) }
         }
     }
 
     impl FileDelete<'_> {
         pub const PATH: u32 = 1;
         pub const FOR_GOOD: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -5356,19 +4821,16 @@ pub mod oxi {
         pub from: u32,
     }
 
-    impl<'a> Read<'a> for TrashList {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.from),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for TrashList {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { from: said.number(1) }
         }
     }
 
     impl TrashList {
         pub const FROM: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     /// Puts something from the trash back where it was. When its name is taken there by now, it gets a number.
@@ -5377,19 +4839,16 @@ pub mod oxi {
         pub number: u32,
     }
 
-    impl<'a> Read<'a> for TrashRestore {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.number),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for TrashRestore {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { number: said.number(1) }
         }
     }
 
     impl TrashRestore {
         pub const NUMBER: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -5415,19 +4874,16 @@ pub mod oxi {
         pub number: u32,
     }
 
-    impl<'a> Read<'a> for TrashEmpty {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.number),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for TrashEmpty {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { number: said.number(1) }
         }
     }
 
     impl TrashEmpty {
         pub const NUMBER: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -5456,21 +4912,17 @@ pub mod oxi {
         pub to: &'a str,
     }
 
-    impl<'a> Read<'a> for FilePack<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.to, 255),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for FilePack<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(255)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), to: said.text(2) }
         }
     }
 
     impl FilePack<'_> {
         pub const PATH: u32 = 1;
         pub const TO: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(255)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -5498,21 +4950,17 @@ pub mod oxi {
         pub read_only: bool,
     }
 
-    impl<'a> Read<'a> for DiskLend<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Bool(&mut self.read_only),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for DiskLend<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), read_only: said.is(2) }
         }
     }
 
     impl DiskLend<'_> {
         pub const PATH: u32 = 1;
         pub const READ_ONLY: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -5562,9 +5010,8 @@ pub mod oxi {
     }
 
     impl Choice for DiskLendResultState {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::NoCable,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Waits,
                 2 => Self::Lent,
                 3 => Self::Ejected,
@@ -5572,9 +5019,8 @@ pub mod oxi {
                 5 => Self::Taken,
                 6 => Self::Empty,
                 7 => Self::Stopped,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -5586,21 +5032,17 @@ pub mod oxi {
         pub megabytes: u32,
     }
 
-    impl<'a> Read<'a> for DiskMake<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Uint32(&mut self.megabytes),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for DiskMake<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), megabytes: said.number(2) }
         }
     }
 
     impl DiskMake<'_> {
         pub const PATH: u32 = 1;
         pub const MEGABYTES: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -5632,14 +5074,12 @@ pub mod oxi {
     }
 
     impl Choice for OnTaken {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Refuse,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Number,
                 2 => Self::Replace,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -5658,15 +5098,17 @@ pub mod oxi {
         pub key: &'a str,
     }
 
-    impl<'a> Read<'a> for FindSave<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Bytes(&mut self.address, 6),
-                3 => Slot::Bytes(&mut self.data, 31),
-                4 => Slot::Choice(&mut self.network),
-                5 => Slot::Text(&mut self.key, 40),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for FindSave<'a> {
+        const FIELDS: &'static [Shape] =
+            &[Shape::Text(255), Shape::Bytes(6), Shape::Bytes(31), Shape::Choice(3), Shape::Text(40)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                path: said.text(1),
+                address: said.bytes(2),
+                data: said.bytes(3),
+                network: said.choice(4),
+                key: said.text(5),
             }
         }
     }
@@ -5677,9 +5119,6 @@ pub mod oxi {
         pub const DATA: u32 = 3;
         pub const NETWORK: u32 = 4;
         pub const KEY: u32 = 5;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] =
-            &[Shape::Text(255), Shape::Bytes(6), Shape::Bytes(31), Shape::Choice(3), Shape::Text(40)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -5738,14 +5177,12 @@ pub mod oxi {
     }
 
     impl Choice for FindStateOwner {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Nobody,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Person,
                 2 => Self::Agent,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -5763,15 +5200,13 @@ pub mod oxi {
     }
 
     impl Choice for FindStateSilence {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Nothing,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::NoBluetooth,
                 2 => Self::Cannot,
                 3 => Self::InUse,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -5786,16 +5221,14 @@ pub mod oxi {
     }
 
     impl Choice for FindStateBattery {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Unsaid,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Full,
                 2 => Self::Medium,
                 3 => Self::Low,
                 4 => Self::Critical,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -5809,15 +5242,13 @@ pub mod oxi {
     }
 
     impl Choice for FindNetwork {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::NotSaid,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Apple,
                 2 => Self::Samsung,
                 3 => Self::Tile,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -5875,18 +5306,16 @@ pub mod oxi {
     }
 
     impl Choice for ShortcutKind {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Nothing,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Thing,
                 2 => Self::Mod,
                 3 => Self::File,
                 4 => Self::Folder,
                 5 => Self::Place,
                 6 => Self::Action,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -5897,19 +5326,16 @@ pub mod oxi {
         pub after: u32,
     }
 
-    impl<'a> Read<'a> for FavoritesList {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.after),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for FavoritesList {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { after: said.number(1) }
         }
     }
 
     impl FavoritesList {
         pub const AFTER: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -5946,14 +5372,11 @@ pub mod oxi {
         pub at: u32,
     }
 
-    impl<'a> Read<'a> for FavoritesAdd<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.kind),
-                2 => Slot::Text(&mut self.to, 255),
-                3 => Slot::Uint32(&mut self.at),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for FavoritesAdd<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(6), Shape::Text(255), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { kind: said.choice(1), to: said.text(2), at: said.number(3) }
         }
     }
 
@@ -5961,8 +5384,6 @@ pub mod oxi {
         pub const KIND: u32 = 1;
         pub const TO: u32 = 2;
         pub const AT: u32 = 3;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Choice(6), Shape::Text(255), Shape::Uint32];
     }
 
     /// Puts a favorite in another place.
@@ -5973,14 +5394,11 @@ pub mod oxi {
         pub revision: u32,
     }
 
-    impl<'a> Read<'a> for FavoritesMove {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.id),
-                2 => Slot::Uint32(&mut self.to_id),
-                3 => Slot::Uint32(&mut self.revision),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for FavoritesMove {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { id: said.number(1), to_id: said.number(2), revision: said.number(3) }
         }
     }
 
@@ -5988,8 +5406,6 @@ pub mod oxi {
         pub const ID: u32 = 1;
         pub const TO_ID: u32 = 2;
         pub const REVISION: u32 = 3;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -6017,21 +5433,17 @@ pub mod oxi {
         pub revision: u32,
     }
 
-    impl<'a> Read<'a> for FavoritesRemove {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.id),
-                2 => Slot::Uint32(&mut self.revision),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for FavoritesRemove {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { id: said.number(1), revision: said.number(2) }
         }
     }
 
     impl FavoritesRemove {
         pub const ID: u32 = 1;
         pub const REVISION: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32];
     }
 
     /// Lists the rows of the menu "More", a few at a time.
@@ -6041,19 +5453,16 @@ pub mod oxi {
         pub after: u32,
     }
 
-    impl<'a> Read<'a> for MenuList {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.after),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for MenuList {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { after: said.number(1) }
         }
     }
 
     impl MenuList {
         pub const AFTER: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     /// Adds a row to the menu. What is there already stays where it is, and comes back as it is.
@@ -6065,14 +5474,11 @@ pub mod oxi {
         pub at: u32,
     }
 
-    impl<'a> Read<'a> for MenuAdd<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.kind),
-                2 => Slot::Text(&mut self.to, 255),
-                3 => Slot::Uint32(&mut self.at),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for MenuAdd<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(6), Shape::Text(255), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { kind: said.choice(1), to: said.text(2), at: said.number(3) }
         }
     }
 
@@ -6080,8 +5486,6 @@ pub mod oxi {
         pub const KIND: u32 = 1;
         pub const TO: u32 = 2;
         pub const AT: u32 = 3;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Choice(6), Shape::Text(255), Shape::Uint32];
     }
 
     /// Puts a row of the menu in another place.
@@ -6092,14 +5496,11 @@ pub mod oxi {
         pub revision: u32,
     }
 
-    impl<'a> Read<'a> for MenuMove {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.id),
-                2 => Slot::Uint32(&mut self.to_id),
-                3 => Slot::Uint32(&mut self.revision),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for MenuMove {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { id: said.number(1), to_id: said.number(2), revision: said.number(3) }
         }
     }
 
@@ -6107,8 +5508,6 @@ pub mod oxi {
         pub const ID: u32 = 1;
         pub const TO_ID: u32 = 2;
         pub const REVISION: u32 = 3;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Uint32];
     }
 
     /// Takes a row out of the menu. What it opened stays.
@@ -6118,21 +5517,17 @@ pub mod oxi {
         pub revision: u32,
     }
 
-    impl<'a> Read<'a> for MenuRemove {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.id),
-                2 => Slot::Uint32(&mut self.revision),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for MenuRemove {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { id: said.number(1), revision: said.number(2) }
         }
     }
 
     impl MenuRemove {
         pub const ID: u32 = 1;
         pub const REVISION: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32];
     }
 
     /// Gives the menu the rows that it came with.
@@ -6141,19 +5536,16 @@ pub mod oxi {
         pub revision: u32,
     }
 
-    impl<'a> Read<'a> for MenuReset {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.revision),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for MenuReset {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { revision: said.number(1) }
         }
     }
 
     impl MenuReset {
         pub const REVISION: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -6214,15 +5606,13 @@ pub mod oxi {
     }
 
     impl Choice for ArrowKey {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Up,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Down,
                 2 => Self::Right,
                 3 => Self::Left,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -6252,15 +5642,11 @@ pub mod oxi {
         pub to: &'a str,
     }
 
-    impl<'a> Read<'a> for ArrowsSet<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.key),
-                2 => Slot::Bool(&mut self.is_held),
-                3 => Slot::Choice(&mut self.kind),
-                4 => Slot::Text(&mut self.to, 255),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ArrowsSet<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(3), Shape::Bool, Shape::Choice(6), Shape::Text(255)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { key: said.choice(1), is_held: said.is(2), kind: said.choice(3), to: said.text(4) }
         }
     }
 
@@ -6269,8 +5655,6 @@ pub mod oxi {
         pub const IS_HELD: u32 = 2;
         pub const KIND: u32 = 3;
         pub const TO: u32 = 4;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Choice(3), Shape::Bool, Shape::Choice(6), Shape::Text(255)];
     }
 
     /// Opens something on the display, where the person sees it. Nothing is sent or used by that, a card included: to use it is an operation of its own. An action that opens no page, such as "lock", is INVALID.
@@ -6280,21 +5664,17 @@ pub mod oxi {
         pub to: &'a str,
     }
 
-    impl<'a> Read<'a> for HomeOpen<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.kind),
-                2 => Slot::Text(&mut self.to, 255),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for HomeOpen<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(6), Shape::Text(255)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { kind: said.choice(1), to: said.text(2) }
         }
     }
 
     impl HomeOpen<'_> {
         pub const KIND: u32 = 1;
         pub const TO: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Choice(6), Shape::Text(255)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -6360,17 +5740,15 @@ pub mod oxi {
     }
 
     impl Choice for AppKind {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Any,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Tool,
                 2 => Self::Game,
                 3 => Self::Script,
                 4 => Self::BuiltIn,
                 5 => Self::Settings,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -6384,14 +5762,11 @@ pub mod oxi {
         pub after: u32,
     }
 
-    impl<'a> Read<'a> for AppList<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.query, 32),
-                2 => Slot::Choice(&mut self.of),
-                3 => Slot::Uint32(&mut self.after),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for AppList<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(32), Shape::Choice(5), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { query: said.text(1), of: said.choice(2), after: said.number(3) }
         }
     }
 
@@ -6399,8 +5774,6 @@ pub mod oxi {
         pub const QUERY: u32 = 1;
         pub const OF: u32 = 2;
         pub const AFTER: u32 = 3;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(32), Shape::Choice(5), Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -6430,19 +5803,16 @@ pub mod oxi {
         pub name: &'a str,
     }
 
-    impl<'a> Read<'a> for AppFind<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.name, 40),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for AppFind<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(40)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { name: said.text(1) }
         }
     }
 
     impl AppFind<'_> {
         pub const NAME: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(40)];
     }
 
     /// Opens an app, and ends with it. What it then does it does for real.
@@ -6458,15 +5828,11 @@ pub mod oxi {
         pub may_be_unsigned: bool,
     }
 
-    impl<'a> Read<'a> for AppStart<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.name, 40),
-                2 => Slot::Text(&mut self.text, 255),
-                3 => Slot::Bool(&mut self.replace),
-                4 => Slot::Bool(&mut self.may_be_unsigned),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for AppStart<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(40), Shape::Text(255), Shape::Bool, Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { name: said.text(1), text: said.text(2), replace: said.is(3), may_be_unsigned: said.is(4) }
         }
     }
 
@@ -6475,8 +5841,6 @@ pub mod oxi {
         pub const TEXT: u32 = 2;
         pub const REPLACE: u32 = 3;
         pub const MAY_BE_UNSIGNED: u32 = 4;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(40), Shape::Text(255), Shape::Bool, Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -6537,16 +5901,14 @@ pub mod oxi {
     }
 
     impl Choice for AppStatusResultState {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::None,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Loading,
                 2 => Self::Running,
                 3 => Self::Paused,
                 4 => Self::Asking,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -6573,21 +5935,17 @@ pub mod oxi {
         pub value: u32,
     }
 
-    impl<'a> Read<'a> for AppSignal {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.signal),
-                2 => Slot::Uint32(&mut self.value),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for AppSignal {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { signal: said.number(1), value: said.number(2) }
         }
     }
 
     impl AppSignal {
         pub const SIGNAL: u32 = 1;
         pub const VALUE: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -6635,21 +5993,17 @@ pub mod oxi {
         pub turn_off: bool,
     }
 
-    impl<'a> Read<'a> for LockNow {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Bool(&mut self.keys_only),
-                2 => Slot::Bool(&mut self.turn_off),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for LockNow {
+        const FIELDS: &'static [Shape] = &[Shape::Bool, Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { keys_only: said.is(1), turn_off: said.is(2) }
         }
     }
 
     impl LockNow {
         pub const KEYS_ONLY: u32 = 1;
         pub const TURN_OFF: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Bool, Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -6702,14 +6056,12 @@ pub mod oxi {
     }
 
     impl Choice for DolphinMood {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Happy,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Calm,
                 2 => Self::Angry,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -6720,21 +6072,17 @@ pub mod oxi {
         pub number: u32,
     }
 
-    impl<'a> Read<'a> for DolphinSet {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.what),
-                2 => Slot::Uint32(&mut self.number),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for DolphinSet {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(2), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { what: said.choice(1), number: said.number(2) }
         }
     }
 
     impl DolphinSet {
         pub const WHAT: u32 = 1;
         pub const NUMBER: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Choice(2), Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -6746,14 +6094,12 @@ pub mod oxi {
     }
 
     impl Choice for DolphinSetWhat {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Level,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Points,
                 2 => Self::Anger,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -6802,19 +6148,16 @@ pub mod oxi {
         pub after: u32,
     }
 
-    impl<'a> Read<'a> for CrashList {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.after),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for CrashList {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { after: said.number(1) }
         }
     }
 
     impl CrashList {
         pub const AFTER: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -6844,19 +6187,16 @@ pub mod oxi {
         pub number: u32,
     }
 
-    impl<'a> Read<'a> for CrashRead {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.number),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for CrashRead {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { number: said.number(1) }
         }
     }
 
     impl CrashRead {
         pub const NUMBER: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -6888,19 +6228,16 @@ pub mod oxi {
         pub number: u32,
     }
 
-    impl<'a> Read<'a> for CrashDelete {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.number),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for CrashDelete {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { number: said.number(1) }
         }
     }
 
     impl CrashDelete {
         pub const NUMBER: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -7021,19 +6358,16 @@ pub mod oxi {
         pub from: u32,
     }
 
-    impl<'a> Read<'a> for InfraredLibraries {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.from),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for InfraredLibraries {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { from: said.number(1) }
         }
     }
 
     impl InfraredLibraries {
         pub const FROM: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -7064,14 +6398,11 @@ pub mod oxi {
         pub from: u32,
     }
 
-    impl<'a> Read<'a> for InfraredFacts<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.button, 32),
-                3 => Slot::Uint32(&mut self.from),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for InfraredFacts<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(32), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), button: said.text(2), from: said.number(3) }
         }
     }
 
@@ -7079,8 +6410,6 @@ pub mod oxi {
         pub const PATH: u32 = 1;
         pub const BUTTON: u32 = 2;
         pub const FROM: u32 = 3;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(32), Shape::Uint32];
     }
 
     /// Sends an infrared signal that is not saved: a protocol with its address and command, or the timings of a recording.
@@ -7105,19 +6434,30 @@ pub mod oxi {
         pub timings_file: &'a str,
     }
 
-    impl<'a> Read<'a> for InfraredSend<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.protocol, 32),
-                2 => Slot::Uint32(&mut self.address),
-                3 => Slot::Uint32(&mut self.command),
-                4 => Slot::Uint32(&mut self.times),
-                5 => Slot::Uint32(&mut self.hold),
-                6 => Slot::Text(&mut self.timings, 900),
-                7 => Slot::Uint32(&mut self.carrier),
-                8 => Slot::Uint32(&mut self.duty),
-                9 => Slot::Text(&mut self.timings_file, 64),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for InfraredSend<'a> {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Text(32),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Text(900),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Text(64),
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                protocol: said.text(1),
+                address: said.number(2),
+                command: said.number(3),
+                times: said.number(4),
+                hold: said.number(5),
+                timings: said.text(6),
+                carrier: said.number(7),
+                duty: said.number(8),
+                timings_file: said.text(9),
             }
         }
     }
@@ -7132,18 +6472,6 @@ pub mod oxi {
         pub const CARRIER: u32 = 7;
         pub const DUTY: u32 = 8;
         pub const TIMINGS_FILE: u32 = 9;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[
-            Shape::Text(32),
-            Shape::Uint32,
-            Shape::Uint32,
-            Shape::Uint32,
-            Shape::Uint32,
-            Shape::Text(900),
-            Shape::Uint32,
-            Shape::Uint32,
-            Shape::Text(64),
-        ];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -7172,15 +6500,11 @@ pub mod oxi {
         pub to: u32,
     }
 
-    impl<'a> Read<'a> for InfraredTry<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.button, 32),
-                3 => Slot::Uint32(&mut self.from),
-                4 => Slot::Uint32(&mut self.to),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for InfraredTry<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(32), Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), button: said.text(2), from: said.number(3), to: said.number(4) }
         }
     }
 
@@ -7189,8 +6513,6 @@ pub mod oxi {
         pub const BUTTON: u32 = 2;
         pub const FROM: u32 = 3;
         pub const TO: u32 = 4;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(32), Shape::Uint32, Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -7217,21 +6539,17 @@ pub mod oxi {
         pub hear_as: InfraredListenHearAs,
     }
 
-    impl<'a> Read<'a> for InfraredListen {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.count),
-                2 => Slot::Choice(&mut self.hear_as),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for InfraredListen {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Choice(3)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { count: said.number(1), hear_as: said.choice(2) }
         }
     }
 
     impl InfraredListen {
         pub const COUNT: u32 = 1;
         pub const HEAR_AS: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Choice(3)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -7248,15 +6566,13 @@ pub mod oxi {
     }
 
     impl Choice for InfraredListenHearAs {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Chosen,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Automatic,
                 2 => Self::Known,
                 3 => Self::Raw,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -7280,21 +6596,34 @@ pub mod oxi {
         pub timings_file: &'a str,
     }
 
-    impl<'a> Read<'a> for InfraredSave<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.button, 64),
-                3 => Slot::Text(&mut self.protocol, 32),
-                4 => Slot::Uint32(&mut self.address),
-                5 => Slot::Uint32(&mut self.command),
-                6 => Slot::Text(&mut self.timings, 600),
-                7 => Slot::Uint32(&mut self.carrier),
-                8 => Slot::Uint32(&mut self.duty),
-                9 => Slot::Uint32(&mut self.position),
-                10 => Slot::Bool(&mut self.is_numbered),
-                11 => Slot::Text(&mut self.timings_file, 64),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for InfraredSave<'a> {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Text(255),
+            Shape::Text(64),
+            Shape::Text(32),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Text(600),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Bool,
+            Shape::Text(64),
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                path: said.text(1),
+                button: said.text(2),
+                protocol: said.text(3),
+                address: said.number(4),
+                command: said.number(5),
+                timings: said.text(6),
+                carrier: said.number(7),
+                duty: said.number(8),
+                position: said.number(9),
+                is_numbered: said.is(10),
+                timings_file: said.text(11),
             }
         }
     }
@@ -7311,20 +6640,6 @@ pub mod oxi {
         pub const POSITION: u32 = 9;
         pub const IS_NUMBERED: u32 = 10;
         pub const TIMINGS_FILE: u32 = 11;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[
-            Shape::Text(255),
-            Shape::Text(64),
-            Shape::Text(32),
-            Shape::Uint32,
-            Shape::Uint32,
-            Shape::Text(600),
-            Shape::Uint32,
-            Shape::Uint32,
-            Shape::Uint32,
-            Shape::Bool,
-            Shape::Text(64),
-        ];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -7370,23 +6685,38 @@ pub mod oxi {
         pub new_timings_file: &'a str,
     }
 
-    impl<'a> Read<'a> for InfraredEdit<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.button, 32),
-                3 => Slot::Choice(&mut self.change),
-                4 => Slot::Text(&mut self.name, 64),
-                5 => Slot::Uint32(&mut self.position),
-                6 => Slot::Uint32(&mut self.carrier),
-                7 => Slot::Uint32(&mut self.revision),
-                8 => Slot::Text(&mut self.new_protocol, 32),
-                9 => Slot::Uint32(&mut self.new_address),
-                10 => Slot::Uint32(&mut self.new_command),
-                11 => Slot::Text(&mut self.new_timings, 600),
-                12 => Slot::Uint32(&mut self.duty),
-                13 => Slot::Text(&mut self.new_timings_file, 64),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for InfraredEdit<'a> {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Text(255),
+            Shape::Text(32),
+            Shape::Choice(6),
+            Shape::Text(64),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Text(32),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Text(600),
+            Shape::Uint32,
+            Shape::Text(64),
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                path: said.text(1),
+                button: said.text(2),
+                change: said.choice(3),
+                name: said.text(4),
+                position: said.number(5),
+                carrier: said.number(6),
+                revision: said.number(7),
+                new_protocol: said.text(8),
+                new_address: said.number(9),
+                new_command: said.number(10),
+                new_timings: said.text(11),
+                duty: said.number(12),
+                new_timings_file: said.text(13),
             }
         }
     }
@@ -7405,22 +6735,6 @@ pub mod oxi {
         pub const NEW_TIMINGS: u32 = 11;
         pub const DUTY: u32 = 12;
         pub const NEW_TIMINGS_FILE: u32 = 13;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[
-            Shape::Text(255),
-            Shape::Text(32),
-            Shape::Choice(6),
-            Shape::Text(64),
-            Shape::Uint32,
-            Shape::Uint32,
-            Shape::Uint32,
-            Shape::Text(32),
-            Shape::Uint32,
-            Shape::Uint32,
-            Shape::Text(600),
-            Shape::Uint32,
-            Shape::Text(64),
-        ];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -7442,18 +6756,16 @@ pub mod oxi {
     }
 
     impl Choice for InfraredEditChange {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Nothing,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Rename,
                 2 => Self::Move,
                 3 => Self::Delete,
                 4 => Self::Carrier,
                 5 => Self::Replace,
                 6 => Self::Recognize,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -7518,9 +6830,8 @@ pub mod oxi {
     }
 
     impl Choice for LoginResultState {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Closed,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Opening,
                 2 => Self::NoComputer,
                 3 => Self::Ready,
@@ -7528,9 +6839,8 @@ pub mod oxi {
                 5 => Self::InUse,
                 6 => Self::NoKey,
                 7 => Self::Broken,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -7556,9 +6866,8 @@ pub mod oxi {
     }
 
     impl Choice for LoginResultTrouble {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::None,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Damaged,
                 2 => Self::OtherFlipper,
                 3 => Self::UsedUp,
@@ -7568,9 +6877,8 @@ pub mod oxi {
                 7 => Self::CardFull,
                 8 => Self::CardLocked,
                 9 => Self::Count,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -7585,15 +6893,13 @@ pub mod oxi {
     }
 
     impl Choice for LoginResultWants {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Nothing,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::ToLogIn,
                 2 => Self::ToAddThisKey,
                 3 => Self::ATouch,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -7609,14 +6915,12 @@ pub mod oxi {
     }
 
     impl Choice for LoginResultCertificate {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Own,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::FromCard,
                 2 => Self::FromCardBroken,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -7627,19 +6931,16 @@ pub mod oxi {
         pub after: &'a str,
     }
 
-    impl<'a> Read<'a> for LookThemes<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.after, 64),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for LookThemes<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(64)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { after: said.text(1) }
         }
     }
 
     impl LookThemes<'_> {
         pub const AFTER: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(64)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -7675,19 +6976,16 @@ pub mod oxi {
         pub name: &'a str,
     }
 
-    impl<'a> Read<'a> for LookCheck<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.name, 64),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for LookCheck<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(64)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { name: said.text(1) }
         }
     }
 
     impl LookCheck<'_> {
         pub const NAME: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(64)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -7746,18 +7044,16 @@ pub mod oxi {
     }
 
     impl Choice for LookCheckResultWhy {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Unknown,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::TooBig,
                 2 => Self::CutShort,
                 3 => Self::WrongSize,
                 4 => Self::Missing,
                 5 => Self::NotAFont,
                 6 => Self::Damaged,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -7768,19 +7064,16 @@ pub mod oxi {
         pub name: &'a str,
     }
 
-    impl<'a> Read<'a> for LookUse<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.name, 64),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for LookUse<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(64)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { name: said.text(1) }
         }
     }
 
     impl LookUse<'_> {
         pub const NAME: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(64)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -7857,21 +7150,17 @@ pub mod oxi {
         pub revision: u32,
     }
 
-    impl<'a> Read<'a> for NfcUndo<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Uint32(&mut self.revision),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for NfcUndo<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), revision: said.number(2) }
         }
     }
 
     impl NfcUndo<'_> {
         pub const PATH: u32 = 1;
         pub const REVISION: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -7903,15 +7192,11 @@ pub mod oxi {
         pub any_password: NfcEditAnyPassword,
     }
 
-    impl<'a> Read<'a> for NfcEdit<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Uint32(&mut self.revision),
-                3 => Slot::Bytes(&mut self.answers, 3),
-                4 => Slot::Choice(&mut self.any_password),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for NfcEdit<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32, Shape::Bytes(3), Shape::Choice(2)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), revision: said.number(2), answers: said.bytes(3), any_password: said.choice(4) }
         }
     }
 
@@ -7920,8 +7205,6 @@ pub mod oxi {
         pub const REVISION: u32 = 2;
         pub const ANSWERS: u32 = 3;
         pub const ANY_PASSWORD: u32 = 4;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32, Shape::Bytes(3), Shape::Choice(2)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -7933,14 +7216,12 @@ pub mod oxi {
     }
 
     impl Choice for NfcEditAnyPassword {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Stays,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Yes,
                 2 => Self::No,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -7975,15 +7256,11 @@ pub mod oxi {
         pub may_lock: bool,
     }
 
-    impl<'a> Read<'a> for NfcOpen<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Choice(&mut self.method),
-                3 => Slot::Bytes(&mut self.password, 16),
-                4 => Slot::Bool(&mut self.may_lock),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for NfcOpen<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Choice(3), Shape::Bytes(16), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), method: said.choice(2), password: said.bytes(3), may_lock: said.is(4) }
         }
     }
 
@@ -7992,8 +7269,6 @@ pub mod oxi {
         pub const METHOD: u32 = 2;
         pub const PASSWORD: u32 = 3;
         pub const MAY_LOCK: u32 = 4;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Choice(3), Shape::Bytes(16), Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -8008,15 +7283,13 @@ pub mod oxi {
     }
 
     impl Choice for NfcOpenMethod {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Password,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Amiibo,
                 2 => Self::Xiaomi,
                 3 => Self::Toniebox,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -8074,9 +7347,8 @@ pub mod oxi {
     }
 
     impl Choice for NfcOpenResultEnd {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::None,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Opened,
                 2 => Self::Same,
                 3 => Self::NoCardThere,
@@ -8084,9 +7356,8 @@ pub mod oxi {
                 5 => Self::OtherKind,
                 6 => Self::NoChange,
                 7 => Self::Risky,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -8098,21 +7369,17 @@ pub mod oxi {
         pub seconds: u32,
     }
 
-    impl<'a> Read<'a> for NfcListen<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Uint32(&mut self.seconds),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for NfcListen<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), seconds: said.number(2) }
         }
     }
 
     impl NfcListen<'_> {
         pub const PATH: u32 = 1;
         pub const SECONDS: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -8137,19 +7404,16 @@ pub mod oxi {
         pub seconds: u32,
     }
 
-    impl<'a> Read<'a> for NfcScan {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.seconds),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for NfcScan {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { seconds: said.number(1) }
         }
     }
 
     impl NfcScan {
         pub const SECONDS: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -8182,14 +7446,12 @@ pub mod oxi {
     }
 
     impl Choice for NfcScanResultEnd {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::None,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Answered,
                 2 => Self::NoCardThere,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -8205,15 +7467,11 @@ pub mod oxi {
         pub has_no_checksum: bool,
     }
 
-    impl<'a> Read<'a> for NfcSend<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.commands, 540),
-                2 => Slot::Choice(&mut self.how),
-                3 => Slot::Uint32(&mut self.wait_ms),
-                4 => Slot::Bool(&mut self.has_no_checksum),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for NfcSend<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(540), Shape::Choice(6), Shape::Uint32, Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { commands: said.text(1), how: said.choice(2), wait_ms: said.number(3), has_no_checksum: said.is(4) }
         }
     }
 
@@ -8222,8 +7480,6 @@ pub mod oxi {
         pub const HOW: u32 = 2;
         pub const WAIT_MS: u32 = 3;
         pub const HAS_NO_CHECKSUM: u32 = 4;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(540), Shape::Choice(6), Shape::Uint32, Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -8243,18 +7499,16 @@ pub mod oxi {
     }
 
     impl Choice for NfcSendHow {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Commands,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::CommandsA,
                 2 => Self::CommandsB,
                 3 => Self::FramesA,
                 4 => Self::FramesB,
                 5 => Self::FramesV,
                 6 => Self::FramesF,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -8305,17 +7559,15 @@ pub mod oxi {
     }
 
     impl Choice for NfcSendResultStop {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::None,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::NoCardThere,
                 2 => Self::OtherKind,
                 3 => Self::Silence,
                 4 => Self::Damaged,
                 5 => Self::TooLong,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -8325,19 +7577,16 @@ pub mod oxi {
         pub page: u32,
     }
 
-    impl<'a> Read<'a> for PageRead {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.page),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for PageRead {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { page: said.number(1) }
         }
     }
 
     impl PageRead {
         pub const PAGE: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     /// Writes one page of an NTAG or a MIFARE Ultralight on the back, and reads it again.
@@ -8353,15 +7602,17 @@ pub mod oxi {
         pub over: &'a [u8],
     }
 
-    impl<'a> Read<'a> for PageWrite<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.page),
-                2 => Slot::Bytes(&mut self.contents, 4),
-                3 => Slot::Bytes(&mut self.password, 4),
-                4 => Slot::Bool(&mut self.for_good),
-                5 => Slot::Bytes(&mut self.over, 16),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for PageWrite<'a> {
+        const FIELDS: &'static [Shape] =
+            &[Shape::Uint32, Shape::Bytes(4), Shape::Bytes(4), Shape::Bool, Shape::Bytes(16)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                page: said.number(1),
+                contents: said.bytes(2),
+                password: said.bytes(3),
+                for_good: said.is(4),
+                over: said.bytes(5),
             }
         }
     }
@@ -8372,9 +7623,6 @@ pub mod oxi {
         pub const PASSWORD: u32 = 3;
         pub const FOR_GOOD: u32 = 4;
         pub const OVER: u32 = 5;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] =
-            &[Shape::Uint32, Shape::Bytes(4), Shape::Bytes(4), Shape::Bool, Shape::Bytes(16)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -8419,18 +7667,16 @@ pub mod oxi {
     }
 
     impl Choice for PageResultEnd {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::None,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Done,
                 2 => Self::Same,
                 3 => Self::NoCardThere,
                 4 => Self::OtherCard,
                 5 => Self::OtherKind,
                 6 => Self::NoChange,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -8452,18 +7698,16 @@ pub mod oxi {
     }
 
     impl Choice for PageResultWhy {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::NotSaid,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Password,
                 2 => Self::Locked,
                 3 => Self::NotTaken,
                 4 => Self::NoSuchPage,
                 5 => Self::Hidden,
                 6 => Self::ForGood,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -8537,9 +7781,8 @@ pub mod oxi {
     }
 
     impl Choice for PinsLookResultDoes {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Unknown,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Free,
                 2 => Self::High,
                 3 => Self::Low,
@@ -8548,9 +7791,8 @@ pub mod oxi {
                 6 => Self::PowerOn,
                 7 => Self::PowerOff,
                 8 => Self::Ground,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -8571,16 +7813,18 @@ pub mod oxi {
         pub for_ms: u32,
     }
 
-    impl<'a> Read<'a> for PinsSet<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.high, 40),
-                2 => Slot::Text(&mut self.low, 40),
-                3 => Slot::Uint32(&mut self.wave),
-                4 => Slot::Uint32(&mut self.hertz),
-                5 => Slot::Uint32(&mut self.pulse),
-                6 => Slot::Uint32(&mut self.for_ms),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for PinsSet<'a> {
+        const FIELDS: &'static [Shape] =
+            &[Shape::Text(40), Shape::Text(40), Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                high: said.text(1),
+                low: said.text(2),
+                wave: said.number(3),
+                hertz: said.number(4),
+                pulse: said.number(5),
+                for_ms: said.number(6),
             }
         }
     }
@@ -8592,9 +7836,6 @@ pub mod oxi {
         pub const HERTZ: u32 = 4;
         pub const PULSE: u32 = 5;
         pub const FOR_MS: u32 = 6;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] =
-            &[Shape::Text(40), Shape::Text(40), Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -8620,21 +7861,17 @@ pub mod oxi {
         pub rail: PinsPowerRail,
     }
 
-    impl<'a> Read<'a> for PinsPower {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Bool(&mut self.is_on),
-                2 => Slot::Choice(&mut self.rail),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for PinsPower {
+        const FIELDS: &'static [Shape] = &[Shape::Bool, Shape::Choice(1)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { is_on: said.is(1), rail: said.choice(2) }
         }
     }
 
     impl PinsPower {
         pub const IS_ON: u32 = 1;
         pub const RAIL: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Bool, Shape::Choice(1)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -8647,13 +7884,11 @@ pub mod oxi {
     }
 
     impl Choice for PinsPowerRail {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::FiveVolts,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::ThreeVolts,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -8689,15 +7924,13 @@ pub mod oxi {
     }
 
     impl Choice for PinsPowerResultFault {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::None,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::TooMuchCurrent,
                 2 => Self::BatteryLow,
                 3 => Self::Charging,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -8711,14 +7944,11 @@ pub mod oxi {
         pub for_ms: u32,
     }
 
-    impl<'a> Read<'a> for PinsWatch {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.pin),
-                2 => Slot::Choice(&mut self.pull),
-                3 => Slot::Uint32(&mut self.for_ms),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for PinsWatch {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Choice(2), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { pin: said.number(1), pull: said.choice(2), for_ms: said.number(3) }
         }
     }
 
@@ -8726,8 +7956,6 @@ pub mod oxi {
         pub const PIN: u32 = 1;
         pub const PULL: u32 = 2;
         pub const FOR_MS: u32 = 3;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Choice(2), Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -8739,14 +7967,12 @@ pub mod oxi {
     }
 
     impl Choice for PinsWatchPull {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::None,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Up,
                 2 => Self::Down,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -8788,15 +8014,17 @@ pub mod oxi {
         pub for_ms: u32,
     }
 
-    impl<'a> Read<'a> for SerialOpen {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.port),
-                2 => Slot::Uint32(&mut self.speed),
-                3 => Slot::Choice(&mut self.format),
-                4 => Slot::Choice(&mut self.lines),
-                5 => Slot::Uint32(&mut self.for_ms),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for SerialOpen {
+        const FIELDS: &'static [Shape] =
+            &[Shape::Choice(1), Shape::Uint32, Shape::Choice(6), Shape::Choice(3), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                port: said.choice(1),
+                speed: said.number(2),
+                format: said.choice(3),
+                lines: said.choice(4),
+                for_ms: said.number(5),
             }
         }
     }
@@ -8807,9 +8035,6 @@ pub mod oxi {
         pub const FORMAT: u32 = 3;
         pub const LINES: u32 = 4;
         pub const FOR_MS: u32 = 5;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] =
-            &[Shape::Choice(1), Shape::Uint32, Shape::Choice(6), Shape::Choice(3), Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -8822,13 +8047,11 @@ pub mod oxi {
     }
 
     impl Choice for SerialOpenPort {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Pins1314,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Pins1516,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -8846,18 +8069,16 @@ pub mod oxi {
     }
 
     impl Choice for SerialOpenFormat {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Computer,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::F8n1,
                 2 => Self::F8e1,
                 3 => Self::F8o1,
                 4 => Self::F7e1,
                 5 => Self::F7o1,
                 6 => Self::F8n2,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -8872,15 +8093,13 @@ pub mod oxi {
     }
 
     impl Choice for SerialOpenLines {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::None,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Pins23,
                 2 => Self::Pins67,
                 3 => Self::Pins1615,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -8932,20 +8151,32 @@ pub mod oxi {
         pub is_inverted: bool,
     }
 
-    impl<'a> Read<'a> for SerialWrite<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Bytes(&mut self.data, 512),
-                2 => Slot::Choice(&mut self.port),
-                3 => Slot::Uint32(&mut self.speed),
-                4 => Slot::Choice(&mut self.format),
-                5 => Slot::Uint32(&mut self.for_ms),
-                6 => Slot::Uint32(&mut self.quiet_ms),
-                7 => Slot::Choice(&mut self.direction),
-                8 => Slot::Choice(&mut self.lines),
-                9 => Slot::Text(&mut self.steps, 64),
-                10 => Slot::Bool(&mut self.is_inverted),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for SerialWrite<'a> {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Bytes(512),
+            Shape::Choice(1),
+            Shape::Uint32,
+            Shape::Choice(6),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Choice(2),
+            Shape::Choice(3),
+            Shape::Text(64),
+            Shape::Bool,
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                data: said.bytes(1),
+                port: said.choice(2),
+                speed: said.number(3),
+                format: said.choice(4),
+                for_ms: said.number(5),
+                quiet_ms: said.number(6),
+                direction: said.choice(7),
+                lines: said.choice(8),
+                steps: said.text(9),
+                is_inverted: said.is(10),
             }
         }
     }
@@ -8961,19 +8192,6 @@ pub mod oxi {
         pub const LINES: u32 = 8;
         pub const STEPS: u32 = 9;
         pub const IS_INVERTED: u32 = 10;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[
-            Shape::Bytes(512),
-            Shape::Choice(1),
-            Shape::Uint32,
-            Shape::Choice(6),
-            Shape::Uint32,
-            Shape::Uint32,
-            Shape::Choice(2),
-            Shape::Choice(3),
-            Shape::Text(64),
-            Shape::Bool,
-        ];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -8986,14 +8204,12 @@ pub mod oxi {
     }
 
     impl Choice for SerialWriteDirection {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::None,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::SendsLow,
                 2 => Self::SendsHigh,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -9036,15 +8252,17 @@ pub mod oxi {
         pub quiet_ms: u32,
     }
 
-    impl<'a> Read<'a> for SerialRead {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.port),
-                2 => Slot::Uint32(&mut self.speed),
-                3 => Slot::Choice(&mut self.format),
-                4 => Slot::Uint32(&mut self.for_ms),
-                5 => Slot::Uint32(&mut self.quiet_ms),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for SerialRead {
+        const FIELDS: &'static [Shape] =
+            &[Shape::Choice(1), Shape::Uint32, Shape::Choice(6), Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                port: said.choice(1),
+                speed: said.number(2),
+                format: said.choice(3),
+                for_ms: said.number(4),
+                quiet_ms: said.number(5),
             }
         }
     }
@@ -9055,9 +8273,6 @@ pub mod oxi {
         pub const FORMAT: u32 = 3;
         pub const FOR_MS: u32 = 4;
         pub const QUIET_MS: u32 = 5;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] =
-            &[Shape::Choice(1), Shape::Uint32, Shape::Choice(6), Shape::Uint32, Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -9088,19 +8303,16 @@ pub mod oxi {
         pub data: &'a [u8],
     }
 
-    impl<'a> Read<'a> for SerialPass<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Bytes(&mut self.data, 64),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SerialPass<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Bytes(64)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { data: said.bytes(1) }
         }
     }
 
     impl SerialPass<'_> {
         pub const DATA: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Bytes(64)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -9154,14 +8366,15 @@ pub mod oxi {
         pub count: u32,
     }
 
-    impl<'a> Read<'a> for ChipsRead {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.address),
-                2 => Slot::Uint32(&mut self.register),
-                3 => Slot::Uint32(&mut self.register_bytes),
-                4 => Slot::Uint32(&mut self.count),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for ChipsRead {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                address: said.number(1),
+                register: said.number(2),
+                register_bytes: said.number(3),
+                count: said.number(4),
             }
         }
     }
@@ -9171,8 +8384,6 @@ pub mod oxi {
         pub const REGISTER: u32 = 2;
         pub const REGISTER_BYTES: u32 = 3;
         pub const COUNT: u32 = 4;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -9204,14 +8415,15 @@ pub mod oxi {
         pub data: &'a [u8],
     }
 
-    impl<'a> Read<'a> for ChipsWrite<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.address),
-                2 => Slot::Uint32(&mut self.register),
-                3 => Slot::Uint32(&mut self.register_bytes),
-                4 => Slot::Bytes(&mut self.data, 256),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for ChipsWrite<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Bytes(256)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                address: said.number(1),
+                register: said.number(2),
+                register_bytes: said.number(3),
+                data: said.bytes(4),
             }
         }
     }
@@ -9221,8 +8433,6 @@ pub mod oxi {
         pub const REGISTER: u32 = 2;
         pub const REGISTER_BYTES: u32 = 3;
         pub const DATA: u32 = 4;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Bytes(256)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -9291,19 +8501,16 @@ pub mod oxi {
         pub count: u32,
     }
 
-    impl<'a> Read<'a> for DoorRead {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.count),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for DoorRead {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { count: said.number(1) }
         }
     }
 
     impl DoorRead {
         pub const COUNT: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -9351,13 +8558,11 @@ pub mod oxi {
     }
 
     impl Choice for DoorReadResultWay {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Wiegand,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Dallas,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -9371,14 +8576,12 @@ pub mod oxi {
     }
 
     impl Choice for DoorReadResultCheck {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::None,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Right,
                 2 => Self::Wrong,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -9423,14 +8626,12 @@ pub mod oxi {
     }
 
     impl Choice for ModulesLookResultListens {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Off,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Pins1314,
                 2 => Self::Pins1516,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -9450,16 +8651,14 @@ pub mod oxi {
     }
 
     impl Choice for ModulesLookResultEnd {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::None,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Quiet,
                 2 => Self::Garbled,
                 3 => Self::LetGo,
                 4 => Self::NoPower,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -9624,9 +8823,8 @@ pub mod oxi {
     }
 
     impl Choice for ScreenKind {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Drawing,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::List,
                 2 => Self::Menu,
                 3 => Self::Message,
@@ -9637,9 +8835,8 @@ pub mod oxi {
                 8 => Self::Page,
                 9 => Self::Graph,
                 10 => Self::Keyboard,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -9657,17 +8854,15 @@ pub mod oxi {
     }
 
     impl Choice for ScreenSays {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Nothing,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Working,
                 2 => Self::Listening,
                 3 => Self::Sending,
                 4 => Self::Critical,
                 5 => Self::Asking,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -9678,19 +8873,16 @@ pub mod oxi {
         pub first: u32,
     }
 
-    impl<'a> Read<'a> for ScreenLook {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.first),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ScreenLook {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { first: said.number(1) }
         }
     }
 
     impl ScreenLook {
         pub const FIRST: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -9723,15 +8915,13 @@ pub mod oxi {
     }
 
     impl Choice for ScreenImageResultTurn {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Landscape,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::LandscapeFlipped,
                 2 => Self::Portrait,
                 3 => Self::PortraitFlipped,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -9743,21 +8933,17 @@ pub mod oxi {
         pub node: u32,
     }
 
-    impl<'a> Read<'a> for ScreenChoose {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.revision),
-                2 => Slot::Uint32(&mut self.node),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ScreenChoose {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { revision: said.number(1), node: said.number(2) }
         }
     }
 
     impl ScreenChoose {
         pub const REVISION: u32 = 1;
         pub const NODE: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32];
     }
 
     /// Presses a key, and gives the screen that comes after.
@@ -9769,14 +8955,11 @@ pub mod oxi {
         pub is_held: bool,
     }
 
-    impl<'a> Read<'a> for ScreenPress {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.revision),
-                2 => Slot::Choice(&mut self.key),
-                3 => Slot::Bool(&mut self.is_held),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ScreenPress {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Choice(5), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { revision: said.number(1), key: said.choice(2), is_held: said.is(3) }
         }
     }
 
@@ -9784,8 +8967,6 @@ pub mod oxi {
         pub const REVISION: u32 = 1;
         pub const KEY: u32 = 2;
         pub const IS_HELD: u32 = 3;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Choice(5), Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -9800,17 +8981,15 @@ pub mod oxi {
     }
 
     impl Choice for ScreenPressKey {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Up,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Down,
                 2 => Self::Right,
                 3 => Self::Left,
                 4 => Self::Ok,
                 5 => Self::Back,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -9824,14 +9003,11 @@ pub mod oxi {
         pub is_instead: bool,
     }
 
-    impl<'a> Read<'a> for ScreenType<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.revision),
-                2 => Slot::Text(&mut self.text, 255),
-                3 => Slot::Bool(&mut self.is_instead),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ScreenType<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Text(255), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { revision: said.number(1), text: said.text(2), is_instead: said.is(3) }
         }
     }
 
@@ -9839,8 +9015,6 @@ pub mod oxi {
         pub const REVISION: u32 = 1;
         pub const TEXT: u32 = 2;
         pub const IS_INSTEAD: u32 = 3;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Text(255), Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -9957,21 +9131,17 @@ pub mod oxi {
         pub anyway: bool,
     }
 
-    impl<'a> Read<'a> for ScriptRun<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Bool(&mut self.anyway),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ScriptRun<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), anyway: said.is(2) }
         }
     }
 
     impl ScriptRun<'_> {
         pub const PATH: u32 = 1;
         pub const ANYWAY: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10012,17 +9182,15 @@ pub mod oxi {
     }
 
     impl Choice for ScriptRunResultEnd {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Runs,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Done,
                 2 => Self::Failed,
                 3 => Self::Ended,
                 4 => Self::Paused,
                 5 => Self::Another,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -10033,19 +9201,16 @@ pub mod oxi {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for ScriptGoOn<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ScriptGoOn<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
     }
 
     impl ScriptGoOn<'_> {
         pub const PATH: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255)];
     }
 
     /// Lists the scripts of a folder: the ones that type and the ones that are programs.
@@ -10057,21 +9222,17 @@ pub mod oxi {
         pub after: u32,
     }
 
-    impl<'a> Read<'a> for ScriptList<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.folder, 96),
-                2 => Slot::Uint32(&mut self.after),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ScriptList<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(96), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { folder: said.text(1), after: said.number(2) }
         }
     }
 
     impl ScriptList<'_> {
         pub const FOLDER: u32 = 1;
         pub const AFTER: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(96), Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10102,19 +9263,16 @@ pub mod oxi {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for ScriptCheck<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ScriptCheck<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
     }
 
     impl ScriptCheck<'_> {
         pub const PATH: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10206,19 +9364,16 @@ pub mod oxi {
         pub line: &'a str,
     }
 
-    impl<'a> Read<'a> for ScriptTry<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.line, 64),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for ScriptTry<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(64)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { line: said.text(1) }
         }
     }
 
     impl ScriptTry<'_> {
         pub const LINE: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(64)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10253,15 +9408,11 @@ pub mod oxi {
         pub is_held: bool,
     }
 
-    impl<'a> Read<'a> for SignalSend<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.button, 32),
-                3 => Slot::Uint32(&mut self.times),
-                4 => Slot::Bool(&mut self.is_held),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SignalSend<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(32), Shape::Uint32, Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), button: said.text(2), times: said.number(3), is_held: said.is(4) }
         }
     }
 
@@ -10270,8 +9421,6 @@ pub mod oxi {
         pub const BUTTON: u32 = 2;
         pub const TIMES: u32 = 3;
         pub const IS_HELD: u32 = 4;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(32), Shape::Uint32, Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -10560,14 +9709,11 @@ pub mod oxi {
         pub takes_sensors: bool,
     }
 
-    impl<'a> Read<'a> for SubghzListen<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.frequency),
-                2 => Slot::Text(&mut self.modulation, 31),
-                3 => Slot::Bool(&mut self.takes_sensors),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SubghzListen<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Text(31), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { frequency: said.number(1), modulation: said.text(2), takes_sensors: said.is(3) }
         }
     }
 
@@ -10575,8 +9721,6 @@ pub mod oxi {
         pub const FREQUENCY: u32 = 1;
         pub const MODULATION: u32 = 2;
         pub const TAKES_SENSORS: u32 = 3;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Text(31), Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10607,19 +9751,16 @@ pub mod oxi {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for SubghzFacts<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SubghzFacts<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
     }
 
     impl SubghzFacts<'_> {
         pub const PATH: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10652,21 +9793,17 @@ pub mod oxi {
         pub which: u32,
     }
 
-    impl<'a> Read<'a> for SubghzDecode<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Uint32(&mut self.which),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SubghzDecode<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), which: said.number(2) }
         }
     }
 
     impl SubghzDecode<'_> {
         pub const PATH: u32 = 1;
         pub const WHICH: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10710,17 +9847,26 @@ pub mod oxi {
         pub pulse: u32,
     }
 
-    impl<'a> Read<'a> for SubghzSave<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.protocol, 32),
-                3 => Slot::Uint32(&mut self.bits),
-                4 => Slot::Bytes(&mut self.key, 8),
-                5 => Slot::Uint32(&mut self.frequency),
-                6 => Slot::Text(&mut self.modulation, 16),
-                7 => Slot::Uint32(&mut self.pulse),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for SubghzSave<'a> {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Text(255),
+            Shape::Text(32),
+            Shape::Uint32,
+            Shape::Bytes(8),
+            Shape::Uint32,
+            Shape::Text(16),
+            Shape::Uint32,
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                path: said.text(1),
+                protocol: said.text(2),
+                bits: said.number(3),
+                key: said.bytes(4),
+                frequency: said.number(5),
+                modulation: said.text(6),
+                pulse: said.number(7),
             }
         }
     }
@@ -10733,16 +9879,6 @@ pub mod oxi {
         pub const FREQUENCY: u32 = 5;
         pub const MODULATION: u32 = 6;
         pub const PULSE: u32 = 7;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[
-            Shape::Text(255),
-            Shape::Text(32),
-            Shape::Uint32,
-            Shape::Bytes(8),
-            Shape::Uint32,
-            Shape::Text(16),
-            Shape::Uint32,
-        ];
     }
 
     /// Saves a signal exactly as it was heard, from the air or out of a recording. So it also saves the kinds that "subghz.save" cannot describe. EXISTS when there is something with that name, and NOT_FOUND when there is no such signal.
@@ -10763,17 +9899,26 @@ pub mod oxi {
         pub takes_sensors: bool,
     }
 
-    impl<'a> Read<'a> for SubghzKeep<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.from, 255),
-                3 => Slot::Uint32(&mut self.which),
-                4 => Slot::Uint32(&mut self.frequency),
-                5 => Slot::Text(&mut self.modulation, 31),
-                6 => Slot::Bool(&mut self.takes_unknown),
-                7 => Slot::Bool(&mut self.takes_sensors),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for SubghzKeep<'a> {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Text(255),
+            Shape::Text(255),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Text(31),
+            Shape::Bool,
+            Shape::Bool,
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                path: said.text(1),
+                from: said.text(2),
+                which: said.number(3),
+                frequency: said.number(4),
+                modulation: said.text(5),
+                takes_unknown: said.is(6),
+                takes_sensors: said.is(7),
             }
         }
     }
@@ -10786,16 +9931,6 @@ pub mod oxi {
         pub const MODULATION: u32 = 5;
         pub const TAKES_UNKNOWN: u32 = 6;
         pub const TAKES_SENSORS: u32 = 7;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[
-            Shape::Text(255),
-            Shape::Text(255),
-            Shape::Uint32,
-            Shape::Uint32,
-            Shape::Text(31),
-            Shape::Bool,
-            Shape::Bool,
-        ];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10834,17 +9969,26 @@ pub mod oxi {
         pub times: u32,
     }
 
-    impl<'a> Read<'a> for SubghzSend<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.protocol, 32),
-                2 => Slot::Uint32(&mut self.bits),
-                3 => Slot::Bytes(&mut self.key, 8),
-                4 => Slot::Uint32(&mut self.frequency),
-                5 => Slot::Text(&mut self.modulation, 16),
-                6 => Slot::Uint32(&mut self.pulse),
-                7 => Slot::Uint32(&mut self.times),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for SubghzSend<'a> {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Text(32),
+            Shape::Uint32,
+            Shape::Bytes(8),
+            Shape::Uint32,
+            Shape::Text(16),
+            Shape::Uint32,
+            Shape::Uint32,
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                protocol: said.text(1),
+                bits: said.number(2),
+                key: said.bytes(3),
+                frequency: said.number(4),
+                modulation: said.text(5),
+                pulse: said.number(6),
+                times: said.number(7),
             }
         }
     }
@@ -10857,16 +10001,6 @@ pub mod oxi {
         pub const MODULATION: u32 = 5;
         pub const PULSE: u32 = 6;
         pub const TIMES: u32 = 7;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[
-            Shape::Text(32),
-            Shape::Uint32,
-            Shape::Bytes(8),
-            Shape::Uint32,
-            Shape::Text(16),
-            Shape::Uint32,
-            Shape::Uint32,
-        ];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -10896,15 +10030,11 @@ pub mod oxi {
         pub modulation: &'a str,
     }
 
-    impl<'a> Read<'a> for SubghzRecord<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Uint32(&mut self.seconds),
-                3 => Slot::Uint32(&mut self.frequency),
-                4 => Slot::Text(&mut self.modulation, 31),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SubghzRecord<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32, Shape::Uint32, Shape::Text(31)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), seconds: said.number(2), frequency: said.number(3), modulation: said.text(4) }
         }
     }
 
@@ -10913,8 +10043,6 @@ pub mod oxi {
         pub const SECONDS: u32 = 2;
         pub const FREQUENCY: u32 = 3;
         pub const MODULATION: u32 = 4;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32, Shape::Uint32, Shape::Text(31)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -10954,18 +10082,28 @@ pub mod oxi {
         pub frequency: u32,
     }
 
-    impl<'a> Read<'a> for SubghzEdit<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Uint32(self.counter.insert(0)),
-                3 => Slot::Uint32(self.mode.insert(0)),
-                4 => Slot::Uint32(self.button_code.insert(0)),
-                5 => Slot::Uint32(self.serial.insert(0)),
-                6 => Slot::Uint32(self.seed.insert(0)),
-                7 => Slot::Text(&mut self.maker, 31),
-                8 => Slot::Uint32(&mut self.frequency),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for SubghzEdit<'a> {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Text(255),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Text(31),
+            Shape::Uint32,
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                path: said.text(1),
+                counter: said.optional(2),
+                mode: said.optional(3),
+                button_code: said.optional(4),
+                serial: said.optional(5),
+                seed: said.optional(6),
+                maker: said.text(7),
+                frequency: said.number(8),
             }
         }
     }
@@ -10979,17 +10117,6 @@ pub mod oxi {
         pub const SEED: u32 = 6;
         pub const MAKER: u32 = 7;
         pub const FREQUENCY: u32 = 8;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[
-            Shape::Text(255),
-            Shape::Uint32,
-            Shape::Uint32,
-            Shape::Uint32,
-            Shape::Uint32,
-            Shape::Uint32,
-            Shape::Text(31),
-            Shape::Uint32,
-        ];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -11023,15 +10150,16 @@ pub mod oxi {
         pub remove_ours: bool,
     }
 
-    impl<'a> Read<'a> for SubghzFrequencies {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.add),
-                2 => Slot::Uint32(&mut self.remove),
-                3 => Slot::Bool(&mut self.is_for_hopping),
-                4 => Slot::Bool(&mut self.add_ours),
-                5 => Slot::Bool(&mut self.remove_ours),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for SubghzFrequencies {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Bool, Shape::Bool, Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                add: said.number(1),
+                remove: said.number(2),
+                is_for_hopping: said.is(3),
+                add_ours: said.is(4),
+                remove_ours: said.is(5),
             }
         }
     }
@@ -11042,8 +10170,6 @@ pub mod oxi {
         pub const IS_FOR_HOPPING: u32 = 3;
         pub const ADD_OURS: u32 = 4;
         pub const REMOVE_OURS: u32 = 5;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Bool, Shape::Bool, Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -11098,14 +10224,11 @@ pub mod oxi {
         pub presses: u32,
     }
 
-    impl<'a> Read<'a> for SubghzFind {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.seconds),
-                2 => Slot::Uint32(&mut self.weakest),
-                3 => Slot::Uint32(&mut self.presses),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SubghzFind {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { seconds: said.number(1), weakest: said.number(2), presses: said.number(3) }
         }
     }
 
@@ -11113,8 +10236,6 @@ pub mod oxi {
         pub const SECONDS: u32 = 1;
         pub const WEAKEST: u32 = 2;
         pub const PRESSES: u32 = 3;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -11176,15 +10297,11 @@ pub mod oxi {
         pub seconds: u32,
     }
 
-    impl<'a> Read<'a> for SubghzRepeat<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.frequency),
-                2 => Slot::Text(&mut self.modulation, 31),
-                3 => Slot::Uint32(&mut self.times),
-                4 => Slot::Uint32(&mut self.seconds),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SubghzRepeat<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Text(31), Shape::Uint32, Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { frequency: said.number(1), modulation: said.text(2), times: said.number(3), seconds: said.number(4) }
         }
     }
 
@@ -11193,8 +10310,6 @@ pub mod oxi {
         pub const MODULATION: u32 = 2;
         pub const TIMES: u32 = 3;
         pub const SECONDS: u32 = 4;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Text(31), Shape::Uint32, Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -11291,19 +10406,16 @@ pub mod oxi {
         pub maker: &'a str,
     }
 
-    impl<'a> Read<'a> for SubghzKinds<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.maker, 12),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SubghzKinds<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(12)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { maker: said.text(1) }
         }
     }
 
     impl SubghzKinds<'_> {
         pub const MAKER: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(12)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -11470,20 +10582,32 @@ pub mod oxi {
         pub code: &'a [u8],
     }
 
-    impl<'a> Read<'a> for SubghzCreate<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.maker, 12),
-                3 => Slot::Text(&mut self.kind, 12),
-                4 => Slot::Uint32(&mut self.frequency),
-                5 => Slot::Bool(&mut self.is_numbered),
-                6 => Slot::Uint32(self.serial.insert(0)),
-                7 => Slot::Uint32(self.button_code.insert(0)),
-                8 => Slot::Uint32(self.counter.insert(0)),
-                9 => Slot::Uint32(self.seed.insert(0)),
-                10 => Slot::Bytes(&mut self.code, 8),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for SubghzCreate<'a> {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Text(255),
+            Shape::Text(12),
+            Shape::Text(12),
+            Shape::Uint32,
+            Shape::Bool,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Bytes(8),
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                path: said.text(1),
+                maker: said.text(2),
+                kind: said.text(3),
+                frequency: said.number(4),
+                is_numbered: said.is(5),
+                serial: said.optional(6),
+                button_code: said.optional(7),
+                counter: said.optional(8),
+                seed: said.optional(9),
+                code: said.bytes(10),
             }
         }
     }
@@ -11499,19 +10623,6 @@ pub mod oxi {
         pub const COUNTER: u32 = 8;
         pub const SEED: u32 = 9;
         pub const CODE: u32 = 10;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[
-            Shape::Text(255),
-            Shape::Text(12),
-            Shape::Text(12),
-            Shape::Uint32,
-            Shape::Bool,
-            Shape::Uint32,
-            Shape::Uint32,
-            Shape::Uint32,
-            Shape::Uint32,
-            Shape::Bytes(8),
-        ];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -11549,21 +10660,17 @@ pub mod oxi {
         pub way: &'a str,
     }
 
-    impl<'a> Read<'a> for SubghzSteps<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.way, 8),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SubghzSteps<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(8)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), way: said.text(2) }
         }
     }
 
     impl SubghzSteps<'_> {
         pub const PATH: u32 = 1;
         pub const WAY: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(8)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -11682,16 +10789,14 @@ pub mod oxi {
     }
 
     impl Choice for SubghzStepDoes {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Person,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Sends,
                 2 => Self::Hears,
                 3 => Self::Chooses,
                 4 => Self::Makes,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -11762,15 +10867,11 @@ pub mod oxi {
         pub iv: &'a [u8],
     }
 
-    impl<'a> Read<'a> for SubghzEncrypt<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.from, 255),
-                3 => Slot::Bool(&mut self.is_numbered),
-                4 => Slot::Bytes(&mut self.iv, 16),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SubghzEncrypt<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(255), Shape::Bool, Shape::Bytes(16)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), from: said.text(2), is_numbered: said.is(3), iv: said.bytes(4) }
         }
     }
 
@@ -11779,8 +10880,6 @@ pub mod oxi {
         pub const FROM: u32 = 2;
         pub const IS_NUMBERED: u32 = 3;
         pub const IV: u32 = 4;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(255), Shape::Bool, Shape::Bytes(16)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -11806,21 +10905,17 @@ pub mod oxi {
         pub way: TagReadWay,
     }
 
-    impl<'a> Read<'a> for TagRead {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Choice(&mut self.technology),
-                2 => Slot::Choice(&mut self.way),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for TagRead {
+        const FIELDS: &'static [Shape] = &[Shape::Choice(3), Shape::Choice(2)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { technology: said.choice(1), way: said.choice(2) }
         }
     }
 
     impl TagRead {
         pub const TECHNOLOGY: u32 = 1;
         pub const WAY: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Choice(3), Shape::Choice(2)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -11834,15 +10929,13 @@ pub mod oxi {
     }
 
     impl Choice for TagReadTechnology {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Any,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Nfc,
                 2 => Self::Rfid,
                 3 => Self::Ibutton,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -11859,14 +10952,12 @@ pub mod oxi {
     }
 
     impl Choice for TagReadWay {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::AnyWay,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Most,
                 2 => Self::Indala,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -11921,21 +11012,17 @@ pub mod oxi {
         pub from: u32,
     }
 
-    impl<'a> Read<'a> for TagFacts<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Uint32(&mut self.from),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for TagFacts<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), from: said.number(2) }
         }
     }
 
     impl TagFacts<'_> {
         pub const PATH: u32 = 1;
         pub const FROM: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -12017,15 +11104,17 @@ pub mod oxi {
         pub is_numbered: bool,
     }
 
-    impl<'a> Read<'a> for TagSave<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.kind, 32),
-                3 => Slot::Bytes(&mut self.uid, 16),
-                4 => Slot::Bool(&mut self.as_typed),
-                5 => Slot::Bool(&mut self.is_numbered),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for TagSave<'a> {
+        const FIELDS: &'static [Shape] =
+            &[Shape::Text(255), Shape::Text(32), Shape::Bytes(16), Shape::Bool, Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                path: said.text(1),
+                kind: said.text(2),
+                uid: said.bytes(3),
+                as_typed: said.is(4),
+                is_numbered: said.is(5),
             }
         }
     }
@@ -12036,9 +11125,6 @@ pub mod oxi {
         pub const UID: u32 = 3;
         pub const AS_TYPED: u32 = 4;
         pub const IS_NUMBERED: u32 = 5;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] =
-            &[Shape::Text(255), Shape::Text(32), Shape::Bytes(16), Shape::Bool, Shape::Bool];
     }
 
     /// Changes a card or a key that is saved. What is not said stays.
@@ -12054,16 +11140,18 @@ pub mod oxi {
         pub contents: &'a [u8],
     }
 
-    impl<'a> Read<'a> for TagEdit<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Uint32(&mut self.revision),
-                3 => Slot::Bytes(&mut self.uid, 16),
-                4 => Slot::Bool(&mut self.as_typed),
-                5 => Slot::Uint32(&mut self.from),
-                6 => Slot::Bytes(&mut self.contents, 32),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for TagEdit<'a> {
+        const FIELDS: &'static [Shape] =
+            &[Shape::Text(255), Shape::Uint32, Shape::Bytes(16), Shape::Bool, Shape::Uint32, Shape::Bytes(32)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                path: said.text(1),
+                revision: said.number(2),
+                uid: said.bytes(3),
+                as_typed: said.is(4),
+                from: said.number(5),
+                contents: said.bytes(6),
             }
         }
     }
@@ -12075,9 +11163,6 @@ pub mod oxi {
         pub const AS_TYPED: u32 = 4;
         pub const FROM: u32 = 5;
         pub const CONTENTS: u32 = 6;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] =
-            &[Shape::Text(255), Shape::Uint32, Shape::Bytes(16), Shape::Bool, Shape::Uint32, Shape::Bytes(32)];
     }
 
     /// Reads the memory of a card or a key that is saved, or of the last one that was read and that nobody saved: `path` is then empty. A DESFire or a FeliCa has no single memory. For those the first answer lists its parts, and `part` goes into one of them, as often as it takes, until the answer is `contents`.
@@ -12090,14 +11175,11 @@ pub mod oxi {
         pub part: &'a str,
     }
 
-    impl<'a> Read<'a> for TagContents<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Uint32(&mut self.from),
-                3 => Slot::Text(&mut self.part, 16),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for TagContents<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32, Shape::Text(16)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), from: said.number(2), part: said.text(3) }
         }
     }
 
@@ -12105,8 +11187,6 @@ pub mod oxi {
         pub const PATH: u32 = 1;
         pub const FROM: u32 = 2;
         pub const PART: u32 = 3;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32, Shape::Text(16)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -12151,15 +11231,11 @@ pub mod oxi {
         pub seconds: u32,
     }
 
-    impl<'a> Read<'a> for TagUse<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.kind, 32),
-                3 => Slot::Bytes(&mut self.uid, 16),
-                4 => Slot::Uint32(&mut self.seconds),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for TagUse<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(32), Shape::Bytes(16), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), kind: said.text(2), uid: said.bytes(3), seconds: said.number(4) }
         }
     }
 
@@ -12168,8 +11244,6 @@ pub mod oxi {
         pub const KIND: u32 = 2;
         pub const UID: u32 = 3;
         pub const SECONDS: u32 = 4;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(32), Shape::Bytes(16), Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -12207,17 +11281,26 @@ pub mod oxi {
         pub lock: &'a [u8],
     }
 
-    impl<'a> Read<'a> for TagCopy<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Text(&mut self.kind, 32),
-                3 => Slot::Bytes(&mut self.uid, 16),
-                4 => Slot::Choice(&mut self.part),
-                5 => Slot::Bytes(&mut self.over, 16),
-                6 => Slot::Bytes(&mut self.password, 4),
-                7 => Slot::Bytes(&mut self.lock, 4),
-                _ => Slot::Unknown,
+    impl<'a> Flat<'a> for TagCopy<'a> {
+        const FIELDS: &'static [Shape] = &[
+            Shape::Text(255),
+            Shape::Text(32),
+            Shape::Bytes(16),
+            Shape::Choice(1),
+            Shape::Bytes(16),
+            Shape::Bytes(4),
+            Shape::Bytes(4),
+        ];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self {
+                path: said.text(1),
+                kind: said.text(2),
+                uid: said.bytes(3),
+                part: said.choice(4),
+                over: said.bytes(5),
+                password: said.bytes(6),
+                lock: said.bytes(7),
             }
         }
     }
@@ -12230,16 +11313,6 @@ pub mod oxi {
         pub const OVER: u32 = 5;
         pub const PASSWORD: u32 = 6;
         pub const LOCK: u32 = 7;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[
-            Shape::Text(255),
-            Shape::Text(32),
-            Shape::Bytes(16),
-            Shape::Choice(1),
-            Shape::Bytes(16),
-            Shape::Bytes(4),
-            Shape::Bytes(4),
-        ];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -12251,13 +11324,11 @@ pub mod oxi {
     }
 
     impl Choice for TagCopyPart {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Number,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Memory,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -12319,18 +11390,16 @@ pub mod oxi {
     }
 
     impl Choice for TagCopyResultEnd {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::None,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Copied,
                 2 => Self::Same,
                 3 => Self::NoCardThere,
                 4 => Self::OtherCard,
                 5 => Self::OtherKind,
                 6 => Self::NoChange,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -12347,15 +11416,13 @@ pub mod oxi {
     }
 
     impl Choice for TagCopyResultWhy {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::NotSaid,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Password,
                 2 => Self::Locked,
                 3 => Self::NotTaken,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -12383,19 +11450,16 @@ pub mod oxi {
         pub seconds: u32,
     }
 
-    impl<'a> Read<'a> for IbuttonSearch {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.seconds),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for IbuttonSearch {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { seconds: said.number(1) }
         }
     }
 
     impl IbuttonSearch {
         pub const SECONDS: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -12424,19 +11488,16 @@ pub mod oxi {
         pub from: u32,
     }
 
-    impl<'a> Read<'a> for RfidKinds {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.from),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for RfidKinds {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { from: said.number(1) }
         }
     }
 
     impl RfidKinds {
         pub const FROM: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -12478,14 +11539,11 @@ pub mod oxi {
         pub over: &'a [u8],
     }
 
-    impl<'a> Read<'a> for RfidUnlock<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Bytes(&mut self.passwords, 32),
-                2 => Slot::Bool(&mut self.and_known),
-                3 => Slot::Bytes(&mut self.over, 16),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for RfidUnlock<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Bytes(32), Shape::Bool, Shape::Bytes(16)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { passwords: said.bytes(1), and_known: said.is(2), over: said.bytes(3) }
         }
     }
 
@@ -12493,8 +11551,6 @@ pub mod oxi {
         pub const PASSWORDS: u32 = 1;
         pub const AND_KNOWN: u32 = 2;
         pub const OVER: u32 = 3;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Bytes(32), Shape::Bool, Shape::Bytes(16)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -12536,14 +11592,11 @@ pub mod oxi {
         pub way: TagReadWay,
     }
 
-    impl<'a> Read<'a> for RfidRecord<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Uint32(&mut self.seconds),
-                3 => Slot::Choice(&mut self.way),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for RfidRecord<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32, Shape::Choice(2)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), seconds: said.number(2), way: said.choice(3) }
         }
     }
 
@@ -12551,8 +11604,6 @@ pub mod oxi {
         pub const PATH: u32 = 1;
         pub const SECONDS: u32 = 2;
         pub const WAY: u32 = 3;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32, Shape::Choice(2)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -12583,21 +11634,17 @@ pub mod oxi {
         pub seconds: u32,
     }
 
-    impl<'a> Read<'a> for RfidSend<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                2 => Slot::Uint32(&mut self.seconds),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for RfidSend<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), seconds: said.number(2) }
         }
     }
 
     impl RfidSend<'_> {
         pub const PATH: u32 = 1;
         pub const SECONDS: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -12626,19 +11673,16 @@ pub mod oxi {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for RfidAnalyze<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 255),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for RfidAnalyze<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(255)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
     }
 
     impl RfidAnalyze<'_> {
         pub const PATH: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(255)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -12719,15 +11763,13 @@ pub mod oxi {
     }
 
     impl Choice for TagReadResultMissingWhy {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Unknown,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::NoKey,
                 2 => Self::TagGone,
                 3 => Self::Protected,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -12814,19 +11856,16 @@ pub mod oxi {
         pub newest: &'a str,
     }
 
-    impl<'a> Read<'a> for UpdateList<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.newest, 16),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for UpdateList<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(16)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { newest: said.text(1) }
         }
     }
 
     impl UpdateList<'_> {
         pub const NEWEST: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(16)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -12884,19 +11923,16 @@ pub mod oxi {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for UpdateCheck<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 100),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for UpdateCheck<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(100)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
     }
 
     impl UpdateCheck<'_> {
         pub const PATH: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(100)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -12948,21 +11984,17 @@ pub mod oxi {
         pub may_be_unsigned: bool,
     }
 
-    impl<'a> Read<'a> for UpdateInstall<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 100),
-                2 => Slot::Bool(&mut self.may_be_unsigned),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for UpdateInstall<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(100), Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1), may_be_unsigned: said.is(2) }
         }
     }
 
     impl UpdateInstall<'_> {
         pub const PATH: u32 = 1;
         pub const MAY_BE_UNSIGNED: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(100), Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -12997,19 +12029,16 @@ pub mod oxi {
         pub replaces_changed: bool,
     }
 
-    impl<'a> Read<'a> for UpdateRepair {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Bool(&mut self.replaces_changed),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for UpdateRepair {
+        const FIELDS: &'static [Shape] = &[Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { replaces_changed: said.is(1) }
         }
     }
 
     impl UpdateRepair {
         pub const REPLACES_CHANGED: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -13092,19 +12121,16 @@ pub mod oxi {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for SettingsSave<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 100),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SettingsSave<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(100)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
     }
 
     impl SettingsSave<'_> {
         pub const PATH: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(100)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -13130,19 +12156,16 @@ pub mod oxi {
         pub path: &'a str,
     }
 
-    impl<'a> Read<'a> for SettingsRestore<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.path, 100),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for SettingsRestore<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(100)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { path: said.text(1) }
         }
     }
 
     impl SettingsRestore<'_> {
         pub const PATH: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(100)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -13171,19 +12194,16 @@ pub mod oxi {
         pub ours: bool,
     }
 
-    impl<'a> Read<'a> for DeviceRecovery {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Bool(&mut self.ours),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for DeviceRecovery {
+        const FIELDS: &'static [Shape] = &[Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { ours: said.is(1) }
         }
     }
 
     impl DeviceRecovery {
         pub const OURS: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -13234,19 +12254,16 @@ pub mod oxi {
         pub may_be_unsigned: bool,
     }
 
-    impl<'a> Read<'a> for PartsRepair {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Bool(&mut self.may_be_unsigned),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for PartsRepair {
+        const FIELDS: &'static [Shape] = &[Shape::Bool];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { may_be_unsigned: said.is(1) }
         }
     }
 
     impl PartsRepair {
         pub const MAY_BE_UNSIGNED: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -13282,18 +12299,24 @@ pub mod oxi {
         Request(Request<'a>),
     }
 
-    impl<'a> Read<'a> for HeardMessage<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => {
-                    *self = Self::Request(Default::default());
-                    match self {
-                        Self::Request(message) => Slot::Message(message),
-                        _ => Slot::Unknown,
-                    }
+    impl<'a> HeardMessage<'a> {
+        /// Reads all of one by its type, for a computer. A device reads it by a table.
+        pub fn read(bytes: &'a [u8]) -> Result<Self, Broken> {
+            let mut own = Self::default();
+            for field in fields(bytes) {
+                let (number, value) = field?;
+                if let Some(one) = Self::take(number, value)? {
+                    own = one;
                 }
-                _ => Slot::Unknown,
             }
+            Ok(own)
+        }
+
+        fn take(number: u32, value: Value<'a>) -> Result<Option<Self>, Broken> {
+            Ok(Some(match number {
+                1 => Self::Request(Request::read(value.bytes(usize::MAX)?)?),
+                _ => return Ok(None),
+            }))
         }
     }
 
@@ -13533,14 +12556,22 @@ pub mod oxi {
         PageWrite(PageWrite<'a>),
     }
 
-    impl<'a> Read<'a> for Request<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            let Some(operation) = Operation::of(number) else { return Slot::Unknown };
-            *self = Self::Unread(operation, &[], Reader::HERE);
-            match self {
-                Self::Unread(_, bytes, _) => Slot::Bytes(bytes, usize::MAX),
-                _ => Slot::Unknown,
+    impl<'a> Request<'a> {
+        /// Reads all of one by its type, for a computer. A device reads it by a table.
+        pub fn read(bytes: &'a [u8]) -> Result<Self, Broken> {
+            let mut own = Self::default();
+            for field in fields(bytes) {
+                let (number, value) = field?;
+                if let Some(one) = Self::take(number, value)? {
+                    own = one;
+                }
             }
+            Ok(own)
+        }
+
+        fn take(number: u32, value: Value<'a>) -> Result<Option<Self>, Broken> {
+            let Some(operation) = Operation::of(number) else { return Ok(None) };
+            Ok(Some(Self::unread(operation, value.bytes(usize::MAX)?)))
         }
     }
 
@@ -14171,9 +13202,8 @@ pub mod oxi {
     }
 
     impl Choice for ProblemCode {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::None,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Unsupported,
                 2 => Self::NotPaired,
                 3 => Self::Refused,
@@ -14204,9 +13234,8 @@ pub mod oxi {
                 28 => Self::Silent,
                 29 => Self::FileInUse,
                 30 => Self::PartMissing,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -14222,14 +13251,12 @@ pub mod oxi {
     }
 
     impl Choice for ProblemRetry {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Never,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Later,
                 2 => Self::AfterChange,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -14251,17 +13278,15 @@ pub mod oxi {
     }
 
     impl Choice for ProblemAbout {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Nothing,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::WrongValue,
                 2 => Self::FreeName,
                 3 => Self::HeldBy,
                 4 => Self::SoundOff,
                 5 => Self::VibrationOff,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -14298,16 +13323,14 @@ pub mod oxi {
     }
 
     impl Choice for ActorWay {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Usb,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Bluetooth,
                 2 => Self::Header,
                 3 => Self::Simulator,
                 4 => Self::App,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -14320,21 +13343,17 @@ pub mod oxi {
         pub token: &'a [u8],
     }
 
-    impl<'a> Read<'a> for Hello<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.program, 32),
-                2 => Slot::Bytes(&mut self.token, 16),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for Hello<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(32), Shape::Bytes(16)];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { program: said.text(1), token: said.bytes(2) }
         }
     }
 
     impl Hello<'_> {
         pub const PROGRAM: u32 = 1;
         pub const TOKEN: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(32), Shape::Bytes(16)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -14374,21 +13393,17 @@ pub mod oxi {
         pub code: u32,
     }
 
-    impl<'a> Read<'a> for Pair<'a> {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Text(&mut self.program, 32),
-                2 => Slot::Uint32(&mut self.code),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for Pair<'a> {
+        const FIELDS: &'static [Shape] = &[Shape::Text(32), Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { program: said.text(1), code: said.number(2) }
         }
     }
 
     impl Pair<'_> {
         pub const PROGRAM: u32 = 1;
         pub const CODE: u32 = 2;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Text(32), Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -14503,16 +13518,14 @@ pub mod oxi {
     }
 
     impl Choice for JobState {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Running,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Stopping,
                 2 => Self::Done,
                 3 => Self::Stopped,
                 4 => Self::Failed,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -14522,19 +13535,16 @@ pub mod oxi {
         pub job: u32,
     }
 
-    impl<'a> Read<'a> for JobGet {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.job),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for JobGet {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { job: said.number(1) }
         }
     }
 
     impl JobGet {
         pub const JOB: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     /// Stops a job. The answer comes at once, and the job ends as soon as it can do so cleanly.
@@ -14543,19 +13553,16 @@ pub mod oxi {
         pub job: u32,
     }
 
-    impl<'a> Read<'a> for JobStop {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.job),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for JobStop {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { job: said.number(1) }
         }
     }
 
     impl JobStop {
         pub const JOB: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -14641,19 +13648,16 @@ pub mod oxi {
         pub after: u32,
     }
 
-    impl<'a> Read<'a> for EventsFollow {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.after),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for EventsFollow {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { after: said.number(1) }
         }
     }
 
     impl EventsFollow {
         pub const AFTER: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -14679,19 +13683,16 @@ pub mod oxi {
         pub before: u32,
     }
 
-    impl<'a> Read<'a> for HistoryRead {
-        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
-            match number {
-                1 => Slot::Uint32(&mut self.before),
-                _ => Slot::Unknown,
-            }
+    impl<'a> Flat<'a> for HistoryRead {
+        const FIELDS: &'static [Shape] = &[Shape::Uint32];
+
+        fn of(said: Said<'a, '_>) -> Self {
+            Self { before: said.number(1) }
         }
     }
 
     impl HistoryRead {
         pub const BEFORE: u32 = 1;
-        /// What they have to be, from that of number 1 on.
-        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -15944,14 +14945,12 @@ pub mod oxi {
     }
 
     impl Choice for EventHomeChangedList {
-        fn choose(&mut self, number: u32) -> bool {
-            *self = match number {
-                0 => Self::Favorites,
+        fn of(number: u32) -> Self {
+            match number {
                 1 => Self::Menu,
                 2 => Self::Arrows,
-                _ => return false,
-            };
-            true
+                _ => Self::default(),
+            }
         }
     }
 
@@ -16708,6 +15707,208 @@ pub mod oxi {
             348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368,
             380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429,
         ];
+        const FIELDS: &[&[Shape]] = &[
+            Hello::FIELDS,
+            Pair::FIELDS,
+            &[],
+            JobGet::FIELDS,
+            JobStop::FIELDS,
+            EventsFollow::FIELDS,
+            &[],
+            HistoryRead::FIELDS,
+            ScreenLook::FIELDS,
+            &[],
+            ScreenChoose::FIELDS,
+            ScreenPress::FIELDS,
+            TagRead::FIELDS,
+            SignalSend::FIELDS,
+            CardFormat::FIELDS,
+            ScreenType::FIELDS,
+            FileFind::FIELDS,
+            FileTree::FIELDS,
+            FileCopy::FIELDS,
+            FileMove::FIELDS,
+            FileUnpack::FIELDS,
+            FileDelete::FIELDS,
+            TrashList::FIELDS,
+            TrashRestore::FIELDS,
+            TrashEmpty::FIELDS,
+            FilePack::FIELDS,
+            DiskLend::FIELDS,
+            DiskMake::FIELDS,
+            LookThemes::FIELDS,
+            LookCheck::FIELDS,
+            LookUse::FIELDS,
+            AppGet::FIELDS,
+            AppInstall::FIELDS,
+            AppDelete::FIELDS,
+            ConnectionList::FIELDS,
+            &[],
+            ConnectionForget::FIELDS,
+            UpdateList::FIELDS,
+            UpdateCheck::FIELDS,
+            UpdateInstall::FIELDS,
+            UpdateRepair::FIELDS,
+            &[],
+            SettingsSave::FIELDS,
+            SettingsRestore::FIELDS,
+            DeviceRecovery::FIELDS,
+            &[],
+            PartsRepair::FIELDS,
+            &[],
+            &[],
+            &[],
+            FindSave::FIELDS,
+            &[],
+            &[],
+            BadusbCheck::FIELDS,
+            BadusbType::FIELDS,
+            &[],
+            BadusbAssign::FIELDS,
+            &[],
+            ScriptRun::FIELDS,
+            ScriptTry::FIELDS,
+            ScriptGoOn::FIELDS,
+            &[],
+            ScriptList::FIELDS,
+            ScriptCheck::FIELDS,
+            &[],
+            ComputerConnect::FIELDS,
+            ComputerPress::FIELDS,
+            ComputerType::FIELDS,
+            ComputerPoint::FIELDS,
+            ComputerClick::FIELDS,
+            ComputerKeepAwake::FIELDS,
+            MeetingPress::FIELDS,
+            &[],
+            &[],
+            &[],
+            PinsSet::FIELDS,
+            PinsPower::FIELDS,
+            PinsWatch::FIELDS,
+            SerialOpen::FIELDS,
+            &[],
+            ChipsRead::FIELDS,
+            ChipsWrite::FIELDS,
+            &[],
+            DoorRead::FIELDS,
+            &[],
+            SerialWrite::FIELDS,
+            SerialRead::FIELDS,
+            SerialPass::FIELDS,
+            SettingsList::FIELDS,
+            SettingsGet::FIELDS,
+            SettingsSet::FIELDS,
+            &[],
+            AlarmSave::FIELDS,
+            AlarmDelete::FIELDS,
+            AlarmAnswer::FIELDS,
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            TagFacts::FIELDS,
+            TagSave::FIELDS,
+            TagEdit::FIELDS,
+            TagContents::FIELDS,
+            TagUse::FIELDS,
+            TagCopy::FIELDS,
+            &[],
+            IbuttonSearch::FIELDS,
+            RfidKinds::FIELDS,
+            RfidUnlock::FIELDS,
+            RfidRecord::FIELDS,
+            RfidSend::FIELDS,
+            RfidAnalyze::FIELDS,
+            SubghzListen::FIELDS,
+            SubghzFacts::FIELDS,
+            SubghzSave::FIELDS,
+            SubghzEdit::FIELDS,
+            SubghzRecord::FIELDS,
+            SubghzDecode::FIELDS,
+            SubghzFrequencies::FIELDS,
+            SubghzFind::FIELDS,
+            SubghzRepeat::FIELDS,
+            &[],
+            SubghzKinds::FIELDS,
+            SubghzCreate::FIELDS,
+            SubghzSteps::FIELDS,
+            &[],
+            SubghzEncrypt::FIELDS,
+            SubghzKeep::FIELDS,
+            SubghzSend::FIELDS,
+            RegistersRead::FIELDS,
+            &[],
+            TasksRead::FIELDS,
+            LogRead::FIELDS,
+            LightSet::FIELDS,
+            VibrationSet::FIELDS,
+            SoundPlay::FIELDS,
+            KeysFollow::FIELDS,
+            DisplayTest::FIELDS,
+            RadioListen::FIELDS,
+            RadioSend::FIELDS,
+            &[],
+            FieldSet::FIELDS,
+            &[],
+            UsbSet::FIELDS,
+            CardFollow::FIELDS,
+            FavoritesList::FIELDS,
+            FavoritesAdd::FIELDS,
+            FavoritesMove::FIELDS,
+            FavoritesRemove::FIELDS,
+            MenuList::FIELDS,
+            MenuAdd::FIELDS,
+            MenuMove::FIELDS,
+            MenuRemove::FIELDS,
+            MenuReset::FIELDS,
+            &[],
+            ArrowsSet::FIELDS,
+            &[],
+            HomeOpen::FIELDS,
+            AppList::FIELDS,
+            AppFind::FIELDS,
+            AppStart::FIELDS,
+            &[],
+            &[],
+            AppSignal::FIELDS,
+            &[],
+            LockNow::FIELDS,
+            &[],
+            &[],
+            DolphinSet::FIELDS,
+            &[],
+            &[],
+            CrashList::FIELDS,
+            CrashRead::FIELDS,
+            CrashDelete::FIELDS,
+            InfraredFacts::FIELDS,
+            InfraredSend::FIELDS,
+            InfraredTry::FIELDS,
+            InfraredListen::FIELDS,
+            InfraredSave::FIELDS,
+            InfraredEdit::FIELDS,
+            InfraredLibraries::FIELDS,
+            NfcUndo::FIELDS,
+            &[],
+            NfcEdit::FIELDS,
+            &[],
+            NfcOpen::FIELDS,
+            NfcListen::FIELDS,
+            NfcScan::FIELDS,
+            NfcSend::FIELDS,
+            PageRead::FIELDS,
+            PageWrite::FIELDS,
+        ];
+        /// What the fields of each have to be, in their order.
+        pub(crate) const FORMS: &[Form] = {
+            static FORMS: [Form; count(Operation::FIELDS)] = forms(Operation::FIELDS);
+            &FORMS
+        };
         /// All of the names, one after the other.
         const NAMES: &str = "hellopairstatusjob.getjob.stopevents.followevents.leavehistory.readscreen.lookscreen.imagescreen.choosescreen.presstag.readsignal.sendcard.formatscreen.typefile.findfile.treefile.copyfile.movefile.unpackfile.deletetrash.listtrash.restoretrash.emptyfile.packdisk.lenddisk.makelook.themeslook.checklook.useapp.getapp.installapp.deleteconnection.listconnection.leaveconnection.forgetupdate.listupdate.checkupdate.installupdate.repairupdate.lastsettings.savesettings.restoredevice.recoveryparts.listparts.repairfind.readfind.startfind.stopfind.savelogin.readlogin.openbadusb.checkbadusb.typebadusb.layoutsbadusb.assignbadusb.shufflescript.runscript.tryscript.go_onscript.endscript.listscript.checkscript.outputcomputer.connectcomputer.presscomputer.typecomputer.pointcomputer.clickcomputer.keep_awakemeeting.presscomputer.readcomputer.leavepins.lookpins.setpins.powerpins.watchserial.openchips.findchips.readchips.writesfp.readdoor.readmodules.lookserial.writeserial.readserial.passsettings.listsettings.getsettings.setalarm.listalarm.savealarm.deletealarm.answerdevice.offbattery.readcard.readcard.releasecard.usecard.measuredevice.resetdevice.wipetag.factstag.savetag.edittag.contentstag.usetag.copyibutton.kindsibutton.searchrfid.kindsrfid.unlockrfid.recordrfid.sendrfid.analyzesubghz.listensubghz.factssubghz.savesubghz.editsubghz.recordsubghz.decodesubghz.frequenciessubghz.findsubghz.repeatsubghz.statussubghz.kindssubghz.createsubghz.stepssubghz.regionsubghz.encryptsubghz.keepsubghz.sendregisters.readmemory.readtasks.readlog.readlight.setvibration.setsound.playkeys.followdisplay.testradio.listenradio.sendinfrared.testfield.setusb.lookusb.setcard.followfavorites.listfavorites.addfavorites.movefavorites.removemenu.listmenu.addmenu.movemenu.removemenu.resetarrows.listarrows.setarrows.resethome.openapp.listapp.findapp.startapp.statusapp.exitapp.signallock.readlock.nowlock.opendolphin.readdolphin.setdolphin.go_upnotice.listcrash.listcrash.readcrash.deleteinfrared.factsinfrared.sendinfrared.tryinfrared.listeninfrared.saveinfrared.editinfrared.librariesnfc.undonfc.kindsnfc.editnfc.lognfc.opennfc.listennfc.scannfc.sendpage.readpage.write";
 
@@ -17630,1048 +16831,597 @@ pub mod oxi {
         /// Reads the fields of one that `K` knows. Another one stays as it is, and so does one that was read.
         pub fn read_for<K: Knows>(self) -> Result<Self, Broken> {
             let Self::Unread(operation, bytes, reader) = self else { return Ok(self) };
-            let mut request = self;
-            if let Some(message) = request.begin::<K>(operation) {
-                reader.read(bytes, message)?;
-            }
-            Ok(request)
-        }
-
-        /// An empty one of this operation, and its message when it has one.
-        fn begin<K: Knows>(&mut self, operation: Operation) -> Option<&mut dyn Read<'a>> {
+            let places = &reader.read(operation, bytes)?;
+            let said = Said { message: bytes, places };
             if const { K::KNOWN.has(Operation::Hello) } && matches!(operation, Operation::Hello) {
-                *self = Self::Hello(Default::default());
-                if let Self::Hello(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::Hello(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::Pair) } && matches!(operation, Operation::Pair) {
-                *self = Self::Pair(Default::default());
-                if let Self::Pair(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::Pair(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::Status) } && matches!(operation, Operation::Status) {
-                *self = Self::Status;
+                return Ok(Self::Status);
             }
             if const { K::KNOWN.has(Operation::JobGet) } && matches!(operation, Operation::JobGet) {
-                *self = Self::JobGet(Default::default());
-                if let Self::JobGet(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::JobGet(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::JobStop) } && matches!(operation, Operation::JobStop) {
-                *self = Self::JobStop(Default::default());
-                if let Self::JobStop(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::JobStop(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::EventsFollow) } && matches!(operation, Operation::EventsFollow) {
-                *self = Self::EventsFollow(Default::default());
-                if let Self::EventsFollow(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::EventsFollow(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::EventsLeave) } && matches!(operation, Operation::EventsLeave) {
-                *self = Self::EventsLeave;
+                return Ok(Self::EventsLeave);
             }
             if const { K::KNOWN.has(Operation::HistoryRead) } && matches!(operation, Operation::HistoryRead) {
-                *self = Self::HistoryRead(Default::default());
-                if let Self::HistoryRead(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::HistoryRead(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ScreenLook) } && matches!(operation, Operation::ScreenLook) {
-                *self = Self::ScreenLook(Default::default());
-                if let Self::ScreenLook(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ScreenLook(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ScreenImage) } && matches!(operation, Operation::ScreenImage) {
-                *self = Self::ScreenImage;
+                return Ok(Self::ScreenImage);
             }
             if const { K::KNOWN.has(Operation::ScreenChoose) } && matches!(operation, Operation::ScreenChoose) {
-                *self = Self::ScreenChoose(Default::default());
-                if let Self::ScreenChoose(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ScreenChoose(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ScreenPress) } && matches!(operation, Operation::ScreenPress) {
-                *self = Self::ScreenPress(Default::default());
-                if let Self::ScreenPress(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ScreenPress(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::TagRead) } && matches!(operation, Operation::TagRead) {
-                *self = Self::TagRead(Default::default());
-                if let Self::TagRead(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::TagRead(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SignalSend) } && matches!(operation, Operation::SignalSend) {
-                *self = Self::SignalSend(Default::default());
-                if let Self::SignalSend(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SignalSend(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::CardFormat) } && matches!(operation, Operation::CardFormat) {
-                *self = Self::CardFormat(Default::default());
-                if let Self::CardFormat(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::CardFormat(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ScreenType) } && matches!(operation, Operation::ScreenType) {
-                *self = Self::ScreenType(Default::default());
-                if let Self::ScreenType(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ScreenType(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::FileFind) } && matches!(operation, Operation::FileFind) {
-                *self = Self::FileFind(Default::default());
-                if let Self::FileFind(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::FileFind(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::FileTree) } && matches!(operation, Operation::FileTree) {
-                *self = Self::FileTree(Default::default());
-                if let Self::FileTree(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::FileTree(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::FileCopy) } && matches!(operation, Operation::FileCopy) {
-                *self = Self::FileCopy(Default::default());
-                if let Self::FileCopy(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::FileCopy(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::FileMove) } && matches!(operation, Operation::FileMove) {
-                *self = Self::FileMove(Default::default());
-                if let Self::FileMove(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::FileMove(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::FileUnpack) } && matches!(operation, Operation::FileUnpack) {
-                *self = Self::FileUnpack(Default::default());
-                if let Self::FileUnpack(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::FileUnpack(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::FileDelete) } && matches!(operation, Operation::FileDelete) {
-                *self = Self::FileDelete(Default::default());
-                if let Self::FileDelete(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::FileDelete(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::TrashList) } && matches!(operation, Operation::TrashList) {
-                *self = Self::TrashList(Default::default());
-                if let Self::TrashList(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::TrashList(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::TrashRestore) } && matches!(operation, Operation::TrashRestore) {
-                *self = Self::TrashRestore(Default::default());
-                if let Self::TrashRestore(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::TrashRestore(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::TrashEmpty) } && matches!(operation, Operation::TrashEmpty) {
-                *self = Self::TrashEmpty(Default::default());
-                if let Self::TrashEmpty(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::TrashEmpty(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::FilePack) } && matches!(operation, Operation::FilePack) {
-                *self = Self::FilePack(Default::default());
-                if let Self::FilePack(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::FilePack(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::DiskLend) } && matches!(operation, Operation::DiskLend) {
-                *self = Self::DiskLend(Default::default());
-                if let Self::DiskLend(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::DiskLend(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::DiskMake) } && matches!(operation, Operation::DiskMake) {
-                *self = Self::DiskMake(Default::default());
-                if let Self::DiskMake(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::DiskMake(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::LookThemes) } && matches!(operation, Operation::LookThemes) {
-                *self = Self::LookThemes(Default::default());
-                if let Self::LookThemes(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::LookThemes(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::LookCheck) } && matches!(operation, Operation::LookCheck) {
-                *self = Self::LookCheck(Default::default());
-                if let Self::LookCheck(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::LookCheck(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::LookUse) } && matches!(operation, Operation::LookUse) {
-                *self = Self::LookUse(Default::default());
-                if let Self::LookUse(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::LookUse(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::AppGet) } && matches!(operation, Operation::AppGet) {
-                *self = Self::AppGet(Default::default());
-                if let Self::AppGet(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::AppGet(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::AppInstall) } && matches!(operation, Operation::AppInstall) {
-                *self = Self::AppInstall(Default::default());
-                if let Self::AppInstall(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::AppInstall(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::AppDelete) } && matches!(operation, Operation::AppDelete) {
-                *self = Self::AppDelete(Default::default());
-                if let Self::AppDelete(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::AppDelete(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ConnectionList) } && matches!(operation, Operation::ConnectionList) {
-                *self = Self::ConnectionList(Default::default());
-                if let Self::ConnectionList(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ConnectionList(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ConnectionLeave) } && matches!(operation, Operation::ConnectionLeave) {
-                *self = Self::ConnectionLeave;
+                return Ok(Self::ConnectionLeave);
             }
             if const { K::KNOWN.has(Operation::ConnectionForget) } && matches!(operation, Operation::ConnectionForget) {
-                *self = Self::ConnectionForget(Default::default());
-                if let Self::ConnectionForget(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ConnectionForget(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::UpdateList) } && matches!(operation, Operation::UpdateList) {
-                *self = Self::UpdateList(Default::default());
-                if let Self::UpdateList(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::UpdateList(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::UpdateCheck) } && matches!(operation, Operation::UpdateCheck) {
-                *self = Self::UpdateCheck(Default::default());
-                if let Self::UpdateCheck(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::UpdateCheck(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::UpdateInstall) } && matches!(operation, Operation::UpdateInstall) {
-                *self = Self::UpdateInstall(Default::default());
-                if let Self::UpdateInstall(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::UpdateInstall(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::UpdateRepair) } && matches!(operation, Operation::UpdateRepair) {
-                *self = Self::UpdateRepair(Default::default());
-                if let Self::UpdateRepair(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::UpdateRepair(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::UpdateLast) } && matches!(operation, Operation::UpdateLast) {
-                *self = Self::UpdateLast;
+                return Ok(Self::UpdateLast);
             }
             if const { K::KNOWN.has(Operation::SettingsSave) } && matches!(operation, Operation::SettingsSave) {
-                *self = Self::SettingsSave(Default::default());
-                if let Self::SettingsSave(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SettingsSave(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SettingsRestore) } && matches!(operation, Operation::SettingsRestore) {
-                *self = Self::SettingsRestore(Default::default());
-                if let Self::SettingsRestore(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SettingsRestore(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::DeviceRecovery) } && matches!(operation, Operation::DeviceRecovery) {
-                *self = Self::DeviceRecovery(Default::default());
-                if let Self::DeviceRecovery(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::DeviceRecovery(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::PartsList) } && matches!(operation, Operation::PartsList) {
-                *self = Self::PartsList;
+                return Ok(Self::PartsList);
             }
             if const { K::KNOWN.has(Operation::PartsRepair) } && matches!(operation, Operation::PartsRepair) {
-                *self = Self::PartsRepair(Default::default());
-                if let Self::PartsRepair(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::PartsRepair(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::FindRead) } && matches!(operation, Operation::FindRead) {
-                *self = Self::FindRead;
+                return Ok(Self::FindRead);
             }
             if const { K::KNOWN.has(Operation::FindStart) } && matches!(operation, Operation::FindStart) {
-                *self = Self::FindStart;
+                return Ok(Self::FindStart);
             }
             if const { K::KNOWN.has(Operation::FindStop) } && matches!(operation, Operation::FindStop) {
-                *self = Self::FindStop;
+                return Ok(Self::FindStop);
             }
             if const { K::KNOWN.has(Operation::FindSave) } && matches!(operation, Operation::FindSave) {
-                *self = Self::FindSave(Default::default());
-                if let Self::FindSave(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::FindSave(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::LoginRead) } && matches!(operation, Operation::LoginRead) {
-                *self = Self::LoginRead;
+                return Ok(Self::LoginRead);
             }
             if const { K::KNOWN.has(Operation::LoginOpen) } && matches!(operation, Operation::LoginOpen) {
-                *self = Self::LoginOpen;
+                return Ok(Self::LoginOpen);
             }
             if const { K::KNOWN.has(Operation::BadusbCheck) } && matches!(operation, Operation::BadusbCheck) {
-                *self = Self::BadusbCheck(Default::default());
-                if let Self::BadusbCheck(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::BadusbCheck(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::BadusbType) } && matches!(operation, Operation::BadusbType) {
-                *self = Self::BadusbType(Default::default());
-                if let Self::BadusbType(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::BadusbType(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::BadusbLayouts) } && matches!(operation, Operation::BadusbLayouts) {
-                *self = Self::BadusbLayouts;
+                return Ok(Self::BadusbLayouts);
             }
             if const { K::KNOWN.has(Operation::BadusbAssign) } && matches!(operation, Operation::BadusbAssign) {
-                *self = Self::BadusbAssign(Default::default());
-                if let Self::BadusbAssign(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::BadusbAssign(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::BadusbShuffle) } && matches!(operation, Operation::BadusbShuffle) {
-                *self = Self::BadusbShuffle;
+                return Ok(Self::BadusbShuffle);
             }
             if const { K::KNOWN.has(Operation::ScriptRun) } && matches!(operation, Operation::ScriptRun) {
-                *self = Self::ScriptRun(Default::default());
-                if let Self::ScriptRun(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ScriptRun(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ScriptTry) } && matches!(operation, Operation::ScriptTry) {
-                *self = Self::ScriptTry(Default::default());
-                if let Self::ScriptTry(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ScriptTry(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ScriptGoOn) } && matches!(operation, Operation::ScriptGoOn) {
-                *self = Self::ScriptGoOn(Default::default());
-                if let Self::ScriptGoOn(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ScriptGoOn(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ScriptEnd) } && matches!(operation, Operation::ScriptEnd) {
-                *self = Self::ScriptEnd;
+                return Ok(Self::ScriptEnd);
             }
             if const { K::KNOWN.has(Operation::ScriptList) } && matches!(operation, Operation::ScriptList) {
-                *self = Self::ScriptList(Default::default());
-                if let Self::ScriptList(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ScriptList(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ScriptCheck) } && matches!(operation, Operation::ScriptCheck) {
-                *self = Self::ScriptCheck(Default::default());
-                if let Self::ScriptCheck(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ScriptCheck(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ScriptOutput) } && matches!(operation, Operation::ScriptOutput) {
-                *self = Self::ScriptOutput;
+                return Ok(Self::ScriptOutput);
             }
             if const { K::KNOWN.has(Operation::ComputerConnect) } && matches!(operation, Operation::ComputerConnect) {
-                *self = Self::ComputerConnect(Default::default());
-                if let Self::ComputerConnect(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ComputerConnect(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ComputerPress) } && matches!(operation, Operation::ComputerPress) {
-                *self = Self::ComputerPress(Default::default());
-                if let Self::ComputerPress(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ComputerPress(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ComputerType) } && matches!(operation, Operation::ComputerType) {
-                *self = Self::ComputerType(Default::default());
-                if let Self::ComputerType(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ComputerType(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ComputerPoint) } && matches!(operation, Operation::ComputerPoint) {
-                *self = Self::ComputerPoint(Default::default());
-                if let Self::ComputerPoint(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ComputerPoint(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ComputerClick) } && matches!(operation, Operation::ComputerClick) {
-                *self = Self::ComputerClick(Default::default());
-                if let Self::ComputerClick(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ComputerClick(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ComputerKeepAwake) } && matches!(operation, Operation::ComputerKeepAwake)
             {
-                *self = Self::ComputerKeepAwake(Default::default());
-                if let Self::ComputerKeepAwake(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ComputerKeepAwake(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::MeetingPress) } && matches!(operation, Operation::MeetingPress) {
-                *self = Self::MeetingPress(Default::default());
-                if let Self::MeetingPress(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::MeetingPress(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ComputerRead) } && matches!(operation, Operation::ComputerRead) {
-                *self = Self::ComputerRead;
+                return Ok(Self::ComputerRead);
             }
             if const { K::KNOWN.has(Operation::ComputerLeave) } && matches!(operation, Operation::ComputerLeave) {
-                *self = Self::ComputerLeave;
+                return Ok(Self::ComputerLeave);
             }
             if const { K::KNOWN.has(Operation::PinsLook) } && matches!(operation, Operation::PinsLook) {
-                *self = Self::PinsLook;
+                return Ok(Self::PinsLook);
             }
             if const { K::KNOWN.has(Operation::PinsSet) } && matches!(operation, Operation::PinsSet) {
-                *self = Self::PinsSet(Default::default());
-                if let Self::PinsSet(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::PinsSet(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::PinsPower) } && matches!(operation, Operation::PinsPower) {
-                *self = Self::PinsPower(Default::default());
-                if let Self::PinsPower(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::PinsPower(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::PinsWatch) } && matches!(operation, Operation::PinsWatch) {
-                *self = Self::PinsWatch(Default::default());
-                if let Self::PinsWatch(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::PinsWatch(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SerialOpen) } && matches!(operation, Operation::SerialOpen) {
-                *self = Self::SerialOpen(Default::default());
-                if let Self::SerialOpen(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SerialOpen(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ChipsFind) } && matches!(operation, Operation::ChipsFind) {
-                *self = Self::ChipsFind;
+                return Ok(Self::ChipsFind);
             }
             if const { K::KNOWN.has(Operation::ChipsRead) } && matches!(operation, Operation::ChipsRead) {
-                *self = Self::ChipsRead(Default::default());
-                if let Self::ChipsRead(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ChipsRead(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ChipsWrite) } && matches!(operation, Operation::ChipsWrite) {
-                *self = Self::ChipsWrite(Default::default());
-                if let Self::ChipsWrite(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ChipsWrite(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SfpRead) } && matches!(operation, Operation::SfpRead) {
-                *self = Self::SfpRead;
+                return Ok(Self::SfpRead);
             }
             if const { K::KNOWN.has(Operation::DoorRead) } && matches!(operation, Operation::DoorRead) {
-                *self = Self::DoorRead(Default::default());
-                if let Self::DoorRead(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::DoorRead(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ModulesLook) } && matches!(operation, Operation::ModulesLook) {
-                *self = Self::ModulesLook;
+                return Ok(Self::ModulesLook);
             }
             if const { K::KNOWN.has(Operation::SerialWrite) } && matches!(operation, Operation::SerialWrite) {
-                *self = Self::SerialWrite(Default::default());
-                if let Self::SerialWrite(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SerialWrite(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SerialRead) } && matches!(operation, Operation::SerialRead) {
-                *self = Self::SerialRead(Default::default());
-                if let Self::SerialRead(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SerialRead(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SerialPass) } && matches!(operation, Operation::SerialPass) {
-                *self = Self::SerialPass(Default::default());
-                if let Self::SerialPass(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SerialPass(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SettingsList) } && matches!(operation, Operation::SettingsList) {
-                *self = Self::SettingsList(Default::default());
-                if let Self::SettingsList(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SettingsList(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SettingsGet) } && matches!(operation, Operation::SettingsGet) {
-                *self = Self::SettingsGet(Default::default());
-                if let Self::SettingsGet(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SettingsGet(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SettingsSet) } && matches!(operation, Operation::SettingsSet) {
-                *self = Self::SettingsSet(Default::default());
-                if let Self::SettingsSet(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SettingsSet(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::AlarmList) } && matches!(operation, Operation::AlarmList) {
-                *self = Self::AlarmList;
+                return Ok(Self::AlarmList);
             }
             if const { K::KNOWN.has(Operation::AlarmSave) } && matches!(operation, Operation::AlarmSave) {
-                *self = Self::AlarmSave(Default::default());
-                if let Self::AlarmSave(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::AlarmSave(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::AlarmDelete) } && matches!(operation, Operation::AlarmDelete) {
-                *self = Self::AlarmDelete(Default::default());
-                if let Self::AlarmDelete(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::AlarmDelete(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::AlarmAnswer) } && matches!(operation, Operation::AlarmAnswer) {
-                *self = Self::AlarmAnswer(Default::default());
-                if let Self::AlarmAnswer(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::AlarmAnswer(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::DeviceOff) } && matches!(operation, Operation::DeviceOff) {
-                *self = Self::DeviceOff;
+                return Ok(Self::DeviceOff);
             }
             if const { K::KNOWN.has(Operation::BatteryRead) } && matches!(operation, Operation::BatteryRead) {
-                *self = Self::BatteryRead;
+                return Ok(Self::BatteryRead);
             }
             if const { K::KNOWN.has(Operation::CardRead) } && matches!(operation, Operation::CardRead) {
-                *self = Self::CardRead;
+                return Ok(Self::CardRead);
             }
             if const { K::KNOWN.has(Operation::CardRelease) } && matches!(operation, Operation::CardRelease) {
-                *self = Self::CardRelease;
+                return Ok(Self::CardRelease);
             }
             if const { K::KNOWN.has(Operation::CardUse) } && matches!(operation, Operation::CardUse) {
-                *self = Self::CardUse;
+                return Ok(Self::CardUse);
             }
             if const { K::KNOWN.has(Operation::CardMeasure) } && matches!(operation, Operation::CardMeasure) {
-                *self = Self::CardMeasure;
+                return Ok(Self::CardMeasure);
             }
             if const { K::KNOWN.has(Operation::DeviceReset) } && matches!(operation, Operation::DeviceReset) {
-                *self = Self::DeviceReset;
+                return Ok(Self::DeviceReset);
             }
             if const { K::KNOWN.has(Operation::DeviceWipe) } && matches!(operation, Operation::DeviceWipe) {
-                *self = Self::DeviceWipe;
+                return Ok(Self::DeviceWipe);
             }
             if const { K::KNOWN.has(Operation::TagFacts) } && matches!(operation, Operation::TagFacts) {
-                *self = Self::TagFacts(Default::default());
-                if let Self::TagFacts(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::TagFacts(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::TagSave) } && matches!(operation, Operation::TagSave) {
-                *self = Self::TagSave(Default::default());
-                if let Self::TagSave(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::TagSave(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::TagEdit) } && matches!(operation, Operation::TagEdit) {
-                *self = Self::TagEdit(Default::default());
-                if let Self::TagEdit(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::TagEdit(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::TagContents) } && matches!(operation, Operation::TagContents) {
-                *self = Self::TagContents(Default::default());
-                if let Self::TagContents(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::TagContents(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::TagUse) } && matches!(operation, Operation::TagUse) {
-                *self = Self::TagUse(Default::default());
-                if let Self::TagUse(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::TagUse(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::TagCopy) } && matches!(operation, Operation::TagCopy) {
-                *self = Self::TagCopy(Default::default());
-                if let Self::TagCopy(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::TagCopy(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::IbuttonKinds) } && matches!(operation, Operation::IbuttonKinds) {
-                *self = Self::IbuttonKinds;
+                return Ok(Self::IbuttonKinds);
             }
             if const { K::KNOWN.has(Operation::IbuttonSearch) } && matches!(operation, Operation::IbuttonSearch) {
-                *self = Self::IbuttonSearch(Default::default());
-                if let Self::IbuttonSearch(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::IbuttonSearch(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::RfidKinds) } && matches!(operation, Operation::RfidKinds) {
-                *self = Self::RfidKinds(Default::default());
-                if let Self::RfidKinds(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::RfidKinds(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::RfidUnlock) } && matches!(operation, Operation::RfidUnlock) {
-                *self = Self::RfidUnlock(Default::default());
-                if let Self::RfidUnlock(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::RfidUnlock(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::RfidRecord) } && matches!(operation, Operation::RfidRecord) {
-                *self = Self::RfidRecord(Default::default());
-                if let Self::RfidRecord(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::RfidRecord(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::RfidSend) } && matches!(operation, Operation::RfidSend) {
-                *self = Self::RfidSend(Default::default());
-                if let Self::RfidSend(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::RfidSend(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::RfidAnalyze) } && matches!(operation, Operation::RfidAnalyze) {
-                *self = Self::RfidAnalyze(Default::default());
-                if let Self::RfidAnalyze(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::RfidAnalyze(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzListen) } && matches!(operation, Operation::SubghzListen) {
-                *self = Self::SubghzListen(Default::default());
-                if let Self::SubghzListen(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzListen(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzFacts) } && matches!(operation, Operation::SubghzFacts) {
-                *self = Self::SubghzFacts(Default::default());
-                if let Self::SubghzFacts(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzFacts(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzSave) } && matches!(operation, Operation::SubghzSave) {
-                *self = Self::SubghzSave(Default::default());
-                if let Self::SubghzSave(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzSave(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzEdit) } && matches!(operation, Operation::SubghzEdit) {
-                *self = Self::SubghzEdit(Default::default());
-                if let Self::SubghzEdit(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzEdit(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzRecord) } && matches!(operation, Operation::SubghzRecord) {
-                *self = Self::SubghzRecord(Default::default());
-                if let Self::SubghzRecord(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzRecord(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzDecode) } && matches!(operation, Operation::SubghzDecode) {
-                *self = Self::SubghzDecode(Default::default());
-                if let Self::SubghzDecode(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzDecode(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzFrequencies) } && matches!(operation, Operation::SubghzFrequencies)
             {
-                *self = Self::SubghzFrequencies(Default::default());
-                if let Self::SubghzFrequencies(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzFrequencies(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzFind) } && matches!(operation, Operation::SubghzFind) {
-                *self = Self::SubghzFind(Default::default());
-                if let Self::SubghzFind(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzFind(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzRepeat) } && matches!(operation, Operation::SubghzRepeat) {
-                *self = Self::SubghzRepeat(Default::default());
-                if let Self::SubghzRepeat(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzRepeat(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzStatus) } && matches!(operation, Operation::SubghzStatus) {
-                *self = Self::SubghzStatus;
+                return Ok(Self::SubghzStatus);
             }
             if const { K::KNOWN.has(Operation::SubghzKinds) } && matches!(operation, Operation::SubghzKinds) {
-                *self = Self::SubghzKinds(Default::default());
-                if let Self::SubghzKinds(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzKinds(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzCreate) } && matches!(operation, Operation::SubghzCreate) {
-                *self = Self::SubghzCreate(Default::default());
-                if let Self::SubghzCreate(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzCreate(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzSteps) } && matches!(operation, Operation::SubghzSteps) {
-                *self = Self::SubghzSteps(Default::default());
-                if let Self::SubghzSteps(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzSteps(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzRegion) } && matches!(operation, Operation::SubghzRegion) {
-                *self = Self::SubghzRegion;
+                return Ok(Self::SubghzRegion);
             }
             if const { K::KNOWN.has(Operation::SubghzEncrypt) } && matches!(operation, Operation::SubghzEncrypt) {
-                *self = Self::SubghzEncrypt(Default::default());
-                if let Self::SubghzEncrypt(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzEncrypt(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzKeep) } && matches!(operation, Operation::SubghzKeep) {
-                *self = Self::SubghzKeep(Default::default());
-                if let Self::SubghzKeep(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzKeep(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SubghzSend) } && matches!(operation, Operation::SubghzSend) {
-                *self = Self::SubghzSend(Default::default());
-                if let Self::SubghzSend(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SubghzSend(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::RegistersRead) } && matches!(operation, Operation::RegistersRead) {
-                *self = Self::RegistersRead(Default::default());
-                if let Self::RegistersRead(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::RegistersRead(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::MemoryRead) } && matches!(operation, Operation::MemoryRead) {
-                *self = Self::MemoryRead;
+                return Ok(Self::MemoryRead);
             }
             if const { K::KNOWN.has(Operation::TasksRead) } && matches!(operation, Operation::TasksRead) {
-                *self = Self::TasksRead(Default::default());
-                if let Self::TasksRead(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::TasksRead(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::LogRead) } && matches!(operation, Operation::LogRead) {
-                *self = Self::LogRead(Default::default());
-                if let Self::LogRead(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::LogRead(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::LightSet) } && matches!(operation, Operation::LightSet) {
-                *self = Self::LightSet(Default::default());
-                if let Self::LightSet(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::LightSet(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::VibrationSet) } && matches!(operation, Operation::VibrationSet) {
-                *self = Self::VibrationSet(Default::default());
-                if let Self::VibrationSet(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::VibrationSet(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::SoundPlay) } && matches!(operation, Operation::SoundPlay) {
-                *self = Self::SoundPlay(Default::default());
-                if let Self::SoundPlay(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::SoundPlay(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::KeysFollow) } && matches!(operation, Operation::KeysFollow) {
-                *self = Self::KeysFollow(Default::default());
-                if let Self::KeysFollow(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::KeysFollow(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::DisplayTest) } && matches!(operation, Operation::DisplayTest) {
-                *self = Self::DisplayTest(Default::default());
-                if let Self::DisplayTest(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::DisplayTest(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::RadioListen) } && matches!(operation, Operation::RadioListen) {
-                *self = Self::RadioListen(Default::default());
-                if let Self::RadioListen(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::RadioListen(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::RadioSend) } && matches!(operation, Operation::RadioSend) {
-                *self = Self::RadioSend(Default::default());
-                if let Self::RadioSend(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::RadioSend(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::InfraredTest) } && matches!(operation, Operation::InfraredTest) {
-                *self = Self::InfraredTest;
+                return Ok(Self::InfraredTest);
             }
             if const { K::KNOWN.has(Operation::FieldSet) } && matches!(operation, Operation::FieldSet) {
-                *self = Self::FieldSet(Default::default());
-                if let Self::FieldSet(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::FieldSet(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::UsbLook) } && matches!(operation, Operation::UsbLook) {
-                *self = Self::UsbLook;
+                return Ok(Self::UsbLook);
             }
             if const { K::KNOWN.has(Operation::UsbSet) } && matches!(operation, Operation::UsbSet) {
-                *self = Self::UsbSet(Default::default());
-                if let Self::UsbSet(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::UsbSet(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::CardFollow) } && matches!(operation, Operation::CardFollow) {
-                *self = Self::CardFollow(Default::default());
-                if let Self::CardFollow(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::CardFollow(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::FavoritesList) } && matches!(operation, Operation::FavoritesList) {
-                *self = Self::FavoritesList(Default::default());
-                if let Self::FavoritesList(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::FavoritesList(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::FavoritesAdd) } && matches!(operation, Operation::FavoritesAdd) {
-                *self = Self::FavoritesAdd(Default::default());
-                if let Self::FavoritesAdd(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::FavoritesAdd(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::FavoritesMove) } && matches!(operation, Operation::FavoritesMove) {
-                *self = Self::FavoritesMove(Default::default());
-                if let Self::FavoritesMove(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::FavoritesMove(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::FavoritesRemove) } && matches!(operation, Operation::FavoritesRemove) {
-                *self = Self::FavoritesRemove(Default::default());
-                if let Self::FavoritesRemove(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::FavoritesRemove(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::MenuList) } && matches!(operation, Operation::MenuList) {
-                *self = Self::MenuList(Default::default());
-                if let Self::MenuList(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::MenuList(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::MenuAdd) } && matches!(operation, Operation::MenuAdd) {
-                *self = Self::MenuAdd(Default::default());
-                if let Self::MenuAdd(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::MenuAdd(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::MenuMove) } && matches!(operation, Operation::MenuMove) {
-                *self = Self::MenuMove(Default::default());
-                if let Self::MenuMove(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::MenuMove(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::MenuRemove) } && matches!(operation, Operation::MenuRemove) {
-                *self = Self::MenuRemove(Default::default());
-                if let Self::MenuRemove(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::MenuRemove(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::MenuReset) } && matches!(operation, Operation::MenuReset) {
-                *self = Self::MenuReset(Default::default());
-                if let Self::MenuReset(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::MenuReset(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ArrowsList) } && matches!(operation, Operation::ArrowsList) {
-                *self = Self::ArrowsList;
+                return Ok(Self::ArrowsList);
             }
             if const { K::KNOWN.has(Operation::ArrowsSet) } && matches!(operation, Operation::ArrowsSet) {
-                *self = Self::ArrowsSet(Default::default());
-                if let Self::ArrowsSet(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::ArrowsSet(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::ArrowsReset) } && matches!(operation, Operation::ArrowsReset) {
-                *self = Self::ArrowsReset;
+                return Ok(Self::ArrowsReset);
             }
             if const { K::KNOWN.has(Operation::HomeOpen) } && matches!(operation, Operation::HomeOpen) {
-                *self = Self::HomeOpen(Default::default());
-                if let Self::HomeOpen(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::HomeOpen(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::AppList) } && matches!(operation, Operation::AppList) {
-                *self = Self::AppList(Default::default());
-                if let Self::AppList(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::AppList(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::AppFind) } && matches!(operation, Operation::AppFind) {
-                *self = Self::AppFind(Default::default());
-                if let Self::AppFind(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::AppFind(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::AppStart) } && matches!(operation, Operation::AppStart) {
-                *self = Self::AppStart(Default::default());
-                if let Self::AppStart(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::AppStart(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::AppStatus) } && matches!(operation, Operation::AppStatus) {
-                *self = Self::AppStatus;
+                return Ok(Self::AppStatus);
             }
             if const { K::KNOWN.has(Operation::AppExit) } && matches!(operation, Operation::AppExit) {
-                *self = Self::AppExit;
+                return Ok(Self::AppExit);
             }
             if const { K::KNOWN.has(Operation::AppSignal) } && matches!(operation, Operation::AppSignal) {
-                *self = Self::AppSignal(Default::default());
-                if let Self::AppSignal(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::AppSignal(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::LockRead) } && matches!(operation, Operation::LockRead) {
-                *self = Self::LockRead;
+                return Ok(Self::LockRead);
             }
             if const { K::KNOWN.has(Operation::LockNow) } && matches!(operation, Operation::LockNow) {
-                *self = Self::LockNow(Default::default());
-                if let Self::LockNow(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::LockNow(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::LockOpen) } && matches!(operation, Operation::LockOpen) {
-                *self = Self::LockOpen;
+                return Ok(Self::LockOpen);
             }
             if const { K::KNOWN.has(Operation::DolphinRead) } && matches!(operation, Operation::DolphinRead) {
-                *self = Self::DolphinRead;
+                return Ok(Self::DolphinRead);
             }
             if const { K::KNOWN.has(Operation::DolphinSet) } && matches!(operation, Operation::DolphinSet) {
-                *self = Self::DolphinSet(Default::default());
-                if let Self::DolphinSet(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::DolphinSet(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::DolphinGoUp) } && matches!(operation, Operation::DolphinGoUp) {
-                *self = Self::DolphinGoUp;
+                return Ok(Self::DolphinGoUp);
             }
             if const { K::KNOWN.has(Operation::NoticeList) } && matches!(operation, Operation::NoticeList) {
-                *self = Self::NoticeList;
+                return Ok(Self::NoticeList);
             }
             if const { K::KNOWN.has(Operation::CrashList) } && matches!(operation, Operation::CrashList) {
-                *self = Self::CrashList(Default::default());
-                if let Self::CrashList(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::CrashList(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::CrashRead) } && matches!(operation, Operation::CrashRead) {
-                *self = Self::CrashRead(Default::default());
-                if let Self::CrashRead(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::CrashRead(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::CrashDelete) } && matches!(operation, Operation::CrashDelete) {
-                *self = Self::CrashDelete(Default::default());
-                if let Self::CrashDelete(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::CrashDelete(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::InfraredFacts) } && matches!(operation, Operation::InfraredFacts) {
-                *self = Self::InfraredFacts(Default::default());
-                if let Self::InfraredFacts(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::InfraredFacts(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::InfraredSend) } && matches!(operation, Operation::InfraredSend) {
-                *self = Self::InfraredSend(Default::default());
-                if let Self::InfraredSend(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::InfraredSend(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::InfraredTry) } && matches!(operation, Operation::InfraredTry) {
-                *self = Self::InfraredTry(Default::default());
-                if let Self::InfraredTry(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::InfraredTry(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::InfraredListen) } && matches!(operation, Operation::InfraredListen) {
-                *self = Self::InfraredListen(Default::default());
-                if let Self::InfraredListen(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::InfraredListen(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::InfraredSave) } && matches!(operation, Operation::InfraredSave) {
-                *self = Self::InfraredSave(Default::default());
-                if let Self::InfraredSave(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::InfraredSave(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::InfraredEdit) } && matches!(operation, Operation::InfraredEdit) {
-                *self = Self::InfraredEdit(Default::default());
-                if let Self::InfraredEdit(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::InfraredEdit(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::InfraredLibraries) } && matches!(operation, Operation::InfraredLibraries)
             {
-                *self = Self::InfraredLibraries(Default::default());
-                if let Self::InfraredLibraries(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::InfraredLibraries(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::NfcUndo) } && matches!(operation, Operation::NfcUndo) {
-                *self = Self::NfcUndo(Default::default());
-                if let Self::NfcUndo(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::NfcUndo(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::NfcKinds) } && matches!(operation, Operation::NfcKinds) {
-                *self = Self::NfcKinds;
+                return Ok(Self::NfcKinds);
             }
             if const { K::KNOWN.has(Operation::NfcEdit) } && matches!(operation, Operation::NfcEdit) {
-                *self = Self::NfcEdit(Default::default());
-                if let Self::NfcEdit(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::NfcEdit(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::NfcLog) } && matches!(operation, Operation::NfcLog) {
-                *self = Self::NfcLog;
+                return Ok(Self::NfcLog);
             }
             if const { K::KNOWN.has(Operation::NfcOpen) } && matches!(operation, Operation::NfcOpen) {
-                *self = Self::NfcOpen(Default::default());
-                if let Self::NfcOpen(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::NfcOpen(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::NfcListen) } && matches!(operation, Operation::NfcListen) {
-                *self = Self::NfcListen(Default::default());
-                if let Self::NfcListen(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::NfcListen(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::NfcScan) } && matches!(operation, Operation::NfcScan) {
-                *self = Self::NfcScan(Default::default());
-                if let Self::NfcScan(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::NfcScan(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::NfcSend) } && matches!(operation, Operation::NfcSend) {
-                *self = Self::NfcSend(Default::default());
-                if let Self::NfcSend(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::NfcSend(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::PageRead) } && matches!(operation, Operation::PageRead) {
-                *self = Self::PageRead(Default::default());
-                if let Self::PageRead(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::PageRead(Flat::of(said)));
             }
             if const { K::KNOWN.has(Operation::PageWrite) } && matches!(operation, Operation::PageWrite) {
-                *self = Self::PageWrite(Default::default());
-                if let Self::PageWrite(message) = self {
-                    return Some(message);
-                }
+                return Ok(Self::PageWrite(Flat::of(said)));
             }
-            None
+            Ok(self)
         }
     }
 

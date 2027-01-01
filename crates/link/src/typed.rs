@@ -10,7 +10,6 @@ use oxiflipper_protocol::{
     gui::{InputKey, ScreenFrame},
     oxi::{HeardMessage, JobFound, ProblemCode, Reply, Request},
     pb::{CommandStatus, HeardMain, HeardMainContent, SaidMainContent},
-    read,
 };
 
 use crate::{Areas, End, Holds, MOST_PAIRINGS, NotSaid, Pairing, Question, Room, SessionId, Ticket, Todo, Who};
@@ -234,9 +233,7 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
 }
 
 fn asked(message: &[u8]) -> Option<Asked<'_>> {
-    let mut main = HeardMain::default();
-    read(message, &mut main).ok()?;
-    Some(match main.content {
+    Some(match HeardMain::read(message).ok()?.content {
         HeardMainContent::Oxi(HeardMessage::Request(request)) => Asked::Ours(request),
         content => Asked::Old(content),
     })

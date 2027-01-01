@@ -39,7 +39,8 @@ pub mod typed;
 mod words;
 
 pub use catalog::{Area, Areas, say};
-pub use heard::{Heard, INSIDE};
+pub use heard::Heard;
+pub use oxiflipper_protocol::INSIDE;
 pub use oxiflipper_protocol::REFUSED_FOR;
 pub use record::{End, Entry};
 pub use words::Words;

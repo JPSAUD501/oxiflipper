@@ -70,7 +70,12 @@ impl Paper {
     pub fn write(&mut self, source: &Source<'_>, from: usize, form: Form) -> Option<Fact<'_>> {
         let mut found = None;
         let mut next = None;
+        let mut whole: &[u8] = &[];
         for (at, name) in source.names().as_bytes().split(|byte| *byte == b'\n').enumerate() {
+            let dots = name.iter().take_while(|byte| **byte == b'.').count();
+            if dots == 0 {
+                whole = name;
+            }
             let only = match name.first() {
                 Some(b'+') => Form::Dots,
                 Some(b'-') => Form::Old,
@@ -88,11 +93,11 @@ impl Paper {
                 next = Some(at);
                 break;
             }
-            found = Some((name, page.len()));
+            found = Some((whole.split_inclusive(|byte| *byte == b'.').take(dots), &name[dots..], page.len()));
         }
-        let (name, length) = found?;
+        let (words, rest, length) = found?;
         let mut count = 0;
-        for byte in name {
+        for byte in words.flatten().chain(rest) {
             match byte {
                 b'+' | b'-' => continue,
                 b'=' if form == Form::Dots => break,
@@ -151,7 +156,8 @@ fn kilobytes(page: &mut Page<'_>, count: u16) -> bool {
 /// the device has nothing to say about it.
 ///
 /// A name that begins with `+` is only said with dots, and one with `-` only in the first form. After `=` comes the name in
-/// the first form, where that is not the same with `_` for the dots.
+/// the first form, where that is not the same with `_` for the dots. Each dot at the start of a name is one more word of the
+/// last name that is whole: after `radio.fus.major`, `..minor` is `radio.fus.minor`.
 macro_rules! facts {
     ($names:ident, $write:ident($from:ident: &$type:ty $(, $part:ident = $of:expr)?; $page:ident) {
         $first:literal => $said:expr,
@@ -185,63 +191,63 @@ facts! {
         "-device.info.major" => number(page, 2u8),
         "-device.info.minor" => number(page, 4u8),
         "hardware.model" => text(page, "Flipper Zero"),
-        "hardware.uid" => hex(page, &facts.chip),
-        "hardware.otp.ver" => number(page, facts.record),
-        "hardware.timestamp" => number(page, facts.made_at),
-        "hardware.ver" => number(page, facts.board),
-        "hardware.target" => number(page, facts.target),
-        "hardware.body" => number(page, facts.body),
-        "hardware.connect" => number(page, facts.connect),
-        "hardware.display" => number(page, facts.display),
-        "hardware.color" => number(page, facts.color),
+        ".uid" => hex(page, &facts.chip),
+        ".otp.ver" => number(page, facts.record),
+        ".timestamp" => number(page, facts.made_at),
+        ".ver" => number(page, facts.board),
+        ".target" => number(page, facts.target),
+        ".body" => number(page, facts.body),
+        ".connect" => number(page, facts.connect),
+        ".display" => number(page, facts.display),
+        ".color" => number(page, facts.color),
         "hardware.region.builtin=hardware_region" => number(page, facts.region),
-        "hardware.region.provisioned" => text(page, facts.country),
-        "hardware.name" => facts.name.as_ref().is_some_and(|name| text(page, name.as_str())),
+        "..provisioned" => text(page, facts.country),
+        ".name" => facts.name.as_ref().is_some_and(|name| text(page, name.as_str())),
         "firmware.commit.hash=firmware_commit" => text(page, facts.firmware.commit),
-        "firmware.commit.dirty" => yes(page, facts.firmware.is_dirty),
+        "..dirty" => yes(page, facts.firmware.is_dirty),
         "firmware.branch.name=firmware_branch" => text(page, facts.firmware.branch),
-        "firmware.branch.num" => text(page, facts.firmware.branch_number),
-        "firmware.version" => text(page, facts.firmware.version),
+        "..num" => text(page, facts.firmware.branch_number),
+        ".version" => text(page, facts.firmware.version),
         "firmware.build.date" => text(page, facts.firmware.built),
-        "firmware.target" => number(page, facts.target),
+        ".target" => number(page, facts.target),
         "firmware.api.major" => number(page, facts.firmware.api.0),
-        "firmware.api.minor" => number(page, facts.firmware.api.1),
+        "..minor" => number(page, facts.firmware.api.1),
         "firmware.origin.fork" => text(page, facts.firmware.origin),
-        "firmware.origin.git" => text(page, facts.firmware.source),
+        "..git" => text(page, facts.firmware.source),
         "radio.alive" => yes(page, facts.radio.is_some()),
-        "radio.mode" => radio.is_some_and(|radio| text(page, if radio.is_updating { "FUS" } else { "Stack" })),
-        "radio.fus.major" => radio.is_some_and(|radio| number(page, radio.updater[0])),
-        "radio.fus.minor" => radio.is_some_and(|radio| number(page, radio.updater[1])),
-        "radio.fus.sub" => radio.is_some_and(|radio| number(page, radio.updater[2])),
-        "radio.fus.sram2b" => radio.is_some_and(|radio| kilobytes(page, radio.updater_ram_2b.into())),
-        "radio.fus.sram2a" => radio.is_some_and(|radio| kilobytes(page, radio.updater_ram_2a.into())),
-        "radio.fus.flash" => radio.is_some_and(|radio| kilobytes(page, u16::from(radio.updater_flash) * 4)),
-        "radio.stack.type" => radio.is_some_and(|radio| number(page, radio.kind)),
-        "radio.stack.major" => radio.is_some_and(|radio| number(page, radio.stack[0])),
-        "radio.stack.minor" => radio.is_some_and(|radio| number(page, radio.stack[1])),
-        "radio.stack.sub" => radio.is_some_and(|radio| number(page, radio.stack[2])),
-        "radio.stack.branch" => radio.is_some_and(|radio| number(page, radio.stack[3])),
-        "radio.stack.release" => radio.is_some_and(|radio| number(page, radio.stack[4])),
-        "radio.stack.sram2b" => radio.is_some_and(|radio| kilobytes(page, radio.ram_2b.into())),
-        "radio.stack.sram2a" => radio.is_some_and(|radio| kilobytes(page, radio.ram_2a.into())),
-        "radio.stack.sram1" => radio.is_some_and(|radio| kilobytes(page, radio.ram_1.into())),
-        "radio.stack.flash" => radio.is_some_and(|radio| kilobytes(page, u16::from(radio.flash) * 4)),
-        "radio.ble.mac" => radio.is_some_and(|radio| hex(page, &radio.address)),
+        ".mode" => radio.is_some_and(|radio| text(page, if radio.is_updating { "FUS" } else { "Stack" })),
+        ".fus.major" => radio.is_some_and(|radio| number(page, radio.updater[0])),
+        ".fus.minor" => radio.is_some_and(|radio| number(page, radio.updater[1])),
+        ".fus.sub" => radio.is_some_and(|radio| number(page, radio.updater[2])),
+        ".fus.sram2b" => radio.is_some_and(|radio| kilobytes(page, radio.updater_ram_2b.into())),
+        ".fus.sram2a" => radio.is_some_and(|radio| kilobytes(page, radio.updater_ram_2a.into())),
+        ".fus.flash" => radio.is_some_and(|radio| kilobytes(page, u16::from(radio.updater_flash) * 4)),
+        ".stack.type" => radio.is_some_and(|radio| number(page, radio.kind)),
+        ".stack.major" => radio.is_some_and(|radio| number(page, radio.stack[0])),
+        ".stack.minor" => radio.is_some_and(|radio| number(page, radio.stack[1])),
+        ".stack.sub" => radio.is_some_and(|radio| number(page, radio.stack[2])),
+        ".stack.branch" => radio.is_some_and(|radio| number(page, radio.stack[3])),
+        ".stack.release" => radio.is_some_and(|radio| number(page, radio.stack[4])),
+        ".stack.sram2b" => radio.is_some_and(|radio| kilobytes(page, radio.ram_2b.into())),
+        ".stack.sram2a" => radio.is_some_and(|radio| kilobytes(page, radio.ram_2a.into())),
+        ".stack.sram1" => radio.is_some_and(|radio| kilobytes(page, radio.ram_1.into())),
+        ".stack.flash" => radio.is_some_and(|radio| kilobytes(page, u16::from(radio.flash) * 4)),
+        ".ble.mac" => radio.is_some_and(|radio| hex(page, &radio.address)),
         "enclave.keys.valid=enclave_valid_keys" => radio.is_some_and(|radio| radio.keys.is_some_and(|keys| number(page, keys.good))),
-        "enclave.valid" => radio.is_some_and(|radio| radio.keys.is_some_and(|keys| yes(page, keys.is_all))),
+        ".valid" => radio.is_some_and(|radio| radio.keys.is_some_and(|keys| yes(page, keys.is_all))),
         "system.debug" => number(page, facts.settings.is_debug),
-        "system.lock" => number(page, facts.settings.is_locked),
-        "system.orient" => number(page, facts.settings.is_left_handed),
-        "system.sleep.legacy" => number(page, facts.settings.sleeps_lightly),
-        "system.stealth" => number(page, facts.settings.is_silent),
-        "system.heap.track" => number(page, facts.settings.heap_track as u8),
-        "system.boot" => number(page, facts.settings.boot as u8),
-        "system.locale.time" => number(page, facts.settings.hours as u8),
-        "system.locale.date" => number(page, facts.settings.dates as u8),
-        "system.locale.unit" => number(page, facts.settings.units as u8),
-        "system.log.level" => number(page, facts.settings.log as u8),
+        ".lock" => number(page, facts.settings.is_locked),
+        ".orient" => number(page, facts.settings.is_left_handed),
+        ".sleep.legacy" => number(page, facts.settings.sleeps_lightly),
+        ".stealth" => number(page, facts.settings.is_silent),
+        ".heap.track" => number(page, facts.settings.heap_track as u8),
+        ".boot" => number(page, facts.settings.boot as u8),
+        ".locale.time" => number(page, facts.settings.hours as u8),
+        ".locale.date" => number(page, facts.settings.dates as u8),
+        ".locale.unit" => number(page, facts.settings.units as u8),
+        ".log.level" => number(page, facts.settings.log as u8),
         "protobuf.version.major" => number(page, 0u8),
-        "protobuf.version.minor" => number(page, 25u8),
+        "..minor" => number(page, 25u8),
     }
 }
 
@@ -252,7 +258,7 @@ facts! {
         "-power.info.major" => number(page, 2u8),
         "-power.info.minor" => number(page, 1u8),
         "charge.level" => number(page, power.percent),
-        "charge.state" => {
+        ".state" => {
         text(
             page,
             match power.state {
@@ -262,14 +268,14 @@ facts! {
             },
         )
     },
-        "charge.voltage.limit" => number(page, power.charge_limit),
+        ".voltage.limit" => number(page, power.charge_limit),
         "battery.voltage" => number(page, power.voltage),
-        "battery.current" => signed(page, power.current),
-        "battery.temp" => signed(page, power.celsius),
-        "battery.health" => number(page, power.health),
+        ".current" => signed(page, power.current),
+        ".temp" => signed(page, power.celsius),
+        ".health" => number(page, power.health),
         "capacity.remain" => number(page, power.remaining),
-        "capacity.full" => number(page, power.full),
-        "capacity.design" => number(page, power.design),
+        ".full" => number(page, power.full),
+        ".design" => number(page, power.design),
     }
 }
 
@@ -290,44 +296,44 @@ impl Gauge {
 facts! {
     POWER_DEBUG, power_debug(power: &PowerDebug, gauge = power.gauge.as_ref(); page) {
         "format.major" => number(page, 1u8),
-        "format.minor" => number(page, 0u8),
+        ".minor" => number(page, 0u8),
         "charger.vbus" => number(page, power.charger[0]),
-        "charger.vsys" => number(page, power.charger[1]),
-        "charger.vbat" => number(page, power.charger[2]),
-        "charger.vreg" => number(page, power.charger[3]),
-        "charger.current" => number(page, power.charge_current),
-        "charger.ntc" => number(page, power.charger_heat),
+        ".vsys" => number(page, power.charger[1]),
+        ".vbat" => number(page, power.charger[2]),
+        ".vreg" => number(page, power.charger[3]),
+        ".current" => number(page, power.charge_current),
+        ".ntc" => number(page, power.charger_heat),
         "gauge.calmd" => false,
-        "gauge.sec" => false,
-        "gauge.edv2" => false,
-        "gauge.vdq" => false,
-        "gauge.initcomp" => false,
-        "gauge.smth" => false,
-        "gauge.btpint" => false,
-        "gauge.cfgupdate" => false,
-        "gauge.chginh" => false,
-        "gauge.fc" => false,
-        "gauge.otd" => false,
-        "gauge.otc" => false,
-        "gauge.sleep" => false,
-        "gauge.ocvfail" => false,
-        "gauge.ocvcomp" => false,
-        "gauge.fd" => false,
-        "gauge.dsg" => false,
-        "gauge.sysdwn" => false,
-        "gauge.tda" => false,
-        "gauge.battpres" => false,
-        "gauge.authgd" => false,
-        "gauge.ocvgd" => false,
-        "gauge.tca" => false,
-        "gauge.rsvd" => false,
-        "gauge.capacity.full" => gauge.is_some_and(|gauge| number(page, gauge.full)),
-        "gauge.capacity.design" => gauge.is_some_and(|gauge| number(page, gauge.design)),
-        "gauge.capacity.remain" => gauge.is_some_and(|gauge| number(page, gauge.remaining)),
-        "gauge.state.charge" => gauge.is_some_and(|gauge| number(page, gauge.percent)),
-        "gauge.state.health" => gauge.is_some_and(|gauge| number(page, gauge.health)),
-        "gauge.voltage" => gauge.is_some_and(|gauge| number(page, gauge.voltage)),
-        "gauge.current" => gauge.is_some_and(|gauge| signed(page, gauge.current)),
-        "gauge.temperature" => gauge.is_some_and(|gauge| signed(page, gauge.celsius)),
+        ".sec" => false,
+        ".edv2" => false,
+        ".vdq" => false,
+        ".initcomp" => false,
+        ".smth" => false,
+        ".btpint" => false,
+        ".cfgupdate" => false,
+        ".chginh" => false,
+        ".fc" => false,
+        ".otd" => false,
+        ".otc" => false,
+        ".sleep" => false,
+        ".ocvfail" => false,
+        ".ocvcomp" => false,
+        ".fd" => false,
+        ".dsg" => false,
+        ".sysdwn" => false,
+        ".tda" => false,
+        ".battpres" => false,
+        ".authgd" => false,
+        ".ocvgd" => false,
+        ".tca" => false,
+        ".rsvd" => false,
+        ".capacity.full" => gauge.is_some_and(|gauge| number(page, gauge.full)),
+        ".capacity.design" => gauge.is_some_and(|gauge| number(page, gauge.design)),
+        ".capacity.remain" => gauge.is_some_and(|gauge| number(page, gauge.remaining)),
+        ".state.charge" => gauge.is_some_and(|gauge| number(page, gauge.percent)),
+        ".state.health" => gauge.is_some_and(|gauge| number(page, gauge.health)),
+        ".voltage" => gauge.is_some_and(|gauge| number(page, gauge.voltage)),
+        ".current" => gauge.is_some_and(|gauge| signed(page, gauge.current)),
+        ".temperature" => gauge.is_some_and(|gauge| signed(page, gauge.celsius)),
     }
 }

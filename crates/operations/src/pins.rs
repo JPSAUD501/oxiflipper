@@ -106,7 +106,7 @@ impl Door {
 /// The pins of the header that the command line and the programs have. They stay so from one request to the next, beside
 /// the command that runs, and what is here is what they are to do. [`Turns::keep_pins`] makes it so.
 pub(crate) struct Board {
-    kept: Cell<[Option<Kept>; EVERY]>,
+    kept: [Cell<Option<Kept>>; EVERY],
     /// What the drivers have now, as [`Pin::bit`].
     taken: Cell<PinSet>,
     permit: Cell<Option<Permit>>,
@@ -117,7 +117,7 @@ pub(crate) struct Board {
 impl Board {
     pub(crate) const fn new() -> Self {
         Self {
-            kept: Cell::new([None; EVERY]),
+            kept: [const { Cell::new(None) }; EVERY],
             taken: Cell::new(0),
             permit: Cell::new(None),
             doors: [const { Door { is_open: Cell::new(false), step: Cell::new(Step::Idle), waker: WakerSlot::new() } };
@@ -127,15 +127,13 @@ impl Board {
     }
 
     fn of(&self, place: usize) -> Option<Kept> {
-        self.kept.get().get(place).copied().flatten()
+        self.kept.get(place)?.get()
     }
 
     fn keep(&self, place: usize, what: Option<Kept>) {
-        let mut kept = self.kept.get();
-        if let Some(slot) = kept.get_mut(place) {
-            *slot = what;
+        if let Some(kept) = self.kept.get(place) {
+            kept.set(what);
         }
-        self.kept.set(kept);
     }
 
     fn steps(&self) -> impl Iterator<Item = (usize, &Door, Step)> {
@@ -145,7 +143,7 @@ impl Board {
     /// The strongest thing that goes on here, for the display to show.
     pub(crate) fn effect(&self) -> Option<Effect> {
         let waits_for_power = self.steps().any(|(.., step)| matches!(step, Step::Allowed(Ask::Power { .. })));
-        let pins = self.kept.get().into_iter().flatten().map(|kept| kept.does.effect()).max();
+        let pins = self.kept.iter().filter_map(Cell::get).map(|kept| kept.does.effect()).max();
         pins.max(waits_for_power.then_some(Effect::Sends))
     }
 
@@ -161,7 +159,7 @@ impl Board {
 
     /// Nobody has anything any more, for this reason.
     pub(crate) fn stop(&self, why: ProblemCode) {
-        self.kept.set([None; EVERY]);
+        self.kept.iter().for_each(|kept| kept.set(None));
         for (_, door, step) in self.steps() {
             if let Step::Asked(_) | Step::Allowed(_) = step {
                 door.go_to(Step::Done(Err(not_set(why))));
@@ -269,10 +267,12 @@ fn lend<'r, A: App, W, F, const FACTS: usize, const SIDES: usize>(
     Ok(())
 }
 
-/// One of the drivers, and the pin that it has.
-struct Hand<'p, P: ports::Pins> {
-    pins: &'p mut P,
-    has: Option<Has>,
+/// The drivers, and the pin that each of them has.
+struct Hands<'p, P: ports::Pins> {
+    drivers: &'p mut [P],
+    /// One for each pin is the most that there can be.
+    has: [Option<Has>; EVERY],
+    permit: Option<Permit>,
 }
 
 #[derive(Clone, Copy)]
@@ -284,43 +284,102 @@ struct Has {
     since: u64,
 }
 
-impl<P: ports::Pins> Hand<'_, P> {
-    fn rest(&mut self) {
-        if self.has.take().is_some() {
-            self.pins.rest();
-        }
-    }
-
+impl Has {
     /// Whether something outside holds the pin at the other level.
-    fn is_shorted(&self, now: u64) -> bool {
-        self.has.is_some_and(|has| match has.does {
-            Does::Drives { is_high } => now >= has.since + SETTLES && self.pins.is_high(has.pin) != is_high,
+    fn is_shorted(self, pins: &dyn ports::Pins, now: u64) -> bool {
+        match self.does {
+            Does::Drives { is_high } => now >= self.since + SETTLES && pins.is_high(self.pin) != is_high,
             Does::Reads(_) => false,
-        })
-    }
-
-    fn set(&mut self, place: usize, pin: Pin, does: Does, permit: Option<&Permit>, now: u64) -> Result<(), NotSet> {
-        if self.has.is_some_and(|has| has.does == does) {
-            return Ok(());
         }
-        if does.effect() > Effect::Listens && permit.is_none() {
-            return Err(NotSet::Stopped);
-        }
-        if self.has.is_none() {
-            self.pins.take(pin.bit(), false).map_err(|_| NotSet::InUse)?;
-        }
-        self.has = Some(Has { place, pin, does, since: now });
-        match does {
-            Does::Drives { is_high } => self.pins.drive(pin, if is_high { Drives::High } else { Drives::Low }),
-            Does::Reads(pull) => self.pins.listen(pin, pull),
-        }
-        Ok(())
     }
 }
 
-impl<P: ports::Pins> Drop for Hand<'_, P> {
+impl<P: ports::Pins> Hands<'_, P> {
+    /// Makes the pins what they are to be, and says when to look at them again if nobody asks for something before.
+    fn look(&mut self, turns: &Turns, power: &dyn Power, now: u64) -> Option<u64> {
+        let board = &turns.pins;
+        if let Some(new) = board.permit.take() {
+            self.permit = Some(new);
+        }
+        for (has, pins) in self.has.iter_mut().zip(&mut *self.drivers) {
+            let Some(Has { place, .. }) = *has else { continue };
+            if pins.lost().is_some() || has.is_some_and(|has| has.is_shorted(pins, now)) {
+                board.keep(place, None);
+            }
+            if board.of(place).is_none() {
+                *has = None;
+                pins.rest();
+            }
+        }
+        for (place, (_, pin, _)) in PINS.iter().enumerate() {
+            let Some(Kept { does, .. }) = board.of(place) else { continue };
+            if self.set(Has { place, pin: *pin, does, since: now }).is_none() {
+                board.keep(place, None);
+            }
+        }
+        if board.effect() != Some(Effect::Sends) {
+            // The next one who drives a pin asks for a yes of its own.
+            self.permit = None;
+        }
+        let taken = self.has.iter().flatten().fold(0, |all, has| all | has.pin.bit());
+        if board.taken.replace(taken) & !taken != 0 {
+            turns.wake_host();
+        }
+
+        let mut next = (taken != 0).then_some(NEXT_LOOK);
+        for (number, door, step) in board.steps() {
+            let Step::Allowed(ask) = step else { continue };
+            let is_kept = |place| board.of(place).is_some_and(|kept| kept.door == number);
+            door.go_to(Step::Done(match ask {
+                Ask::Set(place, _) if is_kept(place) => Ok(true),
+                Ask::Read(place) if is_kept(place) => self.is_high(place).ok_or(NotSet::InUse),
+                Ask::Set(..) | Ask::Read(_) => Err(NotSet::InUse),
+                Ask::HasPower => Ok(power.supply() == Supply::On),
+                Ask::Power { .. } if power.supply() == Supply::On => Ok(true),
+                // The shell turns them on, and sees it when they fail.
+                Ask::Power { .. } => {
+                    next = Some(NEXT_LOOK_AT_POWER);
+                    continue;
+                }
+            }));
+        }
+        next
+    }
+
+    /// Has one of the drivers do this, or none of them: when all have another pin, or nobody said yes to it.
+    fn set(&mut self, new: Has) -> Option<()> {
+        let mut all = self.has.iter_mut().zip(&mut *self.drivers);
+        let (has, pins) = match all.find(|(has, _)| has.is_some_and(|has| has.place == new.place)) {
+            Some((Some(has), _)) if has.does == new.does => return Some(()),
+            Some(own) => own,
+            None => self.has.iter_mut().zip(&mut *self.drivers).find(|(has, _)| has.is_none())?,
+        };
+        if new.does.effect() > Effect::Listens && self.permit.is_none() {
+            return None;
+        }
+        if has.is_none() {
+            pins.take(new.pin.bit(), false).ok()?;
+        }
+        *has = Some(new);
+        match new.does {
+            Does::Drives { is_high } => pins.drive(new.pin, if is_high { Drives::High } else { Drives::Low }),
+            Does::Reads(pull) => pins.listen(new.pin, pull),
+        }
+        Some(())
+    }
+
+    fn is_high(&self, place: usize) -> Option<bool> {
+        let (has, pins) =
+            self.has.iter().zip(&*self.drivers).find(|(has, _)| has.is_some_and(|has| has.place == place))?;
+        Some(pins.is_high((*has)?.pin))
+    }
+}
+
+impl<P: ports::Pins> Drop for Hands<'_, P> {
     fn drop(&mut self) {
-        self.rest();
+        for (_, pins) in self.has.iter().zip(&mut *self.drivers).filter(|(has, _)| has.is_some()) {
+            pins.rest();
+        }
     }
 }
 
@@ -328,80 +387,19 @@ impl Turns {
     /// Keeps the pins as the command line and the programs want them. It goes on forever, in a task of its own beside the
     /// one that keeps the commands, because a pin stays as it is while other commands come and go.
     ///
-    /// Each of `hands` is a driver of its own, and has one pin at most. So another pin changes nothing about those that are
-    /// driven already. With fewer than there are pins, whoever wants one more hears that it is in use.
-    pub async fn keep_pins<P: ports::Pins>(&self, hands: &mut [P], power: &dyn Power, clock: &dyn Clock) {
-        let board = &self.pins;
-        // One for each pin is the most that there can be.
-        let mut own: [Option<Hand<'_, P>>; EVERY] = [const { None }; EVERY];
-        for (place, pins) in own.iter_mut().zip(hands) {
-            *place = Some(Hand { pins, has: None });
-        }
-        let mut permit = None;
+    /// Each of `drivers` has one pin at most. So another pin changes nothing about those that are driven already. With fewer
+    /// than there are pins, whoever wants one more hears that it is in use.
+    pub async fn keep_pins<P: ports::Pins>(&self, drivers: &mut [P], power: &dyn Power, clock: &dyn Clock) {
+        let mut hands = Hands { drivers, has: [None; EVERY], permit: None };
         loop {
             let now = clock.now();
-            if let Some(new) = board.permit.take() {
-                permit = Some(new);
-            }
-            for hand in own.iter_mut().flatten() {
-                let Some(has) = hand.has else { continue };
-                if hand.pins.lost().is_some() || hand.is_shorted(now) {
-                    board.keep(has.place, None);
-                }
-                if board.of(has.place).is_none() {
-                    hand.rest();
-                }
-            }
-            for (place, (_, pin, _)) in PINS.iter().enumerate() {
-                let Some(Kept { does, .. }) = board.of(place) else { continue };
-                let is_its = |hand: &&mut Hand<'_, P>| hand.has.is_some_and(|has| has.place == place);
-                let is_free = |hand: &&mut Hand<'_, P>| hand.has.is_none();
-                let hand = match own.iter_mut().flatten().find(is_its) {
-                    Some(hand) => Some(hand),
-                    None => own.iter_mut().flatten().find(is_free),
-                };
-                let set = hand.map_or(Err(NotSet::InUse), |hand| hand.set(place, *pin, does, permit.as_ref(), now));
-                if set.is_err() {
-                    board.keep(place, None);
-                }
-            }
-            if board.effect() != Some(Effect::Sends) {
-                // The next one who drives a pin asks for a yes of its own.
-                permit = None;
-            }
-            let has = own.iter().flatten().filter_map(|hand| hand.has).fold(0, |all, has| all | has.pin.bit());
-            if board.taken.replace(has) & !has != 0 {
-                self.wake_host();
-            }
-
-            let mut next = (has != 0).then_some(NEXT_LOOK);
-            for (number, door, step) in board.steps() {
-                let Step::Allowed(ask) = step else { continue };
-                let is_kept = |place| board.of(place).is_some_and(|kept| kept.door == number);
-                door.go_to(Step::Done(match ask {
-                    Ask::Set(place, _) if is_kept(place) => Ok(true),
-                    Ask::Read(place) if is_kept(place) => {
-                        let mut hands = own.iter().flatten();
-                        let hand = hands.find(|hand| hand.has.is_some_and(|has| has.place == place));
-                        let is_high = hand.and_then(|hand| Some(hand.pins.is_high(hand.has?.pin)));
-                        is_high.ok_or(NotSet::InUse)
-                    }
-                    Ask::Set(..) | Ask::Read(_) => Err(NotSet::InUse),
-                    Ask::HasPower => Ok(power.supply() == Supply::On),
-                    Ask::Power { .. } if power.supply() == Supply::On => Ok(true),
-                    // The shell turns them on, and sees it when they fail.
-                    Ask::Power { .. } => {
-                        next = Some(NEXT_LOOK_AT_POWER);
-                        continue;
-                    }
-                }));
-            }
+            let next = hands.look(self, power, now);
             let mut is_called = false;
             poll_fn(|cx: &mut Context<'_>| {
                 if core::mem::replace(&mut is_called, true) {
                     return Poll::Ready(());
                 }
-                board.keeper.register(cx.waker());
+                self.pins.keeper.register(cx.waker());
                 next.map_or(Poll::Pending, |after| clock.poll_until(cx, now + after))
             })
             .await;

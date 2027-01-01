@@ -2,7 +2,7 @@
 
 use crate::{
     oxi::{Operation, Request},
-    wire::Reader,
+    said::Reader,
 };
 
 impl<'a> Request<'a> {

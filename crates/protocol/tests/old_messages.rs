@@ -5,7 +5,7 @@
 use oxiflipper_protocol::{
     Frame, Inbox, Outbox, app, desktop, gpio, gui,
     pb::{CommandStatus, HeardMain, HeardMainContent as Heard, SaidMain, SaidMainContent as Said},
-    property, read, storage, system,
+    property, storage, system,
 };
 
 /// What is in `old_messages.txt`, in the same order.
@@ -308,9 +308,7 @@ fn every_old_message_is_that_of_momentum() {
                     assert_eq!(inbox.feed(&[*byte]), 1, "{text}");
                 }
                 let Frame::Whole(frame) = inbox.frame() else { panic!("{text}: {:?}", inbox.frame()) };
-                let mut main = HeardMain::default();
-                assert_eq!(read(frame, &mut main), Ok(()), "{text}");
-                assert_eq!(main, expected, "{text}");
+                assert_eq!(HeardMain::read(frame), Ok(expected), "{text}");
             }
             Message::Said(main) => {
                 let mut outbox = Outbox::new();

@@ -24,7 +24,7 @@ pub fn types(definitions: &Definitions) -> Result<String, Box<dyn Error>> {
          //! Made by `cargo protocol` from `crates/protocol/proto`. Change those files, and not this one.\n\n\
          // A match says each field, also where there is one.\n#![allow(clippy::single_match)]\n\n\
          use oxiflipper_stays::Stays;\n\n\
-         use crate::{Knows, wire::{Broken, Choice, Shape, Written, Kept, Nothing, Read, Reader, Slot, Write, Writer, fields}};\n\n",
+         use crate::{Knows, said::{Choice, Flat, Form, Reader, Said, Shape, count, forms}, wire::{Broken, Kept, Nothing, Value, Write, Writer, Written, fields}};\n\n",
     );
     for (package, files) in definitions.packages() {
         writeln!(out, "pub mod {} {{\nuse super::*;\n", module(&package))?;
@@ -222,7 +222,7 @@ impl Device<'_> {
         self.numbers(out, message, &name, kinds)
     }
 
-    /// The number of each field by its name, and what each has to be, for what reads and writes a message without its type.
+    /// The number of each field by its name, for what reads and writes a message without its type.
     fn numbers(
         &self,
         out: &mut String,
@@ -248,26 +248,43 @@ impl Device<'_> {
         for field in &fields {
             writeln!(out, "pub const {}: u32 = {};", field.name().to_uppercase(), field.number())?;
         }
-        let is_flat = choice_in(message).is_none() && !fields.iter().any(FieldDescriptor::is_list);
-        if kinds.is_heard && is_flat {
-            out.push_str(
-                "/// What they have to be, from that of number 1 on.\npub const FIELDS: &'static [Shape] = &[\n",
-            );
-            let mut next = 1;
-            for field in &fields {
-                out.push_str(&"Shape::Unknown,\n".repeat((field.number() - next) as usize));
-                writeln!(out, "{},", self.flat(field)?)?;
-                next = field.number() + 1;
-            }
-            out.push_str("];\n");
-        }
         out.push_str("}\n\n");
         Ok(())
     }
 
-    fn flat(&self, field: &FieldDescriptor) -> Result<String, Box<dyn Error>> {
+    /// What the fields of a message are, and how its type gets them from what the table found.
+    fn flat(&self, out: &mut String, name: &str, life: &str, own: &[FieldDescriptor]) -> Result<(), Box<dyn Error>> {
+        let mut fields: Vec<_> = own.iter().collect();
+        fields.sort_by_key(|field| field.number());
+        writeln!(out, "impl<'a> Flat<'a> for {name}{life} {{\nconst FIELDS: &'static [Shape] = &[")?;
+        let mut next = 1;
+        for field in &fields {
+            out.push_str(&"Shape::Unknown,\n".repeat((field.number() - next) as usize));
+            writeln!(out, "{},", self.shape(field)?)?;
+            next = field.number() + 1;
+        }
+        out.push_str("];\n\nfn of(said: Said<'a, '_>) -> Self {\nSelf {\n");
+        for field in own {
+            let getter = match field.kind() {
+                Kind::Bool => "is",
+                Kind::Int32 => "signed",
+                Kind::String => "text",
+                Kind::Bytes => "bytes",
+                Kind::Enum(_) => "choice",
+                Kind::Message(_) => "message",
+                _ if is_optional(field) => "optional",
+                _ => "number",
+            };
+            writeln!(out, "{}: said.{getter}({}),", identifier(field.name()), field.number())?;
+        }
+        out.push_str("}\n}\n}\n\n");
+        Ok(())
+    }
+
+    fn shape(&self, field: &FieldDescriptor) -> Result<String, String> {
         let most = most(self.definitions, field);
         Ok(match field.kind() {
+            _ if field.is_list() => return Err(format!("{}: a device has no room to read a list", field.full_name())),
             Kind::Bool => "Shape::Bool".into(),
             Kind::Int32 => "Shape::Int32".into(),
             Kind::Uint32 => "Shape::Uint32".into(),
@@ -275,14 +292,15 @@ impl Device<'_> {
             Kind::Bytes => format!("Shape::Bytes({most})"),
             Kind::Enum(kind) => {
                 let largest = kind.values().map(|value| value.number()).max().unwrap_or(0);
-                let has_all = (0..=largest).all(|number| kind.get_value(number).is_some());
-                if has_all { format!("Shape::Choice({largest})") } else { "Shape::Unknown".into() }
+                if (0..=largest).any(|number| kind.get_value(number).is_none()) {
+                    return Err(format!("{}: a number before {largest} has no name", field.full_name()));
+                }
+                format!("Shape::Choice({largest})")
             }
-            Kind::Message(message) if is_empty(&message) || choice_in(&message).is_some() => "Shape::Unknown".into(),
-            Kind::Message(message) => {
+            Kind::Message(message) if choice_in(&message).is_none() => {
                 format!("Shape::Message({}{}::FIELDS)", prefix(field, message.package_name()), type_name(&message))
             }
-            _ => "Shape::Unknown".into(),
+            kind => return Err(format!("{}: a device does not read a {kind:?}", field.full_name())),
         })
     }
 
@@ -336,16 +354,31 @@ impl Device<'_> {
             out.push_str("}\n}\n\n");
         }
 
-        if kinds.is_heard {
-            writeln!(out, "{}", reader(name, &life))?;
-            for field in &own {
-                writeln!(out, "{} => {},", field.number(), slot(self.definitions, field)?)?;
+        match &choice {
+            None if kinds.is_heard => self.flat(out, name, &life, &own)?,
+            Some(choice) if kinds.is_heard => {
+                writeln!(
+                    out,
+                    "impl<'a> {name}{life} {{\n/// Reads all of one by its type, for a computer. A device reads it by a table.\n\
+                     pub fn read(bytes: &'a [u8]) -> Result<Self, Broken> {{\nlet mut own = Self::default();\n\
+                     for field in fields(bytes) {{\nlet (number, value) = field?;\nmatch number {{"
+                )?;
+                for field in &own {
+                    let value = match field.kind() {
+                        Kind::Bool => "value.number()? != 0",
+                        Kind::Uint32 => "value.uint32()?",
+                        Kind::Enum(_) => "Choice::of(value.uint32()?)",
+                        kind => return Err(format!("{}: {kind:?} beside a choice", field.full_name()).into()),
+                    };
+                    writeln!(out, "{} => own.{} = {value},", field.number(), identifier(field.name()))?;
+                }
+                let (own, kind) = (identifier(choice.name()), choice_type(choice));
+                writeln!(
+                    out,
+                    "_ => if let Some(one) = {kind}::take(number, value)? {{ own.{own} = one; }},\n}}\n}}\nOk(own)\n}}\n}}\n"
+                )?;
             }
-            match &choice {
-                Some(choice) => writeln!(out, "_ => self.{}.slot(number),", identifier(choice.name()))?,
-                None => out.push_str("_ => Slot::Unknown,\n"),
-            }
-            out.push_str("}\n}\n}\n\n");
+            _ => {}
         }
         Ok(())
     }
@@ -408,28 +441,38 @@ impl Device<'_> {
             out.push_str("};\nto.message(number, message);\n}\n}\n\n");
         }
 
-        if kinds.is_heard && is_request {
-            out.push_str(
-                "impl<'a> Read<'a> for Request<'a> {\nfn slot(&mut self, number: u32) -> Slot<'_, 'a> {\n\
-                 let Some(operation) = Operation::of(number) else { return Slot::Unknown };\n\
-                 *self = Self::Unread(operation, &[], Reader::HERE);\n\
-                 match self {\nSelf::Unread(_, bytes, _) => Slot::Bytes(bytes, usize::MAX),\n_ => Slot::Unknown,\n}\n\
-                 }\n}\n\n",
-            );
-        } else if kinds.is_heard {
-            writeln!(out, "{}", reader(name, &life))?;
+        if kinds.is_heard {
+            let is_all = choice.parent_message().fields().all(|field| choice_of(&field).is_some());
+            writeln!(out, "impl<'a> {name}{life} {{")?;
+            if is_all {
+                out.push_str(
+                    "/// Reads all of one by its type, for a computer. A device reads it by a table.\n\
+                     pub fn read(bytes: &'a [u8]) -> Result<Self, Broken> {\nlet mut own = Self::default();\n\
+                     for field in fields(bytes) {\nlet (number, value) = field?;\n\
+                     if let Some(one) = Self::take(number, value)? { own = one; }\n}\nOk(own)\n}\n\n",
+                );
+            }
+            out.push_str("fn take(number: u32, value: Value<'a>) -> Result<Option<Self>, Broken> {\n");
+            if is_request {
+                out.push_str(
+                    "let Some(operation) = Operation::of(number) else { return Ok(None) };\n\
+                     Ok(Some(Self::unread(operation, value.bytes(usize::MAX)?)))\n}\n}\n\n",
+                );
+                return Ok(());
+            }
+            out.push_str("Ok(Some(match number {\n");
             for field in &fields {
-                let (number, variant) = (field.number(), pascal(field.name()));
-                match is_empty(&message_of(field)?) {
-                    true => writeln!(out, "{number} => {{ *self = Self::{variant}; Slot::Nothing }}")?,
-                    false => writeln!(
-                        out,
-                        "{number} => {{ *self = Self::{variant}(Default::default()); \
-                         match self {{ Self::{variant}(message) => Slot::Message(message), _ => Slot::Unknown }} }}"
-                    )?,
+                let (number, variant, inner) = (field.number(), pascal(field.name()), message_of(field)?);
+                match is_empty(&inner) {
+                    true => writeln!(out, "{number} => {{ value.nothing()?; Self::{variant} }}")?,
+                    false => {
+                        let own = if is_split(&inner) { kinds.named(&type_name(&inner)) } else { type_name(&inner) };
+                        let path = path(field, &own, "");
+                        writeln!(out, "{number} => Self::{variant}({path}::read(value.bytes(usize::MAX)?)?),")?;
+                    }
                 }
             }
-            out.push_str("_ => Slot::Unknown,\n}\n}\n}\n\n");
+            out.push_str("_ => return Ok(None),\n}))\n}\n}\n\n");
         }
         Ok(())
     }
@@ -509,8 +552,19 @@ impl Device<'_> {
         for operation in &operations {
             writeln!(out, "{},", operation.field.number())?;
         }
+        out.push_str("];\nconst FIELDS: &[&[Shape]] = &[\n");
+        for operation in &operations {
+            match is_empty(&operation.request) {
+                true => out.push_str("&[],\n"),
+                false => writeln!(out, "{}::FIELDS,", type_name(&operation.request))?,
+            }
+        }
+        out.push_str(
+            "];\n/// What the fields of each have to be, in their order.\npub(crate) const FORMS: &[Form] = {\n\
+             static FORMS: [Form; count(Operation::FIELDS)] = forms(Operation::FIELDS);\n&FORMS\n};\n",
+        );
         let names: String = operations.iter().map(|operation| operation.name.as_str()).collect();
-        writeln!(out, "];\n/// All of the names, one after the other.\nconst NAMES: &str = {names:?};\n")?;
+        writeln!(out, "/// All of the names, one after the other.\nconst NAMES: &str = {names:?};\n")?;
         out.push_str(OF_A_ROW);
 
         out.push_str(
@@ -555,24 +609,19 @@ impl Device<'_> {
              /// Reads the fields of one that `K` knows. Another one stays as it is, and so does one that was read.\n\
              pub fn read_for<K: Knows>(self) -> Result<Self, Broken> {\n\
              let Self::Unread(operation, bytes, reader) = self else { return Ok(self) };\n\
-             let mut request = self;\n\
-             if let Some(message) = request.begin::<K>(operation) { reader.read(bytes, message)?; }\n\
-             Ok(request)\n}\n\n\
-             /// An empty one of this operation, and its message when it has one.\n\
-             fn begin<K: Knows>(&mut self, operation: Operation) -> Option<&mut dyn Read<'a>> {\n",
+             let places = &reader.read(operation, bytes)?;\n\
+             let said = Said { message: bytes, places };\n",
         );
         for operation in &operations {
             let name = pascal(operation.field.name());
-            writeln!(out, "if {} && matches!(operation, Operation::{name}) {{", known(&name))?;
-            match is_empty(&operation.request) {
-                true => writeln!(out, "*self = Self::{name};\n}}")?,
-                false => writeln!(
-                    out,
-                    "*self = Self::{name}(Default::default());\nif let Self::{name}(message) = self {{ return Some(message); }}\n}}"
-                )?,
-            }
+            let carried = if is_empty(&operation.request) { "" } else { "(Flat::of(said))" };
+            let known = known(&name);
+            writeln!(
+                out,
+                "if {known} && matches!(operation, Operation::{name}) {{ return Ok(Self::{name}{carried}); }}"
+            )?;
         }
-        out.push_str("None\n}\n}\n\n");
+        out.push_str("Ok(self)\n}\n}\n\n");
         Ok(())
     }
 }
@@ -593,12 +642,12 @@ fn enumeration(out: &mut String, kind: &EnumDescriptor) -> fmt::Result {
         let default = if value.number() == 0 { "#[default]\n" } else { "" };
         writeln!(out, "{default}{} = {},", pascal(value.name()), value.number())?;
     }
-    writeln!(out, "}}\n\nimpl Choice for {name} {{\nfn choose(&mut self, number: u32) -> bool {{")?;
-    out.push_str("*self = match number {\n");
-    for value in &values {
+    writeln!(out, "}}\n\nimpl Choice for {name} {{\nfn of(number: u32) -> Self {{\nmatch number {{")?;
+    for value in values.iter().filter(|value| value.number() != 0) {
         writeln!(out, "{} => Self::{},", value.number(), pascal(value.name()))?;
     }
-    writeln!(out, "_ => return false,\n}};\ntrue\n}}\n}}\n")
+    out.push_str("_ => Self::default(),\n}\n}\n}\n\n");
+    Ok(())
 }
 
 fn field_type(definitions: &Definitions, field: &FieldDescriptor) -> String {
@@ -631,32 +680,6 @@ fn most(definitions: &Definitions, field: &FieldDescriptor) -> String {
         0 => "usize::MAX".to_owned(),
         most => most.to_string(),
     }
-}
-
-/// The start of what says where each field goes.
-fn reader(name: &str, life: &str) -> String {
-    format!(
-        "impl<'a> Read<'a> for {name}{life} {{\nfn slot(&mut self, number: u32) -> Slot<'_, 'a> {{\nmatch number {{"
-    )
-}
-
-fn slot(definitions: &Definitions, field: &FieldDescriptor) -> Result<String, String> {
-    let (to, most) = (format!("self.{}", identifier(field.name())), most(definitions, field));
-    Ok(match field.kind() {
-        _ if field.is_list() => return Err(format!("{}: a device has no room to read a list", field.full_name())),
-        Kind::Bool => format!("Slot::Bool(&mut {to})"),
-        Kind::Int32 => format!("Slot::Int32(&mut {to})"),
-        Kind::String => format!("Slot::Text(&mut {to}, {most})"),
-        Kind::Bytes => format!("Slot::Bytes(&mut {to}, {most})"),
-        Kind::Enum(_) => format!("Slot::Choice(&mut {to})"),
-        Kind::Message(message) if is_only_choice(&message) => {
-            format!("{{ {to} = Default::default(); Slot::Message(&mut {to}) }}")
-        }
-        Kind::Message(_) => format!("Slot::Message({to}.insert(Default::default()))"),
-        Kind::Uint32 if is_optional(field) => format!("Slot::Uint32({to}.insert(0))"),
-        Kind::Uint32 => format!("Slot::Uint32(&mut {to})"),
-        kind => return Err(format!("{}: a device does not read a {kind:?}", field.full_name())),
-    })
 }
 
 /// Writes a field. One that starts with a dot is called on the writer, and the others are whole statements.

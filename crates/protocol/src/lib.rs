@@ -12,13 +12,15 @@ mod detail;
 mod frame;
 mod knows;
 mod messages;
+mod said;
 mod wire;
 
 pub use detail::{Detail, KeptDetail};
 pub use frame::{Envelope, Frame, Full, Inbox, LARGEST, Letter, Outbox};
 pub use knows::{Everyone, Knows, Operations};
 pub use messages::*;
-pub use wire::{Broken, Choice, Kept, Read, Shape, Slot, Value, Write, Writer, Written, fields, key, read, value};
+pub use said::{Choice, Flat, Form, INSIDE, Places, Said, Shape, after, count, forms, is_same, part, place};
+pub use wire::{Broken, Kept, Value, Write, Writer, Written, fields, key, value};
 
 /// How long a program that the person stopped with Back can do no more than read, in milliseconds. It is what
 /// `again_after_ms` of a `STOPPED_BY_PERSON` starts from, on every link and on the display.
