@@ -57,8 +57,11 @@ const ROOM_TO_ANSWER: usize = 400;
 const WAYS: usize = 5;
 /// How many bytes a picture for the display has: 128 by 64 dots, row by row, with the first dot in the lowest bit.
 pub const PICTURE: usize = 1024;
-const KEYS: [InputKey; 6] =
+/// The keys, and what happens to one, by the numbers that a program gives them.
+pub const KEYS: [InputKey; 6] =
     [InputKey::Up, InputKey::Down, InputKey::Right, InputKey::Left, InputKey::Ok, InputKey::Back];
+pub const TOUCHES: [InputType; 5] =
+    [InputType::Press, InputType::Release, InputType::Short, InputType::Long, InputType::Repeat];
 
 /// How many programs can be paired. The person removes one to make room.
 pub const MOST_PAIRINGS: usize = 8;
@@ -115,6 +118,11 @@ pub struct Ticket {
     /// No two tickets have the same.
     serial: u32,
     session: SessionId,
+}
+
+impl Ticket {
+    /// Nobody waits for it.
+    pub const NONE: Self = Self { serial: 0, session: SessionId::NONE };
 }
 
 impl PartialEq for Ticket {
@@ -1290,7 +1298,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
         serial: 0,
         boot: 0,
         areas: Areas::NONE,
-        ticket: Ticket { serial: 0, session: SessionId::NONE },
+        ticket: Ticket::NONE,
         number: 0,
         at: 0,
         command: 0,

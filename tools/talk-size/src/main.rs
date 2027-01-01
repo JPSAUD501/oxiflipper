@@ -27,13 +27,12 @@ use oxiflipper_device::{
     Card, Device, End, Facts, Light, LogLevel, Memory, Messages, Moment, NotOpen, Power, PowerDebug, Rail, Setting,
     Still, Task, Unpacked,
 };
-use oxiflipper_link::{Area, Areas, Link, Manners, PICTURE, Room, SessionId, Ticket, Token};
+use oxiflipper_link::{Area, Areas, Heard, Link, Manners, PICTURE, Room, SessionId, Ticket, Token};
 use oxiflipper_ports::Links;
 use oxiflipper_programs::{Known as Peers, Programs, Ringer, Taken, Typist, World, mirror};
 use oxiflipper_protocol::{
     gui::{InputKey, InputType},
     oxi::{ActorWay, StatusResult},
-    pb::HeardMainContent,
 };
 use oxiflipper_storage::{Block, Blocks, Entry, Fault, Format, Place, Stamp, Storage, sd};
 use oxiflipper_ui::{Shell, Told};
@@ -274,8 +273,8 @@ impl World for Chip {
     fn links(&self) -> &dyn Links {
         anything()
     }
-    fn old(&mut self, _: Ticket, asked: &HeardMainContent<'_>, _: bool) -> Taken {
-        if Messages::<2>::takes(asked) { Taken::Kept } else { Taken::Not }
+    fn old(&mut self, _: Ticket, asked: &Heard<'_>, _: bool) -> Taken {
+        if Messages::<2>::takes(asked.number()) { Taken::Kept } else { Taken::Not }
     }
     fn abandon(&mut self, _: Ticket) {}
     fn release(&mut self, key: InputKey) {
