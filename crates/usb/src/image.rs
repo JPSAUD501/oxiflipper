@@ -2,11 +2,13 @@
 
 use core::{
     cell::{Cell, RefCell},
+    future::poll_fn,
+    pin::Pin,
     task::{Context, Poll},
 };
 
-use embassy_futures::select::{Either3, select3};
-use embassy_time::{Duration, Instant, Timer};
+use embassy_futures::select::{Either, select};
+use embassy_time::{Duration, Instant};
 use oxiflipper_design::Text;
 use oxiflipper_hid::{DiskIdentity, Name, UsbIdentity};
 use oxiflipper_ports::{
@@ -18,6 +20,7 @@ use oxiflipper_storage::Error;
 use crate::{
     By, Claim, Disk, DiskNumber, Ended, State, User, Users,
     disk::{BLOCK, Blocks},
+    has_passed,
 };
 
 /// How often to look whether the card is still there. The one who has the card notices it as often.
@@ -145,9 +148,9 @@ impl Loan<'_> {
         &self,
         disk: &mut Disk<'_>,
         file: &mut impl ImageFile,
-        is_there: impl Fn() -> bool,
+        is_there: &dyn Fn() -> bool,
         buffer: &mut [u8],
-        is_recalled: impl Future<Output = ()>,
+        mut is_recalled: Pin<&mut dyn Future<Output = ()>>,
     ) {
         let (fault, last_use) = (Cell::new(None), Cell::new(Some(Instant::now())));
         let is_read_only = self.wish.is_read_only || file.is_read_only();
@@ -164,22 +167,33 @@ impl Loan<'_> {
                 last_use.set(Some(Instant::now()));
             }
         };
-        let watching = async {
-            while fault.get().is_none() && is_there() {
-                Timer::after(LOOK).await;
+        let (mut has_to_end, mut leaves_at) = (false, None);
+        let watching = poll_fn(|cx| {
+            let now = Instant::now();
+            has_to_end = has_to_end || is_recalled.as_mut().poll(cx).is_ready();
+            if has_to_end && last_use.get().is_some_and(|last| has_passed(cx, last + QUIET)) {
+                return Poll::Ready(None);
             }
-            Timer::after(FAREWELL).await;
-            End::File(fault.get().unwrap_or(Error::Gone))
-        };
-        let finishing = async {
-            is_recalled.await;
-            while last_use.get().is_none_or(|last| last.elapsed() < QUIET) {
-                Timer::after(QUIET / 10).await;
+            if leaves_at.is_none() && (fault.get().is_some() || !is_there()) {
+                leaves_at = Some(now + FAREWELL);
             }
+            match leaves_at {
+                Some(at) if has_passed(cx, at) => Poll::Ready(Some(End::File(fault.get().unwrap_or(Error::Gone)))),
+                Some(_) => Poll::Pending,
+                // It is looked at again then.
+                None => {
+                    has_passed(cx, now + LOOK);
+                    Poll::Pending
+                }
+            }
+        });
+        // In this order the one that watches knows what was just done.
+        let end = match select(serving, watching).await {
+            Either::First(end) => Some(end),
+            Either::Second(end) => end,
         };
-        match select3(finishing, serving, watching).await {
-            Either3::First(()) => {}
-            Either3::Second(end) | Either3::Third(end) => self.change(|table| table.end = Some(end)),
+        if end.is_some() {
+            self.change(|table| table.end = end);
         }
     }
 

@@ -16,7 +16,7 @@ use core::{
 };
 
 use cortex_m::interrupt::free;
-use embassy_futures::select::select;
+use embassy_futures::select::{Either3, select, select3};
 use embassy_stm32::{
     Peri, interrupt,
     interrupt::InterruptExt,
@@ -632,13 +632,14 @@ pub async fn command_line<Role: Copy>(
     stage.play(&room, pin!(sessions)).await;
 }
 
-/// The command line on the first of two ports. It is not there while the device is locked, if the person did not allow it
-/// then.
+/// Until the role is recalled. When it has the command line on a port beside its own, that is there for so long, but not
+/// while the device is locked, if the person did not allow it then. Its session ends as at [`command_line`].
 pub async fn beside<Role: Copy>(
     users: &Users<Role>,
-    port: &mut Serial<'_>,
+    port: Option<&mut Serial<'_>>,
     session: impl AsyncFn(&mut Serial<'_>, &Guest<'_, Role>),
-) -> ! {
+) {
+    let Some(port) = port else { return users.recalled().await };
     loop {
         let session = async |port: &mut Serial<'_>| session(port, &users.guest()).await;
         select(port.serve(session), users.dismissed()).await;
@@ -651,7 +652,9 @@ pub async fn beside<Role: Copy>(
                 }
             }
         };
-        select(users.opened(), refuse).await;
+        if let Either3::First(()) = select3(users.recalled(), users.opened(), refuse).await {
+            return;
+        }
     }
 }
 

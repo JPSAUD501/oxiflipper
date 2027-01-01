@@ -8,12 +8,12 @@
 
 use core::{
     cell::Cell,
-    future::{pending, poll_fn},
+    future::poll_fn,
     pin::pin,
     task::{Context, Poll, ready},
 };
 
-use embassy_futures::select::{Either, select, select3};
+use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_bridge::{Came, Lost, Own, START, Tally, Wire};
 use oxiflipper_header::{Line, Parts, Pin};
@@ -127,14 +127,10 @@ impl<C: CommandLine> Role for Adapter<C> {
                 let mut ports = Serial::both(&room);
                 let [first, second] = &mut ports;
                 let (own, other) = if is_second { (second, Some(first)) } else { (first, None) };
-                let console = async {
-                    let Some(port) = other else { pending().await };
-                    let session = async |port: &mut Serial<'_>, guest: &Guest<'_>| {
-                        self.command_line.session(port, guest).await;
-                    };
-                    usb::beside(self.users, port, session).await
+                let session = async |port: &mut Serial<'_>, guest: &Guest<'_>| {
+                    self.command_line.session(port, guest).await;
                 };
-                select3(self.users.recalled(), self.adapt(own), console).await;
+                select(self.adapt(own), usb::beside(self.users, other, session)).await;
                 // What came from the pins last still arrives, if somebody listens.
                 usb::settle(&mut ports).await;
             };

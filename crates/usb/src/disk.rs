@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::cell::Cell;
+use core::{
+    cell::Cell,
+    future::poll_fn,
+    task::{Context, Poll, ready},
+};
 
 use embassy_futures::{join::join, select::select};
 use embassy_time::{Duration, Timer};
@@ -104,6 +108,8 @@ enum Job {
 struct Outcome {
     status: u8,
     rest: u32,
+    /// What the computer gets before it hears that: so much of the answer.
+    says: Option<usize>,
 }
 
 const WENT_WELL: u8 = 0;
@@ -241,7 +247,7 @@ impl Command {
         Some(Self { tag: *tag, length, is_answer, drive: *drive, bytes: *bytes.first_chunk()? })
     }
 
-    fn ends(&self, Outcome { status, rest }: Outcome) -> [u8; 13] {
+    fn ends(&self, Outcome { status, rest, .. }: Outcome) -> [u8; 13] {
         let ([t0, t1, t2, t3], [r0, r1, r2, r3]) = (self.tag, rest.to_le_bytes());
         [b'U', b'S', b'B', b'S', t0, t1, t2, t3, r0, r1, r2, r3, status]
     }
@@ -279,12 +285,11 @@ impl<'d> Disk<'d> {
                 _ => Err(Sense::NO_SUCH_DRIVE),
             };
             let is_last = matches!((&job, command.length), (Ok(Job::Eject), 0));
-            let outcome = self.carry_out(&command, job, answer, blocks, buffer).await?;
-            if outcome.status == FAILED && command.is_answer && command.length > 0 {
-                // Or the computer would take how it went for the rest of the answer.
-                self.line.write(TO_COMPUTER, &[]).await?;
+            let outcome = self.carry_out(&command, job, blocks, buffer).await?;
+            if let Some(count) = outcome.says {
+                self.say(&answer[..count]).await?;
             }
-            self.line.write(TO_COMPUTER, &command.ends(outcome)).await?;
+            self.say(&command.ends(outcome)).await?;
             if is_last {
                 return Ok(());
             }
@@ -295,7 +300,6 @@ impl<'d> Disk<'d> {
         &self,
         command: &Command,
         job: Result<Job, Sense>,
-        answer: &[u8],
         blocks: &mut impl Blocks,
         buffer: &mut [u8],
     ) -> Result<Outcome, Gone> {
@@ -311,32 +315,33 @@ impl<'d> Disk<'d> {
             Ok(Job::Write { .. }) => is_answer,
             _ => false,
         };
-        if is_wrong_way && length > 0 {
-            return Ok(Outcome { status: WRONG_WAY, rest: length });
-        }
-        match job {
-            Ok(Job::Nothing | Job::Eject) if length == 0 => Ok(Outcome { status: WENT_WELL, rest: 0 }),
-            Ok(Job::Nothing | Job::Eject) => Ok(self.failed(Sense::WRONG_FIELD, length)),
+        let failed = |why, rest| {
+            self.state.sense.set(why);
+            // Or the computer would take how it went for the rest of the answer.
+            Outcome { status: FAILED, rest, says: (is_answer && length > 0).then_some(0) }
+        };
+        let (first, count, is_read) = match job {
+            _ if is_wrong_way && length > 0 => return Ok(Outcome { status: WRONG_WAY, rest: length, says: None }),
+            Ok(Job::Nothing | Job::Eject) if length > 0 => return Ok(failed(Sense::WRONG_FIELD, length)),
+            Ok(Job::Nothing | Job::Eject) => return Ok(Outcome { status: WENT_WELL, rest: 0, says: None }),
             Ok(Job::Say(count)) => {
                 let count = count.min(length as usize);
-                let rest = length - count as u32;
-                if length > 0 {
-                    self.line.write(TO_COMPUTER, &answer[..count]).await?;
-                }
-                Ok(Outcome { status: WENT_WELL, rest })
+                let says = (length > 0).then_some(count);
+                return Ok(Outcome { status: WENT_WELL, rest: length - count as u32, says });
             }
-            Ok(Job::Read { first, count }) => self.move_blocks(first, count, true, blocks, buffer).await,
-            Ok(Job::Write { first, count }) => self.move_blocks(first, count, false, blocks, buffer).await,
-            Err(why) => Ok(self.failed(why, length)),
-        }
+            Ok(Job::Read { first, count }) => (first, count, true),
+            Ok(Job::Write { first, count }) => (first, count, false),
+            Err(why) => return Ok(failed(why, length)),
+        };
+        let moved = self.move_blocks(first, count, is_read, blocks, buffer).await?;
+        Ok(match moved {
+            Ok(()) => Outcome { status: WENT_WELL, rest: 0, says: None },
+            Err((why, rest)) => failed(why, rest * BLOCK as u32),
+        })
     }
 
-    fn failed(&self, why: Sense, rest: u32) -> Outcome {
-        self.state.sense.set(why);
-        Outcome { status: FAILED, rest }
-    }
-
-    /// The card and the cable go at the same time, each with its half of the buffer.
+    /// The card and the cable go at the same time, each with its half of the buffer. When the card fails, this is why, and
+    /// how many blocks did not get there.
     async fn move_blocks(
         &self,
         first: u32,
@@ -344,8 +349,7 @@ impl<'d> Disk<'d> {
         is_read: bool,
         blocks: &mut impl Blocks,
         buffer: &mut [u8],
-    ) -> Result<Outcome, Gone> {
-        const SIZE: u32 = BLOCK as u32;
+    ) -> Result<Result<(), (Sense, u32)>, Gone> {
         let half = buffer.len() / BLOCK / 2;
         let (mut coming, rest) = buffer.split_at_mut(half * BLOCK);
         let (mut going, _) = rest.split_at_mut(half * BLOCK);
@@ -353,54 +357,70 @@ impl<'d> Disk<'d> {
         let (mut came, mut waiting) = (0, 0);
         while came < count || waiting > 0 {
             let next = (count - came).min(half as u32);
-            let (into, from) = (&mut coming[..next as usize * BLOCK], &going[..waiting as usize * BLOCK]);
-            let (moved, done) = if is_read {
-                let read = async { if next > 0 { blocks.read(first + came, into).await } else { Ok(()) } };
-                join(self.say(from), read).await
-            } else {
-                let at = first + came - waiting;
-                let write = async { if waiting > 0 { blocks.write(at, from).await } else { Ok(()) } };
-                join(self.hear(into), write).await
+            let (into, from) = (&mut coming[..next as usize * BLOCK], &mut going[..waiting as usize * BLOCK]);
+            let (at, for_card, for_cable) = match is_read {
+                true => (first + came, into, from),
+                false => (first + came - waiting, from, into),
             };
+            let card = async {
+                match is_read {
+                    _ if for_card.is_empty() => Ok(()),
+                    true => blocks.read(at, for_card).await,
+                    false => blocks.write(at, for_card).await,
+                }
+            };
+            let mut moved = 0;
+            let cable = poll_fn(|cx| self.poll_move(cx, is_read, for_cable, &mut moved));
+            let (moved, done) = join(cable, card).await;
             moved?;
             if done.is_err() {
-                let (why, arrived) = match is_read {
-                    true => (Sense::READ_FAILED, came),
-                    false => (Sense::WRITE_FAILED, came - waiting),
-                };
-                if !is_read {
-                    self.pass_over((count - came - next) * SIZE).await?;
+                if is_read {
+                    return Ok(Err((Sense::READ_FAILED, count - came)));
                 }
-                return Ok(self.failed(why, (count - arrived) * SIZE));
+                self.pass_over((count - came - next) * BLOCK as u32).await?;
+                return Ok(Err((Sense::WRITE_FAILED, count - came + waiting)));
             }
             (came, waiting) = (came + next, next);
             core::mem::swap(&mut coming, &mut going);
         }
-        Ok(Outcome { status: WENT_WELL, rest: 0 })
+        Ok(Ok(()))
     }
 
+    /// All of these bytes, of which so many moved.
+    fn poll_move(
+        &self,
+        cx: &mut Context<'_>,
+        is_to_computer: bool,
+        bytes: &mut [u8],
+        moved: &mut usize,
+    ) -> Poll<Result<(), Gone>> {
+        while let Some(rest @ [_, ..]) = bytes.get_mut(*moved..) {
+            *moved += if is_to_computer {
+                let packet = &rest[..rest.len().min(PACKET)];
+                ready!(self.line.poll_write(cx, TO_COMPUTER, packet))?;
+                packet.len()
+            } else {
+                ready!(self.line.poll_read(cx, FROM_COMPUTER, rest))?
+            };
+        }
+        Poll::Ready(Ok(()))
+    }
+
+    /// One packet.
     async fn say(&self, bytes: &[u8]) -> Result<(), Gone> {
-        if bytes.is_empty() {
-            return Ok(());
-        }
-        self.line.write(TO_COMPUTER, bytes).await
-    }
-
-    async fn hear(&self, room: &mut [u8]) -> Result<(), Gone> {
-        let mut at = 0;
-        while let Some(rest @ [_, ..]) = room.get_mut(at..) {
-            at += self.line.read(FROM_COMPUTER, rest).await?;
-        }
-        Ok(())
+        poll_fn(|cx| self.line.poll_write(cx, TO_COMPUTER, bytes)).await
     }
 
     /// What nobody wants has to come all the same.
     async fn pass_over(&self, mut length: u32) -> Result<(), Gone> {
-        while length > 0 {
-            let count = self.line.read(FROM_COMPUTER, &mut []).await?;
-            length = if count < PACKET { 0 } else { length.saturating_sub(count as u32) };
-        }
-        Ok(())
+        poll_fn(|cx| {
+            while length > 0 {
+                let count = ready!(self.line.poll_read(cx, FROM_COMPUTER, &mut []))?;
+                length = if count < PACKET { 0 } else { length.saturating_sub(count as u32) };
+            }
+            Poll::Ready(Ok(()))
+        })
+        .await
     }
 }
 

@@ -6,9 +6,8 @@ use core::{
     task::{Context, Poll},
 };
 
-use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_sync::waitqueue::WakerRegistration;
-use embassy_time::{Duration, Timer};
+use embassy_time::{Duration, Instant};
 use oxiflipper_ccid::{
     ABORT, Atr, CLASS, Command, Commands, FROM_COMPUTER, Message, NEWS, NEWS_MS, PACKET, Reader, Status, Step,
     TO_COMPUTER, asked,
@@ -20,8 +19,9 @@ use oxiflipper_ports::{
 };
 
 use crate::{
-    By, Claim, End, Gone, Kind, Line, RELEASE, Room, Users,
+    By, Claim, Computer, End, Kind, Line, RELEASE, Room, Users,
     device::{Looks, Request, Role},
+    has_passed,
     page::Page,
 };
 
@@ -244,18 +244,6 @@ impl Cards {
         self.change(|Table { reader, outbox, .. }| outbox.put(reader.still_working()));
     }
 
-    async fn until<T>(&self, mut look: impl FnMut(&mut Table) -> Option<T>) -> T {
-        poll_fn(|context| {
-            let table = &mut *self.table.borrow_mut();
-            if let Some(found) = look(table) {
-                return Poll::Ready(found);
-            }
-            table.role.register(context.waker());
-            Poll::Pending
-        })
-        .await
-    }
-
     /// Nobody waits for an answer any more.
     fn starts_over(&self) {
         self.change(|table| {
@@ -306,12 +294,64 @@ impl<'d> CardReader<'d> {
     /// Answers the computer whenever it is there. When this is dropped, a command that the card had is over.
     pub async fn serve(&mut self) -> ! {
         let _end = Quits(self.cards);
+        let mut talk = Talk::NEW;
+        poll_fn(|cx| self.poll_serve(cx, &mut talk)).await
+    }
+
+    fn poll_serve(&self, cx: &mut Context<'_>, talk: &mut Talk) -> Poll<!> {
+        let Self { line, cards } = self;
         loop {
-            self.line.here().await;
-            let (Either::First(Gone) | Either::Second(Gone)) =
-                select(talk(self.line, self.cards), tell_news(self.line, self.cards)).await;
+            if line.watch(cx) != Computer::Here {
+                *talk = Talk::NEW;
+                return Poll::Pending;
+            }
+            if talk.going.is_none() {
+                // An answer goes out before the next message comes in, so there is never more than one.
+                talk.going = cards.table.borrow_mut().outbox.take(&mut talk.packet);
+            }
+            if let Some(length) = talk.going {
+                if line.poll_write(cx, End::to_computer(TO_COMPUTER), &talk.packet[..length]).is_ready() {
+                    (talk.going, talk.asks_at) = (None, None);
+                    continue;
+                }
+            } else if let Poll::Ready(Ok(length)) =
+                line.poll_read(cx, End::from_computer(FROM_COMPUTER), &mut talk.packet)
+            {
+                cards.hear(&talk.packet[..length]);
+                talk.asks_at = None;
+                continue;
+            } else if has_passed(cx, *talk.asks_at.get_or_insert_with(|| Instant::now() + ASKS_FOR_TIME)) {
+                cards.asks_for_time();
+                talk.asks_at = None;
+                continue;
+            }
+            let mut table = cards.table.borrow_mut();
+            talk.news = talk.news.take().or_else(|| table.reader.news());
+            if let Some(news) = &talk.news
+                && line.poll_write(cx, End::to_computer(NEWS), news).is_ready()
+            {
+                talk.news = None;
+                continue;
+            }
+            table.role.register(cx.waker());
+            return Poll::Pending;
         }
     }
+}
+
+/// What moves while a computer is there.
+struct Talk {
+    packet: [u8; PACKET],
+    /// So much of it is on its way to the computer.
+    going: Option<usize>,
+    /// Whether a card is in, on its way too.
+    news: Option<[u8; 2]>,
+    /// The computer said nothing since a while, and then it hears that the card is still at work.
+    asks_at: Option<Instant>,
+}
+
+impl Talk {
+    const NEW: Self = Self { packet: [0; _], going: None, news: None, asks_at: None };
 }
 
 struct Quits<'d>(&'d Cards);
@@ -319,37 +359,6 @@ struct Quits<'d>(&'d Cards);
 impl Drop for Quits<'_> {
     fn drop(&mut self) {
         self.0.starts_over();
-    }
-}
-
-async fn talk(line: &Line<'_>, cards: &Cards) -> Gone {
-    let mut packet = [0; PACKET];
-    loop {
-        // An answer goes out before the next message comes in, so there is never more than one.
-        let next = cards.table.borrow_mut().outbox.take(&mut packet);
-        if let Some(length) = next {
-            if line.write(End::to_computer(TO_COMPUTER), &packet[..length]).await.is_err() {
-                return Gone;
-            }
-            continue;
-        }
-        let read = line.read(End::from_computer(FROM_COMPUTER), &mut packet);
-        let has_answer = cards.until(|table| table.outbox.sent.map(|_| ()));
-        match select3(read, has_answer, Timer::after(ASKS_FOR_TIME)).await {
-            Either3::First(Ok(length)) => cards.hear(&packet[..length]),
-            Either3::First(Err(Gone)) => return Gone,
-            Either3::Second(()) => {}
-            Either3::Third(()) => cards.asks_for_time(),
-        }
-    }
-}
-
-async fn tell_news(line: &Line<'_>, cards: &Cards) -> Gone {
-    loop {
-        let news = cards.until(|table| table.reader.news()).await;
-        if line.write(End::to_computer(NEWS), &news).await.is_err() {
-            return Gone;
-        }
     }
 }
 

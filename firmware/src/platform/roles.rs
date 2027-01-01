@@ -14,17 +14,13 @@ use core::{
     task::{Context, Poll},
 };
 
-use embassy_sync::{
-    blocking_mutex::{Mutex, raw::CriticalSectionRawMutex as Raw},
-    signal::Signal,
-    waitqueue::MultiWakerRegistration,
-};
+use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal, waitqueue::MultiWakerRegistration};
 use embassy_time::{Duration, Instant, Timer, with_deadline};
 use oxiflipper_bluetooth::{Beacon, RootKeys};
 use oxiflipper_ports::{LinkTrouble, Silent, Unkept};
 use oxiflipper_second_core::{
-    About, AppFolder, AppUse, BeaconOf, Book, Claim, Device, Known as Paired, Layout, Me, Role, Roster, Sheet, Shelf,
-    Table, Taken, Trouble, Use, Wish,
+    About, AppFolder, AppUse, BeaconOf, Book, Claim, Device, Known as Paired, Layout, Me, Role, Roster, Shelf, Table,
+    Taken, Trouble, Use, Wish,
 };
 use oxiflipper_storage::Stamp;
 
@@ -43,14 +39,15 @@ const AGAIN_AFTER: Duration = Duration::from_secs(1);
 /// How often a book that the store has no room for yet is given to it again, once a second.
 const TRIES: u32 = 5;
 
+/// Everybody who has a reference to it runs on one executor.
 pub struct Roles {
     bluetooth: &'static Bluetooth,
     random: &'static Random,
     about: About,
-    now: Mutex<Raw, RefCell<Now>>,
+    now: RefCell<Now>,
     /// Something is wanted, or was heard.
-    asked: Signal<Raw, ()>,
-    waiting: Mutex<Raw, RefCell<MultiWakerRegistration<WAITING>>>,
+    asked: Signal<NoopRawMutex, ()>,
+    waiting: RefCell<MultiWakerRegistration<WAITING>>,
 }
 
 struct Now {
@@ -127,9 +124,9 @@ impl Roles {
             bluetooth,
             random,
             about,
-            now: Mutex::new(RefCell::new(now)),
+            now: RefCell::new(now),
             asked: Signal::new(),
-            waiting: Mutex::new(RefCell::new(MultiWakerRegistration::new())),
+            waiting: RefCell::new(MultiWakerRegistration::new()),
         }
     }
 
@@ -285,7 +282,7 @@ impl Roles {
     }
 
     fn look<T>(&self, look: impl FnOnce(&mut Now) -> T) -> T {
-        self.now.lock(|now| look(&mut now.borrow_mut()))
+        look(&mut self.now.borrow_mut())
     }
 
     fn change<T>(&self, change: impl FnOnce(&mut Now) -> T) -> T {
@@ -296,13 +293,13 @@ impl Roles {
 
     /// Once something here is another way than now, also the [`State`].
     pub fn wake_me(&self, cx: &Context<'_>) {
-        self.waiting.lock(|waiting| waiting.borrow_mut().register(cx.waker()));
+        self.waiting.borrow_mut().register(cx.waker());
     }
 
     /// Something is another way for those who wait.
     fn wake(&self) {
         self.look(|now| now.changes = now.changes.checked_add(1).unwrap_or(1));
-        self.waiting.lock(|waiting| waiting.borrow_mut().wake());
+        self.waiting.borrow_mut().wake();
     }
 }
 
@@ -345,6 +342,25 @@ enum Due {
     BeaconRefused,
     /// What is on the sheet changed.
     Paired,
+}
+
+/// Whose pairings.
+#[derive(Clone, Copy)]
+enum Whose<'a> {
+    Book(Book),
+    App(&'a AppFolder),
+}
+
+impl<'a> Whose<'a> {
+    /// The role knows them.
+    fn uses(wish: &'a Wish) -> Option<Self> {
+        wish.app().map(|app| Self::App(&app.folder)).or_else(|| wish.book().map(Self::Book))
+    }
+
+    /// The same, when others can come while it is on.
+    fn pairs_in(wish: &'a Wish) -> Option<Self> {
+        Self::uses(wish).filter(|_| wish.keeps_devices())
+    }
 }
 
 /// What [`Roles::run`] knows.
@@ -412,7 +428,8 @@ impl Owner<'_> {
             Due::BeaconRefused => roles.look(|now| now.is_beacon_refused = true),
             Due::Paired => {
                 let (sheet, _) = self.giver.sheet().await;
-                self.keep_what_paired(self.on, sheet).await;
+                let on = self.on;
+                self.keep(Whose::pairs_in(&on), sheet).await;
                 self.wants_list = true;
             }
         }
@@ -435,11 +452,7 @@ impl Owner<'_> {
             return;
         }
         let Some(role) = wish.role(self.roles.about, ROOM as u16) else { return };
-        let keys = match wish.app() {
-            Some(app) => self.open_app(&app.folder).await,
-            None => self.open(wish.book()).await,
-        };
-        let Some(keys) = keys else {
+        let Some(keys) = self.open(Whose::uses(&wish)).await else {
             Timer::after(AGAIN_AFTER).await;
             return;
         };
@@ -459,46 +472,43 @@ impl Owner<'_> {
         }
         let (sheet, is_new) = self.giver.sheet().await;
         if is_new {
-            self.keep_what_paired(was, sheet).await;
+            self.keep(Whose::pairs_in(&was), sheet).await;
         }
         true
     }
 
-    /// Puts the pairings of a book on the sheet, or none, and gives what they come from. Only while it rests.
-    async fn open(&mut self, book: Option<Book>) -> Option<RootKeys> {
+    /// Puts these pairings on the sheet, or none, and gives what they come from. Only while it rests.
+    async fn open(&mut self, whose: Option<Whose<'_>>) -> Option<RootKeys> {
         let has_card = self.roles.look(|now| now.has_card);
         let (mut known, _) = self.giver.sheet().await;
         let sheet = known.sheet()?;
-        let Some(book) = book else {
-            sheet.fill(0);
-            return self.root_keys().await;
+        let (kept, mut trouble) = match whose {
+            Some(Whose::Book(book)) => self.shelf.open(book, has_card, sheet).await,
+            Some(Whose::App(folder)) => (self.shelf.open_app(folder, has_card, sheet).await, None),
+            None => {
+                sheet.fill(0);
+                (None, None)
+            }
         };
-        let (keys, mut trouble) = self.shelf.open(book, has_card, sheet).await;
-        let keys = match keys {
+        let keys = match kept {
             Some(keys) => keys,
             None => {
                 let keys = self.root_keys().await?;
-                if self.shelf.begin(book, keys, sheet).is_err() {
-                    trouble = Some(Trouble::Unkept(book));
+                match whose {
+                    Some(Whose::Book(book)) if self.shelf.begin(book, keys, sheet).is_err() => {
+                        trouble = Some(Trouble::Unkept(book));
+                    }
+                    Some(Whose::App(_)) => self.shelf.begin_app(keys, sheet),
+                    _ => {}
                 }
                 keys
             }
         };
         drop(known);
         self.say(trouble);
-        self.write(book).await;
-        Some(keys)
-    }
-
-    async fn open_app(&mut self, folder: &AppFolder) -> Option<RootKeys> {
-        let has_card = self.roles.look(|now| now.has_card);
-        let (mut known, _) = self.giver.sheet().await;
-        let sheet = known.sheet()?;
-        if let Some(keys) = self.shelf.open_app(folder, has_card, sheet).await {
-            return Some(keys);
+        if let Some(Whose::Book(book)) = whose {
+            self.write(book).await;
         }
-        let keys = self.root_keys().await?;
-        self.shelf.begin_app(keys, sheet);
         Some(keys)
     }
 
@@ -522,49 +532,37 @@ impl Owner<'_> {
         }
     }
 
-    /// Keeps the pairings of a role that has some, wherever they are kept.
-    async fn keep_what_paired(&mut self, role: Wish, known: Known) {
-        let Some(app) = role.app() else {
-            return self.keep(role.book().filter(|_| role.keeps_devices()), known).await;
-        };
-        if let Some(Err(_)) = self.keep_with(known, |shelf, sheet| shelf.keep_app(&app.folder, sheet)).await {
-            self.say(Some(Trouble::UnkeptOfApp));
-        }
-    }
-
     /// None when there are no random numbers. Keys that somebody could guess protect nobody, so the role waits.
     async fn root_keys(&self) -> Option<RootKeys> {
         let keys = self.roles.random.root_keys().await;
         keys.inspect_err(|fault| defmt::warn!("there are no keys for Bluetooth: {}", fault)).ok()
     }
 
-    /// Keeps an open book, on the device and then on the card.
-    async fn keep(&mut self, book: Option<Book>, known: Known) {
-        let Some(book) = book else { return };
-        match self.keep_with(known, |shelf, sheet| shelf.keep(book, sheet)).await {
-            None | Some(Ok(false)) => {}
-            Some(Ok(true)) => self.write(book).await,
-            Some(Err(_)) => self.say(Some(Trouble::Unkept(book))),
-        }
-    }
-
-    /// Tries `keep` until the store has room for it, or for as long as that is worth it. None when there is no sheet.
-    async fn keep_with(
-        &mut self,
-        mut known: Known,
-        keep: impl Fn(&mut Shelf<'_>, &mut Sheet) -> Result<bool, Unkept>,
-    ) -> Option<Result<bool, Unkept>> {
+    /// Keeps what is on the sheet, a book on the device and then on the card. It tries until the store has room for it, or
+    /// for as long as that is worth it.
+    async fn keep(&mut self, whose: Option<Whose<'_>>, mut known: Known) {
+        let Some(whose) = whose else { return };
         let mut left = TRIES;
-        loop {
-            let kept = keep(&mut self.shelf, known.sheet()?);
+        let kept = loop {
+            let Some(sheet) = known.sheet() else { return };
+            let kept = match whose {
+                Whose::Book(book) => self.shelf.keep(book, sheet),
+                Whose::App(folder) => self.shelf.keep_app(folder, sheet),
+            };
             // The second core waits for it.
             drop(known);
             if kept != Err(Unkept::NotYet) || left == 0 {
-                return Some(kept);
+                break kept;
             }
             left -= 1;
             Timer::after_secs(1).await;
             (known, _) = self.giver.sheet().await;
+        };
+        match (kept, whose) {
+            (Ok(true), Whose::Book(book)) => self.write(book).await,
+            (Ok(_), _) => {}
+            (Err(_), Whose::Book(book)) => self.say(Some(Trouble::Unkept(book))),
+            (Err(_), Whose::App(_)) => self.say(Some(Trouble::UnkeptOfApp)),
         }
     }
 
@@ -616,16 +614,17 @@ impl Owner<'_> {
         if let Some(book) = self.on.book()
             && is_on
             && mem::take(&mut self.wants_list)
-            && let Some(devices) = self.giver.list().await
+            && self.giver.list().await
         {
-            self.take_over(book, &devices, there);
+            self.take_over(book, there);
         }
     }
 
-    fn take_over(&mut self, book: Book, devices: &[Option<Device>], there: Option<Device>) {
-        let date = (self.date)();
+    /// What the second core said last of an open book.
+    fn take_over(&mut self, book: Book, there: Option<Device>) {
+        let (devices, date) = (self.giver.listed(), (self.date)());
         self.roles.look(|now| {
-            let here = now.roster.update(book, devices, there, date);
+            let here = now.roster.update(book, &devices, there, date);
             // Once it was found it stays that one, until it leaves.
             now.here = here.or(now.here.filter(|_| there.is_some()));
         });
@@ -661,20 +660,23 @@ impl Owner<'_> {
         if !self.rest().await {
             return Err(LinkTrouble::Failed);
         }
-        let keys = self.open(Some(paired.book)).await.ok_or(LinkTrouble::Failed)?;
+        let book = Some(Whose::Book(paired.book));
+        let keys = self.open(book).await.ok_or(LinkTrouble::Failed)?;
         // Only the second core can take one out, and it has to run for that. This way nobody finds the device meanwhile.
         self.giver.be(Role::Alone, keys).await;
         self.giver.forget(paired.device);
-        let left = self.giver.list().await;
+        let is_gone = self.giver.list().await && !self.giver.listed().contains(&Some(paired.device));
         if !self.giver.rest().await {
             return Err(LinkTrouble::Failed);
         }
         let (sheet, is_new) = self.giver.sheet().await;
         if is_new {
-            self.keep(Some(paired.book), sheet).await;
+            self.keep(book, sheet).await;
         }
-        let left = left.filter(|left| !left.contains(&Some(paired.device))).ok_or(LinkTrouble::Failed)?;
-        self.take_over(paired.book, &left, None);
+        if !is_gone {
+            return Err(LinkTrouble::Failed);
+        }
+        self.take_over(paired.book, None);
         Ok(())
     }
 

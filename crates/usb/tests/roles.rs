@@ -421,11 +421,7 @@ fn a_security_key_moves_whole_packets() {
 async fn with_desk<R>(cable: &Cable, desk: &LoginDesk, work: impl Future<Output = R>) -> R {
     let room = Room::new(cable, SecurityKeyState);
     let (mut device, key) = (Device::new(&room), SecurityKey::new(&room));
-    let role = async {
-        desk.play(key).await;
-        unreachable!("it plays until it is dropped")
-    };
-    match with(&mut device, select(role, work)).await {
+    match with(&mut device, select(desk.play(key), work)).await {
         Either::First(never) => never,
         Either::Second(result) => result,
     }

@@ -164,11 +164,12 @@ impl<'d> Line<'d> {
 
     /// Ends when the computer has taken all that was written. When nobody listens it may never end.
     pub(crate) async fn settle(&self, end: End) -> Result<(), Gone> {
-        poll_fn(|cx| {
-            self.is_still_here(cx)?;
-            self.wires.poll_taken(cx, end)
-        })
-        .await
+        poll_fn(|cx| self.poll_settle(cx, end)).await
+    }
+
+    pub(crate) fn poll_settle(&self, cx: &mut Context<'_>, end: End) -> Poll<Result<(), Gone>> {
+        self.is_still_here(cx)?;
+        self.wires.poll_taken(cx, end)
     }
 
     pub(crate) fn ring(&self) {

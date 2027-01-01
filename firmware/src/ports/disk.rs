@@ -50,7 +50,8 @@ impl Role for DiskRole {
             let is_there = || matches!(keeper.state(), State::Ready { .. });
             let room = stage.room(DiskState::new(identity, number));
             let (mut disk, mut buffer) = (Disk::new(&room), [0; BUFFER]);
-            let serve = loan.serve(&mut disk, &mut file, is_there, &mut buffer, stage.users.recalled());
+            let recalled = pin!(stage.users.recalled());
+            let serve = loan.serve(&mut disk, &mut file, &is_there, &mut buffer, recalled);
             stage.play(&room, pin!(serve)).await;
         })
     }

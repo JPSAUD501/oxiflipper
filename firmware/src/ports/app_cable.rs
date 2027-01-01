@@ -12,7 +12,7 @@ use core::{
     task::{Context, Poll},
 };
 
-use embassy_futures::select::{select, select3};
+use embassy_futures::select::select;
 use embassy_time::Timer;
 use oxiflipper_app_cable::{
     AppCable, AppSession, AppTerminal, Cable, LeadDesk, Place, Role as AppRole, SessionDesk, TerminalDesk,
@@ -157,18 +157,10 @@ impl<C: CommandLine> Role for AppCableRole<C> {
                 let job = async {
                     let (mut ports, users) = (Serial::both(&room), stage.users);
                     let (first, apps) = ports.split_at_mut(if *is_two { 0 } else { 1 });
-                    let console = async {
-                        match first {
-                            [port] => {
-                                let session = async |port: &mut Serial<'_>, guest: &Guest<'_>| {
-                                    self.command_line.session(port, guest).await;
-                                };
-                                usb::beside(users, port, session).await
-                            }
-                            _ => pending().await,
-                        }
+                    let session = async |port: &mut Serial<'_>, guest: &Guest<'_>| {
+                        self.command_line.session(port, guest).await;
                     };
-                    select3(users.recalled(), desk.serve_ports(apps), console).await;
+                    select(desk.serve_ports(apps), usb::beside(users, first.first_mut(), session)).await;
                     usb::settle(&mut ports).await;
                 };
                 stage.play(&room, pin!(job)).await;

@@ -184,7 +184,9 @@ pub struct Bluetooth {
     pub sleeps: Signal<Raw, bool>,
     /// The sheet is another one. See [`Giver::sheet`].
     pub pairings_changed: Signal<Raw, ()>,
-    devices: Signal<Raw, Devices>,
+    /// The devices that the second core said last.
+    devices: Mutex<Raw, RefCell<Devices>>,
+    listed: Signal<Raw, ()>,
     /// The second core said no to the beacon that it was told last.
     pub beacon_refused: Signal<Raw, ()>,
     /// What is in the next [`Role::Own`].
@@ -233,7 +235,8 @@ impl Bluetooth {
             lamps: Signal::new(),
             sleeps: Signal::new(),
             pairings_changed: Signal::new(),
-            devices: Signal::new(),
+            devices: Mutex::new(RefCell::new([None; _])),
+            listed: Signal::new(),
             beacon_refused: Signal::new(),
             layout: Mutex::new(RefCell::new(Layout::EMPTY)),
             refused: Signal::new(),
@@ -505,11 +508,15 @@ impl Giver {
         self.bluetooth.beacon_refused.reset();
     }
 
-    /// Who is on the sheet. None when the second core does not say.
-    pub async fn list(&mut self) -> Option<Devices> {
-        self.bluetooth.devices.reset();
+    /// Asks who is on the sheet, for [`Giver::listed`]. False when the second core does not say.
+    pub async fn list(&mut self) -> bool {
+        self.bluetooth.listed.reset();
         self.bluetooth.want(|wanted| wanted.once.lists = true);
-        with_timeout(LISTED_WITHIN, self.bluetooth.devices.wait()).await.ok()
+        with_timeout(LISTED_WITHIN, self.bluetooth.listed.wait()).await.is_ok()
+    }
+
+    pub fn listed(&self) -> Devices {
+        self.bluetooth.devices.lock(|devices| *devices.borrow())
     }
 
     /// Takes one from the sheet. [`Giver::list`] says if it did.
@@ -809,9 +816,9 @@ fn hear(bluetooth: &Bluetooth, host: &mut Host, packet: &[u8], is_broken: &mut b
         News::Lamps(lamps) => bluetooth.lamps.signal(lamps),
         News::Sleeps(is_asleep) => bluetooth.sleeps.signal(is_asleep),
         News::Known(known) => {
-            let mut devices = [None; MOST_DEVICES];
-            devices.iter_mut().zip(known).for_each(|(to, device)| *to = Some(device));
-            bluetooth.devices.signal(devices);
+            let mut known = known.into_iter();
+            bluetooth.devices.lock(|devices| devices.borrow_mut().fill_with(|| known.next()));
+            bluetooth.listed.signal(());
         }
         News::Counted(count) => bluetooth.count.signal(count),
         News::Strength(dbm) => bluetooth.strength.signal(dbm),

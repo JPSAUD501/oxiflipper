@@ -246,6 +246,9 @@ impl Table {
     }
 }
 
+/// What else a role does each time.
+type Look<'l> = &'l mut dyn FnMut(&mut Table, &mut Context<'_>);
+
 /// The side of the role. All of it is in one task.
 impl Desk {
     /// These are the channels from now on, and nothing waits on them. A packet has its length.
@@ -262,38 +265,39 @@ impl Desk {
 
     /// Moves what waits on the channels for as long as it runs.
     pub(crate) async fn serve_channels(&self, line: &Line<'_>) -> ! {
-        self.serve(line, |_, _| {}).await
+        self.serve(line, &mut |_, _| {}).await
     }
 
     /// The same, and it tells the app how the computer is. `look` is for what else the computer says, and gets every
     /// change of it.
-    async fn serve(&self, line: &Line<'_>, mut look: impl FnMut(&mut Table, &mut Context<'_>)) -> ! {
+    async fn serve(&self, line: &Line<'_>, look: Look<'_>) -> ! {
         let _end = Leaves(self);
-        poll_fn(|cx| {
-            line.hears_news(cx);
-            let table = &mut *self.0.borrow_mut();
-            table.role.register(cx.waker());
-            // All that waits for a computer goes with it when another one comes.
-            let mut has_news = table.meet(line);
-            look(table, cx);
-            for lane in &mut table.lanes {
-                while line.computer() != Computer::Nobody && lane.goes_on(&mut table.pool, line.wires, cx) {
-                    has_news = true;
-                }
+        poll_fn(|cx| self.move_all(cx, line, look)).await
+    }
+
+    fn move_all(&self, cx: &mut Context<'_>, line: &Line<'_>, look: Look<'_>) -> Poll<!> {
+        line.hears_news(cx);
+        let table = &mut *self.0.borrow_mut();
+        table.role.register(cx.waker());
+        // All that waits for a computer goes with it when another one comes.
+        let mut has_news = table.meet(line);
+        look(table, cx);
+        for lane in &mut table.lanes {
+            while line.computer() != Computer::Nobody && lane.goes_on(&mut table.pool, line.wires, cx) {
+                has_news = true;
             }
-            if has_news {
-                table.app.wake();
-            }
-            Poll::Pending
-        })
-        .await
+        }
+        if has_news {
+            table.app.wake();
+        }
+        Poll::Pending
     }
 
     /// The device is a keyboard, a mouse and media keys for as long as this runs, with what the app presses.
     pub async fn serve_keyboard(&self, keyboard: &mut Keyboard<'_>) -> ! {
         self.lay_out([].into_iter());
         let mut known = None;
-        self.serve(keyboard.line(), |table, cx| {
+        self.serve(keyboard.line(), &mut |table, cx| {
             let lamps = keyboard.lamps();
             if lamps != known {
                 known = lamps;
@@ -315,7 +319,7 @@ impl Desk {
         let ends = ports.iter().map(Serial::ends);
         self.lay_out((0..).zip(ends).flat_map(|(channel, ends)| ends.map(|end| (channel, end, None))));
         let mut known = [None; 2];
-        self.serve(line, |table, _| {
+        self.serve(line, &mut |table, _| {
             for ((known, port), news) in known.iter_mut().zip(&*ports).zip(&mut table.ports) {
                 let wanted = Some(port.signals.wanted());
                 if known.is_some() && *known != wanted {

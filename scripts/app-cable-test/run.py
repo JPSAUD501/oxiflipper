@@ -58,6 +58,13 @@ class Flipper(disks.Device):
         self.took = int(took)
         return heard
 
+    def wait_until_ready(self) -> None:
+        """It makes the image of a disk first, which takes as long as the computer is slow."""
+        end = time.monotonic() + 30
+        while self.heard() == "starting":
+            assert time.monotonic() < end, "no app can open"
+            time.sleep(0.1)
+
 
 def keyboard(flipper: Flipper) -> None:
     with flipper.app(b"k") as computer:
@@ -148,6 +155,7 @@ def disk(flipper: Flipper) -> None:
 
 def refused(flipper: Flipper) -> None:
     """The command line stays, because the app gets nothing."""
+    flipper.wait_until_ready()
     with flipper.computer() as computer:
         open_port(computer)
         computer.write(1, b"r")
@@ -188,6 +196,7 @@ def terminal(flipper: Flipper) -> None:
             seen += computer.read(2)
         return seen
 
+    flipper.wait_until_ready()
     prompt = b"\r\n>: "
     with flipper.computer() as computer:
         open_port(computer)

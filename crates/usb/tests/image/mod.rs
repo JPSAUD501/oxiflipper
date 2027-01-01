@@ -99,7 +99,8 @@ impl Bench {
             }
         };
         let mut buffer = [0; 2048];
-        let served = loan.serve(&mut disk, &mut file, || self.has_card.get(), &mut buffer, self.users.recalled());
+        let (is_there, recalled) = (|| self.has_card.get(), pin!(self.users.recalled()));
+        let served = loan.serve(&mut disk, &mut file, &is_there, &mut buffer, recalled);
         select(select(device.run(), look), served).await;
     }
 

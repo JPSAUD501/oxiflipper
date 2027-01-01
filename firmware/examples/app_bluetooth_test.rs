@@ -273,9 +273,7 @@ fn main() -> ! {
     interrupt::LCD.set_priority(Priority::P15);
     let spawner = EXECUTOR.start(interrupt::LCD);
     spawner.spawn(defmt::unwrap!(bluetooth::run(p.IPCC, &parts.second_core, &parts.random, &parts.bluetooth)));
-    let roles: &Roles =
-        defmt::unwrap!(cortex_m::singleton!(: Roles = Roles::new(&parts.bluetooth, &parts.random, about(), me())));
-    spawner.spawn(defmt::unwrap!(begin(keys, &parts.bluetooth, roles)));
+    spawner.spawn(defmt::unwrap!(begin(keys, parts)));
     loop {
         asm::wfi();
     }
@@ -283,9 +281,12 @@ fn main() -> ! {
 
 /// What only one executor can have.
 #[embassy_executor::task]
-async fn begin(keys: Keys, bluetooth: &'static Bluetooth, roles: &'static Roles) {
+async fn begin(keys: Keys, parts: &'static Parts) {
     // SAFETY: this is a task of that executor, and all of them are there until the power goes.
     let spawner = unsafe { Spawner::for_current_executor().await };
+    let roles: &Roles =
+        defmt::unwrap!(cortex_m::singleton!(: Roles = Roles::new(&parts.bluetooth, &parts.random, about(), me())));
+    let bluetooth = &parts.bluetooth;
     spawner.spawn(defmt::unwrap!(own(bluetooth, roles)));
     spawner.spawn(defmt::unwrap!(watch(bluetooth)));
     spawner.spawn(defmt::unwrap!(person(keys, bluetooth, roles)));

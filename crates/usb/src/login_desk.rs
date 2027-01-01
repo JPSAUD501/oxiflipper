@@ -6,12 +6,11 @@ use core::{
     task::{Context, Poll},
 };
 
-use embassy_futures::select::select3;
 use embassy_sync::waitqueue::WakerRegistration;
-use embassy_time::{Duration, with_timeout};
+use embassy_time::{Duration, Instant};
 use oxiflipper_u2f::Packet;
 
-use crate::{Gone, SecurityKey};
+use crate::{Computer, Gone, SecurityKey, has_passed};
 
 /// How long a computer has to take a packet. One that listens does it within 5 ms, because it asks that often. Without a
 /// program that listens Linux asks for none at all, and what waits is for nobody. A starting point.
@@ -43,6 +42,19 @@ enum Answer {
     Goes,
     /// No program was there to take it.
     Left,
+}
+
+/// One [`play`](LoginDesk::play).
+struct Playing<'k> {
+    there: Option<There<'k>>,
+    going: Option<Going>,
+}
+
+/// A packet on its way to the computer, until it took it.
+struct Going {
+    /// None once the hardware has it.
+    packet: Option<Packet>,
+    until: Instant,
 }
 
 /// A computer sees the key, until this is dropped.
@@ -131,30 +143,44 @@ impl LoginDesk {
     }
 
     /// For the role: moves packets until it is dropped.
-    pub async fn play(&self, key: SecurityKey<'_>) {
-        let line = key.line();
+    pub async fn play(&self, key: SecurityKey<'_>) -> ! {
+        let mut playing = Playing { there: None, going: None };
+        poll_fn(|cx| self.poll_play(cx, key, &mut playing)).await
+    }
+
+    fn poll_play<'k>(&'k self, cx: &mut Context<'_>, key: SecurityKey<'_>, playing: &mut Playing<'k>) -> Poll<!> {
         loop {
-            line.here().await;
-            let _there = self.arrives();
-            let hear = async {
-                loop {
-                    self.until(|state| state.heard.is_none().then_some(())).await;
-                    let Ok(packet) = key.read().await else { return line.gone().await };
-                    self.change(|state| state.heard = Some(packet));
-                }
+            if key.line().watch(cx) != Computer::Here {
+                *playing = Playing { there: None, going: None };
+                return Poll::Pending;
+            }
+            playing.there.get_or_insert_with(|| self.arrives());
+            self.0.borrow_mut().role.register(cx.waker());
+            if self.0.borrow().heard.is_none()
+                && let Poll::Ready(Ok(packet)) = key.poll_read(cx)
+            {
+                self.change(|state| state.heard = Some(packet));
+                continue;
+            }
+            if playing.going.is_none() {
+                let next = self.0.borrow_mut().next();
+                playing.going =
+                    next.map(|packet| Going { packet: Some(packet), until: Instant::now() + LISTENS_WITHIN });
+            }
+            let Some(Going { packet, until }) = &mut playing.going else { return Poll::Pending };
+            let moved = match packet {
+                Some(packet) => key.poll_write(cx, packet),
+                None => key.poll_settle(cx),
             };
-            let say = async {
-                loop {
-                    let packet = self.until(State::next).await;
-                    let taken = async {
-                        key.write(&packet).await?;
-                        key.settle().await
-                    };
-                    let is_taken = matches!(with_timeout(LISTENS_WITHIN, taken).await, Ok(Ok(())));
-                    self.change(|state| state.answer = if is_taken { Answer::Taken } else { Answer::Left });
-                }
-            };
-            select3(line.gone(), hear, say).await;
+            let is_taken = moved == Poll::Ready(Ok(()));
+            if is_taken && packet.take().is_some() {
+                continue;
+            }
+            if !is_taken && !has_passed(cx, *until) {
+                return Poll::Pending;
+            }
+            playing.going = None;
+            self.change(|state| state.answer = if is_taken { Answer::Taken } else { Answer::Left });
         }
     }
 
@@ -170,19 +196,6 @@ impl LoginDesk {
         let mut state = self.0.borrow_mut();
         change(&mut state);
         state.key.wake();
-    }
-
-    /// Only the task of the role waits here.
-    async fn until<T>(&self, mut look: impl FnMut(&mut State) -> Option<T>) -> T {
-        poll_fn(|context| {
-            let mut state = self.0.borrow_mut();
-            if let Some(found) = look(&mut state) {
-                return Poll::Ready(found);
-            }
-            state.role.register(context.waker());
-            Poll::Pending
-        })
-        .await
     }
 }
 
