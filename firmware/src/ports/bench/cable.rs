@@ -11,11 +11,7 @@ use oxiflipper_ports::bench::{self, Look, Plug, Refused};
 use oxiflipper_usb::{By, KeyboardState, SecurityKeyState, Serial, SerialState, State};
 
 use super::NAME;
-use crate::{
-    arena::Arena,
-    placed::Placed,
-    platform::cable::{Claim, Role, Stage, Users},
-};
+use crate::platform::cable::{Acts, Claim, Role, Stage, Users};
 
 /// What the test has on the cable. There is one, for as long as the device is on.
 pub struct PlugRole(Cell<Plug>);
@@ -26,29 +22,27 @@ impl PlugRole {
     }
 }
 
-impl Role for PlugRole {
-    fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
+impl Acts for PlugRole {
+    async fn act(&self, stage: Stage<'_>) {
         let Plug { role, is_connected, .. } = self.0.get();
         let users = stage.users;
         if !is_connected {
-            return Placed::new(arena, || users.recalled());
+            return users.recalled().await;
         }
         match role {
-            bench::Role::OnePort | bench::Role::TwoPorts => Placed::new(arena, || async move {
+            bench::Role::OnePort | bench::Role::TwoPorts => {
                 let room = stage.room(SerialState::new(None, role == bench::Role::TwoPorts));
                 let [first, second] = Serial::both(&room);
                 let job = async {
                     select(users.recalled(), join(swallow(first), swallow(second))).await;
                 };
                 stage.play(&room, pin!(job)).await;
-            }),
-            bench::Role::Keyboard | bench::Role::OtherId => Placed::new(arena, || async move {
+            }
+            bench::Role::Keyboard | bench::Role::OtherId => {
                 let identity = if role == bench::Role::OtherId { other() } else { UsbIdentity::default() };
                 stage.play(&stage.room(KeyboardState::new(&identity)), pin!(users.recalled())).await;
-            }),
-            bench::Role::LoginKey => Placed::new(arena, || async move {
-                stage.play(&stage.room(SecurityKeyState), pin!(users.recalled())).await;
-            }),
+            }
+            bench::Role::LoginKey => stage.play(&stage.room(SecurityKeyState), pin!(users.recalled())).await,
         }
     }
 }
@@ -66,19 +60,21 @@ fn other() -> UsbIdentity {
 /// The cable for one job, which has it from the first `set` on.
 pub struct Port {
     users: &'static Users,
-    role: &'static PlugRole,
+    plug: &'static PlugRole,
+    /// The same, as the cable has it.
+    role: &'static dyn Role,
     claim: Option<Claim<'static>>,
 }
 
 impl Port {
-    pub const fn new(users: &'static Users, role: &'static PlugRole) -> Self {
-        Self { users, role, claim: None }
+    pub const fn new(users: &'static Users, plug: &'static PlugRole, role: &'static dyn Role) -> Self {
+        Self { users, plug, role, claim: None }
     }
 
     /// While the cable is this test's.
     fn plug(&self) -> Option<Plug> {
         let is_ours = self.claim.as_ref().is_some_and(|claim| claim.state() != State::Lost);
-        is_ours.then(|| self.role.0.get())
+        is_ours.then(|| self.plug.0.get())
     }
 }
 
@@ -103,9 +99,9 @@ impl bench::Cable for Port {
         // What is there now goes before the next one is made, or it would be the next one halfway.
         self.claim = None;
         let by = if plug.takes_over { By::Person } else { By::Program };
-        let before = self.role.0.replace(plug);
+        let before = self.plug.0.replace(plug);
         let claim = self.users.claim(NAME, by, self.role).map_err(|user| {
-            self.role.0.set(before);
+            self.plug.0.set(before);
             Refused::Busy(user.name())
         })?;
         self.claim = Some(claim);

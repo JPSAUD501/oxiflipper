@@ -173,7 +173,6 @@ parts! { on:
     /// A program listens.
     hears_for_program as HearsForProgram {
         Work::Listen(how) => on.catch(how),
-        Work::Keep { path, from: Origin::Air(how) } => on.catch_to(path.as_str(), how),
     }
     /// A program looks into a recording.
     decodes_for_program as DecodesForProgram {
@@ -192,8 +191,6 @@ parts! { on:
         Work::Repeat(how) => on.repeat(how),
         Work::Watch(how) => on.say_all(how),
         Work::ReadRegion => on.read_region(),
-        Work::ReadLists => on.read_lists(),
-        Work::ChangeLists(edit) => on.change_lists(*edit),
     }
     /// Brings the card to all of the list.
     settles as Settles {
@@ -236,14 +233,20 @@ parts! { on:
     records_for_program as RecordsForProgram {
         Work::RecordTo { how, path, seconds } => on.record(how, path.as_str(), Some(*seconds)),
     }
-    /// A program makes a file of what it has already.
+    /// A program makes a file of what it has already, or changes the lists of frequencies.
     writes_for_program as WritesForProgram {
         Work::Make { path, radio, code } => on.make(path.as_str(), radio, code),
         Work::Encrypt { path, from, start, is_numbered } => on.encrypt(path, from.as_str(), *start, *is_numbered),
+        Work::ReadLists => on.read_lists(),
+        Work::ChangeLists(edit) => on.change_lists(*edit),
     }
     /// A program asks which remotes there are, and how a receiver learns one.
     teaches_for_program as TeachesForProgram {
         Work::LookForKeys(brand) => on.look_for_keys(*brand),
         Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
+    }
+    /// A program keeps the first that is heard.
+    keeps_for_program as KeepsForProgram {
+        Work::Keep { path, from: Origin::Air(how) } => on.catch_to(path.as_str(), how),
     }
 }

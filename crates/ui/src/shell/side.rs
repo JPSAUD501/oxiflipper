@@ -5,7 +5,10 @@
 
 use oxiflipper_app::Needs;
 use oxiflipper_design::{Cue, Signal};
-use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request};
+use oxiflipper_protocol::{
+    Written,
+    oxi::{Effect, JobFound, ProblemCode, Request},
+};
 
 use super::{App, Does, Scene, Shell, once};
 use crate::{
@@ -368,9 +371,9 @@ impl<A: App> Shell<A> {
     }
 
     /// What this job without a screen found. It is there until the next one begins.
-    pub fn found_by(&self, number: u32) -> JobFound<'_> {
+    pub fn found_by(&self, number: u32) -> Written<JobFound<'_>> {
         let found = self.gave.as_ref().filter(|(of, _)| *of == number);
-        found.map_or(JobFound::Unknown, |(_, found)| self.app.gave(found))
+        found.map(|(_, found)| self.app.gave(found)).unwrap_or_default()
     }
 
     /// How the card is, whenever that changes. Every area that is open hears of it, and a screen that waited for a card goes

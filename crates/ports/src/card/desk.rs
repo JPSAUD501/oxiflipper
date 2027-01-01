@@ -160,7 +160,8 @@ impl DeskOf<'_> {
         let result = {
             let mut paper = self.paper.borrow_mut();
             let mut bytes = sheet.0.borrow_mut();
-            let mut work = pin!(storage.run(|volume| paper.answer(&mut bytes, volume, is_saving)));
+            let mut work = |volume: &mut Volume<B>| paper.answer(&mut bytes, volume, is_saving);
+            let mut work = pin!(storage.run(&mut work));
             poll_fn(|cx| {
                 if self.is_given_up.get() {
                     return Poll::Ready(None);

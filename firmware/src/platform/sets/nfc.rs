@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The antenna of 13.56 MHz.
+
+use core::marker::PhantomData;
+
+use oxiflipper_ports::Stop;
+
+use super::{Done, Lacks, Nfc, PLACES, Sets, WithNfc};
+use crate::ports::{antenna::Antenna, near::Parts};
+
+pub async fn drive(sets: Sets, stop: &Stop, does: WithNfc<'_>) -> Done {
+    let mut space = sets.rings::<PLACES>().ok_or(Lacks::Room)?;
+    let mut bench = sets.bench(stop).await?;
+    let parts = Parts::new(&mut bench, space.rings(), sets.random);
+    let mut antenna = Antenna::new(parts, sets.arena).ok_or(Lacks::Room)?;
+    let does = does(Nfc { antenna: &mut antenna, longer: PhantomData }).ok_or(Lacks::Room)?;
+    Ok(does.await)
+}

@@ -3,7 +3,7 @@
 //! The country whose bands the device follows. The factory wrote a number into each one, and the phone's app can give it
 //! another country in a file, `/int/.region_data`, that always wins.
 
-use oxiflipper_protocol::{Broken, Read, Value, read};
+use oxiflipper_protocol::{Broken, fields};
 
 use crate::{Band, Place};
 
@@ -49,7 +49,16 @@ impl Region {
     /// From the bytes of the file. `None` when it is damaged.
     pub fn read(bytes: &[u8]) -> Option<Self> {
         let mut region = Self { country: [0; 2], bands: [NO_BAND; MOST], count: 0 };
-        read(bytes, &mut region).ok()?;
+        for field in fields(bytes) {
+            match field.ok()? {
+                (1, country) => region.country = country.bytes(2).ok()?.try_into().ok()?,
+                (2, band) => {
+                    *region.bands.get_mut(region.count)? = stated(band.bytes(usize::MAX).ok()?).ok()?;
+                    region.count += 1;
+                }
+                _ => {}
+            }
+        }
         (region.country != [0; 2]).then_some(region)
     }
 
@@ -65,40 +74,17 @@ impl<'r> Place<'r> {
     }
 }
 
-impl<'a> Read<'a> for Region {
-    fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
-        match number {
-            1 => self.country = value.bytes(2)?.try_into().map_err(|_| Broken::Value)?,
-            2 => {
-                let Stated(band) = value.message()?;
-                *self.bands.get_mut(self.count).ok_or(Broken::Value)? = band;
-                self.count += 1;
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-}
-
 /// A band as the file has it.
-struct Stated(Band);
-
-impl Default for Stated {
-    fn default() -> Self {
-        Self(NO_BAND)
-    }
-}
-
-impl<'a> Read<'a> for Stated {
-    fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
-        let Self(band) = self;
-        match number {
-            1 => band.from = value.uint32()?,
-            2 => band.to = value.uint32()?,
-            3 => band.power = value.int32()?.clamp(i8::MIN.into(), i8::MAX.into()) as i8,
-            4 => band.duty = value.uint32()?.min(100) as u8,
+fn stated(bytes: &[u8]) -> Result<Band, Broken> {
+    let mut band = NO_BAND;
+    for field in fields(bytes) {
+        match field? {
+            (1, from) => band.from = from.uint32()?,
+            (2, to) => band.to = to.uint32()?,
+            (3, power) => band.power = power.int32()?.clamp(i8::MIN.into(), i8::MAX.into()) as i8,
+            (4, duty) => band.duty = duty.uint32()?.min(100) as u8,
             _ => {}
         }
-        Ok(())
     }
+    Ok(band)
 }

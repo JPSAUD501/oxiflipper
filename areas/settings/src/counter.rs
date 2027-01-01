@@ -11,27 +11,36 @@ use core::{
 };
 
 use oxiflipper_ports::WakerSlot;
-use oxiflipper_protocol::oxi::{AlarmAnswerAnswer, AlarmAnswerResult, ProblemCode, Reply, Request};
+use oxiflipper_protocol::{
+    Knows, Operations, Written,
+    oxi::{AlarmAnswerAnswer, AlarmAnswerResult, Operation, ProblemCode, Reply, Request},
+};
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{App, Shell};
 
 use crate::Ringer;
 
-/// What [`answer`](crate::answer) is.
+/// What [`answer`](crate::answer) is. It reads the request and has what writes the reply.
 pub type Answer<A> =
-    fn((&mut Shell<A>, &mut Ringer), &Request<'_>, Stamp, &mut dyn FnMut(Reply<'_>)) -> Result<(), ProblemCode>;
+    fn(&mut Shell<A>, &Request<'_>, Stamp, &mut dyn FnMut(Written<Reply<'_>>)) -> Result<(), ProblemCode>;
+
+/// What [`answer`](crate::answer) knows.
+pub(crate) struct AboutSettings;
+
+impl Knows for AboutSettings {
+    const KNOWN: Operations = Operations::of(&[
+        Operation::SettingsList,
+        Operation::SettingsGet,
+        Operation::SettingsSet,
+        Operation::AlarmList,
+        Operation::AlarmSave,
+        Operation::AlarmDelete,
+    ]);
+}
 
 /// Whether [`Answers::code`] has the answer to this one.
-pub const fn is_for_counter(request: &Request<'_>) -> bool {
-    matches!(
-        request,
-        Request::SettingsList(_)
-            | Request::SettingsGet(_)
-            | Request::SettingsSet(_)
-            | Request::AlarmList
-            | Request::AlarmSave(_)
-            | Request::AlarmDelete(_)
-    )
+pub const fn is_for_counter(operation: Operation) -> bool {
+    AboutSettings::KNOWN.has(operation)
 }
 
 /// An alarm that rings is answered without a card too, and so is whoever turns the device off.

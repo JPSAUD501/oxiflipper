@@ -6,48 +6,31 @@ use oxiflipper_console::{
 use oxiflipper_protocol::gui::{InputKey, InputType};
 
 use crate::{
-    Device, End, HeapTrack, Light, LogLevel, Moment, Power, PowerDebug, Rail, Setting, Still, Task,
-    facts::{self, Form, LONGEST_NAME, LONGEST_VALUE, Paper, Row, Source},
+    Device, End, HeapTrack, Light, Moment, Setting, Still, Task,
+    basics::{CANNOT, LOG_LEVELS, LOOK_EVERY, ON_OFF, SWITCH, level_name},
 };
 
 const CTRL_C: u8 = 0x03;
-/// How often it looks for news that nobody can wake it for.
-const LOOK_EVERY: u64 = 20;
-/// What upstream leaves for a person to read that it is safe to pull the cable out.
-const OFF_AFTER: u64 = 666;
 const END_LINE: &str = "\x1b[0K\r\n";
 /// The most that one line about a task takes.
 const TASK: usize = 200;
 
-const INFO: &str = "<device|power|power_debug>";
-const ON_OFF: &str = "<1|0>";
 const LED: &str = "<r|g|b|bl> <0-255>";
 const TRACKS: &str = "<none|main|tree|all>";
 const SLEEPS: &str = "<default|legacy>";
 const LEVELS: &str = "<error|warn|info|default|debug|trace>";
 const SLEEP: &str = "[<0-...>[<ms|s|m|h>]]";
 
-const LIST: List = List::These(&[
-    Command::new("!", "", "The same as device_info"),
+pub const LIST: List = List::These(&[
     Command::new("clear", "", "Clears the terminal"),
     Command::new("date", "[YYYY-MM-DD hh:mm:ss weekday]", "Shows the date and the time, or sets them. Monday is 1"),
-    Command::new("device_info", "", "Shows what the device is"),
     Command::new("echo", "", "Repeats what is typed, until Ctrl+C"),
     Command::new("factory_reset", "", "Forgets all that was set"),
     Command::new("free", "", "Shows how much memory is free"),
     Command::new("free_blocks", "", "Shows where memory is free"),
-    Command::new("info", INFO, "Shows what the device is, or its battery").words(&["device", "power", "power_debug"]),
     Command::new("input", "<dump|keyboard|send>", "Presses the keys of the device, or shows them")
         .words(&["dump", "keyboard", "send"]),
     Command::new("led", LED, "Sets the light, or that of the display").words(&["b", "bl", "g", "r"]).alone(),
-    Command::new("log", "[level]", "Shows what the firmware says, until Ctrl+C")
-        .words(&["debug", "default", "error", "info", "none", "trace", "warn"]),
-    Command::new("power", "<cmd>", "Turns the device off, or starts it again").words(&[
-        "5v",
-        "off",
-        "reboot",
-        "reboot2dfu",
-    ]),
     Command::new("sleep", SLEEP, "Waits"),
     Command::new("src", "", "Shows where the source is"),
     Command::new("sysctl", "<cmd> <args>", "Changes how the system works")
@@ -58,15 +41,6 @@ const LIST: List = List::These(&[
     Command::new("vibro", ON_OFF, "Vibrates, or stops").words(&["0", "1"]).alone(),
 ]);
 
-const LOG_USAGE: Wrong = Wrong::Say(
-    "<log> — start logging using the current level from the system settings\r\n\
-    <log error> — only critical errors and other important messages\r\n\
-    <log warn> — non-critical errors and warnings including <log error>\r\n\
-    <log info> — non-critical information including <log warn>\r\n\
-    <log default> — the default system log level (equivalent to <log info>)\r\n\
-    <log debug> — debug information including <log info> (may impact system performance)\r\n\
-    <log trace> — system traces including <log debug> (may impact system performance)\r\n",
-);
 const SYSCTL_USAGE: Wrong = Wrong::Say(
     "Usage:\r\n\
     sysctl <cmd> <args>\r\n\
@@ -76,14 +50,6 @@ const SYSCTL_USAGE: Wrong = Wrong::Say(
     \tsleep_mode <default|legacy>\t - Enable or disable deep sleep\r\n\
     \tlog_level <error|warn|info|default|debug|trace>\t - Set system log level\r\n",
 );
-const POWER_USAGE: &str = "Usage:\r\n\
-    power <cmd> <args>\r\n\
-    Cmd list:\r\n\
-    \toff\t - shutdown power\r\n\
-    \treboot\t - reboot\r\n\
-    \treboot2dfu\t - reboot to dfu bootloader\r\n\
-    \t5v <0 or 1>\t - enable or disable 5v ext\r\n";
-const RAIL_USAGE: &str = "\t3v3 <0 or 1>\t - enable or disable 3v3 ext\r\n";
 const INPUT_USAGE: Wrong = Wrong::Say(
     "Usage:\r\n\
     input <cmd> <args>\r\n\
@@ -106,20 +72,7 @@ const KEYBOARD: &str = "Using console keyboard feedback for flipper input\r\n\
     \tEnable hold for next key = Space (press twice to send space key)\r\n\
     \r\nPress CTRL+C to stop\r\n";
 
-/// It is only said when nothing happened.
-const CANNOT: &str = "This firmware cannot do that yet.\r\n";
-const SWITCH: [(&str, bool); 2] = [("0", false), ("1", true)];
-const LOG_LEVELS: [(&str, LogLevel); 7] = [
-    ("default", LogLevel::Default),
-    ("none", LogLevel::None),
-    ("error", LogLevel::Error),
-    ("warn", LogLevel::Warn),
-    ("info", LogLevel::Info),
-    ("debug", LogLevel::Debug),
-    ("trace", LogLevel::Trace),
-];
-
-/// All that a computer asks of the device itself.
+/// What a computer asks of the device itself, beside the [`BasicCommands`](crate::BasicCommands).
 pub struct DeviceCommands<D> {
     device: D,
 }
@@ -128,13 +81,8 @@ pub struct DeviceCommands<D> {
 #[allow(clippy::large_enum_variant, reason = "there is only one, and no heap for it")]
 pub enum Run {
     Say(&'static str),
-    Facts { form: Form, at: usize },
-    Power { read: Option<Power>, at: usize },
-    PowerDebug { read: Option<PowerDebug>, at: usize },
-    PowerUsage,
     Uptime,
     Date(Option<Moment>),
-    Log { level: Option<LogLevel>, is_on: bool },
     Set(Setting),
     Vibrate(bool),
     Light(Light, u8),
@@ -143,8 +91,6 @@ pub enum Run {
     FreeBlocks(usize),
     Echo,
     Sleep { length: u32, until: Option<u64> },
-    Rail(Rail, bool),
-    End { end: End, at: Option<u64> },
     Reset { is_asked: bool },
     Dump { is_on: bool },
     Keyboard(Option<Typed>),
@@ -163,24 +109,6 @@ pub struct Typed {
 impl<D: Device> DeviceCommands<D> {
     pub const fn new(device: D) -> Self {
         Self { device }
-    }
-
-    #[inline(never)]
-    fn say_device(&self, form: Form, at: &mut usize, page: &mut Page<'_>) -> Next {
-        say_facts(page, facts::DEVICE, at, &self.device.facts(), form)
-    }
-
-    fn log(&mut self, level: Option<LogLevel>, is_on: &mut bool, now: u64, page: &mut Page<'_>) -> Next {
-        if !*is_on {
-            *is_on = true;
-            let level = level.unwrap_or_else(|| self.device.facts().settings.log);
-            self.device.follow_log(Some(level));
-            page.text("Current log level: ").text(level_name(level));
-            page.text("\r\nUse <log ?> to list available log levels\r\nPress CTRL+C to stop...\r\n");
-        }
-        let count = self.device.read_log(page.spare());
-        page.keep(count);
-        if count > 0 { Next::More } else { Next::At(now + LOOK_EVERY) }
     }
 
     fn set(&mut self, setting: Setting, page: &mut Page<'_>) {
@@ -325,23 +253,6 @@ impl<D: Device> DeviceCommands<D> {
             self.device.press(key, InputType::Release);
         }
     }
-
-    fn start_power(&self, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
-        let end = |end| Run::End { end, at: None };
-        let is_debug = self.device.facts().settings.is_debug;
-        Ok(match arguments.word() {
-            Some("off") => end(End::Off),
-            Some("reboot") => end(End::Restart),
-            Some("reboot2dfu") => end(End::Dfu),
-            Some("5v") => {
-                Run::Rail(Rail::FiveVolts, arguments.exactly(&SWITCH).ok_or(Wrong::Argument("power 5v", ON_OFF))?)
-            }
-            Some("3v3") if is_debug => {
-                Run::Rail(Rail::ThreeVolts, arguments.exactly(&SWITCH).ok_or(Wrong::Argument("power 3v3", ON_OFF))?)
-            }
-            _ => Run::PowerUsage,
-        })
-    }
 }
 
 fn start_sysctl(arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
@@ -411,10 +322,6 @@ fn read_date(arguments: &mut Arguments<'_>) -> Result<Moment, Wrong> {
     if moment.is_valid() { Ok(moment) } else { Err(Wrong::Say("Invalid datetime data")) }
 }
 
-fn level_name(level: LogLevel) -> &'static str {
-    LOG_LEVELS.iter().find(|(_, one)| *one == level).map_or("unknown", |(name, _)| name)
-}
-
 fn key_name(key: InputKey) -> &'static str {
     match key {
         InputKey::Up => "Up",
@@ -471,25 +378,6 @@ fn right(page: &mut Page<'_>, width: usize, write: impl FnOnce(&mut Page<'_>)) {
     page.spaces(width.saturating_sub(number.len())).raw(number.written());
 }
 
-/// Writes as many facts as there is room for. Its paper is off the stack while another command waits for the card.
-#[inline(never)]
-fn say_facts<S: Source>(
-    page: &mut Page<'_>,
-    rows: &[Row<S>],
-    at: &mut usize,
-    source: &S::Read<'_>,
-    form: Form,
-) -> Next {
-    let mut paper = Paper::new();
-    while page.room() > LONGEST_NAME + LONGEST_VALUE + 8 {
-        let Some(fact) = paper.write(rows, *at, source, form) else { return Next::Done };
-        page.padded(fact.name, 30).text(": ").text(fact.value).text("\r\n");
-        let Some(next) = fact.next else { return Next::Done };
-        *at = next;
-    }
-    Next::More
-}
-
 impl<D: Device> Commands for DeviceCommands<D> {
     type Run = Run;
 
@@ -497,20 +385,11 @@ impl<D: Device> Commands for DeviceCommands<D> {
 
     async fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         Ok(match command.name {
-            "!" | "device_info" => Run::Facts { form: Form::Old, at: 0 },
-            "info" => match arguments.rest() {
-                "device" => Run::Facts { form: Form::Dots, at: 0 },
-                "power" => Run::Power { read: None, at: 0 },
-                "power_debug" => Run::PowerDebug { read: None, at: 0 },
-                _ => return Err(Wrong::Argument("info", INFO)),
-            },
             "uptime" => Run::Uptime,
             "date" if arguments.is_empty() => Run::Date(None),
             "date" => Run::Date(Some(read_date(arguments)?)),
             "src" => Run::Say(env!("CARGO_PKG_REPOSITORY")),
             "clear" => Run::Say("\x1b[2J\x1b[H"),
-            "log" if arguments.is_empty() => Run::Log { level: None, is_on: false },
-            "log" => Run::Log { level: Some(arguments.exactly(&LOG_LEVELS).ok_or(LOG_USAGE)?), is_on: false },
             "sysctl" => start_sysctl(arguments)?,
             "vibro" => Run::Vibrate(arguments.exactly(&SWITCH).ok_or(Wrong::Argument("vibro", ON_OFF))?),
             "led" => {
@@ -530,7 +409,6 @@ impl<D: Device> Commands for DeviceCommands<D> {
                 let length = arguments.duration(1_000).ok_or(Wrong::Argument("sleep", SLEEP))?;
                 Run::Sleep { length, until: None }
             }
-            "power" => self.start_power(arguments)?,
             "factory_reset" => Run::Reset { is_asked: false },
             _ => start_input(arguments)?,
         })
@@ -538,9 +416,9 @@ impl<D: Device> Commands for DeviceCommands<D> {
 
     fn effect(run: &Run) -> Effect {
         match run {
-            Run::Log { .. } | Run::Dump { .. } => Effect::Reads,
-            Run::Date(Some(_)) | Run::Set(_) | Run::Vibrate(_) | Run::Light(..) | Run::End { .. } => Effect::Changes,
-            Run::Rail(..) | Run::Keyboard(_) | Run::Press(..) => Effect::Sends,
+            Run::Dump { .. } => Effect::Reads,
+            Run::Date(Some(_)) | Run::Set(_) | Run::Vibrate(_) | Run::Light(..) => Effect::Changes,
+            Run::Keyboard(_) | Run::Press(..) => Effect::Sends,
             Run::Reset { .. } => Effect::Critical,
             _ => Effect::Open,
         }
@@ -553,7 +431,7 @@ impl<D: Device> Commands for DeviceCommands<D> {
     fn hears(run: &Run) -> Hears {
         match run {
             Run::Echo | Run::Keyboard(_) | Run::Reset { .. } => Hears::All,
-            Run::Log { .. } | Run::Dump { .. } | Run::Top { .. } | Run::Sleep { .. } => Hears::OnlyStop,
+            Run::Dump { .. } | Run::Top { .. } | Run::Sleep { .. } => Hears::OnlyStop,
             _ => Hears::Stop,
         }
     }
@@ -572,27 +450,6 @@ impl<D: Device> Commands for DeviceCommands<D> {
             Run::Say(text) => {
                 page.text(text);
             }
-            Run::Facts { form, at } => return self.say_device(*form, at, page),
-            Run::Power { read, at } => {
-                let power = match read {
-                    Some(power) => power,
-                    None => read.insert(self.device.power().await),
-                };
-                return say_facts(page, facts::POWER, at, power, Form::Dots);
-            }
-            Run::PowerDebug { read, at } => {
-                let power = match read {
-                    Some(power) => power,
-                    None => read.insert(self.device.power_debug().await),
-                };
-                return say_facts(page, facts::POWER_DEBUG, at, power, Form::Dots);
-            }
-            Run::PowerUsage => {
-                page.text(POWER_USAGE);
-                if self.device.facts().settings.is_debug {
-                    page.text(RAIL_USAGE);
-                }
-            }
             Run::Uptime => uptime(page, self.device.uptime()),
             Run::Date(new) => {
                 if let Some(new) = new {
@@ -601,7 +458,6 @@ impl<D: Device> Commands for DeviceCommands<D> {
                 }
                 say_moment(page, &self.device.clock());
             }
-            Run::Log { level, is_on } => return self.log(*level, is_on, now, page),
             Run::Set(setting) => self.set(*setting, page),
             Run::Vibrate(is_on) => match self.device.vibrate(*is_on).await {
                 Ok(()) => {}
@@ -630,17 +486,6 @@ impl<D: Device> Commands for DeviceCommands<D> {
                     return Next::At(until);
                 }
             }
-            Run::Rail(rail, is_on) => self.device.set_rail(*rail, *is_on).await,
-            Run::End { end, at } => match *at {
-                None if *end == End::Off => {
-                    page.text("It's now safe to disconnect USB from your flipper\r\n");
-                    *at = Some(now + OFF_AFTER);
-                    return Next::At(now + OFF_AFTER);
-                }
-                Some(at) if now < at => return Next::At(at),
-                _ if self.device.end(*end) => {}
-                _ => _ = page.text(CANNOT),
-            },
             Run::Reset { is_asked: false } => {
                 page.text("All data will be lost! Are you sure (y/n)?\r\n");
                 *run = Run::Reset { is_asked: true };
@@ -672,10 +517,8 @@ impl<D: Device> Commands for DeviceCommands<D> {
     }
 
     async fn stop(&mut self, run: &mut Run) {
-        match run {
-            Run::Log { is_on: true, .. } => self.device.follow_log(None),
-            Run::Dump { is_on: true } => self.device.follow_keys(false),
-            _ => {}
+        if let Run::Dump { is_on: true } = run {
+            self.device.follow_keys(false);
         }
     }
 }

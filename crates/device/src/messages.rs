@@ -9,10 +9,11 @@ use oxiflipper_protocol::{
     property, storage as messages,
     system::{self, RebootRequestRebootMode},
 };
-use oxiflipper_storage::{Blocks, Error, File, Info, Place, Space, Storage};
+use oxiflipper_storage::{Blocks, Error, File, Info, Place, Space, Volume};
 
 use crate::{
     Card, Device, End, Failure, Moment, NotOpen, Path, Power, PowerDebug, Unpacked,
+    door::with_files,
     facts::{self, Fact, Form, LONGEST_NAME, Paper},
     part::{self, Part},
     tree::Remove,
@@ -216,25 +217,71 @@ impl<const SESSIONS: usize> Messages<SESSIONS> {
             slot.stop_unpacking(card).await;
         }
         let mut is_unpacking = self.slots.iter().any(|slot| slot.unpacks);
-        for (index, slot) in self.slots.iter_mut().enumerate() {
+        let Self { slots, other, room } = self;
+        for (index, slot) in slots.iter_mut().enumerate() {
             if slot.has_hidden && slot.upload.is_none() {
                 // Otherwise it goes with the next thing that this program asks for.
-                if let Ok(mut storage) = card.storage().await {
-                    part::forget(&mut *storage, hidden(index)).await;
-                    slot.has_hidden = false;
-                }
+                let mut forget = |files: &mut Volume<_>| {
+                    part::forget(files, hidden(index));
+                    Ok(())
+                };
+                slot.has_hidden = with_files(card, &mut forget).await.is_err();
             }
             round.has_moved |= link.borrow().kept(index).is_some();
-            hear(index, slot, &mut self.other, &mut self.room, link, device, card, is_unpacking).await;
-            is_unpacking |= slot.unpacks;
+            if let Some((ticket, later, has_more)) = begin(index, slot, other, link, device) {
+                let result = match later {
+                    Later::Power(asked) => {
+                        Ok(Job::Facts { about: About::Power(device.power().await), at: Some(0), asked })
+                    }
+                    Later::PowerDebug(asked) => {
+                        Ok(Job::Facts { about: About::PowerDebug(device.power_debug().await), at: Some(0), asked })
+                    }
+                    // The card can only have one archive open.
+                    Later::Unpack if is_unpacking => Ok(Job::status(CommandStatus::ErrorStorageAlreadyOpen)),
+                    Later::Unpack => {
+                        (slot.unpacks, is_unpacking) = (true, true);
+                        unpack(card, &slot.path, other).await
+                    }
+                    Later::Write => {
+                        let mut add = |files: &mut Volume<_>| write(files, ticket, slot, index, room, link, has_more);
+                        let result = with_files(card, &mut add).await;
+                        if result.is_ok() && has_more {
+                            let mut link = link.borrow_mut();
+                            link.let_go(ticket);
+                            link.go_on(ticket);
+                            continue;
+                        }
+                        slot.upload = None;
+                        slot.has_hidden &= result.is_err();
+                        result.map(|()| {
+                            card.changed();
+                            Job::status(CommandStatus::Ok)
+                        })
+                    }
+                    Later::File(what) => {
+                        let mut job = Job::Begins;
+                        let mut act = |files: &mut Volume<_>| {
+                            job = carry_out(files, &mut slot.path, other, what)?;
+                            Ok(())
+                        };
+                        let result = with_files(card, &mut act).await;
+                        if let Job::Say(Answer::Status(_)) = job {
+                            card.changed();
+                        }
+                        result.map(|()| job)
+                    }
+                };
+                link.borrow_mut().let_go(ticket);
+                slot.job = Some((ticket, result.unwrap_or_else(Job::failed)));
+            }
             let Some((ticket, job)) = &mut slot.job else { continue };
             let mut way = Way { link, ticket: *ticket, is_full: false, has_moved: false };
-            let is_over = match step(job, &mut slot.path, &mut self.room, &mut way, device, card).await {
-                Ok(is_over) => is_over,
-                Err(failure) => {
-                    *job = Job::Say(Answer::Status(failure.status()));
+            let is_over = match say(job, &slot.path, &mut way, device, card.changed_at()) {
+                Some(is_over) => is_over,
+                None => go_on(job, &mut slot.path, room, &mut way, card).await.unwrap_or_else(|failure| {
+                    *job = Job::failed(failure);
                     false
-                }
+                }),
             };
             round.has_moved |= way.has_moved;
             round.goes_on |= !is_over && !way.is_full;
@@ -246,49 +293,14 @@ impl<const SESSIONS: usize> Messages<SESSIONS> {
     }
 }
 
-/// Takes over what the program in this place asked for, or the next part of it. `is_unpacking` is whether the card has an
-/// archive open already, and it can only have one.
-#[allow(clippy::too_many_arguments, reason = "the parts of `Messages` that this place may use, and the ways out")]
-async fn hear<const LINKED: usize, D: Device, C: Card>(
-    index: usize,
-    slot: &mut Slot,
-    other: &mut Path,
-    room: &mut [u8; NAMES],
-    link: &RefCell<Link<'_, LINKED>>,
-    device: &mut D,
-    card: &mut C,
-    is_unpacking: bool,
-) {
-    let Some((ticket, later, has_more)) = begin(index, slot, other, link, device) else { return };
-    let result = match later {
-        Later::Write => {
-            let result = write(card, ticket, slot, index, room, link, has_more).await;
-            if result.is_ok() && has_more {
-                let mut link = link.borrow_mut();
-                link.let_go(ticket);
-                link.go_on(ticket);
-                return;
-            }
-            slot.upload = None;
-            result.map(|()| Job::Say(Answer::Status(CommandStatus::Ok)))
-        }
-        Later::File(what) => carry_out(card, &mut slot.path, other, what).await,
-        Later::Unpack if is_unpacking => Ok(Job::Say(Answer::Status(CommandStatus::ErrorStorageAlreadyOpen))),
-        Later::Unpack => {
-            slot.unpacks = true;
-            unpack(card, &slot.path, other).await
-        }
-        Later::Power(asked) => Ok(Job::Facts { about: About::Power(device.power().await), at: Some(0), asked }),
-        Later::PowerDebug(asked) => {
-            Ok(Job::Facts { about: About::PowerDebug(device.power_debug().await), at: Some(0), asked })
-        }
-    };
-    link.borrow_mut().let_go(ticket);
-    slot.job = Some((ticket, result.unwrap_or_else(failed)));
-}
+impl Job {
+    const fn status(status: CommandStatus) -> Self {
+        Self::Say(Answer::Status(status))
+    }
 
-const fn failed(failure: Failure) -> Job {
-    Job::Say(Answer::Status(failure.status()))
+    const fn failed(failure: Failure) -> Self {
+        Self::status(failure.status())
+    }
 }
 
 /// What is left to do of a request once it was read.
@@ -353,7 +365,7 @@ fn begin<const LINKED: usize, D: Device>(
     let result = match read_file_request(path, other, &asked) {
         Some(Ok(Ok(later))) => Heard::Later(later),
         Some(Ok(Err(answer))) => Heard::Now(Job::Say(answer)),
-        Some(Err(failure)) => Heard::Now(failed(failure)),
+        Some(Err(failure)) => Heard::Now(Job::failed(failure)),
         None => hear_about_device(device, &asked),
     };
     let now = match result {
@@ -389,62 +401,114 @@ impl<const LINKED: usize> Way<'_, '_, LINKED> {
     }
 }
 
-/// Does the next piece. True when that was the last one.
+/// Says what the job has to say by now, when that is what comes next. True when that was the last of it.
+#[inline(never)]
+fn say<const LINKED: usize, D: Device>(
+    job: &mut Job,
+    path: &Path,
+    way: &mut Way<'_, '_, LINKED>,
+    device: &D,
+    changed_at: u32,
+) -> Option<bool> {
+    use CommandStatus::Ok as Fine;
+    Some(match job {
+        Job::Say(answer) => say_answer(way, *answer, changed_at),
+        Job::Facts { about, at, asked } => {
+            while at.is_some() {
+                if !say_next_fact(way, about, at, asked, device) {
+                    return Some(false);
+                }
+            }
+            !matches!(asked, Asked::Property { .. }) || way.say(Fine, SaidMainContent::Empty, false)
+        }
+        Job::Sums { now: now @ Some(_), .. } => {
+            let (info, sum) = now.as_ref()?;
+            let text = match sum {
+                Some(sum) if !sum.is_done => return None,
+                sum => sum.as_ref().map(Sum::text),
+            };
+            let md5sum = text.as_ref().and_then(|text| str::from_utf8(text).ok()).unwrap_or_default();
+            let name = path.on_card().rsplit('/').next().unwrap_or_default();
+            let file = messages::File { md5sum, ..file_of(info, name) };
+            if way.say(Fine, SaidMainContent::StorageListResponse(messages::ListResponse { file: &[file] }), true) {
+                *now = None;
+            }
+            false
+        }
+        Job::Sum(sum) if sum.is_done => {
+            let text = sum.text();
+            let md5sum = str::from_utf8(&text).unwrap_or_default();
+            way.say(Fine, SaidMainContent::StorageMd5sumResponse(messages::Md5sumResponse { md5sum }), false)
+        }
+        _ => return None,
+    })
+}
+
+/// Does the next piece of what waits for something. True when that was the last one.
 ///
 /// Nothing in the job changes before what it waits for is done, so a piece that was dropped is only done again.
-async fn step<const LINKED: usize, D: Device, C: Card>(
+async fn go_on<const LINKED: usize, C: Card>(
     job: &mut Job,
     path: &mut Path,
     room: &mut [u8; NAMES],
     way: &mut Way<'_, '_, LINKED>,
-    device: &mut D,
     card: &mut C,
+) -> Result<bool, Failure> {
+    let status = match job {
+        Job::Begins => CommandStatus::Error,
+        Job::Unpack => match card.go_on_unpacking(room).await {
+            Unpacked::More => return Ok(false),
+            // It is not on the card yet. Programs that speak this know no other names.
+            Unpacked::File(length) | Unpacked::Folder(length) if room[..length].is_ascii() => return Ok(false),
+            Unpacked::File(_) | Unpacked::Folder(_) => CommandStatus::ErrorStorageInvalidName,
+            Unpacked::Done => CommandStatus::Ok,
+            Unpacked::Failed => CommandStatus::ErrorStorageInternal,
+        },
+        _ => {
+            let mut is_over = false;
+            let mut act = |files: &mut Volume<_>| {
+                is_over = look(files, job, path, room, way)?;
+                Ok(())
+            };
+            let result = with_files(card, &mut act).await;
+            if let Job::Delete(_) | Job::Say(Answer::Status(_)) = job {
+                card.changed();
+            }
+            return result.map(|()| is_over);
+        }
+    };
+    card.changed();
+    *job = Job::status(status);
+    Ok(false)
+}
+
+/// A piece of a job that is about files, and what there is to say of it then. True when that was the last one.
+fn look<const LINKED: usize, B: Blocks>(
+    files: &mut Volume<B>,
+    job: &mut Job,
+    path: &mut Path,
+    room: &mut [u8; NAMES],
+    way: &mut Way<'_, '_, LINKED>,
 ) -> Result<bool, Failure> {
     use CommandStatus::Ok as Fine;
     match job {
-        Job::Say(answer) => return Ok(say_answer(way, *answer, card.changed_at())),
-        Job::Begins => {
-            card.changed();
-            *job = Job::Say(Answer::Status(CommandStatus::Error));
-        }
-        Job::Facts { about, at, asked } => {
-            while at.is_some() {
-                if !say_next_fact(way, about, at, asked, device) {
-                    return Ok(false);
-                }
-            }
-            return Ok(!matches!(asked, Asked::Property { .. }) || way.say(Fine, SaidMainContent::Empty, false));
-        }
         Job::List { from, largest } => {
-            let next = list(&mut *card.storage().await?, path, *from, *largest, room, way).await?;
+            let next = list(files, path, *from, *largest, room, way)?;
             if let Some(next) = next {
                 *from = next;
                 return Ok(next.is_none());
             }
         }
+        Job::Sums { now: Some((_, sum)), .. } => match sum.as_mut().map(|sum| sum.step(files, room)) {
+            // This was dropped, and the next call does it again.
+            Some(Err(Error::Unfinished)) => return Err(Failure::NotReady),
+            Some(Err(_)) => *sum = None,
+            _ => {}
+        },
         Job::Sums { from, largest, now, folder } => {
-            if let Some((info, sum)) = now {
-                if let Some(going) = sum
-                    && !going.is_done
-                {
-                    if going.step(&mut *card.storage().await?, room).await.is_err() {
-                        *sum = None;
-                    }
-                    return Ok(false);
-                }
-                let text = sum.as_ref().map(Sum::text);
-                let md5sum = text.as_ref().and_then(|text| str::from_utf8(text).ok()).unwrap_or_default();
-                let name = path.on_card().rsplit('/').next().unwrap_or_default();
-                let file = messages::File { md5sum, ..file_of(info, name) };
-                if way.say(Fine, SaidMainContent::StorageListResponse(messages::ListResponse { file: &[file] }), true) {
-                    *now = None;
-                }
-                return Ok(false);
-            }
             path.cut(*folder);
-            let mut guard = card.storage().await?;
             let entry = match *from {
-                Some(from) => path.enter(&mut *guard, from).await?,
+                Some(from) => path.enter(files, from)?,
                 None => None,
             };
             let Some((info, next)) = entry else {
@@ -454,13 +518,17 @@ async fn step<const LINKED: usize, D: Device, C: Card>(
             };
             if !is_too_large(&info, *largest) {
                 // One that cannot be read has no sum.
-                let file = if info.is_folder { None } else { guard.open(path.on_card()).await.ok() };
+                let file = match files.open(path.on_card()) {
+                    _ if info.is_folder => None,
+                    Err(Error::Unfinished) => return Err(Failure::NotReady),
+                    file => file.ok(),
+                };
                 *now = Some((info, file.map(Sum::new)));
             }
             *from = next;
         }
         Job::Read { file, at } => {
-            let count = card.storage().await?.read(file, *at, &mut room[..PART]).await?;
+            let count = files.read(file, *at, &mut room[..PART])?;
             let end = *at + count as u64;
             if count < PART && end < file.size() {
                 return Err(Failure::Internal);
@@ -474,39 +542,18 @@ async fn step<const LINKED: usize, D: Device, C: Card>(
             }
         }
         Job::Space => {
-            if let Some(space) = part::space(&mut *card.storage().await?).await? {
+            if let Some(space) = part::space(files)? {
                 *job = Job::Say(Answer::Space(space));
             }
         }
-        Job::Delete(remove) => {
-            let result = remove.step(&mut *card.storage().await?, path).await;
-            card.changed();
-            *job = match result {
-                Ok(true) => Job::Say(Answer::Status(CommandStatus::Ok)),
-                Ok(false) => return Ok(false),
-                // Which one of the files it was, nobody would know.
-                Err(_) => Job::Say(Answer::Status(CommandStatus::Error)),
-            };
-        }
-        Job::Sum(sum) if sum.is_done => {
-            let text = sum.text();
-            let md5sum = str::from_utf8(&text).unwrap_or_default();
-            let content = SaidMainContent::StorageMd5sumResponse(messages::Md5sumResponse { md5sum });
-            return Ok(way.say(Fine, content, false));
-        }
-        Job::Sum(sum) => sum.step(&mut *card.storage().await?, room).await?,
-        Job::Unpack => {
-            let status = match card.go_on_unpacking(room).await {
-                Unpacked::More => return Ok(false),
-                // It is not on the card yet. Programs that speak this know no other names.
-                Unpacked::File(length) | Unpacked::Folder(length) if room[..length].is_ascii() => return Ok(false),
-                Unpacked::File(_) | Unpacked::Folder(_) => CommandStatus::ErrorStorageInvalidName,
-                Unpacked::Done => CommandStatus::Ok,
-                Unpacked::Failed => CommandStatus::ErrorStorageInternal,
-            };
-            card.changed();
-            *job = Job::Say(Answer::Status(status));
-        }
+        Job::Delete(remove) => match remove.step(files, path) {
+            Ok(true) => *job = Job::status(Fine),
+            Ok(false) => {}
+            // Which one of the files it was, nobody would know.
+            Err(_) => *job = Job::status(CommandStatus::Error),
+        },
+        Job::Sum(sum) => sum.step(files, room)?,
+        Job::Say(_) | Job::Begins | Job::Facts { .. } | Job::Unpack => {}
     }
     Ok(false)
 }
@@ -516,9 +563,9 @@ impl Sum {
         Self { file, sum: Md5::new(), is_done: false }
     }
 
-    async fn step<B: Blocks>(&mut self, storage: &mut Storage<B>, room: &mut [u8]) -> Result<(), Failure> {
+    fn step<B: Blocks>(&mut self, files: &mut Volume<B>, room: &mut [u8]) -> Result<(), Error> {
         let room = &mut room[..PART];
-        let count = storage.read(&mut self.file, self.sum.count(), room).await?;
+        let count = files.read(&mut self.file, self.sum.count(), room)?;
         self.sum.add(&room[..count]);
         self.is_done = count == 0;
         Ok(())
@@ -629,9 +676,9 @@ fn is_too_large(info: &Info, largest: u32) -> bool {
     largest > 0 && info.size > largest.into()
 }
 
-/// Says the next files of a folder, and gives where it goes on. None when there was no room to say it.
-async fn list<const LINKED: usize, B: Blocks>(
-    storage: &mut Storage<B>,
+/// Says the next files of a folder, and gives where it goes on. None when there was no room to say them.
+fn list<const LINKED: usize, B: Blocks>(
+    files: &mut Volume<B>,
     path: &Path,
     from: Option<Place>,
     largest: u32,
@@ -640,19 +687,17 @@ async fn list<const LINKED: usize, B: Blocks>(
 ) -> Result<Option<Option<Place>>, Failure> {
     let mut found = [None; FILES];
     let (mut count, mut used) = (0, 0);
-    let next = path
-        .list(storage, from.unwrap_or(Place::START), &mut |entry| {
-            if is_too_large(&entry.info, largest) {
-                return ControlFlow::Continue(());
-            }
-            let end = NAMES - AROUND_NAME * (count + 1);
-            let name = room.get_mut(used..end).and_then(|rest| entry.name.text(rest));
-            let (Some(slot), Some(name)) = (found.get_mut(count), name) else { return ControlFlow::Break(()) };
-            *slot = Some((entry.info, name.len()));
-            (count, used) = (count + 1, used + name.len());
-            ControlFlow::Continue(())
-        })
-        .await?;
+    let next = path.list(files, from.unwrap_or(Place::START), &mut |entry| {
+        if is_too_large(&entry.info, largest) {
+            return ControlFlow::Continue(());
+        }
+        let end = NAMES - AROUND_NAME * (count + 1);
+        let name = room.get_mut(used..end).and_then(|rest| entry.name.text(rest));
+        let (Some(slot), Some(name)) = (found.get_mut(count), name) else { return ControlFlow::Break(()) };
+        *slot = Some((entry.info, name.len()));
+        (count, used) = (count + 1, used + name.len());
+        ControlFlow::Continue(())
+    })?;
     Ok(say_files(way, &found[..count], &room[..used], next.is_some()).then_some(next))
 }
 
@@ -673,10 +718,9 @@ fn say_files<const LINKED: usize>(way: &mut Way<'_, '_, LINKED>, found: &[Seen],
     way.say(CommandStatus::Ok, SaidMainContent::StorageListResponse(messages::ListResponse { file }), has_more)
 }
 
-/// Puts a part of a file on the card, in the hidden file of this slot until the last one is there. The file stays in the
-/// slot meanwhile, or it would be in the future too, and that is the largest one that a session has.
-async fn write<const LINKED: usize, C: Card>(
-    card: &mut C,
+/// Puts a part of a file on the card, in the hidden file of this slot until the last one is there.
+fn write<const LINKED: usize, B: Blocks>(
+    files: &mut Volume<B>,
     ticket: Ticket,
     slot: &mut Slot,
     index: usize,
@@ -685,39 +729,34 @@ async fn write<const LINKED: usize, C: Card>(
     has_more: bool,
 ) -> Result<(), Failure> {
     let Slot { path, job, upload, has_hidden, .. } = slot;
-    let mut guard = card.storage().await?;
-    let storage = &mut *guard;
     let Upload { part, is_adding, .. } = match upload {
         Some(upload) => upload,
         None => {
             *has_hidden = true;
-            let part = Part::create(storage, hidden(index), path).await?;
+            let part = Part::create(files, hidden(index), path)?;
             *job = None;
             upload.insert(Upload { ticket, part, is_adding: true })
         }
     };
     let mut from = 0;
     loop {
+        // Others have the link while the card works.
         let count = copy(&link.borrow(), index, from, &mut room[..PART]).ok_or(Failure::Internal)?;
         if count == 0 {
             break;
         }
-        part.add(storage, &room[..count]).await?;
+        part.add(files, &room[..count])?;
         from += count;
     }
-    if has_more {
-        *is_adding = false;
-        return Ok(());
+    if !has_more {
+        return part.finish(files, path, true);
     }
-    part.finish(storage, path, true).await?;
-    *has_hidden = false;
-    drop(guard);
-    card.changed();
+    *is_adding = false;
     Ok(())
 }
 
 async fn unpack<C: Card>(card: &mut C, archive: &Path, folder: &Path) -> Result<Job, Failure> {
-    folder.prepare(&mut *card.storage().await?).await?;
+    with_files(card, &mut |files| folder.prepare(files)).await?;
     Ok(match card.unpack(archive.on_card(), folder.on_card()).await {
         Ok(()) => Job::Unpack,
         Err(NotOpen::NoArchive) => Job::Say(Answer::Status(CommandStatus::ErrorStorageInvalidParameter)),
@@ -786,20 +825,18 @@ fn read_file_request(
     Some(taken.map(|()| what.map(Later::File).ok_or(Answer::Time)))
 }
 
-async fn carry_out<C: Card>(card: &mut C, path: &mut Path, other: &Path, what: Does) -> Result<Job, Failure> {
+fn carry_out<B: Blocks>(files: &mut Volume<B>, path: &mut Path, other: &Path, what: Does) -> Result<Job, Failure> {
     let say = |answer| Ok(Job::Say(answer));
-    let mut guard = card.storage().await?;
-    let storage = &mut *guard;
     let on_card = path.on_card();
     match what {
         Does::Space => {
-            return Ok(part::space(storage).await?.map_or(Job::Space, |space| Job::Say(Answer::Space(space))));
+            return Ok(part::space(files)?.map_or(Job::Space, |space| Job::Say(Answer::Space(space))));
         }
         // Upstream does not know the root of a card as a folder here.
         Does::Stat if on_card.is_empty() => return Err(Failure::BadName),
-        Does::Stat => return say(Answer::Stat(path.stat(storage).await?)),
+        Does::Stat => return say(Answer::Stat(path.stat(files)?)),
         Does::List { largest, has_sums } => {
-            if !path.stat(storage).await?.is_folder {
+            if !path.stat(files)?.is_folder {
                 return Err(Failure::NotFound);
             }
             let from = Some(Place::START);
@@ -809,34 +846,32 @@ async fn carry_out<C: Card>(card: &mut C, path: &mut Path, other: &Path, what: D
                 Job::List { from, largest }
             });
         }
-        Does::Read => return Ok(Job::Read { file: storage.open(on_card).await?, at: 0 }),
-        Does::Sum => return Ok(Job::Sum(Sum::new(storage.open(on_card).await?))),
+        Does::Read => return Ok(Job::Read { file: files.open(on_card)?, at: 0 }),
+        Does::Sum => return Ok(Job::Sum(Sum::new(files.open(on_card)?))),
         Does::Delete { is_recursive } => {
             let remove = Remove::new(path, is_recursive)?;
-            match part::delete(storage, path).await {
+            match part::delete(files, path) {
                 Ok(true) | Err(Error::NotFound) => {}
                 Ok(false) => return Ok(Job::Delete(remove)),
                 Err(Error::NotEmpty) if is_recursive => return Ok(Job::Delete(remove)),
                 Err(error) => return Err(error.into()),
             }
         }
-        Does::Rename => rename(storage, path, other).await?,
+        Does::Rename => rename(files, path, other)?,
         Does::MakeFolder => {
-            path.prepare(storage).await?;
-            storage.make_folder(on_card).await?;
+            path.prepare(files)?;
+            files.make_folder(on_card)?;
         }
     }
-    drop(guard);
-    card.changed();
     say(Answer::Status(CommandStatus::Ok))
 }
 
 /// A file takes the place of another one, and a folder does not.
-async fn rename<B: Blocks>(storage: &mut Storage<B>, from: &Path, to: &Path) -> Result<(), Failure> {
-    let is_folder = storage.stat(from.on_card()).await?.is_folder;
-    to.prepare(storage).await?;
+fn rename<B: Blocks>(files: &mut Volume<B>, from: &Path, to: &Path) -> Result<(), Failure> {
+    let is_folder = files.stat(from.on_card())?.is_folder;
+    to.prepare(files)?;
     if !is_folder {
-        return match storage.replace(from.on_card(), to.on_card()).await {
+        return match files.replace(from.on_card(), to.on_card()) {
             Err(Error::IsAFolder) => Err(Failure::Exists),
             result => Ok(result?),
         };
@@ -844,8 +879,8 @@ async fn rename<B: Blocks>(storage: &mut Storage<B>, from: &Path, to: &Path) -> 
     if from.on_card() == to.on_card() {
         return Err(Failure::BadName);
     }
-    match storage.rename(from.on_card(), to.on_card()).await {
-        Err(Error::Exists) if !storage.stat(to.on_card()).await?.is_folder => Err(Failure::BadName),
+    match files.rename(from.on_card(), to.on_card()) {
+        Err(Error::Exists) if !files.stat(to.on_card())?.is_folder => Err(Failure::BadName),
         result => Ok(result?),
     }
 }

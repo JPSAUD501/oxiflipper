@@ -20,6 +20,7 @@
 use oxiflipper_design::{Icon, Key, Line, Scroll, Signal, Touch};
 use oxiflipper_ports::Limits;
 use oxiflipper_ports::codes::{Name, Step as CounterMoves, Strength};
+use oxiflipper_protocol::oxi::Operation;
 use oxiflipper_ui::{Area, Around, Card, Change, Choice, Door, Ending, Entry, Lead, Shown, Sight, Stays, Step, To};
 
 mod asked;
@@ -62,10 +63,10 @@ use heard::Rows;
 pub use held::{HeardWith, Hearing, Held, Kept, Moment};
 pub use job::{
     CommandJob, Tools, begins, chooses, counts, decodes_for_program, does, drafts, encrypts_for_command, fails, finds,
-    hears, hears_for_program, learns, listens_for_command, looks_for_command, looks_for_program, looks_inside, makes,
-    makes_for_program, names, names_recording, opens, reads_for_program, records, records_for_program, saves, searches,
-    sends_files_for_command, sends_for_command, sends_for_program, sets, settles, teaches, teaches_for_program, tells,
-    tells_saved, tunes, work, writes_for_program,
+    hears, hears_for_program, keeps_for_program, learns, listens_for_command, looks_for_command, looks_for_program,
+    looks_inside, makes, makes_for_program, names, names_recording, opens, reads_for_program, records,
+    records_for_program, saves, searches, sends_files_for_command, sends_for_command, sends_for_program, sets, settles,
+    teaches, teaches_for_program, tells, tells_saved, tunes, work, writes_for_program,
 };
 pub use lessons::Course;
 use lessons::Does;
@@ -771,6 +772,8 @@ impl Area for Subghz {
     };
     const PARTS: u8 = part::COUNT;
     const LEADS: &'static [(Lead, u8)] = part::LEADS;
+    /// When a name is taken, whatever is open says which one is free.
+    const ENDS_ELSEWHERE: &'static [Operation] = &[Operation::SubghzCreate, Operation::SubghzEncrypt];
     type Options = Options;
     type Work = Work;
     type Found = Found;

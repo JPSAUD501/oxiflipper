@@ -4,7 +4,9 @@ use core::ops::DerefMut;
 
 use oxiflipper_design::Text;
 use oxiflipper_protocol::gui::{InputKey, InputType};
-use oxiflipper_storage::{Blocks, Error, Storage, sd};
+use oxiflipper_storage::{Blocks, Error, Storage, Volume, sd};
+
+use crate::Failure;
 
 /// The files, which the firmware lends to one at a time.
 #[allow(async_fn_in_trait, reason = "the device has one core and one executor, so no future is ever sent")]
@@ -50,6 +52,25 @@ pub trait Card {
     async fn go_on_unpacking(&mut self, name: &mut [u8]) -> Unpacked;
     /// What is out stays. It can also come when there is nothing to stop.
     async fn stop_unpacking(&mut self);
+}
+
+/// A piece of work with the files. What it finds goes into what it borrows.
+type Work<'w, B> = dyn FnMut(&mut Volume<B>) -> Result<(), Failure> + 'w;
+
+/// Does a piece of work with the files as plain code, in one go.
+///
+/// When this is dropped the work goes on at once, and each call to the card fails as [`Failure::NotReady`]. So it gives that
+/// back where it gets it, and what it borrows is then as it was before that call.
+pub(crate) async fn with_files<C: Card>(card: &mut C, work: &mut Work<'_, C::Blocks>) -> Result<(), Failure> {
+    let mut result = Ok(());
+    card.storage()
+        .await?
+        .run(&mut |files| {
+            result = work(files);
+            Ok(())
+        })
+        .await?;
+    result
 }
 
 /// Why an archive is not taken apart.

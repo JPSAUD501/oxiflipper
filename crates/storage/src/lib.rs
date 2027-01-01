@@ -32,6 +32,7 @@
 
 mod blocks;
 mod cache;
+mod door;
 mod draft;
 mod file;
 mod folder;

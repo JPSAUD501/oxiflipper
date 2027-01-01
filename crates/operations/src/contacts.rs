@@ -20,7 +20,7 @@ type Doing<'s> = station::Doing<'s, Work, Touched>;
 /// What a job of these commands gets from the device.
 pub struct ContactsDrivers<'d, C: Contact> {
     pub card: &'d dyn Card,
-    pub contact: &'d mut C,
+    pub contact: C,
     pub power: &'d mut dyn Power,
     pub clock: &'d dyn Clock,
 }
@@ -31,7 +31,7 @@ pub async fn serve_contacts<C: Contact>(calls: &Calls, mut drivers: Option<Conta
     let station = Station::new(&calls.turns);
     let does = async |doing: &Doing<'_>| {
         let Some(ContactsDrivers { card, contact, power, clock }) = &mut drivers else { return };
-        let bench = Bench { contact: &mut **contact, files: Files::new(*card), clock: *clock, shelf: &mut shelf };
+        let bench = Bench { contact: &mut *contact, files: Files::new(*card), clock: *clock, shelf: &mut shelf };
         do_job(doing, bench, &mut **power, *clock).await;
     };
     station.serve(calls, ContactCommands::new(ContactsDoor::new(&station)), does).await

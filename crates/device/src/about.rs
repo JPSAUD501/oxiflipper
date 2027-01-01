@@ -5,7 +5,7 @@ use oxiflipper_design::Text;
 
 use crate::{Card, Device, State};
 
-const LIST: List = List::These(&[Command::new("neofetch", "", "Shows what the device is, with a picture")]);
+pub const LIST: List = List::These(&[Command::new("neofetch", "", "Shows what the device is, with a picture")]);
 
 const PICTURE: [&str; 10] = [
     r#"            _.-------.._                    -,"#,

@@ -183,7 +183,7 @@ impl Subghz {
                 self.sheet = Sheet::Changes(changes(request)?);
                 (Asked::Edit, request.path)
             }
-            Request::SubghzFrequencies(request) if const { has::<C>(Group::ToLook) } => {
+            Request::SubghzFrequencies(request) if const { has::<C>(Group::ToList) } => {
                 let list = if request.is_for_hopping { List::Hopping } else { List::Mine };
                 let hertz = |hertz| Hertz::new(hertz).map(Hertz::get).ok_or(Wrong::value("add"));
                 let edit = match (request.add, request.remove, request.add_ours, request.remove_ours) {
@@ -345,8 +345,8 @@ impl Subghz {
                 Sheet::Changes(to) => Work::Change { path, to: *to },
                 _ => return None,
             },
-            Asked::Frequencies(Some(edit)) if const { has::<C>(Group::ToLook) } => Work::ChangeLists(edit),
-            Asked::Frequencies(None) if const { has::<C>(Group::ToLook) } => Work::ReadLists,
+            Asked::Frequencies(Some(edit)) if const { has::<C>(Group::ToList) } => Work::ChangeLists(edit),
+            Asked::Frequencies(None) if const { has::<C>(Group::ToList) } => Work::ReadLists,
             Asked::Find if const { has::<C>(Group::ToLook) } => Work::Find(self.radio.finding),
             Asked::Repeat if const { has::<C>(Group::ToLook) } => Work::Repeat(self.radio.repeating()),
             Asked::Status if const { has::<C>(Group::ToLook) } => Work::Watch(self.radio.watching),
@@ -524,7 +524,7 @@ impl Subghz {
             Asked::Edit if const { has::<C>(Group::ToEdit) } => {
                 JobFound::SubghzEdit(SubghzEditResult { signal: self.signal() })
             }
-            Asked::Frequencies(_) if const { has::<C>(Group::ToLook) } => {
+            Asked::Frequencies(_) if const { has::<C>(Group::ToList) } => {
                 let lists = self.sheet.lists();
                 JobFound::SubghzFrequencies(SubghzFrequenciesResult {
                     mine: lists.map_or(&[], |lists| lists.all(List::Mine)),

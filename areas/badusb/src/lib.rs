@@ -771,10 +771,10 @@ impl Area for Badusb {
         Some(path.and_then(|path| Ok(Work::Assign { path, layout: layout? })))
     }
 
-    fn gave(found: &Found) -> JobFound<'_> {
+    fn gave(found: &Found) -> Option<JobFound<'_>> {
         match found {
-            Found::Kept(layout) => JobFound::BadusbAssign(BadusbAssignResult { layout: layout.as_str() }),
-            _ => JobFound::Unknown,
+            Found::Kept(layout) => Some(JobFound::BadusbAssign(BadusbAssignResult { layout: layout.as_str() })),
+            _ => None,
         }
     }
 

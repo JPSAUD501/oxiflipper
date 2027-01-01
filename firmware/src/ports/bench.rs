@@ -11,13 +11,9 @@ pub mod body;
 pub mod cable;
 pub mod coil;
 pub mod inside;
-mod nothing;
 
 use embassy_time::{Duration, with_timeout};
 use oxiflipper_ports::bench::{Holder, Refused};
-
-#[allow(unused_imports, reason = "an example has no job")]
-pub use nothing::Nothing;
 
 use crate::turns::{Rest, Turn, Turns};
 

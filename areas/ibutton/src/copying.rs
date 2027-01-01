@@ -11,7 +11,8 @@ use oxiflipper_protocol::oxi::{
     JobFound, ProblemCode, Request, TagCopy, TagCopyPart, TagCopyResult, TagCopyResultEnd, TagCopyResultWhy,
 };
 use oxiflipper_ui::{
-    Area as _, Around, Change, Door, Ending, Nature, Returned, Shown, Sight, Spot, Step, To, Told, Wrong, words::common,
+    Area as _, Around, Change, Door, Ending, Nature, Of, Returned, Shown, Sight, Spot, Step, To, Told, Wrong,
+    words::common,
 };
 
 use crate::{
@@ -38,7 +39,7 @@ impl Door<Ibutton> for Copy {
     ) -> Result<(), ProblemCode> {
         let Request::TagCopy(copy) = request else { return Err(ProblemCode::Unsupported) };
         area.begin_copy(copy).map_err(|wrong| around.refuses(wrong))?;
-        area.asked = request.operation();
+        area.asked = request.operation_for::<Of<Ibutton>>();
         Ok(())
     }
 

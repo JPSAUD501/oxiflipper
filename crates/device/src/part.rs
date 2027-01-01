@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_storage::{Blocks, Error, File, Space, Storage};
+use oxiflipper_storage::{Act, Blocks, Error, File, Space, Volume};
 
 use crate::{Failure, Path};
 
@@ -26,16 +26,17 @@ fn name(number: u8, into: &mut [u8; NAME]) -> &str {
 impl Part {
     /// Finds out first if there can be such a file. When this fails or is dropped, and as long as it is not finished, there
     /// can be a hidden file to [`forget`].
-    pub async fn create<B: Blocks>(storage: &mut Storage<B>, number: u8, target: &Path) -> Result<Self, Failure> {
-        target.prepare(storage).await?;
-        drop(storage.save(target.on_card()).await.map_err(to_write)?);
+    pub fn create<B: Blocks>(files: &mut Volume<B>, number: u8, target: &Path) -> Result<Self, Failure> {
+        target.prepare(files)?;
+        // It is given up by the next thing that is asked for.
+        files.act(Act::Save(target.on_card())).map_err(to_write)?;
         let mut own = [0; NAME];
         let own = name(number, &mut own);
-        match storage.delete(own).await {
+        match files.delete(own) {
             Ok(()) | Err(Error::NotFound) => {}
             Err(error) => return Err(error.into()),
         }
-        Ok(Self { number, file: storage.create(own).await? })
+        Ok(Self { number, file: files.create(own)? })
     }
 
     /// How much of it there is.
@@ -43,40 +44,35 @@ impl Part {
         self.file.size()
     }
 
-    pub async fn add<B: Blocks>(&mut self, storage: &mut Storage<B>, bytes: &[u8]) -> Result<(), Failure> {
-        add(storage, &mut self.file, bytes).await
+    pub fn add<B: Blocks>(&mut self, files: &mut Volume<B>, bytes: &[u8]) -> Result<(), Failure> {
+        add(files, &mut self.file, bytes)
     }
 
     /// Gives it its name, also in the place of another file when it `replaces`.
-    pub async fn finish<B: Blocks>(
-        &self,
-        storage: &mut Storage<B>,
-        target: &Path,
-        replaces: bool,
-    ) -> Result<(), Failure> {
+    pub fn finish<B: Blocks>(&self, files: &mut Volume<B>, target: &Path, replaces: bool) -> Result<(), Failure> {
         let mut own = [0; NAME];
         let own = name(self.number, &mut own);
         if replaces {
-            storage.replace(own, target.on_card()).await?;
+            files.replace(own, target.on_card())?;
         } else {
-            storage.rename(own, target.on_card()).await?;
+            files.rename(own, target.on_card())?;
         }
         Ok(())
     }
 }
 
 /// Deletes the hidden file with this number, if there is one.
-pub(crate) async fn forget<B: Blocks>(storage: &mut Storage<B>, number: u8) {
+pub(crate) fn forget<B: Blocks>(files: &mut Volume<B>, number: u8) {
     // When this fails, the card is gone or worn out, and the next one with this number tries again.
-    let _ = storage.delete(name(number, &mut [0; NAME])).await;
+    let _ = files.delete(name(number, &mut [0; NAME]));
 }
 
 /// Puts bytes at the end of a file.
-pub(crate) async fn add<B: Blocks>(storage: &mut Storage<B>, file: &mut File, bytes: &[u8]) -> Result<(), Failure> {
+pub(crate) fn add<B: Blocks>(files: &mut Volume<B>, file: &mut File, bytes: &[u8]) -> Result<(), Failure> {
     let mut left = bytes;
     while !left.is_empty() {
         let end = file.size();
-        let count = storage.write(file, end, left).await?;
+        let count = files.write(file, end, left)?;
         left = left.get(count.max(1)..).unwrap_or_default();
     }
     Ok(())
@@ -88,28 +84,28 @@ fn to_write(error: Error) -> Failure {
 }
 
 /// Opens a file to add to it, or makes it.
-pub(crate) async fn open_or_create<B: Blocks>(storage: &mut Storage<B>, path: &Path) -> Result<File, Failure> {
-    path.prepare(storage).await?;
-    match storage.open(path.on_card()).await {
-        Err(Error::NotFound) => Ok(storage.create(path.on_card()).await?),
+pub(crate) fn open_or_create<B: Blocks>(files: &mut Volume<B>, path: &Path) -> Result<File, Failure> {
+    path.prepare(files)?;
+    match files.open(path.on_card()) {
+        Err(Error::NotFound) => Ok(files.create(path.on_card())?),
         file => file.map_err(to_write),
     }
 }
 
 /// Deletes a file or an empty folder. False when only a part of that is done: then ask again, and others can use the card
 /// in between.
-pub(crate) async fn delete<B: Blocks>(storage: &mut Storage<B>, path: &Path) -> Result<bool, Error> {
-    storage.in_pieces(true);
-    let result = storage.delete(path.on_card()).await;
-    storage.in_pieces(false);
+pub(crate) fn delete<B: Blocks>(files: &mut Volume<B>, path: &Path) -> Result<bool, Error> {
+    files.in_pieces(true);
+    let result = files.delete(path.on_card());
+    files.in_pieces(false);
     Ok(whole(result)?.is_some())
 }
 
 /// None when only a part is counted, as with [`delete`].
-pub(crate) async fn space<B: Blocks>(storage: &mut Storage<B>) -> Result<Option<Space>, Error> {
-    storage.in_pieces(true);
-    let result = storage.space().await;
-    storage.in_pieces(false);
+pub(crate) fn space<B: Blocks>(files: &mut Volume<B>) -> Result<Option<Space>, Error> {
+    files.in_pieces(true);
+    let result = files.space();
+    files.in_pieces(false);
     whole(result)
 }
 

@@ -176,7 +176,7 @@ fn label(path: Path<'_>) -> &str {
 
     let name = path.rest().rsplit('/').next().unwrap_or_default();
     let name = name.rsplit_once('.').map_or(name, |(name, _)| name);
-    name.char_indices().nth(LONGEST).map_or(name, |(end, _)| &name[..end])
+    name.char_indices().nth(LONGEST).and_then(|(end, _)| name.get(..end)).unwrap_or(name)
 }
 
 /// Only this little is there again for each thing that somebody looks for in a file.

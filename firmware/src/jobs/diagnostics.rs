@@ -24,7 +24,7 @@ use crate::{
     platform::{cable::Users, roles::Roles},
     ports::{
         bench::{
-            NAME, Nothing,
+            NAME,
             air::{self, Radio},
             bluetooth,
             body::Parts as Body,
@@ -37,6 +37,7 @@ use crate::{
         clock::Ticking,
         ear::InfraredEar,
         emitter::{InfraredLight, Lamp, ModulePin},
+        nothing::Nothing,
         radio::{
             half::{Half, Side},
             wire::{DataWire, Outlets},
@@ -181,10 +182,10 @@ impl Test<'_> {
                 self.go(Ports { body: &mut Body::speaker(tones), ..idle.ports(self) }, held, pending()).await
             }
             What::Cable | What::Usb(_) => {
-                self.go(Ports { cable: &mut Port::new(users, plug), ..idle.ports(self) }, held, pending()).await
+                self.go(Ports { cable: &mut Port::new(users, plug, plug), ..idle.ports(self) }, held, pending()).await
             }
             What::Card { .. } => {
-                let (cable, reader) = (&mut Port::new(users, plug), &mut reader.port(users));
+                let (cable, reader) = (&mut Port::new(users, plug, plug), &mut reader.port(users, reader));
                 self.go(Ports { cable, reader, ..idle.ports(self) }, held, pending()).await
             }
             What::Signals => self.signals(rings, idle, held).await,
@@ -359,6 +360,7 @@ impl Test<'_> {
                 interrupt: bench.nfc_or_rfid.reborrow(),
                 line: bench.line_2.reborrow(),
                 line_interrupt: &mut bench.line_2_interrupt,
+                rise: &bench.line_2_rise,
             },
             nfc::Clock::new(),
         );

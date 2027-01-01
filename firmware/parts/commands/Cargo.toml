@@ -19,6 +19,7 @@ commands = []
 [dependencies]
 cortex-m = { version = "0.7.10", features = ["critical-section-single-core"] }
 oxiflipper-app.workspace = true
+oxiflipper-area-nfc = { path = "../../../areas/nfc" }
 oxiflipper-design = { workspace = true, features = ["borrows"] }
 oxiflipper-device.workspace = true
 oxiflipper-modules.workspace = true

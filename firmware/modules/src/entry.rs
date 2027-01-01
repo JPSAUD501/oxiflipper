@@ -18,7 +18,7 @@ use oxiflipper_ports::Stop;
 use oxiflipper_ui::{Area, Cases as _, Ending, Gate, Gated, Label, Permit, sort};
 
 #[cfg(any(not(feature = "code"), feature = "commands"))]
-use crate::commands::{Serves, Visit};
+use crate::commands::{Kit, Serves, Visit};
 use crate::{
     marked::{Lent, Marked, Seen},
     panic::{PANICS, Panicked, Panics},
@@ -150,14 +150,14 @@ impl Head {
 
     /// Of a part with commands, which has no screens.
     #[cfg(any(not(feature = "code"), feature = "commands"))]
-    pub const fn commands<F: Serves + 'static>() -> Self {
+    pub const fn commands<F: Serves>() -> Self {
         let room = room(F::serve);
         Self {
             size: room.size(),
             align: room.align(),
             panics: &PANICS,
             gate: &oxiflipper_ui::NoScreens,
-            begin: visit::<F> as BeginVisit<Visit<'static, F>> as *const (),
+            begin: visit::<F> as BeginVisit<Visit<'static, F::Kit>> as *const (),
         }
     }
 
@@ -195,13 +195,13 @@ impl Head {
     /// The same for commands.
     ///
     /// # Safety
-    /// As for [`begin`](Self::begin), and this is the head of the part of `F`.
+    /// As for [`begin`](Self::begin), and this is the head of a part of `K`.
     #[cfg(any(not(feature = "code"), feature = "commands"))]
-    pub unsafe fn visit<'v, F: Serves + 'static>(&self, place: NonNull<u8>, visit: Visit<'v, F>) -> Begun<'v> {
+    pub unsafe fn visit<'v, K: Kit>(&self, place: NonNull<u8>, visit: Visit<'v, K>) -> Begun<'v> {
         // SAFETY: only the lifetime is another one, and `Begun` has the right one again.
-        let visit = unsafe { mem::transmute::<Visit<'v, F>, Visit<'static, F>>(visit) };
+        let visit = unsafe { mem::transmute::<Visit<'v, K>, Visit<'static, K>>(visit) };
         // SAFETY: `commands` made it from this type, as the caller promises.
-        let begin = unsafe { mem::transmute::<*const (), BeginVisit<Visit<'static, F>>>(self.begin) };
+        let begin = unsafe { mem::transmute::<*const (), BeginVisit<Visit<'static, K>>>(self.begin) };
         // SAFETY: as the caller promises, and nobody else gets it.
         unsafe { Begun::new(begin(place, visit)) }
     }
@@ -285,7 +285,7 @@ unsafe fn put_beside<A: Works, C: Fn() -> Option<A::Work> + 'static, F: Future<O
 }
 
 #[cfg(any(not(feature = "code"), feature = "commands"))]
-unsafe fn visit<F: Serves + 'static>(place: NonNull<u8>, visit: Visit<'static, F>) -> NonNull<Doing> {
+unsafe fn visit<F: Serves>(place: NonNull<u8>, visit: Visit<'static, F::Kit>) -> NonNull<Doing> {
     // SAFETY: the same promise, and `Head::commands` asked for the size of the same function.
     unsafe { put(place, visit, F::serve) }
 }

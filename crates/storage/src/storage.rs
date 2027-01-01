@@ -17,14 +17,15 @@ impl<B: Blocks> Storage<B> {
 
     /// Does one thing, and waits for it.
     pub async fn ask(&mut self, act: Act<'_>) -> Result<(), Error> {
-        self.run(|volume| volume.act(act)).await
+        let mut act = Some(act);
+        self.run(&mut |volume| act.take().map_or(Ok(()), |act| volume.act(act))).await
     }
 
     /// Does several in one go, or any work between them, and waits for it.
-    pub async fn run<T>(&mut self, work: impl FnOnce(&mut Volume<B>) -> Result<T, Error>) -> Result<T, Error> {
-        let (volume, mut work, mut done) = (&mut self.0, Some(work), None);
-        B::run(&mut || done = work.take().map(|work| work(volume))).await;
-        done.unwrap_or(Err(Error::Unfinished))
+    pub async fn run(&mut self, work: &mut dyn FnMut(&mut Volume<B>) -> Result<(), Error>) -> Result<(), Error> {
+        let (volume, mut result) = (&mut self.0, Err(Error::Unfinished));
+        B::run(&mut || result = work(volume)).await;
+        result
     }
 
     /// The same, for who is inside of such work already.

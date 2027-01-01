@@ -8,7 +8,10 @@ use core::marker::PhantomData;
 
 use oxiflipper_app::Needs;
 use oxiflipper_design::{Text, Touch};
-use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Reply, Request};
+use oxiflipper_protocol::{
+    Broken, Knows, Operations, Written,
+    oxi::{Effect, JobFound, Operation, Problem, ProblemCode, Reply, Request},
+};
 use oxiflipper_stays::Stays;
 
 use crate::{
@@ -18,6 +21,7 @@ use crate::{
     cases::{Cases, sort},
     door::Door,
     favorites::Favorites,
+    leads::led_to,
     sdcard::SdCard,
     settings::Settings,
     shown::{Known, Shown},
@@ -123,11 +127,11 @@ pub enum Asks<'a, 'o, C: Cases> {
     Show(&'o mut Shown<'o>, Looks<'o, C>),
     Fold(&'o mut Option<Spot>),
     IsUnsaved(&'o mut bool),
-    Found(&'o mut JobFound<'a>),
+    Found(&'o mut Written<JobFound<'a>>),
     Answer {
         request: &'o Request<'o>,
         now: u32,
-        give: &'o mut dyn FnMut(Reply<'_>),
+        give: &'o mut dyn FnMut(Written<Reply<'_>>),
         knows: &'o mut bool,
     },
     Backdrop(&'o mut Option<&'a dyn Backdrop>),
@@ -210,7 +214,15 @@ pub(crate) const KNOWN: [Slot; 3] = [Slot::Begun, Slot::Asked, Slot::Now];
 
 /// Which door of its area a gate is for.
 pub trait Which<A: Area>: 'static {
+    /// The part, when it is always the same one.
+    const PART: Option<u8>;
+
     fn door(&self) -> &'static dyn Door<A>;
+
+    /// Whether this one alone would know it, which a program with all parts has to ask to be as strict as they are.
+    fn would_know(&self, _: Operation) -> bool {
+        true
+    }
 }
 
 /// This part, and nothing of the others gets into the program with it.
@@ -218,6 +230,8 @@ pub trait Which<A: Area>: 'static {
 pub struct Part<const NUMBER: u8>;
 
 impl<A: Area, const NUMBER: u8> Which<A> for Part<NUMBER> {
+    const PART: Option<u8> = Some(NUMBER);
+
     #[inline(always)]
     fn door(&self) -> &'static dyn Door<A> {
         A::code(NUMBER)
@@ -229,6 +243,8 @@ impl<A: Area, const NUMBER: u8> Which<A> for Part<NUMBER> {
 struct Resident;
 
 impl<A: Area> Which<A> for Resident {
+    const PART: Option<u8> = A::RESIDENT;
+
     #[inline(always)]
     fn door(&self) -> &'static dyn Door<A> {
         // Nobody asks an area that has none.
@@ -241,14 +257,60 @@ impl<A: Area> Which<A> for Resident {
 pub struct Any<const AS_ONE: bool>(u8);
 
 impl<A: Area, const AS_ONE: bool> Which<A> for Any<AS_ONE> {
+    const PART: Option<u8> = None;
+
     fn door(&self) -> &'static dyn Door<A> {
         let whole = if AS_ONE { A::whole_code() } else { None };
         whole.unwrap_or_else(|| A::code(self.0))
+    }
+
+    fn would_know(&self, operation: Operation) -> bool {
+        AS_ONE || led_to(self.0, &A::CARD, A::LEADS).has(operation)
     }
 }
 
 /// How many parts an area can have.
 const MOST: usize = 64;
+
+/// What an area knows of all that a program can ask for: what its card says. Only its own code reads those requests and
+/// writes their answers, and the program that carries them knows none. Each part has this code for itself, so it has no
+/// more of it than what can come to it.
+pub struct Of<A>(PhantomData<A>);
+
+impl<A: Area> Knows for Of<A> {
+    const KNOWN: Operations = Operations::of(A::CARD.operations);
+}
+
+/// Of these, the ones that lead to what a gate is for.
+struct Led<A, W>(PhantomData<(A, W)>);
+
+impl<A: Area, W: Which<A>> Knows for Led<A, W> {
+    const KNOWN: Operations = match W::PART {
+        Some(part) => led_to(part, &A::CARD, A::LEADS),
+        None => Of::<A>::KNOWN,
+    };
+}
+
+/// The ones that it can have found something for.
+struct Finds<A, W>(PhantomData<(A, W)>);
+
+impl<A: Area, W: Which<A>> Knows for Finds<A, W> {
+    const KNOWN: Operations = Led::<A, W>::KNOWN.and_all(A::ENDS_ELSEWHERE);
+}
+
+/// The ones that can mean what is in hand.
+struct InHand<A>(PhantomData<A>);
+
+impl<A: Area> Knows for InHand<A> {
+    const KNOWN: Operations = Operations::of(A::IN_HAND);
+}
+
+/// The ones that are answered from what is open.
+struct Answers<A>(PhantomData<A>);
+
+impl<A: Area> Knows for Answers<A> {
+    const KNOWN: Operations = Operations::of(A::ANSWERS);
+}
 
 /// The [`Gate`] of a [`Door`].
 pub struct Gated<A, W> {
@@ -291,6 +353,62 @@ pub fn resident_gate_of<A: Area, C: Cases>(part: u8) -> Option<&'static dyn Gate
     (A::RESIDENT == Some(part)).then_some(gate as &dyn Gate<C>)
 }
 
+impl<A: Area, W: Which<A>> Gated<A, W> {
+    /// A request that leads to this part. The part has no use for another one, and does not read it.
+    fn read<'r>(&self, request: &Request<'r>) -> Result<Request<'r>, Broken> {
+        if cfg!(debug_assertions) && !request.operation().is_some_and(|operation| self.which.would_know(operation)) {
+            return Ok(Request::Unknown);
+        }
+        request.read_for::<Led<A, W>>()
+    }
+
+    fn is_meant(&self, area: &A, request: &Request<'_>) -> bool {
+        let door = self.which.door();
+        debug_assert!(
+            request.operation().is_some_and(|one| A::IN_HAND.contains(&one))
+                || !request.read_for::<Of<A>>().is_ok_and(|request| door.is_meant(area, &request)),
+            "{}: `IN_HAND` does not have {:?}",
+            A::CARD.name,
+            request.operation()
+        );
+        !A::IN_HAND.is_empty() && request.read_for::<InHand<A>>().is_ok_and(|request| door.is_meant(area, &request))
+    }
+
+    fn answer(&self, area: &A, request: &Request<'_>, now: u32, give: &mut dyn FnMut(Written<Reply<'_>>)) -> bool {
+        let door = self.which.door();
+        debug_assert!(
+            request.operation().is_some_and(|one| A::ANSWERS.contains(&one))
+                || !request.read_for::<Of<A>>().is_ok_and(|request| door.answer(area, &request, now, &mut |_| {})),
+            "{}: `ANSWERS` does not have {:?}",
+            A::CARD.name,
+            request.operation()
+        );
+        if A::ANSWERS.is_empty() {
+            return false;
+        }
+        match request.read_for::<Answers<A>>() {
+            Ok(request) => door.answer(area, &request, now, &mut |reply| give(reply.by::<Answers<A>>())),
+            // No other area has a use for it either.
+            Err(_) => {
+                let problem = Problem { code: ProblemCode::Invalid, ..Problem::default() };
+                give(Reply::Problem(problem).by::<Answers<A>>());
+                true
+            }
+        }
+    }
+
+    fn found<'a>(&self, area: &'a A) -> Written<JobFound<'a>> {
+        let found = self.which.door().found(area);
+        debug_assert!(
+            found.operation().is_none_or(|one| self.which.would_know(one) || A::ENDS_ELSEWHERE.contains(&one)),
+            "{}: a part found {:?}, which does not lead to it",
+            A::CARD.name,
+            found.operation()
+        );
+        found.by::<Finds<A, W>>()
+    }
+}
+
 impl<'a, 'b, C: Cases> Within<'a, 'b, C> {
     #[inline(always)]
     fn around<A: Area>(self) -> Option<Around<'a, 'b, A::Options>> {
@@ -311,7 +429,7 @@ impl<A: Area, W: Which<A>, C: Cases> Gate<C> for Gated<A, W> {
         let door = self.which.door();
         match what {
             Asks::Part(part) => *part = door.part(area),
-            Asks::IsMeant(request, is_meant) => *is_meant = door.is_meant(area, request),
+            Asks::IsMeant(request, is_meant) => *is_meant = self.is_meant(area, request),
             Asks::Nature(nature) => *nature = door.nature(area),
             Asks::Show(to, Looks { options, settings, favorites, known, cards }) => {
                 if let Some(options) = C::look::<A, sort::Options>(options) {
@@ -320,8 +438,8 @@ impl<A: Area, W: Which<A>, C: Cases> Gate<C> for Gated<A, W> {
             }
             Asks::Fold(spot) => *spot = door.fold(area),
             Asks::IsUnsaved(is_unsaved) => *is_unsaved = door.is_unsaved(area),
-            Asks::Found(found) => *found = door.found(area),
-            Asks::Answer { request, now, give, knows } => *knows = door.answer(area, request, now, give),
+            Asks::Found(found) => *found = self.found(area),
+            Asks::Answer { request, now, give, knows } => *knows = self.answer(area, request, now, give),
             Asks::Backdrop(backdrop) => *backdrop = door.backdrop(area),
             Asks::Work(give) => {
                 if let Some(work) = door.work(area) {
@@ -344,7 +462,12 @@ impl<A: Area, W: Which<A>, C: Cases> Gate<C> for Gated<A, W> {
         let (door, around) = (self.which.door(), &mut around);
         match what {
             Happens::Opens(to, is_open) => *is_open = door.open(area, to, around).is_some(),
-            Happens::Asked(request, answer) => *answer = door.ask(area, request, around),
+            Happens::Asked(request, answer) => {
+                *answer = match self.read(request) {
+                    Ok(request) => door.ask(area, &request, around),
+                    Err(_) => Err(ProblemCode::Invalid),
+                };
+            }
             Happens::Retreats(has_way) => *has_way = door.retreat(area, around),
             Happens::Touch(touch, is_ok) => return door.touch(area, touch, is_ok, around),
             Happens::End => return door.end(area, around),
@@ -371,7 +494,12 @@ impl<A: Area, W: Which<A>, C: Cases> Gate<C> for Gated<A, W> {
                     self.which.door().begins(area, work);
                 }
             }
-            Hears::Takes(request, answer) => *answer = self.which.door().takes(area, request),
+            Hears::Takes(request, answer) => {
+                *answer = match self.read(request) {
+                    Ok(request) => self.which.door().takes(area, &request),
+                    Err(_) => Some(Err(ProblemCode::Invalid)),
+                };
+            }
         }
     }
 

@@ -352,7 +352,7 @@ fn a_card_whose_blocks_somebody_used_is_mounted_again() {
     bench.run(async {
         let mut files = bench.keeper.files().await;
         files.unmount().await.unwrap();
-        files.run(|files| Ok(files.card().read(0, &mut [[0; 512]])?)).await.unwrap();
+        files.run(&mut |files| Ok(files.card().read(0, &mut [[0; 512]])?)).await.unwrap();
     });
     bench.pass(1000);
     assert_eq!(bench.has("tv.ir"), Ok(()));

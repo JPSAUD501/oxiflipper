@@ -25,6 +25,8 @@ mod apps;
 mod areas;
 #[path = "../src/arena.rs"]
 mod arena;
+#[path = "whole/at_cable.rs"]
+mod at_cable;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/beside.rs"]
@@ -99,6 +101,7 @@ mod placed;
 mod platform {
     pub mod answers;
     pub mod app;
+    pub mod at_cable;
     pub mod beacon;
     pub mod cable;
     pub mod card;
@@ -127,6 +130,7 @@ mod platform {
     pub mod seldom;
     #[cfg(not(feature = "apps"))]
     pub mod seldom;
+    pub mod sets;
     pub mod settings;
     pub mod theme;
     pub mod trash;
@@ -173,6 +177,7 @@ mod ports {
     pub mod mods;
     pub mod modules;
     pub mod near;
+    pub mod nothing;
     pub mod offer;
     pub mod person;
     pub mod pins;

@@ -14,6 +14,7 @@
 #[macro_use]
 mod list;
 mod antenna;
+mod card_works;
 pub mod commands;
 mod entry;
 mod key_pins;
@@ -125,7 +126,8 @@ parts! {
     }
     "pins", pins::Pins, for<'p> PinsPorts<'p> {
         0, "pins.mod", |job| pins::perform(job.work, job.ports.plain(), job.permit.map(|permit| permit as &dyn Permit), job.stop, &job.tell);
-        1, "pins-wired.mod", |job| pins::perform_wired(job.work, job.ports.wired(job.change), job.held, job.permit.map(|permit| permit as &dyn Permit), job.stop, &job.tell);
+        1, "pins-wired.mod", |job| pins::perform_wired(job.work, job.ports.wired(), job.held, job.permit.map(|permit| permit as &dyn Permit), job.stop, &job.tell);
+        2, "pins-serial.mod", |job| pins::perform_uart(job.work, job.ports.uart(job.change), job.permit.map(|permit| permit as &dyn Permit), job.stop, &job.tell);
     }
     "rfid", rfid::Rfid, for<'p> RfidPorts<'p> {
         0, "rfid.mod", |job| rfid::read(job.work, job.ports.with(job.permit), job.stop, &job.tell);
@@ -174,6 +176,7 @@ parts! {
         28, "subghz-agent-record.mod", |job| subghz::records_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
         29, "subghz-agent-save.mod", |job| subghz::writes_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
         30, "subghz-agent-teach.mod", |job| subghz::teaches_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        31, "subghz-agent-keep.mod", |job| subghz::keeps_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
     }
     "update", update::Update, for<'p> UpdatePorts<'p> {
         0, "update.mod", |job| ports::update::look(&mut job);

@@ -1058,8 +1058,8 @@ pub mod radio {
             matches!(request, Request::TagRead(_)).then_some(Ok(Work::Look))
         }
 
-        fn gave(found: &u32) -> JobFound<'_> {
-            JobFound::SignalSend(SignalSendResult { sent: *found })
+        fn gave(found: &u32) -> Option<JobFound<'_>> {
+            Some(JobFound::SignalSend(SignalSendResult { sent: *found }))
         }
 
         fn is_unsaved(&self) -> bool {

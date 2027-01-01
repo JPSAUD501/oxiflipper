@@ -306,7 +306,7 @@ async fn begin(parts: Parts) {
     let usual: &CommandLine = defmt::unwrap!(singleton!(: CommandLine = CommandLine(bench)));
     // One role, and one port on it that all the jobs share.
     let role: &DiskRole = defmt::unwrap!(singleton!(: DiskRole = DiskRole::new(keeper, NAME)));
-    let disk: &OwnDisk = defmt::unwrap!(singleton!(: OwnDisk = RefCell::new(role.port(&bench.users))));
+    let disk: &OwnDisk = defmt::unwrap!(singleton!(: OwnDisk = RefCell::new(role.port(&bench.users, role))));
 
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
@@ -584,7 +584,7 @@ impl Wishes {
             defmt::unwrap!(bench.jobs.start_beside(0, job).ok());
         }
         if self.program.is_some()
-            && let JobFound::DiskLend(found) = shell.app().found()
+            && let JobFound::DiskLend(found) = shell.app().found().message
         {
             hears(bench, format_args!("{:?} {}", found.state, found.user));
         }

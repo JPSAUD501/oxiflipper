@@ -37,8 +37,8 @@ use embassy_time::{Duration, Timer, with_timeout};
 use oxiflipper_nfc::Cycles;
 use oxiflipper_st25r3916::{Load, Moment};
 
-use super::nfc::{BEATS, CYCLES, Clock, RISEN, sleep};
-use crate::{interrupts::Interrupts, signals, turns::reset};
+use super::nfc::{BEATS, CYCLES, Clock, sleep};
+use crate::{bench::Rise, interrupts::Interrupts, signals, turns::reset};
 
 /// Pin 5 of port B, the data line to the chip.
 const OUT: usize = 5;
@@ -51,6 +51,8 @@ const TIMER_2: u8 = 1;
 pub struct Parts<'b> {
     pub timer: Peri<'b, TIM2>,
     pub dma: signals::Dma<'b>,
+    /// The same as [`nfc`](super::nfc::nfc) has.
+    pub rise: &'b Rise,
 }
 
 /// When the line rose, in counts of the timer. DMA puts them in the ring. Two are 19 microseconds apart or more, so one of
@@ -89,14 +91,15 @@ pub struct Wires<'b> {
     pauses: Option<Pauses<'b>>,
     timer: Peri<'b, TIM2>,
     dma: signals::Dma<'b>,
+    rise: &'b Rise,
     has_copy: bool,
 }
 
 impl<'b> Wires<'b> {
     pub fn new(parts: Parts<'b>, clock: Clock) -> Self {
-        let Parts { mut timer, dma } = parts;
+        let Parts { mut timer, dma, rise } = parts;
         reset(&mut timer);
-        Self { clock, zero: 0, pauses: None, timer, dma, has_copy: false }
+        Self { clock, zero: 0, pauses: None, timer, dma, rise, has_copy: false }
     }
 
     /// Whether B3 gets what the data line gets. Whoever says so has that pin.
@@ -163,7 +166,7 @@ impl oxiflipper_st25r3916::Wires for Wires<'_> {
         // The interrupt of the line wakes this. By the time that it is polled the ring has the pause, which takes a few
         // beats to get there.
         let next = poll_fn(|context| {
-            RISEN.register(context.waker());
+            self.rise.waits.register(context.waker());
             pauses.next().map_or(Poll::Pending, Poll::Ready)
         });
         let count = match select(next, sleep(self.clock.now(), until)).await {

@@ -242,7 +242,7 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
     }
 
     /// Does a job when its turn comes. It waits for a format to end, which others only hear of.
-    async fn turn(&self, job: Job<'_>) -> Result<(), Error> {
+    async fn turn(&self, job: &mut Job<'_>) -> Result<(), Error> {
         loop {
             let mut files = self.files().await;
             if matches!(job, Job::Format(_)) || self.state() != State::Formatting {
@@ -253,20 +253,20 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
         }
     }
 
-    async fn with(&self, part: &mut Part<S>, job: Job<'_>) -> Result<(), Error> {
+    async fn with(&self, part: &mut Part<S>, job: &mut Job<'_>) -> Result<(), Error> {
         let Part { storage, left } = part;
-        storage.run(|card| self.does(card, left, job)).await
+        storage.run(&mut |card| self.does(card, left, job)).await
     }
 
     /// Lets go of the card, for the person to take it out, or for the device to turn off. It waits for whoever has the
     /// files. When this gives an error, the card is let go of too.
     pub async fn release(&self) -> Result<(), Error> {
-        self.turn(Job::Release).await
+        self.turn(&mut Job::Release).await
     }
 
     /// Prepares a card that was released, or that could not be read.
     pub async fn use_again(&self) -> Result<(), Error> {
-        self.turn(Job::UseAgain).await
+        self.turn(&mut Job::UseAgain).await
     }
 
     /// Deletes everything on the card, and makes it ready for files. `progress` gets how much is done, up to 100. It takes
@@ -286,7 +286,7 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
     /// The same one piece at a time, for who has something else to do between them.
     pub async fn start_format(&self) -> Result<Formatting<'_, M, S, O>, Error> {
         let mut format = Format::NOTHING;
-        self.turn(Job::StartFormat(&mut format)).await?;
+        self.turn(&mut Job::StartFormat(&mut format)).await?;
         Ok(Formatting { keeper: self, format })
     }
 
@@ -294,7 +294,7 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
     /// Nothing of it stays. When the card is pulled out meanwhile, it goes when it comes again. Whoever asks lends the
     /// `piece`, whatever is in it.
     pub async fn measure(&self, piece: &mut Piece, each: &mut dyn FnMut(Speed)) -> Result<(), Error> {
-        self.turn(Job::Measure(piece, each)).await
+        self.turn(&mut Job::Measure(piece, each)).await
     }
 
     /// Notices the cards that go in and out, and looks after the one that is there. Nothing works without it.
@@ -314,7 +314,7 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
         };
         self.notice(has_card);
         // Whatever is wrong with the card, the state says it.
-        _ = self.with(&mut part, Job::Look { is_idle: false, after: &mut After::default() }).await;
+        _ = self.with(&mut part, &mut Job::Look { is_idle: false, after: &mut After::default() }).await;
         has_card
     }
 
@@ -360,15 +360,15 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
             let mut part = self.part.take().await;
             after = After::default();
             // Whatever is wrong with the card, the next one who asks is told.
-            _ = self.with(&mut part, Job::Look { is_idle, after: &mut after }).await;
+            _ = self.with(&mut part, &mut Job::Look { is_idle, after: &mut after }).await;
         }
     }
 
     /// Does a job. When whoever wanted it goes away, this fails with [`Error::Unfinished`] at the next thing that the card is
     /// asked for, and whoever looks after the card goes on with what it left.
-    fn does(&self, card: &mut Volume<OfCard<S>>, left: &mut Left, job: Job<'_>) -> Result<(), Error> {
+    fn does(&self, card: &mut Volume<OfCard<S>>, left: &mut Left, job: &mut Job<'_>) -> Result<(), Error> {
         match job {
-            Job::Look { is_idle, after } => self.look(card, left, is_idle, after),
+            Job::Look { is_idle, after } => self.look(card, left, *is_idle, after),
             Job::Release => {
                 if self.state() == State::Empty {
                     return Err(Error::Gone);
@@ -400,7 +400,7 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
                 if result.is_ok() && format.percent() < 100 { Ok(()) } else { self.end_format(card, result) }
             }
             Job::Measure(piece, each) => {
-                speed::measure(card, &mut left.has_test_file, piece, &|| self.outside.now(), each)
+                speed::measure(card, &mut left.has_test_file, piece, &|| self.outside.now(), *each)
             }
         }
     }
@@ -528,7 +528,7 @@ pub struct Formatting<'k, M: RawMutex, S: Slot, O: Outside> {
 impl<M: RawMutex, S: Slot, O: Outside> Formatting<'_, M, S, O> {
     /// Does the next piece, and gives how much is done. With 100 there is a file system.
     pub async fn go_on(&mut self) -> Result<u8, Error> {
-        self.keeper.turn(Job::Format(&mut self.format)).await?;
+        self.keeper.turn(&mut Job::Format(&mut self.format)).await?;
         Ok(self.format.percent())
     }
 }

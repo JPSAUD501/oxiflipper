@@ -327,7 +327,7 @@ impl<B: Blocks> Volume<B> {
     /// Takes one name of a path after the other, and goes into the folder of each but the last, or only past it.
     fn go_along(&mut self, path: &str, goes_in: bool) -> Option<()> {
         self.s.n[OPEN] = self.s.n[ROOT];
-        self.s.wanted_length = 0;
+        (self.s.is_wanted, self.s.wanted_length) = (true, 0);
         let mut is_over = false;
         for letter in path.encode_utf16() {
             if letter == u16::from(b'/') {
@@ -340,7 +340,7 @@ impl<B: Blocks> Volume<B> {
                 }
                 self.s.wanted_length = 0;
             }
-            if let Some(place) = self.wanted.get_mut(self.s.wanted_length) {
+            if let Some(place) = self.name.get_mut(self.s.wanted_length) {
                 *place = letter;
             }
             self.s.wanted_length += 1;
@@ -389,8 +389,8 @@ impl<B: Blocks> Volume<B> {
 
     fn look(&mut self) -> Option<bool> {
         while self.next()? {
-            let wanted = self.wanted.get(..self.s.wanted_length).unwrap_or_default();
-            if same(&self.name[..self.s.letters_found.min(255)], wanted) {
+            let wanted = self.name.get(..self.s.wanted_length).unwrap_or_default();
+            if self.s.is_same && self.s.letters_found == wanted.len() {
                 return Some(true);
             }
             // A file of FAT also answers to its short name, for every system that reads the card.
@@ -518,12 +518,14 @@ impl<B: Blocks> Volume<B> {
         }
     }
 
-    /// Reads the entries of a file, which are those of `span`, and its name. Gives whether they belong together.
+    /// Reads the entries of a file, which are those of `span`, and its name: into the volume, or only to compare it with the
+    /// one that is wanted. Gives whether they belong together.
     pub(crate) fn read_set(&mut self) -> Option<bool> {
         let (span, is_exfat) = (self.s.span, self.is_exfat());
         let last = span.count.wrapping_sub(1);
         self.s.e[HEAD] = *self.entry(span.place(if is_exfat { 0 } else { last }))?;
         let (mut sum, mut letters, mut is_whole) = (0, 0, true);
+        self.s.is_same = true;
         for number in 0..span.count {
             let entry = *self.entry(span.place(number))?;
             if is_exfat {
@@ -552,21 +554,35 @@ impl<B: Blocks> Volume<B> {
                 is_whole &= entry[0] & 0x3f == part && entry[13] == short_sum(&self.s.e[HEAD]);
                 letters = letters.max(self.read_letters(&entry, usize::from(part - 1) * 13, 255));
             } else if letters == 0 {
-                letters = short_letters(&entry, &mut self.name);
+                let mut short = [0; 24];
+                letters = short_letters(&entry, &mut short);
+                for (at, &letter) in short[..letters].iter().enumerate() {
+                    self.read_letter(at, letter);
+                }
             }
         }
         self.s.letters_found = letters;
         Some(is_whole)
     }
 
-    /// A sum of what a file has for as long as it keeps its name: the name itself, and when it was made.
-    pub(crate) fn mark(&self) -> u32 {
+    /// A sum of what the file that was found has for as long as it keeps its name: the name itself, and when it was made.
+    pub(crate) fn mark(&mut self) -> Option<u32> {
+        let (span, is_exfat) = (self.s.span, self.is_exfat());
         let mut sum = oxiflipper_hash::Crc32::new();
-        for letter in &self.name[..self.s.letters_found.min(255)] {
-            sum.add(&letter.to_le_bytes());
+        for number in 0..span.count {
+            let entry = self.entry(span.place(number))?;
+            if if is_exfat { number > 1 } else { number + 1 < span.count } {
+                sum.add(entry);
+            }
         }
-        sum.add(&self.s.e[HEAD][if self.is_exfat() { 8..12 } else { 12..18 }]);
-        sum.sum()
+        let head = &self.s.e[HEAD];
+        if is_exfat {
+            sum.add(&head[8..12]);
+        } else {
+            sum.add(&head[..11]);
+            sum.add(&head[12..18]);
+        }
+        Some(sum.sum())
     }
 
     /// Where a letter of a name is in an entry.
@@ -586,14 +602,23 @@ impl<B: Blocks> Volume<B> {
             if at >= most || !self.is_exfat() && matches!(letter, 0 | 0xffff) {
                 return at;
             }
-            self.name[at % 256] = letter;
+            self.read_letter(at, letter);
         }
         from + self.per_entry()
     }
 
+    fn read_letter(&mut self, at: usize, letter: u16) {
+        let place = &mut self.name[at % 256];
+        if self.s.is_wanted {
+            self.s.is_same &= upper(*place) == upper(letter);
+        } else {
+            *place = letter;
+        }
+    }
+
     /// Whether a file may get the name that is wanted.
     pub(crate) fn check_name(&mut self) -> Option<()> {
-        let name = self.wanted.get(..self.s.wanted_length.min(256)).unwrap_or_default();
+        let name = self.name.get(..self.s.wanted_length.min(256)).unwrap_or_default();
         let is_bad = |&letter: &u16| letter < 128 && BAD[usize::from(letter / 32)] >> (letter % 32) & 1 != 0;
         // A computer with Windows cannot open a name that ends like this. It also covers "." and "..".
         let ends_badly = name.last().is_none_or(|&last| last == u16::from(b'.') || last == u16::from(b' '));
@@ -609,7 +634,7 @@ impl<B: Blocks> Volume<B> {
     /// has the name already, it is found and this gives `true`.
     pub(crate) fn make_room(&mut self) -> Option<bool> {
         let length = self.s.wanted_length.min(255);
-        self.s.short = Short::new(&self.wanted[..length]);
+        self.s.short = Short::new(&self.name[..length]);
         let is_exfat = self.is_exfat();
         let is_one = self.s.short.is_whole && !is_exfat;
         let parts = if is_one { 0 } else { length.div_ceil(self.per_entry()) };
@@ -799,7 +824,7 @@ impl<B: Blocks> Volume<B> {
         for letter in 0..self.per_entry() {
             let at = usize::from(part) * self.per_entry() + letter;
             let value = if at < self.s.wanted_length {
-                self.wanted[at % 256]
+                self.name[at % 256]
             } else if is_exfat || at == self.s.wanted_length {
                 0
             } else {
@@ -868,13 +893,10 @@ impl<B: Blocks> Volume<B> {
     /// can differ from one card to another.
     fn name_sum(&mut self) -> Option<u16> {
         let length = self.s.wanted_length.min(255);
-        let mut is_plain = true;
-        for (place, &letter) in self.name.iter_mut().zip(&self.wanted[..length]) {
-            *place = upper(letter);
-            is_plain &= letter < 128;
-        }
-        if !is_plain {
-            self.name = self.wanted;
+        let mut name = self.name;
+        if name[..length].iter().all(|&letter| letter < 128) {
+            name.iter_mut().for_each(|letter| *letter = upper(*letter));
+        } else {
             let (mut letter, mut skips) = (0u32, false);
             for number in 0..self.s.letters_length / 2 {
                 let block = self.block(LETTER_TABLE, number / 256, false)?;
@@ -887,7 +909,7 @@ impl<B: Blocks> Volume<B> {
                 } else if large == 0xffff && letter < 0xffff {
                     skips = true;
                 } else {
-                    for (place, &original) in self.name.iter_mut().zip(&self.wanted[..length]) {
+                    for (place, &original) in name.iter_mut().zip(&self.name) {
                         if u32::from(original) == letter {
                             *place = large as u16;
                         }
@@ -897,7 +919,7 @@ impl<B: Blocks> Volume<B> {
             }
         }
         let mut sum = 0u16;
-        for letter in &self.name[..length] {
+        for letter in &name[..length] {
             for byte in letter.to_le_bytes() {
                 sum = sum.rotate_right(1).wrapping_add(byte.into());
             }
@@ -908,13 +930,13 @@ impl<B: Blocks> Volume<B> {
     /// Looks for the entry with the label of the card. Gives whether there is one.
     fn find_label(&mut self) -> Option<bool> {
         self.s.n[OPEN] = self.s.n[ROOT];
-        self.s.label = Span::NONE;
+        (self.s.is_wanted, self.s.label) = (false, Span::NONE);
         self.start(0);
         while self.next()? {}
         Some(self.s.label.count > 0)
     }
 
-    pub(crate) fn label(&mut self) -> Option<usize> {
+    pub(crate) fn read_label(&mut self) -> Option<usize> {
         if !self.find_label()? {
             return Some(0);
         }
@@ -960,7 +982,7 @@ impl<B: Blocks> Volume<B> {
         self.decide()
     }
 
-    pub(crate) fn stat(&mut self, path: &str, info: &mut crate::Info) -> Option<()> {
+    pub(crate) fn describe(&mut self, path: &str, info: &mut crate::Info) -> Option<()> {
         self.enter(path)?;
         if self.s.wanted_length == 0 {
             let modified = Stamp::EARLIEST;
@@ -1018,7 +1040,7 @@ impl<B: Blocks> Volume<B> {
     }
 
     /// Deletes a file, or a folder that has nothing in it.
-    pub(crate) fn delete(&mut self, path: &str) -> Option<()> {
+    pub(crate) fn delete_entry(&mut self, path: &str) -> Option<()> {
         self.find_path(path, Error::IsAFolder)?;
         self.check_free()?;
         self.check_open()?;
@@ -1043,7 +1065,7 @@ impl<B: Blocks> Volume<B> {
     }
 
     /// Gives a file or folder another name, in the same folder or in another one.
-    pub(crate) fn rename(&mut self, from: &str, to: &str, replaces: bool) -> Option<()> {
+    pub(crate) fn rename_entry(&mut self, from: &str, to: &str, replaces: bool) -> Option<()> {
         self.check_root(from, Error::Inside)?;
         self.check_new(to, Error::Exists)?;
         self.find_path(from, Error::Inside)?;

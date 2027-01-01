@@ -6,9 +6,12 @@
 use core::fmt::Write as _;
 
 use oxiflipper_design::Text;
-use oxiflipper_protocol::oxi::{
-    self, AlarmListResult, AlarmSave, ProblemCode, Reply, Request, SettingCounts, SettingsGetResult,
-    SettingsGetResultKind, SettingsListResult, SettingsListResultListed, SettingsSet, SettingsSetResult,
+use oxiflipper_protocol::{
+    Written,
+    oxi::{
+        self, AlarmListResult, AlarmSave, ProblemCode, Reply, Request, SettingCounts, SettingsGetResult,
+        SettingsGetResultKind, SettingsListResult, SettingsListResultListed, SettingsSet, SettingsSetResult,
+    },
 };
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{
@@ -18,7 +21,7 @@ use oxiflipper_ui::{
 };
 
 use crate::{
-    Ringer, answer_at_once,
+    counter::AboutSettings,
     news::{ALARMS, Key},
     say,
 };
@@ -27,16 +30,18 @@ use crate::{
 const LISTED: usize = 6;
 type Value = Text<LONGEST>;
 
-/// Answers what a program asks about the settings and the alarms, and turns the device off for one, whatever screen is on.
-/// `give` gets the answer once, or nobody gets one and the reason comes back. `now` is for when an alarm rings.
+/// Answers what a program asks about the settings and the alarms, whatever screen is on. `give` gets the answer once, or
+/// nobody gets one and the reason comes back. `now` is for when an alarm rings.
 ///
 /// The settings of every area are in it, because the shell has them all.
 pub fn answer<A: App>(
-    (shell, ringer): (&mut Shell<A>, &mut Ringer),
+    shell: &mut Shell<A>,
     request: &Request<'_>,
     now: Stamp,
-    give: &mut dyn FnMut(Reply<'_>),
+    give: &mut dyn FnMut(Written<Reply<'_>>),
 ) -> Result<(), ProblemCode> {
+    let request = &request.read_for::<AboutSettings>().map_err(|_| ProblemCode::Invalid)?;
+    let give = &mut |reply: Reply<'_>| give(reply.by::<AboutSettings>());
     match request {
         Request::SettingsList(asked) => list(shell, asked.page, asked.after as usize, give),
         Request::SettingsGet(asked) => find(shell, asked.key, give)?,
@@ -71,7 +76,7 @@ pub fn answer<A: App>(
             keep(shell, &alarms)?;
             give(Reply::AlarmDelete(as_message(at, alarm, write_days(alarm.days).as_str(), now)));
         }
-        _ => return answer_at_once((shell, ringer), request, now, give),
+        _ => return Err(ProblemCode::Unsupported),
     }
     Ok(())
 }

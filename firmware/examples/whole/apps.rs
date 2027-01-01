@@ -10,15 +10,15 @@ use oxiflipper_app_cable::NEWS;
 use crate::{
     cage::Seat,
     handed,
-    header::{one_wire, serial, spy},
-    people::{Terminal, World},
+    header::{one_wire, spy},
+    people::World,
     platform::{
         self,
         app::{Around, Host, Locks},
-        seldom::{AtCable, Seldom},
+        seldom::Seldom,
     },
     ports::{
-        app_cable::{AppCableRole, Desks},
+        app_cable::{Desks, Roles},
         app_secrets::{self, AppSecrets},
         clock::Ticking,
         pins,
@@ -35,15 +35,21 @@ macro_rules! once {
 #[inline(never)]
 pub fn start(tasks: Spawner, world: &'static World) {
     one_wire::stays();
-    serial::stays();
     spy::stays();
     pins::stays();
-    let World { arena, shared, store, random, keys, users, disk, reader, console, .. } = *world;
+    let World { arena, shared, store, random, keys, at_cable, .. } = *world;
     let secrets = once!(AppSecrets, AppSecrets::new(store, random));
     tasks.spawn(defmt::unwrap!(app_secrets::run(secrets)));
-    let cable = AppCableRole::new(users, arena, disk, reader, handed(), AtCable { world, terminal: Terminal(console) });
+    // Each is made a `dyn` here and not in a piece, because its table stays with who made it.
+    let roles = Roles {
+        controls: &at_cable.app_controls.role,
+        ports: &at_cable.app_ports.role,
+        class: &at_cable.app_class.role,
+        card: &at_cable.app_card.role,
+        disk: &at_cable.disk.role,
+    };
     let desks = once!(Desks, Desks::new(arena));
-    let seldom = Seldom { world, cable: once!(AppCableRole<AtCable>, cable).for_apps(), desks };
+    let seldom = Seldom { world, roles, desks };
     let around = Around { likes: handed(), battery: handed(), did: handed(), serial: handed(), seldom };
     let locks = Locks { secrets, slots: oxiflipper_ports::Keys::new(keys) };
     let host = once!(Host, Host::new(arena, shared, handed::<Seat>(), around, locks));

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What stands behind the commands of the cable that use a radio, the contacts or the speaker.
+//! What stands behind the commands of the cable that are not always there.
 //!
 //! `oxiflipper-device` has the words of the command line, and one door for each area. Here is what opens those doors: each
 //! one turns what a command asks into a work of the area, the same that its screens and a paired program ask for, and
@@ -16,6 +16,8 @@
 //! firmware but on the card, and [`Calls`] has what the two sides say to each other: a line goes there as text, and the
 //! answer comes back so. It is there twice for each command. First without a driver, only to read the line, because the
 //! person may have to say yes before anything begins and nobody has the memory meanwhile. Then with all that it needs.
+//! The commands about files and about the device itself need no driver, so they come once, and stay a moment for the next
+//! line of a script.
 //!
 //! Only one command goes on at a time, and it takes its area as a [loan](oxiflipper_app::Loan) from the runners of the
 //! screens. So whoever comes second hears who has the radio, on both sides. While a command has something, the display
@@ -45,6 +47,7 @@ mod errands;
 mod infrared;
 mod meeting;
 mod nfc;
+mod own;
 mod pins;
 mod rfid;
 mod station;
@@ -60,7 +63,8 @@ pub use calls::{Absent, Caller, Calls, Family, Wanted};
 pub use contacts::{ContactsDrivers, serve_contacts};
 pub use errands::Errands;
 pub use infrared::{InfraredDrivers, InfraredLight, serve_infrared, serve_infrared_files, serve_infrared_universal};
-pub use nfc::{NfcDrivers, serve_nfc, serve_nfc_files, serve_nfc_pages, serve_nfc_scan};
+pub use nfc::{CardDesk, CardWork, NfcDrivers, NfcFileDrivers, serve_nfc, serve_nfc_files, serve_nfc_pages};
+pub use own::{serve_device, serve_files};
 pub use pins::{HeldPins, PinsDoor, PinsDrivers, serve_pins};
 pub use rfid::{RfidDrivers, serve_rfid, serve_rfid_acts, serve_rfid_raw, serve_rfid_writes};
 pub use subghz::{

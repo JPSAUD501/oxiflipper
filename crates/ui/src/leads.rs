@@ -4,7 +4,10 @@
 //! hear that it is not for it.
 
 use oxiflipper_ports::mods::is_for;
-use oxiflipper_protocol::oxi::{Operation, ProblemCode, Request, TagReadTechnology};
+use oxiflipper_protocol::{
+    Knows, Operations,
+    oxi::{Operation, ProblemCode, Request, TagReadTechnology},
+};
 
 use crate::{
     area::{Card, Errand},
@@ -82,6 +85,12 @@ impl Resident {
 #[derive(Clone, Copy)]
 pub(crate) struct Leads(pub &'static [Resident]);
 
+/// Those where more than their target says which part does it.
+impl Knows for Leads {
+    const KNOWN: Operations =
+        Operations::of(&[Operation::TagRead, Operation::TagUse, Operation::TagCopy, Operation::SubghzKeep]);
+}
+
 impl Leads {
     fn all(self) -> impl Iterator<Item = (u8, &'static Resident)> {
         (0..).zip(self.0).filter(|(_, one)| one.is_there())
@@ -111,6 +120,7 @@ impl Leads {
     /// with any.
     pub fn operation(self, request: &Request<'_>) -> Result<PartId, ProblemCode> {
         let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
+        let request = &request.read_for::<Self>().map_err(|_| ProblemCode::Invalid)?;
         if let Request::TagRead(read) = request
             && read.technology != TagReadTechnology::Any
         {
@@ -139,7 +149,8 @@ impl Leads {
     /// The part of this area that does it, when it does.
     pub fn operation_in(self, area: u8, request: &Request<'_>) -> Option<PartId> {
         let (_, one) = self.all().find(|(number, _)| *number == area)?;
-        let (operation, target) = (request.operation()?, request.target());
+        let (operation, target) = (request.operation()?, request.target().ok()?);
+        let request = &request.read_for::<Self>().ok()?;
         let does = one.card.operations.contains(&operation) && (target.is_empty() || one.card.opens(target));
         does.then(|| PartId { area, part: one.of_operation(operation, request) })
     }
@@ -151,12 +162,43 @@ const fn is_from_file(request: &Request<'_>) -> bool {
 }
 
 /// The file that it is about, or the kind of card, tag or key when that is in no file.
-const fn about<'a>(request: &Request<'a>) -> (&'a str, &'a str) {
+fn about<'a>(request: &Request<'a>) -> (&'a str, &'a str) {
     match request {
         Request::TagUse(one) => (one.path, one.kind),
         Request::TagCopy(one) => (one.path, one.kind),
-        request => (request.target(), ""),
+        request => (request.target().unwrap_or_default(), ""),
     }
+}
+
+/// The operations of an area that can lead to this part, as [`Resident::of_operation`] finds it.
+pub(crate) const fn led_to(part: u8, card: &Card, leads: &[(Lead, u8)]) -> Operations {
+    let mut led = Operations::NONE;
+    let mut one = 0;
+    while one < card.operations.len() {
+        let operation = card.operations[one];
+        let (mut is_named, mut opens_files, mut is_led) = (false, false, false);
+        let mut at = 0;
+        while at < leads.len() {
+            let is_here = leads[at].1 == part;
+            match leads[at].0 {
+                Lead::Operation(other) if other as u16 == operation as u16 => {
+                    is_named = true;
+                    is_led |= is_here;
+                }
+                Lead::FromFile(other) if other as u16 == operation as u16 => is_led |= is_here,
+                Lead::Tag(_) if matches!(operation, Operation::TagRead) => is_led |= is_here,
+                Lead::File(_) => opens_files |= is_here,
+                _ => {}
+            }
+            at += 1;
+        }
+        // What no lead names goes to the part of its file, or else to the first one.
+        if is_led || !is_named && (opens_files || part == 0) {
+            led = led.and(operation);
+        }
+        one += 1;
+    }
+    led
 }
 
 impl Resident {

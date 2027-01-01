@@ -158,7 +158,7 @@ use card::Keeper;
 use header::{
     modules,
     owner::{Ask, Loan, Parts},
-    serial::{self, Came, Hears, Port, Which},
+    serial::{Came, Hears, Port, Which},
     spy,
 };
 use piece::{Piece, piece};
@@ -199,7 +199,6 @@ fn start() -> cortex_m::peripheral::SCB {
     tasks.spawn(defmt::unwrap!(modules::run(Which::Lpuart, shared)));
     modules::listen(Some(Which::Lpuart));
     // What the driver leaves behind is with these.
-    serial::stays();
     spy::stays();
     ports::pins::stays();
     tasks.spawn(defmt::unwrap!(others()));

@@ -96,51 +96,62 @@ impl Machine {
     }
 
     async fn act(&self, what: Deed, progress: &dyn Fn(u32, u32)) -> Result<Told, Trouble> {
-        match what {
-            Deed::Facts => Ok(Told::Facts(self.facts().await)),
-            Deed::Power => Ok(Told::Power(power())),
-            Deed::Card => self.card().await,
-            Deed::SetDate(stamp) => calendar::set(stamp).then_some(Told::Done).ok_or(Trouble::Failed),
-            Deed::Release => {
-                self.has_a_turn().await?;
-                self.keeper.release().await.map_err(trouble)?;
-                self.card().await
+        let mut working = None;
+        let end = match what {
+            Deed::Facts => return Ok(Told::Facts(self.facts())),
+            Deed::Power => return Ok(Told::Power(power())),
+            Deed::SetDate(stamp) => return calendar::set(stamp).then_some(Told::Done).ok_or(Trouble::Failed),
+            Deed::Card | Deed::Release | Deed::TakeBack | Deed::Measure | Deed::Erase(Erase::Card { .. }) => {
+                return self.act_on_the_card(what, progress).await;
             }
-            Deed::TakeBack => match self.keeper.use_again().await {
-                Err(Error::Gone) => Err(Trouble::NoCard),
-                // What it is now says why, when it could not be read.
-                Ok(()) | Err(_) => self.card().await,
-            },
-            Deed::Measure => self.measure(progress).await,
-            Deed::Restart(Start::Again) => end(End::then(Next::Again)).await,
-            Deed::Restart(Start::Recovery) => end(End::then(Next::Bootloader)).await,
-            Deed::Restart(Start::OwnRecovery) => end(End::then(Next::Recovery)).await,
+            Deed::Restart(Start::Again) => End::then(Next::Again),
+            Deed::Restart(Start::Recovery) => End::then(Next::Bootloader),
+            Deed::Restart(Start::OwnRecovery) => End::then(Next::Recovery),
             Deed::Install => {
                 files::turn(self.keeper).await.map_err(trouble)?.stat(POINTER).await.map_err(trouble)?;
-                end(End::then(Next::Updater)).await
+                End::then(Next::Updater)
             }
-            Deed::Erase(Erase::Card { serial }) => {
-                let _working = working()?;
-                self.is_this_card(serial)?;
-                self.format(progress).await?;
-                self.card().await
-            }
-            Deed::Erase(Erase::Settings) => end(End { next: Next::Again, settings: Settings::Erased(None) }).await,
+            Deed::Erase(Erase::Settings) => End { next: Next::Again, settings: Settings::Erased(None) },
             Deed::Erase(Erase::Everything) => {
-                let working = working()?;
+                working = Some(begin()?);
                 // When the power goes now, the next start says so. The settings are still there then, and the lock.
                 calendar::keep(Wiped::WORD, Wiped::Halfway.word());
                 let wiped = self.format(progress).await.map_or_else(Wiped::ButTheCard, |()| Wiped::Whole);
-                let settings = Settings::Erased(Some(wiped));
-                // First this, or somebody who turns the device off could be faster, and the settings would stay.
-                ending::ask(End { next: Next::Again, settings });
-                drop(working);
-                pending().await
+                End { next: Next::Again, settings: Settings::Erased(Some(wiped)) }
             }
-        }
+        };
+        // First this, or somebody who turns the device off could be faster, and the settings would stay.
+        ending::ask(end);
+        drop(working);
+        // Nobody hears an answer, because the device is gone before.
+        pending().await
     }
 
-    async fn facts(&self) -> Facts {
+    async fn act_on_the_card(&self, what: Deed, progress: &dyn Fn(u32, u32)) -> Result<Told, Trouble> {
+        // The device does not turn off in the middle of an erase.
+        let _working = if matches!(what, Deed::Erase(_)) { Some(begin()?) } else { None };
+        match what {
+            Deed::Release => {
+                self.has_a_turn().await?;
+                self.keeper.release().await.map_err(trouble)?;
+            }
+            // What it is now says why, when it could not be read.
+            Deed::TakeBack => {
+                if self.keeper.use_again().await == Err(Error::Gone) {
+                    return Err(Trouble::NoCard);
+                }
+            }
+            Deed::Measure => return self.measure(progress).await,
+            Deed::Erase(Erase::Card { serial }) => {
+                self.is_this_card(serial)?;
+                self.format(progress).await?;
+            }
+            _ => {}
+        }
+        self.card().await
+    }
+
+    fn facts(&self) -> Facts {
         let Identity { serial, board, make, case, region, .. } = self.identity;
         let stack = self.bluetooth.found().and_then(|found| found.stack);
         Facts {
@@ -253,14 +264,8 @@ impl Machine {
 }
 
 /// The device does not turn off in the middle of it.
-fn working() -> Result<Working, Trouble> {
+fn begin() -> Result<Working, Trouble> {
     ending::begin(Kind::Critical).ok_or(Trouble::Failed)
-}
-
-/// Nobody hears an answer, because the device is gone before.
-async fn end(end: End) -> Result<Told, Trouble> {
-    ending::ask(end);
-    pending().await
 }
 
 fn power() -> Option<Power> {

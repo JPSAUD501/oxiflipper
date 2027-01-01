@@ -11,7 +11,7 @@ use std::{
 };
 
 use oxiflipper_device::{
-    AboutCommands, DeviceCommands, FileCommands, Moment, Still,
+    AboutCommands, BasicCommands, DeviceCommands, FileCommands, Moment, Still,
     apps::{AppCommands, Apps, NotOpened, Shelf},
     bluetooth::{Bluetooth, BluetoothCommands, NotTested, Test, Version},
     buzzer::{Buzzer, BuzzerCommands},
@@ -50,7 +50,10 @@ pub struct World {
 }
 
 pub type All = (
-    ((FileCommands<Files>, DeviceCommands<Fake>), (AboutCommands<Fake, Files>, ScriptCommands<Engine>)),
+    (
+        (BasicCommands<Fake, Files>, (FileCommands<Files>, DeviceCommands<Fake>)),
+        (AboutCommands<Fake, Files>, ScriptCommands<Engine>),
+    ),
     (
         ((AppCommands<Loader>, UpdateCommands<Updater>), (SecretCommands<Enclave>, BuzzerCommands<Speaker>)),
         (
@@ -77,7 +80,8 @@ impl World {
     pub fn commands(&self, device: Fake) -> All {
         let world = || self.clone();
         let files = || self.files.clone();
-        let core = (FileCommands::new(files()), DeviceCommands::new(device));
+        let basics = BasicCommands::new(device.clone(), files());
+        let core = (basics, (FileCommands::new(files()), DeviceCommands::new(device)));
         let about = AboutCommands::new(Fake::default(), files());
         let scripts = ScriptCommands::new(Engine { world: world(), says: VecDeque::new() });
         let apps = AppCommands::new(Loader(world()));
@@ -968,6 +972,7 @@ pub struct Antenna {
     card: Option<Chosen>,
     check: Option<[u8; 2]>,
     answer: &'static [u8],
+    opened: Result<Kind, NotLoaded>,
 }
 
 const UID: [u8; 7] = [0x04, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66];
@@ -997,6 +1002,7 @@ impl Antenna {
             card: None,
             check: None,
             answer: &[],
+            opened: Err(NotLoaded::NoFile),
         }
     }
 
@@ -1053,9 +1059,24 @@ impl Nfc for Antenna {
                 self.world.sends.set(true);
                 return self.world.note("the field is on");
             }
-            nfc::Work::Emulate => {
+            nfc::Work::Emulate(_) => {
                 self.world.sends.set(true);
                 return self.world.note("emulate the card");
+            }
+            // As long as the one that Momentum writes for this card.
+            nfc::Work::Save(path) => {
+                let mut content = DUMP.to_vec();
+                content.resize(1_682, b'\n');
+                self.world.files.save(on_card(path), &content);
+                Ok(())
+            }
+            nfc::Work::Open(path) => {
+                self.opened = match self.world.read(path) {
+                    None => Err(NotLoaded::NoFile),
+                    Some(content) if content.starts_with(DUMP) => Ok(Kind::Ultralight),
+                    Some(_) => Err(NotLoaded::BadFile),
+                };
+                Ok(())
             }
             nfc::Work::Scan => {
                 self.found = &[Kind::Ultralight, Kind::Desfire];
@@ -1153,17 +1174,8 @@ impl Nfc for Antenna {
         }
     }
 
-    /// As long as the one that Momentum writes for this card.
-    async fn save(&mut self, path: &str) -> bool {
-        let mut content = DUMP.to_vec();
-        content.resize(1_682, b'\n');
-        self.world.files.save(on_card(path), &content);
-        true
-    }
-
-    async fn load(&mut self, path: &str) -> Result<Kind, NotLoaded> {
-        let content = self.world.read(path).ok_or(NotLoaded::NoFile)?;
-        if content.starts_with(DUMP) { Ok(Kind::Ultralight) } else { Err(NotLoaded::BadFile) }
+    fn opened(&self) -> Result<Kind, NotLoaded> {
+        self.opened
     }
 }
 

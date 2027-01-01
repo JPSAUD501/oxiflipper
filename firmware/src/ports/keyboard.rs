@@ -20,11 +20,9 @@ use oxiflipper_typist::{Owner, Standing, Typist, What, Wire};
 use oxiflipper_usb::{By, Computer, KeyboardState, State as CableState, Unsent, User};
 
 use crate::{
-    arena::Arena,
     bluetooth::{Bluetooth, State},
-    placed::Placed,
     platform::{
-        cable::{Claim, Role, Stage, Users},
+        cable::{Acts, Claim, Role, Stage, Users},
         roles::{self, Hold, Roles},
     },
 };
@@ -59,8 +57,12 @@ pub fn new(
 ) -> &'static Keyboard {
     let ways = Ways { users, roles, role: None, taken: Taking::Nothing };
     let keyboard: &'static Keyboard = place.insert(Typist::new(ways, me.address, me.name));
-    keyboard.change_ways(|ways| ways.role = Some(keyboard));
     keyboard
+}
+
+/// The cable plays this for it, which is the keyboard itself or has it.
+pub fn is_played_by(keyboard: &Keyboard, role: &'static dyn Role) {
+    keyboard.change_ways(|ways| ways.role = Some(role));
 }
 
 /// Nothing is in the air or on the cable before somebody asks for it at one of the ports. The owner of the cable plays
@@ -77,17 +79,15 @@ pub async fn run(keyboard: &'static Keyboard, roles: &'static Roles) {
     join(keyboard.run(), by_air).await;
 }
 
-impl Role for Keyboard {
-    fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
+impl Acts for Keyboard {
+    async fn act(&self, stage: Stage<'_>) {
         let Some((turn, What::Cable(identity))) = self.turn() else {
             // It was given back since the owner looked, and he hears of that next.
-            return Placed::new(arena, pending);
+            return pending().await;
         };
-        Placed::new(arena, || async move {
-            let room = stage.room(KeyboardState::new(&identity));
-            let mut wires = Wires(oxiflipper_usb::Keyboard::new(&room));
-            stage.play(&room, pin!(self.serve(turn, &mut wires))).await;
-        })
+        let room = stage.room(KeyboardState::new(&identity));
+        let mut wires = Wires(oxiflipper_usb::Keyboard::new(&room));
+        stage.play(&room, pin!(self.serve(turn, &mut wires))).await;
     }
 }
 

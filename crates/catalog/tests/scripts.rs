@@ -317,7 +317,7 @@ fn a_program_runs_a_script_and_the_person_can_stop_it() {
     stage.choose("Desk");
     assert!(stage.read().contains("Number 0 is off"), "{}", stage.read());
     let runs = ScriptRunResult { end: End::Runs, line: 0, about: "" };
-    assert_eq!(stage.device.shell.found(), JobFound::ScriptRun(runs));
+    assert_eq!(stage.device.shell.found().message, JobFound::ScriptRun(runs));
     stage.press(Key::Back);
     assert!(stage.going.is_none(), "it goes on");
     assert_eq!(stage.ask(), Err(ProblemCode::StoppedByPerson));
@@ -330,5 +330,5 @@ fn a_program_hears_what_was_wrong_and_where() {
     assert_eq!(stage.ask(), Ok(()));
     assert_eq!(stage.screen(), "scripts.failed");
     let wrong = ScriptRunResult { end: End::Failed, line: 2, about: "b" };
-    assert_eq!(stage.device.shell.found(), JobFound::ScriptRun(wrong));
+    assert_eq!(stage.device.shell.found().message, JobFound::ScriptRun(wrong));
 }

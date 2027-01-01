@@ -20,8 +20,9 @@
 use oxiflipper_design::Line;
 use oxiflipper_link::{End, Link, NotSaid, Ticket};
 use oxiflipper_protocol::{
+    Written,
     app::{AppState, LockStatusResponse},
-    oxi::{JobFound, Operation, ProblemCode, Request, SignalSend, TagUse},
+    oxi::{Operation, ProblemCode, Request, SignalSend, TagUse},
     pb::{CommandStatus, SaidMainContent},
 };
 use oxiflipper_ui::{App, Ending, Order, Place, Shell, Work as _};
@@ -352,7 +353,7 @@ impl Led {
             Err(ProblemCode::Busy) if now.saturating_sub(*since) < WAIT => return None,
             Err(code) => Err(code),
             Ok(job) => shell.ask(job, &request, None).inspect_err(|code| {
-                link.end(job, End::Failed(*code), JobFound::Unknown);
+                link.end(job, End::Failed(*code), Written::default());
             }),
         };
         let kind = app.kind;

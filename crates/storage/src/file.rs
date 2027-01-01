@@ -68,39 +68,39 @@ impl<B: Blocks> Volume<B> {
             Act::Mount | Act::Unmount | Act::Rest | Act::Tidy | Act::StartFormat(..) | Act::GoOnFormatting(..) => {
                 Some(())
             }
-            Act::Stat(path, info) => self.stat(path, info),
-            Act::List(path, place, each) => self.list(path, place, each),
-            Act::Space(space) => self.space(space),
+            Act::Stat(path, info) => self.describe(path, info),
+            Act::List(path, place, each) => self.list_folder(path, place, each),
+            Act::Space(space) => self.tell_space(space),
             Act::Label(length) => {
-                *length = self.label()?;
+                *length = self.read_label()?;
                 Some(())
             }
-            Act::Open(path, file) => self.open(path, file),
+            Act::Open(path, file) => self.open_file(path, file),
             Act::Hold(path, file) => {
                 if self.s.held != 0 {
                     return self.no(Error::InUse);
                 }
-                self.open(path, file)?;
+                self.open_file(path, file)?;
                 self.holds = self.holds.wrapping_add(1).max(1);
                 (self.s.held, self.s.held_span, file.hold) = (self.holds, file.node.span, self.holds);
                 Some(())
             }
             Act::Read(file, at, into, count) | Act::SaveRead(file, at, into, count) => {
                 self.refresh(file, false)?;
-                let done = self.read(at, into);
+                let done = self.read_file(at, into);
                 self.put_back(file, done.is_some());
                 *count = done?;
                 Some(())
             }
             Act::MakeFolder(path) => self.make(path, FOLDER),
-            Act::Delete(path) => self.delete(path),
-            Act::Rename(from, to) => self.rename(from, to, false),
-            Act::Replace(from, to) => self.rename(from, to, true),
+            Act::Delete(path) => self.delete_entry(path),
+            Act::Rename(from, to) => self.rename_entry(from, to, false),
+            Act::Replace(from, to) => self.rename_entry(from, to, true),
             Act::SetLabel(label) => self.set_label(label),
-            Act::Create(path) => self.create(path),
+            Act::Create(path) => self.create_file(path),
             Act::Write(file, at, bytes, count) | Act::WriteOver(file, at, bytes, count) => {
                 self.refresh(file, true)?;
-                let done = self.write(at, bytes, is_disk);
+                let done = self.write_file(at, bytes, is_disk);
                 self.put_back(file, done.is_some());
                 *count = done?;
                 Some(())
@@ -123,13 +123,13 @@ impl<B: Blocks> Volume<B> {
         }
     }
 
-    fn open(&mut self, path: &str, file: &mut File) -> Option<()> {
+    fn open_file(&mut self, path: &str, file: &mut File) -> Option<()> {
         self.find_path(path, Error::IsAFolder)?;
         if self.is_folder() {
             return self.no(Error::IsAFolder);
         }
         self.check_free()?;
-        *file = File { mark: self.mark(), serial: self.s.serial, ..File::NONE };
+        *file = File { mark: self.mark()?, serial: self.s.serial, ..File::NONE };
         self.bring(file)
     }
 
@@ -145,7 +145,7 @@ impl<B: Blocks> Volume<B> {
             self.s.n[FILE] = file.node;
         } else {
             self.s.span = file.node.span;
-            if !self.read_set()? || self.mark() != file.mark || self.is_folder() {
+            if !self.read_set()? || self.mark()? != file.mark || self.is_folder() {
                 return self.no(Error::Changed);
             }
             self.bring(file)?;
@@ -236,7 +236,7 @@ impl<B: Blocks> Volume<B> {
     }
 
     /// Reads from a place of the file. Gives how much there was, which is less than the room only at its end.
-    fn read(&mut self, at: u64, into: &mut [u8]) -> Option<usize> {
+    fn read_file(&mut self, at: u64, into: &mut [u8]) -> Option<usize> {
         let length = least(into.len(), self.s.n[FILE].size.saturating_sub(at));
         // What was never written has whatever was on the card before, which is not of this file.
         let known = least(length, self.s.n[FILE].valid.saturating_sub(at));
@@ -251,7 +251,7 @@ impl<B: Blocks> Volume<B> {
     /// All that comes after what the file has goes in one call, whole or not at all, and a gap before it becomes zeros.
     /// Over what the file has already, a call ends with the block, because that is what the card can change as one. For the
     /// image of a disk, whole blocks go together there too, and the power can cut it between two of them.
-    fn write(&mut self, at: u64, bytes: &[u8], is_disk: bool) -> Option<usize> {
+    fn write_file(&mut self, at: u64, bytes: &[u8], is_disk: bool) -> Option<usize> {
         let valid = self.s.n[FILE].valid;
         if bytes.is_empty() {
             return Some(0);

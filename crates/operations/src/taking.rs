@@ -6,8 +6,6 @@ use oxiflipper_console::{
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 
-use crate::station::{Does, Station};
-
 /// How often a command that waits for the person looks whether its job still goes on, in milliseconds.
 const LOOK_EVERY: u64 = 50;
 
@@ -22,20 +20,32 @@ pub trait Takes: Commands {
     }
 }
 
+/// What goes on for the commands of an area.
+pub(crate) trait Jobs {
+    /// Why the last job failed, when the command has no word for it. It is told once.
+    fn take_failure(&self) -> Option<ProblemCode>;
+
+    /// Stops the job, and waits until all that it had is free.
+    async fn finish(&self);
+
+    /// Lets go of what a job says that nobody asked for.
+    fn pass_over(&self);
+}
+
 /// The commands of an area, each with its job: it is over before the next prompt, and why it failed is said when the
 /// command has no word for that.
-pub(crate) struct Taking<'s, 't, W, F, C> {
-    station: &'s Station<'t, W, F>,
+pub(crate) struct Taking<'s, J, C> {
+    jobs: &'s J,
     commands: C,
 }
 
-impl<'s, 't, W, F, C> Taking<'s, 't, W, F, C> {
-    pub const fn new(station: &'s Station<'t, W, F>, commands: C) -> Self {
-        Self { station, commands }
+impl<'s, J, C> Taking<'s, J, C> {
+    pub const fn new(jobs: &'s J, commands: C) -> Self {
+        Self { jobs, commands }
     }
 }
 
-impl<W: Does, F, C: Takes> Takes for Taking<'_, '_, W, F, C> {
+impl<J: Jobs, C: Takes> Takes for Taking<'_, J, C> {
     fn needs(run: &C::Run) -> Option<Needs> {
         C::needs(run)
     }
@@ -45,7 +55,7 @@ impl<W: Does, F, C: Takes> Takes for Taking<'_, '_, W, F, C> {
     }
 }
 
-impl<W: Does, F, C: Takes> Commands for Taking<'_, '_, W, F, C> {
+impl<J: Jobs, C: Takes> Commands for Taking<'_, J, C> {
     type Run = C::Run;
 
     const LIST: &'static List = C::LIST;
@@ -73,19 +83,19 @@ impl<W: Does, F, C: Takes> Commands for Taking<'_, '_, W, F, C> {
     async fn next(&mut self, run: &mut C::Run, around: Around<'_, '_>) -> Next {
         let Around { now, heard, page } = around;
         let next = self.commands.next(run, Around { now, heard, page }).await;
-        if let Some(code) = self.station.take_failure() {
+        if let Some(code) = self.jobs.take_failure() {
             self.stop(run).await;
             say_failed(code, page);
             return Next::Done;
         }
         match next {
             Next::Done | Next::Unknown => {
-                self.station.finish().await;
+                self.jobs.finish().await;
                 next
             }
             // It waits only for the person, while its job goes on.
             Next::Listen if C::needs(run).is_some() => {
-                self.station.pass_over();
+                self.jobs.pass_over();
                 Next::At(now + LOOK_EVERY)
             }
             next => next,
@@ -94,12 +104,12 @@ impl<W: Does, F, C: Takes> Commands for Taking<'_, '_, W, F, C> {
 
     async fn stop(&mut self, run: &mut C::Run) {
         self.commands.stop(run).await;
-        self.station.finish().await;
+        self.jobs.finish().await;
     }
 
     async fn release(&mut self) {
         self.commands.release().await;
-        self.station.finish().await;
+        self.jobs.finish().await;
     }
 }
 

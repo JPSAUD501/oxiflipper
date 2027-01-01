@@ -324,7 +324,7 @@ impl<B: Blocks> Volume<B> {
     }
 
     /// The same for a file of somebody, to be empty.
-    pub(crate) fn create(&mut self, path: &str) -> Option<()> {
+    pub(crate) fn create_file(&mut self, path: &str) -> Option<()> {
         self.make(path, ARCHIVE)
     }
 }

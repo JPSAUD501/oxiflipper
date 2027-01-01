@@ -47,9 +47,8 @@ pub struct Volume<B> {
     pub(crate) holds: u32,
     pub(crate) now: Stamp,
     pub(crate) card: B,
-    /// The name of the entry that was read last, and the one that is looked for or made.
+    /// The name that is looked for or made, or else the one of the entry that was read last.
     pub(crate) name: [u16; 256],
-    pub(crate) wanted: [u16; 256],
     pub(crate) blocks: [Block; SLOTS],
 }
 
@@ -66,6 +65,9 @@ pub(crate) struct State {
     pub is_count_right: bool,
     pub no_note: Error,
     pub system: System,
+    /// Whose the name in the volume is, and then whether the entry that was read last has it too.
+    pub is_wanted: bool,
+    pub is_same: bool,
 
     /// How many blocks a cluster has, as a power of two.
     pub shift: u32,
@@ -135,6 +137,8 @@ impl State {
     pub const NOTHING: Self = Self {
         is_exfat: false,
         is_mounted: false,
+        is_wanted: false,
+        is_same: false,
         system: System::Fat12,
         width: 0,
         mask: 0,
@@ -354,7 +358,6 @@ impl<B: Blocks> Volume<B> {
             is_formatting: false,
             now: Stamp::EARLIEST,
             name: [0; 256],
-            wanted: [0; 256],
             s: State::NOTHING,
         }
     }
@@ -541,7 +544,7 @@ impl<B: Blocks> Volume<B> {
         Some(())
     }
 
-    pub(crate) fn space(&mut self, space: &mut Space) -> Option<()> {
+    pub(crate) fn tell_space(&mut self, space: &mut Space) -> Option<()> {
         // A card that no longer takes a write has room all the same.
         if self.settle().is_none() && !matches!(self.error, Error::Damaged | Error::Corrupt) {
             return None;
@@ -757,8 +760,9 @@ impl<B: Blocks> Volume<B> {
         }
     }
 
-    pub(crate) fn list(&mut self, path: &str, place: &mut Option<Place>, each: Each<'_>) -> Option<()> {
+    pub(crate) fn list_folder(&mut self, path: &str, place: &mut Option<Place>, each: Each<'_>) -> Option<()> {
         self.enter_folder(path)?;
+        self.s.is_wanted = false;
         self.start(place.take().unwrap_or_default().0);
         while self.next()? {
             let here = Place(self.s.first_index);
