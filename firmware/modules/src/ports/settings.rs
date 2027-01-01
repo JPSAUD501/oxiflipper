@@ -2,6 +2,8 @@
 
 #![cfg(any(not(feature = "code"), feature = "settings"))]
 
+use core::pin::pin;
+
 use oxiflipper_app::Outbox;
 pub use oxiflipper_area_settings::Settings;
 use oxiflipper_area_settings::{self as settings, Found};
@@ -26,7 +28,7 @@ pub(crate) async fn work(job: &mut Job<'_, Settings>) -> Ending {
     let outbox = Outbox::<Found, AT_ONCE>::new();
     let mut put = |told| pass_on(told, &outbox, &job.tell);
     let does = settings::run(job.work, job.permit, (*clock, *machine, files), job.stop, &mut put);
-    outbox.empty_into(&job.tell, does).await
+    outbox.empty_into(&job.tell, pin!(does)).await
 }
 
 /// For the screens that only say what is known.
@@ -35,5 +37,5 @@ pub(crate) async fn look(job: &mut Job<'_, Settings>) -> Ending {
     let outbox = Outbox::<Found, AT_ONCE>::new();
     let mut put = |told| pass_on(told, &outbox, &job.tell);
     let does = settings::look(job.work, clock, machine, job.stop, &mut put);
-    outbox.empty_into(&job.tell, does).await
+    outbox.empty_into(&job.tell, pin!(does)).await
 }

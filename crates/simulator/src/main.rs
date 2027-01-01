@@ -372,7 +372,7 @@ impl Hand {
         dolphin.set_level(level);
         let left = dolphin.progress().map_or(0, |(now, all)| all - now);
         dolphin.set_points(dolphin.points() + left);
-        _ = self.shell.open("home.passport", None);
+        _ = self.shell.open("mine.passport", None);
         // Until nothing says that a program opened it.
         self.wait(5000);
     }

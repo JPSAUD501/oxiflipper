@@ -207,10 +207,11 @@ mod strip {
     }
 }
 
-/// The two areas as crates/catalog has them. There the second is only begun, and not on the device yet.
+/// The areas as crates/catalog has them. There the last one is only begun, and not on the device yet.
 mod system {
     oxiflipper_ui::areas! {
         first home: Home = oxiflipper_area_home::Home;
+        mine: Mine = oxiflipper_area_home::Mine;
         look: Look = oxiflipper_area_look::Look;
     }
 }
@@ -416,7 +417,7 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(ports::random::run(&between.random, &shared.random)));
     let tools = Tools { flash, core, store, desk, arena: &between.arena, keeper };
     tasks.spawn(defmt::unwrap!(theme::run(&between.wardrobe, tools)));
-    tasks.spawn(defmt::unwrap!(works(between, front)));
+    tasks.spawn(defmt::unwrap!(works(between, front, keeper)));
     tasks.spawn(defmt::unwrap!(rival(between, keeper)));
     tasks.spawn(defmt::unwrap!(tick()));
     let wires = Screens { display, panel, bus: &shared.display_and_card, keys, keeper, store };
@@ -431,17 +432,16 @@ fn measured<T>(place: &AtomicU32, make: impl FnOnce() -> T) -> impl FnOnce() -> 
 
 /// Does what the screen wants, one after the other. What a work keeps is in the arena, and gone when it ends.
 #[embassy_executor::task]
-async fn works(between: &'static Between, mut desk: OwnDesk) {
+async fn works(between: &'static Between, mut desk: OwnDesk, keeper: &'static card::Keeper) {
     loop {
         let (running, order) = between.jobs.next().await;
         let (running, order, card) = (&running, &order, desk.card());
         let (stop, permit) = (running.stop(), order.permit.as_ref());
         let does = || async move {
-            let files = &mut Files::new(card);
             match (order.work.look::<look::Look>(), order.work.look::<home::Home>()) {
                 (Some(work), _) => {
                     let telling = order.work.telling::<look::Look>(running.tell());
-                    let (wardrobe, tell) = (&between.wardrobe, Tell::new(&telling));
+                    let (files, wardrobe, tell) = (&mut Files::new(card), &between.wardrobe, Tell::new(&telling));
                     measured(&REPORT.futures[0], || jobs::look::work(work, permit, files, wardrobe, stop, &tell))()
                         .await
                 }
@@ -451,10 +451,15 @@ async fn works(between: &'static Between, mut desk: OwnDesk) {
                         _ => None::<Play>,
                     };
                     let telling = order.work.telling::<home::Home>(running.tell());
-                    let tell = Tell::new(&telling);
-                    let random = &between.random;
-                    measured(&REPORT.futures[1], || jobs::dolphin::work(first, &takes, files, random, stop, &tell))()
-                        .await
+                    let job = jobs::dolphin::Job {
+                        first,
+                        takes: &takes,
+                        card,
+                        random: &between.random,
+                        stop,
+                        tell: Tell::new(&telling),
+                    };
+                    measured(&REPORT.futures[1], || jobs::dolphin::work(job, &between.arena, keeper))().await
                 }
                 // The lists of the first screen are not on trial.
                 _ => Ending::Failed(ProblemCode::Unsupported),

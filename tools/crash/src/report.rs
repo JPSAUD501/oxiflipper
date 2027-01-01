@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What there is of a crash: the file that `oxiflipper_shortcuts::keep_crash` writes, or some words of it.
+//! What there is of a crash: the file that `oxiflipper_shortcuts::Seldom::Crash` writes, or some words of it.
 
 use std::error::Error;
 

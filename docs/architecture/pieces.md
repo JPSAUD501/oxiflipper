@@ -11,7 +11,13 @@ cargo bundle                           # both in a package, for an update
 cargo budget --whole                   # the finished firmware, only to count
 ```
 
-The first one is the theme: reading one from the card and writing it into the flash. What is always there only waits for somebody who chooses another. The settings of a card are one too, and so are [the answers about the settings](../../firmware/src/platform/answers.rs): that one lends a function for as long as it is there, because whoever has the shell calls it and waits for nothing.
+What is always there only waits for somebody who needs one of them:
+
+- **The theme:** reading one from the card and writing it into the flash.
+- **The animations of the first screen:** what plays them. Until it is there, and without a card, the dolphin of the firmware is on the display.
+- **What changes the files of home:** a favorite, the menu, an arrow, the report of a crash. To read them stays in the flash, because they are on the first screen.
+- **The settings of a card:** reading and writing those of both firmwares.
+- **[The answers about the settings](../../firmware/src/platform/answers.rs):** this one lends a function for as long as it is there, because whoever has the shell calls it and waits for nothing.
 
 **There is one way to build.** All that makes a firmware calls `cargo firmware`: the package, the budget, the trials and a release. A program that has no piece is linked once, as it would be without this.
 
