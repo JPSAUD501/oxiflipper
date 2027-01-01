@@ -21,7 +21,6 @@ use std::{
     error::Error,
     fs,
     path::{Path, PathBuf},
-    process::Command,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -67,13 +66,13 @@ fn main() -> Result<()> {
     // Not where `cargo firmware` puts its own, which starts at the start of the flash.
     let target = root.join("target/bundle/build");
     let build = |arguments: &[&str]| -> Result<()> {
-        let status = Command::new(env::var_os("CARGO").unwrap_or("cargo".into()))
-            .current_dir(root)
+        let status = workspace
+            .for_chip("build")
             .env("OXIFLIPPER_BEHIND_RESIDENT", "1")
             // What is built on the way is the same as for `cargo firmware`, so it is there already.
             .env("CARGO_BUILD_BUILD_DIR", root.join("target"))
             .env("OXIFLIPPER_MODULES", workspace.parts_folder())
-            .args(["build", "--locked", "--target", TARGET, "--target-dir"])
+            .arg("--target-dir")
             .arg(&target)
             .args(arguments)
             .status()?;

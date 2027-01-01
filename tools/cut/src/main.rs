@@ -53,8 +53,8 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
 fn build(workspace: &Workspace, mut args: Vec<String>) -> Result<(PathBuf, PathBuf), Box<dyn Error>> {
     let all = workspace.root.join("target/cut");
     let target = all.join("build");
-    let mut cargo = workspace.cargo();
-    cargo.args(["rustc", "--locked", "--release", "--target", TARGET, "--package", PACKAGE]);
+    let mut cargo = workspace.for_chip("rustc");
+    cargo.args(["--release", "--package", PACKAGE]);
     // What is built on the way is the same as for the firmware.
     cargo.env("CARGO_BUILD_BUILD_DIR", workspace.root.join("target")).arg("--target-dir").arg(&target);
     if args == ["--whole"] {

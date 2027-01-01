@@ -113,13 +113,21 @@ impl Place {
         cargo
     }
 
+    /// What the compiler says that the commit asks for.
+    pub fn rustc(&self, arguments: &[&str]) -> Result<String> {
+        said(Command::new("rustc").current_dir(&self.root).env_remove("RUSTUP_TOOLCHAIN").args(arguments))
+    }
+
     /// What a command of cargo in this place says. What it builds knows no folder of this computer.
     pub fn run<S: AsRef<OsStr>>(&self, source: &Source, arguments: impl IntoIterator<Item = S>) -> Result<String> {
         let mut forgets = self.root.clone().into_os_string();
         forgets.push("=\n");
         forgets.push(&self.cargo);
         // `cargo budget` tells the crates of others from ours by this name.
-        forgets.push("=/.cargo");
+        forgets.push("=/.cargo\n");
+        // `core` is compiled from there.
+        forgets.push(self.rustc(&["--print", "sysroot"])?);
+        forgets.push("=/rust");
         let mut cargo = self.cargo(source);
         said(cargo.env("RUSTC_WRAPPER", env::current_exe()?).env(FORGETS, forgets).args(arguments))
     }
