@@ -21,6 +21,7 @@ use crate::{
     handed,
     kept::Kept,
     people::{Terminal, World},
+    pieces,
     platform::{
         self,
         app::{Around, Host, Locks},
@@ -75,7 +76,8 @@ async fn drivers(world: &'static World) {
             }
         )*};
     }
-    each!(air(world, handed(), handed()), cards(world, handed()), nfc(world, handed()), wires(world));
+    each!(air(world, handed(), handed()), cards(world, handed()), wires(world));
+    black_box(pieces::app_nfc(world).await.is_ok());
     each!(computer(world), bluetooth(world));
 }
 
@@ -155,7 +157,7 @@ async fn cards(world: &'static World, card: &'static OwnDeskOfApp) {
 /// The desk of the app, for as long as the device is on.
 pub struct OwnDeskOfApp(&'static dyn oxiflipper_ports::Card);
 
-async fn nfc(world: &'static World, mut card: OwnDesk) {
+pub async fn nfc(world: &'static World, mut card: OwnDesk) {
     let World { shared, arena, random, .. } = *world;
     let Some(rings) = rings::<EDGES>(arena) else { return };
     let Some(held) = lasting(arena, Held::new) else { return };

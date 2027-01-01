@@ -119,13 +119,18 @@ pub struct Code {
 }
 
 /// A family that is wanted, and what it gets.
-type Asked<'a> = (Code, &'a mut Drivers, Wanted);
+pub type Asked<'a> = (Code, &'a mut Drivers, Wanted);
 
 #[embassy_executor::task(name = "commands")]
-pub async fn run(code: Code, mut drivers: Drivers) {
+pub async fn run(code: Code, drivers: Drivers) {
+    keep(code, drivers, async |asked| in_room!(code.arena, install, asked)).await
+}
+
+/// `installs` is for the command that installs a package, whose code is in no part.
+pub async fn keep(code: Code, mut drivers: Drivers, installs: impl AsyncFn(Asked<'_>) -> Absent) {
     let brings = async |wanted: Wanted| match wanted.family {
         // Beside the 37 KB for an archive there is no place for what the radios take.
-        Family::Updates => in_room!(code.arena, install, (code, &mut drivers, wanted)),
+        Family::Updates => installs((code, &mut drivers, wanted)).await,
         Family::Copies => in_room!(code.arena, copies, (code, &mut drivers, wanted)),
         _ => in_room!(code.arena, bring, (code, &mut drivers, wanted)),
     };
@@ -232,7 +237,7 @@ impl Code {
     }
 }
 
-const fn why(refusal: Refusal<Error>) -> Absent {
+pub const fn why(refusal: Refusal<Error>) -> Absent {
     match refusal {
         Refusal::Unknown | Refusal::OtherBuild(_) | Refusal::Changed | Refusal::Unread(Error::NotFound) => {
             Absent::NoFile
@@ -421,7 +426,7 @@ async fn copies(With(asked): With<Asked<'_>>, (): ()) -> Absent {
     updates(asked, async |drivers| code.serve::<modules::Copies>(drivers).await).await
 }
 
-async fn updates(
+pub async fn updates(
     (code, drivers, wanted): Asked<'_>,
     does: impl AsyncFnOnce(Option<UpdateDrivers<'_>>) -> Absent,
 ) -> Absent {

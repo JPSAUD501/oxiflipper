@@ -140,7 +140,8 @@ def call(*them: str) -> None:
         raise NoEmulator(f"{them[0]}, which makes the card, did not work: {error}") from None
 
 
-def make(path: Path) -> None:
+def make(path: Path, code: Path) -> None:
+    """`code` is the folder of this firmware with what it loads."""
     files = {f"asset_packs/{name}/{file}": inside for name, them in THEMES.items() for file, inside in them.items()}
     files |= under("dolphin", animations(Pond=POND))
     with path.open("wb") as image:
@@ -151,4 +152,4 @@ def make(path: Path) -> None:
             place.parent.mkdir(parents=True, exist_ok=True)
             place.write_bytes(inside)
         call("mkfs.vfat", str(path))
-        call("mcopy", "-s", "-i", str(path), f"{scratch}/asset_packs", f"{scratch}/dolphin", "::")
+        call("mcopy", "-s", "-i", str(path), f"{scratch}/asset_packs", f"{scratch}/dolphin", str(code), "::")

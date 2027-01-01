@@ -24,6 +24,7 @@ mod display;
 mod feedback;
 #[expect(dead_code, reason = "nobody writes it yet")]
 mod flash;
+mod from_card;
 mod gauge;
 mod header;
 mod held;
@@ -38,6 +39,8 @@ mod loader;
 mod log;
 #[path = "../rescue/src/memory.rs"]
 mod memory;
+#[expect(dead_code, reason = "no task that has one is started yet")]
+mod piece;
 mod placed;
 mod platform;
 #[expect(dead_code, reason = "no job runs yet")]
