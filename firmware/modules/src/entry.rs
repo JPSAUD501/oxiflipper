@@ -114,6 +114,7 @@ pub fn ended(done: impl Into<Ending>) -> Ending {
 type Doing = dyn Future<Output = Ending>;
 /// The ports are those of the area of the part.
 type Begin = unsafe fn(NonNull<u8>, Errand<'static>, NonNull<()>) -> Option<NonNull<Doing>>;
+#[cfg(any(not(feature = "code"), feature = "commands"))]
 type BeginVisit<V> = unsafe fn(NonNull<u8>, V) -> NonNull<Doing>;
 
 /// The start of a part, which is the start of its image too. It does not say of which area it is: the firmware knows that
@@ -231,6 +232,7 @@ impl<T> Drop for Begun<'_, T> {
     }
 }
 
+#[cfg(any(not(feature = "code"), feature = "commands"))]
 /// Nobody can write down the type of a future, but the compiler can find it out.
 const fn room<J, F: Future>(_: fn(J) -> F) -> Layout {
     Layout::new::<F>()
@@ -286,6 +288,7 @@ unsafe fn visit<F: Serves + 'static>(place: NonNull<u8>, visit: Visit<'static, F
     unsafe { put(place, visit, F::serve) }
 }
 
+#[cfg(any(not(feature = "code"), feature = "commands"))]
 unsafe fn put<J, F: Future<Output = Ending> + 'static>(
     place: NonNull<u8>,
     job: J,
