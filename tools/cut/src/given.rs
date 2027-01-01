@@ -77,7 +77,8 @@ impl Given {
     /// Links it again, with another main object, and gives what the linker said.
     pub fn link(&self, linker: &Path, main: &Path, into: &Path, more: &[&str]) -> Result<String, Box<dyn Error>> {
         let (main, own) = (main.display().to_string(), self.main.display().to_string());
-        let mut args: Vec<_> = self.args.iter().map(|arg| if *arg == own { main.clone() } else { arg.clone() }).collect();
+        let mut args: Vec<_> =
+            self.args.iter().map(|arg| if *arg == own { main.clone() } else { arg.clone() }).collect();
         let at = args.iter().position(|arg| arg == "-o").ok_or("nobody said where it goes")?;
         *args.get_mut(at + 1).ok_or("nobody said where it goes")? = into.display().to_string();
         let answer = Command::new(linker).current_dir(&self.here).args(args).args(more).output()?;

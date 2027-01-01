@@ -37,9 +37,6 @@ pub unsafe trait Piece: Cut {
 
 /// That it is a piece of its own, which [`piece!`] says.
 pub trait Cut: 'static {
-    /// Of the file on the card.
-    const NAME: &'static str;
-
     fn record() -> &'static Record;
 }
 
@@ -68,7 +65,7 @@ fn as_it_is<T>(place: &'static T) -> &'static T {
     let mut at: *const T = place;
     // SAFETY: it is no instruction at all. The compiler only learns that `at` may be another one now, and it is the same.
     unsafe {
-        asm!("/* {at} */", at = inout(reg) at, options(pure, nomem, nostack, preserves_flags));
+        asm!("/* {at} */", at = inout(reg) at, options(pure, readonly, nostack, preserves_flags));
         &*at
     }
 }
@@ -111,8 +108,6 @@ unsafe fn begin<P: Piece>(place: NonNull<u8>, job: P::Job<'static>) -> NonNull<D
 macro_rules! piece {
     ($Piece:ty, $name:literal, owns $($file:literal)+) => {
         impl $crate::piece::Cut for $Piece {
-            const NAME: &'static str = $name;
-
             fn record() -> &'static $crate::piece::Record {
                 #[unsafe(export_name = concat!($name, ".record"))]
                 #[unsafe(link_section = concat!(".rodata.", $name, ".record"))]

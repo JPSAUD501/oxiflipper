@@ -103,7 +103,8 @@ impl Piece {
             fs::write(&object, whole.beside(&base.places, &base.others))?;
         }
         // What is written about a function that the linker left out is at 0 otherwise, as the start of the piece is.
-        let nowhere = ["-z", "dead-reloc-in-nonalloc=.debug_*=0xffffffff", "-z", "dead-reloc-in-nonalloc=.debug_ranges=1"];
+        let nowhere =
+            ["-z", "dead-reloc-in-nonalloc=.debug_*=0xffffffff", "-z", "dead-reloc-in-nonalloc=.debug_ranges=1"];
         let read = |at: u32, more: &[&str]| -> Result<_, Box<dyn Error>> {
             let into = folder.join(format!("at-{at:x}")).join(&self.name);
             let more: Vec<_> = more.iter().copied().chain(given.libraries()).collect();
@@ -144,13 +145,15 @@ impl Piece {
     fn look_at_memory(&self, program: &[u8], wrong: &mut Vec<String>) -> Result<(), Box<dyn Error>> {
         let file = object::File::parse(program)?;
         for section in file.sections() {
-            let is_there = matches!(section.flags(), SectionFlags::Elf { sh_flags, .. } if sh_flags.contains(SHF_ALLOC));
+            let is_there =
+                matches!(section.flags(), SectionFlags::Elf { sh_flags, .. } if sh_flags.contains(SHF_ALLOC));
             let name = section.name()?;
             if !is_there || section.size() == 0 || [".head", ".text", ".rodata"].contains(&name) {
                 continue;
             }
             let here = file.symbols().filter(|symbol| symbol.section_index() == Some(section.index()));
-            let names: Vec<_> = here.filter(|symbol| symbol.size() > 0).filter_map(|symbol| symbol.name().ok()).collect();
+            let names: Vec<_> =
+                here.filter(|symbol| symbol.size() > 0).filter_map(|symbol| symbol.name().ok()).collect();
             let names: Vec<_> = names.iter().map(|name| format!("{:#}", demangle(name))).collect();
             let name = &self.name;
             wrong.push(format!(
@@ -173,7 +176,8 @@ impl Piece {
         let of = |file: &str| others.iter().find(|other| other.owns.iter().any(|own| own == file));
         let lines = built::lines(program, &workspace.root, |file| of(file).is_some())?;
         let end = end_of(program)?;
-        let there: BTreeMap<_, _> = lines.into_iter().filter(|(at, _)| *at < end).map(|(at, file)| (file, at)).collect();
+        let there: BTreeMap<_, _> =
+            lines.into_iter().filter(|(at, _)| *at < end).map(|(at, file)| (file, at)).collect();
         for file in self.owns.iter().filter(|file| !there.contains_key(*file)) {
             wrong.push(format!("{} says that it owns {file}, and has nothing of it.", self.name));
         }
@@ -257,7 +261,10 @@ fn function_at(program: &[u8], at: u64) -> Result<String, Box<dyn Error>> {
 /// What is in more than one of them, which the card has twice. By the pair.
 pub fn twice<'p>(pieces: &'p [Piece], whole: &Whole) -> Vec<(&'p str, &'p str, u64)> {
     let pairs = pieces.iter().enumerate().flat_map(|(at, one)| pieces[at + 1..].iter().map(move |other| (one, other)));
-    pairs.map(|(one, other)| (&*one.name, &*other.name, one.shares(other, whole))).filter(|(.., both)| *both > 0).collect()
+    pairs
+        .map(|(one, other)| (&*one.name, &*other.name, one.shares(other, whole)))
+        .filter(|(.., both)| *both > 0)
+        .collect()
 }
 
 /// The bytes of a record after the name, as `Listed` and `Record` have them.

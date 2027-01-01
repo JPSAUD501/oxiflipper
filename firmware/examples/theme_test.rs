@@ -306,13 +306,7 @@ fn picture(theme: Option<Theme<'static>>) -> u32 {
 
 /// Whoever draws. They choose the other theme as soon as they see the one that they chose.
 #[embassy_executor::task]
-async fn person(
-    wardrobe: &'static Wardrobe,
-    store: &'static Store,
-    arena: &'static Arena,
-    last: u32,
-    is_worn: bool,
-) {
+async fn person(wardrobe: &'static Wardrobe, store: &'static Store, arena: &'static Arena, last: u32, is_worn: bool) {
     const LONG: Duration = Duration::from_secs(60);
     let mut choice = last;
     if last > 0 && !is_worn {

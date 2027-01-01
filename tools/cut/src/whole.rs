@@ -63,7 +63,11 @@ impl Whole {
         let mut symbols = Vec::new();
         for symbol in file.symbols() {
             let place = start + SYMBOL * symbol.index().0;
-            let word = |at: usize| Ok::<_, String>(u32::from_le_bytes(*bytes.get(place + at..).and_then(<[u8]>::first_chunk).ok_or("a symbol is cut")?));
+            let word = |at: usize| {
+                Ok::<_, String>(u32::from_le_bytes(
+                    *bytes.get(place + at..).and_then(<[u8]>::first_chunk).ok_or("a symbol is cut")?,
+                ))
+            };
             let section = symbol.section_index().map(|index| index.0);
             symbols.push(Symbol { name: symbol.name()?.to_owned(), value: word(4)?, size: word(8)?, section, place });
         }
@@ -122,9 +126,10 @@ impl Whole {
 
     /// The symbols of sections that have a place, with the one that follows for each.
     pub fn expected<'a>(&'a self, places: &'a HashMap<usize, u32>) -> impl Iterator<Item = (&'a str, u32)> {
-        self.symbols.iter().filter(|symbol| !symbol.name.is_empty() && !symbol.name.starts_with('$')).filter_map(
-            |symbol| Some((&*symbol.name, places.get(&symbol.section?)?.wrapping_add(symbol.value))),
-        )
+        self.symbols
+            .iter()
+            .filter(|symbol| !symbol.name.is_empty() && !symbol.name.starts_with('$'))
+            .filter_map(|symbol| Some((&*symbol.name, places.get(&symbol.section?)?.wrapping_add(symbol.value))))
     }
 
     /// The bytes of a symbol in the object, to read them or to fill them in.

@@ -70,6 +70,7 @@ jobs:
       # Fails when the part that always stays in the flash outgrows its pages.
       - run: cargo bundle --files target/card
       - run: cargo modules --example module_test
+      - run: cargo cut --example theme_test
       - name: No app takes more memory than it may
         shell: bash
         run: cargo apps --example app_test | tee --append "$GITHUB_STEP_SUMMARY"
@@ -87,8 +88,8 @@ jobs:
 
   whole:
     runs-on: ubuntu-24.04
-    # It compiles and links all that the firmware will have.
-    timeout-minutes: 30
+    # It compiles and links all that the firmware will have, twice.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,6 +99,8 @@ jobs:
         # With pipefail, as above.
         shell: bash
         run: cargo budget --whole --since firmware/whole.json | tee --append "$GITHUB_STEP_SUMMARY"
+      # Fails when the firmware has code of a piece that should only be on the card, and says who brought it back.
+      - run: cargo cut --whole
 
   pictures:
     runs-on: ubuntu-24.04
