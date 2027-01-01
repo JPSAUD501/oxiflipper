@@ -9,7 +9,8 @@ use oxiflipper_client::{
     pb_app, pb_desktop, pb_gui, pb_storage as storage, pb_system as system, result,
 };
 use oxiflipper_link::{
-    Area, Areas, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, PICTURE, SessionId, Ticket,
+    Area, Areas, Decision, End, MOST_PAIRINGS, Manners, NotSaid, PICTURE, SessionId, Ticket,
+    typed::{Link, Order},
 };
 use oxiflipper_protocol::{
     Everyone, Written,
@@ -652,7 +653,7 @@ fn a_program_that_leaves_is_a_stranger_and_the_others_stay() {
     let names: Vec<_> = device.link.pairings().iter().flatten().map(|pairing| pairing.program).collect();
     assert_eq!(names.iter().map(|name| name.as_str()).collect::<Vec<_>>(), ["codex"]);
     assert_eq!(device.ask(codex, 2, "tag.read", json!({})), [Did::Start(1)]);
-    let left = device.link.history(0).find(|entry| entry.operation == "connection.leave").expect("it is written down");
+    let left = device.link.history(0).find(|entry| entry.operation() == "connection.leave").expect("it is written down");
     assert_eq!(left.who.program.as_str(), "claude");
 }
 
@@ -667,7 +668,7 @@ fn back_ends_what_is_being_done_and_not_what_is_read() {
     assert_eq!(device.link.say(ticket, CommandStatus::Ok, SaidMainContent::Empty, false), Err(NotSaid::Gone));
     assert_eq!(device.statuses(id), [(2, Status::ErrorStorageDenied)]);
     let entry = device.link.history(0).next().expect("an entry");
-    assert_eq!((entry.operation, entry.problem), ("storage.delete", ProblemCode::StoppedByPerson));
+    assert_eq!((entry.operation(), entry.problem), ("storage.delete", ProblemCode::StoppedByPerson));
 
     device.forgets_back(id);
     device.does(id, delete(3, "/ext/a"));

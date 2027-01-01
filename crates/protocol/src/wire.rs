@@ -175,13 +175,13 @@ pub fn fields(mut bytes: &[u8]) -> impl Iterator<Item = Result<(u32, Value<'_>),
 }
 
 /// The number of the next field, and which kind of value comes after it.
-pub(crate) fn key(bytes: &mut &[u8]) -> Result<(u32, u8), Broken> {
+pub fn key(bytes: &mut &[u8]) -> Result<(u32, u8), Broken> {
     let key = varint(bytes)?;
     let number = u32::try_from(key >> 3).ok().filter(|number| *number != 0).ok_or(Broken::Wire)?;
     Ok((number, key as u8 & 7))
 }
 
-pub(crate) fn value<'a>(bytes: &mut &'a [u8], kind: u8) -> Result<Value<'a>, Broken> {
+pub fn value<'a>(bytes: &mut &'a [u8], kind: u8) -> Result<Value<'a>, Broken> {
     Ok(match kind {
         0 => Value::Number(varint(bytes)?),
         1 => Value::Fixed64(u64::from_le_bytes(array(bytes)?)),
@@ -322,23 +322,34 @@ impl<'b> Writer<'b> {
 
     /// Writes the length of a message, and the message.
     pub fn sized(&mut self, message: &dyn Write) {
-        // Almost every message is shorter than 128 bytes, so its length has one byte. A longer one is moved to make room.
-        let at = self.length;
-        self.put(&[0]);
+        let at = self.start();
         message.write(self);
-        if self.is_full {
-            return;
-        }
-        let length = self.length - at - 1;
-        let start = at + varint_length(length);
-        if start + length > self.buffer.len() {
+        self.close(at);
+    }
+
+    /// Starts a message inside this one. What is written from here on is of that, until [`Writer::close`] hears what this
+    /// gave.
+    pub fn open(&mut self, field: u32) -> usize {
+        self.begin(field, 2).start()
+    }
+
+    /// Almost every message is shorter than 128 bytes, so its length has one byte. A longer one is moved to make room.
+    pub(crate) fn start(&mut self) -> usize {
+        self.put(&[0]);
+        self.length
+    }
+
+    pub fn close(&mut self, from: usize) {
+        let length = self.length - from;
+        let more = varint_length(length) - 1;
+        if self.is_full || self.length + more > self.buffer.len() {
             self.is_full = true;
             return;
         }
-        self.buffer.copy_within(at + 1..self.length, start);
-        self.length = at;
+        self.buffer.copy_within(from..self.length, from + more);
+        self.length = from - 1;
         self.varint(length as u64);
-        self.length = start + length;
+        self.length += length;
     }
 
     fn varint(&mut self, mut number: u64) -> &mut Self {

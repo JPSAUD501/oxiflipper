@@ -13439,7 +13439,7 @@ pub mod oxi {
         }
 
         /// Which field of the request says what it acts on. 0 when none does.
-        const fn target(self) -> u32 {
+        pub const fn target(self) -> u32 {
             match self {
                 Self::SignalSend
                 | Self::FileTree

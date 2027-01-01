@@ -13,7 +13,8 @@ use oxiflipper_client::{
     pb_app, pb_gui, pb_storage as storage, result,
 };
 use oxiflipper_link::{
-    Area, Areas, Asked, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, Room, SessionId, Ticket, Who,
+    Area, Areas, Decision, End, MOST_PAIRINGS, Manners, NotSaid, Room, SessionId, Ticket, Who,
+    typed::{Asked, Link, Order},
 };
 use oxiflipper_protocol::{
     Written,

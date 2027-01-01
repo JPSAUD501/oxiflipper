@@ -368,7 +368,7 @@ impl Device<'_> {
         for operation in &operations {
             writeln!(out, "{},", operation.field.number())?;
         }
-        out.push_str("];\nlet at = NUMBERS.iter().position(|one| u32::from(*one) == number)?;\nSelf::ALL.get(at).copied()\n}\n\n/// Which field of the request says what it acts on. 0 when none does.\nconst fn target(self) -> u32 {\nmatch self {\n");
+        out.push_str("];\nlet at = NUMBERS.iter().position(|one| u32::from(*one) == number)?;\nSelf::ALL.get(at).copied()\n}\n\n/// Which field of the request says what it acts on. 0 when none does.\npub const fn target(self) -> u32 {\nmatch self {\n");
         let mut targets = BTreeMap::<u32, Vec<String>>::new();
         for operation in &operations {
             if let Some(target) = &operation.target {
