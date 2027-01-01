@@ -74,6 +74,8 @@ impl Kinds {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Fault {
     None,
+    /// What it asks for is known, and its fields are not as they have to be. Whoever may not do it hears that first.
+    Fields,
     /// It is a message, and a value in it makes no sense.
     Value,
     Wire,
@@ -171,7 +173,14 @@ impl Values {
         (self.ours, self.number, self.payload) = (operation, number, place(message, payload));
         let own = KINDS_OF_OURS.iter().find(|(one, _)| *one == operation);
         match own {
-            Some((_, kinds)) => self.read_fields(message, payload, *kinds, 0),
+            Some((_, kinds)) => {
+                let read = self.read_fields(message, payload, *kinds, 0);
+                if read.is_err() && area_of(operation) != Area::Link {
+                    self.fault = Fault::Fields;
+                    return Ok(());
+                }
+                read
+            }
             // Whoever does it reads the rest. What it acts on is for the record, and all of it has to be sound.
             None => self.read_kinds(message, payload, Kinds::only(operation.target(), Kind::Text), 0, 0),
         }

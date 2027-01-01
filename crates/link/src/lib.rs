@@ -1512,9 +1512,10 @@ impl<const SESSIONS: usize> State<SESSIONS> {
         if values.fault == Fault::Wire || values.fault == Fault::None && values.content == 0 {
             return self.give_up();
         }
-        self.own().speaks_ours |= is_ours && values.fault == Fault::None;
+        let is_read = matches!(values.fault, Fault::None | Fault::Fields);
+        self.own().speaks_ours |= is_ours && is_read;
         let is_known = if is_ours { values.ours().is_some() } else { values.old.is_some() };
-        if values.fault == Fault::None && is_known {
+        if is_read && is_known {
             let heard = letterbox.heard();
             return if is_ours { self.hear_ours(heard) } else { self.hear_old(heard) };
         }
@@ -1689,8 +1690,9 @@ impl<const SESSIONS: usize> State<SESSIONS> {
         let Some(paired) = self.paired(program) else { return };
         let place = place_of(ActorWay::Usb, paired);
         self.pairings[place] = None;
+        // Also one that is over: whoever it was comes back as a stranger, and is stopped still.
         for index in 0..SESSIONS {
-            if self.sessions[index].is_open() && self.sessions[index].by.paired == paired {
+            if self.sessions[index].by.paired == paired {
                 self.revoke(index, ProblemCode::NotPaired);
                 let by = self.sessions[index].by;
                 self.sessions[index].is_stopped = self.record.carry(by.session, place, by.place());
@@ -1964,6 +1966,9 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             // Whoever may act may also end it, whatever the person said since.
             May::No(ProblemCode::StoppedByPerson) if operation == Operation::JobStop => {}
             May::No(code) => return self.no(code),
+        }
+        if heard.values.fault != Fault::None {
+            return self.no(ProblemCode::Invalid);
         }
         // What the person has to say yes to waits for them, and so does the lock.
         if self.is_locked && (operation.needs_yes() || operation == Operation::LockOpen) {
