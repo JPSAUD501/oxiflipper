@@ -156,16 +156,6 @@ pub async fn serve_nfc_pages<N: Near>(calls: &Calls, drivers: Option<NfcDrivers<
     serve::<N, commands::Pages>(calls, drivers, &line::Line::new(), works).await
 }
 
-/// The same for those that put a card in a file, and act as the one in a file.
-pub async fn serve_nfc_files<N: Near>(calls: &Calls, drivers: Option<NfcDrivers<'_, N>>) -> ! {
-    let mut held = Held::default();
-    let works = async |work: &Nfc, permit: Permits<'_>, ports: Ports<'_, &mut N>, stop: &Stop, tell: &Tell<'_, Its>| {
-        let Nfc::Job(work) = work else { return NOT_HERE };
-        area::typed_with_file(work, permit, ports, &mut held, stop, tell).await
-    };
-    serve::<N, commands::WithFiles>(calls, drivers, &line::Line::new(), works).await
-}
-
 async fn serve<N: Near, H: Has>(
     calls: &Calls,
     mut drivers: Option<NfcDrivers<'_, N>>,
@@ -182,6 +172,47 @@ async fn serve<N: Near, H: Has>(
         doing.go(clock, || works(&doing.work, permit, ports, stop, tell)).await;
     };
     station.serve(calls, NfcCommands::<_, H>::new(NfcDoor::new(&station, line, clock)), does).await
+}
+
+/// One work with the card in hand, for a command that goes on with that card in the next one.
+pub struct CardWork<'w> {
+    pub work: &'w Work,
+    pub permit: Option<&'w Permit>,
+    pub held: &'w mut Held,
+    pub stop: &'w Stop,
+    pub tell: &'w Tell<'w, Its>,
+}
+
+/// Does what is asked with a card and its file: see [`typed`](area::parts::typed). The code of that is in more than one
+/// file, and there is room for one of them beside the command.
+pub trait CardWorks {
+    fn perform(&mut self, one: CardWork<'_>) -> impl Future<Output = Ending>;
+}
+
+/// What the commands with a card and its file get from the device.
+pub struct NfcFileDrivers<'d, W> {
+    pub card: &'d dyn Card,
+    pub clock: &'d dyn Clock,
+    pub works: W,
+}
+
+/// The same for those that put a card in a file, and act as the one in a file.
+pub async fn serve_nfc_files<W: CardWorks>(calls: &Calls, mut drivers: Option<NfcFileDrivers<'_, W>>) -> ! {
+    let station = Station::new(&calls.turns);
+    let line = line::Line::new();
+    let clock = drivers.as_ref().map(|drivers| drivers.clock);
+    let mut held = Held::default();
+    let does = async |doing: &station::Doing<'_, Nfc, Heard>| {
+        let Some(NfcFileDrivers { card, clock, works }) = &mut drivers else { return };
+        let Nfc::Job(work) = &doing.work else { return };
+        let (permit, stop, tell) = (doing.permit(), doing.stop(), &doing.tell());
+        let held = &mut held;
+        if let Work::Room { path } = work {
+            return doing.go(*clock, || area::typed_room(path.as_str(), Files::new(*card), tell)).await;
+        }
+        doing.go(*clock, || works.perform(CardWork { work, permit, held, stop, tell })).await;
+    };
+    station.serve(calls, NfcCommands::<_, commands::WithFiles>::new(NfcDoor::new(&station, &line, clock)), does).await
 }
 
 /// What goes on for the command.
@@ -528,6 +559,8 @@ impl Antenna for NfcDoor<'_> {
                 self.read(Stage::Chip, As::Ultralight);
             }
             Asked::Dump(kind, key) => {
+                // All of another card is read without one.
+                let key = key.filter(|_| matches!(kind, Kind::Ultralight | Kind::Slix | Kind::Felica));
                 let secret = key.map(|key| match key {
                     CardKey::Password(password) => Secret::Password(password),
                     CardKey::Des(key) => Secret::Key(key),

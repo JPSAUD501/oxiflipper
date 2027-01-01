@@ -189,7 +189,7 @@ pub async fn work(running: &Running<'_>, order: &Order<Work>, held: Option<&mut 
                 let Some((held, part)) = held.zip(order.work.part()) else {
                     return Ending::Failed(ProblemCode::Failed);
                 };
-                let change = later(&changes, |work| work.look::<area::$area>().cloned());
+                let change = later(&changes, |work| work.copy::<area::$area>());
                 let telling = order.work.telling::<area::$area>(running.tell());
                 let (hears, part) = (&telling, part.part);
                 let $doing = Doing::<area::$area> { part, work, held, permit, stop, change: &change, hears, world };

@@ -7,12 +7,13 @@
 
 use core::future::Future;
 
+use oxiflipper_area_nfc::parts::typed;
 use oxiflipper_operations::{
-    BuzzerDrivers, Calls, ContactsDrivers, InfraredDrivers, NfcDrivers, PinsDrivers, RfidDrivers, SubGhzDrivers,
-    UnpackDrivers, UpdateDrivers, serve_bluetooth, serve_buzzer, serve_contacts, serve_copies, serve_infrared,
-    serve_infrared_files, serve_infrared_universal, serve_nfc, serve_nfc_pages, serve_nfc_scan, serve_pins, serve_rfid,
-    serve_rfid_acts, serve_rfid_raw, serve_rfid_writes, serve_subghz, serve_subghz_chat, serve_subghz_files,
-    serve_subghz_keys, serve_subghz_sends, serve_unpacking,
+    BuzzerDrivers, Calls, ContactsDrivers, InfraredDrivers, NfcDrivers, NfcFileDrivers, PinsDrivers, RfidDrivers,
+    SubGhzDrivers, UnpackDrivers, UpdateDrivers, serve_bluetooth, serve_buzzer, serve_contacts, serve_copies,
+    serve_infrared, serve_infrared_files, serve_infrared_universal, serve_nfc, serve_nfc_files, serve_nfc_pages,
+    serve_nfc_scan, serve_pins, serve_rfid, serve_rfid_acts, serve_rfid_raw, serve_rfid_writes, serve_subghz,
+    serve_subghz_chat, serve_subghz_files, serve_subghz_keys, serve_subghz_sends, serve_unpacking,
 };
 use oxiflipper_ui::Ending;
 
@@ -20,6 +21,7 @@ use oxiflipper_ui::Ending;
 use crate::entry::Head;
 pub use crate::{
     antenna::{Antenna, LentAntenna},
+    card_works::{CardJob, CardWorks, LentWorks, file_of},
     key_pins::KeyPins,
     ports::bluetooth::{LentTests, Tests},
 };
@@ -86,6 +88,15 @@ macro_rules! kits {
     )+};
 }
 
+/// A work of the area of NFC, without its screens.
+macro_rules! typed {
+    ($name:ident) => {
+        async |_: &Calls, CardJob { one, ports }: CardJob<'_>| {
+            typed::$name(one.work, one.permit, ports, one.held, one.stop, one.tell).await
+        }
+    };
+}
+
 kits! {
     InfraredKit, for<'d> Option<InfraredDrivers<'d>> {
         Infrared, "infrared-commands.mod", serve_infrared;
@@ -112,6 +123,25 @@ kits! {
         Nfc, "nfc-commands.mod", serve_nfc;
         NfcScan, "nfc-scan-commands.mod", serve_nfc_scan;
         NfcPages, "nfc-pages-commands.mod", serve_nfc_pages;
+    }
+    NfcFilesKit, for<'d> Option<NfcFileDrivers<'d, LentWorks<'d>>> {
+        NfcFiles, "nfc-file-commands.mod", serve_nfc_files;
+    }
+    /// These have no line either. Each does what the command before asks of its [`CardWorks`].
+    CardWorksKit, for<'d> CardJob<'d> {
+        CardScans, "nfc-scan-work.mod", typed!(scans);
+        ReadsTags, "nfc-read-tag-work.mod", typed!(reads_tags);
+        ReadsBlocks, "nfc-read-blocks-work.mod", typed!(reads_blocks);
+        ReadsOthers, "nfc-read-other-work.mod", typed!(reads_others);
+        UnlocksTags, "nfc-unlock-tag-work.mod", typed!(unlocks_tags);
+        UnlocksSlix, "nfc-unlock-slix-work.mod", typed!(unlocks_slix);
+        UnlocksFelica, "nfc-unlock-felica-work.mod", typed!(unlocks_felica);
+        SavesTags, "nfc-save-tag-work.mod", typed!(saves_tags);
+        SavesOthers, "nfc-save-other-work.mod", typed!(saves_others);
+        OpensCards, "nfc-open-work.mod", typed!(opens);
+        ActsAsTag, "nfc-act-tag-work.mod", typed!(acts_as_tag);
+        ActsAsOther, "nfc-act-other-work.mod", typed!(acts_as_other);
+        ActsAsNumber, "nfc-act-number-work.mod", typed!(acts_as_number);
     }
     BluetoothKit, for<'d> LentTests<'d> {
         Bluetooth, "bluetooth-commands.mod", serve_bluetooth;

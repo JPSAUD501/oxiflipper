@@ -253,21 +253,13 @@ pub async fn typed_pages<N: Near>(
     ending(parts::typed_pages(work, Doing::new(ports, permit, held, stop, tell)).await, tell).await
 }
 
-/// The same for one that puts a card in a file, or acts as the one in a file. It opens the file that the work is about.
-pub async fn typed_with_file<N: Near>(
-    work: &Work,
-    permit: Option<&Permit>,
-    ports: Ports<'_, N>,
-    held: &mut Held,
-    stop: &Stop,
-    tell: &Tell<'_, Found>,
-) -> Ending {
-    let permit = match permit_for(work, permit) {
-        Ok(permit) => permit,
-        Err(code) => return Ending::Failed(code),
+/// Whether a command can make this file. It needs no card.
+pub async fn typed_room(path: &str, mut files: Files<'_>, tell: &Tell<'_, Found>) -> Ending {
+    let room = async {
+        tell.fact(Found::Room(file::room(&mut files, path).await?)).await;
+        Ok(())
     };
-    held.lend();
-    ending(parts::typed_with_file(work, Doing::new(ports, permit, held, stop, tell)).await, tell).await
+    ending(room.await, tell).await
 }
 
 /// The permit of a command, which is for the most that one of its works does.

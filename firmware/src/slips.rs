@@ -171,6 +171,13 @@ impl Work {
         if let Self::Of(slip) = self { Marked::look::<A, sort::Work>(slip.work()) } else { None }
     }
 
+    /// The same once more, for whoever keeps it longer. To clone one takes code for each field of each work of the area.
+    pub fn copy<A: Area>(&self) -> Option<A::Work> {
+        // SAFETY: it is there, and it `Stays`, so it is plain bytes: nothing drops it, and nothing goes wrong when they are
+        // there twice.
+        self.look::<A>().map(|work| unsafe { NonNull::from(work).read() })
+    }
+
     /// The part that wants it, and whose code does it. What lasts needs none.
     pub fn part(&self) -> Option<PartId> {
         if let Self::Of(slip) = self { Some(slip.inside().part) } else { None }

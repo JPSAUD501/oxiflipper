@@ -14,6 +14,7 @@
 #[macro_use]
 mod list;
 mod antenna;
+mod card_works;
 pub mod commands;
 mod entry;
 mod key_pins;

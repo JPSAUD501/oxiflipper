@@ -14,18 +14,24 @@ use embassy_futures::{
 };
 use oxiflipper_app::Needs;
 use oxiflipper_app_air::Parts;
+use oxiflipper_area_nfc::{self as nfc, parts::typed::Typed};
 use oxiflipper_cc1101::Law;
 use oxiflipper_console::Effect;
-use oxiflipper_firmware_modules::commands::{self as modules, Kit, LentAntenna, LentTests, Serves, Visit};
+use oxiflipper_firmware_modules::{
+    Begun,
+    commands::{self as modules, CardJob, CardWorks, Kit, LentAntenna, LentTests, LentWorks, Serves, Visit},
+};
 use oxiflipper_modules::Refusal;
 use oxiflipper_operations::{
-    Absent, BuzzerDrivers, Calls, ContactsDrivers, Family, InfraredDrivers, InfraredLight, Light, NfcDrivers,
-    PinsDrivers, RfidDrivers, SubGhzDrivers, UnpackDrivers, Unpacking, UpdateDrivers, Wanted, serve_device,
-    serve_files, serve_updates,
+    Absent, BuzzerDrivers, Calls, CardWork, ContactsDrivers, Family, InfraredDrivers, InfraredLight, Light, NfcDrivers,
+    NfcFileDrivers, PinsDrivers, RfidDrivers, SubGhzDrivers, UnpackDrivers, Unpacking, UpdateDrivers, Wanted,
+    serve_device, serve_files, serve_updates,
 };
 use oxiflipper_parts::identity::Identity;
 use oxiflipper_ports::{Antenna as From, Card, Pool};
+use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Error;
+use oxiflipper_ui::Ending;
 use oxiflipper_update::Workspace;
 use oxiflipper_whole::Kind;
 
@@ -176,13 +182,14 @@ async fn bring(With((code, drivers, wanted)): With<Asked<'_>>, (): ()) -> Absent
             }
             Family::Ibutton => ibutton(ready, drivers, wanted).await,
             Family::Nfc | Family::NfcScan | Family::NfcPages => nfc(ready, drivers, wanted).await,
+            Family::NfcFiles => nfc_files(ready, drivers, wanted).await,
             Family::Buzzer => buzzer(ready, drivers, wanted).await,
             Family::Pins => pins(ready, wanted).await,
             Family::Bluetooth => bluetooth(ready, drivers).await,
             Family::Subghz | Family::SubghzSends | Family::SubghzFiles | Family::SubghzChat | Family::SubghzKeys => {
                 subghz(ready, drivers, wanted).await
             }
-            Family::Files | Family::Device | Family::Updates | Family::Copies | Family::NfcFiles => Err(Absent::NoRoom),
+            Family::Files | Family::Device | Family::Updates | Family::Copies => Err(Absent::NoRoom),
         }
     };
     until_the_end(false, serves).await
@@ -202,6 +209,7 @@ const fn file(family: Family) -> Result<&'static str, Absent> {
         Family::Nfc => modules::Nfc::FILE,
         Family::NfcScan => modules::NfcScan::FILE,
         Family::NfcPages => modules::NfcPages::FILE,
+        Family::NfcFiles => modules::NfcFiles::FILE,
         Family::Buzzer => modules::Buzzer::FILE,
         Family::Pins => modules::Pins::FILE,
         Family::Bluetooth => modules::Bluetooth::FILE,
@@ -213,8 +221,6 @@ const fn file(family: Family) -> Result<&'static str, Absent> {
         Family::Copies => modules::Copies::FILE,
         // They are in the program.
         Family::Files | Family::Device | Family::Updates => return Err(Absent::NoRoom),
-        // In one part they are far larger than the memory for it.
-        Family::NfcFiles => return Err(Absent::NotYet),
     })
 }
 
@@ -417,6 +423,66 @@ async fn nfc(ready: Ready, drivers: &mut Drivers, wanted: Wanted) -> Served {
     let near = &mut LentAntenna(&mut antenna);
     let (card, random) = (drivers.desk.card(), drivers.random);
     ready.serve::<modules::NfcKit>(Some(NfcDrivers { card, near, random, clock: &Ticking, ticks: &Ticking })).await
+}
+
+/// The card that they read or open is in their memory. What they do with it is in a part for each work, and the largest of
+/// those has to find room beside them.
+async fn nfc_files(ready: Ready, drivers: &mut Drivers, wanted: Wanted) -> Served {
+    if wanted.begins.is_none() {
+        return ready.serve::<modules::NfcFilesKit>(None).await;
+    }
+    let code = ready.code;
+    let mut space = code.rings::<SHORT>()?;
+    let mut bench = drivers.shared.bench.take().await;
+    let parts = near::Parts::new(&mut bench, space.rings(), drivers.random);
+    let Some(antenna) = Antenna::new(parts, code.arena) else { return Err(Absent::NoRoom) };
+    let (card, random) = (drivers.desk.card(), drivers.random);
+    let Some(room) = WaitRoom::new(code.arena) else { return Err(Absent::NoRoom) };
+    let works = LentWorks(&mut Works { with: WorksWith { code, antenna, card, random }, room });
+    ready.serve::<modules::NfcFilesKit>(Some(NfcFileDrivers { card, clock: &Ticking, works })).await
+}
+
+/// Brings the code for one work with a card after the other.
+struct Works<'b> {
+    with: WorksWith<'b>,
+    room: WaitRoom<'b, { wait_room::size(card_work) }>,
+}
+
+struct WorksWith<'b> {
+    code: Code,
+    antenna: Antenna<'b>,
+    card: &'b dyn Card,
+    random: &'b Pool,
+}
+
+impl CardWorks for Works<'_> {
+    fn perform<'w>(&'w mut self, one: CardWork<'w>) -> Begun<'w> {
+        let Self { with, room } = self;
+        room.begin(|| card_work(with, one))
+    }
+}
+
+async fn card_work(with: &mut WorksWith<'_>, one: CardWork<'_>) -> Ending {
+    let WorksWith { code, antenna, card, random } = with;
+    let Some(typed) = Typed::of(one.work, one.held) else { return Ending::Failed(ProblemCode::Unsupported) };
+    let Ok(ready) = one.stop.race(|| code.ready(modules::file_of(typed))).await else { return Ending::Stopped };
+    let Ready { code, loaded, place } = match ready {
+        Ok(ready) => ready,
+        Err(absent) => return Ending::Failed(code_of(absent)),
+    };
+    let files = oxiflipper_ports::Files::new(*card);
+    let ports = nfc::Ports { files, near: LentAntenna(antenna), clock: &Ticking, ticks: &Ticking, random: *random };
+    loaded.visit::<modules::CardWorksKit>(place, Visit { calls: code.calls, drivers: CardJob { one, ports } }).await
+}
+
+/// Why the code for a part of a command is not there, as the command says it.
+const fn code_of(absent: Absent) -> ProblemCode {
+    match absent {
+        Absent::NoCard => ProblemCode::NoCard,
+        Absent::NoFile | Absent::NotYet | Absent::NoKey => ProblemCode::NotFound,
+        Absent::NoRoom | Absent::Busy => ProblemCode::Busy,
+        Absent::Unread | Absent::Ends => ProblemCode::Failed,
+    }
 }
 
 async fn subghz(ready: Ready, drivers: &mut Drivers, wanted: Wanted) -> Served {

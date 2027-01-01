@@ -13,20 +13,21 @@ use std::{
 
 use oxiflipper_app::Runners;
 use oxiflipper_area_infrared::Light;
+use oxiflipper_area_nfc::{self as nfc, parts::typed::Typed};
 use oxiflipper_catalog::System;
 use oxiflipper_console::{self as console, Greeting, Trust};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_operations::{
-    Absent, BuzzerDrivers, Caller, Calls, ContactsDrivers, Family, Host, InfraredDrivers, InfraredLight, NfcDrivers,
-    PinsDrivers, RfidDrivers, SubGhzDrivers, UnpackDrivers, Unpacking, UpdateDrivers, Wanted, serve_bluetooth,
-    serve_buzzer, serve_contacts, serve_copies, serve_device, serve_files, serve_infrared, serve_infrared_files,
-    serve_infrared_universal, serve_nfc, serve_nfc_files, serve_nfc_pages, serve_nfc_scan, serve_pins, serve_rfid,
-    serve_rfid_acts, serve_rfid_raw, serve_rfid_writes, serve_subghz, serve_subghz_chat, serve_subghz_files,
-    serve_subghz_keys, serve_subghz_sends, serve_unpacking, serve_updates,
+    Absent, BuzzerDrivers, Caller, Calls, CardWork, CardWorks, ContactsDrivers, Family, Host, InfraredDrivers,
+    InfraredLight, NfcDrivers, NfcFileDrivers, PinsDrivers, RfidDrivers, SubGhzDrivers, UnpackDrivers, Unpacking,
+    UpdateDrivers, Wanted, serve_bluetooth, serve_buzzer, serve_contacts, serve_copies, serve_device, serve_files,
+    serve_infrared, serve_infrared_files, serve_infrared_universal, serve_nfc, serve_nfc_files, serve_nfc_pages,
+    serve_nfc_scan, serve_pins, serve_rfid, serve_rfid_acts, serve_rfid_raw, serve_rfid_writes, serve_subghz,
+    serve_subghz_chat, serve_subghz_files, serve_subghz_keys, serve_subghz_sends, serve_unpacking, serve_updates,
 };
 use oxiflipper_packages::{Own, Ports};
-use oxiflipper_ports::{Clock, Desk, Slot, WakerSlot, serve};
-use oxiflipper_pretend::{Device, Heap, Tasks};
+use oxiflipper_ports::{self as ports, Card, Clock, Desk, Slot, WakerSlot, serve};
+use oxiflipper_pretend::{self as pretend, Device, Heap, Tasks};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Storage;
 use oxiflipper_subghz::Engine;
@@ -232,6 +233,24 @@ const FAT32: &[u8] = include_bytes!("../../../storage/tests/files/cards/fat32.ca
 /// How many pins there can be at once.
 const HANDS: usize = 3;
 
+/// What is done with a card, each time by the part that the firmware brings for it.
+struct Works<'d> {
+    near: pretend::Near,
+    card: &'d dyn Card,
+    random: &'d pretend::Random,
+    clock: &'d pretend::Clock,
+}
+
+impl CardWorks for Works<'_> {
+    async fn perform(&mut self, CardWork { work, permit, held, stop, tell }: CardWork<'_>) -> Ending {
+        let Some(part) = Typed::of(work, held) else { return Ending::Failed(ProblemCode::Unsupported) };
+        let Self { near, card, random, clock } = self;
+        let ports =
+            nfc::Ports { files: ports::Files::new(*card), near, clock: *clock, ticks: clock.ticks(), random: *random };
+        part.perform(work, permit, ports, held, stop, tell).await
+    }
+}
+
 /// The task that has the drivers, and gives them to the commands that somebody wants.
 async fn bring(room: &Room) {
     let Room { calls, device, desks, .. } = room;
@@ -293,14 +312,17 @@ async fn bring(room: &Room) {
                     let drivers = BuzzerDrivers { speaker: &mut device.speaker.clone(), clock };
                     serve_buzzer(calls, begins.map(|_| drivers)).await
                 }
-                Family::Nfc | Family::NfcScan | Family::NfcPages | Family::NfcFiles => {
+                Family::NfcFiles => {
+                    let works = Works { near: device.near.clone(), card, random, clock };
+                    serve_nfc_files(calls, begins.map(|_| NfcFileDrivers { card, clock, works })).await
+                }
+                Family::Nfc | Family::NfcScan | Family::NfcPages => {
                     let near = &mut device.near.clone();
                     let drivers = NfcDrivers { card, near, random, clock, ticks: clock.ticks() };
                     let drivers = begins.map(|_| drivers);
                     match family {
                         Family::NfcScan => serve_nfc_scan(calls, drivers).await,
                         Family::NfcPages => serve_nfc_pages(calls, drivers).await,
-                        Family::NfcFiles => serve_nfc_files(calls, drivers).await,
                         _ => serve_nfc(calls, drivers).await,
                     }
                 }
