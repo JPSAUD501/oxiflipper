@@ -33,7 +33,7 @@ spec.loader.exec_module(bridge)
 
 KEYS = {"up": "up", "down": "down", "left": "left", "right": "right", "ok": "ret", "back": "backspace"}
 MARK = b"oxi pins test 1\0"
-HEAD = struct.Struct("<III3II")
+HEAD = struct.Struct("<III4II")
 PAGES = {"screen": 2048, "answer": 256, "gave": 2560}
 """How much each page has room for, in the order of the memory. A length of four bytes is before each."""
 SIZE = HEAD.size + sum(4 + room for room in PAGES.values())
@@ -295,7 +295,8 @@ def adapter(trial: Bench) -> None:
 def depth(trial: Bench) -> None:
     print("How large")
     sizes = trial.report()["sizes"]
-    print(f"      a job of the pins takes {sizes[0]} bytes, one of what is wired {sizes[1]}, and 5 V {sizes[2]}")
+    print(f"      a job of the pins takes {sizes[0]} bytes, one of what is wired {sizes[1]}, one of a serial port "
+          f"{sizes[2]}, and 5 V {sizes[3]}")
     print(f"      {trial.stack_left} bytes of the stack were never used")
     trial.judge("faults", trial.fault(), "")
 

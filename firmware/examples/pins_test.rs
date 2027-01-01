@@ -39,7 +39,9 @@ use embassy_stm32::{
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_app::{End, Job, News, Runner, Tell, Why};
 use oxiflipper_area_home as home;
-use oxiflipper_area_pins::{self as area, Listen, Parts, WiredParts, keep_five_volts, perform, perform_wired};
+use oxiflipper_area_pins::{
+    self as area, Listen, Parts, UartParts, WiredParts, keep_five_volts, perform, perform_uart, perform_wired,
+};
 use oxiflipper_card::Seen;
 use oxiflipper_header::{self as wired, Pin};
 use oxiflipper_parts::{
@@ -209,7 +211,7 @@ struct Report {
     /// It is odd while something here is written.
     version: AtomicU32,
     /// The largest of each kind of job, in bytes: of the pins, of what is wired, and 5 V.
-    sizes: [AtomicU32; 3],
+    sizes: [AtomicU32; 4],
     /// How much of the stack was never used, in bytes.
     stack_left: AtomicU32,
     /// What is on the screen, what the last line gave, and what the last job of a program gave.
@@ -242,7 +244,7 @@ impl InTheArena {
             asked: AtomicU32::new(0),
             done: AtomicU32::new(0),
             version: AtomicU32::new(0),
-            sizes: [const { AtomicU32::new(0) }; 3],
+            sizes: [const { AtomicU32::new(0) }; 4],
             stack_left: AtomicU32::new(0),
             screen: Page::new(),
             answer: Page::new(),
@@ -497,6 +499,9 @@ async fn front(room: &'static Room, desk: OwnDesk, adapter: &'static Adapter<Qui
                 Either::First(done) => done,
                 Either::Second(_) => None,
             }
+        } else if part == 2 {
+            let parts = UartParts { bridge: &mut bridge, ear: &mut Ear::default(), clock: &Ticking, change: &|| None };
+            running.run(&Ticking, || sized(2, perform_uart(work, parts, permit, stop, &tell))).await
         } else {
             let chips = wires::Desk::new();
             let work_of_chips = pin!(None);
@@ -506,12 +511,9 @@ async fn front(room: &'static Room, desk: OwnDesk, adapter: &'static Adapter<Qui
             let parts = WiredParts {
                 power: &mut power,
                 wires: &mut TwoWires::new(&chips, work_of_chips, wires::work),
-                bridge: &mut bridge,
-                ear: &mut Ear::default(),
                 reader: &mut reader,
                 files: Files::new(desk.card()),
                 clock: &Ticking,
-                change: &|| None,
             };
             let held = defmt::unwrap!(held.held::<area::Pins>());
             running.run(&Ticking, || sized(1, perform_wired(work, parts, held, permit, stop, &tell))).await
@@ -531,7 +533,7 @@ async fn beside(room: &'static Room) {
         let telling = order.work.telling::<area::Pins>(running.tell());
         let (stop, tell) = (running.stop(), Tell::new(&telling));
         let mut power = Given::to_person(room.shared);
-        let done = running.run(&Ticking, || sized(2, keep_five_volts(&mut power, permit, stop, &Ticking, &tell))).await;
+        let done = running.run(&Ticking, || sized(3, keep_five_volts(&mut power, permit, stop, &Ticking, &tell))).await;
         ended.set(done.unwrap_or(Err(ProblemCode::Failed)));
     }
 }

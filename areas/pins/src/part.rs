@@ -21,17 +21,18 @@ use crate::{
     own::Own,
     serial::Serial,
     tool::{Place, Tool, Went},
+    uart::Uart,
     wired::Wired,
     work::{Does, Until},
 };
 
-/// What only one part has the code of. All else is in both.
+/// What only one part has the code of. All else is in each of them.
 pub(crate) trait Tools {
     const PART: u8;
     /// Whether anything of it can be saved. Only then the part has the keyboard.
     const SAVES: bool;
 
-    /// Nothing for a tool of the other part.
+    /// Nothing for a tool of another part.
     fn tool(current: &Current) -> Option<&dyn Tool>;
     fn tool_mut(current: &mut Current) -> Option<&mut dyn Tool>;
 
@@ -54,10 +55,14 @@ pub(crate) trait Tools {
 /// The door of a part.
 pub(crate) struct Part<T>(PhantomData<T>);
 
-pub(crate) const COUNT: u8 = 2;
+pub(crate) const COUNT: u8 = 3;
 
 pub(crate) const fn door(part: u8) -> &'static dyn Door<Pins> {
-    if part == Wired::PART { &Part::<Wired>(PhantomData) } else { &Part::<Own>(PhantomData) }
+    match part {
+        Wired::PART => &Part::<Wired>(PhantomData),
+        Uart::PART => &Part::<Uart>(PhantomData),
+        _ => &Part::<Own>(PhantomData),
+    }
 }
 
 /// What a program asked for last, and what of the answer no screen has in the shape that the program gets.
