@@ -1,0 +1,31 @@
+[package]
+name = "oxiflipper-firmware-files"
+description = "The parts of Files that are loaded from the SD card"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+path = "../../modules/src/lib.rs"
+crate-type = ["staticlib"]
+
+[features]
+default = ["code", "files"]
+code = []
+files = []
+
+[dependencies]
+cortex-m = { version = "0.7.10", features = ["critical-section-single-core"] }
+oxiflipper-app.workspace = true
+oxiflipper-archive.workspace = true
+oxiflipper-area-files = { path = "../../../areas/files" }
+oxiflipper-design = { workspace = true, features = ["borrows"] }
+oxiflipper-modules.workspace = true
+oxiflipper-ports.workspace = true
+oxiflipper-protocol.workspace = true
+oxiflipper-ui.workspace = true
+
+[lints]
+workspace = true

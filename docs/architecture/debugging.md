@@ -1,6 +1,6 @@
 # Debugging
 
-How to look into the firmware while it runs, and after it crashed. No debug build exists: `cargo firmware` makes the one program there is, with all of its symbols beside it, so what is looked at is what people have. Nothing on this page was tried on a device.
+How to look into the firmware while it runs, and after it crashed. No debug build exists: `cargo firmware` makes the one program there is, with all of its symbols beside it, so what is looked at is what people have. `cargo firmware-any-size` is only for whoever wants to know soon whether it links: it takes seconds after a change, where `cargo firmware` takes more than a minute, and what it makes is far larger than the flash and runs nowhere. Nothing on this page was tried on a device.
 
 ## Begin in the emulator
 

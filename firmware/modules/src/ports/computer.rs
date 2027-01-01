@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+#![cfg(any(not(feature = "code"), feature = "computer"))]
+
 use oxiflipper_app::Outbox;
-use oxiflipper_area_computer::{self as computer, Computer, Found, Tools};
+pub use oxiflipper_area_computer::Computer;
+use oxiflipper_area_computer::{self as computer, Found, Tools};
 use oxiflipper_badusb::Layout;
 use oxiflipper_ports::{Card, Clock, Random, computer::Computer as Port};
 use oxiflipper_ui::{By, Ending, Told};

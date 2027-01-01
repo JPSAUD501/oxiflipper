@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+#![cfg(any(not(feature = "code"), feature = "find"))]
+
 use core::future::poll_fn;
 use core::task::{Context, Poll};
 
-use oxiflipper_area_find::{Find, Found, Work};
+pub use oxiflipper_area_find::Find;
+use oxiflipper_area_find::{Found, Work};
 use oxiflipper_ui::{Ending, Permit, Told};
 
 use crate::Job;

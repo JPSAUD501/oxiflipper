@@ -53,8 +53,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     let workspace = Workspace::find()?;
     let programs = PathBuf::from(programs);
     let (path, origin) = match programs.is_dir() {
-        true => (programs.join("firmware"), Origin::kept(&programs)),
-        false => (programs, workspace.last_parts()),
+        true => (programs.join("firmware"), Origin::kept(&programs)?),
+        false => (programs, workspace.last_parts()?),
     };
     let firmware = Program::read(&path)?;
     check(&report, &firmware, &path)?;

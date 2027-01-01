@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_area_update::{self as area, Update, Work};
+#![cfg(any(not(feature = "code"), feature = "update"))]
+
+pub use oxiflipper_area_update::Update;
+use oxiflipper_area_update::{self as area, Work};
 use oxiflipper_packages::{self as packages, Asker};
 use oxiflipper_ports::{Permit, apart};
 use oxiflipper_protocol::oxi::ProblemCode;

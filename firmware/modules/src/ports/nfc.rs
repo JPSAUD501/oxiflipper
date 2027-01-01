@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_area_nfc as nfc;
+#![cfg(any(not(feature = "code"), feature = "nfc"))]
+
+pub use oxiflipper_area_nfc::{self as nfc, Nfc};
 use oxiflipper_nfc::{Card, Reader};
 use oxiflipper_ports::{Clock, Files, Guise, Near, NearFault, Permit, Random, Ticks};
 

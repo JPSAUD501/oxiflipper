@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_area_ibutton::{Bench, Ibutton, Shelf};
+#![cfg(any(not(feature = "code"), feature = "ibutton"))]
+
+pub use oxiflipper_area_ibutton::Ibutton;
+use oxiflipper_area_ibutton::{Bench, Shelf};
 use oxiflipper_ports::{Clock, Files};
 use oxiflipper_ui::Ending;
 
-use crate::{Job, KeyPins};
+use crate::Job;
+pub use crate::key_pins::KeyPins;
 
 pub struct IbuttonPorts<'p> {
     pub pins: &'p mut dyn KeyPins,

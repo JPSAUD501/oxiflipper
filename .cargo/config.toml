@@ -1,5 +1,10 @@
 [alias]
 firmware = "build --release --package oxiflipper-firmware --target thumbv7em-none-eabihf"
+# Only says whether it links, much sooner than `cargo firmware`. What it makes is far larger, and nothing can run it.
+firmware-any-size = [
+    "build", "--config", "env.OXIFLIPPER_OVERSIZED='1'", "--profile", "any-size", "--package", "oxiflipper-firmware",
+    "--target", "thumbv7em-none-eabihf",
+]
 firmware-lint = "clippy --release --package oxiflipper-firmware --package oxiflipper-firmware-modules --package oxiflipper-firmware-apps --package oxiflipper-firmware-rescue --package oxiflipper-firmware-script --target thumbv7em-none-eabihf --bins --examples -- --deny warnings"
 # Apart from the firmware, because its examples would bring in what only the tests of these need.
 device-lint = [

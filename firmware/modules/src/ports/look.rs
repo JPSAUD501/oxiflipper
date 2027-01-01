@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_area_look::{self as look, Bench, Look, Tools};
+#![cfg(any(not(feature = "code"), feature = "look"))]
+
+pub use oxiflipper_area_look::Look;
+use oxiflipper_area_look::{self as look, Bench, Tools};
 use oxiflipper_ports::{Backlight, Files};
 use oxiflipper_theme::Fitting;
 use oxiflipper_ui::Ending;
