@@ -24,9 +24,11 @@ use oxiflipper_services::log::Level;
 use oxiflipper_theme::{ThemeName, Workshop, move_old};
 
 use crate::{
+    arena::Arena,
     card::Keeper,
     flash::{Flash, ThemePages, ThemeWriter},
     light, log,
+    placed::once_there_is_room,
     ports::{files::OwnDesk, store::Store},
     second_core::SecondCore,
 };
@@ -45,6 +47,7 @@ pub struct Tools {
     pub core: &'static SecondCore,
     pub store: &'static Store,
     pub desk: &'static Mutex<NoopRawMutex, OwnDesk>,
+    pub arena: &'static Arena,
 }
 
 impl Workshop for Tools {
@@ -76,12 +79,12 @@ pub async fn run(wardrobe: &'static Wardrobe, keeper: &'static Keeper, tools: To
             if !matches!(seen, Seen::Ready { .. }) {
                 continue;
             }
-            if let Err(error) = tools.with_card(move_old).await {
+            if let Err(error) = once_there_is_room(tools.arena, || tools.with_card(move_old)).await {
                 log::say!(Level::Warning, "theme", "the old themes stay where they are: {error:?}");
             }
         }
         light::starts(Color::Purple);
-        if let Err(why) = wardrobe.fetch(&tools).await {
+        if let Err(why) = once_there_is_room(tools.arena, || wardrobe.fetch(&tools)).await {
             log::say!(Level::Warning, "theme", "the chosen theme is not taken from this card: {why:?}");
         }
     }

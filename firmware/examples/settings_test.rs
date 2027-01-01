@@ -137,6 +137,7 @@ mod usb;
 #[allow(dead_code, reason = "this needs only some of it")]
 mod watch;
 
+use arena::Arena;
 use board::Board;
 use platform::region::Country;
 use ports::store::{Store, table::SETTINGS};
@@ -298,7 +299,8 @@ async fn begin(parts: Parts) {
     let shell = shell(store);
     let country: &Country = defmt::unwrap!(cortex_m::singleton!(: Country = Country::new(region)));
     let choices: &Choices = defmt::unwrap!(cortex_m::singleton!(: Choices = Choices::new(store)));
-    platform::settings::start(tasks, keeper, desks.settings, choices, country);
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    platform::settings::start(tasks, keeper, desks.settings, choices, country, arena);
     tasks.spawn(defmt::unwrap!(run(shell, choices, store, country)));
 }
 

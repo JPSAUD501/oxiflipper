@@ -396,7 +396,8 @@ async fn begin(parts: Parts) {
     let desk = defmt::unwrap!(cortex_m::singleton!(: Mutex<NoopRawMutex, OwnDesk> = Mutex::new(device)));
     tasks.spawn(defmt::unwrap!(store::run(store)));
     tasks.spawn(defmt::unwrap!(ports::random::run(&between.random, &shared.random)));
-    tasks.spawn(defmt::unwrap!(theme::run(&between.wardrobe, keeper, Tools { flash, core, store, desk })));
+    let tools = Tools { flash, core, store, desk, arena: &between.arena };
+    tasks.spawn(defmt::unwrap!(theme::run(&between.wardrobe, keeper, tools)));
     tasks.spawn(defmt::unwrap!(works(between, front)));
     tasks.spawn(defmt::unwrap!(rival(between, keeper)));
     tasks.spawn(defmt::unwrap!(tick()));

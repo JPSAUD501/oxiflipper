@@ -125,6 +125,7 @@ mod usb;
 #[allow(dead_code, reason = "this needs only some of it")]
 mod watch;
 
+use arena::Arena;
 use board::Board;
 use platform::theme::{self, Tools, Wardrobe};
 use ports::{
@@ -245,7 +246,8 @@ async fn begin(card: board::Card, shared: &'static Shared) {
     let Desks { device, .. } = platform::card::start(tasks, keeper, &ports::clock::Ticking);
     let desk = defmt::unwrap!(cortex_m::singleton!(: Mutex<NoopRawMutex, ports::files::OwnDesk> = Mutex::new(device)));
     tasks.spawn(defmt::unwrap!(store::run(store)));
-    tasks.spawn(defmt::unwrap!(theme::run(wardrobe, keeper, Tools { flash, core, store, desk })));
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    tasks.spawn(defmt::unwrap!(theme::run(wardrobe, keeper, Tools { flash, core, store, desk, arena })));
     tasks.spawn(defmt::unwrap!(tick()));
     tasks.spawn(defmt::unwrap!(person(wardrobe, store, choice, worn.is_some())));
 }

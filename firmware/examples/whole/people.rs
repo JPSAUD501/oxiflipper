@@ -211,7 +211,7 @@ pub struct Guests {
 #[inline(never)]
 pub fn start(tasks: Spawner, lent: &crate::works::Lent) {
     let world = lent.world;
-    let World { shared, keeper, store, roles, machine, .. } = *world;
+    let World { shared, arena, keeper, store, roles, machine, .. } = *world;
     tasks.spawn(defmt::unwrap!(machine::run(machine)));
     start_commands(tasks, world);
     tasks.spawn(defmt::unwrap!(run_sessions(world.sessions)));
@@ -224,7 +224,7 @@ pub fn start(tasks: Spawner, lent: &crate::works::Lent) {
     let lock: &Lock = lasting!(Lock, Lock::new(store, machine));
     tasks.spawn(defmt::unwrap!(lock::run(lock)));
     let desk = lasting!(Mutex<NoopRawMutex, OwnDesk>, Mutex::new(handed()));
-    let tools = Tools { flash: &shared.flash, core: &shared.second_core, store, desk };
+    let tools = Tools { flash: &shared.flash, core: &shared.second_core, store, desk, arena };
     tasks.spawn(defmt::unwrap!(theme::run(world.wardrobe, keeper, tools)));
 
     let crash = |why, is_kept| {
