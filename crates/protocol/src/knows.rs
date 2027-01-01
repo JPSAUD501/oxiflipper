@@ -1,6 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::oxi::Operation;
+use crate::{
+    oxi::{Operation, Request},
+    wire::Reader,
+};
+
+impl<'a> Request<'a> {
+    /// One whose fields nobody read yet.
+    pub const fn unread(operation: Operation, bytes: &'a [u8]) -> Self {
+        Self::Unread(operation, bytes, Reader::HERE)
+    }
+}
 
 /// Whoever reads some of the requests and writes their answers. The code for the others is not there.
 pub trait Knows {

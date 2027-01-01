@@ -126,7 +126,7 @@ impl Teller<'_, '_, '_> {
         if let Some(detail) = shell.take_detail().get() {
             link.explain(job, detail);
         }
-        link.end(job, end, if is_beside { shell.found_by(number) } else { shell.found() });
+        link.end(job, end, &if is_beside { shell.found_by(number) } else { shell.found() });
         notices.push(Notice::Ended { job });
     }
 }
@@ -495,7 +495,7 @@ impl<'r, 'b> Inside<'r, 'b> {
         if let Some(detail) = self.shell.take_detail().get() {
             link.explain(job, detail);
         }
-        link.end(job, End::Failed(code), Written::default());
+        link.end(job, End::Failed(code), &Written::default());
         self.notices.push(Notice::Ended { job });
     }
 

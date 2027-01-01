@@ -6,7 +6,7 @@ use oxiflipper_console::{
 
 use crate::{
     Card, Device, End, Failure, LogLevel, Path, Power, PowerDebug, Rail,
-    facts::{self, Form, LONGEST_NAME, LONGEST_VALUE, Paper, Row, Source},
+    facts::{Form, LONGEST_NAME, LONGEST_VALUE, Paper, Source},
 };
 
 /// How often it looks for news that nobody can wake it for.
@@ -175,16 +175,10 @@ pub(crate) fn level_name(level: LogLevel) -> &'static str {
 
 /// Writes as many facts as there is room for. Its paper is off the stack while another command waits for the card.
 #[inline(never)]
-fn say_facts<S: Source>(
-    page: &mut Page<'_>,
-    rows: &[Row<S>],
-    at: &mut usize,
-    source: &S::Read<'_>,
-    form: Form,
-) -> Next {
+fn say_facts(page: &mut Page<'_>, source: &Source<'_>, at: &mut usize, form: Form) -> Next {
     let mut paper = Paper::new();
     while page.room() > LONGEST_NAME + LONGEST_VALUE + 8 {
-        let Some(fact) = paper.write(rows, *at, source, form) else { return Next::Done };
+        let Some(fact) = paper.write(source, *at, form) else { return Next::Done };
         page.padded(fact.name, 30).text(": ").text(fact.value).text("\r\n");
         let Some(next) = fact.next else { return Next::Done };
         *at = next;
@@ -250,20 +244,20 @@ impl<D: Device, C: Card> Commands for BasicCommands<D, C> {
     async fn next(&mut self, run: &mut Self::Run, around: Around<'_, '_>) -> Next {
         let Around { now, heard, page } = around;
         match run {
-            Run::Facts { form, at } => return say_facts(page, facts::DEVICE, at, &self.device.facts(), *form),
+            Run::Facts { form, at } => return say_facts(page, &Source::Device(&self.device.facts()), at, *form),
             Run::Power { read, at } => {
                 let power = match read {
                     Some(power) => power,
                     None => read.insert(self.device.power().await),
                 };
-                return say_facts(page, facts::POWER, at, power, Form::Dots);
+                return say_facts(page, &Source::Power(power), at, Form::Dots);
             }
             Run::PowerDebug { read, at } => {
                 let power = match read {
                     Some(power) => power,
                     None => read.insert(self.device.power_debug().await),
                 };
-                return say_facts(page, facts::POWER_DEBUG, at, power, Form::Dots);
+                return say_facts(page, &Source::PowerDebug(power), at, Form::Dots);
             }
             Run::PowerUsage => {
                 page.text(POWER_USAGE);

@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What each message asks for: the area it belongs to, what it does to the world, and its name in the record. Every
-//! message of the old protocol is here by an exhaustive match, also when no area does it yet.
+//! What each message asks for: the area it belongs to, what it does to the world, its name in the record and what its
+//! fields have to be. Every message of the old protocol is here, also when no area does it yet.
 
-use oxiflipper_protocol::{
-    oxi::{Effect, Operation},
-    pb::HeardMainContent as Old,
+use oxiflipper_protocol::oxi::{Effect, Operation};
+
+use crate::heard::{
+    Kind::{self, *},
+    Kinds,
 };
 
 /// The part of the firmware that does it. One that the device does not have answers that it is not implemented.
@@ -68,6 +70,9 @@ pub enum Area {
 pub struct Areas(u32);
 
 impl Areas {
+    /// Not even the link itself, for a place that waits for its first value. All of its bits are 0, as those of everything
+    /// around it are, or the whole of that would be kept in the flash.
+    pub(crate) const EMPTY: Self = Self(0);
     pub const NONE: Self = Self(1 << Area::Link as u32);
     /// Also those that come later.
     pub const ALL: Self = Self(u32::MAX);
@@ -85,99 +90,239 @@ impl Areas {
     }
 }
 
-/// What a message asks for.
-#[derive(Clone, Copy)]
-pub(crate) struct Meaning<'a> {
+/// An old message: the number of its content in `flipper.proto`, and what it means.
+pub(crate) struct Row {
+    pub name: &'static str,
+    pub number: u16,
     pub area: Area,
     pub effect: Effect,
-    pub name: &'static str,
-    /// What it acts on.
-    pub target: &'a str,
+    /// Which of [`KINDS`] it has.
+    pub kinds: u8,
+    /// The field that says what it acts on, or 0.
+    pub target: u8,
 }
 
-const fn means<'a>(area: Area, effect: Effect, name: &'static str, target: &'a str) -> Meaning<'a> {
-    Meaning { area, effect, name, target }
+const fn row(number: u32, kinds: u8, area: Area, effect: Effect, name: &'static str, target: u8) -> Row {
+    Row { name, number: number as u16, area, effect, kinds, target }
 }
 
-pub(crate) fn of_old<'a>(message: &Old<'a>) -> Option<Meaning<'a>> {
+/// What a program says in the words of every Flipper, by the numbers of `flipper.proto`.
+pub mod say {
+    pub const PING: u32 = 5;
+    pub const LIST: u32 = 7;
+    pub const READ: u32 = 9;
+    pub const WRITE: u32 = 11;
+    pub const DELETE: u32 = 12;
+    pub const MAKE_FOLDER: u32 = 13;
+    pub const SUM: u32 = 14;
+    pub const APP_START: u32 = 16;
+    pub const APP_STATUS: u32 = 17;
+    pub const END_SESSION: u32 = 19;
+    pub const MIRROR_START: u32 = 20;
+    pub const MIRROR_STOP: u32 = 21;
+    pub const PICTURE: u32 = 22;
+    pub const KEY: u32 = 23;
+    pub const STAT: u32 = 24;
+    pub const DISPLAY_START: u32 = 26;
+    pub const DISPLAY_STOP: u32 = 27;
+    pub const SPACE: u32 = 28;
+    pub const RENAME: u32 = 30;
+    pub const REBOOT: u32 = 31;
+    pub const DEVICE_INFO: u32 = 32;
+    pub const RESET: u32 = 34;
+    pub const CLOCK: u32 = 35;
+    pub const SET_CLOCK: u32 = 37;
+    pub const ALERT: u32 = 38;
+    pub const VERSION: u32 = 39;
+    pub const POWER_INFO: u32 = 44;
+    pub const APP_EXIT: u32 = 47;
+    pub const APP_LOAD: u32 = 48;
+    pub const APP_PRESS: u32 = 49;
+    pub const APP_RELEASE: u32 = 50;
+    pub const TIME: u32 = 59;
+    pub const PROPERTY: u32 = 61;
+    pub const APP_ERROR: u32 = 63;
+    pub const APP_DATA: u32 = 65;
+    pub const IS_LOCKED: u32 = 66;
+    pub const UNLOCK: u32 = 67;
+    pub const FOLLOW_LOCK: u32 = 68;
+    pub const LEAVE_LOCK: u32 = 69;
+    pub const UNPACK: u32 = 71;
+    pub const APP_TAP: u32 = 75;
+    pub const LETTER: u32 = 100;
+}
+
+/// A client has to read `device.*` and the clock before it knows what the device is, and so before a person can say yes to
+/// it. An application does what it does once it runs, and it can send as soon as it has a file. What ends something that goes
+/// on only counts as reading, so that nothing stands in its way. A key does whatever the screen says, so it counts as the
+/// strongest that a person can do with one.
+pub(crate) const OLD: &[Row] = {
     use Effect::{Changes, Critical, Open, Reads, Replaces, Sends};
-    Some(match message {
-        // Ours has a meaning of its own.
-        Old::Unknown | Old::Oxi(_) => return None,
+    &[
+        row(say::PING, kinds::BYTES, Area::Link, Open, "device.ping", 0),
+        row(say::LIST, kinds::LIST, Area::Storage, Reads, "storage.list", 1),
+        row(say::READ, kinds::TEXT, Area::Storage, Reads, "storage.read", 1),
+        row(say::WRITE, kinds::WRITE, Area::Storage, Replaces, "storage.write", 1),
+        row(say::DELETE, kinds::DELETE, Area::Storage, Replaces, "storage.delete", 1),
+        row(say::MAKE_FOLDER, kinds::TEXT, Area::Storage, Changes, "storage.mkdir", 1),
+        row(say::SUM, kinds::TEXT, Area::Storage, Reads, "storage.md5", 1),
+        row(say::APP_START, kinds::TEXTS, Area::Apps, Sends, "app.start", 1),
+        row(say::APP_STATUS, kinds::NONE, Area::Apps, Reads, "app.status", 0),
+        row(say::END_SESSION, kinds::NONE, Area::Link, Open, "session.end", 0),
+        row(say::MIRROR_START, kinds::NONE, Area::Mirror, Reads, "mirror.start", 0),
+        row(say::MIRROR_STOP, kinds::NONE, Area::Mirror, Reads, "mirror.stop", 0),
+        row(say::PICTURE, kinds::PICTURE, Area::Display, Reads, "display.draw", 0),
+        row(say::KEY, kinds::EVENT, Area::Keys, Sends, "key.press", 0),
+        row(say::STAT, kinds::TEXT, Area::Storage, Reads, "storage.stat", 1),
+        row(say::DISPLAY_START, kinds::DISPLAY, Area::Display, Changes, "display.start", 0),
+        row(say::DISPLAY_STOP, kinds::NONE, Area::Display, Reads, "display.stop", 0),
+        row(say::SPACE, kinds::TEXT, Area::Storage, Reads, "storage.info", 1),
+        row(say::RENAME, kinds::TEXTS, Area::Storage, Replaces, "storage.move", 1),
+        row(say::REBOOT, kinds::REBOOT, Area::Power, Changes, "device.reboot", 0),
+        row(say::DEVICE_INFO, kinds::NONE, Area::Device, Open, "device.info", 0),
+        row(say::RESET, kinds::NONE, Area::FactoryReset, Critical, "device.reset", 0),
+        row(say::CLOCK, kinds::NONE, Area::Clock, Open, "clock.read", 0),
+        row(say::SET_CLOCK, kinds::CLOCK, Area::Clock, Changes, "clock.set", 0),
+        row(say::ALERT, kinds::NONE, Area::Alert, Changes, "device.alert", 0),
+        row(say::VERSION, kinds::NONE, Area::Link, Open, "device.protocol", 0),
+        row(41, kinds::TEXT, Area::Update, Critical, "device.update", 1),
+        row(42, kinds::TEXT, Area::Backup, Replaces, "backup.create", 1),
+        row(43, kinds::TEXT, Area::Backup, Critical, "backup.restore", 1),
+        row(say::POWER_INFO, kinds::NONE, Area::Device, Open, "device.power", 0),
+        row(say::APP_EXIT, kinds::NONE, Area::Apps, Reads, "app.exit", 0),
+        row(say::APP_LOAD, kinds::TEXT, Area::Apps, Sends, "app.load", 1),
+        row(say::APP_PRESS, kinds::BUTTON, Area::Apps, Sends, "app.press", 1),
+        row(say::APP_RELEASE, kinds::NONE, Area::Apps, Reads, "app.release", 0),
+        row(51, kinds::PIN_MODE, Area::Pins, Sends, "pin.set_mode", 0),
+        row(52, kinds::PIN_PULL, Area::Pins, Sends, "pin.set_pull", 0),
+        row(53, kinds::PIN, Area::Pins, Reads, "pin.mode", 0),
+        row(55, kinds::PIN, Area::Pins, Reads, "pin.read", 0),
+        row(57, kinds::PIN_LEVEL, Area::Pins, Sends, "pin.write", 0),
+        row(say::TIME, kinds::TEXT, Area::Storage, Reads, "storage.time", 1),
+        row(say::PROPERTY, kinds::TEXT, Area::Device, Open, "device.property", 1),
+        row(say::APP_ERROR, kinds::NONE, Area::Apps, Reads, "app.error", 0),
+        row(say::APP_DATA, kinds::BYTES, Area::Apps, Sends, "app.data", 0),
+        row(say::IS_LOCKED, kinds::NONE, Area::Link, Open, "lock.read", 0),
+        row(say::UNLOCK, kinds::NONE, Area::Lock, Changes, "lock.open", 0),
+        row(say::FOLLOW_LOCK, kinds::NONE, Area::Link, Open, "lock.follow", 0),
+        row(say::LEAVE_LOCK, kinds::NONE, Area::Link, Open, "lock.leave", 0),
+        row(say::UNPACK, kinds::TEXTS, Area::Storage, Replaces, "storage.extract", 2),
+        row(72, kinds::NONE, Area::Pins, Reads, "pin.power", 0),
+        row(74, kinds::POWER, Area::Pins, Sends, "pin.set_power", 0),
+        row(say::APP_TAP, kinds::BUTTON, Area::Apps, Sends, "app.tap", 1),
+        row(say::LETTER, kinds::NUMBER, Area::Keys, Sends, "key.type", 0),
+    ]
+};
 
-        Old::SystemPingRequest(_) => means(Area::Link, Open, "device.ping", ""),
-        Old::SystemProtobufVersionRequest => means(Area::Link, Open, "device.protocol", ""),
-        Old::StopSession => means(Area::Link, Open, "session.end", ""),
-        Old::DesktopIsLockedRequest => means(Area::Link, Open, "lock.read", ""),
-        Old::DesktopStatusSubscribeRequest => means(Area::Link, Open, "lock.follow", ""),
-        Old::DesktopStatusUnsubscribeRequest => means(Area::Link, Open, "lock.leave", ""),
-
-        // A client has to read these before it knows what the device is, and so before a person can say yes to it.
-        Old::SystemDeviceInfoRequest => means(Area::Device, Open, "device.info", ""),
-        Old::SystemPowerInfoRequest => means(Area::Device, Open, "device.power", ""),
-        Old::PropertyGetRequest(asked) => means(Area::Device, Open, "device.property", asked.key),
-        Old::SystemGetDatetimeRequest => means(Area::Clock, Open, "clock.read", ""),
-
-        Old::SystemSetDatetimeRequest(_) => means(Area::Clock, Changes, "clock.set", ""),
-        Old::SystemPlayAudiovisualAlertRequest => means(Area::Alert, Changes, "device.alert", ""),
-        Old::SystemRebootRequest(_) => means(Area::Power, Changes, "device.reboot", ""),
-        Old::SystemUpdateRequest(asked) => means(Area::Update, Critical, "device.update", asked.update_manifest),
-        Old::SystemFactoryResetRequest => means(Area::FactoryReset, Critical, "device.reset", ""),
-
-        Old::StorageInfoRequest(asked) => means(Area::Storage, Reads, "storage.info", asked.path),
-        Old::StorageTimestampRequest(asked) => means(Area::Storage, Reads, "storage.time", asked.path),
-        Old::StorageStatRequest(asked) => means(Area::Storage, Reads, "storage.stat", asked.path),
-        Old::StorageListRequest(asked) => means(Area::Storage, Reads, "storage.list", asked.path),
-        Old::StorageReadRequest(asked) => means(Area::Storage, Reads, "storage.read", asked.path),
-        Old::StorageMd5sumRequest(asked) => means(Area::Storage, Reads, "storage.md5", asked.path),
-        Old::StorageMkdirRequest(asked) => means(Area::Storage, Changes, "storage.mkdir", asked.path),
-        Old::StorageWriteRequest(asked) => means(Area::Storage, Replaces, "storage.write", asked.path),
-        Old::StorageDeleteRequest(asked) => means(Area::Storage, Replaces, "storage.delete", asked.path),
-        Old::StorageRenameRequest(asked) => means(Area::Storage, Replaces, "storage.move", asked.old_path),
-        Old::StorageTarExtractRequest(asked) => means(Area::Storage, Replaces, "storage.extract", asked.out_path),
-        Old::StorageBackupCreateRequest(asked) => means(Area::Backup, Replaces, "backup.create", asked.archive_path),
-        Old::StorageBackupRestoreRequest(asked) => means(Area::Backup, Critical, "backup.restore", asked.archive_path),
-
-        // An application does what it does once it runs, and it can send as soon as it has a file.
-        Old::AppStartRequest(asked) => means(Area::Apps, Sends, "app.start", asked.name),
-        Old::AppLoadFileRequest(asked) => means(Area::Apps, Sends, "app.load", asked.path),
-        Old::AppButtonPressRequest(asked) => means(Area::Apps, Sends, "app.press", asked.args),
-        Old::AppButtonPressReleaseRequest(asked) => means(Area::Apps, Sends, "app.tap", asked.args),
-        Old::AppDataExchangeRequest(_) => means(Area::Apps, Sends, "app.data", ""),
-        // These two end what goes on, so nothing may stand in their way once the program could start it.
-        Old::AppButtonReleaseRequest => means(Area::Apps, Reads, "app.release", ""),
-        Old::AppExitRequest => means(Area::Apps, Reads, "app.exit", ""),
-        Old::AppLockStatusRequest => means(Area::Apps, Reads, "app.status", ""),
-        Old::AppGetErrorRequest => means(Area::Apps, Reads, "app.error", ""),
-
-        // A key does whatever the screen says, so it counts as the strongest that a person can do with one.
-        Old::GuiSendInputEventRequest(event) => {
-            let effect = if event.r#type == oxiflipper_protocol::gui::InputType::Release { Reads } else { Sends };
-            means(Area::Keys, effect, "key.press", "")
-        }
-        Old::GuiSendAsciiEventRequest(_) => means(Area::Keys, Sends, "key.type", ""),
-
-        Old::GuiStartScreenStreamRequest => means(Area::Mirror, Reads, "mirror.start", ""),
-        Old::GuiStopScreenStreamRequest => means(Area::Mirror, Reads, "mirror.stop", ""),
-        Old::GuiStartVirtualDisplayRequest(_) => means(Area::Display, Changes, "display.start", ""),
-        // They only do something after a start, which is what counts.
-        Old::GuiScreenFrame(_) => means(Area::Display, Reads, "display.draw", ""),
-        Old::GuiStopVirtualDisplayRequest => means(Area::Display, Reads, "display.stop", ""),
-
-        Old::DesktopUnlockRequest => means(Area::Lock, Changes, "lock.open", ""),
-
-        Old::GpioGetPinMode(_) => means(Area::Pins, Reads, "pin.mode", ""),
-        Old::GpioReadPin(_) => means(Area::Pins, Reads, "pin.read", ""),
-        Old::GpioGetOtgMode => means(Area::Pins, Reads, "pin.power", ""),
-        Old::GpioSetPinMode(_) => means(Area::Pins, Sends, "pin.set_mode", ""),
-        Old::GpioSetInputPull(_) => means(Area::Pins, Sends, "pin.set_pull", ""),
-        Old::GpioWritePin(_) => means(Area::Pins, Sends, "pin.write", ""),
-        Old::GpioSetOtgMode(_) => means(Area::Pins, Sends, "pin.set_power", ""),
-    })
+/// The places in [`KINDS`]. One with an [`Inside`] comes before what is inside of it.
+mod kinds {
+    pub const NONE: u8 = 0;
+    pub const TEXT: u8 = 1;
+    pub const BYTES: u8 = 2;
+    pub const LIST: u8 = 3;
+    pub const WRITE: u8 = 4;
+    pub const DELETE: u8 = 6;
+    pub const TEXTS: u8 = 7;
+    pub const DISPLAY: u8 = 8;
+    pub const PICTURE: u8 = 9;
+    pub const EVENT: u8 = 10;
+    pub const REBOOT: u8 = 11;
+    pub const CLOCK: u8 = 12;
+    pub const BUTTON: u8 = 14;
+    pub const PIN: u8 = 15;
+    pub const PIN_MODE: u8 = 16;
+    pub const PIN_PULL: u8 = 17;
+    pub const PIN_LEVEL: u8 = 18;
+    pub const POWER: u8 = 19;
+    pub const NUMBER: u8 = 20;
+    pub const HELLO: u8 = 21;
+    pub const PAIR: u8 = 22;
+    pub const CHOOSE: u8 = 23;
+    pub const PRESS: u8 = 24;
+    pub const TYPE: u8 = 25;
+    pub const FORGET: u8 = 26;
+    pub const RADIO_LISTEN: u8 = 27;
+    pub const RADIO_SEND: u8 = 28;
 }
 
-pub(crate) const fn of_ours(operation: Operation, target: &str) -> Meaning<'_> {
-    let area = match operation {
+pub(crate) const KINDS: [Kinds; 29] = {
+    const ALL: [&[Kind]; 29] = [
+        &[],
+        &[Text],
+        &[Bytes],
+        &[Text, Bool, Number],
+        &[Text, Inside],
+        &[UpTo1, Text, Number, Bytes, Text],
+        &[Text, Bool],
+        &[Text, Text],
+        &[Inside, Bool],
+        &[Bytes, UpTo3, Number, Number],
+        &[UpTo5, UpTo4],
+        &[UpTo2],
+        &[Inside],
+        &[Number, Number, Number, Number, Number, Number, Number],
+        &[Text, Signed],
+        &[UpTo7],
+        &[UpTo7, UpTo1],
+        &[UpTo7, UpTo2],
+        &[UpTo7, Number],
+        &[UpTo1],
+        &[Number],
+        &[Text32, Bytes16],
+        &[Text32, Number],
+        &[Number, Number],
+        &[Number, UpTo5, Bool],
+        &[Number, Text255, Bool],
+        &[Number, Text32, Bool],
+        &[UpTo2, Number, UpTo4, Number, Bool, Bool, Number],
+        &[UpTo2, Number, UpTo4, Number, UpTo3, Number, Number, UpTo5, Bool, Number],
+    ];
+    let mut kinds = [Kinds(0); ALL.len()];
+    let mut at = 0;
+    while at < ALL.len() {
+        kinds[at] = Kinds::of(ALL[at]);
+        at += 1;
+    }
+    kinds
+};
+
+/// What is answered without an area. Of the others only the field that says what they act on is read here.
+pub(crate) const KINDS_OF_OURS: &[(Operation, u8)] = &[
+    (Operation::Hello, kinds::HELLO),
+    (Operation::Pair, kinds::PAIR),
+    (Operation::JobGet, kinds::NUMBER),
+    (Operation::JobStop, kinds::NUMBER),
+    (Operation::EventsFollow, kinds::NUMBER),
+    (Operation::HistoryRead, kinds::NUMBER),
+    (Operation::ScreenLook, kinds::NUMBER),
+    (Operation::ScreenChoose, kinds::CHOOSE),
+    (Operation::ScreenPress, kinds::PRESS),
+    (Operation::ScreenType, kinds::TYPE),
+    (Operation::ConnectionList, kinds::NUMBER),
+    (Operation::ConnectionForget, kinds::FORGET),
+    (Operation::CardFormat, kinds::NUMBER),
+    (Operation::AlarmAnswer, kinds::POWER),
+    // Whether they take the radio that somebody is connected by.
+    (Operation::RadioListen, kinds::RADIO_LISTEN),
+    (Operation::RadioSend, kinds::RADIO_SEND),
+];
+
+pub(crate) fn area_of(operation: Operation) -> Area {
+    AREAS.get(operation as usize).copied().unwrap_or(Area::Link)
+}
+
+const AREAS: &[Area] = &{
+    let mut areas = [Area::Link; Operation::ALL.len()];
+    let mut at = 0;
+    while at < areas.len() {
+        areas[at] = written_area(Operation::ALL[at]);
+        at += 1;
+    }
+    areas
+};
+
+const fn written_area(operation: Operation) -> Area {
+    match operation {
         Operation::Hello | Operation::Pair | Operation::HistoryRead => Area::Link,
         Operation::ConnectionLeave => Area::Link,
         Operation::JobGet | Operation::JobStop | Operation::EventsFollow | Operation::EventsLeave => Area::Link,
@@ -336,6 +481,5 @@ pub(crate) const fn of_ours(operation: Operation, target: &str) -> Meaning<'_> {
         | Operation::InfraredSave
         | Operation::InfraredEdit
         | Operation::InfraredLibraries => Area::Infrared,
-    };
-    means(area, operation.effect(), operation.name(), target)
+    }
 }

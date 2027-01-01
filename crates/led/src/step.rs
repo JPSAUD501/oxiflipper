@@ -3,7 +3,7 @@
 //! The old messages about apps, with what they carry taken out of the link.
 
 use oxiflipper_design::{Line, Text};
-use oxiflipper_protocol::pb::HeardMainContent;
+use oxiflipper_link::{Heard, say};
 
 use crate::names::App;
 
@@ -46,24 +46,25 @@ pub(crate) enum Opens {
 
 impl Step {
     /// None for what is about something else.
-    pub fn of(message: &HeardMainContent<'_>) -> Option<Self> {
-        Some(Self(match message {
-            HeardMainContent::AppStartRequest(asked) => {
-                let opens = match asked.args {
+    pub fn of(heard: &Heard<'_>) -> Option<Self> {
+        let button = || button(heard.text(1), heard.value(2).cast_signed());
+        Some(Self(match heard.number() {
+            say::APP_START => {
+                let opens = match heard.text(2) {
                     LED => Opens::Led,
                     "" => Opens::Itself,
                     path => Opens::File(Line::whole(path)),
                 };
-                Asked::Start(App::named(asked.name), opens)
+                Asked::Start(App::named(heard.text(1)), opens)
             }
-            HeardMainContent::AppLockStatusRequest => Asked::Status,
-            HeardMainContent::AppGetErrorRequest => Asked::Error,
-            HeardMainContent::AppLoadFileRequest(asked) => Asked::Load(Line::whole(asked.path)),
-            HeardMainContent::AppButtonPressRequest(asked) => Asked::Press(button(asked.args, asked.index)),
-            HeardMainContent::AppButtonPressReleaseRequest(asked) => Asked::Tap(button(asked.args, asked.index)),
-            HeardMainContent::AppButtonReleaseRequest => Asked::Release,
-            HeardMainContent::AppDataExchangeRequest(_) => Asked::Data,
-            HeardMainContent::AppExitRequest => Asked::Exit,
+            say::APP_STATUS => Asked::Status,
+            say::APP_ERROR => Asked::Error,
+            say::APP_LOAD => Asked::Load(Line::whole(heard.text(1))),
+            say::APP_PRESS => Asked::Press(button()),
+            say::APP_TAP => Asked::Tap(button()),
+            say::APP_RELEASE => Asked::Release,
+            say::APP_DATA => Asked::Data,
+            say::APP_EXIT => Asked::Exit,
             _ => return None,
         }))
     }

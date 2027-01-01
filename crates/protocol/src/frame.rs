@@ -24,21 +24,14 @@ pub struct Inbox {
     message: [u8; LARGEST],
     /// How many bytes of it are here.
     length: usize,
-    state: State,
+    /// How many it has, as far as that came.
+    whole: usize,
+    /// How many bits of that came, seven in each byte, or one of the two below.
+    step: u8,
 }
 
-#[derive(Clone, Copy)]
-enum State {
-    /// The length comes, seven bits in each byte.
-    Length {
-        so_far: usize,
-        shift: u32,
-    },
-    Message {
-        whole: usize,
-    },
-    Broken,
-}
+const COMES: u8 = 32;
+const BROKEN: u8 = 33;
 
 /// What an [`Inbox`] has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,48 +46,55 @@ pub enum Frame<'a> {
 }
 
 impl Inbox {
-    pub fn new() -> Self {
-        Self { message: [0; LARGEST], length: 0, state: State::Length { so_far: 0, shift: 0 } }
+    pub const fn new() -> Self {
+        Self { message: [0; LARGEST], length: 0, whole: 0, step: 0 }
     }
 
     /// Takes the bytes up to the end of a message, and says how many it took. The rest is of the next one, and goes in
     /// after [`Inbox::clear`].
     pub fn feed(&mut self, bytes: &[u8]) -> usize {
         let mut taken = 0;
-        while let State::Length { so_far, shift } = self.state {
-            let Some(byte) = bytes.get(taken) else { return taken };
+        for byte in bytes {
+            if self.step == COMES {
+                if self.length == self.whole {
+                    break;
+                }
+                if let Some(place) = self.message.get_mut(self.length) {
+                    *place = *byte;
+                }
+                self.length += 1;
+            } else if self.step < COMES {
+                self.whole |= usize::from(byte & 0x7F) << self.step;
+                self.step = match byte & 0x80 {
+                    _ if self.whole > NONSENSE => BROKEN,
+                    0 => COMES,
+                    _ if self.step >= 21 => BROKEN,
+                    _ => self.step + 7,
+                };
+            }
             taken += 1;
-            let so_far = so_far | usize::from(byte & 0x7F) << shift;
-            self.state = match byte & 0x80 {
-                _ if so_far > NONSENSE => State::Broken,
-                0 => State::Message { whole: so_far },
-                _ if shift >= 21 => State::Broken,
-                _ => State::Length { so_far, shift: shift + 7 },
-            };
         }
-        let State::Message { whole } = self.state else { return bytes.len() };
-        let more = (whole - self.length).min(bytes.len() - taken);
-        let kept = more.min(LARGEST.saturating_sub(self.length));
-        self.message[self.length.min(LARGEST)..][..kept].copy_from_slice(&bytes[taken..][..kept]);
-        self.length += more;
-        taken + more
+        taken
     }
 
     pub fn frame(&self) -> Frame<'_> {
-        match self.state {
-            State::Broken => Frame::Broken,
-            State::Message { whole } if whole == self.length => match self.message.get(..whole) {
-                Some(message) => Frame::Whole(message),
-                None => Frame::TooLong(&self.message),
-            },
-            _ => Frame::Coming,
+        if self.step == BROKEN {
+            return Frame::Broken;
         }
+        if self.step != COMES || self.length != self.whole {
+            return Frame::Coming;
+        }
+        self.message.get(..self.whole).map_or(Frame::TooLong(&self.message), Frame::Whole)
+    }
+
+    /// What is here of a message that is whole.
+    pub fn message(&self) -> &[u8] {
+        &self.message[..self.length.min(LARGEST)]
     }
 
     /// Makes room for the next message.
-    pub fn clear(&mut self) {
-        self.length = 0;
-        self.state = State::Length { so_far: 0, shift: 0 };
+    pub const fn clear(&mut self) {
+        (self.length, self.whole, self.step) = (0, 0, 0);
     }
 }
 
@@ -146,18 +146,25 @@ pub struct Outbox {
 }
 
 impl Outbox {
-    pub fn new() -> Self {
+    pub const fn new() -> Self {
         Self { bytes: [0; LARGEST + varint_length(LARGEST)], start: 0, end: 0 }
     }
 
     /// Puts a message after those that wait, or nothing of it.
     pub fn put(&mut self, message: &dyn Write) -> Result<(), Full> {
+        let mut letter = self.letter();
+        message.write(&mut letter.to);
+        letter.send()
+    }
+
+    /// Starts a message after those that wait. Nothing of it is there before [`Letter::send`].
+    pub fn letter(&mut self) -> Letter<'_> {
         self.bytes.copy_within(self.start..self.end, 0);
         (self.start, self.end) = (0, self.end - self.start);
-        let mut writer = Writer::new(&mut self.bytes[self.end..]);
-        writer.sized(message);
-        self.end += writer.finish().ok_or(Full)?;
-        Ok(())
+        let mut to = Writer::new(&mut self.bytes[self.end..]);
+        let mut parts = [0; MOST_PARTS];
+        parts[0] = to.start();
+        Letter { to, parts, count: 1, end: &mut self.end }
     }
 
     pub const fn has_room_for(&self, bytes: usize) -> bool {
@@ -174,6 +181,36 @@ impl Outbox {
 
     pub const fn is_empty(&self) -> bool {
         self.start == self.end
+    }
+}
+
+/// The message around a whole one, what it carries, whose that is and the answer in it.
+const MOST_PARTS: usize = 4;
+
+/// A message on its way into an [`Outbox`], with the messages around what is written now.
+pub struct Letter<'b> {
+    pub to: Writer<'b>,
+    parts: [usize; MOST_PARTS],
+    count: usize,
+    end: &'b mut usize,
+}
+
+impl Letter<'_> {
+    /// Starts the message that this one ends with.
+    pub fn open(&mut self, field: u32) {
+        if let Some(part) = self.parts.get_mut(self.count) {
+            *part = self.to.open(field);
+            self.count += 1;
+        }
+    }
+
+    /// Ends all of them. Nothing of it stays when it does not fit.
+    pub fn send(mut self) -> Result<(), Full> {
+        for part in self.parts[..self.count].iter().rev() {
+            self.to.close(*part);
+        }
+        *self.end += self.to.finish().ok_or(Full)?;
+        Ok(())
     }
 }
 

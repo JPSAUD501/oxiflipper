@@ -10,7 +10,10 @@ use oxiflipper_client::{
     pb::{Main, main::Content},
     request, result,
 };
-use oxiflipper_link::{self as link, Area, Areas, Decision, End, Link, MOST_PAIRINGS, Manners, SessionId};
+use oxiflipper_link::{
+    Area, Areas, Decision, End, MOST_PAIRINGS, Manners, SessionId,
+    typed::{self as link, Link},
+};
 use oxiflipper_ports::{self as ports, Desk, Folder, Random as _, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_protocol::{

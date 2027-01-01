@@ -12,8 +12,8 @@ use oxiflipper_catalog::{Options, Work, tv_colors};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_device::{End as Ends, Messages};
 use oxiflipper_link::{
-    Area, Areas, Asked, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, Pairing, Program, SessionId,
-    Ticket, Who, problem,
+    Area, Areas, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Pairing, Program, SessionId, Ticket, Who, problem,
+    typed::{self, Asked, Order, Orders},
 };
 use oxiflipper_ports::Permit;
 use oxiflipper_protocol::{
@@ -26,7 +26,7 @@ use oxiflipper_protocol::{
         ScriptRunResultEnd as ScriptEnd, SignalSendResult, StatusResult, TagReadResult, TagReadTechnology,
         UpdateInstallResult, UpdateLastResult, UpdateProblem,
     },
-    pb::{CommandStatus as Status, HeardMainContent as Heard, SaidMainContent as Said},
+    pb::{CommandStatus as Status, HeardMainContent as Heard},
 };
 use oxiflipper_ui::{Arrival, Ending, Reply as Answered, Settings, Told, card_code, settings::LockAfter};
 
@@ -135,6 +135,7 @@ impl Kept {
 /// From one start to the next.
 pub struct Flipper<'r, 'b> {
     link: RefCell<Link<'static, SESSIONS>>,
+    orders: Orders,
     /// Of the programs that ask with the messages of every Flipper.
     messages: Messages<SESSIONS>,
     inside: Inside<'r, 'b>,
@@ -232,6 +233,7 @@ impl<'r, 'b> Flipper<'r, 'b> {
         let inside = Inside::new(room, &mut link, (settings, options), version, is_planned);
         Self {
             link: RefCell::new(link),
+            orders: Orders::default(),
             messages: Messages::new(),
             inside,
             last_update,
@@ -350,7 +352,7 @@ impl<'r, 'b> Flipper<'r, 'b> {
         if self.inside.shell.is_over_lent() {
             return false;
         }
-        let acting = self.link.get_mut().acting();
+        let acting = self.link.get_mut().acting().copied();
         let has_stopped = self.link.get_mut().stop(self.inside.now());
         if has_stopped {
             self.inside.shell.program_left();
@@ -385,7 +387,7 @@ impl<'r, 'b> Flipper<'r, 'b> {
             }
         }
         self.look();
-        let acting = self.link.get_mut().acting().map_or(String::new(), name_of);
+        let acting = self.link.get_mut().acting().copied().map_or(String::new(), name_of);
         if acting != self.acting {
             self.acting = acting;
             self.inside.notices.push(Notice::Acts(self.acting.clone()));
@@ -398,9 +400,9 @@ impl<'r, 'b> Flipper<'r, 'b> {
         let mut went_on = false;
         loop {
             let now = self.inside.now();
-            let Self { link, inside, script, job: running, .. } = self;
+            let Self { link, orders, inside, script, job: running, .. } = self;
             let link = link.get_mut();
-            let Some(order) = link.next(now) else { return went_on };
+            let Some(order) = orders.next(link, now) else { return went_on };
             went_on = true;
             match all_read(order) {
                 Order::Do { ticket, who, asked: Asked::Old(Heard::GuiStartVirtualDisplayRequest(asked)), .. } => {
@@ -418,10 +420,10 @@ impl<'r, 'b> Flipper<'r, 'b> {
                     }
                 }
                 Order::EndDisplay => inside.shell.lent_is_over(),
-                Order::Do { ticket, who, asked: Asked::Old(asked), has_more } => {
+                Order::Do { ticket, who, asked: Asked::Old(_), has_more } => {
                     inside.is_asked_by(who.program.as_str());
-                    if Messages::<SESSIONS>::takes(&asked) {
-                        link.keep(ticket, has_more);
+                    if Messages::<SESSIONS>::takes(link.heard().number()) {
+                        orders.keep(ticket, has_more);
                     } else {
                         self.answers.push_back((ticket, Answer::Old(Status::ErrorNotImplemented)));
                     }
@@ -606,7 +608,7 @@ impl<'r, 'b> Flipper<'r, 'b> {
     }
 
     fn has_asked(&mut self, job: u32, end: End) {
-        self.link.get_mut().end(job, end, JobFound::ConnectionForget.by::<Everyone>());
+        self.link.get_mut().end(job, end, &JobFound::ConnectionForget.by::<Everyone>());
         self.inside.notices.push(Notice::Ended { job });
     }
 
@@ -679,7 +681,7 @@ impl<'r, 'b> Flipper<'r, 'b> {
                     let Some(job) = self.job.take() else { return };
                     let found =
                         JobFound::UpdateInstall(UpdateInstallResult { problem, ..UpdateInstallResult::default() });
-                    self.link.get_mut().end(job.number, End::Done, found.by::<Everyone>());
+                    self.link.get_mut().end(job.number, End::Done, &found.by::<Everyone>());
                     return self.inside.notices.push(Notice::Ended { job: job.number });
                 }
                 Err(Refused::Failed(code)) => End::Failed(code),
@@ -699,7 +701,7 @@ impl<'r, 'b> Flipper<'r, 'b> {
         self.inside.notices.push(Notice::Ended { job: number });
         let (link, inside) = (self.link.get_mut(), &mut self.inside);
         let mut over = |end, found: JobFound<'_>| {
-            link.end(number, end, found.by::<Everyone>());
+            link.end(number, end, &found.by::<Everyone>());
         };
         let found = match job.kind {
             Kind::Install { path, group, may_be_unsigned } if end == End::Done => {
@@ -806,7 +808,7 @@ impl<'r, 'b> Flipper<'r, 'b> {
                 Turn::Portrait => ScreenOrientation::Vertical,
             };
             let colors = tv_colors(self.inside.shell.app(), &self.inside.shell.settings.look);
-            self.link.get_mut().show_picture(ScreenFrame {
+            self.link.get_mut().show_picture(&ScreenFrame {
                 data: &self.picture.dots,
                 orientation,
                 bg_color: colors.background,
@@ -911,13 +913,13 @@ impl Answer {
         match self {
             Self::Reply(reply) => link.reply_kept(ticket, KeptReply(reply)),
             Self::Status(version, status) => {
-                link.reply(ticket, Reply::Status(StatusResult { version, ..*status }).by::<Everyone>())
+                typed::reply(link, ticket, Reply::Status(StatusResult { version, ..*status }).by::<Everyone>())
             }
             Self::Problem(code, detail) => {
-                link.reply(ticket, Reply::Problem(problem(*code).with(detail.get())).by::<Everyone>())
+                link.reply(ticket, &Reply::Problem(problem(*code).with(detail.get())).by::<Everyone>())
             }
             Self::People(first) => People::new(link, now).list(ticket, *first),
-            Self::Old(status) => link.say(ticket, *status, Said::Empty, false),
+            Self::Old(status) => link.say_status(ticket, *status),
         }
     }
 }

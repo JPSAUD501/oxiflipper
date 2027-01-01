@@ -33,13 +33,12 @@ use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_card::State;
 use oxiflipper_design::{Text, Turn};
 use oxiflipper_device::{End, Messages};
-use oxiflipper_link::{Area, Areas, Link, Manners, PICTURE, Program, Room, SessionId, Ticket, Token, Who};
+use oxiflipper_link::{Area, Areas, Heard, Link, Manners, PICTURE, Program, Room, SessionId, Ticket, Token, Who};
 use oxiflipper_ports::{Deed, DeedState, LinkTrouble, Links, Peer, Which};
 use oxiflipper_programs::{Answers, Known, Programs, Ringer, Taken, Typist, World, mirror};
 use oxiflipper_protocol::{
     gui::InputKey,
     oxi::{ActorWay, ProblemCode, StatusResult},
-    pb::HeardMainContent,
 };
 use oxiflipper_rescue::POINTER;
 use oxiflipper_services::{battery::Use, calendar as days, log::Level};
@@ -218,7 +217,7 @@ impl Sessions {
 
     /// The program that Back would stop.
     pub fn acting(&self) -> Option<Who> {
-        self.link.borrow().acting()
+        self.link.borrow().acting().copied()
     }
 
     /// Waits until there is something for [`Host::turn`].
@@ -510,8 +509,8 @@ impl World for Here {
         self.links
     }
 
-    fn old(&mut self, _: Ticket, asked: &HeardMainContent<'_>, _: bool) -> Taken {
-        if Messages::<AT_ONCE>::takes(asked) { Taken::Kept } else { Taken::Not }
+    fn old(&mut self, _: Ticket, asked: &Heard<'_>, _: bool) -> Taken {
+        if Messages::<AT_ONCE>::takes(asked.number()) { Taken::Kept } else { Taken::Not }
     }
 
     /// Whoever does it asks the link whether somebody still waits.
@@ -588,7 +587,7 @@ impl links::Programs for Sessions {
             let now = days::seconds(calendar::now()).unwrap_or_default();
             show(Deed {
                 who: Text::of(entry.who.program.as_str()),
-                operation: Text::of(entry.operation),
+                operation: Text::of(entry.operation()),
                 target: Text::of(entry.target.as_str()),
                 times: entry.times,
                 at: days::at(now.saturating_sub(since as u32)),

@@ -9,7 +9,7 @@ use oxiflipper_client::{
     pb_gui as gui, pb_property as property, pb_storage as storage, pb_system as system,
 };
 use oxiflipper_device::Messages;
-use oxiflipper_link::{Area, Areas, Asked, Link, MOST_PAIRINGS, Manners, Order, SessionId};
+use oxiflipper_link::{Area, Areas, Link, MOST_PAIRINGS, Manners, SessionId, Todo};
 use oxiflipper_protocol::oxi::ActorWay;
 use prost::Message as _;
 
@@ -55,15 +55,12 @@ impl Desk {
     fn settle(&mut self) {
         for _ in 0..10_000 {
             let link = self.link.get_mut();
-            while let Some(order) = link.next(1_000) {
-                match order {
-                    Order::Do { ticket, asked: Asked::Old(asked), has_more, .. } => {
-                        assert!(Messages::<2>::takes(&asked), "{asked:?}");
-                        link.keep(ticket, has_more);
-                    }
-                    Order::Abandon(_) => {}
-                    Order::Close(id) => link.close(id),
-                    Order::Release(_) => {}
+            loop {
+                match link.next(1_000) {
+                    Todo::Nothing => break,
+                    Todo::Do => assert!(Messages::<2>::takes(link.heard().number()), "{}", link.heard().number()),
+                    Todo::Close => link.close(link.session()),
+                    Todo::Abandon | Todo::Release(_) => {}
                     other => panic!("{other:?}"),
                 }
             }

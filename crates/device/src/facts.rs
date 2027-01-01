@@ -4,39 +4,7 @@
 
 use oxiflipper_console::Page;
 
-use crate::door::{Facts, Firmware, Gauge, Power, PowerDebug, Radio, Settings, State};
-
-/// What a list of facts is read from.
-pub(crate) trait Source {
-    type Read<'a>;
-}
-
-/// Writes a fact, and is false when the device has nothing to say about it.
-type Write<S> = fn(&<S as Source>::Read<'_>, &mut Page<'_>) -> bool;
-
-/// A fact by its name.
-pub(crate) struct Row<S: Source> {
-    /// With dots.
-    name: &'static str,
-    /// The name in the first form, where it is not the same with `_` for the dots.
-    old: Option<&'static str>,
-    /// Only one of the forms has it.
-    only: Option<Form>,
-    write: Write<S>,
-}
-
-const fn row<S: Source>(name: &'static str, write: Write<S>) -> Row<S> {
-    Row { name, old: None, only: None, write }
-}
-
-const fn renamed<S: Source>(name: &'static str, old: &'static str, write: Write<S>) -> Row<S> {
-    Row { name, old: Some(old), only: None, write }
-}
-
-/// The version of the names, which each form counts for itself.
-const fn version<S: Source>(form: Form, name: &'static str, write: Write<S>) -> Row<S> {
-    Row { name, old: None, only: Some(form), write }
-}
+use crate::door::{Facts, Gauge, Power, PowerDebug, State};
 
 /// How the names are written.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -45,6 +13,34 @@ pub enum Form {
     Old,
     /// `hardware.model`.
     Dots,
+}
+
+/// What a list of facts is read from.
+pub(crate) enum Source<'a> {
+    Device(&'a Facts<'a>),
+    Power(&'a Power),
+    PowerDebug(&'a PowerDebug),
+}
+
+impl Source<'_> {
+    const fn names(&self) -> &'static str {
+        match self {
+            Self::Device(_) => DEVICE,
+            Self::Power(_) => POWER,
+            Self::PowerDebug(_) => POWER_DEBUG,
+        }
+    }
+
+    fn write(&self, at: usize, page: &mut Page<'_>) -> bool {
+        match self {
+            Self::Device(facts) => device(facts, at, page),
+            Self::Power(power) => self::power(power, at, page),
+            Self::PowerDebug(power) => match FLAGS.get(at.wrapping_sub(FIRST_FLAG)) {
+                Some(place) => power.gauge.as_ref().is_some_and(|gauge| number(page, gauge.flag(*place))),
+                None => power_debug(power, at, page),
+            },
+        }
+    }
 }
 
 pub(crate) const LONGEST_NAME: usize = 32;
@@ -70,40 +66,56 @@ impl Paper {
     }
 
     /// Writes the first fact from this one on that the device has something to say about.
-    pub fn write<S: Source>(
-        &mut self,
-        rows: &[Row<S>],
-        from: usize,
-        source: &S::Read<'_>,
-        form: Form,
-    ) -> Option<Fact<'_>> {
-        let mut scratch = [0; LONGEST_VALUE];
-        let mut applies = |at: &usize| {
-            let row = &rows[*at];
-            row.only.is_none_or(|only| only == form) && (row.write)(source, &mut Page::new(&mut scratch))
-        };
-        let at = (from..rows.len()).find(&mut applies)?;
-        let next = (at + 1..rows.len()).find(&mut applies);
-        let row = &rows[at];
-        let mut name = Page::new(&mut self.name);
-        name.text(row.old.filter(|_| form == Form::Old).unwrap_or(row.name));
-        let length = name.len();
-        if form == Form::Old {
-            self.name[..length].iter_mut().filter(|byte| **byte == b'.').for_each(|byte| *byte = b'_');
+    #[inline(never)]
+    pub fn write(&mut self, source: &Source<'_>, from: usize, form: Form) -> Option<Fact<'_>> {
+        let mut found = None;
+        let mut next = None;
+        for (at, name) in source.names().as_bytes().split(|byte| *byte == b'\n').enumerate() {
+            let only = match name.first() {
+                Some(b'+') => Form::Dots,
+                Some(b'-') => Form::Old,
+                _ => form,
+            };
+            if at < from || only != form {
+                continue;
+            }
+            // Of the one after it, only whether there is something to say counts.
+            let mut page = Page::new(if found.is_none() { &mut self.value } else { &mut [] });
+            if !source.write(at, &mut page) {
+                continue;
+            }
+            if found.is_some() {
+                next = Some(at);
+                break;
+            }
+            found = Some((name, page.len()));
         }
-        let mut value = Page::new(&mut self.value);
-        (row.write)(source, &mut value);
-        let end = value.len();
+        let (name, length) = found?;
+        let mut count = 0;
+        for byte in name {
+            match byte {
+                b'+' | b'-' => continue,
+                b'=' if form == Form::Dots => break,
+                // What comes now is the name in the first form.
+                b'=' => {
+                    count = 0;
+                    continue;
+                }
+                _ => {}
+            }
+            self.name[count % LONGEST_NAME] = if *byte == b'.' && form == Form::Old { b'_' } else { *byte };
+            count += 1;
+        }
         Some(Fact {
-            name: str::from_utf8(&self.name[..length]).unwrap_or_default(),
-            value: str::from_utf8(&self.value[..end]).unwrap_or_default(),
+            name: str::from_utf8(&self.name[..count]).unwrap_or_default(),
+            value: str::from_utf8(&self.value[..length]).unwrap_or_default(),
             next,
         })
     }
 }
 
-fn number(page: &mut Page<'_>, number: impl Into<u64>) -> bool {
-    page.number(number.into());
+fn number(page: &mut Page<'_>, number: impl Into<u32>) -> bool {
+    page.number(number.into().into());
     true
 }
 
@@ -135,120 +147,112 @@ fn kilobytes(page: &mut Page<'_>, count: u16) -> bool {
     true
 }
 
-macro_rules! of {
-    ($from:ident: $type:ty, $page:ident => $write:expr) => {
-        |facts, $page| {
-            let $from: &$type = &facts.$from;
-            $write
+/// A list of facts, in the order in which they are said: their names, and what writes the one at a place. It is false when
+/// the device has nothing to say about it.
+///
+/// A name that begins with `+` is only said with dots, and one with `-` only in the first form. After `=` comes the name in
+/// the first form, where that is not the same with `_` for the dots.
+macro_rules! facts {
+    ($names:ident, $write:ident($from:ident: &$type:ty $(, $part:ident = $of:expr)?; $page:ident) {
+        $first:literal => $said:expr,
+        $($name:literal => $says:expr,)*
+    }) => {
+        const $names: &str = concat!($first $(, "\n", $name)*);
+
+        #[inline(never)]
+        fn $write($from: &$type, at: usize, $page: &mut Page<'_>) -> bool {
+            $(let $part = $of;)?
+            if at == 0 {
+                return $said;
+            }
+            let here = 0;
+            $(
+                let here = here + 1;
+                if at == here {
+                    return $says;
+                }
+            )*
+            _ = here;
+            false
         }
     };
 }
 
-/// A fact about the radio, for when there is one.
-macro_rules! radio {
-    ($radio:ident, $page:ident => $write:expr) => {
-        |facts, $page| facts.radio.is_some_and(|$radio: Radio| $write)
-    };
+facts! {
+    DEVICE, device(facts: &Facts<'_>, radio = facts.radio.as_ref(); page) {
+        "+format.major" => number(page, 3u8),
+        "+format.minor" => number(page, 3u8),
+        "-device.info.major" => number(page, 2u8),
+        "-device.info.minor" => number(page, 4u8),
+        "hardware.model" => text(page, "Flipper Zero"),
+        "hardware.uid" => hex(page, &facts.chip),
+        "hardware.otp.ver" => number(page, facts.record),
+        "hardware.timestamp" => number(page, facts.made_at),
+        "hardware.ver" => number(page, facts.board),
+        "hardware.target" => number(page, facts.target),
+        "hardware.body" => number(page, facts.body),
+        "hardware.connect" => number(page, facts.connect),
+        "hardware.display" => number(page, facts.display),
+        "hardware.color" => number(page, facts.color),
+        "hardware.region.builtin=hardware_region" => number(page, facts.region),
+        "hardware.region.provisioned" => text(page, facts.country),
+        "hardware.name" => facts.name.as_ref().is_some_and(|name| text(page, name.as_str())),
+        "firmware.commit.hash=firmware_commit" => text(page, facts.firmware.commit),
+        "firmware.commit.dirty" => yes(page, facts.firmware.is_dirty),
+        "firmware.branch.name=firmware_branch" => text(page, facts.firmware.branch),
+        "firmware.branch.num" => text(page, facts.firmware.branch_number),
+        "firmware.version" => text(page, facts.firmware.version),
+        "firmware.build.date" => text(page, facts.firmware.built),
+        "firmware.target" => number(page, facts.target),
+        "firmware.api.major" => number(page, facts.firmware.api.0),
+        "firmware.api.minor" => number(page, facts.firmware.api.1),
+        "firmware.origin.fork" => text(page, facts.firmware.origin),
+        "firmware.origin.git" => text(page, facts.firmware.source),
+        "radio.alive" => yes(page, facts.radio.is_some()),
+        "radio.mode" => radio.is_some_and(|radio| text(page, if radio.is_updating { "FUS" } else { "Stack" })),
+        "radio.fus.major" => radio.is_some_and(|radio| number(page, radio.updater[0])),
+        "radio.fus.minor" => radio.is_some_and(|radio| number(page, radio.updater[1])),
+        "radio.fus.sub" => radio.is_some_and(|radio| number(page, radio.updater[2])),
+        "radio.fus.sram2b" => radio.is_some_and(|radio| kilobytes(page, radio.updater_ram_2b.into())),
+        "radio.fus.sram2a" => radio.is_some_and(|radio| kilobytes(page, radio.updater_ram_2a.into())),
+        "radio.fus.flash" => radio.is_some_and(|radio| kilobytes(page, u16::from(radio.updater_flash) * 4)),
+        "radio.stack.type" => radio.is_some_and(|radio| number(page, radio.kind)),
+        "radio.stack.major" => radio.is_some_and(|radio| number(page, radio.stack[0])),
+        "radio.stack.minor" => radio.is_some_and(|radio| number(page, radio.stack[1])),
+        "radio.stack.sub" => radio.is_some_and(|radio| number(page, radio.stack[2])),
+        "radio.stack.branch" => radio.is_some_and(|radio| number(page, radio.stack[3])),
+        "radio.stack.release" => radio.is_some_and(|radio| number(page, radio.stack[4])),
+        "radio.stack.sram2b" => radio.is_some_and(|radio| kilobytes(page, radio.ram_2b.into())),
+        "radio.stack.sram2a" => radio.is_some_and(|radio| kilobytes(page, radio.ram_2a.into())),
+        "radio.stack.sram1" => radio.is_some_and(|radio| kilobytes(page, radio.ram_1.into())),
+        "radio.stack.flash" => radio.is_some_and(|radio| kilobytes(page, u16::from(radio.flash) * 4)),
+        "radio.ble.mac" => radio.is_some_and(|radio| hex(page, &radio.address)),
+        "enclave.keys.valid=enclave_valid_keys" => radio.is_some_and(|radio| radio.keys.is_some_and(|keys| number(page, keys.good))),
+        "enclave.valid" => radio.is_some_and(|radio| radio.keys.is_some_and(|keys| yes(page, keys.is_all))),
+        "system.debug" => number(page, facts.settings.is_debug),
+        "system.lock" => number(page, facts.settings.is_locked),
+        "system.orient" => number(page, facts.settings.is_left_handed),
+        "system.sleep.legacy" => number(page, facts.settings.sleeps_lightly),
+        "system.stealth" => number(page, facts.settings.is_silent),
+        "system.heap.track" => number(page, facts.settings.heap_track as u8),
+        "system.boot" => number(page, facts.settings.boot as u8),
+        "system.locale.time" => number(page, facts.settings.hours as u8),
+        "system.locale.date" => number(page, facts.settings.dates as u8),
+        "system.locale.unit" => number(page, facts.settings.units as u8),
+        "system.log.level" => number(page, facts.settings.log as u8),
+        "protobuf.version.major" => number(page, 0u8),
+        "protobuf.version.minor" => number(page, 25u8),
+    }
 }
 
-pub(crate) enum OfDevice {}
-
-impl Source for OfDevice {
-    type Read<'a> = Facts<'a>;
-}
-
-impl Source for Power {
-    type Read<'a> = Self;
-}
-
-impl Source for PowerDebug {
-    type Read<'a> = Self;
-}
-
-pub(crate) const DEVICE: &[Row<OfDevice>] = &[
-    version(Form::Dots, "format.major", |_, page| number(page, 3u8)),
-    version(Form::Dots, "format.minor", |_, page| number(page, 3u8)),
-    version(Form::Old, "device.info.major", |_, page| number(page, 2u8)),
-    version(Form::Old, "device.info.minor", |_, page| number(page, 4u8)),
-    row("hardware.model", |_, page| text(page, "Flipper Zero")),
-    row("hardware.uid", |facts, page| hex(page, &facts.chip)),
-    row("hardware.otp.ver", |facts, page| number(page, facts.record)),
-    row("hardware.timestamp", |facts, page| number(page, facts.made_at)),
-    row("hardware.ver", |facts, page| number(page, facts.board)),
-    row("hardware.target", |facts, page| number(page, facts.target)),
-    row("hardware.body", |facts, page| number(page, facts.body)),
-    row("hardware.connect", |facts, page| number(page, facts.connect)),
-    row("hardware.display", |facts, page| number(page, facts.display)),
-    row("hardware.color", |facts, page| number(page, facts.color)),
-    renamed("hardware.region.builtin", "hardware_region", |facts, page| number(page, facts.region)),
-    row("hardware.region.provisioned", |facts, page| text(page, facts.country)),
-    row("hardware.name", |facts, page| facts.name.as_ref().is_some_and(|name| text(page, name.as_str()))),
-    renamed(
-        "firmware.commit.hash",
-        "firmware_commit",
-        of!(firmware: Firmware<'_>, page => text(page, firmware.commit)),
-    ),
-    row("firmware.commit.dirty", of!(firmware: Firmware<'_>, page => yes(page, firmware.is_dirty))),
-    renamed(
-        "firmware.branch.name",
-        "firmware_branch",
-        of!(firmware: Firmware<'_>, page => text(page, firmware.branch)),
-    ),
-    row("firmware.branch.num", of!(firmware: Firmware<'_>, page => text(page, firmware.branch_number))),
-    row("firmware.version", of!(firmware: Firmware<'_>, page => text(page, firmware.version))),
-    row("firmware.build.date", of!(firmware: Firmware<'_>, page => text(page, firmware.built))),
-    row("firmware.target", |facts, page| number(page, facts.target)),
-    row("firmware.api.major", of!(firmware: Firmware<'_>, page => number(page, firmware.api.0))),
-    row("firmware.api.minor", of!(firmware: Firmware<'_>, page => number(page, firmware.api.1))),
-    row("firmware.origin.fork", of!(firmware: Firmware<'_>, page => text(page, firmware.origin))),
-    row("firmware.origin.git", of!(firmware: Firmware<'_>, page => text(page, firmware.source))),
-    row("radio.alive", |facts, page| yes(page, facts.radio.is_some())),
-    row("radio.mode", radio!(radio, page => text(page, if radio.is_updating { "FUS" } else { "Stack" }))),
-    row("radio.fus.major", radio!(radio, page => number(page, radio.updater[0]))),
-    row("radio.fus.minor", radio!(radio, page => number(page, radio.updater[1]))),
-    row("radio.fus.sub", radio!(radio, page => number(page, radio.updater[2]))),
-    row("radio.fus.sram2b", radio!(radio, page => kilobytes(page, radio.updater_ram_2b.into()))),
-    row("radio.fus.sram2a", radio!(radio, page => kilobytes(page, radio.updater_ram_2a.into()))),
-    row("radio.fus.flash", radio!(radio, page => kilobytes(page, u16::from(radio.updater_flash) * 4))),
-    row("radio.stack.type", radio!(radio, page => number(page, radio.kind))),
-    row("radio.stack.major", radio!(radio, page => number(page, radio.stack[0]))),
-    row("radio.stack.minor", radio!(radio, page => number(page, radio.stack[1]))),
-    row("radio.stack.sub", radio!(radio, page => number(page, radio.stack[2]))),
-    row("radio.stack.branch", radio!(radio, page => number(page, radio.stack[3]))),
-    row("radio.stack.release", radio!(radio, page => number(page, radio.stack[4]))),
-    row("radio.stack.sram2b", radio!(radio, page => kilobytes(page, radio.ram_2b.into()))),
-    row("radio.stack.sram2a", radio!(radio, page => kilobytes(page, radio.ram_2a.into()))),
-    row("radio.stack.sram1", radio!(radio, page => kilobytes(page, radio.ram_1.into()))),
-    row("radio.stack.flash", radio!(radio, page => kilobytes(page, u16::from(radio.flash) * 4))),
-    row("radio.ble.mac", radio!(radio, page => hex(page, &radio.address))),
-    renamed(
-        "enclave.keys.valid",
-        "enclave_valid_keys",
-        radio!(radio, page => radio.keys.is_some_and(|keys| number(page, keys.good))),
-    ),
-    row("enclave.valid", radio!(radio, page => radio.keys.is_some_and(|keys| yes(page, keys.is_all)))),
-    row("system.debug", of!(settings: Settings, page => number(page, settings.is_debug))),
-    row("system.lock", of!(settings: Settings, page => number(page, settings.is_locked))),
-    row("system.orient", of!(settings: Settings, page => number(page, settings.is_left_handed))),
-    row("system.sleep.legacy", of!(settings: Settings, page => number(page, settings.sleeps_lightly))),
-    row("system.stealth", of!(settings: Settings, page => number(page, settings.is_silent))),
-    row("system.heap.track", of!(settings: Settings, page => number(page, settings.heap_track as u8))),
-    row("system.boot", of!(settings: Settings, page => number(page, settings.boot as u8))),
-    row("system.locale.time", of!(settings: Settings, page => number(page, settings.hours as u8))),
-    row("system.locale.date", of!(settings: Settings, page => number(page, settings.dates as u8))),
-    row("system.locale.unit", of!(settings: Settings, page => number(page, settings.units as u8))),
-    row("system.log.level", of!(settings: Settings, page => number(page, settings.log as u8))),
-    row("protobuf.version.major", |_, page| number(page, 0u8)),
-    row("protobuf.version.minor", |_, page| number(page, 25u8)),
-];
-
-pub(crate) const POWER: &[Row<Power>] = &[
-    version(Form::Dots, "format.major", |_, page| number(page, 2u8)),
-    version(Form::Dots, "format.minor", |_, page| number(page, 1u8)),
-    version(Form::Old, "power.info.major", |_, page| number(page, 2u8)),
-    version(Form::Old, "power.info.minor", |_, page| number(page, 1u8)),
-    row("charge.level", |power, page| number(page, power.percent)),
-    row("charge.state", |power, page| {
+facts! {
+    POWER, power(power: &Power; page) {
+        "+format.major" => number(page, 2u8),
+        "+format.minor" => number(page, 1u8),
+        "-power.info.major" => number(page, 2u8),
+        "-power.info.minor" => number(page, 1u8),
+        "charge.level" => number(page, power.percent),
+        "charge.state" => {
         text(
             page,
             match power.state {
@@ -257,69 +261,73 @@ pub(crate) const POWER: &[Row<Power>] = &[
                 State::Discharging => "discharging",
             },
         )
-    }),
-    row("charge.voltage.limit", |power, page| number(page, power.charge_limit)),
-    row("battery.voltage", |power, page| number(page, power.voltage)),
-    row("battery.current", |power, page| signed(page, power.current)),
-    row("battery.temp", |power, page| signed(page, power.celsius)),
-    row("battery.health", |power, page| number(page, power.health)),
-    row("capacity.remain", |power, page| number(page, power.remaining)),
-    row("capacity.full", |power, page| number(page, power.full)),
-    row("capacity.design", |power, page| number(page, power.design)),
-];
-
-/// Some bits of a register of the gauge.
-macro_rules! bits {
-    ($register:ident >> $shift:literal & $mask:literal) => {
-        |power, page| power.gauge.is_some_and(|gauge| number(page, gauge.$register >> $shift & $mask))
-    };
+    },
+        "charge.voltage.limit" => number(page, power.charge_limit),
+        "battery.voltage" => number(page, power.voltage),
+        "battery.current" => signed(page, power.current),
+        "battery.temp" => signed(page, power.celsius),
+        "battery.health" => number(page, power.health),
+        "capacity.remain" => number(page, power.remaining),
+        "capacity.full" => number(page, power.full),
+        "capacity.design" => number(page, power.design),
+    }
 }
 
-macro_rules! gauge {
-    ($gauge:ident, $page:ident => $write:expr) => {
-        |power, $page| power.gauge.is_some_and(|$gauge: Gauge| $write)
-    };
+/// The first fact about the gauge that is a flag. The list below only has the names of those.
+const FIRST_FLAG: usize = 8;
+
+/// Where each of them is: first those of `operation`, and from 16 on those of `battery`. All have one bit, but for the one
+/// at 1, which has two.
+const FLAGS: [u8; 24] = [0, 1, 3, 4, 5, 6, 7, 10, 24, 25, 26, 27, 28, 29, 30, 31, 16, 17, 18, 19, 20, 21, 22, 23];
+
+impl Gauge {
+    fn flag(&self, place: u8) -> u32 {
+        let most = if place == 1 { 3 } else { 1 };
+        (u32::from(self.operation) | u32::from(self.battery) << 16) >> place & most
+    }
 }
 
-pub(crate) const POWER_DEBUG: &[Row<PowerDebug>] = &[
-    row("format.major", |_, page| number(page, 1u8)),
-    row("format.minor", |_, page| number(page, 0u8)),
-    row("charger.vbus", |power, page| number(page, power.charger[0])),
-    row("charger.vsys", |power, page| number(page, power.charger[1])),
-    row("charger.vbat", |power, page| number(page, power.charger[2])),
-    row("charger.vreg", |power, page| number(page, power.charger[3])),
-    row("charger.current", |power, page| number(page, power.charge_current)),
-    row("charger.ntc", |power, page| number(page, power.charger_heat)),
-    row("gauge.calmd", bits!(operation >> 0 & 1)),
-    row("gauge.sec", bits!(operation >> 1 & 3)),
-    row("gauge.edv2", bits!(operation >> 3 & 1)),
-    row("gauge.vdq", bits!(operation >> 4 & 1)),
-    row("gauge.initcomp", bits!(operation >> 5 & 1)),
-    row("gauge.smth", bits!(operation >> 6 & 1)),
-    row("gauge.btpint", bits!(operation >> 7 & 1)),
-    row("gauge.cfgupdate", bits!(operation >> 10 & 1)),
-    row("gauge.chginh", bits!(battery >> 8 & 1)),
-    row("gauge.fc", bits!(battery >> 9 & 1)),
-    row("gauge.otd", bits!(battery >> 10 & 1)),
-    row("gauge.otc", bits!(battery >> 11 & 1)),
-    row("gauge.sleep", bits!(battery >> 12 & 1)),
-    row("gauge.ocvfail", bits!(battery >> 13 & 1)),
-    row("gauge.ocvcomp", bits!(battery >> 14 & 1)),
-    row("gauge.fd", bits!(battery >> 15 & 1)),
-    row("gauge.dsg", bits!(battery >> 0 & 1)),
-    row("gauge.sysdwn", bits!(battery >> 1 & 1)),
-    row("gauge.tda", bits!(battery >> 2 & 1)),
-    row("gauge.battpres", bits!(battery >> 3 & 1)),
-    row("gauge.authgd", bits!(battery >> 4 & 1)),
-    row("gauge.ocvgd", bits!(battery >> 5 & 1)),
-    row("gauge.tca", bits!(battery >> 6 & 1)),
-    row("gauge.rsvd", bits!(battery >> 7 & 1)),
-    row("gauge.capacity.full", gauge!(gauge, page => number(page, gauge.full))),
-    row("gauge.capacity.design", gauge!(gauge, page => number(page, gauge.design))),
-    row("gauge.capacity.remain", gauge!(gauge, page => number(page, gauge.remaining))),
-    row("gauge.state.charge", gauge!(gauge, page => number(page, gauge.percent))),
-    row("gauge.state.health", gauge!(gauge, page => number(page, gauge.health))),
-    row("gauge.voltage", gauge!(gauge, page => number(page, gauge.voltage))),
-    row("gauge.current", gauge!(gauge, page => signed(page, gauge.current))),
-    row("gauge.temperature", gauge!(gauge, page => signed(page, gauge.celsius))),
-];
+facts! {
+    POWER_DEBUG, power_debug(power: &PowerDebug, gauge = power.gauge.as_ref(); page) {
+        "format.major" => number(page, 1u8),
+        "format.minor" => number(page, 0u8),
+        "charger.vbus" => number(page, power.charger[0]),
+        "charger.vsys" => number(page, power.charger[1]),
+        "charger.vbat" => number(page, power.charger[2]),
+        "charger.vreg" => number(page, power.charger[3]),
+        "charger.current" => number(page, power.charge_current),
+        "charger.ntc" => number(page, power.charger_heat),
+        "gauge.calmd" => false,
+        "gauge.sec" => false,
+        "gauge.edv2" => false,
+        "gauge.vdq" => false,
+        "gauge.initcomp" => false,
+        "gauge.smth" => false,
+        "gauge.btpint" => false,
+        "gauge.cfgupdate" => false,
+        "gauge.chginh" => false,
+        "gauge.fc" => false,
+        "gauge.otd" => false,
+        "gauge.otc" => false,
+        "gauge.sleep" => false,
+        "gauge.ocvfail" => false,
+        "gauge.ocvcomp" => false,
+        "gauge.fd" => false,
+        "gauge.dsg" => false,
+        "gauge.sysdwn" => false,
+        "gauge.tda" => false,
+        "gauge.battpres" => false,
+        "gauge.authgd" => false,
+        "gauge.ocvgd" => false,
+        "gauge.tca" => false,
+        "gauge.rsvd" => false,
+        "gauge.capacity.full" => gauge.is_some_and(|gauge| number(page, gauge.full)),
+        "gauge.capacity.design" => gauge.is_some_and(|gauge| number(page, gauge.design)),
+        "gauge.capacity.remain" => gauge.is_some_and(|gauge| number(page, gauge.remaining)),
+        "gauge.state.charge" => gauge.is_some_and(|gauge| number(page, gauge.percent)),
+        "gauge.state.health" => gauge.is_some_and(|gauge| number(page, gauge.health)),
+        "gauge.voltage" => gauge.is_some_and(|gauge| number(page, gauge.voltage)),
+        "gauge.current" => gauge.is_some_and(|gauge| signed(page, gauge.current)),
+        "gauge.temperature" => gauge.is_some_and(|gauge| signed(page, gauge.celsius)),
+    }
+}
