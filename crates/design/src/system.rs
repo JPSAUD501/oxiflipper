@@ -11,7 +11,7 @@ use crate::{
     cover, drawing,
     frame::{Fit, Ink},
     glide::{Part, SLIDES},
-    letters::{Align, LINE, Label, Rule, Weight, count_lines, only_letters},
+    letters::{Align, LINE, Label, Rule, Weight, codes, count_lines},
     message::{AIR, Scale, above},
     motion::STEP,
     numerals::{NUMERAL_HEIGHT, Numerals, Size},
@@ -117,7 +117,7 @@ impl Prompt<'_> {
         }
         // Upright there is room to see from afar who asks.
         let left = room.height - (above_name + name + what) * LINE;
-        let large = if portrait { Scale::over(left, Scale::icon) } else { None };
+        let large = if portrait { Scale::over_icon(left) } else { None };
         let edge = (BAND - Icon::SIZE) / 2;
         if let Some((scale, left)) = large {
             canvas.draw(Icon::Shield.drawing(), (band.width - Icon::SIZE) / 2, band.y + edge);
@@ -130,8 +130,7 @@ impl Prompt<'_> {
         }
         canvas.fill(band, Ink::Flip);
 
-        let taken = canvas.write_lines(words, room, align, weight);
-        room.take_top(taken * LINE);
+        canvas.write_down(words.into(), &mut room, align, weight);
         let taken = canvas.write_lines(label, Area { height: most * LINE, ..room }, align, name_weight);
         room.take_top(taken * LINE);
         canvas.write_lines(self.what, room, align, Weight::Regular);
@@ -160,16 +159,7 @@ pub fn close(canvas: &mut Canvas<'_>, age: u32) {
 /// A program acts for the person. Dashes go round the edge of whatever picture is there for as long as the program acts.
 /// They are left out where they would touch something of the picture, so no letter and no icon is harder to read.
 pub fn draw_acting(canvas: &mut Canvas<'_>, now: u32) {
-    let (right, bottom) = (canvas.width() - 1, canvas.height() - 1);
-    canvas.moves(STEP - now % STEP);
-    for (x, y) in dashes(canvas.width(), canvas.height(), now) {
-        let touches = (y - 1..=y + 1)
-            .flat_map(|y| (x - 1..=x + 1).map(move |x| (x, y)))
-            .any(|(x, y)| (1..right).contains(&x) && (1..bottom).contains(&y) && canvas.is_dark(x, y));
-        if !touches {
-            canvas.dot(x, y, Ink::Dark);
-        }
-    }
+    draw_dashes(canvas, now, true);
 }
 
 /// The picture of a program that the display was lent to. It stays as it was made, in landscape, however the device is
@@ -186,25 +176,29 @@ pub fn draw_lent(canvas: &mut Canvas<'_>, picture: &Drawing<'_>) {
     ] {
         canvas.fill(edge, Ink::Clear);
     }
-    let now = canvas.frame.moment.now;
-    canvas.moves(STEP - now % STEP);
-    for (x, y) in dashes(width, height, now) {
-        canvas.dot(x, y, Ink::Dark);
-    }
+    draw_dashes(canvas, canvas.frame.moment.now, false);
 }
 
-/// The dots of the dashes that go round the edge.
-fn dashes(width: i32, height: i32, now: u32) -> impl Iterator<Item = (i32, i32)> {
+fn draw_dashes(canvas: &mut Canvas<'_>, now: u32, is_over_picture: bool) {
     /// They meet at the corner, because the edge has 380 dots.
     const DASH: i32 = 5;
-    let (right, bottom) = (width - 1, height - 1);
-    let around = (0..right)
-        .map(|x| (x, 0))
-        .chain((0..bottom).map(move |y| (right, y)))
-        .chain((0..right).map(move |x| (right - x, bottom)))
-        .chain((0..bottom).map(move |y| (0, bottom - y)));
-    let step = (now / STEP % (2 * DASH) as u32) as i32;
-    around.zip(0..).filter(move |(_, at)| (at + 2 * DASH - step) / DASH % 2 == 0).map(|(dot, _)| dot)
+    canvas.moves(STEP - now % STEP);
+    let (right, bottom) = (canvas.width() - 1, canvas.height() - 1);
+    let (half, step) = (right + bottom, (now / STEP % (2 * DASH) as u32) as i32);
+    for at in 0..2 * half {
+        if (at + 2 * DASH - step) / DASH % 2 != 0 {
+            continue;
+        }
+        // Along the top, down, back along the bottom, and up.
+        let (x, y) = (at.min(right) - (at - half).clamp(0, right), (at - right).clamp(0, bottom).min(2 * half - at));
+        let touches = || {
+            let mut rows = (y - 1).max(1)..(y + 2).min(bottom);
+            rows.any(|y| ((x - 1).max(1)..(x + 2).min(right)).any(|x| canvas.is_dark(x, y)))
+        };
+        if !(is_over_picture && touches()) {
+            canvas.dot(x, y, Ink::Dark);
+        }
+    }
 }
 
 /// The locked device.
@@ -452,7 +446,7 @@ const fn step_of(key: Key) -> Drawing<'static> {
 fn has_lost_space(text: &str) -> bool {
     let mut was_space = true;
     let is_lost = |letter: char| core::mem::replace(&mut was_space, letter.is_whitespace()) && letter.is_whitespace();
-    only_letters(text).any(is_lost) || was_space
+    codes([text.as_bytes(), b""]).filter_map(char::from_u32).any(is_lost) || was_space
 }
 
 #[cfg(test)]

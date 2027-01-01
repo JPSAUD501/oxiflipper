@@ -32,10 +32,17 @@ pub type Line = Text<{ 4 * LONGEST }>;
 pub(crate) type Number = Text<24>;
 
 /// A text that is made while the device runs, in at most this many bytes. What does not fit is left out.
-#[derive(PartialEq, Eq, Stays)]
+#[derive(Eq, Stays)]
 pub struct Text<const BYTES: usize> {
     bytes: [u8; BYTES],
     length: usize,
+}
+
+/// What was taken out of one is still behind its end, and nobody can read it.
+impl<const BYTES: usize> PartialEq for Text<BYTES> {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_bytes() == other.as_bytes()
+    }
 }
 
 impl<const BYTES: usize> Clone for Text<BYTES> {
@@ -177,12 +184,14 @@ impl<const BYTES: usize> Text<BYTES> {
 
     /// Puts a character before the one at this place, counted in characters. Says whether there was room for it.
     pub fn insert(&mut self, at: usize, character: char) -> bool {
-        let start = self.byte_of(at);
-        let length = self.length;
-        if !self.push(character) {
+        let (mut bytes, start) = ([0; 4], self.byte_of(at));
+        let letter = character.encode_utf8(&mut bytes).as_bytes();
+        if self.room() < letter.len() {
             return false;
         }
-        self.bytes[start..self.length].rotate_right(self.length - length);
+        self.bytes.copy_within(start..self.length, start + letter.len());
+        self.bytes[start..start + letter.len()].copy_from_slice(letter);
+        self.length += letter.len();
         true
     }
 
@@ -202,7 +211,17 @@ impl<const BYTES: usize> Text<BYTES> {
 
     /// Where the character at this place starts, or the end.
     fn byte_of(&self, at: usize) -> usize {
-        self.as_str().char_indices().nth(at).map_or(self.length, |(byte, _)| byte)
+        let mut left = at + 1;
+        let is_there = |byte: &u8| {
+            left -= usize::from(byte & 0xc0 != 0x80);
+            left == 0
+        };
+        self.as_bytes().iter().position(is_there).unwrap_or(self.length)
+    }
+
+    /// The character at this place, counted in characters.
+    pub(crate) fn letter(&self, at: usize) -> Option<char> {
+        quick::code(self.as_bytes(), self.byte_of(at)).and_then(|(code, _)| char::from_u32(code))
     }
 
     /// In bytes.

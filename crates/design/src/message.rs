@@ -101,19 +101,25 @@ pub(crate) enum Scale {
 }
 
 impl Scale {
-    const ALL: [Self; 2] = [Self::Huge, Self::Large];
-
     pub(crate) const fn icon(self) -> i32 {
         self as i32 * Icon::SIZE
     }
 
-    /// The largest one for a picture over some words, and what is left then over it and under them. `size` is how tall
-    /// the picture is, and `room` what the words leave.
-    pub(crate) fn over(room: i32, size: impl Fn(Self) -> i32) -> Option<(Self, i32)> {
-        let left = |scale| room - size(scale) - AIR;
+    /// The largest one for a picture over some words, and what is left then over it and under them. `huge` and `large`
+    /// are how tall the picture is, and `room` is what the words leave.
+    pub(crate) const fn over(room: i32, huge: i32, large: i32) -> Option<(Self, i32)> {
         // A huge one that is close to the title looks as if it did not fit.
-        let least = |scale| if scale == Self::Huge { 5 } else { 0 };
-        Self::ALL.into_iter().map(|scale| (scale, left(scale))).find(|(scale, left)| *left >= least(*scale))
+        if room - huge - AIR >= 5 {
+            Some((Self::Huge, room - huge - AIR))
+        } else if room - large - AIR >= 0 {
+            Some((Self::Large, room - large - AIR))
+        } else {
+            None
+        }
+    }
+
+    pub(crate) const fn over_icon(room: i32) -> Option<(Self, i32)> {
+        Self::over(room, Self::Huge.icon(), Self::Large.icon())
     }
 
     pub(crate) fn draw(self, canvas: &mut Canvas<'_>, drawing: &Drawing<'_>, x: i32, y: i32) {
@@ -139,6 +145,18 @@ enum Happens {
     Ended(Ending, Option<Scene>),
 }
 
+/// A picture as large as it is drawn.
+struct Fitted<'a> {
+    picture: Picture<'a>,
+    scale: Scale,
+    size: (i32, i32),
+    /// Its middle is in the middle of this, and in this row.
+    place: Area,
+    middle: i32,
+    /// What is left for the words.
+    words: Area,
+}
+
 impl Picture<'_> {
     /// In a place that is this wide and this tall. The dolphin takes what there is, and all else is as large as it is.
     fn size(&self, scale: Scale, (room, tall): (i32, i32)) -> (i32, i32) {
@@ -157,14 +175,27 @@ impl Picture<'_> {
         }
     }
 
-    /// This one, and then what says it in less room, when there is not enough for it.
-    fn or_smaller(&self) -> impl Iterator<Item = Self> {
-        let smaller = match self {
+    /// What says it in less room, when there is not enough for it.
+    const fn smaller(&self) -> Option<Self> {
+        match self {
             Self::Hold(hold) => Some(hold.small(false)),
             Self::Holding(hold) => Some(hold.small(true)),
             _ => None,
-        };
-        [Some(*self), smaller].into_iter().flatten()
+        }
+    }
+
+    /// How much of the display it takes beside the words.
+    fn width_beside(&self, scale: Scale, moves: bool) -> i32 {
+        let is_huge = scale == Scale::Huge;
+        match self {
+            // It ends in its water, and that is as wide as its place.
+            Self::Dolphin | Self::Act(_) => if is_huge { 44 } else { 36 },
+            // It has its air in it, and the words stay clear of it.
+            Self::Hold(_) | Self::Holding(_) => Hold::WIDTH + 3,
+            // What moves needs some room on each side.
+            _ if moves => if is_huge { 44 } else { 32 },
+            _ => (if is_huge { 40 } else { 28 }).max(self.size(scale, (0, 0)).0 + 6),
+        }
     }
 
     /// What goes on, or how it ended, where the picture says so.
@@ -182,16 +213,8 @@ impl Picture<'_> {
         })
     }
 
-    /// It is as large as [`Self::size`] says. Its middle is in the middle of `place`, and in this row.
-    fn draw(
-        &self,
-        canvas: &mut Canvas<'_>,
-        scale: Scale,
-        place: Area,
-        middle: i32,
-        (width, height): (i32, i32),
-        progress: Option<Progress>,
-    ) {
+    fn draw(&self, canvas: &mut Canvas<'_>, fitted: &Fitted<'_>, place: Area, progress: Option<Progress>) {
+        let (scale, middle, (width, height)) = (fitted.scale, fitted.middle, fitted.size);
         let area = Area::new(place.center(width, height).x, middle - height / 2, width, height);
         let Area { x, y, .. } = area;
         match (self.happens(progress), self) {
@@ -212,25 +235,49 @@ impl Picture<'_> {
     }
 }
 
-impl Message<'_> {
+/// Bold words with others under them.
+struct Words<'a> {
+    heading: &'a str,
+    body: Label<'a>,
+}
+
+impl<'a> Words<'a> {
+    /// The words of a message.
+    fn told(canvas: &mut Canvas<'_>, heading: &'a str, body: &'a str) -> Self {
+        // "For 1 h" is not "for 8 h".
+        canvas.aim_with_words(heading);
+        canvas.aim_with_words(body);
+        Self { heading, body: body.into() }
+    }
+
+    #[inline(never)]
+    fn tall(&self, width: i32) -> i32 {
+        (count_lines(self.heading, width, Weight::Bold) + self.body.lines(width, Weight::Regular)) * LINE
+    }
+
+    #[inline(never)]
+    fn draw(&self, canvas: &mut Canvas<'_>, mut area: Area, align: Align) {
+        canvas.write_down(self.heading.into(), &mut area, align, Weight::Bold);
+        canvas.write_target(self.body, area, align, Weight::Regular);
+    }
+}
+
+impl<'a> Message<'a> {
     #[inline(never)]
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
-        // "For 1 h" is not "for 8 h".
-        [self.heading, self.body].into_iter().for_each(|words| canvas.aim_with_words(words));
+        let words = Words::told(canvas, self.heading, self.body);
         match self.picture {
-            Picture::Number(_) | Picture::Rings(_) | Picture::Pins(_) => self.draw_under(canvas),
-            _ => self.draw_about(self.body.into(), false, canvas),
+            Picture::Number(_) | Picture::Rings(_) | Picture::Pins(_) => self.draw_under(&words, canvas),
+            _ => self.draw_about(&words, false, canvas),
         }
     }
 
     /// With the picture over the words, across the whole display, whichever way it is held.
-    fn draw_under(&self, canvas: &mut Canvas<'_>) {
+    fn draw_under(&self, words: &Words<'_>, canvas: &mut Canvas<'_>) {
         const LEAST: i32 = 4;
         let mut area = canvas.area();
         self.draw_progress(canvas, &mut area);
-        let words = area.inset(Self::edge(canvas.is_portrait()), 0);
-        let lines = |words, weight| count_lines(words, area.width - 2, weight) * LINE;
-        let tall = lines(self.heading, Weight::Bold) + lines(self.body, Weight::Regular);
+        let tall = words.tall(area.width - 2);
         let room = area.height - tall - if tall > 0 { LEAST } else { 0 };
         let mut picture = 0;
         match self.picture {
@@ -263,10 +310,9 @@ impl Message<'_> {
         }
         let left = (room - picture).max(0);
         let above = (left + 1) / 2 + picture + if picture > 0 && tall > 0 { LEAST } else { 0 };
-        let mut words = Area { y: words.y + above, height: words.height - above, ..words };
-        let heading = canvas.write_lines(self.heading, words, Align::Center, Weight::Bold);
-        words.take_top(heading * LINE);
-        canvas.write_lines(self.body, words, Align::Center, Weight::Regular);
+        let mut under = area.inset(Self::edge(canvas.is_portrait()), 0);
+        (under.y, under.height) = (under.y + above, under.height - above);
+        words.draw(canvas, under, Align::Center);
     }
 
     pub(crate) fn draw_progress(&self, canvas: &mut Canvas<'_>, area: &mut Area) {
@@ -289,81 +335,72 @@ impl Message<'_> {
         if portrait { 1 } else { 2 }
     }
 
-    /// With this in the place of its body. `is_found` is for what was found just now.
-    fn draw_about(&self, body: Label<'_>, is_found: bool, canvas: &mut Canvas<'_>) {
-        let lines = |width| count_lines(self.heading, width, Weight::Bold) + body.lines(width, Weight::Regular);
-        // Without a picture over them, the words are in the middle of their height.
-        let words = |canvas: &mut Canvas<'_>, mut area: Area, align, is_under: bool| {
-            if !is_under {
-                area.take_top((area.height - lines(area.width) * LINE).max(0) / 2);
-            }
-            let heading = canvas.write_lines(self.heading, area, align, Weight::Bold);
-            area.take_top(heading * LINE);
-            canvas.write_target(body, area, align, Weight::Regular);
-        };
-        let draw =
-            |canvas: &mut Canvas<'_>, picture: Picture<'_>, scale, place: Area, middle: i32, size: (i32, i32)| {
-                // Nothing that moves touches the words, or the edge of the display.
-                let place = place.inset(3, 0);
-                picture.draw(canvas, scale, place, middle, size, self.progress);
-                if is_found {
-                    scene::shine(canvas, scale, place, middle);
-                }
-            };
-        let mut area = canvas.area();
+    /// The words matter more than the picture, so a long text gets its place. `is_found` is for what was found just now.
+    fn draw_about(&self, words: &Words<'_>, is_found: bool, canvas: &mut Canvas<'_>) {
+        let (mut area, portrait) = (canvas.area(), canvas.is_portrait());
         self.draw_progress(canvas, &mut area);
-        // The words matter more than the picture, so a long text gets its place.
-        let alone = area.inset(Self::edge(canvas.is_portrait()), 0);
-        if canvas.is_portrait() {
-            let room = area.height - lines(alone.width) * LINE;
-            let wide = area.width;
-            let size = |picture: &Picture<'_>, scale| picture.size(scale, (wide, room - AIR));
-            let fitting = self.picture.or_smaller().find_map(|picture| {
-                let (scale, left) = Scale::over(room, |scale| size(&picture, scale).1)?;
-                Some((picture, scale, left))
-            });
-            let Some((picture, scale, left)) = fitting else {
-                return words(canvas, alone, Align::Center, false);
-            };
-            let size = size(&picture, scale);
-            let height = size.1;
-            let place = area.take_top(above(left) + height + AIR);
-            let middle = place.y + above(left) + height / 2;
-            draw(canvas, picture, scale, Area { height: place.height - 1, ..place }, middle, size);
-            return words(canvas, Area { x: alone.x, width: alone.width, ..area }, Align::Center, true);
+        let align = if portrait { Align::Center } else { Align::Left };
+        let fitted = if portrait { self.over(words, area) } else { self.beside(words, area) };
+        let mut under = area.inset(Self::edge(portrait), 0);
+        if let Some(fitted) = &fitted {
+            // Nothing that moves touches the words, or the edge of the display.
+            let place = fitted.place.inset(3, 0);
+            fitted.picture.draw(canvas, fitted, place, self.progress);
+            if is_found {
+                scene::shine(canvas, fitted.scale, place, fitted.middle);
+            }
+            under = fitted.words;
         }
-        // The words begin at the same place on every screen of a kind. A picture gives way before they are close to the
-        // lines over and under them, and before it breaks what the heading says.
-        for picture in self.picture.or_smaller() {
+        // Without a picture over them, the words are in the middle of their height.
+        if fitted.is_none() || !portrait {
+            under.take_top((under.height - words.tall(under.width)).max(0) / 2);
+        }
+        words.draw(canvas, under, align);
+    }
+
+    /// The picture over the words.
+    fn over(&self, words: &Words<'_>, mut area: Area) -> Option<Fitted<'a>> {
+        let alone = area.inset(Self::edge(true), 0);
+        let room = area.height - words.tall(alone.width);
+        let size = |picture: &Picture<'_>, scale| picture.size(scale, (area.width, room - AIR));
+        let mut next = Some(self.picture);
+        while let Some(picture) = next {
+            if let Some((scale, left)) = Scale::over(room, size(&picture, Scale::Huge).1, size(&picture, Scale::Large).1) {
+                let size = size(&picture, scale);
+                let place = area.take_top(above(left) + size.1 + AIR);
+                let middle = place.y + above(left) + size.1 / 2;
+                let (place, words) =
+                    (Area { height: place.height - 1, ..place }, Area { x: alone.x, width: alone.width, ..area });
+                return Some(Fitted { picture, scale, size, place, middle, words });
+            }
+            next = picture.smaller();
+        }
+        None
+    }
+
+    /// The picture before the words. They begin at the same place on every screen of a kind. A picture gives way before
+    /// they are close to the lines over and under them, and before it breaks what the heading says.
+    fn beside(&self, words: &Words<'_>, area: Area) -> Option<Fitted<'a>> {
+        let mut next = Some(self.picture);
+        while let Some(picture) = next {
             let moves = picture.happens(self.progress).is_some();
-            let wide = |scale| match (picture, scale) {
-                // It ends in its water, and that is as wide as its place.
-                (Picture::Dolphin | Picture::Act(_), Scale::Huge) => 44,
-                (Picture::Dolphin | Picture::Act(_), Scale::Large) => 36,
-                // It has its air in it, and the words stay clear of it.
-                (Picture::Hold(_) | Picture::Holding(_), _) => Hold::WIDTH + 3,
-                // What moves needs some room on each side.
-                (_, Scale::Huge) if moves => 44,
-                (_, Scale::Large) if moves => 32,
-                _ => (if scale == Scale::Huge { 40 } else { 28 }).max(picture.size(scale, (0, 0)).0 + 6),
-            };
-            let title = |scale| count_lines(self.heading, area.width - wide(scale) - 2, Weight::Bold);
-            let least_title = title(Scale::Large);
-            for scale in Scale::ALL {
-                let mut beside = area;
-                let place = beside.take_left(wide(scale));
+            for scale in [Scale::Huge, Scale::Large] {
+                let (mut beside, is_huge) = (area, scale == Scale::Huge);
+                let place = beside.take_left(picture.width_beside(scale, moves));
                 let size = picture.size(scale, (place.width, area.height));
                 beside.width -= 2;
-                let tall = lines(beside.width) * LINE;
-                let least = if scale == Scale::Huge { (tall + LINE).max(36) } else { tall };
-                if area.height < size.1.max(least) || title(scale) > least_title {
-                    continue;
+                let tall = words.tall(beside.width);
+                let title = |width| count_lines(words.heading, width, Weight::Bold);
+                let has_room = area.height >= size.1.max(if is_huge { (tall + LINE).max(36) } else { tall });
+                let least = area.width - picture.width_beside(Scale::Large, moves) - 2;
+                if has_room && !(is_huge && title(beside.width) > title(least)) {
+                    let middle = place.y + place.height / 2;
+                    return Some(Fitted { picture, scale, size, place, middle, words: beside });
                 }
-                draw(canvas, picture, scale, place, place.y + place.height / 2, size);
-                return words(canvas, beside, Align::Left, false);
             }
+            next = picture.smaller();
         }
-        words(canvas, alone, Align::Left, false);
+        None
     }
 }
 
@@ -397,22 +434,16 @@ impl Progress {
 impl Journey<'_> {
     #[inline(never)]
     pub(crate) fn draw_here(&self, canvas: &mut Canvas<'_>) {
-        [self.heading, self.body].into_iter().for_each(|words| canvas.aim_with_words(words));
-        let portrait = canvas.is_portrait();
+        let words = Words::told(canvas, self.heading, self.body);
         let mut area = canvas.area().inset(2, 0);
-        let lines = |words, weight| count_lines(words, area.width, weight) * LINE;
-        let words = lines(self.heading, Weight::Bold) + lines(self.body, Weight::Regular);
         // In portrait there is more room than any leap needs. In landscape a dot stays over the line at the foot.
-        let (most, air) = if portrait { (60, 6) } else { (area.height, 1) };
-        let way = area.take_top((area.height - words - air - 1).min(most));
+        let (most, air) = if canvas.is_portrait() { (60, 6) } else { (area.height, 1) };
+        let way = area.take_top((area.height - words.tall(area.width) - air - 1).min(most));
         let age = canvas.frame.moment.age;
         let percent = canvas.glide(Part::Percent, i32::from(self.percent), RUNS).clamp(0, 100) as u8;
         motion::travel(&mut canvas.part(way), percent, age);
         area.take_top(air);
-        let align = Align::Center;
-        let taken = canvas.write_lines(self.heading, area, align, Weight::Bold);
-        area.take_top(taken * LINE);
-        canvas.write_lines(self.body, area, align, Weight::Regular);
+        words.draw(canvas, area, Align::Center);
     }
 }
 
@@ -450,10 +481,7 @@ impl Question<'_> {
     #[inline(never)]
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
         let Self { icon, thing, words, by, answers, selected } = *self;
-        let about = About { icon, thing, words, by, note: None, is_found: false };
-        draw_choice(canvas, about, answers.len(), selected, &|at| {
-            answers.get(at).map(|answer| if at == 0 { *answer } else { answer.commits() })
-        });
+        About { icon, thing, words, by, note: None, is_found: false }.draw_choice(canvas, answers, selected);
     }
 }
 
@@ -462,8 +490,7 @@ impl Found<'_> {
     #[inline(never)]
     pub(crate) fn draw(&self, note: Option<&str>, canvas: &mut Canvas<'_>) {
         let Self { icon, thing, actions, selected } = *self;
-        let about = About { icon, thing, words: "", by: "", note, is_found: true };
-        draw_choice(canvas, about, actions.len(), selected, &|at| actions.get(at).copied());
+        About { icon, thing, words: "", by: "", note, is_found: true }.draw_choice(canvas, actions, selected);
     }
 }
 
@@ -486,7 +513,8 @@ impl About<'_> {
         if is_torn { Weight::Regular } else { Label::from(self.thing).weight(width, lines) }
     }
 
-    fn shine(&self, canvas: &mut Canvas<'_>, scale: Scale, place: Area, middle: i32) {
+    fn draw_icon(&self, canvas: &mut Canvas<'_>, scale: Scale, place: Area, top: i32, middle: i32) {
+        scale.draw(canvas, self.icon.drawing(), place.x + (place.width - scale.icon()) / 2, top);
         if self.is_found {
             // It touches neither the words nor the edge of the display.
             scene::shine(canvas, scale, place.inset(3, 0), middle);
@@ -498,9 +526,8 @@ impl About<'_> {
         const AIR: i32 = 4;
         let mut area = canvas.area();
         let ground = area.take_left(28);
-        let place = ground.center(Scale::Large.icon(), Scale::Large.icon());
-        Scale::Large.draw(canvas, self.icon.drawing(), place.x, place.y);
-        self.shine(canvas, Scale::Large, ground, ground.y + ground.height / 2);
+        let top = ground.center(0, Scale::Large.icon()).y;
+        self.draw_icon(canvas, Scale::Large, ground, top, ground.y + ground.height / 2);
         area.width -= 2;
         let thing = Label::from(self.thing);
         let under = i32::from(!note.is_empty());
@@ -529,11 +556,8 @@ impl About<'_> {
         }
         if self.words.is_empty() && self.by.is_empty() && self.note.is_none() {
             let picture = Picture::Icon(self.icon);
-            return Message { picture, heading: "", body: "", progress: None }.draw_about(
-                self.thing.into(),
-                self.is_found,
-                canvas,
-            );
+            let words = Words { heading: "", body: self.thing.into() };
+            return Message { picture, heading: "", body: "", progress: None }.draw_about(&words, self.is_found, canvas);
         }
         canvas.aim_with_words(self.words);
         canvas.frame.said.aim_with(self.by);
@@ -552,12 +576,10 @@ impl About<'_> {
         let weight = if self.note.is_some() { self.weight(area.width, most) } else { thing.weight(area.width, most) };
         let lines = thing.lines_up_to(most, area.width, weight);
         let left = area.height - (lines + words + by) * LINE;
-        let scale = if portrait { Scale::over(left, Scale::icon) } else { None };
+        let scale = if portrait { Scale::over_icon(left) } else { None };
         if let Some((scale, left)) = scale {
-            let top = above(left);
-            scale.draw(canvas, self.icon.drawing(), (canvas.width() - scale.icon()) / 2, top);
-            let ground = area.take_top(top + scale.icon() + AIR);
-            self.shine(canvas, scale, ground, top + scale.icon() / 2);
+            let ground = area.take_top(above(left) + scale.icon() + AIR);
+            self.draw_icon(canvas, scale, ground, above(left), above(left) + scale.icon() / 2);
         } else {
             area.take_top(left.max(0) / 2);
         }
@@ -573,32 +595,28 @@ impl About<'_> {
         canvas.write_target(thing, area.take_top(lines * LINE), align, weight);
         canvas.write_lines(under, area, align, Weight::Regular);
     }
-}
 
-/// A thing, with what can be done under it, one to a row.
-fn draw_choice<'a>(
-    canvas: &mut Canvas<'_>,
-    about: About<'_>,
-    count: usize,
-    selected: usize,
-    action: &dyn Fn(usize) -> Option<Action<'a>>,
-) {
-    let mut area = canvas.area();
-    let height = count as i32 * ROW;
-    // The air over the first answer goes when that gives the name one more line.
-    let over = i32::from((area.height - height) % LINE == LINE - 1);
-    let answers = area.take_bottom(height - over);
-    canvas.frame.said.is_answered = true;
-    about.draw(&mut canvas.part(area));
-    let mut canvas = canvas.part(answers);
-    let mut draw = |at: usize| {
-        let place = Area::new(0, at as i32 * ROW - over, answers.width, ROW);
-        if let Some(action) = action(at) {
-            Row::answer(action).draw(&mut canvas.part(place), at == selected);
+    /// The thing, with what can be done under it, one to a row.
+    fn draw_choice(&self, canvas: &mut Canvas<'_>, actions: &[Action<'_>], selected: usize) {
+        let (mut area, count) = (canvas.area(), actions.len());
+        let height = count as i32 * ROW;
+        // The air over the first answer goes when that gives the name one more line.
+        let over = i32::from((area.height - height) % LINE == LINE - 1);
+        let answers = area.take_bottom(height - over);
+        canvas.frame.said.is_answered = true;
+        self.draw(&mut canvas.part(area));
+        let mut canvas = canvas.part(answers);
+        for step in 0..count {
+            // The selected one comes last, because all of the others decide what OK may do.
+            let last = if step + 1 == count { selected } else { step + 1 };
+            let at = if step < selected { step } else { last };
+            if let Some(action) = actions.get(at) {
+                // The first answer to a question is the safe one.
+                let action = if at == 0 || self.is_found { *action } else { action.commits() };
+                let place = Area::new(0, at as i32 * ROW - over, answers.width, ROW);
+                Row::answer(action).draw(&mut canvas.part(place), at == selected);
+            }
         }
-    };
-    // The selected one comes last, because all of the others decide what OK may do.
-    (0..count).filter(|at| *at != selected).for_each(&mut draw);
-    draw(selected);
-    canvas.move_cursor();
+        canvas.move_cursor();
+    }
 }

@@ -84,8 +84,9 @@ impl Weight {
         quick::width(text.as_bytes(), self.hand())
     }
 
-    pub(crate) fn width_of(self, letter: char) -> i32 {
-        quick::wide(letter.into(), self.hand())
+    /// The same for the letter with this code.
+    pub(crate) fn width_of(self, code: u32) -> i32 {
+        quick::wide(code, self.hand())
     }
 }
 
@@ -321,6 +322,16 @@ pub(crate) fn count_lines(text: &str, room: i32, weight: Weight) -> i32 {
     lay_up_to(text.as_bytes(), 0, room, weight, Break::Words, TOO_MANY) as i32
 }
 
+/// How many lines a text takes, and how wide the widest of them is.
+#[inline(never)]
+pub(crate) fn extent(text: &str, room: i32, weight: Weight) -> (i32, i32) {
+    let (mut count, mut widest) = (0, 0);
+    for line in wrap(text, room, weight) {
+        (count, widest) = (count + 1, weight.width(line).max(widest));
+    }
+    (count, widest)
+}
+
 /// Whether all of it can be read in this many lines, wherever they break.
 pub(crate) fn fits(text: &str, room: i32, lines: i32, weight: Weight) -> bool {
     let lines = lines.max(0) as usize;
@@ -518,7 +529,7 @@ impl Canvas<'_> {
     }
 
     /// One letter, with its capitals from this row on.
-    fn letter(&mut self, code: u32, x: i32, y: i32, weight: Weight) {
+    pub(crate) fn letter(&mut self, code: u32, x: i32, y: i32, weight: Weight) {
         let letter = quick::draw(code, weight == Weight::Bold);
         if letter.is_unknown {
             self.worsen(Fit::Shortened);
@@ -621,6 +632,12 @@ impl Canvas<'_> {
             }
         }
         most
+    }
+
+    /// Writes at the top of an area, and leaves what is under that.
+    pub(crate) fn write_down(&mut self, label: Label<'_>, area: &mut Area, align: Align, weight: Weight) {
+        let lines = self.write_label(label, *area, align, weight);
+        area.take_top(lines * LINE);
     }
 
     pub(crate) fn write_label(&mut self, label: Label<'_>, area: Area, align: Align, weight: Weight) -> i32 {
@@ -788,33 +805,6 @@ impl Canvas<'_> {
         }
     }
 }
-
-/// OLD.
-#[derive(Clone)]
-pub(crate) struct Letters<'a> {
-    text: &'a str,
-    at: usize,
-}
-pub(crate) const fn letters(text: &str) -> Letters<'_> {
-    letters_from(text, 0)
-}
-pub(crate) const fn letters_from(text: &str, at: usize) -> Letters<'_> {
-    Letters { text, at }
-}
-pub(crate) fn only_letters(text: &str) -> impl Iterator<Item = char> + Clone {
-    letters(text).map(|(_, letter)| letter)
-}
-impl Iterator for Letters<'_> {
-    type Item = (usize, char);
-
-    fn next(&mut self) -> Option<(usize, char)> {
-        let (code, next) = quick::code(self.text.as_bytes(), self.at)?;
-        let at = self.at;
-        self.at = next;
-        Some((at, char::from_u32(code)?))
-    }
-}
-// OLD
 
 #[cfg(test)]
 mod tests {
