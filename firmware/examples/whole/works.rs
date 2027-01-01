@@ -8,7 +8,7 @@ use core::{
     future::pending,
     marker::PhantomData,
     mem::MaybeUninit,
-    pin::Pin,
+    pin::{Pin, pin},
     task::{Context, Poll},
 };
 

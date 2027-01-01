@@ -180,7 +180,7 @@ impl Piece {
         for (at, file) in lines.into_iter().filter(|(at, _)| *at < end) {
             if let Some(other) = of(&file).filter(|other| other.name != self.name) {
                 let function = function_at(program, at)?;
-                if !is_outlined(&function) {
+                if !is_outlined(&function) && !is_made_for(&function, &file, &workspace.root) {
                     of_others.insert(file, (&other.name, function));
                 }
             } else {
@@ -206,6 +206,13 @@ fn is_outlined(function: &str) -> bool {
     function.starts_with("OUTLINED_FUNCTION")
 }
 
+/// One of another file that was made for something in this one, such as what drops it. Who has that here has the same for
+/// something else, and the compiler keeps one of the two. What it was made for would be here itself.
+fn is_made_for(function: &str, file: &str, root: &Path) -> bool {
+    let (written, made_for) = function.split_once("::<").unwrap_or((function, ""));
+    module(root, file).is_some_and(|module| made_for.contains(&module) && !written.contains(&module))
+}
+
 /// Where the firmware has code of a piece, by the function that it is in, with who called that.
 pub fn past_the_gate(pieces: &[Piece], from: &From<'_>) -> Result<Vec<String>, Box<dyn Error>> {
     let From { workspace, whole, base, .. } = *from;
@@ -224,10 +231,7 @@ pub fn past_the_gate(pieces: &[Piece], from: &From<'_>) -> Result<Vec<String>, B
         if is_outlined(&function) {
             return None;
         }
-        // One that was made for something in this file, and the firmware has the same for something else. The compiler keeps
-        // one of the two. If the firmware had what it was made for, that would be here itself.
-        let made_for = name.split_once("::<").map_or("", |(_, made_for)| made_for);
-        if first > 0 && module(&workspace.root, &file).is_some_and(|module| made_for.contains(&module)) {
+        if is_made_for(&name, &file, &workspace.root) {
             return None;
         }
         let who: BTreeSet<_> = match whole.with(&function) {
@@ -244,13 +248,18 @@ pub fn past_the_gate(pieces: &[Piece], from: &From<'_>) -> Result<Vec<String>, B
     Ok(calls.collect())
 }
 
-/// How the names of what is in this file start, such as `oxiflipper_theme::old::`.
+/// What the names of all that is in this file have, such as `oxiflipper_theme::old::`. What is no library is in programs of
+/// many names, so there it begins behind that.
 fn module(root: &Path, file: &str) -> Option<String> {
     let (package, path) = file.split_once("/src/")?;
-    let manifest = fs::read_to_string(root.join(package).join("Cargo.toml")).ok()?;
+    let folder = root.join(package);
+    let path = path.strip_suffix(".rs")?.replace('/', "::");
+    if !folder.join("src/lib.rs").exists() {
+        return Some(format!("::{path}::"));
+    }
+    let manifest = fs::read_to_string(folder.join("Cargo.toml")).ok()?;
     let name = manifest.lines().find_map(|line| line.strip_prefix("name = \"")?.strip_suffix('"'))?;
-    let package = name.replace('-', "_");
-    Some(format!("{package}::{}::", path.strip_suffix(".rs")?.replace('/', "::")))
+    Some(format!("{}::{path}::", name.replace('-', "_")))
 }
 
 fn end_of(program: &[u8]) -> Result<u64, Box<dyn Error>> {

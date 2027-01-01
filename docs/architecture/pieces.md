@@ -62,7 +62,7 @@ Name files that do things. One with types that others have too is no good, becau
 
 - **A way past the gate:** the firmware has code of a file that a piece owns. It says which function, and who calls it. Also what the compiler wrote into another function is found, by the lines that it has for a debugger.
 - **A `static` that is written to,** with its name.
-- **A piece in a piece:** it has code of a file that another one owns. Whoever needs both asks for one after the other.
+- **A piece in a piece:** it has code of a file that another one owns. Whoever needs both asks for one after the other. A function of another file that was only made for something in that one does not count, such as what drops it: of two with the same bytes the compiler keeps one, with the name of either.
 - **A piece that is not the same wherever it is:** each is linked at two addresses, and one moved to the other has to be the other, to the byte.
 - **A firmware that is not the one that the pieces were linked against.** The last link has to be the first, but for the places that were filled in.
 
