@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_design::Line;
 use oxiflipper_kit::{Both, Language};
 use oxiflipper_modules::Bytes;
 use oxiflipper_ports::{
@@ -7,7 +8,9 @@ use oxiflipper_ports::{
     mods::{Refusal, Trouble},
 };
 use oxiflipper_storage::{Error, File};
+use oxiflipper_trash::measure;
 
+use super::DATA;
 use crate::package;
 
 /// How the file of a mod ends, and that of a script.
@@ -97,4 +100,14 @@ pub(super) fn both(text: Both<&str>, language: Language) -> &str {
         Language::English => text.english,
         Language::Portuguese => text.portuguese,
     }
+}
+
+/// How much is in the folder of a mod. None when there is nothing.
+pub(super) async fn file_bytes(files: &mut Files<'_>, folder: &str) -> Option<u32> {
+    if folder.is_empty() {
+        return None;
+    }
+    let home = Line::from_format(format_args!("{DATA}/{folder}"));
+    let all = measure(files, home.as_str(), &mut |_| {}).await.ok()?;
+    (all.files > 0).then(|| u32::try_from(all.bytes).unwrap_or(u32::MAX))
 }

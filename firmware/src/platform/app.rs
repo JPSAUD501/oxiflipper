@@ -27,11 +27,11 @@ use oxiflipper_kit::{
 use oxiflipper_parts::identity::Serial;
 use oxiflipper_ports::{
     Clock, Keys, Store,
-    mods::{Answer, Next, Refusal, Trouble},
+    mods::{Next, Refusal, Trouble},
 };
 use oxiflipper_sandbox::{
-    Allowed, Bell, Counters, Door, Drawer, Errand, Facts, Folder, Guest, Keeper, Listing, Machine, Numbers, Opening,
-    Screen, Slots, Sorter, Tally, Visit, Window, World, apart, run,
+    Allowed, Bell, Counters, Done, Door, Drawer, Errand, Facts, Folder, Guest, Keeper, Listing, Machine, Numbers,
+    Opening, Screen, Slots, Sorter, Tally, Visit, Window, World, apart, run,
 };
 use oxiflipper_services::{battery::Reading, glow, log::Level};
 
@@ -232,7 +232,7 @@ impl Machine for &'static Host {
         self.around.seldom.list(listing)
     }
 
-    fn errand(&self, errand: Errand<'_>) -> impl Future<Output = Option<Result<Answer, Trouble>>> {
+    fn errand(&self, errand: Errand<'_>) -> impl Future<Output = Option<Result<Done, Trouble>>> {
         self.around.seldom.errand(errand)
     }
 

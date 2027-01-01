@@ -87,18 +87,20 @@ impl<'a> Wanted<'a> {
         }))
     }
 
-    fn rules(&self) -> &dyn Rules {
-        match self {
-            Self::KeepSending(ask) => ask,
-            Self::Air(ask) => ask,
-            Self::Nfc(ask) => ask,
-            Self::Rfid(ask) => ask,
-            Self::ContactKey(ask) => ask,
-            Self::Wired(ask) => ask,
-            Self::OneWire(ask) => ask,
-            Self::Bluetooth(ask) => ask,
-            Self::Computer(ask) => ask,
-        }
+    /// None is what [`of`](Self::of) never gives for these drivers, so they have no code for the rules of others.
+    fn rules<H: Drivers>(&self) -> Option<&dyn Rules> {
+        Some(match self {
+            Self::KeepSending(ask) if const { H::CAN.has(Can::SENDS) } => ask,
+            Self::Air(ask) if const { H::CAN.has(Can::AIR) } => ask,
+            Self::Nfc(ask) if const { H::CAN.has(Can::NFC) } => ask,
+            Self::Rfid(ask) if const { H::CAN.has(Can::RFID) } => ask,
+            Self::ContactKey(ask) if const { H::CAN.has(Can::CONTACT_KEY) } => ask,
+            Self::Wired(ask) if const { H::CAN.has(Can::WIRED) } => ask,
+            Self::OneWire(ask) if const { H::CAN.has(Can::ONE_WIRE) } => ask,
+            Self::Bluetooth(ask) if const { H::CAN.has(Can::BLUETOOTH) } => ask,
+            Self::Computer(ask) if const { H::CAN.has(Can::COMPUTER) } => ask,
+            _ => return None,
+        })
     }
 
     /// The driver gets it now.
@@ -110,7 +112,7 @@ impl<'a> Wanted<'a> {
     }
 
     /// The driver did it.
-    fn is_done(&self, guard: &mut Guard) {
+    fn is_done(&self, rules: &dyn Rules, guard: &mut Guard) {
         match self {
             // It takes the place of the chip that the device was.
             Self::OneWire(WireUse::Open(_)) => return guard.stop(Part::OneWire),
@@ -119,7 +121,7 @@ impl<'a> Wanted<'a> {
             Self::ContactKey(ask) => guard.key = ask.after,
             _ => {}
         }
-        guard.done(self.rules());
+        guard.done(rules);
         match self {
             Self::Wired(Wired::OpenSerial(port, ways, _)) => guard.port(*port, *ways != Ways::Hears),
             Self::Wired(Wired::Close(port)) => guard.port(*port, false),
@@ -162,13 +164,14 @@ async fn drive<H: Drivers>(
     wanted: &Wanted<'_>,
     to: &mut Writer<'_>,
 ) -> Result<(), Refusal> {
-    let verdict = window.guard().check(wanted.rules(), None);
+    let rules = wanted.rules::<H>().ok_or(Refusal::NotPossible)?;
+    let verdict = window.guard().check(rules, None);
     match verdict {
         Some(verdict) => verdict?,
         None => {
             let press = window.press().await;
             // By now the lock may be there.
-            window.guard().check(wanted.rules(), Some(press)).unwrap_or(Err(Refusal::NotPossible))?;
+            window.guard().check(rules, Some(press)).unwrap_or(Err(Refusal::NotPossible))?;
         }
     }
     wanted.begins(&mut window.guard());
@@ -183,7 +186,7 @@ async fn drive<H: Drivers>(
         Wanted::Bluetooth(ask) => only!(Can::BLUETOOTH, drivers.bluetooth(ask, to)),
         Wanted::Computer(ask) => only!(Can::COMPUTER, computer(window, drivers, ask, to)),
     }?;
-    wanted.is_done(&mut window.guard());
+    wanted.is_done(rules, &mut window.guard());
     Ok(())
 }
 

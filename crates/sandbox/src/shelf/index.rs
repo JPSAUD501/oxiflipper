@@ -10,7 +10,7 @@ use oxiflipper_ports::{
 use oxiflipper_storage::{Error, File, Stamp};
 use oxiflipper_trash::{Seen, Walk};
 
-use super::{APPS, Machine, file, make::Listing, path, record::Record};
+use super::{APPS, file, path, record::Record};
 
 pub(super) const FILE: &str = "/ext/.mods/list";
 pub(super) const RAW: &str = "/ext/.mods/list.new";
@@ -102,31 +102,25 @@ impl Index {
         self.count = None;
     }
 
-    /// How many there are, after it made the list again if it has to.
-    pub async fn count(&mut self, card: &dyn Card, machine: &impl Machine) -> Result<u16, Trouble> {
+    /// How many there are. An error is what tells this state of the folder from another, for a [`Listing`](super::Listing),
+    /// because the list is of another one.
+    pub async fn count(&mut self, card: &dyn Card, language: Language) -> Result<Result<u16, [u8; 32]>, Trouble> {
         if let Some(count) = self.count {
-            return Ok(count);
+            return Ok(Ok(count));
         }
         let mut files = Files::new(card);
-        let language = machine.language();
         let (mut mods, mut digest) = (Mods::new(), Digest::new(language));
         while let Some((path, bytes, modified)) = mods.next(&mut files).await.map_err(file::trouble)? {
             digest.add(path, bytes, modified);
         }
         let digest = digest.0.finish();
-        let count = match read_head(&mut files, &digest).await.map_err(file::trouble)? {
-            Some(count) => count,
-            None => {
-                let mut sorter = machine.room().ok_or(Trouble::Failed)?;
-                let listing = Listing { card, language, sorter: &mut sorter, digest: &digest };
-                let count = machine.list(listing).await.unwrap_or(Err(Trouble::Failed));
-                // It is only there for this.
-                let _ = files.delete(path(RAW).map_err(file::trouble)?).await;
-                count?
-            }
-        };
+        self.count = read_head(&mut files, &digest).await.map_err(file::trouble)?;
+        Ok(self.count.ok_or(digest))
+    }
+
+    /// Somebody made the list, and there are as many in it.
+    pub fn is_new(&mut self, count: u16) {
         self.count = Some(count);
-        Ok(count)
     }
 }
 

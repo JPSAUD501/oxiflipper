@@ -60,13 +60,13 @@ pub(super) enum Question {
     List { is_first: bool },
     Open(Wanted),
     Explain { protocol: Protocol, file: Line },
-    Errand(What),
+    Deed(Deed),
 }
 
-/// What an [`Errand`](super::Errand) is for.
+/// What is looked up of one mod or done with it, and nothing comes after that.
 #[derive(Clone)]
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the path in")]
-pub(super) enum What {
+pub(super) enum Deed {
     About(Target),
     Trust { key: Key, kin: Kin },
     Allow { key: Key, right: Right, is_allowed: bool },
@@ -114,11 +114,11 @@ impl Question {
         Some(match ask {
             Ask::Folders(_) => Self::Folders,
             Ask::List { from, .. } => Self::List { is_first: *from == 0 },
-            Ask::About { which: Which::Key(key), .. } => Self::Errand(What::About(Target::Key((*key).clone()))),
-            Ask::About { which: Which::Path(path), .. } => Self::Errand(What::About(Target::Path(Line::whole(path)?))),
-            Ask::Trust { key, kin } => Self::Errand(What::Trust { key: (*key).clone(), kin: *kin }),
+            Ask::About { which: Which::Key(key), .. } => Self::Deed(Deed::About(Target::Key((*key).clone()))),
+            Ask::About { which: Which::Path(path), .. } => Self::Deed(Deed::About(Target::Path(Line::whole(path)?))),
+            Ask::Trust { key, kin } => Self::Deed(Deed::Trust { key: (*key).clone(), kin: *kin }),
             Ask::Allow { key, right, is_allowed } => {
-                Self::Errand(What::Allow { key: (*key).clone(), right: *right, is_allowed: *is_allowed })
+                Self::Deed(Deed::Allow { key: (*key).clone(), right: *right, is_allowed: *is_allowed })
             }
             Ask::Open { key, file } => {
                 let file = match file {
@@ -128,12 +128,12 @@ impl Question {
                 Self::Open(Wanted { key: (*key).clone(), file })
             }
             Ask::Explain { protocol, file, .. } => Self::Explain { protocol: *protocol, file: Line::whole(file)? },
-            Ask::Install { from, folder, is_unsigned, .. } => Self::Errand(What::Install {
+            Ask::Install { from, folder, is_unsigned, .. } => Self::Deed(Deed::Install {
                 from: Line::whole(from)?,
                 folder: Text::whole(folder)?,
                 is_unsigned: *is_unsigned,
             }),
-            Ask::Delete { key, how, .. } => Self::Errand(What::Delete { key: (*key).clone(), how: *how }),
+            Ask::Delete { key, how, .. } => Self::Deed(Deed::Delete { key: (*key).clone(), how: *how }),
         })
     }
 }

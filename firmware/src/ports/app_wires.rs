@@ -171,7 +171,7 @@ impl AppWires {
 
     /// Goes on with what works by itself. It is polled for as long as the app is there, also while it is busy or hangs,
     /// and by the same task as all the rest here.
-    pub async fn keep(&self) {
+    pub async fn keep(&self) -> Infallible {
         poll_fn(|context| {
             self.with(|state| state.keep(context, &self.name));
             Poll::Pending

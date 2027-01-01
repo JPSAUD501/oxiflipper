@@ -107,6 +107,14 @@ pub struct Listing<'l> {
 impl Listing<'_> {
     /// Reads the start of each package, and writes the list in the order of the names.
     pub async fn make(self) -> Result<u16, Trouble> {
+        let card = self.card;
+        let made = self.write().await;
+        // It is only there for this.
+        let _ = Files::new(card).delete(path(RAW).map_err(file::trouble)?).await;
+        made
+    }
+
+    async fn write(self) -> Result<u16, Trouble> {
         let Self { card, language, sorter, digest } = self;
         let mut files = Files::new(card);
         match files.make_folder(path(OWN).map_err(file::trouble)?).await {

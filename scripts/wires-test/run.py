@@ -30,6 +30,8 @@ those of a debug probe."""
 """A made-up number whose last byte is right."""
 LONGEST = 1_000
 """For how many microseconds one may keep others waiting here. The display wants a turn each 8 ms."""
+KEY = 4_000
+"""The same for what takes a key of the person: the screen of the app is drawn once more, to see what the key does there."""
 
 
 class Wires(Console):
@@ -404,18 +406,18 @@ def greedy(trial: Wires) -> None:
 def longest(trial: Wires) -> None:
     print("How long others waited for a turn")
     trial.open()
-    for before, last in [
-        ([], "volts C3"),
-        (["drive A7 low"], "shift A7 100000 w A7 32 5 w A7 32 5 w A7 32 5 w A7 32 5 w A7 32 5 w A7 32 5"),
-        (["drive A7 low"], "shift A7 1000000 w A7 32 5 r A7 32 w A7 32 5 r A7 32 w A7 32 5 r A7 32"),
-        ([], "many A7 2048 20 once"),
-        ([], "bits A7 1000 85"),
-        ([], "stop pins"),
-        (["i2c 100000"], "talk 30 w05 r2"),
-        (["spi 1000000 8"], "swap f000f100"),
-        ([], "long"),
-        (["serial open second 115200 8N1"], "write second 1000"),
-        ([], "on"),
+    for before, last, most in [
+        ([], "volts C3", LONGEST),
+        (["drive A7 low"], "shift A7 100000 w A7 32 5 w A7 32 5 w A7 32 5 w A7 32 5 w A7 32 5 w A7 32 5", KEY),
+        (["drive A7 low"], "shift A7 1000000 w A7 32 5 r A7 32 w A7 32 5 r A7 32 w A7 32 5 r A7 32", LONGEST),
+        ([], "many A7 2048 20 once", LONGEST),
+        ([], "bits A7 1000 85", LONGEST),
+        ([], "stop pins", LONGEST),
+        (["i2c 100000"], "talk 30 w05 r2", KEY),
+        (["spi 1000000 8"], "swap f000f100", KEY),
+        ([], "long", LONGEST),
+        (["serial open second 115200 8N1"], "write second 1000", KEY),
+        ([], "on", KEY),
     ]:
         for line in before:
             trial.tell(f"do {line}")
@@ -424,14 +426,14 @@ def longest(trial: Wires) -> None:
         # What it began goes on by itself.
         trial.tell("heard")
         late = int(trial.tell("late"))
-        trial.judge(f"{last}: {late} us, at most {LONGEST}", str(late <= LONGEST), "True")
+        trial.judge(f"{last}: {late} us, at most {most}", str(late <= most), "True")
     trial.tell("leave")
     for line in ["shortest pulses", "shortest bits", "endless pieces", "shift forever", "ask forever"]:
         trial.tell("greedy")
         trial.tell("late")
         trial.tell(f"half 100000 {line}")
         late = int(trial.tell("late"))
-        trial.judge(f"{line}: {late} us, at most {LONGEST}", str(late <= LONGEST), "True")
+        trial.judge(f"{line}: {late} us, at most {KEY}", str(late <= KEY), "True")
 
 
 def main() -> int:

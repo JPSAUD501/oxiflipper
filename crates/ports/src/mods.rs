@@ -45,7 +45,7 @@ pub struct Next {
     pub comes_back: bool,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the path in")]
 pub enum Answer {
     Done,
@@ -270,7 +270,7 @@ pub enum Refusal {
     Broke,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Trouble {
     NoCard,
     NotFound,

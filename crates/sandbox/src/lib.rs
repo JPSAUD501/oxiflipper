@@ -46,7 +46,7 @@ pub use package::{Allowed, Checked, Head, Package, Refusal, Sizes, load};
 pub use random::Numbers;
 pub use secrets::{Kept, Secret, Slots, Unmade, Vault, make_secret, own_key};
 pub use serve::serve;
-pub use shelf::{Counter, Counters, Errand, Facts, Keeper, Listing, Machine, Opening, Sorter, Tally};
+pub use shelf::{Counter, Counters, Done, Errand, Facts, Keeper, Listing, Machine, Opening, Sorter, Tally};
 pub use shipped::{List, Listed, Shelf};
 pub use visit::Visit;
 pub use window::{Act, Window};

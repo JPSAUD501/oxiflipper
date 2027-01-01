@@ -5,8 +5,8 @@
 
 use core::{convert::Infallible, future::pending};
 
-use oxiflipper_ports::mods::{Answer, Trouble};
-use oxiflipper_sandbox::{Errand, Listing, Window};
+use oxiflipper_ports::mods::Trouble;
+use oxiflipper_sandbox::{Done, Errand, Listing, Window};
 
 use crate::{arena::Arena, kept::Kept};
 
@@ -25,7 +25,7 @@ impl Seldom {
         Some(Kept::new(self.arena, || listing.make())?.pinned().await)
     }
 
-    pub async fn errand(&self, errand: Errand<'_>) -> Option<Result<Answer, Trouble>> {
+    pub async fn errand(&self, errand: Errand<'_>) -> Option<Result<Done, Trouble>> {
         Some(Kept::new(self.arena, || errand.perform())?.pinned().await)
     }
 }

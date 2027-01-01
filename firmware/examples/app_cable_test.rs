@@ -127,7 +127,7 @@ use board::Board;
 use placed::Placed;
 use platform::cable::{CommandLine, Guest, Role, Stage, Users};
 use ports::{
-    app_cable::{self, AppCableRole, Desks},
+    app_cable::{self, AppCableRole, Desks, Player},
     card_reader::CardRole,
     clock::Ticking,
     disk::DiskRole,
@@ -265,6 +265,8 @@ impl Role for Console {
     }
 }
 
+impl Player for Console {}
+
 impl CommandLine for Console {
     async fn session(&self, port: &mut Serial<'_>, guest: &Guest<'_>) {
         let is_over = {
@@ -384,7 +386,7 @@ async fn apps(bench: &'static Bench, role: &'static AppCableRole<Console>, mut d
             answers(bench, arena).await;
             continue;
         }
-        let mut app = role.open("Cable test");
+        let mut app = role.for_apps().open("Cable test");
         let log = |what: core::fmt::Arguments<'_>| {
             let _: core::fmt::Result = bench.log.borrow_mut().write_fmt(what);
         };

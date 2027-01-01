@@ -7,48 +7,44 @@ use core::{
     cell::{Cell, RefCell},
     future::pending,
     ops::Deref,
-    pin::pin,
     ptr::NonNull,
     task::{Context, Poll},
 };
 
-use embassy_futures::select::select;
-use embassy_time::Timer;
 use oxiflipper_app_cable::{
     AppCable, AppSession, AppTerminal, Cable, LeadDesk, Place, Role as AppRole, SessionDesk, TerminalDesk,
 };
 use oxiflipper_hid::UsbIdentity;
 use oxiflipper_kit::{By, Refusal};
 use oxiflipper_ports::disk::{self, Disk, Image};
-use oxiflipper_usb::{
-    By as For, Cards, Desk, KNOWN_READER, Keyboard, KeyboardState, LAST_WORDS, Lender, Own, OwnState, Serial,
-    SerialState, Shape, State, User,
-};
+use oxiflipper_usb::{By as For, Cards, Desk, KNOWN_READER, Lender, Shape, State, User};
 
 use crate::{
     arena::{Arena, Block},
     placed::Placed,
-    platform::cable::{Claim, CommandLine, Guest, Role, Stage, Users},
+    platform::cable::{Claim, CommandLine, Role, Stage, Users},
     ports::{
-        card_reader::{self, CardRole},
-        disk::DiskRole,
+        card_reader::CardRole,
+        disk::{DiskRole, Lends},
     },
-    usb,
 };
+
+mod part;
+
+pub use part::Part;
 
 /// What the device is at the cable for the app that is open. There is one, for as long as the device is on.
 ///
 /// It takes nothing of the arena while no app is anything.
-pub struct AppCableRole<C> {
+pub struct AppCableRole<P> {
     parts: Parts,
-    /// For the first port of an app that has the second.
-    command_line: C,
+    player: P,
 }
 
 struct Parts {
     users: &'static Users,
     arena: &'static Arena,
-    disk: &'static DiskRole,
+    disk: Lends,
     card: &'static CardRole,
     /// The Flipper's.
     name: Option<&'static str>,
@@ -113,71 +109,55 @@ impl Desks {
     }
 }
 
-impl<C: CommandLine + 'static> AppCableRole<C> {
+impl<P: Player + 'static> AppCableRole<P> {
     pub const fn new(
         users: &'static Users,
         arena: &'static Arena,
         disk: &'static DiskRole,
         card: &'static CardRole,
         name: Option<&'static str>,
-        command_line: C,
+        player: P,
     ) -> Self {
-        Self { parts: Parts { users, arena, disk, card, name, work: RefCell::new(None) }, command_line }
+        Self { parts: Parts { users, arena, disk: disk.lends(), card, name, work: RefCell::new(None) }, player }
     }
 
-    /// The cable for an app, from when it opens until this is dropped, which ends all that it did.
-    pub const fn open<'a>(&'static self, name: &'a str) -> AppCable<CableOfApp<'a>> {
-        let parts = &self.parts;
-        let disk = parts.disk.port(parts.users);
-        AppCable::new(CableOfApp { role: self, parts, name, claim: None, work: None, disk })
+    pub const fn for_apps(&'static self) -> ForApps {
+        ForApps { role: self, parts: &self.parts }
     }
 }
 
-impl<C: CommandLine> Role for AppCableRole<C> {
+/// The cable for one app after the other. The role is made a `dyn` where it stays, as in [`Lends`].
+#[derive(Clone, Copy)]
+pub struct ForApps {
+    role: &'static dyn Role,
+    parts: &'static Parts,
+}
+
+impl ForApps {
+    /// For an app from when it opens until this is dropped, which ends all that it did.
+    pub const fn open(self, name: &str) -> AppCable<CableOfApp<'_>> {
+        let Self { role, parts } = self;
+        let disk = parts.disk.port(parts.users);
+        AppCable::new(CableOfApp { role, parts, name, claim: None, work: None, disk })
+    }
+}
+
+impl<P: Player> Role for AppCableRole<P> {
     fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
-        let Some(work) = self.parts.work.borrow().clone() else {
+        match self.parts.work.borrow().clone() {
+            Some(work) => Placed::new(arena, || self.player.play(Part { parts: &self.parts, work, stage })),
             // It was given back since the owner looked, and he hears of that next.
-            return Placed::new(arena, pending);
-        };
-        // Each has a size of its own, and only one of them is there.
-        match &work.kind {
-            Kind::Controls(_) => Placed::new(arena, || async move {
-                let Work { kind: Kind::Controls(identity), desk } = &*work else { return };
-                let room = stage.room(KeyboardState::new(identity));
-                let job = async {
-                    let mut keys = Keyboard::new(&room);
-                    select(stage.users.recalled(), desk.serve_keyboard(&mut keys)).await;
-                    select(keys.let_go(), Timer::after(LAST_WORDS)).await;
-                };
-                stage.play(&room, pin!(job)).await;
-            }),
-            Kind::Ports { .. } => Placed::new(arena, || async move {
-                let Work { kind: Kind::Ports { is_two }, desk } = &*work else { return };
-                let room = stage.room(SerialState::new(self.parts.name, true));
-                let job = async {
-                    let (mut ports, users) = (Serial::both(&room), stage.users);
-                    let (first, apps) = ports.split_at_mut(if *is_two { 0 } else { 1 });
-                    let session = async |port: &mut Serial<'_>, guest: &Guest<'_>| {
-                        self.command_line.session(port, guest).await;
-                    };
-                    select(desk.serve_ports(apps), usb::beside(users, first.first_mut(), session)).await;
-                    usb::settle(&mut ports).await;
-                };
-                stage.play(&room, pin!(job)).await;
-            }),
-            Kind::Own(_) => Placed::new(arena, || async move {
-                let Work { kind: Kind::Own(shape), desk } = &*work else { return };
-                let room = stage.room(OwnState::new(shape, desk));
-                let job = async {
-                    select(stage.users.recalled(), Own::new(&room).serve()).await;
-                };
-                stage.play(&room, pin!(job)).await;
-            }),
-            Kind::Card(_) => Placed::new(arena, || async move {
-                let Kind::Card(identity) = &work.kind else { return };
-                card_reader::read(&stage, identity, self.parts.card.cards()).await;
-            }),
+            None => Placed::new(arena, pending),
         }
+    }
+}
+
+/// Whoever has the code for what an app is at the cable, and the command line for the first port of an app that has the
+/// second.
+pub trait Player: CommandLine + Sized {
+    /// Is over when the part is, or when there is no code for it.
+    async fn play(&self, part: Part<'_>) {
+        part.play(self).await;
     }
 }
 
