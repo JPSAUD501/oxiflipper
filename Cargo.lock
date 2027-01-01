@@ -3318,12 +3318,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "oxiflipper-firmware-mods"
+name = "oxiflipper-firmware-mine"
 version = "0.1.0"
 dependencies = [
  "cortex-m",
  "oxiflipper-app",
- "oxiflipper-area-mods",
+ "oxiflipper-area-home",
  "oxiflipper-design",
  "oxiflipper-modules",
  "oxiflipper-ports",
@@ -3331,12 +3331,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "oxiflipper-firmware-mine"
+name = "oxiflipper-firmware-mods"
 version = "0.1.0"
 dependencies = [
  "cortex-m",
  "oxiflipper-app",
- "oxiflipper-area-home",
+ "oxiflipper-area-mods",
  "oxiflipper-design",
  "oxiflipper-modules",
  "oxiflipper-ports",
