@@ -2,7 +2,7 @@
 
 A module is a part of our own firmware that lies on the SD card and is put in memory while someone uses it, because not all of our code fits in flash ([why](overview.md#decisions)). This page is about how it gets there and what may cross between it and the firmware.
 
-The module of an area is one of its [parts](areas.md#parts). Loading them runs in the [emulator](emulator.md), and was never tried on a device. The firmware loads the parts of every area that is begun from the card ([`list`](../../firmware/modules/src/lib.rs)), and the [pieces of the script engine](#the-script-engine) are made the same way. The dolphin and the tabs of home, settings and whatever helps after a failure stay in the flash, so a device without a card always has those.
+The module of an area is one of its [parts](areas.md#parts). Loading them runs in the [emulator](emulator.md), and was never tried on a device. The firmware loads the parts of every area that is begun from the card ([`list`](../../firmware/modules/src/lib.rs)), and the [pieces of the script engine](#the-script-engine) are made the same way. The dolphin and the tabs of home, one page of the settings and whatever helps after a failure stay in the flash, so a device without a card always has those. [That page](../../areas/settings/src/plain.rs) has the light, the sound, the lock with its passcode, Bluetooth, the language and the recovery mode, and says what the card is for. It opens in the place of the large pages when their code does not come.
 
 ## How to use it
 

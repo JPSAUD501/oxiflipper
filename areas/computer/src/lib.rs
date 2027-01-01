@@ -24,7 +24,7 @@ use oxiflipper_design::{
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
     Area, Around, At, Both, Card, CardTrouble, Change, Choice, Deed, Entry, Nature, Returned, Route, Says, Shown,
-    Sight, Spot, Stays, Step, Target, Title, To, Told, Words, options::Named, words::common,
+    Sight, Spot, Stays, Step, Target, Title, To, Told, Words, words::common,
 };
 
 use crate::{acting::Acting, on::On, settings::turned};
@@ -96,14 +96,24 @@ impl Choice for Remote {
         Self::AppleMusic,
     ];
 
-    const NAMES: &'static [Named] = &{
-        let mut names = [("", Both("", "")); Self::ALL.len()];
+    const KEYS: &'static [&'static str] = &{
+        let mut keys = [""; Self::ALL.len()];
         let mut at = 0;
-        while at < names.len() {
-            names[at] = (ENTRIES[at].name, ENTRIES[at].words);
+        while at < keys.len() {
+            keys[at] = ENTRIES[at].name;
             at += 1;
         }
-        names
+        keys
+    };
+
+    const WORDS: &'static [Both] = &{
+        let mut words = [Both("", ""); Self::ALL.len()];
+        let mut at = 0;
+        while at < words.len() {
+            words[at] = ENTRIES[at].words;
+            at += 1;
+        }
+        words
     };
 
     fn place(self) -> usize {

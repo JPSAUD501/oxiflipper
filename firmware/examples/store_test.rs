@@ -201,9 +201,9 @@ async fn try_the_port(store: &Store) {
     Timer::after_secs(3).await;
     check!(!is_blank() && is_there(b"dark: true\n"));
 
-    // Nothing is written while something is timed, also when somebody waits for it.
+    // Nothing is written while something is timed, also when somebody waits for it. Every store begins with a lock.
     let timed = store.hold_still();
-    check!(matches!(store.look_for(&LOCK), Found::Nothing));
+    check!(matches!(store.look_for(&LOCK), Found::Written));
     check!(store.keep(&LOCK, b"up up down").is_ok());
     check!(!store.all_written(SHORT).await && matches!(store.look_for(&LOCK), Found::Waits));
     check!(!store.is_written(&LOCK, SHORT).await);

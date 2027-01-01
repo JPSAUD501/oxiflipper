@@ -7,7 +7,7 @@ use oxiflipper_design::{Action, Detail, Icon, Label, Name, Row, Text};
 use oxiflipper_ports::machine::CardIs;
 use oxiflipper_ui::{
     By, Dolphin, Groups, Language, Mood, Settings as Device, Sight, Stays, Target, Words,
-    options::{Kind, LONGEST, NoOptions},
+    options::{self, Kind, LONGEST, NoOptions},
     settings::{Alarms, DateOrder, Hours, NamesBy},
 };
 
@@ -564,10 +564,10 @@ pub(crate) fn change(settings: &mut Device, name: &str, steps: i32) {
     settings.find(name, &mut |setting| {
         next = match setting.kind {
             Kind::Switch => Text::of(if setting.now == "on" { "off" } else { "on" }),
-            Kind::Choice(names) => {
-                let now = names.iter().position(|(key, _)| *key == setting.now).unwrap_or(0) as i32;
-                let next = (now + steps).rem_euclid(names.len().max(1) as i32) as usize;
-                Text::of(names.get(next).map_or(setting.now, |(key, _)| key))
+            Kind::Choice(keys) => {
+                let now = keys.iter().position(|key| *key == setting.now).unwrap_or(0) as i32;
+                let next = (now + steps).rem_euclid(keys.len().max(1) as i32) as usize;
+                Text::of(keys.get(next).copied().unwrap_or(setting.now))
             }
             Kind::Number { least, most, step } => {
                 let now: i32 = setting.now.parse().unwrap_or(least);
@@ -966,8 +966,9 @@ impl Rows<'_> {
     fn show_setting(&self, name: &str, show: &mut dyn FnMut(Row<'_>)) {
         let (settings, language) = (self.sight.settings, self.sight.language());
         let is_idle = is_idle(settings, name);
+        let Some(named) = options::words::<Device>(name) else { return };
         settings.find(name, &mut |setting| {
-            let words = setting.words.of(language);
+            let words = named.of.of(language);
             let change = Row::new(words, Action::press(self.sight.say(CHANGE)));
             match setting.kind {
                 Kind::Switch if name == VIBRATION && is_idle => {
@@ -975,9 +976,8 @@ impl Rows<'_> {
                 }
                 Kind::Switch if is_idle => show(Row::fact(words, self.off())),
                 Kind::Switch => show(change.detail(Detail::Switch(setting.now == "on"))),
-                Kind::Choice(names) => {
-                    let value = names.iter().find(|(key, _)| *key == setting.now);
-                    let value = value.map_or(setting.now, |(_, words)| words.of(language));
+                Kind::Choice(_) => {
+                    let value = named.value(setting.kind, setting.now, language);
                     // The order of a date is read best on a real one.
                     let today = self.known.now.filter(|_| name == DATE_ORDER);
                     let today = today.map(|now| say::date(now, settings.clock.date));

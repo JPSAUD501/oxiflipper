@@ -14,7 +14,7 @@ use crate::{
     options,
     options::{
         Counts, Group, Grouped, Groups, Kind, Listed, Number, Options, Page, Plain, Row, Setting, Table, Unset, Value,
-        table_of,
+        Words, table_of, words_of,
     },
     words::{self, Both, Language, common},
     work::By,
@@ -434,7 +434,7 @@ choice!(LogTime {
     Date = "date" Both("Date", "Data"),
 });
 
-pub(crate) const LOCK_AFTER: Both = Both("Lock after", "Bloquear em");
+pub const LOCK_AFTER: Both = Both("Lock after", "Bloquear em");
 
 choice!(Language {
     English = "en" same(Language::English.name()),
@@ -453,17 +453,24 @@ const DEVICE: &str = "device";
 const OF_DEVICE: &Table = &Table {
     page: Page::Each(&["settings.language", "settings.display", "settings.display", "settings.sound"]),
     rows: &[
-        of_device("language", words::LANGUAGE, &Language::KIND),
-        of_device("grip", words::GRIP, &Turn::KIND),
-        of_device("left_handed", words::turn(Turn::LeftHanded), &Kind::Switch),
-        of_device("sound", words::SOUND, &Kind::Switch),
+        of_device("language", &Language::KIND),
+        of_device("grip", &Turn::KIND),
+        of_device("left_handed", &Kind::Switch),
+        of_device("sound", &Kind::Switch),
     ],
     first: &NewDevice,
 };
 
-const fn of_device(key: &'static str, words: Both, kind: &'static Kind) -> Row {
-    Row { key, words, kind, is_only_for_person: false, counts: Counts::AtOnce }
+const fn of_device(key: &'static str, kind: &'static Kind) -> Row {
+    Row { key, kind, asks: None, counts: Counts::AtOnce }
 }
+
+const WORDS_OF_DEVICE: &[Words] = &[
+    Words { of: words::LANGUAGE, values: <Language as Value>::WORDS },
+    Words { of: words::GRIP, values: <Turn as Value>::WORDS },
+    Words::of(words::turn(Turn::LeftHanded)),
+    Words::of(words::SOUND),
+];
 
 /// By the places in [`OF_DEVICE`].
 impl Options for Settings {
@@ -501,14 +508,6 @@ impl Options for NewDevice {
     }
 }
 
-impl Settings {
-    /// Gives the one with this name, such as "lock.after". Only that one is made into texts, so a list can ask for each of
-    /// its rows in every picture.
-    pub fn find(&self, name: &str, to: &mut dyn FnMut(&Setting<'_>)) {
-        options::find(Self::GROUPS, self, name, to);
-    }
-}
-
 /// The group of the device first, and then one for each of these fields, with the name of the field. The passcode is in
 /// none.
 macro_rules! settings {
@@ -518,6 +517,9 @@ macro_rules! settings {
                 Group { name: DEVICE, table: OF_DEVICE },
                 $(Group { name: stringify!($field), table: table_of(|all: &Self| &all.$field) },)*
             ];
+
+            const WORDS: &'static [&'static [Words]] =
+                &[WORDS_OF_DEVICE, $(words_of(|all: &Self| &all.$field)),*];
         }
 
         impl Grouped for Settings {
@@ -535,6 +537,10 @@ macro_rules! settings {
 impl Groups for Settings {
     fn each(&self, to: &mut dyn FnMut(&'static str, &Setting<'_>)) {
         options::each(Self::GROUPS, self, to);
+    }
+
+    fn find(&self, name: &str, to: &mut dyn FnMut(&Setting<'_>)) {
+        options::find(Self::GROUPS, self, name, to);
     }
 
     fn set(&mut self, name: &str, to: Option<&str>, by: By) -> Result<(), Unset> {

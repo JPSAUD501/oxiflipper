@@ -3,9 +3,13 @@
 //! Which settings are other ones, for the programs that follow what changes. The pages of each area write their settings
 //! as fields, so nobody else knows it.
 
+use oxiflipper_design::Text;
 use oxiflipper_ui::{App, Shell};
 
-use crate::agent::{ALARMS, Key};
+/// The alarms have operations of their own, and what they are kept as says nothing to anybody.
+pub(crate) const ALARMS: &str = "alarms";
+/// Longer than the name of any setting with its group.
+pub(crate) type Key = Text<48>;
 
 pub enum Changed<'a> {
     /// With its value now.

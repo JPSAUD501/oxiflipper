@@ -43,6 +43,9 @@ parts! {
     "computer", computer::Computer, for<'p> ComputerPorts<'p> {
         0, "computer.mod", |job| ports::computer::work(job);
     }
+    "connection", connection::Connection, for<'p> ConnectionPorts<'p> {
+        0, "connection.mod", |job| ports::connection::work(job);
+    }
     "diagnostics", diagnostics::Diagnostics, for<'p> DiagnosticsPorts<'p> {
         0, "diagnostics.mod", |job| diagnostics::run(job.work, job.change, job.permit, job.ports.own(), job.stop, &job.tell);
         1, "diagnostics-reach.mod", |job| diagnostics::run_reach(job.work, job.permit, job.ports.reach(), job.held, job.stop, &job.tell);
@@ -134,6 +137,10 @@ parts! {
     }
     "scripts", scripts::Scripts, for<'p> () {
         0, "scripts.mod", |job| ports::scripts::work(job.work);
+    }
+    "settings", settings::Settings, for<'p> SettingsPorts<'p> {
+        0, "settings.mod", |job| ports::settings::work(&mut job);
+        1, "settings-facts.mod", |job| ports::settings::look(&mut job);
     }
     "subghz", subghz::Subghz, for<'p> SubghzPorts<'p> {
         0, "subghz.mod", |job| subghz::begins(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);

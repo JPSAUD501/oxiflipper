@@ -250,7 +250,8 @@ fn country(factory: Option<Region>, arena: &'static Arena) -> &'static Country {
 /// As the owners. The theme that is in the flash counts once the shell knows its settings, which is before its first picture.
 #[inline(never)]
 fn wardrobe(desk: OwnDesk, arena: &'static Arena) -> (&'static Wardrobe, &'static Mutex<NoopRawMutex, OwnDesk>) {
-    let wardrobe = defmt::unwrap!(beside!(Wardrobe, arena)).write(theme::wardrobe(Text::default()));
+    // The shell with every area leaves too little beside the second core for it.
+    let wardrobe = defmt::unwrap!(cortex_m::singleton!(: Wardrobe = theme::wardrobe(Text::default())));
     (wardrobe, defmt::unwrap!(beyond!(Mutex<NoopRawMutex, OwnDesk>, arena)).write(Mutex::new(desk)))
 }
 
