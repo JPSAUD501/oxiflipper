@@ -7,11 +7,11 @@
 //! drops what the app had, however it ended.
 
 use core::{
-    cell::Cell,
+    cell::{Cell, RefCell, RefMut},
     convert::Infallible,
     future::Future,
     ptr::NonNull,
-    sync::atomic::{AtomicU16, Ordering::Relaxed},
+    sync::atomic::Ordering::Relaxed,
 };
 
 use embassy_executor::Spawner;
@@ -30,8 +30,8 @@ use oxiflipper_ports::{
     mods::{Next, Refusal, Trouble},
 };
 use oxiflipper_sandbox::{
-    Allowed, Bell, Counters, Door, Facts, Guest, Keeper, Machine, Numbers, Opening, Screen, Slots, Sorter, Tally,
-    Visit, World, apart, run,
+    Allowed, Bell, Counters, Door, Drawer, Facts, Folder, Guest, Keeper, Machine, Numbers, Opening, Screen, Slots,
+    Sorter, Tally, Visit, World, apart, run,
 };
 use oxiflipper_services::{battery::Reading, glow, log::Level};
 
@@ -52,7 +52,7 @@ use crate::{
     power,
     shared::{Motor, Shared},
     turns::Turns,
-    voice::{PLACES, Voice},
+    voice::Voice,
 };
 
 /// What others know, and an app hears.
@@ -98,12 +98,22 @@ pub(crate) struct Host {
     around: Around,
     locks: Locks,
     visit: Cell<Option<NonNull<Visit<'static>>>>,
+    folder: RefCell<Option<Kept<Folder>>>,
     bell: Bell,
 }
 
 impl Host {
     pub const fn new(arena: &'static Arena, shared: &'static Shared, seat: Seat, around: Around, locks: Locks) -> Self {
-        Self { arena, shared, seat: Mutex::new(seat), around, locks, visit: Cell::new(None), bell: Bell::new() }
+        Self {
+            arena,
+            shared,
+            seat: Mutex::new(seat),
+            around,
+            locks,
+            visit: Cell::new(None),
+            folder: RefCell::new(None),
+            bell: Bell::new(),
+        }
     }
 
     /// The app in memory, with nothing of it run yet.
@@ -163,6 +173,24 @@ impl Door for &'static Host {
     }
 }
 
+impl Drawer for Host {
+    fn open(&self) -> Option<RefMut<'_, Folder>> {
+        let mut folder = self.folder.borrow_mut();
+        if folder.is_none() {
+            *folder = Kept::new(self.arena, || Folder::EMPTY);
+        }
+        RefMut::filter_map(folder, |folder| folder.as_deref_mut()).ok()
+    }
+
+    fn inside(&self) -> Option<RefMut<'_, Folder>> {
+        RefMut::filter_map(self.folder.borrow_mut(), |folder| folder.as_deref_mut()).ok()
+    }
+
+    fn close(&self) {
+        self.folder.take();
+    }
+}
+
 /// The app can be seen until this is dropped, which it is before anything that the app had.
 struct Opened(&'static Host);
 
@@ -177,6 +205,8 @@ impl Opened {
 impl Drop for Opened {
     fn drop(&mut self) {
         self.0.visit.set(None);
+        // It could still be asking.
+        self.0.close();
         self.0.bell.ring();
         self.0.shared.has_open_app.store(false, Relaxed);
         light::lend(NO_GUEST);
@@ -185,16 +215,16 @@ impl Drop for Opened {
 
 const TOO_BIG: Trouble = Trouble::Refused(Refusal::TooBig);
 
-struct Sounds {
-    voice: Voice,
-    samples: [AtomicU16; PLACES],
-}
-
 impl Machine for &'static Host {
     type Room<'a> = Kept<Sorter>;
 
     fn room(&self) -> Option<Kept<Sorter>> {
         Kept::new(self.arena, || Sorter::EMPTY)
+    }
+
+    async fn within<F: Future>(&self, make: impl FnOnce() -> F) -> Option<F::Output> {
+        let mut work = Kept::new(self.arena, make)?;
+        Some(work.pinned().await)
     }
 
     fn language(&self) -> Language {
@@ -217,24 +247,21 @@ impl Machine for &'static Host {
             numbers.fill(&mut start);
         }
         let Likes { language, turn, .. } = (host.around.likes)();
-        let visit = Kept::new(host.arena, || Visit::new(&host.bell, language, turn)).ok_or(TOO_BIG)?;
-        let sounds =
-            Kept::new(host.arena, || Sounds { voice: Voice::new(), samples: [const { AtomicU16::new(0) }; PLACES] })
-                .ok_or(TOO_BIG)?;
-        let Sounds { voice, samples } = &*sounds;
+        let visit = Kept::new(host.arena, || Visit::new(&host.bell, host, language, turn)).ok_or(TOO_BIG)?;
+        let voice = Kept::new(host.arena, || Voice::new(host.arena)).ok_or(TOO_BIG)?;
         let body = Body::new(host);
         let (id, allowed, rights) = (opening.id(), opening.allowed(), opening.rights());
         let hands = Hands { around: &host.around, body: &body, numbers, id, locks: host.locks, allowed };
         let home = opening.home()?;
         let mut guest = Kept::new(host.arena, || {
-            Guest::new(cage, home, voice, hands, visit.screen()).with_drivers(AppDrivers, rights, rights)
+            Guest::new(cage, home, &*voice, hands, visit.screen()).with_drivers(AppDrivers, rights, rights)
         })
         .ok_or(TOO_BIG)?;
         let _opened = Opened::new(host, &visit);
-        let world = Outside { around: &host.around, voice, body: &body };
+        let world = Outside { around: &host.around, voice: &voice, body: &body };
         let app = apart(|| run(&mut guest, &visit, &world, opening.file(), u32::from_le_bytes(start)));
         let app = select(app, calendar::when_set(|| visit.clock_set()));
-        match select4(app, voice.run(&host.shared.speaker, samples), body.blink(), body.vibrate()).await {
+        match select4(app, voice.run(&host.shared.speaker), body.blink(), body.vibrate()).await {
             Either4::First(Either::First(Ok(next))) => {
                 Ok(next.map(|next| Next { file: next.file, comes_back: next.comes_back }))
             }
@@ -256,7 +283,7 @@ impl Machine for &'static Host {
         let mut seed = [0; 32];
         let numbers = host.shared.random.fill(&mut seed).await.is_ok().then(|| Numbers::new(seed));
         let screen = Kept::new(host.arena, Screen::new).ok_or(TOO_BIG)?;
-        let (voice, body) = (Kept::new(host.arena, Voice::new).ok_or(TOO_BIG)?, Body::new(host));
+        let (voice, body) = (Kept::new(host.arena, || Voice::new(host.arena)).ok_or(TOO_BIG)?, Body::new(host));
         let (id, allowed, rights) = (opening.id(), opening.allowed(), opening.rights());
         let hands = Hands { around: &host.around, body: &body, numbers, id, locks: host.locks, allowed };
         let home = opening.home()?;

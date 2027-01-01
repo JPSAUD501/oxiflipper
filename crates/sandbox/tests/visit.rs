@@ -15,13 +15,13 @@ use oxiflipper_design::{DELAY, HOLD, Key, REPEAT, Signal, Touch, Turn};
 use oxiflipper_kit::{self as kit, End as Typing, Next, Rights, Through, Typed};
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Clock as Hand, Device, Tasks};
-use oxiflipper_sandbox::{Bell, Beside, Door, End, Game, Guest, Home, Visit, catch_up, run};
+use oxiflipper_sandbox::{Bell, Beside, Door, Drawer, End, Game, Guest, Home, Visit, catch_up, run};
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{
     App, Change, Device as Around, Favorites, Language, Nature, NoWork, Settings, Shell, Shown, settings::LockAfter,
 };
 
-use puppet::{Does, Mute, Outside, Puppet};
+use puppet::{Does, Memory, Mute, Outside, Puppet};
 
 /// The screen that the app was opened from.
 struct Menu;
@@ -78,6 +78,7 @@ struct Play<'a> {
     /// What the app wants to have opened after it.
     opens: &'a RefCell<Option<Next>>,
     is_lent: &'a Cell<bool>,
+    memory: &'a Memory,
 }
 
 impl Play<'_> {
@@ -133,7 +134,8 @@ fn with_app(
     let (desk, person) = (Desk::new(), Desk::new());
     let desks = [&desk, &person];
     let (shell, end, is_lent) = (Bell::new(), Cell::new(None), Cell::new(false));
-    let visit = Visit::new(&shell, kit::Language::English, Turn::Landscape);
+    let memory = Memory::default();
+    let visit = Visit::new(&shell, &memory, kit::Language::English, Turn::Landscape);
     let storage = RefCell::new(Storage::new(device.card.clone()));
     let puppet = Puppet::new(device.clock.clone(), act);
     let world = Outside { clock: &device.clock, is_lent: &is_lent };
@@ -150,8 +152,8 @@ fn with_app(
     let mut settings = Settings::new(Language::English, Turn::Landscape);
     settings.lock.after = LockAfter::Never;
     let shell = Shell::new(Beside::new(Menu, Way { visit, end: ends }), settings);
-    let mut play =
-        Play { tasks, shell, game: Game::default(), clock: device.clock.clone(), end: ends, opens, is_lent: &is_lent };
+    let (game, clock) = (Game::default(), device.clock.clone());
+    let mut play = Play { tasks, shell, game, clock, end: ends, opens, is_lent: &is_lent, memory: &memory };
     play.wait(700);
     heard.borrow_mut().clear();
     test(&mut play, &heard);
@@ -383,6 +385,7 @@ fn a_person_finds_any_file_of_a_large_folder() {
             heard.take();
             keys.iter().for_each(|key| play.press(*key));
             assert_eq!(heard.take()[..1], [format!("Answered({:?})", Answer::File(file))], "{keys:?}");
+            assert!(play.memory.inside().is_none(), "the app has that memory again");
         });
     };
     choose(&[Key::Ok], "/ext/nfc/Card 30.nfc");
@@ -392,6 +395,16 @@ fn a_person_finds_any_file_of_a_large_folder() {
     choose(&[&[Key::Left; 7][..], &[Key::Ok, Key::Ok]].concat(), "/ext/nfc/Work/Badge.nfc");
     // Back leads to the folder that the person was in.
     choose(&[&[Key::Left; 7][..], &[Key::Ok, Key::Back, Key::Down, Key::Ok]].concat(), "/ext/nfc/Card 00.nfc");
+    // An app that has all the memory hears of nobody who chose.
+    with_app(many_files, act, |play, heard| {
+        play.memory.is_full.set(true);
+        play.press(Key::Right);
+        heard.take();
+        play.press(Key::Ok);
+        assert!(heard.borrow().is_empty());
+        play.press(Key::Back);
+        assert_eq!(heard.take()[..1], [format!("Answered({:?})", Answer::Nothing)]);
+    });
 }
 
 #[test]

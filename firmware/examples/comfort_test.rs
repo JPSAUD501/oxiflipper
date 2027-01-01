@@ -58,6 +58,8 @@ mod header;
 mod held;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
+#[path = "../src/kept.rs"]
+mod kept;
 #[path = "../src/keys.rs"]
 mod keys;
 #[path = "../src/light.rs"]
@@ -108,6 +110,7 @@ mod voice;
 #[path = "../src/watch.rs"]
 mod watch;
 
+use arena::Arena;
 use board::Board;
 use feedback::Touch;
 use platform::comfort::{Comfort, apply};
@@ -115,7 +118,7 @@ use report::Findings;
 use shared::{Shared, Speaker};
 use speaker::{Hears, Parts};
 use turns::Turns;
-use voice::{PLACES, Voice};
+use voice::Voice;
 
 /// In the place of the wire of the three LEDs, which nobody can read back: what was sent there last.
 mod strip {
@@ -162,7 +165,8 @@ async fn try_all(shared: &'static Shared) {
     feel(shared, &mut found).await;
     color(shared, &mut found).await;
     apply(&Comfort::default());
-    hear_app(&shared.speaker, &mut found).await;
+    let arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    hear_app(&shared.speaker, arena, &mut found).await;
     hear_radio(&shared.speaker).await;
     found.is("the speaker is free again", shared.speaker.try_take().is_some());
     found.end();
@@ -319,13 +323,12 @@ fn sample(width: i32, half: i32) -> i16 {
 }
 
 /// The tones and the two streams that run.py waits for.
-async fn hear_app(speaker: &Turns<Speaker>, found: &mut Findings) {
+async fn hear_app(speaker: &Turns<Speaker>, arena: &'static Arena, found: &mut Findings) {
     let person = ports::person::Person::new();
     person.signal(Signal::Done);
     Timer::after_millis(400).await;
 
-    let voice = Voice::new();
-    let memory = [const { AtomicU16::new(0) }; PLACES];
+    let voice = Voice::new(arena);
     let app = async {
         let mut sound = &voice;
         found.check("nothing plays before the app is on", sound.play(&[Note::held(Pitch::hertz(100))]) as u32, 0);
@@ -343,7 +346,7 @@ async fn hear_app(speaker: &Turns<Speaker>, found: &mut Findings) {
         feed(&voice, 3000, 1333, Some(3)).await;
         found.is("and no stream at a rate that is none", !sound.stream(200));
     };
-    select(app, voice.run(speaker, &memory)).await;
+    select(app, voice.run(speaker)).await;
 }
 
 /// Samples whose pulses are wider than silence by 1 to 900 beats, again and again. `late` is before which piece the app

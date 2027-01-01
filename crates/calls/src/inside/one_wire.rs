@@ -69,12 +69,7 @@ impl OneWire for Far<'_, '_> {
 type Talk<'a> = dyn FnMut(WireTalk, &[u8], &mut [u8]) -> Result<(), Refusal> + 'a;
 
 /// One talk, in requests that are no longer than a row each.
-pub(super) fn in_rows(
-    how: WireTalk,
-    write: &[u8],
-    read: &mut [u8],
-    talk: &mut Talk<'_>,
-) -> Result<(), Refusal> {
+pub(super) fn in_rows(how: WireTalk, write: &[u8], read: &mut [u8], talk: &mut Talk<'_>) -> Result<(), Refusal> {
     let WireTalk { speed, mut has_reset, pause } = how;
     // The first pieces are out before the firmware sees the pause.
     if pause > WireTalk::LONGEST_PAUSE {

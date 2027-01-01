@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::cmp::Ordering;
+use core::{cell::RefMut, cmp::Ordering};
 
 use oxiflipper_design::{Line, Text, Touch, is_same_name, leap, within};
 use oxiflipper_kit::{Ask, Entry, Trouble, name_of};
@@ -12,11 +12,21 @@ const NEAR: usize = 9;
 /// How many bytes the names of all chosen files have, together.
 const CHOSEN: usize = 1536;
 
+/// Where the folder is that a person chooses from. It is too large to be there for an app that asks for no file, so its memory
+/// is only taken while the question is there.
+pub trait Drawer {
+    /// It is [`Folder::EMPTY`] the first time. None is that there is no memory for it.
+    fn open(&self) -> Option<RefMut<'_, Folder>>;
+    /// None is that it is not open.
+    fn inside(&self) -> Option<RefMut<'_, Folder>>;
+    fn close(&self);
+}
+
 /// The files to choose from, one folder at a time. The folders come first, and then the files, each by name.
 ///
 /// The names are read again and again as the person goes on, because a folder may have thousands of them. What is read is
 /// put in its place at once, so one time through the folder is enough for each part of it.
-pub(crate) struct Folder {
+pub struct Folder {
     /// The one that nobody leaves upwards. The one of the app is "".
     top: Line,
     /// The one that is open.
@@ -103,7 +113,7 @@ pub(super) enum Chose {
 }
 
 impl Folder {
-    pub(crate) const EMPTY: Self = Self {
+    pub const EMPTY: Self = Self {
         top: Line::EMPTY,
         path: Line::EMPTY,
         ends: [Text::EMPTY; _],

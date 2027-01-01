@@ -31,6 +31,7 @@ mod shipped;
 mod visit;
 
 pub use apart::apart;
+pub use ask::{Drawer, Folder};
 pub use bell::Bell;
 pub use beside::{Beside, Door, Game, catch_up};
 pub use cage::{Access, Cage, Left, Placed};

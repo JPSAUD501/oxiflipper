@@ -213,7 +213,9 @@ Read from what the linker made, and for Momentum from the `firmware.elf` and the
 | Flash, for that with the list, the rights, the trash and what an app asks for, without drivers and without the shell of the screens | About 135 KB | Not measured |
 | Flash, for the table of functions that apps call | None | 25,392 bytes |
 | RAM, always | 2.3 KB, of which 1,820 bytes are the questions of the two who can ask | 5 bytes |
-| RAM, while an app is open | 30 KB of the arena: 14,184 bytes for its screen and its questions, 7,640 for the task that waits for it, 5,736 for its sound, 2,776 for its messages | Not measured |
+| RAM, while an app is open | 16 KB of the arena: 5,208 bytes for its screen and its questions, 6,888 for the task that waits for it, 512 for its sound, 3,256 for its messages | Not measured |
+| RAM, while the person chooses a file for it | 9 KB more | Not measured |
+| RAM, while it plays samples | 5 KB more | Not measured |
 | RAM, while cards and keys are there for it | 16 KB for pulses and the largest key, and 3,792 bytes | Not measured |
 | RAM, while the list is made | 33 KB of the arena, to put it in order | Not measured |
 

@@ -4,7 +4,10 @@
 
 #![allow(dead_code, reason = "no test needs all of it")]
 
-use std::{cell::Cell, future::pending};
+use std::{
+    cell::{Cell, RefCell, RefMut},
+    future::pending,
+};
 
 use oxiflipper_calls::{Call, Called, Crosses, DESK, Did, Event, LONGEST_NAME, Reader, Request, Writer};
 use oxiflipper_kit::{
@@ -12,7 +15,7 @@ use oxiflipper_kit::{
     Units, bluetooth::Name,
 };
 use oxiflipper_pretend::Clock as Hand;
-use oxiflipper_sandbox::{Cage, Left, Slots, World};
+use oxiflipper_sandbox::{Cage, Drawer, Folder, Left, Slots, World};
 
 /// What the app does with an event.
 #[derive(Clone)]
@@ -146,6 +149,28 @@ impl kit::Device for Mute {
 }
 
 impl Slots for Mute {}
+
+/// Where a question has its folder.
+#[derive(Default)]
+pub struct Memory {
+    folder: RefCell<Option<Box<Folder>>>,
+    pub is_full: Cell<bool>,
+}
+
+impl Drawer for Memory {
+    fn open(&self) -> Option<RefMut<'_, Folder>> {
+        if !self.is_full.get() {
+            self.folder.borrow_mut().get_or_insert_with(|| Box::new(Folder::EMPTY));
+        }
+        self.inside()
+    }
+    fn inside(&self) -> Option<RefMut<'_, Folder>> {
+        RefMut::filter_map(self.folder.borrow_mut(), |folder| folder.as_deref_mut()).ok()
+    }
+    fn close(&self) {
+        self.folder.take();
+    }
+}
 
 pub struct Outside<'a> {
     pub clock: &'a Hand,

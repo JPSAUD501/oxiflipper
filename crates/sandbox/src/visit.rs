@@ -17,7 +17,7 @@ use oxiflipper_ui::{
 };
 
 use crate::{
-    ask::{Asking, Folder, Given, Kind, Refused},
+    ask::{Asking, Drawer, Folder, Given, Kind, Refused},
     bell::Bell,
     guest::Screen,
 };
@@ -45,6 +45,7 @@ pub struct Visit<'w> {
     changed: WakerSlot,
     /// Who has the shell. It also waits while no app is open, so it is not in here.
     shell: &'w Bell,
+    drawer: &'w dyn Drawer,
     /// Whether the app has the light and the sound.
     lent: Cell<bool>,
 }
@@ -69,7 +70,6 @@ struct State {
     /// How the person writes the time. None is that nobody saw the screen yet.
     writes: Option<(Hours, Midnight, DateOrder)>,
     asking: Option<Asking>,
-    folder: Folder,
     news: News,
     /// What the app said while something was over it, and only what matters most of it: one thing is all that the shell
     /// says of a screen.
@@ -136,7 +136,7 @@ pub(crate) enum From {
 
 impl<'w> Visit<'w> {
     #[inline]
-    pub const fn new(shell: &'w Bell, language: Language, turn: Turn) -> Self {
+    pub const fn new(shell: &'w Bell, drawer: &'w dyn Drawer, language: Language, turn: Turn) -> Self {
         Self {
             screen: Screen::new(),
             state: RefCell::new(State {
@@ -154,13 +154,13 @@ impl<'w> Visit<'w> {
                 turn,
                 writes: None,
                 asking: None,
-                folder: Folder::EMPTY,
                 news: News { change: None, is_answer: false, is_first: false, said: None },
                 unheard: None,
             }),
             wanted: WakerSlot::new(),
             changed: WakerSlot::new(),
             shell,
+            drawer,
             lent: Cell::new(false),
         }
     }
@@ -231,7 +231,7 @@ impl<'w> Visit<'w> {
         }
         let state = self.state.borrow();
         match &state.asking {
-            Some(asking) => asking.show(&state.folder, to, state.language),
+            Some(asking) => asking.show(self.drawer, to, state.language),
             None => {
                 if !self.screen.show(&mut |view| to.view("app", view)) {
                     to.view("app", &View::new("", Content::Loading("")));
@@ -259,10 +259,10 @@ impl<'w> Visit<'w> {
                 }
                 None => {}
             }
-            let State { asking, folder, turn, .. } = state;
+            let State { asking, turn, .. } = state;
             if let Some(asking) = asking {
                 if !asking.is_waiting() {
-                    return asking.touch(folder, touch, is_ok, *turn, now);
+                    return asking.touch(self.drawer, touch, is_ok, *turn, now);
                 }
                 if is_back {
                     asking.leave();
@@ -374,7 +374,7 @@ impl<'w> Visit<'w> {
             return Some(Job::LookAtCard);
         }
         let asking = state.asking.as_mut()?;
-        if asking.has_files() && state.folder.wants_more() {
+        if asking.has_files() && self.drawer.inside().is_some_and(|folder| folder.wants_more()) {
             return Some(Job::List);
         }
         asking.naming().map(|_| Job::CheckName)
@@ -414,7 +414,7 @@ impl<'w> Visit<'w> {
                 Change::Stay
             }
             Did::Ask(wish) => {
-                state.asking = Asking::new(wish, &mut state.folder, clock);
+                state.asking = Asking::new(wish, self.drawer, clock);
                 state.refusal = state.asking.is_none().then(|| now.wrapping_add(REFUSAL));
                 if state.asking.is_some() { Change::Opened } else { Change::Returned }
             }
@@ -432,6 +432,9 @@ impl<'w> Visit<'w> {
             Did::Opened => Change::Opened,
             Did::Returned | Did::Refused(_) => Change::Returned,
         };
+        if !state.asking.as_ref().is_some_and(Asking::has_files) {
+            self.drawer.close();
+        }
         let change = match (from, change) {
             _ if heard.is_closed => Change::Stay,
             _ if is_first => Change::Opened,
@@ -487,15 +490,15 @@ impl<'w> Visit<'w> {
         }
     }
 
-    pub(crate) fn folder<T>(&self, act: impl FnOnce(&mut Folder) -> T) -> T {
-        act(&mut self.state.borrow_mut().folder)
+    /// None is that no question for a file is there any more.
+    pub(crate) fn folder<T>(&self, act: impl FnOnce(&mut Folder) -> T) -> Option<T> {
+        self.drawer.inside().map(|mut folder| act(&mut folder))
     }
 
     /// The folder was read to its end, or as far as it could be.
     pub(crate) fn listed(&self, end: Result<(), Trouble>) {
-        let state = &mut *self.state.borrow_mut();
-        if state.folder.finish(end) {
-            state.news.add(Change::Moved, true, false);
+        if self.folder(|folder| folder.finish(end)) == Some(true) {
+            self.state.borrow_mut().news.add(Change::Moved, true, false);
             self.shell.ring();
         }
     }
