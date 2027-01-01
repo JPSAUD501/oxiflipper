@@ -109,9 +109,10 @@ fn is_by_someone(message: &MessageDescriptor) -> bool {
     matches!(message.full_name(), "oxi.Reply" | "oxi.Job.Found")
 }
 
-/// That `K` knows this operation, for an arm of a match. What it does not know is gone when the code is made.
+/// That `K` knows this operation. What it does not know is gone when the code is made. It is one `if` after another and not
+/// a match, which would have a table with a place for each operation that `K` does not know.
 fn known(operation: &str) -> String {
-    format!(" if const {{ has(K::OPERATIONS, Operation::{operation}) }}")
+    format!("const {{ has(K::OPERATIONS, Operation::{operation}) }}")
 }
 
 /// What is made for a message.
@@ -207,7 +208,12 @@ impl Device<'_> {
             // In the order of their numbers, which is how nanopb writes them.
             numbered.sort();
             writeln!(out, "impl Write for {name}{} {{\nfn write(&self, to: &mut Writer<'_>) {{", anonymous(&life))?;
-            numbered.iter().try_for_each(|(_, line)| writeln!(out, "{line}"))?;
+            // Each call gives the writer back, so that nobody has to keep it from one to the next.
+            for same in numbered.chunk_by(|(_, one), (_, next)| one.starts_with('.') && next.starts_with('.')) {
+                let lines: String = same.iter().map(|(_, line)| line.as_str()).collect();
+                let (start, end) = if lines.starts_with('.') { ("to", ";") } else { ("", "") };
+                writeln!(out, "{start}{lines}{end}")?;
+            }
             out.push_str("}\n}\n\n");
         }
 
@@ -314,19 +320,22 @@ impl Device<'_> {
             out,
             "impl<'a> {name}<'a> {{\n/// With what writes it, if `K` knows its operation. Nothing is written of another one.\n\
              pub const fn by<K: Knows>(self) -> Written<Self> {{\nWritten::new(self, Self::write_for::<K>)\n}}\n\n\
-             fn write_for<K: Knows>(&self, to: &mut Writer<'_>) {{\n\
-             let (number, message): (u32, &dyn Write) = match self {{"
+             fn write_for<K: Knows>(&self, to: &mut Writer<'_>) {{"
         )?;
         for field in fields {
             let (number, variant) = (field.number(), pascal(field.name()));
             let (carried, message) =
                 if is_empty(&message_of(field)?) { ("", "&Nothing") } else { ("(message)", "message") };
-            let guard = if operations.contains(field.name()) { known(&variant) } else { String::new() };
-            writeln!(out, "Self::{variant}{carried}{guard} => ({number}, {message}),")?;
+            let guard =
+                if operations.contains(field.name()) { format!("{} && ", known(&variant)) } else { String::new() };
+            writeln!(
+                out,
+                "if {guard}let Self::{variant}{carried} = self {{ to.message({number}, {message}); return; }}"
+            )?;
         }
-        out.push_str("Self::Unknown => return,\n\
-                      _ => {\ndebug_assert!(false, \"whoever gave it does not say that it knows its operation\");\nreturn;\n}\n\
-                      };\nto.message(number, message);\n}\n}\n\n");
+        out.push_str(
+            "debug_assert!(matches!(self, Self::Unknown), \"whoever gave it does not say that it knows its operation\");\n}\n}\n\n",
+        );
         Ok(())
     }
 
@@ -351,11 +360,12 @@ impl Device<'_> {
         for operation in &operations {
             writeln!(out, "Operation::{},", pascal(operation.field.name()))?;
         }
-        out.push_str("];\n}\n\nimpl Operation {\n/// By the number of its request, which its answer has too.\npub const fn of(number: u32) -> Option<Self> {\nSome(match number {\n");
+        out.push_str("];\n}\n\nimpl Operation {\n/// By the number of its request, which its answer has too.\npub fn of(number: u32) -> Option<Self> {\n\
+             const NUMBERS: &[u16] = &[\n");
         for operation in &operations {
-            writeln!(out, "{} => Self::{},", operation.field.number(), pascal(operation.field.name()))?;
+            writeln!(out, "{},", operation.field.number())?;
         }
-        out.push_str("_ => return None,\n})\n}\n\n/// Which field of the request says what it acts on. 0 when none does.\nconst fn target(self) -> u32 {\nmatch self {\n");
+        out.push_str("];\nlet at = NUMBERS.iter().position(|one| u32::from(*one) == number)?;\nEveryone::OPERATIONS.get(at).copied()\n}\n\n/// Which field of the request says what it acts on. 0 when none does.\nconst fn target(self) -> u32 {\nmatch self {\n");
         let mut targets = BTreeMap::<u32, Vec<String>>::new();
         for operation in &operations {
             if let Some(target) = &operation.target {
@@ -389,7 +399,11 @@ impl Device<'_> {
         let asks: Vec<_> = asks.map(|operation| format!("Self::{}", pascal(operation.field.name()))).collect();
         writeln!(out, "pub const fn needs_yes(self) -> bool {{\nmatches!(self, {})\n}}\n}}\n", asks.join(" | "))?;
 
-        out.push_str("impl<'a> Request<'a> {\npub const fn operation(&self) -> Option<Operation> {\nSome(match self {\nSelf::Unknown => return None,\nSelf::Unread(operation, _) => *operation,\n");
+        out.push_str(
+            "impl<'a> Request<'a> {\npub const fn operation(&self) -> Option<Operation> {\n\
+             if let Self::Unread(operation, _) = self {\nreturn Some(*operation);\n}\n\
+             Some(match self {\nSelf::Unknown | Self::Unread(..) => return None,\n",
+        );
         for operation in &operations {
             let name = pascal(operation.field.name());
             let carried = if is_empty(&operation.request) { "" } else { "(_)" };
@@ -418,21 +432,20 @@ impl Device<'_> {
              if let Some(message) = request.begin::<K>(operation) { read(bytes, message)?; }\n\
              Ok(request)\n}\n\n\
              /// An empty one of this operation, and its message when it has one.\n\
-             fn begin<K: Knows>(&mut self, operation: Operation) -> Option<&mut dyn Read<'a>> {\nmatch operation {\n",
+             fn begin<K: Knows>(&mut self, operation: Operation) -> Option<&mut dyn Read<'a>> {\n",
         );
         for operation in &operations {
             let name = pascal(operation.field.name());
-            let guard = known(&name);
+            writeln!(out, "if {} && matches!(operation, Operation::{name}) {{", known(&name))?;
             match is_empty(&operation.request) {
-                true => writeln!(out, "Operation::{name}{guard} => *self = Self::{name},")?,
+                true => writeln!(out, "*self = Self::{name};\n}}")?,
                 false => writeln!(
                     out,
-                    "Operation::{name}{guard} => {{ *self = Self::{name}(Default::default()); \
-                     if let Self::{name}(message) = self {{ return Some(message); }} }}"
+                    "*self = Self::{name}(Default::default());\nif let Self::{name}(message) = self {{ return Some(message); }}\n}}"
                 )?,
             }
         }
-        out.push_str("_ => {}\n}\nNone\n}\n}\n\n");
+        out.push_str("None\n}\n}\n\n");
         Ok(())
     }
 }
@@ -519,18 +532,19 @@ fn slot(definitions: &Definitions, field: &FieldDescriptor) -> Result<String, St
     })
 }
 
+/// Writes a field. One that starts with a dot is called on the writer, and the others are whole statements.
 fn write_field(definitions: &Definitions, field: &FieldDescriptor) -> String {
     let (number, name) = (field.number(), identifier(field.name()));
     if definitions.size(field).is_kept {
         return format!("if !self.{name}.0.is_empty() {{ to.message({number}, &self.{name}); }}");
     }
     match field.kind() {
-        Kind::Bool => format!("to.number({number}, u64::from(self.{name}));"),
-        Kind::Int32 => format!("to.int32({number}, self.{name});"),
-        Kind::Uint64 => format!("to.number({number}, self.{name});"),
-        Kind::String => format!("to.text({number}, self.{name}, {});", most(definitions, field)),
-        Kind::Bytes => format!("to.bytes({number}, self.{name});"),
-        Kind::Enum(_) => format!("to.number({number}, self.{name} as u64);"),
+        Kind::Bool => format!(".uint32({number}, u32::from(self.{name}))"),
+        Kind::Int32 => format!(".int32({number}, self.{name})"),
+        Kind::Uint64 => format!(".number({number}, self.{name})"),
+        Kind::String => format!(".text({number}, self.{name}, {})", most(definitions, field)),
+        Kind::Bytes => format!(".bytes({number}, self.{name})"),
+        Kind::Enum(_) => format!(".uint32({number}, self.{name} as u32)"),
         Kind::Message(_) if field.is_list() => {
             // The old definitions do not say how many.
             let most = match definitions.size(field).items {
@@ -544,8 +558,8 @@ fn write_field(definitions: &Definitions, field: &FieldDescriptor) -> String {
             format!("if !matches!(self.{name}, {unknown}::Unknown) {{ to.message({number}, &self.{name}); }}")
         }
         Kind::Message(_) => format!("if let Some(message) = &self.{name} {{ to.message({number}, message); }}"),
-        _ if is_optional(field) => format!("to.optional({number}, self.{name});"),
-        _ => format!("to.number({number}, u64::from(self.{name}));"),
+        _ if is_optional(field) => format!(".optional({number}, self.{name})"),
+        _ => format!(".uint32({number}, self.{name})"),
     }
 }
 

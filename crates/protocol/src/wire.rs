@@ -217,61 +217,58 @@ impl<'b> Writer<'b> {
         (!self.is_full).then_some(self.length)
     }
 
-    pub fn number(&mut self, field: u32, number: u64) {
-        if number != 0 {
-            self.varint(u64::from(field) << 3);
-            self.varint(number);
-        }
+    /// Each of these gives the writer back for the next field.
+    pub fn number(&mut self, field: u32, number: u64) -> &mut Self {
+        if number == 0 { self } else { self.field(field, 0).varint(number) }
+    }
+
+    pub fn uint32(&mut self, field: u32, number: u32) -> &mut Self {
+        self.number(field, number.into())
     }
 
     /// One that says whether it is there, so a zero is written too.
-    pub fn optional(&mut self, field: u32, number: Option<u32>) {
-        if let Some(number) = number {
-            self.varint(u64::from(field) << 3);
-            self.varint(number.into());
+    pub fn optional(&mut self, field: u32, number: Option<u32>) -> &mut Self {
+        match number {
+            Some(number) => self.field(field, 0).varint(number.into()),
+            None => self,
         }
     }
 
-    pub fn int32(&mut self, field: u32, number: i32) {
-        self.number(field, i64::from(number).cast_unsigned());
+    pub fn int32(&mut self, field: u32, number: i32) -> &mut Self {
+        self.number(field, i64::from(number).cast_unsigned())
     }
 
     /// A `sint32` or a `sint64`.
-    pub fn signed(&mut self, field: u32, number: i64) {
-        self.number(field, (number << 1 ^ number >> 63).cast_unsigned());
+    pub fn signed(&mut self, field: u32, number: i64) -> &mut Self {
+        self.number(field, (number << 1 ^ number >> 63).cast_unsigned())
     }
 
-    pub fn fixed32(&mut self, field: u32, number: u32) {
-        if number != 0 {
-            self.varint(u64::from(field) << 3 | 5);
-            self.put(&number.to_le_bytes());
-        }
+    pub fn fixed32(&mut self, field: u32, number: u32) -> &mut Self {
+        if number == 0 { self } else { self.field(field, 5).put(&number.to_le_bytes()) }
     }
 
-    pub fn fixed64(&mut self, field: u32, number: u64) {
-        if number != 0 {
-            self.varint(u64::from(field) << 3 | 1);
-            self.put(&number.to_le_bytes());
-        }
+    pub fn fixed64(&mut self, field: u32, number: u64) -> &mut Self {
+        if number == 0 { self } else { self.field(field, 1).put(&number.to_le_bytes()) }
     }
 
     /// One with more bytes than `most` is cut between two letters, so what the definitions allow always fits.
-    pub fn text(&mut self, field: u32, text: &str, most: usize) {
-        self.bytes(field, &text.as_bytes()[..text.floor_char_boundary(most)]);
+    pub fn text(&mut self, field: u32, text: &str, most: usize) -> &mut Self {
+        self.bytes(field, &text.as_bytes()[..text.floor_char_boundary(most)])
     }
 
-    pub fn bytes(&mut self, field: u32, bytes: &[u8]) {
-        if !bytes.is_empty() {
-            self.varint(u64::from(field) << 3 | 2);
-            self.varint(bytes.len() as u64);
-            self.put(bytes);
-        }
+    pub fn bytes(&mut self, field: u32, bytes: &[u8]) -> &mut Self {
+        if bytes.is_empty() { self } else { self.field(field, 2).varint(bytes.len() as u64).put(bytes) }
     }
 
     /// Writes a message inside this one, also when all of it is empty: that it is there says something.
-    pub fn message(&mut self, field: u32, message: &dyn Write) {
-        self.varint(u64::from(field) << 3 | 2);
-        self.sized(message);
+    pub fn message(&mut self, field: u32, message: &dyn Write) -> &mut Self {
+        self.field(field, 2).sized(message);
+        self
+    }
+
+    /// The number of a field, and which kind of value comes after it.
+    fn field(&mut self, number: u32, kind: u64) -> &mut Self {
+        self.varint(u64::from(number) << 3 | kind)
     }
 
     /// Writes the length of a message, and the message.
@@ -295,15 +292,15 @@ impl<'b> Writer<'b> {
         self.length = start + length;
     }
 
-    fn varint(&mut self, mut number: u64) {
+    fn varint(&mut self, mut number: u64) -> &mut Self {
         while number >= 0x80 {
             self.put(&[number as u8 | 0x80]);
             number >>= 7;
         }
-        self.put(&[number as u8]);
+        self.put(&[number as u8])
     }
 
-    fn put(&mut self, bytes: &[u8]) {
+    fn put(&mut self, bytes: &[u8]) -> &mut Self {
         match self.buffer.get_mut(self.length..self.length + bytes.len()) {
             Some(room) if !self.is_full => {
                 room.copy_from_slice(bytes);
@@ -311,6 +308,7 @@ impl<'b> Writer<'b> {
             }
             _ => self.is_full = true,
         }
+        self
     }
 }
 
