@@ -80,14 +80,25 @@ const WAYS: [(i32, i32); 8] = [(1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1)
 const STRAIGHT: Range<usize> = 0..4;
 const DIAGONAL: Range<usize> = 4..8;
 
-/// What a piece sees from each square in each direction when nothing is in its way.
-static RAYS: [[u64; 64]; 8] = {
-    let mut rays = [[0; 64]; 8];
+/// What a piece sees from this square in one of the straight directions when nothing is in its way.
+const fn straight(way: usize, square: u8) -> u64 {
+    let (square, row) = (square & 63, FIRST_ROW << (square & 56));
+    match way {
+        0 => row & !1 << square,
+        1 => (!NOT_A & !FIRST_ROW) << square,
+        2 => row & (bit(square) - 1),
+        _ => (!NOT_H & !LAST_ROW) >> (63 - square),
+    }
+}
+
+/// The same for the diagonal ones, which take longer to work out.
+static DIAGONALS: [[u64; 64]; 4] = {
+    let mut rays = [[0; 64]; 4];
     let mut way = 0;
-    while way < 8 {
+    while way < 4 {
         let mut square = 0;
         while square < 64 {
-            let (dx, dy) = WAYS[way];
+            let (dx, dy) = WAYS[DIAGONAL.start + way];
             let (mut x, mut y) = (square as i32 % 8 + dx, square as i32 / 8 + dy);
             while x >= 0 && x < 8 && y >= 0 && y < 8 {
                 rays[way][square] |= 1 << (y * 8 + x);
@@ -148,13 +159,16 @@ fn at(table: &[u64; 64], square: u8) -> u64 {
 /// Up to the first piece in each direction, and with it.
 fn slide(square: u8, all: u64, ways: Range<usize>) -> u64 {
     let mut seen = 0;
-    for (way, rays) in RAYS[ways].iter().enumerate() {
-        let ray = at(rays, square);
+    for way in ways {
+        let from = |square| {
+            DIAGONALS.get(way.wrapping_sub(DIAGONAL.start)).map_or(straight(way, square), |rays| at(rays, square))
+        };
+        let ray = from(square);
         let there = ray & all;
         let behind = match there {
             0 => 0,
-            _ if way < 2 => at(rays, there.trailing_zeros() as u8),
-            _ => at(rays, 63 - there.leading_zeros() as u8),
+            _ if way % 4 < 2 => from(there.trailing_zeros() as u8),
+            _ => from(63 - there.leading_zeros() as u8),
         };
         seen |= ray ^ behind;
     }

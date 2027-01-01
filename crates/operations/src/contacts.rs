@@ -206,7 +206,11 @@ async fn do_job<C: Contact>(doing: &Doing<'_>, mut bench: Bench<'_, C>, power: &
                 _ => None,
             };
             let permit = doing.permit().filter(|_| !matches!(doing.work, Work::Search { .. }));
-            bench.run(&doing.work, NO_OPENING, permit, doing.stop(), &doing.tell()).await
+            let (stop, tell) = (doing.stop(), doing.tell());
+            match &doing.work {
+                Work::Copy { .. } => bench.run_copying(&doing.work, NO_OPENING, permit, stop, &tell).await,
+                _ => bench.run(&doing.work, NO_OPENING, permit, stop, &tell).await,
+            }
         })
         .await;
 }

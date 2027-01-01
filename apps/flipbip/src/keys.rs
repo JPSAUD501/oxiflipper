@@ -8,7 +8,7 @@ use k256::{
     AffinePoint, ProjectivePoint, Scalar,
     elliptic_curve::{
         PrimeField,
-        point::{AffineCoordinates, DecompressPoint},
+        point::AffineCoordinates,
         subtle::{Choice, ConditionallySelectable},
     },
 };
@@ -91,8 +91,8 @@ impl Multiply {
         Self { secret: Zeroizing::new(*secret), point: ProjectivePoint::IDENTITY, bit: 0 }
     }
 
-    /// Goes on for a piece. It has the public key, in its short form, when it is done.
-    pub fn go_on(&mut self) -> Option<[u8; 33]> {
+    /// Goes on for a piece. It has the public key when it is done.
+    pub fn go_on(&mut self) -> Option<Public> {
         for bit in (self.bit..256).take(BITS_IN_PIECE) {
             let is_one = self.secret[bit / 8] >> (7 - bit % 8) & 1;
             let double = self.point.double();
@@ -102,10 +102,10 @@ impl Multiply {
         }
         (self.bit == 256).then(|| {
             let point = self.point.to_affine();
-            let mut public = [0; 33];
-            public[0] = 2 + point.y_is_odd().unwrap_u8();
-            public[1..].copy_from_slice(&point.x());
-            public
+            let mut short = [0; 33];
+            short[0] = 2 + point.y_is_odd().unwrap_u8();
+            short[1..].copy_from_slice(&point.x());
+            Public { short, y: point.y().into() }
         })
     }
 
@@ -121,14 +121,20 @@ impl Drop for Multiply {
     }
 }
 
-/// The two coordinates of a public key, which Ethereum hashes.
-pub fn whole(public: &[u8; 33]) -> Option<[u8; 64]> {
-    let [is_odd, x @ ..] = *public;
-    let point = Option::<AffinePoint>::from(AffinePoint::decompress(&x.into(), Choice::from(is_odd & 1)))?;
-    let mut whole = [0; 64];
-    whole[..32].copy_from_slice(&x);
-    whole[32..].copy_from_slice(&point.y());
-    Some(whole)
+pub struct Public {
+    /// The form that is written and hashed nearly everywhere: whether the second coordinate is odd, and the first one.
+    pub short: [u8; 33],
+    y: [u8; 32],
+}
+
+impl Public {
+    /// The two coordinates, which Ethereum hashes.
+    pub fn whole(&self) -> [u8; 64] {
+        let mut whole = [0; 64];
+        whole[..32].copy_from_slice(&self.short[1..]);
+        whole[32..].copy_from_slice(&self.y);
+        whole
+    }
 }
 
 /// How Bitcoin and its like hash a public key.
@@ -150,6 +156,7 @@ pub struct Node {
 #[derive(Clone)]
 pub struct Known {
     pub node: Node,
+    /// In its short form.
     pub public: [u8; 33],
 }
 
