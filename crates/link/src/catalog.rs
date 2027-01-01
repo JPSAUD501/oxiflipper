@@ -243,10 +243,12 @@ mod kinds {
     pub const FORGET: u8 = 26;
     pub const RADIO_LISTEN: u8 = 27;
     pub const RADIO_SEND: u8 = 28;
+    pub const SETTING: u8 = 29;
+    pub const ALARM: u8 = 30;
 }
 
-pub(crate) const KINDS: [Kinds; 29] = {
-    const ALL: [&[Kind]; 29] = [
+pub(crate) const KINDS: [Kinds; 31] = {
+    const ALL: [&[Kind]; 31] = [
         &[],
         &[Text],
         &[Bytes],
@@ -276,6 +278,8 @@ pub(crate) const KINDS: [Kinds; 29] = {
         &[Number, Text32, Bool],
         &[UpTo2, Number, UpTo4, Number, Bool, Bool, Number],
         &[UpTo2, Number, UpTo4, Number, UpTo3, Number, Number, UpTo5, Bool, Number],
+        &[Text, Text, Bool, Text],
+        &[Number, Number, Number, Text32, Bool],
     ];
     let mut kinds = [Kinds(0); ALL.len()];
     let mut at = 0;
@@ -301,6 +305,12 @@ pub(crate) const KINDS_OF_OURS: &[(Operation, u8)] = &[
     (Operation::ConnectionList, kinds::NUMBER),
     (Operation::ConnectionForget, kinds::FORGET),
     (Operation::CardFormat, kinds::NUMBER),
+    (Operation::SettingsList, kinds::PAIR),
+    (Operation::SettingsGet, kinds::TEXT),
+    (Operation::SettingsSet, kinds::SETTING),
+    (Operation::AlarmSave, kinds::ALARM),
+    (Operation::AlarmDelete, kinds::NUMBER),
+    (Operation::AlarmAnswer, kinds::POWER),
     // Whether they take the radio that somebody is connected by.
     (Operation::RadioListen, kinds::RADIO_LISTEN),
     (Operation::RadioSend, kinds::RADIO_SEND),

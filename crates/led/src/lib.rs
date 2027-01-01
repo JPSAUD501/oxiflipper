@@ -352,7 +352,7 @@ impl Led {
         let begun = match link.begin_for_app(app.start, operation, longest) {
             Err(ProblemCode::Busy) if now.saturating_sub(*since) < WAIT => return None,
             Err(code) => Err(code),
-            Ok(job) => shell.ask(job, &request, None).inspect_err(|code| {
+            Ok(job) => shell.ask(job, operation, &request, None).inspect_err(|code| {
                 link.end(job, End::Failed(*code), &Written::default());
             }),
         };

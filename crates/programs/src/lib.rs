@@ -27,7 +27,7 @@ use oxiflipper_protocol::{
     Knows, Operations, Written,
     gui::{InputKey, ScreenFrame, ScreenOrientation},
     oxi::{
-        ActorWay, CardFormat, ConnectionForget, JobFound, LoginResult, Operation, ProblemCode, Request,
+        ActorWay, AlarmAnswer, AlarmAnswerAnswer, AlarmDelete, AlarmSave, CardFormat, ConnectionForget, JobFound, LoginResult, Operation, ProblemCode, Request, SettingsGet, SettingsList, SettingsSet,
         ScreenImageResult, ScreenImageResultTurn, StatusResult,
     },
     pb::CommandStatus,
@@ -191,8 +191,6 @@ impl Knows for Ours {
         Operation::AlarmSave,
         Operation::AlarmDelete,
         Operation::AlarmAnswer,
-        Operation::LoginOpen,
-        Operation::LoginRead,
         Operation::DeviceOff,
     ]);
 }
@@ -448,7 +446,7 @@ impl<A: App> Programs<A> {
                         Some(operation) if operation.needs_yes() => {
                             self.wishes((operation, Some(job), ticket), link, shell, world)
                         }
-                        Some(_) => shell.ask(job, &link.heard().request(), None).map(|order| self.next = Some(order)),
+                        Some(operation) => shell.ask(job, operation, &link.heard().request(), None).map(|order| self.next = Some(order)),
                     };
                     link.done();
                     if let Err(code) = begun {
@@ -595,7 +593,7 @@ impl<A: App> Programs<A> {
                     continue;
                 };
                 let result = match said {
-                    Said::Yes(yes) => shell.ask(job, &wish.request(), Some(yes)),
+                    Said::Yes(yes) => shell.ask(job, wish.operation, &wish.request(), Some(yes)),
                     Said::No | Said::Right => Err(ProblemCode::Refused),
                     Said::NotAnswered => Err(ProblemCode::NotAnswered),
                     Said::Locked => Err(ProblemCode::Locked),
@@ -697,6 +695,37 @@ pub fn mirror<const N: usize>(link: &mut Link<'_, N>, world: &impl World, (behin
     });
 }
 
+/// What is asked about the settings and the alarms, as their area takes it.
+fn setting<'a>(operation: Operation, heard: &Heard<'a>) -> Result<Request<'a>, ProblemCode> {
+    let (text, value) = (|field| heard.text(field), |field| heard.value(field));
+    Ok(match operation {
+        Operation::SettingsList => Request::SettingsList(SettingsList { page: text(1), after: value(2) }),
+        Operation::SettingsGet | Operation::SettingsSet => {
+            let (key, new, was) = (text(1), text(2), text(4));
+            if key.len() > 48 || new.len() > 96 || was.len() > 96 {
+                return Err(ProblemCode::Invalid);
+            }
+            if operation == Operation::SettingsGet {
+                return Ok(Request::SettingsGet(SettingsGet { key }));
+            }
+            Request::SettingsSet(SettingsSet { key, value: new, is_first: value(3) != 0, was })
+        }
+        Operation::AlarmList => Request::AlarmList,
+        Operation::AlarmSave => Request::AlarmSave(AlarmSave {
+            number: value(1),
+            hour: value(2),
+            minute: value(3),
+            days: text(4),
+            is_off: value(5) != 0,
+        }),
+        Operation::AlarmDelete => Request::AlarmDelete(AlarmDelete { number: value(1) }),
+        Operation::AlarmAnswer => Request::AlarmAnswer(AlarmAnswer {
+            answer: if value(1) == 0 { AlarmAnswerAnswer::Stop } else { AlarmAnswerAnswer::Later },
+        }),
+        _ => Request::DeviceOff,
+    })
+}
+
 /// Does what is over at once, and answers it.
 fn reply<A: App, const N: usize>(
     heard: &Heard<'_>,
@@ -730,25 +759,24 @@ fn reply<A: App, const N: usize>(
             shell.press_key(heard.value(1), *key, heard.value(3) != 0)?;
         }
         Operation::ScreenType => shell.type_text(heard.value(1), heard.text(2), heard.value(3) != 0)?,
-        operation if Ours::KNOWN.has(operation) => {
-            let request = &heard.request().read_for::<Ours>().map_err(|_| ProblemCode::Invalid)?;
-            if !matches!(operation, Operation::LoginOpen | Operation::LoginRead) {
-                let now = world.now();
-                return settings::answer((shell, world.ringer()), request, now, &mut |reply| {
-                    answer.give_reply(&reply.by::<Ours>());
-                });
-            }
-            if operation == Operation::LoginOpen {
+        Operation::LoginOpen | Operation::LoginRead => {
+            let is_opened = operation == Operation::LoginOpen;
+            let request = if is_opened { Request::LoginOpen } else { Request::LoginRead };
+            if is_opened {
                 shell.open("login", None)?;
             }
-            if shell.answer(request, &mut |reply| answer.give_reply(&reply)) {
+            if shell.answer(&request, &mut |reply| answer.give_reply(&reply)) {
                 return Ok(());
             }
-            if operation == Operation::LoginOpen {
-                return Err(ProblemCode::Unsupported);
-            }
-            // No screen for it is open, so nothing goes on there.
-            return Ok(answer.give(&LoginResult::default()));
+            // When no screen for it is open, nothing goes on there.
+            return if is_opened { Err(ProblemCode::Unsupported) } else { Ok(answer.give(&LoginResult::default())) };
+        }
+        operation if Ours::KNOWN.has(operation) => {
+            let request = setting(operation, heard)?;
+            let now = world.now();
+            return settings::answer((shell, world.ringer()), &request, now, &mut |reply| {
+                answer.give_reply(&reply.by::<Ours>());
+            });
         }
         _ => {
             let is_answered = shell.answer(&heard.request(), &mut |reply| answer.give_reply(&reply));
