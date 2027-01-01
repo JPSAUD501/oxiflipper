@@ -11,7 +11,7 @@ use std::{
 };
 
 use oxiflipper_device::{
-    AboutCommands, DeviceCommands, FileCommands, Moment, Still,
+    AboutCommands, BasicCommands, DeviceCommands, FileCommands, Moment, Still,
     apps::{AppCommands, Apps, NotOpened, Shelf},
     bluetooth::{Bluetooth, BluetoothCommands, NotTested, Test, Version},
     buzzer::{Buzzer, BuzzerCommands},
@@ -50,7 +50,10 @@ pub struct World {
 }
 
 pub type All = (
-    ((FileCommands<Files>, DeviceCommands<Fake>), (AboutCommands<Fake, Files>, ScriptCommands<Engine>)),
+    (
+        (BasicCommands<Fake, Files>, (FileCommands<Files>, DeviceCommands<Fake>)),
+        (AboutCommands<Fake, Files>, ScriptCommands<Engine>),
+    ),
     (
         ((AppCommands<Loader>, UpdateCommands<Updater>), (SecretCommands<Enclave>, BuzzerCommands<Speaker>)),
         (
@@ -77,7 +80,8 @@ impl World {
     pub fn commands(&self, device: Fake) -> All {
         let world = || self.clone();
         let files = || self.files.clone();
-        let core = (FileCommands::new(files()), DeviceCommands::new(device));
+        let basics = BasicCommands::new(device.clone(), files());
+        let core = (basics, (FileCommands::new(files()), DeviceCommands::new(device)));
         let about = AboutCommands::new(Fake::default(), files());
         let scripts = ScriptCommands::new(Engine { world: world(), says: VecDeque::new() });
         let apps = AppCommands::new(Loader(world()));

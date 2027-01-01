@@ -400,8 +400,10 @@ impl Device<'_> {
         writeln!(out, "pub const fn needs_yes(self) -> bool {{\nmatches!(self, {})\n}}\n}}\n", asks.join(" | "))?;
 
         out.push_str(
-            "impl<'a> Request<'a> {\npub const fn operation(&self) -> Option<Operation> {\n\
-             if let Self::Unread(operation, _) = self {\nreturn Some(*operation);\n}\n\
+            "impl<'a> Request<'a> {\npub fn operation(&self) -> Option<Operation> {\n\
+             if let Self::Unread(operation, _) = self { Some(*operation) } else { self.operation_read() }\n}\n\n\
+             /// The same of one whose fields were read. Apart, so that it is a table in the flash and no code.\n\
+             #[inline(never)]\nconst fn operation_read(&self) -> Option<Operation> {\n\
              Some(match self {\nSelf::Unknown | Self::Unread(..) => return None,\n",
         );
         for operation in &operations {

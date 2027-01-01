@@ -20,7 +20,8 @@ use oxiflipper_firmware_modules::commands::{self as modules, Kit, LentAntenna, L
 use oxiflipper_modules::Refusal;
 use oxiflipper_operations::{
     Absent, BuzzerDrivers, Calls, ContactsDrivers, Family, InfraredDrivers, InfraredLight, Light, NfcDrivers,
-    PinsDrivers, RfidDrivers, SubGhzDrivers, UnpackDrivers, Unpacking, UpdateDrivers, Wanted, serve_updates,
+    PinsDrivers, RfidDrivers, SubGhzDrivers, UnpackDrivers, Unpacking, UpdateDrivers, Wanted, serve_device,
+    serve_files, serve_updates,
 };
 use oxiflipper_parts::identity::Identity;
 use oxiflipper_ports::{Antenna as From, Card, Pool};
@@ -42,6 +43,7 @@ use crate::{
         codes::Codes,
         coil::{self, RfidCoil},
         contact::IButton,
+        device::{Asked as Asker, Files, Own},
         ear::InfraredEar,
         emitter::{self, Lamp, ModulePin},
         files::{self, OwnDesk},
@@ -107,6 +109,8 @@ pub struct Drivers {
     pub choices: &'static dyn Fn() -> Choices,
     pub updates: &'static Updates,
     pub offer: &'static Offer,
+    pub own: &'static Own,
+    pub files: &'static Files,
 }
 
 /// Where their code comes from.
@@ -123,14 +127,19 @@ pub type Asked<'a> = (Code, &'a mut Drivers, Wanted);
 
 #[embassy_executor::task(name = "commands")]
 pub async fn run(code: Code, drivers: Drivers) {
-    keep(code, drivers, async |asked| in_room!(code.arena, install, asked)).await
+    let of_the_program = async |asked: Asked<'_>| match asked.2.family {
+        Family::Updates => in_room!(code.arena, install, asked),
+        _ => in_room!(code.arena, own, asked),
+    };
+    keep(code, drivers, of_the_program).await
 }
 
-/// `installs` is for the command that installs a package, whose code is in no part.
-pub async fn keep(code: Code, mut drivers: Drivers, installs: impl AsyncFn(Asked<'_>) -> Absent) {
+/// `of_the_program` is for the commands whose code is in no part, because they ask the firmware for more than is lent to
+/// one.
+pub async fn keep(code: Code, mut drivers: Drivers, of_the_program: impl AsyncFn(Asked<'_>) -> Absent) {
     let brings = async |wanted: Wanted| match wanted.family {
+        Family::Updates | Family::Files | Family::Device => of_the_program((code, &mut drivers, wanted)).await,
         // Beside the 37 KB for an archive there is no place for what the radios take.
-        Family::Updates => installs((code, &mut drivers, wanted)).await,
         Family::Copies => in_room!(code.arena, copies, (code, &mut drivers, wanted)),
         _ => in_room!(code.arena, bring, (code, &mut drivers, wanted)),
     };
@@ -173,7 +182,7 @@ async fn bring(With((code, drivers, wanted)): With<Asked<'_>>, (): ()) -> Absent
             Family::Subghz | Family::SubghzSends | Family::SubghzFiles | Family::SubghzChat | Family::SubghzKeys => {
                 subghz(ready, drivers, wanted).await
             }
-            Family::Updates | Family::Copies | Family::NfcFiles => Err(Absent::NoRoom),
+            Family::Files | Family::Device | Family::Updates | Family::Copies | Family::NfcFiles => Err(Absent::NoRoom),
         }
     };
     until_the_end(false, serves).await
@@ -202,8 +211,8 @@ const fn file(family: Family) -> Result<&'static str, Absent> {
         Family::SubghzChat => modules::SubghzChat::FILE,
         Family::SubghzKeys => modules::SubghzKeys::FILE,
         Family::Copies => modules::Copies::FILE,
-        // It is in the program.
-        Family::Updates => return Err(Absent::NoRoom),
+        // They are in the program.
+        Family::Files | Family::Device | Family::Updates => return Err(Absent::NoRoom),
         // In one part they are far larger than the memory for it.
         Family::NfcFiles => return Err(Absent::NotYet),
     })
@@ -438,6 +447,23 @@ async fn subghz(ready: Ready, drivers: &mut Drivers, wanted: Wanted) -> Served {
         })
         .await;
     served
+}
+
+async fn own(With((code, drivers, wanted)): With<Asked<'_>>, (): ()) -> Absent {
+    let (calls, own, files) = (code.calls, Asker(drivers.own), drivers.files);
+    beside(async {
+        match wanted.family {
+            Family::Files => serve_files(calls, files).await,
+            _ => serve_device(calls, own, files).await,
+        }
+    })
+    .await
+}
+
+/// Until the device ends, which waits for nothing of it.
+pub async fn beside(serves: impl Future<Output = Served>) -> Absent {
+    let Some(_working) = ending::begin(Kind::Job) else { return Absent::Ends };
+    until_the_end(false, serves).await
 }
 
 /// This one is in the program and not on the card: its code and the 37 KB for an archive are more than the arena has free

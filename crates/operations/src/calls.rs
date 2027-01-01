@@ -22,9 +22,17 @@ use crate::{
 /// How often a command that waits for the person looks whether they stopped it, in milliseconds.
 const LOOK_EVERY: u64 = 50;
 
+/// How long the code of a [`Family`] without drivers stays for the next command, in milliseconds. A script sends one right
+/// after the other.
+const STAYS_FOR: u64 = 300;
+
 /// Commands that are in one file.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Family {
+    /// The one with the files of the card.
+    Files,
+    /// Those about the device itself that can do without it when there is no card.
+    Device,
     Infrared,
     /// The command of that area with the remotes for many devices.
     InfraredUniversal,
@@ -63,6 +71,7 @@ pub enum Family {
     Copies,
 }
 
+const OWN: List = List::Both(&device::FILES, &List::Both(&device::DEVICE, &device::ABOUT));
 const RADIOS: List = List::Both(&device::infrared::LIST, &List::Both(&device::rfid::LIST, &CONTACTS));
 const CONTACTS: List = List::Both(&device::contacts::LIST, &device::subghz::LIST);
 const REST: List = List::Both(&NEAR, &List::Both(&SOUNDS, &device::updates::LIST));
@@ -70,7 +79,10 @@ const SOUNDS: List = List::Both(&device::buzzer::LIST, &device::pins::LIST);
 const NEAR: List = List::Both(&device::nfc::LIST, &device::bluetooth::LIST);
 
 impl Family {
-    const ALL: [(Self, &'static List); 9] = [
+    const ALL: [(Self, &'static List); 12] = [
+        (Self::Files, &device::FILES),
+        (Self::Device, &device::DEVICE),
+        (Self::Device, &device::ABOUT),
         (Self::Infrared, &device::infrared::LIST),
         (Self::Rfid, &device::rfid::LIST),
         (Self::Ibutton, &device::contacts::LIST),
@@ -101,6 +113,11 @@ impl Family {
             (Self::Updates, _, Some("backup" | "restore")) => Self::Copies,
             _ => *family,
         })
+    }
+
+    /// Nobody else can have what it needs, so what read the line goes on with it.
+    const fn has_no_drivers(self) -> bool {
+        matches!(self, Self::Files | Self::Device)
     }
 }
 
@@ -246,10 +263,19 @@ impl Calls {
 /// All commands that are not always there, for the command line.
 pub struct Caller<'c> {
     calls: &'c Calls,
-    /// One of them left something on, and is still there. The effect is that of what it left on.
-    kept: Option<(Family, Effect)>,
+    /// Whose code is still there after its command.
+    stays: Option<(Family, Stays)>,
     /// The pins that its commands set. They stay so while other commands come and go.
     pins: Option<PinsDoor<'c>>,
+}
+
+/// Why code stays after its command.
+#[derive(Clone, Copy)]
+enum Stays {
+    /// It left something on. The effect is that of what it left on.
+    On(Effect),
+    /// For the next command, until this time.
+    Until(u64),
 }
 
 /// A command that is read, and how far it is.
@@ -261,27 +287,17 @@ pub struct Run {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Now {
-    /// Only what is wrong with its arguments is to be said.
+    /// Only what is wrong with its line is to be said, by whoever read it.
     Says,
     Waits,
     GoesOn,
 }
 
-/// A line that nothing comes of.
-const WRONG: Called = Called {
-    effect: Effect::Open,
-    needs_yes: None,
-    hears: Hears::Stop,
-    ends: Ends::WithPort,
-    needs: None,
-    goes_on: false,
-};
-
 impl<'c> Caller<'c> {
     pub fn new(calls: &'c Calls) -> Self {
         let pins = PinsDoor::open(&calls.turns);
         calls.pins.set(pins.as_ref().map_or(usize::MAX, PinsDoor::number));
-        Self { calls, kept: None, pins }
+        Self { calls, stays: None, pins }
     }
 
     async fn begin(&self, run: &Run, page: &mut Page<'_>) -> bool {
@@ -312,36 +328,37 @@ impl<'c> Caller<'c> {
 impl Commands for Caller<'_> {
     type Run = Run;
 
-    const LIST: &'static List = &List::Both(&RADIOS, &REST);
+    const LIST: &'static List = &List::Both(&OWN, &List::Both(&RADIOS, &REST));
 
     async fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         let family = Family::of(command, *arguments).ok_or(Wrong::Say(Absent::NoFile.text()))?;
         let calls = self.calls;
-        if self.kept.is_some_and(|(kept, _)| kept != family) {
+        if self.stays.is_some_and(|(stays, _)| stays != family) {
             self.release().await;
         }
-        if self.kept.is_none() {
+        if self.stays.is_none() {
             // Whoever dropped the one before did not wait for its end.
             calls.send_away().await;
         }
         calls.meeting.put(command, arguments);
-        if self.kept.is_none() {
+        if self.stays.is_none() {
             calls.bring(Wanted { family, needs: None, begins: None });
         }
-        let read = calls.meeting.read().await;
-        if self.kept.is_none() {
-            // The person may have to be asked first, and that can take a while.
-            calls.send_away().await;
-        }
-        match read {
-            Ok(Some(called)) if self.kept.is_some() && called.goes_on => Ok(Run { family, called, now: Now::GoesOn }),
-            Ok(Some(called)) => {
+        let Ok(read) = calls.meeting.read().await else {
+            self.stays = None;
+            return Err(Wrong::Say(calls.absent.get().text()));
+        };
+        let now = match read {
+            None => Now::Says,
+            Some(called) if family.has_no_drivers() || self.stays.is_some() && called.goes_on => Now::GoesOn,
+            Some(_) => {
                 self.release().await;
-                Ok(Run { family, called, now: Now::Waits })
+                // The person may have to be asked first, and that can take a while.
+                calls.send_away().await;
+                Now::Waits
             }
-            Ok(None) => Ok(Run { family, called: WRONG, now: Now::Says }),
-            Err(Nobody) => Err(Wrong::Say(calls.absent.get().text())),
-        }
+        };
+        Ok(Run { family, called: read.unwrap_or(Called::NOTHING), now })
     }
 
     fn effect(run: &Run) -> Effect {
@@ -363,22 +380,12 @@ impl Commands for Caller<'_> {
     async fn next(&mut self, run: &mut Run, around: Around<'_, '_>) -> Next {
         let Around { now, heard, page } = around;
         let Calls { turns, meeting, .. } = self.calls;
-        match run.now {
-            Now::Says => {
-                meeting.print(page);
-                let Some((_, effect)) = self.kept else { return Next::Done };
-                // The display goes on to show it.
-                run.called.effect = effect;
-                return Next::Keeps;
+        if run.now == Now::Waits {
+            if !self.begin(run, page).await {
+                self.end().await;
+                return Next::Done;
             }
-            Now::Waits => {
-                if !self.begin(run, page).await {
-                    self.end().await;
-                    return Next::Done;
-                }
-                run.now = Now::GoesOn;
-            }
-            Now::GoesOn => {}
+            run.now = Now::GoesOn;
         }
         if turns.is_stopped() {
             // The person pressed Back, and whoever has this command line stops it in a moment.
@@ -391,29 +398,55 @@ impl Commands for Caller<'_> {
             }
             Err(Nobody) => {
                 page.text(self.calls.absent.get().text());
-                Next::Done
+                self.end().await;
+                self.stays = None;
+                return Next::Done;
             }
         };
-        self.kept = (next == Next::Keeps).then_some((run.family, run.called.effect));
-        if let Next::Done | Next::Unknown = next {
-            self.end().await;
+        match (next, self.stays) {
+            (Next::Done, Some((_, Stays::On(effect)))) if run.now == Now::Says => {
+                // The display goes on to show it.
+                run.called.effect = effect;
+                return Next::Keeps;
+            }
+            (Next::Keeps, _) => self.stays = Some((run.family, Stays::On(run.called.effect))),
+            (Next::Done | Next::Unknown, _) if run.family.has_no_drivers() => {
+                self.stays = Some((run.family, Stays::Until(now + STAYS_FOR)));
+            }
+            (Next::Done | Next::Unknown, _) => {
+                self.end().await;
+                self.stays = None;
+            }
+            _ => {}
         }
         next
     }
 
     async fn stop(&mut self, run: &mut Run) {
-        if run.now == Now::GoesOn {
+        if run.now != Now::Waits {
             self.calls.meeting.stop().await;
         }
         self.end().await;
-        self.kept = None;
+        self.stays = None;
+    }
+
+    fn rest(&mut self, now: u64) -> Option<u64> {
+        let Some((_, Stays::Until(until))) = self.stays else { return None };
+        if now < until {
+            return Some(until);
+        }
+        self.calls.want(None);
+        self.stays = None;
+        None
     }
 
     async fn release(&mut self) {
-        if self.kept.is_some() {
-            self.calls.meeting.release().await;
+        if let Some((_, stays)) = self.stays {
+            if let Stays::On(_) = stays {
+                self.calls.meeting.release().await;
+            }
             self.end().await;
-            self.kept = None;
+            self.stays = None;
         }
     }
 

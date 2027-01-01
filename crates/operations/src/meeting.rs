@@ -23,6 +23,16 @@ pub(crate) struct Called {
 }
 
 impl Called {
+    /// A line that nothing comes of.
+    pub const NOTHING: Self = Self {
+        effect: Effect::Open,
+        needs_yes: None,
+        hears: Hears::Stop,
+        ends: Ends::WithPort,
+        needs: None,
+        goes_on: false,
+    };
+
     fn of<C: Takes>(run: &C::Run) -> Self {
         Self {
             effect: C::effect(run),
@@ -46,7 +56,7 @@ enum Ask {
 
 enum Said {
     Called(Called),
-    /// What is wrong with the arguments is on the paper.
+    /// Something is wrong with the arguments, and the next piece says it.
     Wrong,
     Next(Next, Called),
     Done,
@@ -84,17 +94,8 @@ impl Paper {
         str::from_utf8(&self.bytes[..self.length]).unwrap_or_default()
     }
 
-    /// Says what is wrong with the last bytes of the line that is here, in the words of the command line.
-    fn say_wrong(&mut self, wrong: Wrong, left: usize) {
-        let (name, usage) = match wrong {
-            Wrong::Say(text) => {
-                self.length = self.page().text(text).len();
-                return;
-            }
-            Wrong::Argument(name, usage) => (name, usage),
-            // Each of these commands has a name.
-            Wrong::Unknown => return,
-        };
+    /// Says that the last bytes of the line that is here are wrong, in the words of the command line.
+    fn say_usage(&mut self, name: &str, usage: &str, left: usize) {
         const ILLEGAL: &str = ": illegal option -- ";
         let before = name.len() + ILLEGAL.len();
         let left = left.min(self.length).min(self.bytes.len().saturating_sub(before));
@@ -140,7 +141,7 @@ impl Meeting {
         paper.length = paper.page().text(arguments.rest()).len();
     }
 
-    /// Lets the line be read. There is no command when it is wrong, and [`Meeting::print`] says why.
+    /// Lets the line be read. There is no command when it is wrong, and [`Meeting::next`] says why.
     pub async fn read(&self) -> Result<Option<Called>, Nobody> {
         match self.ask(Ask::Read).await {
             Said::Called(called) => Ok(Some(called)),
@@ -162,13 +163,9 @@ impl Meeting {
             *heard = core::mem::take(&mut *self.heard.borrow_mut());
         }
         let Said::Next(next, called) = said else { return Err(Nobody) };
-        self.print(page);
-        Ok((next, called))
-    }
-
-    pub fn print(&self, page: &mut Page<'_>) {
         let paper = self.paper.borrow();
         page.raw(&paper.bytes[..paper.length]);
+        Ok((next, called))
     }
 
     pub async fn stop(&self) {
@@ -182,23 +179,34 @@ impl Meeting {
     /// Does what the command line asks for, with these commands, for as long as this is there.
     #[expect(clippy::await_holding_refcell_ref, reason = "whoever asked looks at them only once it has the answer")]
     pub async fn serve<C: Takes>(&self, commands: &mut C) -> ! {
-        let mut run = None;
+        let mut read = Err(Wrong::Unknown);
         self.errands
             .run(async |ask| match ask {
-                Ask::Read => match self.start(commands).await {
-                    Some(started) => Said::Called(Called::of::<C>(run.insert(started))),
-                    None => Said::Wrong,
-                },
+                Ask::Read => {
+                    read = self.start(commands).await;
+                    read.as_ref().map_or(Said::Wrong, |run| Said::Called(Called::of::<C>(run)))
+                }
                 Ask::Next(now) => {
-                    let Some(run) = &mut run else { return Said::Nobody };
                     let (paper, heard) = (&mut *self.paper.borrow_mut(), &mut *self.heard.borrow_mut());
+                    let run = match &mut read {
+                        Ok(run) => run,
+                        Err(Wrong::Say(text)) => {
+                            let mut page = paper.page();
+                            let (first, rest) = text.split_at(text.floor_char_boundary(page.room()));
+                            paper.length = page.text(first).len();
+                            *text = rest;
+                            return Said::Next(if rest.is_empty() { Next::Done } else { Next::More }, Called::NOTHING);
+                        }
+                        // It is on the paper.
+                        Err(Wrong::Argument(..) | Wrong::Unknown) => return Said::Next(Next::Done, Called::NOTHING),
+                    };
                     let mut page = paper.page();
                     let next = commands.next(run, Around { now, heard, page: &mut page }).await;
                     paper.length = page.len();
                     Said::Next(next, Called::of::<C>(run))
                 }
                 Ask::Stop => {
-                    if let Some(run) = &mut run {
+                    if let Ok(run) = &mut read {
                         commands.stop(run).await;
                     }
                     Said::Done
@@ -212,14 +220,17 @@ impl Meeting {
     }
 
     #[expect(clippy::await_holding_refcell_ref, reason = "whoever asked looks at them only once it has the answer")]
-    async fn start<C: Takes>(&self, commands: &mut C) -> Option<C::Run> {
-        let command = self.command.get()?;
+    async fn start<C: Takes>(&self, commands: &mut C) -> Result<C::Run, Wrong> {
+        let command = self.command.get().ok_or(Wrong::Unknown)?;
         let (started, left) = {
             let paper = self.paper.borrow();
             let mut arguments = Arguments::new(paper.text());
             let started = commands.start(&command, &mut arguments).await;
             (started, arguments.rest().len())
         };
-        started.map_err(|wrong| self.paper.borrow_mut().say_wrong(wrong, left)).ok()
+        if let Err(Wrong::Argument(name, usage)) = started {
+            self.paper.borrow_mut().say_usage(name, usage, left);
+        }
+        started
     }
 }

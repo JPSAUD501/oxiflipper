@@ -13831,10 +13831,13 @@ pub mod oxi {
     }
 
     impl<'a> Request<'a> {
-        pub const fn operation(&self) -> Option<Operation> {
-            if let Self::Unread(operation, _) = self {
-                return Some(*operation);
-            }
+        pub fn operation(&self) -> Option<Operation> {
+            if let Self::Unread(operation, _) = self { Some(*operation) } else { self.operation_read() }
+        }
+
+        /// The same of one whose fields were read. Apart, so that it is a table in the flash and no code.
+        #[inline(never)]
+        const fn operation_read(&self) -> Option<Operation> {
             Some(match self {
                 Self::Unknown | Self::Unread(..) => return None,
                 Self::Hello(_) => Operation::Hello,

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Three more pieces beside the theme, each of another kind: one that is there for as long as an app is, one that a program
-//! on the cable talks to, and one that an update needs. `src/start.rs` starts none of them yet, so they are only linked.
+//! More pieces beside the theme: the commands of the command line that are in no part, and what is there for as long as an
+//! app is. `src/start.rs` starts none of them yet, so they are only linked.
 
 #[cfg(feature = "apps")]
 use oxiflipper_modules::Refusal;
-use oxiflipper_operations::{Absent, Calls, UpdateDrivers, serve_updates};
+use oxiflipper_operations::{Absent, Calls, Family, UpdateDrivers, serve_device, serve_files, serve_updates};
 #[cfg(feature = "apps")]
 use oxiflipper_storage::Error;
 
@@ -14,10 +14,8 @@ use crate::{
     card::Keeper,
     kept::Kept,
     piece::{Piece, load, piece},
-    platform::{
-        commands::{self, Asked, Code, Drivers},
-        console::{Console, Talk},
-    },
+    platform::commands::{self, Asked, Code, Drivers, Served},
+    ports::device::{self, Files, Own},
 };
 
 /// The command that installs a package.
@@ -35,49 +33,57 @@ unsafe impl Piece for Update {
     }
 }
 
-async fn install(asked: Asked<'_>) -> Absent {
-    let Code { calls, arena, keeper, .. } = asked.0;
-    let brings = async |drivers: Option<UpdateDrivers<'_>>| {
-        load::<Update>(arena, keeper).await.map_err(commands::why)?.perform((calls, drivers)).await;
-        Err(Absent::Unread)
-    };
-    commands::updates(asked, brings).await
+/// `storage`.
+struct StorageCommand;
+piece!(StorageCommand, "storage-command.piece", owns "crates/device/src/files.rs");
+
+// SAFETY: what stays is the answer as bytes, what the line wants, as numbers and words that are copied, and wakers, which are
+// of the executor.
+unsafe impl Piece for StorageCommand {
+    type Job<'j> = (&'j Calls, &'static Files);
+    type Done = ();
+
+    async fn perform((calls, files): Self::Job<'_>) {
+        serve_files(calls, files).await
+    }
+}
+
+/// The commands about the device that nobody needs when it has no card.
+struct DeviceCommand;
+piece!(DeviceCommand, "device-commands.piece", owns "crates/device/src/about.rs" "crates/device/src/commands.rs");
+
+// SAFETY: as for `storage`. What they set of the device are numbers.
+unsafe impl Piece for DeviceCommand {
+    type Job<'j> = (&'j Calls, &'static Own, &'static Files);
+    type Done = ();
+
+    async fn perform((calls, own, files): Self::Job<'_>) {
+        serve_device(calls, device::Asked(own), files).await
+    }
+}
+
+async fn bring(asked: Asked<'_>) -> Absent {
+    let (Code { calls, arena, keeper, .. }, &mut Drivers { own, files, .. }, wanted) = asked;
+    match wanted.family {
+        Family::Files => commands::beside(until_taken(arena, keeper, StorageCommand, (calls, files))).await,
+        Family::Device => commands::beside(until_taken(arena, keeper, DeviceCommand, (calls, own, files))).await,
+        _ => commands::updates(asked, async |drivers| until_taken(arena, keeper, Update, (calls, drivers)).await).await,
+    }
+}
+
+/// Commands never leave by themselves.
+async fn until_taken<P: Piece>(arena: &'static Arena, keeper: &'static Keeper, _: P, job: P::Job<'_>) -> Served {
+    load::<P>(arena, keeper).await.map_err(commands::why)?.perform(job).await;
+    Err(Absent::Unread)
 }
 
 #[embassy_executor::task]
 pub async fn commands(code: Code, drivers: Drivers) {
-    let installs = async |asked: Asked<'_>| match Kept::new(code.arena, || install(asked)) {
-        Some(mut installs) => installs.pinned().await,
+    let brings = async |asked: Asked<'_>| match Kept::new(code.arena, || bring(asked)) {
+        Some(mut brings) => brings.pinned().await,
         None => Absent::NoRoom,
     };
-    commands::keep(code, drivers, installs).await
-}
-
-/// The command line, from when a program opens the port until it is gone.
-struct CommandLine;
-piece!(CommandLine, "command-line.piece", owns "crates/device/src/about.rs" "crates/device/src/commands.rs");
-
-// SAFETY: a shell that is closed keeps the lines that were typed, as bytes. What else it has of before is set anew when it
-// opens, and nobody reads it until then.
-unsafe impl Piece for CommandLine {
-    type Job<'j> = (&'j Console, &'j mut Talk);
-    type Done = ();
-
-    async fn perform((console, talk): Self::Job<'_>) {
-        console.talk(talk).await;
-    }
-}
-
-#[embassy_executor::task]
-pub async fn command_line(console: &'static Console, arena: &'static Arena, keeper: &'static Keeper) {
-    let mut talk = console.begin();
-    loop {
-        console.opened().await;
-        // Nobody tells the program yet that there is none.
-        if let Ok(code) = load::<CommandLine>(arena, keeper).await {
-            code.perform((console, &mut talk)).await;
-        }
-    }
+    commands::keep(code, drivers, brings).await
 }
 
 /// What an app has of the antenna for NFC.

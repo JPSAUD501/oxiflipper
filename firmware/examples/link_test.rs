@@ -449,6 +449,8 @@ async fn begin(parts: Parts) {
         law: country.law(),
         updates,
         offer,
+        own,
+        files,
         choices: &|| Choices {
             antenna: Antenna::Inside,
             module: Select::Pin4 { has_amplifier: false },

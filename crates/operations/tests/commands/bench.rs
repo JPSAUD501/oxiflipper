@@ -19,10 +19,10 @@ use oxiflipper_design::{Key, Turn};
 use oxiflipper_operations::{
     Absent, BuzzerDrivers, Caller, Calls, ContactsDrivers, Family, Host, InfraredDrivers, InfraredLight, NfcDrivers,
     PinsDrivers, RfidDrivers, SubGhzDrivers, UnpackDrivers, Unpacking, UpdateDrivers, Wanted, serve_bluetooth,
-    serve_buzzer, serve_contacts, serve_copies, serve_infrared, serve_infrared_files, serve_infrared_universal,
-    serve_nfc, serve_nfc_files, serve_nfc_pages, serve_nfc_scan, serve_pins, serve_rfid, serve_rfid_acts,
-    serve_rfid_raw, serve_rfid_writes, serve_subghz, serve_subghz_chat, serve_subghz_files, serve_subghz_keys,
-    serve_subghz_sends, serve_unpacking, serve_updates,
+    serve_buzzer, serve_contacts, serve_copies, serve_device, serve_files, serve_infrared, serve_infrared_files,
+    serve_infrared_universal, serve_nfc, serve_nfc_files, serve_nfc_pages, serve_nfc_scan, serve_pins, serve_rfid,
+    serve_rfid_acts, serve_rfid_raw, serve_rfid_writes, serve_subghz, serve_subghz_chat, serve_subghz_files,
+    serve_subghz_keys, serve_subghz_sends, serve_unpacking, serve_updates,
 };
 use oxiflipper_packages::{Own, Ports};
 use oxiflipper_ports::{Clock, Desk, Slot, WakerSlot, serve};
@@ -35,12 +35,19 @@ use oxiflipper_update::Workspace;
 
 use crate::{
     bluetooth::Tester,
+    card::Image,
+    fake::{Fake, Files},
     subghz::{KEYS, NoKeys},
     updates::Offer,
 };
 
 pub struct Room {
     pub device: Device,
+    /// What the commands about the device and its files have.
+    own: Fake,
+    files: Files,
+    /// How often commands came.
+    pub brought: Cell<usize>,
     pub calls: Calls,
     pub tester: Tester,
     pub offer: Offer,
@@ -70,6 +77,9 @@ impl Bench {
         let settings = Settings::new(Language::English, Turn::Landscape);
         let room: &'static Room = Box::leak(Box::new(Room {
             device: Device::new(),
+            own: Fake::default(),
+            files: Files::new(Image::load(FAT32)),
+            brought: Cell::new(0),
             calls: Calls::new(),
             tester: Tester::default(),
             offer: Offer::default(),
@@ -217,6 +227,8 @@ impl Bench {
     }
 }
 
+/// As a computer wrote it.
+const FAT32: &[u8] = include_bytes!("../../../storage/tests/files/cards/fat32.card");
 /// How many pins there can be at once.
 const HANDS: usize = 3;
 
@@ -227,7 +239,10 @@ async fn bring(room: &Room) {
     let mut codes = Engine::default();
     calls
         .keep(async |Wanted { family, needs, begins }| -> Absent {
+            room.brought.set(room.brought.get() + 1);
             match family {
+                Family::Files => serve_files(calls, room.files.clone()).await,
+                Family::Device => serve_device(calls, room.own.clone(), room.files.clone()).await,
                 Family::Infrared | Family::InfraredUniversal | Family::InfraredFiles => {
                     let (mut ear, mut emitter) = (device.ear.clone(), device.emitter.clone());
                     let oxiflipper_pretend::Header { mut pins, mut power, .. } = device.header.clone();

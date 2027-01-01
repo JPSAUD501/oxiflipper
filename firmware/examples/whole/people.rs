@@ -102,6 +102,8 @@ pub struct World {
     identity: &'static Identity,
     calls: &'static Calls,
     offer: &'static Offer,
+    own: &'static Own,
+    files: &'static Files,
     unpacking: &'static Unpacking,
     sessions: &'static Sessions,
     pub console: &'static Console,
@@ -161,6 +163,8 @@ impl World {
                 identity,
                 calls,
                 offer,
+                own,
+                files,
                 unpacking,
                 sessions,
                 console,
@@ -215,7 +219,7 @@ pub fn start(tasks: Spawner, lent: &crate::works::Lent) {
     tasks.spawn(defmt::unwrap!(machine::run(machine)));
     start_commands(tasks, world);
     tasks.spawn(defmt::unwrap!(run_sessions(world.sessions)));
-    tasks.spawn(defmt::unwrap!(pieces::command_line(world.console, arena, keeper)));
+    tasks.spawn(defmt::unwrap!(run_console(world.console)));
     tasks.spawn(defmt::unwrap!(keyboard::run(world.keyboard, roles)));
     // What a computer sees while nobody else wants the cable. `src/start.rs` has nobody there.
     let usual: &'static dyn Role = world.console;
@@ -277,6 +281,8 @@ fn start_commands(tasks: Spawner, world: &'static World) {
         choices: handed(),
         updates: world.updates,
         offer: world.offer,
+        own: world.own,
+        files: world.files,
     };
     tasks.spawn(defmt::unwrap!(pieces::commands(code, drivers)));
     tasks.spawn(defmt::unwrap!(commands::keep_pins(calls, shared)));
@@ -286,4 +292,9 @@ fn start_commands(tasks: Spawner, world: &'static World) {
 #[embassy_executor::task]
 async fn run_sessions(sessions: &'static Sessions) {
     sessions.run().await
+}
+
+#[embassy_executor::task]
+async fn run_console(console: &'static Console) {
+    console.run().await
 }
