@@ -50,6 +50,7 @@ impl<B: Blocks> Volume<B> {
         Ok(Save { storage: self, shape, name, target, kept, size: 0, in_pieces })
     }
 
+    #[inline(never)]
     fn save_target<'v>(&mut self, shape: &Shape, path: &'v str) -> Result<(&'v str, Target), Error> {
         let (folder, name) = names::split_path(path).ok_or(Error::IsAFolder)?;
         names::check(name)?;

@@ -186,6 +186,7 @@ impl<B: Blocks> Volume<B> {
         self.open(path)
     }
 
+    #[inline(never)]
     fn create_inside(&mut self, shape: &Shape, path: &str) -> Result<(), Error> {
         let (folder, name) = names::split_path(path).ok_or(Error::IsAFolder)?;
         names::check(name)?;
@@ -356,6 +357,7 @@ impl<B: Blocks> Volume<B> {
         (file.changes, file.cuts) = (self.changes, self.cuts);
     }
 
+    #[inline(never)]
     fn write_inside(&mut self, shape: &Shape, file: &mut File, at: u64, bytes: &[u8]) -> Result<usize, Error> {
         self.refresh(shape, file)?;
         if file.is_read_only {
@@ -477,6 +479,7 @@ impl<B: Blocks> Volume<B> {
         Ok(file.size)
     }
 
+    #[inline(never)]
     fn lengthen_inside(&mut self, shape: &Shape, file: &mut File, size: u64) -> Result<(), Error> {
         self.refresh(shape, file)?;
         if file.is_read_only {
@@ -538,6 +541,7 @@ impl<B: Blocks> Volume<B> {
         Ok(())
     }
 
+    #[inline(never)]
     fn shorten_inside(&mut self, shape: &Shape, file: &mut File, size: u64) -> Result<(), Error> {
         self.refresh(shape, file)?;
         if file.is_read_only {

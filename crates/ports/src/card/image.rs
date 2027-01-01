@@ -249,6 +249,8 @@ impl Inside {
     }
 }
 
+/// Each goes to the card through a pointer, and is a function of its own, because `cargo budget` knows by these that the
+/// stack gets a call of the card on top of one of the image.
 impl<'a> Blocks for Image<'a> {
     fn lend(&self) -> impl Future<Output = Result<impl Sized + use<'a>, Error>> + use<'a> {
         let card = self.card;
@@ -259,6 +261,7 @@ impl<'a> Blocks for Image<'a> {
         }
     }
 
+    #[inline(never)]
     fn start(&mut self) -> Result<(), Fault> {
         self.file = None;
         let Name { bytes, length } = self.slot.path.get();
@@ -271,6 +274,7 @@ impl<'a> Blocks for Image<'a> {
         self.file.as_ref().map_or(0, |file| (file.size() / SIZE).min(u32::MAX.into()) as u32)
     }
 
+    #[inline(never)]
     fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
         let file = self.file.as_mut().ok_or(Fault::Gone)?;
         let into = into.as_flattened_mut();
@@ -278,6 +282,7 @@ impl<'a> Blocks for Image<'a> {
         if count < into.len() { Err(Fault::Damaged) } else { Ok(()) }
     }
 
+    #[inline(never)]
     fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
         let count = self.count();
         let file = self.file.as_mut().ok_or(Fault::Gone)?;

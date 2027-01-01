@@ -431,7 +431,8 @@ impl<B: Blocks> Volume<B> {
         }
     }
 
-    /// Starts a call that changes something.
+    /// Starts a call that changes something. This can go deep, and comes before the work itself. So the work is a function that
+    /// is never inlined: what it keeps on the stack is not there yet.
     pub(crate) fn begin(&mut self) -> Result<Shape, Error> {
         self.began = self.cache.work;
         let result = self.begin_inside();
@@ -577,6 +578,7 @@ impl<B: Blocks> Volume<B> {
         self.end(result)
     }
 
+    #[inline(never)]
     fn make_folder_inside(&mut self, shape: &Shape, path: &str) -> Result<(), Error> {
         let (folder, name) = names::split_path(path).ok_or(Error::Exists)?;
         names::check(name)?;
@@ -612,6 +614,7 @@ impl<B: Blocks> Volume<B> {
         self.end(result)
     }
 
+    #[inline(never)]
     fn delete_inside(&mut self, shape: &Shape, path: &str) -> Result<(), Error> {
         let found = self.at(shape, path)?;
         self.check_free(&found.span)?;
@@ -642,6 +645,7 @@ impl<B: Blocks> Volume<B> {
         self.end(result)
     }
 
+    #[inline(never)]
     fn rename_inside(&mut self, shape: &Shape, from: &str, to: &str, replaces: bool) -> Result<(), Error> {
         let (from_folder, from_name) = names::split_path(from).ok_or(Error::Inside)?;
         let (to_folder, name) = names::split_path(to).ok_or(Error::Exists)?;
@@ -742,6 +746,7 @@ impl<B: Blocks> Volume<B> {
         self.end(result)
     }
 
+    #[inline(never)]
     fn set_label_inside(&mut self, shape: &Shape, label: &str) -> Result<(), Error> {
         let label = label.trim_end();
         let mut entry = label_entry(shape.is_exfat(), label)?;

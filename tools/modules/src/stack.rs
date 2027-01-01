@@ -32,13 +32,22 @@ pub struct Depth {
     pub is_open: bool,
 }
 
+/// On the way from one function to another.
+#[derive(Clone, Copy)]
+struct Step {
+    /// From here to the other one.
+    bytes: u64,
+    own: u64,
+    after: Option<u64>,
+}
+
 /// How deep the stack goes from each function on.
 pub struct Stack {
     depths: HashMap<u64, Depth>,
     /// What the deepest way takes in each function, and where it goes from there.
     steps: HashMap<u64, (u64, Option<u64>)>,
     called: HashSet<u64>,
-    calls: HashMap<u64, Vec<u64>>,
+    frames: HashMap<u64, Frame>,
 }
 
 impl Stack {
@@ -52,9 +61,7 @@ impl Stack {
                 frame.ends_in.retain(|call| *call != function.address);
             }
         }
-        let all = |frame: &Frame| frame.calls.iter().chain(&frame.ends_in).copied().collect();
-        let calls: HashMap<u64, Vec<u64>> = frames.iter().map(|(address, frame)| (*address, all(frame))).collect();
-        let called = calls.values().flatten().copied().collect();
+        let called = frames.values().flat_map(|frame| frame.calls.iter().chain(&frame.ends_in).copied()).collect();
         let mut walk = Walk {
             frames: &frames,
             order: HashMap::new(),
@@ -65,7 +72,7 @@ impl Stack {
         for function in &program.functions {
             walk.visit(function.address);
         }
-        Self { depths: walk.depths, steps: walk.steps, called, calls }
+        Self { depths: walk.depths, steps: walk.steps, called, frames }
     }
 
     pub fn from(&self, address: u64) -> Depth {
@@ -90,18 +97,36 @@ impl Stack {
         self.called.contains(&address)
     }
 
-    /// Whether there is a way from one function to another, without calls through a pointer.
-    pub fn leads_to(&self, from: u64, to: u64) -> bool {
-        let (mut open, mut seen) = (vec![from], HashSet::new());
-        while let Some(address) = open.pop() {
-            if address == to {
-                return true;
-            }
-            if seen.insert(address) {
-                open.extend(self.calls.get(&address).into_iter().flatten());
-            }
+    /// The deepest way from one function to another, without calls through a pointer. What the other one takes for itself
+    /// is in it, and what it calls is not. It goes through none of `but`. None when it does not get there.
+    pub fn between(&self, from: u64, to: u64, but: &[u64]) -> Option<Vec<(u64, u64)>> {
+        let mut steps = but.iter().map(|address| (*address, None)).collect();
+        self.reach(from, to, &mut steps)?;
+        let way = iter::successors(Some(from), |at| steps.get(at).copied().flatten().and_then(|step| step.after));
+        Some(way.map(|at| (at, steps.get(&at).copied().flatten().map_or(0, |step| step.own))).collect())
+    }
+
+    fn reach(&self, from: u64, to: u64, known: &mut HashMap<u64, Option<Step>>) -> Option<Step> {
+        if let Some(known) = known.get(&from) {
+            return *known;
         }
-        false
+        let frame = self.frames.get(&from)?;
+        // For one that leads back here, which adds nothing.
+        known.insert(from, None);
+        let step = if from == to {
+            Some(Step { bytes: frame.bytes, own: frame.bytes, after: None })
+        } else {
+            let mut deepest = |calls: &[u64], own: u64| {
+                let steps = calls.iter().filter_map(|call| {
+                    Some(Step { bytes: own + self.reach(*call, to, known)?.bytes, own, after: Some(*call) })
+                });
+                steps.max_by_key(|step| step.bytes)
+            };
+            let within = deepest(&frame.calls, frame.bytes);
+            within.into_iter().chain(deepest(&frame.ends_in, 0)).max_by_key(|step| step.bytes)
+        };
+        known.insert(from, step);
+        step
     }
 }
 
@@ -322,5 +347,8 @@ mod tests {
         assert_eq!(stack.from(0x0800_01d2), Depth { bytes: 8, is_open: false });
         assert_eq!(stack.way(0x0800_01d2), [(0x0800_01d2, 8)]);
         assert!(stack.is_called(0x0800_9b84) && !stack.is_called(0x0800_01d2));
+        assert_eq!(stack.between(0x0800_0bcc, 0x0800_8fe4, &[]), Some(vec![(0x0800_0bcc, 8), (0x0800_8fe4, 8)]));
+        assert_eq!(stack.between(0x0800_01d2, 0x0800_9b84, &[]), Some(vec![(0x0800_01d2, 0), (0x0800_9b84, 8)]));
+        assert_eq!(stack.between(0x0800_0bcc, 0x0800_9b84, &[]), None);
     }
 }

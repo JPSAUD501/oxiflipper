@@ -19,8 +19,8 @@ use core::{
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use oxiflipper_storage::Fault;
 
-/// In words. `cargo budget` says what it needs.
-const SIZE: usize = 6_016 / 4;
+/// In words. `cargo budget` says what it needs. A disk image needs most: the card answers on top of the call of the image.
+const SIZE: usize = 7_040 / 4;
 
 /// What cortex-m-rt fills the other stack with at the start. `crash.rs` counts what is left of it.
 const PAINT: u32 = 0xcccc_cccc;
