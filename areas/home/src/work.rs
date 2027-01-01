@@ -8,7 +8,7 @@ use oxiflipper_animations::{Piece, Play};
 use oxiflipper_design::{Line, Text};
 use oxiflipper_packs::Slides;
 use oxiflipper_ports::{
-    Files, Folder, Listed,
+    Files, Folder, Listed, apart,
     mods::{self, Among, Key, Mods},
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
@@ -248,16 +248,17 @@ pub async fn run(
     has: &dyn Fn(&str) -> bool,
     tell: &mut dyn FnMut(Found),
 ) -> Result<(), ProblemCode> {
+    // Each has the stack for itself, or the one for the rows would be there with the room of all others.
     match work {
-        Work::Rows { list, from } => rows(files, mods, *list, *from, has, tell).await,
-        Work::Files(part) => saved(files, part, has, tell).await,
-        Work::Waits => waits(files).await.map(|all| tell(Found::Waits(all))),
-        Work::Things => things(files, tell).await,
-        Work::Record => record(files, tell).await,
+        Work::Rows { list, from } => apart(|| rows(files, mods, *list, *from, has, tell)).await,
+        Work::Files(part) => apart(|| saved(files, part, has, tell)).await,
+        Work::Waits => apart(|| waits(files)).await.map(|all| tell(Found::Waits(all))),
+        Work::Things => apart(|| things(files, tell)).await,
+        Work::Record => apart(|| record(files, tell)).await,
         Work::Play(_) => return Err(ProblemCode::Unsupported),
-        Work::Fresh(language) => fresh::look(files, *language, tell).await,
-        Work::Slide(at) => fresh::slide(files, *at, tell).await,
-        Work::Sweep => fresh::sweep(files).await,
+        Work::Fresh(language) => apart(|| fresh::look(files, *language, tell)).await,
+        Work::Slide(at) => apart(|| fresh::slide(files, *at, tell)).await,
+        Work::Sweep => apart(|| fresh::sweep(files)).await,
     }
     .map_err(card_code)
 }
