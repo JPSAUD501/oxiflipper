@@ -84,6 +84,9 @@ impl<A: App> Shell<A> {
     /// that sends still does while it is down. When it is up by then it does so once, as a short press does, but only
     /// within a second, and when nobody pressed Back and nothing covered the screen meanwhile. After that the screen opens
     /// and waits for a key. One that changes something does so whenever the code is there.
+    ///
+    /// Apart, because what waited is a kilobyte, and whoever has the shell would have it under all that it does.
+    #[inline(never)]
     pub fn arrived(&mut self, how: Result<(), ProblemCode>) {
         if !self.is_opening() {
             return;
