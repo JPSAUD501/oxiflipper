@@ -176,7 +176,7 @@ impl Launcher<'_> {
             return;
         }
         let selected = within(self.selected, self.count);
-        canvas.feels().at = Some(Place { at: selected, of: self.count });
+        canvas.frame.said.feel.at = Some(Place { at: selected, of: self.count });
         match self.style {
             Style::List => self.list(canvas, selected, canvas.height() / 3, Weight::Bold),
             Style::Wii => self.tiles(canvas, selected),
@@ -194,9 +194,9 @@ impl Launcher<'_> {
             Style::CoverFlow => self.covers(canvas, selected),
         }
         (self.launch)(selected, &mut |launch| {
-            canvas.aim(launch.name.text);
+            canvas.frame.said.aim(launch.name.text);
             if launch.opens {
-                canvas.offer(&Action::press(self.open));
+                canvas.offer(&Action::press(self.open), false);
             }
         });
     }
@@ -760,7 +760,7 @@ fn fitted<'a>([name, short]: [Label<'a>; 2], room: i32, lines: i32, weight: Weig
     [name, short]
         .into_iter()
         .find(|label| is_whole(label, room, lines, weight))
-        .unwrap_or(Name(if fits(name, room, lines, weight) { name } else { short }.text).into())
+        .unwrap_or(Name(if fits(name.text, room, lines, weight) { name } else { short }.text).into())
 }
 
 /// Where one of the things goes.

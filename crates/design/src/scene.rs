@@ -279,7 +279,7 @@ pub(crate) fn play(canvas: &mut Canvas<'_>, place: Area, middle: i32, scene: Sce
     let is_paused = matches!(progress, Some(Progress::Paused(_)));
     let time = if is_paused { Time::REST } else { Time::of(canvas) };
     if !is_paused && !(scene.is_for_hands() && time.gesture().is_none()) {
-        canvas.moves(if canvas.moment().motion == Motion::Full { FRAME } else { SLOW - canvas.moment().now % SLOW });
+        canvas.moves(if canvas.frame.moment.motion == Motion::Full { FRAME } else { SLOW - canvas.frame.moment.now % SLOW });
     }
     scene.draw(&mut Stage::new(canvas, place, middle), time, progress);
 }
@@ -322,7 +322,7 @@ impl Canvas<'_> {
     fn show(&mut self, act: Act) -> Past {
         let moment = self.moment();
         let seen = moment.past.then(act, moment.now, moment.now.wrapping_sub(moment.age));
-        self.pass_on(seen);
+        self.frame.said.past = seen;
         seen
     }
 }

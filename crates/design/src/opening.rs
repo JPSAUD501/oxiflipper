@@ -62,7 +62,7 @@ pub(crate) fn draw_start(canvas: &mut Canvas<'_>, age: u32) {
 /// The first time that it does, for [`HELLO`]: it begins with the last picture of the start.
 pub fn say_hello(canvas: &mut Canvas<'_>, age: u32, words: [&str; 2]) {
     // At rest it is there, and says it.
-    let age = if canvas.moment().motion == Motion::Less { SINKS } else { time_of(canvas, age, HELLO) };
+    let age = if canvas.frame.moment.motion == Motion::Less { SINKS } else { time_of(canvas, age, HELLO) };
     canvas.come_in();
     let time = START + age;
     let place = Place::of(canvas);
@@ -186,7 +186,7 @@ pub const CLOSING: u32 = 960;
 /// fin, and the line to a dot and to nothing.
 pub(crate) fn close(canvas: &mut Canvas<'_>, age: u32) {
     let (width, height) = (canvas.width(), canvas.height());
-    if age >= CLOSING || canvas.moment().motion == Motion::Less {
+    if age >= CLOSING || canvas.frame.moment.motion == Motion::Less {
         return canvas.fill(canvas.area(), Ink::Clear);
     }
     canvas.moves(FRAME);
@@ -244,7 +244,7 @@ fn draw_balloon(canvas: &mut Canvas<'_>, area: Area, tip: (i32, i32)) {
 /// The picture that is drawn already is the next step, or with `is_back` the one before it. The dolphin leaps over the
 /// display for [`CROSSING`], and what is ahead of it is still water. What the keys do is there from the start.
 pub fn cross(canvas: &mut Canvas<'_>, age: u32, is_back: bool) {
-    if age >= CROSSING || canvas.moment().motion == Motion::Less {
+    if age >= CROSSING || canvas.frame.moment.motion == Motion::Less {
         return;
     }
     canvas.moves(FRAME);
