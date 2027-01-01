@@ -1,0 +1,26 @@
+[package]
+name = "talk-size"
+description = "One session of a program from its first byte to its end, to measure the flash that it takes on the chip"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+oxiflipper-design = { path = "../../crates/design" }
+oxiflipper-device = { path = "../../crates/device" }
+oxiflipper-link = { path = "../../crates/link" }
+oxiflipper-ports = { path = "../../crates/ports" }
+oxiflipper-programs = { path = "../../crates/programs" }
+oxiflipper-protocol = { path = "../../crates/protocol" }
+oxiflipper-storage = { path = "../../crates/storage" }
+oxiflipper-ui = { path = "../../crates/ui" }
+
+# As the firmware is built.
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+debug = 2
+
+[workspace]
