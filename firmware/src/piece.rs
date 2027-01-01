@@ -18,6 +18,7 @@ use crate::{
     arena::{Arena, Block, Noted},
     card::Keeper,
     from_card::FromCard,
+    kept::Kept,
     loader::read_code,
 };
 
@@ -151,17 +152,40 @@ pub(crate) use piece;
 
 /// A piece that is in memory, checked and ready to run once.
 pub struct Loaded<P> {
+    code: Code,
+    _piece: PhantomData<fn() -> P>,
+}
+
+struct Code {
     // It goes before the memory does.
     _noted: Noted,
     block: Block<'static>,
     /// Where the errand goes in the block, behind the code.
     place: usize,
-    _piece: PhantomData<fn() -> P>,
 }
 
 /// Brings one from the card. It is at the far end of the arena, beside what is open.
 pub async fn load<P: Piece>(arena: &'static Arena, keeper: &'static Keeper) -> Result<Loaded<P>, Refusal<Error>> {
-    let Record { listed, work } = as_it_is(P::record());
+    let code = begin_to_bring(as_it_is(P::record()), arena, keeper).ok_or(Refusal::NoRoom)?.pinned().await?;
+    Ok(Loaded { code, _piece: PhantomData })
+}
+
+/// This is the same for all of them, so the flash has it once. What it takes meanwhile is in the arena too, or each task with
+/// a piece would always have room for it.
+fn begin_to_bring(
+    record: &'static Record,
+    arena: &'static Arena,
+    keeper: &'static Keeper,
+) -> Option<Kept<impl Future<Output = Result<Code, Refusal<Error>>>>> {
+    Kept::new(arena, || bring(record, arena, keeper))
+}
+
+async fn bring(
+    record: &'static Record,
+    arena: &'static Arena,
+    keeper: &'static Keeper,
+) -> Result<Code, Refusal<Error>> {
+    let Record { listed, work } = record;
     if listed.image == 0 {
         return Err(Refusal::Unknown);
     }
@@ -171,13 +195,13 @@ pub async fn load<P: Piece>(arena: &'static Arena, keeper: &'static Keeper) -> R
     let (whole, place) = whole.map_err(|_| Refusal::NoRoom)?;
 
     let mut files = keeper.files().await;
-    let mut file = FromCard::open(&mut files, P::NAME).await.map_err(Refusal::Unread)?;
+    let mut file = FromCard::open(&mut files, listed.name).await.map_err(Refusal::Unread)?;
     let mut block = arena.block_beside(whole).ok_or(Refusal::NoRoom)?;
     let start = block.start();
     let manifest = Manifest { build: *as_it_is(&BUILD), lent: &[], modules: &[] };
     read_code(&manifest, listed, &mut file, block.bytes(), start).await?;
     let noted = Noted::new(listed, start.addr().get() as u32);
-    Ok(Loaded { _noted: noted, block, place, _piece: PhantomData })
+    Ok(Code { _noted: noted, block, place })
 }
 
 impl<P: Piece> Loaded<P> {
@@ -185,13 +209,13 @@ impl<P: Piece> Loaded<P> {
     pub async fn perform(self, job: P::Job<'_>) -> P::Done {
         // SAFETY: only the lifetime is another one, and `Begun` has the right one again.
         let job = unsafe { extend::<P>(job) };
-        let start = self.block.start();
+        let start = self.code.block.start();
         // SAFETY: `load` compared all bytes with what `cargo cut` made of this same program, and that puts the head of `P`
         // first. It stays there for as long as `self`.
         let head = unsafe { start.cast::<Head<P>>().as_ref() };
         // SAFETY: the record has the size that the head says, and nobody else has that place. Both stay until `self` is
         // dropped, which is after this.
-        let begun = unsafe { Begun::new((head.begin)(start.add(self.place), job)) };
+        let begun = unsafe { Begun::new((head.begin)(start.add(self.code.place), job)) };
         begun.await
     }
 }

@@ -63,6 +63,9 @@ mod header;
 mod held;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
+#[path = "../src/kept.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod kept;
 #[path = "../src/keys.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod keys;
@@ -149,6 +152,8 @@ const NAMES: [&str; 2] = ["Small", "Large"];
 
 /// Something else that is open. It is smaller than the code.
 const OTHER: Layout = Layout::new::<[u64; 1_500]>();
+/// With this much taken, the code has its memory. Who reads it takes little beside the other one.
+const CODE: usize = 16_000;
 
 /// What run.py finds in the memory, by its mark. The order is the one there.
 #[repr(C)]
@@ -365,7 +370,7 @@ async fn tick(arena: &'static Arena) {
             REPORT.code_at.store(start, Relaxed);
         }
         before = now;
-        let is_there = arena.size() - arena.free() > OTHER.size();
+        let is_there = arena.size() - arena.free() > CODE;
         REPORT.loads.fetch_add((is_there && !was_there).into(), Relaxed);
         was_there = is_there;
         REPORT.taken_room.store((arena.size() - arena.free()) as u32, Relaxed);

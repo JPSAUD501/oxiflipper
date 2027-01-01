@@ -95,6 +95,9 @@ mod jobs {
     pub mod dolphin;
     pub mod look;
 }
+#[path = "../src/kept.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod kept;
 #[path = "../src/keys.rs"]
 mod keys;
 #[allow(dead_code, unfulfilled_lint_expectations, reason = "this needs only some of it")]
