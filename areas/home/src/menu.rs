@@ -5,9 +5,9 @@
 
 use core::ops::Range;
 
-use oxiflipper_design::{About, Icon, Key, Launch, Launcher, Name, Style, Text, Touch, Turn, within};
+use oxiflipper_design::{About, Icon, Key, Launch, Launcher, Style, Text, Touch, Turn, within};
 use oxiflipper_ports::mods::{Dots, picture};
-use oxiflipper_shortcuts::{Action as Does, List, TABS, icon, label};
+use oxiflipper_shortcuts::{Action as Does, List, TABS, icon};
 use oxiflipper_ui::{Around, Change, Language, MenuFacts, NoOptions, Shown, Sight, Step, Target};
 
 use crate::{
@@ -118,13 +118,11 @@ impl Home {
                 });
             }
             Place::Row(row) => match self.of_menu(row, &has) {
-                Some(Entry { target, is_there, its }) => {
-                    let icon = if is_there { icon(&target) } else { Icon::Warning };
-                    let its = its.as_ref();
-                    let name = its.map_or_else(|| label(&target, language), |its| Name(its.name.as_str()).into());
-                    let launch = Launch::new(name, icon);
-                    let launch = short(&target, language).map_or(launch, |short| launch.short(short));
-                    match picture(its.and_then(|its| its.icon.as_ref())) {
+                Some(entry) => {
+                    let icon = if entry.is_there { icon(&entry.target) } else { Icon::Warning };
+                    let launch = Launch::new(entry.name(language), icon);
+                    let launch = short(&entry.target, language).map_or(launch, |short| launch.short(short));
+                    match picture(entry.its.as_ref().and_then(|its| its.icon.as_ref())) {
                         Some(picture) => show(launch.picture(&picture)),
                         None => show(launch),
                     }
@@ -186,7 +184,7 @@ impl Home {
         };
         let Some(Entry { target, is_there, .. }) = self.of_menu(row, &has) else { return Change::Stay.into() };
         if !is_there {
-            return self.goes_about(target, Screen::Gone { from: self.under(), list: List::Menu });
+            return self.goes_about(target, Screen::Gone { list: List::Menu });
         }
         let takes_a_hold = matches!(&target, Target::Action(name)
             if Does::find(name.as_str()).is_some_and(|does| held_wish(does, around.has(TURN_OFF_PAGE)).is_some()));
