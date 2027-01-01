@@ -336,7 +336,7 @@ impl Device {
 
         self.pen.say(format_args!("do card off"));
         self.wait("they go with the card", |device| !device.shell.favorites.is_there()).await;
-        self.pen.check("and cannot be changed then", self.shell.favorites.add(learn(), None).is_err());
+        self.pen.check("and cannot be changed then", self.shell.favorites.remove(&learn()).is_err());
         self.pen.check("the dolphin stays", self.at_home.dolphin.points() == 3);
         self.say_what_is_left();
         crash::doing("home.trial");
