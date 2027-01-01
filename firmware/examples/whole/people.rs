@@ -38,6 +38,7 @@ use crate::{
         theme::{self, Tools, Wardrobe},
     },
     ports::{
+        app_cable::AppAtCable,
         bench::cable::PlugRole,
         bridge::Adapter,
         card_reader::CardRole,
@@ -86,6 +87,9 @@ pub struct World {
     pub links: &'static dyn Links,
     pub keyboard: &'static Keyboard,
     pub at_cable: &'static AtCables,
+    /// For the tests. A piece that made one of these would leave the cable with a table that goes with the piece.
+    pub plug_role: &'static dyn Role,
+    pub reader_role: &'static dyn Role,
     pub lender: &'static RefCell<dyn Disk>,
     /// Only for the key to log in and for the look at the keys from the factory. The task that answers there is the one that
     /// `src/start.rs` has for the jobs in front, which has one desk.
@@ -134,18 +138,26 @@ impl World {
         let me = platform::guise::put_on(&handed(), identity);
         let place = defmt::unwrap!(cortex_m::singleton!(: Option<Keyboard> = None));
         let keyboard = keyboard::new(place, users, roles, &me);
+        let disk = lasting!(DiskRole, DiskRole::new(keeper, handed()));
+        let reader = lasting!(CardRole, CardRole::new(handed()));
+        let app = AppAtCable::new(users, arena, disk, reader, handed(), Terminal(console));
+        let app = lasting!(AppAtCable<Terminal>, app);
         let at_cable = lasting!(
             AtCables,
             AtCables {
-                disk: AtCable::new(lasting!(DiskRole, DiskRole::new(keeper, handed())), arena, keeper),
-                adapter: AtCable::new(adapter(users, console), arena, keeper),
-                reader: AtCable::new(lasting!(CardRole, CardRole::new(handed())), arena, keeper),
-                login_key: AtCable::new(lasting!(LoginKey, LoginKey::new()), arena, keeper),
-                plug: AtCable::new(lasting!(PlugRole, PlugRole::new()), arena, keeper),
-                keyboard: AtCable::new(keyboard, arena, keeper),
+                disk: AtCable::new(disk, keeper),
+                adapter: AtCable::new(adapter(users, console), keeper),
+                reader: AtCable::new(reader, keeper),
+                login_key: AtCable::new(lasting!(LoginKey, LoginKey::new()), keeper),
+                plug: AtCable::new(lasting!(PlugRole, PlugRole::new()), keeper),
+                keyboard: AtCable::new(keyboard, keeper),
+                app_controls: AtCable::new(app, keeper),
+                app_ports: AtCable::new(app, keeper),
+                app_class: AtCable::new(app, keeper),
+                app_card: AtCable::new(app, keeper),
             }
         );
-        keyboard::is_played_by(keyboard, &at_cable.keyboard);
+        keyboard::is_played_by(keyboard, &at_cable.keyboard.role);
         let (mods, _) = mods::shelves();
         let world = lasting!(
             World,
@@ -160,6 +172,8 @@ impl World {
                 links,
                 keyboard,
                 at_cable,
+                plug_role: &at_cable.plug.role,
+                reader_role: &at_cable.reader.role,
                 lender: lender(at_cable, users),
                 keys: lasting!(KeyDesk, KeyDesk::new()),
                 asking: lasting!(Asking, Asking::new()),
@@ -183,7 +197,7 @@ impl World {
 }
 
 fn lender(AtCables { disk, .. }: &'static AtCables, users: &'static Users) -> &'static RefCell<dyn Disk> {
-    lasting!(RefCell<oxiflipper_usb::Lender<'static, &'static dyn Role>>, RefCell::new(disk.of.port(users, disk)))
+    lasting!(RefCell<oxiflipper_usb::Lender<'static, &'static dyn Role>>, RefCell::new(disk.of.port(users, &disk.role)))
 }
 
 fn adapter(users: &'static Users, console: &'static Console) -> &'static Adapter<Terminal> {

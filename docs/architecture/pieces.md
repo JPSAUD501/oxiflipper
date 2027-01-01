@@ -48,7 +48,7 @@ What a screen, a key, the lock or a radio needs at once stays in the flash, and 
 
 `owns` names the files whose code is for the piece alone. This is what keeps it out. Without it, one call from somewhere else would bring all of it back into the flash, and nothing would look wrong: everything works, and the firmware is larger.
 
-Name files that do things. One with types that others have too is no good, because comparing two of them is code of that file, and so is one that only mostly belongs to it. Then put what is only for the piece in a file of its own, as `take.rs` is.
+Name files that do things. One with types that others have too is no good, because comparing two of them is code of that file, and so is one that only mostly belongs to it. Then put what is only for the piece in a file of its own, as `take.rs` is. A piece whose code somebody else still has in the flash owns nothing, and is small for as long as that is so.
 
 ## What `cargo cut` refuses
 
@@ -67,6 +67,14 @@ After that it prints, for each piece, its size, how many functions of the flash 
 Then each piece is linked from the same object, in which everything that the firmware has is an address. What is left to link is what the firmware does not have. So a piece never has something twice that is in the flash, and a function that two pieces need and the firmware does not is in both files.
 
 The files are as those of the [parts](modules.md), and the same loader reads them. Their build is the SHA-256 of the firmware and of all pieces together. The flash has for each its name, its size and its SHA-256, 60 bytes, and the build once. So a piece of another build is refused before it is read to its end. One that is damaged or cut is refused after that, and does not run.
+
+## Drivers that only one area uses
+
+The coil of 125 kHz, the contact of a key, what reads doors, chips and serial ports on the header, and the hardware tests are in [`sets.rs`](../../firmware/src/platform/sets.rs) and [`commands.rs`](../../firmware/src/platform/commands.rs). Each set comes beside the part of its area for one work and goes with it. What is done with a set comes as a `dyn`, so a screen and a command of the cable have the same piece.
+
+- **An interrupt stays in the flash, and what it runs does not.** The flash has the handler and a [`Slot`](../../firmware/src/interrupts.rs): which function, and on what. The driver fills it, and its `Drop` empties it with the interrupts off. An errand is dropped before its code, so this holds for Back, an error and a card that was pulled out alike, and so do the pins, the coil and the timers, which give themselves back when they are dropped.
+- **What counts in microseconds is done by timers and DMA,** or is short. The coil has 32 ms in its rings. The slots of 1-Wire are made by a timer when we are the reader. When we are the key an interrupt answers each slot: in the emulator 1.6 µs after the line fell, and at overdrive the reader looks after 2. How much slower the chip is with code in the arena only a device can show.
+- **What the device is on the cable now and then,** such as a disk or a keyboard, is a piece too: [`AtCable`](../../firmware/src/platform/at_cable.rs) brings it each time that the cable begins with it. While there is no room it says so, and tries again each second.
 
 ## What was seen
 

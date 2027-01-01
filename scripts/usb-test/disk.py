@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Runs firmware/examples/disk_test.rs in the emulator with a card, and is the computer that gets a file of it as a disk.
 
-    cargo firmware --example disk_test
-    disk.py target/thumbv7em-none-eabihf/release/examples/disk_test
+    cargo cut --example disk_test
+    disk.py target/cut/disk_test/disk_test
 
-The card is a new one, which the firmware formats. The disk ends in every way that there is, and each time this looks
+The code of the disk is a file on the card, which `cargo cut` puts beside the program. A program of `cargo firmware` has it
+in itself, and gets a new card, which it formats. The disk ends in every way that there is, and each time this looks
 whether the file has all that the computer was told that it wrote. It ends with 0 when all of that held, and 1 when it
 did not. The emulator is the one of scripts/emulator/setup.sh, or the one that OXIFLIPPER_EMULATOR names.
 """
@@ -225,6 +226,19 @@ STEPS: dict[str, Callable[[Device, Disk], None]] = {
 }
 
 
+def fill(folder: Path, code: Path) -> Path:
+    """A card with the code that is not in the program, or an empty one when it has all of it."""
+    card = folder / "card.img"
+    if code.is_dir():
+        maker = boot.EMULATOR / "scripts/make_sdcard.py"
+        call = [sys.executable, maker, card, "--resources", code, "--size", f"{CARD >> 20}M"]
+        subprocess.run(call, check=True, stdout=subprocess.DEVNULL)
+    else:
+        with card.open("wb") as image:
+            image.truncate(CARD)
+    return card
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__, file=sys.stderr)
@@ -232,10 +246,8 @@ def main() -> int:
     random.seed(1)
     held = True
     with tempfile.TemporaryDirectory(prefix="oxiflipper-card-") as folder:
-        card = Path(folder) / "card.img"
-        with card.open("wb") as image:
-            image.truncate(CARD)
-        device = Device(Path(sys.argv[1]).absolute(), card)
+        firmware = Path(sys.argv[1]).absolute()
+        device = Device(firmware, fill(Path(folder), firmware.parent / "card"))
         try:
             disk = Disk()
             for name, step in STEPS.items():

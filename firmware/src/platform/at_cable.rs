@@ -3,7 +3,7 @@
 //! What the device is on the cable only now and then, such as a disk. Its code comes from the card each time that the cable
 //! begins with it, and is in the arena until the cable has something else.
 
-use core::marker::PhantomData;
+use core::{marker::PhantomData, ptr::NonNull};
 
 use embassy_futures::select::{Either, select};
 use embassy_time::Timer;
@@ -13,33 +13,55 @@ use super::cable::{Role, Stage, TRIES_AGAIN, Users};
 use crate::{
     arena::Arena,
     card::Keeper,
-    piece::{Brought, Name, Piece, bring},
+    piece::{Brought, Name, Performs, Piece, bring},
     placed::Placed,
 };
 
-/// The role of `of`, whose code is in the piece `P`.
+/// What the device can be at the cable with the code of the piece `P`, and `of` is what that has together with its job.
 pub struct AtCable<P, R: 'static> {
     pub of: &'static R,
-    arena: &'static Arena,
-    keeper: &'static Keeper,
+    /// The same, as the cable has it. Only the firmware makes a `dyn Role` of this: the cable keeps that until it looks
+    /// again, which may be after a piece that made it is gone.
+    pub role: Comes,
     code: PhantomData<P>,
 }
 
-impl<P, R> AtCable<P, R> {
-    pub const fn new(of: &'static R, arena: &'static Arena, keeper: &'static Keeper) -> Self {
-        Self { of, arena, keeper, code: PhantomData }
-    }
+/// A role whose code comes from the card. It is the same for all of them, so the flash has it once.
+pub struct Comes {
+    keeper: &'static Keeper,
+    name: Name,
+    of: NonNull<()>,
+    /// None when that is another piece.
+    begin: for<'s> unsafe fn(Brought, Stage<'s>, NonNull<()>) -> Option<Performs<'s, ()>>,
 }
 
-impl<P, R> Role for AtCable<P, R>
+impl<P, R: 'static> AtCable<P, R>
 where
     P: for<'j> Piece<Job<'j> = (Stage<'j>, &'j R), Done = ()>,
 {
-    fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
+    pub fn new(of: &'static R, keeper: &'static Keeper) -> Self {
+        /// # Safety
+        /// It is of an `R` that is there for good.
+        unsafe fn begin<'s, P, R: 'static>(code: Brought, stage: Stage<'s>, of: NonNull<()>) -> Option<Performs<'s, ()>>
+        where
+            P: for<'j> Piece<Job<'j> = (Stage<'j>, &'j R), Done = ()>,
+        {
+            // SAFETY: as above.
+            let of: &'static R = unsafe { of.cast().as_ref() };
+            Some(code.of::<P>()?.perform((stage, of)))
+        }
+        let role = Comes { keeper, name: Name::of::<P>(), of: NonNull::from(of).cast(), begin: begin::<P, R> };
+        Self { of, role, code: PhantomData }
+    }
+}
+
+impl Role for Comes {
+    fn play<'s>(&'s self, stage: Stage<'s>, arena: &'static Arena) -> Option<Placed<'s>> {
         Placed::new(arena, move || async move {
-            let code = bring_for(Name::of::<P>(), stage.users, self.arena, self.keeper).await;
-            if let Some(code) = code.and_then(Brought::of::<P>) {
-                code.perform((stage, self.of)).await;
+            let Some(code) = bring_for(self.name, stage.users, arena, self.keeper).await else { return };
+            // SAFETY: `new` made both of the same `R`, which is there for good.
+            if let Some(acts) = unsafe { (self.begin)(code, stage, self.of) } {
+                acts.await;
             }
         })
     }
@@ -62,3 +84,25 @@ async fn bring_for(name: Name, users: &Users, arena: &'static Arena, keeper: &'s
         }
     }
 }
+
+/// Makes a piece of the code of each of these roles.
+macro_rules! at_cable {
+    ($($Piece:ident, $name:literal, $Role:ty $(as $As:ty)?, owns $($file:literal)*;)+) => {
+        $(
+            pub struct $Piece;
+            $crate::piece::piece!($Piece, $name, owns $($file)*);
+
+            // SAFETY: what stays is what a job and its role tell each other, which are bytes, numbers and the waker of the
+            // executor. The device on the wires, which leads to the role, is in the errand itself.
+            unsafe impl $crate::piece::Piece for $Piece {
+                type Job<'j> = ($crate::platform::cable::Stage<'j>, &'j $Role);
+                type Done = ();
+
+                async fn perform((stage, role): Self::Job<'_>) {
+                    <$Role as $crate::platform::cable::Acts$(<$As>)?>::act(role, stage).await
+                }
+            }
+        )+
+    };
+}
+pub(crate) use at_cable;

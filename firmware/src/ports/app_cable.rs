@@ -27,8 +27,7 @@ use oxiflipper_usb::{
 
 use crate::{
     arena::{Arena, Block},
-    placed::Placed,
-    platform::cable::{Claim, CommandLine, Guest, Role, Stage, Users},
+    platform::cable::{Acts, Claim, CommandLine, Guest, Role, Stage, Users},
     ports::{
         card_reader::{self, CardRole},
         disk::DiskRole,
@@ -39,7 +38,7 @@ use crate::{
 /// What the device is at the cable for the app that is open. There is one, for as long as the device is on.
 ///
 /// It takes nothing of the arena while no app is anything.
-pub struct AppCableRole<C> {
+pub struct AppAtCable<C> {
     parts: Parts,
     /// For the first port of an app that has the second.
     command_line: C,
@@ -49,12 +48,26 @@ struct Parts {
     users: &'static Users,
     arena: &'static Arena,
     disk: &'static DiskRole,
-    /// The same, as the cable has it.
-    disk_role: &'static dyn Role,
     card: &'static CardRole,
     /// The Flipper's.
     name: Option<&'static str>,
     work: RefCell<Option<Shared<Work>>>,
+}
+
+/// Which of its roles [`AppAtCable`] acts.
+pub enum Controls {}
+pub enum Ports {}
+pub enum Class {}
+pub enum Card {}
+
+/// The same, as the cable has them. Only one of them is there at a time.
+#[derive(Clone, Copy)]
+pub struct Roles {
+    pub controls: &'static dyn Role,
+    pub ports: &'static dyn Role,
+    pub class: &'static dyn Role,
+    pub card: &'static dyn Role,
+    pub disk: &'static dyn Role,
 }
 
 /// What an app and its role have together, until both let go of it.
@@ -71,7 +84,7 @@ enum Kind {
 }
 
 pub struct CableOfApp<'a> {
-    role: &'static dyn Role,
+    roles: Roles,
     parts: &'static Parts,
     /// As the person reads it.
     name: &'a str,
@@ -115,72 +128,83 @@ impl Desks {
     }
 }
 
-impl<C: CommandLine + 'static> AppCableRole<C> {
+impl<C> AppAtCable<C> {
     pub const fn new(
         users: &'static Users,
         arena: &'static Arena,
-        disk: (&'static DiskRole, &'static dyn Role),
+        disk: &'static DiskRole,
         card: &'static CardRole,
         name: Option<&'static str>,
         command_line: C,
     ) -> Self {
-        let (disk, disk_role) = disk;
-        Self { parts: Parts { users, arena, disk, disk_role, card, name, work: RefCell::new(None) }, command_line }
+        Self { parts: Parts { users, arena, disk, card, name, work: RefCell::new(None) }, command_line }
     }
 
     /// The cable for an app, from when it opens until this is dropped, which ends all that it did.
-    pub const fn open<'a>(&'static self, name: &'a str) -> AppCable<CableOfApp<'a>> {
+    pub const fn open<'a>(&'static self, roles: Roles, name: &'a str) -> AppCable<CableOfApp<'a>> {
         let parts = &self.parts;
-        let disk = parts.disk.port(parts.users, parts.disk_role);
-        AppCable::new(CableOfApp { role: self, parts, name, claim: None, work: None, disk })
+        let disk = parts.disk.port(parts.users, roles.disk);
+        AppCable::new(CableOfApp { roles, parts, name, claim: None, work: None, disk })
     }
 }
 
-impl<C: CommandLine> Role for AppCableRole<C> {
-    fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
-        let Some(work) = self.parts.work.borrow().clone() else {
-            // It was given back since the owner looked, and he hears of that next.
-            return Placed::new(arena, pending);
-        };
-        // Each has a size of its own, and only one of them is there.
-        match &work.kind {
-            Kind::Controls(_) => Placed::new(arena, || async move {
-                let Work { kind: Kind::Controls(identity), desk } = &*work else { return };
-                let room = stage.room(KeyboardState::new(identity));
-                let job = async {
-                    let mut keys = Keyboard::new(&room);
-                    select(stage.users.recalled(), desk.serve_keyboard(&mut keys)).await;
-                    select(keys.let_go(), Timer::after(LAST_WORDS)).await;
-                };
-                stage.play(&room, pin!(job)).await;
-            }),
-            Kind::Ports { .. } => Placed::new(arena, || async move {
-                let Work { kind: Kind::Ports { is_two }, desk } = &*work else { return };
-                let room = stage.room(SerialState::new(self.parts.name, true));
-                let job = async {
-                    let (mut ports, users) = (Serial::both(&room), stage.users);
-                    let (first, apps) = ports.split_at_mut(if *is_two { 0 } else { 1 });
-                    let session = async |port: &mut Serial<'_>, guest: &Guest<'_>| {
-                        self.command_line.session(port, guest).await;
-                    };
-                    select(desk.serve_ports(apps), usb::beside(users, first.first_mut(), session)).await;
-                    usb::settle(&mut ports).await;
-                };
-                stage.play(&room, pin!(job)).await;
-            }),
-            Kind::Own(_) => Placed::new(arena, || async move {
-                let Work { kind: Kind::Own(shape), desk } = &*work else { return };
-                let room = stage.room(OwnState::new(shape, desk));
-                let job = async {
-                    select(stage.users.recalled(), Own::new(&room).serve()).await;
-                };
-                stage.play(&room, pin!(job)).await;
-            }),
-            Kind::Card(_) => Placed::new(arena, || async move {
-                let Kind::Card(identity) = &work.kind else { return };
-                card_reader::read(&stage, identity, self.parts.card.cards()).await;
-            }),
+impl Parts {
+    /// What the app wants to be there. When it gave that back since the owner looked, he hears of it next, and this never
+    /// ends.
+    async fn wanted(&self) -> Shared<Work> {
+        let work = self.work.borrow().clone();
+        match work {
+            Some(work) => work,
+            None => pending().await,
         }
+    }
+}
+
+impl<C> Acts<Controls> for AppAtCable<C> {
+    async fn act(&self, stage: Stage<'_>) {
+        let Work { kind: Kind::Controls(identity), desk } = &*self.parts.wanted().await else { return };
+        let room = stage.room(KeyboardState::new(identity));
+        let job = async {
+            let mut keys = Keyboard::new(&room);
+            select(stage.users.recalled(), desk.serve_keyboard(&mut keys)).await;
+            select(keys.let_go(), Timer::after(LAST_WORDS)).await;
+        };
+        stage.play(&room, pin!(job)).await;
+    }
+}
+
+impl<C: CommandLine> Acts<Ports> for AppAtCable<C> {
+    async fn act(&self, stage: Stage<'_>) {
+        let Work { kind: Kind::Ports { is_two }, desk } = &*self.parts.wanted().await else { return };
+        let room = stage.room(SerialState::new(self.parts.name, true));
+        let job = async {
+            let (mut ports, users) = (Serial::both(&room), stage.users);
+            let (first, apps) = ports.split_at_mut(if *is_two { 0 } else { 1 });
+            let session = async |port: &mut Serial<'_>, guest: &Guest<'_>| {
+                self.command_line.session(port, guest).await;
+            };
+            select(desk.serve_ports(apps), usb::beside(users, first.first_mut(), session)).await;
+            usb::settle(&mut ports).await;
+        };
+        stage.play(&room, pin!(job)).await;
+    }
+}
+
+impl<C> Acts<Class> for AppAtCable<C> {
+    async fn act(&self, stage: Stage<'_>) {
+        let Work { kind: Kind::Own(shape), desk } = &*self.parts.wanted().await else { return };
+        let room = stage.room(OwnState::new(shape, desk));
+        let job = async {
+            select(stage.users.recalled(), Own::new(&room).serve()).await;
+        };
+        stage.play(&room, pin!(job)).await;
+    }
+}
+
+impl<C> Acts<Card> for AppAtCable<C> {
+    async fn act(&self, stage: Stage<'_>) {
+        let Work { kind: Kind::Card(identity), .. } = &*self.parts.wanted().await else { return };
+        card_reader::read(&stage, identity, self.parts.card.cards()).await;
     }
 }
 
@@ -208,7 +232,13 @@ impl Cable for CableOfApp<'_> {
     fn begin(&mut self, role: AppRole<'_>, takes_over: bool) -> Result<(), Refusal> {
         let work = self.work(&role)?;
         let by = if takes_over { For::Person } else { For::Program };
-        let claim = self.parts.users.claim(self.name, by, self.role).map_err(|_| Refusal::InUse(By::Other))?;
+        let role = match &work.kind {
+            Kind::Controls(_) => self.roles.controls,
+            Kind::Ports { .. } => self.roles.ports,
+            Kind::Own(_) => self.roles.class,
+            Kind::Card(_) => self.roles.card,
+        };
+        let claim = self.parts.users.claim(self.name, by, role).map_err(|_| Refusal::InUse(By::Other))?;
         self.claim = Some(claim);
         *self.parts.work.borrow_mut() = Some(work.clone());
         self.work = Some(work);

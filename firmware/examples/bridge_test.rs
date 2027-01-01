@@ -252,7 +252,7 @@ struct Bench {
     arena: &'static Arena,
     /// How much of it there is without any role.
     whole: usize,
-    bridge: RefCell<Bridges<Echo>>,
+    bridge: RefCell<Bridges>,
     /// What the job heard last of the computer, and of the bytes since it began.
     computer: Cell<Option<Computer>>,
     all: Cell<Passed>,
@@ -270,7 +270,7 @@ async fn front(users: &'static Users, arena: &'static Arena, adapter: &'static A
         users,
         arena,
         whole,
-        bridge: RefCell::new(Bridges::new(adapter, adapter)),
+        bridge: RefCell::new(Bridges::new(&adapter.between, adapter)),
         computer: Cell::new(None),
         all: Cell::new(Passed::default()),
         pins: RefCell::new(None),

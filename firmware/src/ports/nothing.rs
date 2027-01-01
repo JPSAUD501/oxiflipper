@@ -3,7 +3,8 @@
 use core::task::{Context, Poll};
 
 use oxiflipper_ports::{
-    DoorNews, DoorReader, Ear, Emitter, Heard, HeardByte, Late, NoAnswer, Permit, SerialEar, SerialLine, Taken, Wires,
+    Bridge, BridgeNews, DoorNews, DoorReader, Ear, Emitter, Heard, HeardByte, Late, NoAnswer, Permit, SerialBridge,
+    SerialEar, SerialLine, Taken, Wires,
     bench::{Air, Body, Cable, Coil, Field, Look, Panel, Plug, Reader, Refused, Rgb, Sample, Wave},
 };
 use oxiflipper_signal::{Carrier, Pulse};
@@ -153,6 +154,22 @@ impl DoorReader for Nothing {
     }
 
     fn poll_news(&mut self, _: &mut Context<'_>) -> Poll<DoorNews> {
+        Poll::Pending
+    }
+
+    fn rest(&mut self) {}
+}
+
+impl SerialBridge for Nothing {
+    fn begin(&mut self, _: &Bridge, _: bool) -> Result<(), Taken> {
+        Err(Taken::default())
+    }
+
+    fn poll_news(&mut self, _: &mut Context<'_>) -> Poll<BridgeNews> {
+        Poll::Pending
+    }
+
+    fn poll_send(&mut self, _: &mut Context<'_>, _: &[u8]) -> Poll<usize> {
         Poll::Pending
     }
 

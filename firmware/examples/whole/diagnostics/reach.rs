@@ -31,13 +31,13 @@ use crate::{
 };
 
 pub async fn run(test: &Test<'_>, held: Lent<'_>) -> Result<Ending, End> {
-    let World { shared, users, at_cable, roles, .. } = *test.world;
-    let mut cable = Port::new(users, at_cable.plug.of, &at_cable.plug);
+    let World { shared, users, at_cable, plug_role, reader_role, roles, .. } = *test.world;
+    let mut cable = Port::new(users, at_cable.plug.of, plug_role);
     let idle = &mut Idle::default();
     match test.what {
         What::Cable | What::Usb(_) => test.go(Ports { cable: &mut cable, ..idle.ports(test) }, held, None).await,
         What::Card { .. } => {
-            let reader = &mut at_cable.reader.of.port(users, &at_cable.reader);
+            let reader = &mut at_cable.reader.of.port(users, reader_role);
             test.go(Ports { cable: &mut cable, reader, ..idle.ports(test) }, held, None).await
         }
         What::Signals => {

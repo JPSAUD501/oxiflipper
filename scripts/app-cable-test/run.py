@@ -236,9 +236,7 @@ def main() -> int:
     held = True
     for name, step in STEPS.items():
         with tempfile.TemporaryDirectory(prefix="cable-") as scratch:
-            card = Path(scratch) / "card"
-            with card.open("wb") as empty:
-                empty.truncate(disks.CARD)
+            card = disks.fill(Path(scratch), Path(sys.argv[1]).parent / "card")
             held &= runs(name, step, card)
     return 0 if held else 1
 

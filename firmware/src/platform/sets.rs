@@ -11,7 +11,7 @@ use core::{alloc::Layout, marker::PhantomData, sync::atomic::AtomicU32};
 
 use oxiflipper_firmware_modules::KeyPins;
 use oxiflipper_modules::Refusal;
-use oxiflipper_ports::{Coil, DoorReader, Pool, Power, SerialEar, Stop, Wires};
+use oxiflipper_ports::{Coil, DoorReader, Pool, Power, SerialBridge, SerialEar, Stop, Wires};
 use oxiflipper_stays::Stays;
 use oxiflipper_storage::Error;
 use oxiflipper_ui::Ending;
@@ -88,6 +88,14 @@ pub enum OnHeader<'s> {
     Ear(&'s mut dyn SerialEar),
     /// A reader of doors.
     Reader(&'s mut dyn DoorReader),
+    /// The adapter to USB. Whoever has the role of the cable for it [brings](Sets::run) this one.
+    Bridge(&'s mut dyn SerialBridge),
+}
+
+impl<'s> From<OnHeader<'s>> for Header<'s, '_> {
+    fn from(driver: OnHeader<'s>) -> Self {
+        Self { driver, longer: PhantomData }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -100,7 +108,7 @@ pub enum Which {
 /// Each begins something with its set, or gives nothing when that has no memory.
 type WithRfid<'j> = &'j mut dyn for<'s> FnMut(Rfid<'s, 'j>) -> Option<Doing<'s>>;
 type WithIbutton<'j> = &'j mut dyn for<'s> FnMut(Ibutton<'s, 'j>) -> Option<Doing<'s>>;
-type WithHeader<'j> = &'j mut dyn for<'s> FnMut(Header<'s, 'j>) -> Option<Doing<'s>>;
+pub type WithHeader<'j> = &'j mut dyn for<'s> FnMut(Header<'s, 'j>) -> Option<Doing<'s>>;
 
 struct CoilDriver;
 piece!(CoilDriver, "coil.piece", owns "firmware/src/platform/sets/coil.rs");

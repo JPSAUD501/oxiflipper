@@ -22,6 +22,8 @@ use crate::whole::Whole;
 pub const END: &str = ".piece";
 pub const RECORD: &str = ".record";
 const OWNS: &str = ".owns";
+/// Steps that many functions have, which the compiler wrote once. They belong to none of these.
+const OUTLINED: &str = "OUTLINED_FUNCTION";
 const SCRIPT: &str = include_str!("../piece.x");
 
 pub struct Piece {
@@ -80,6 +82,16 @@ impl Piece {
                 }
             }
             pieces.push(Self { name, owns, gates, inside });
+        }
+        // What it does with that is worse than never to find it: a role of the cable that only a piece knows leads into it.
+        for other in &others {
+            let record = whole.with(&format!("{other}{RECORD}"));
+            if let Some(piece) = pieces.iter().find(|piece| record.is_some_and(|record| piece.inside.contains(&record)))
+            {
+                return Err(
+                    format!("only {} asks for {other}, and a piece never brings another one", piece.name).into()
+                );
+            }
         }
         Ok((pieces, others))
     }
@@ -186,6 +198,9 @@ impl Piece {
         for (file, at) in &there {
             if let Some(other) = of(file).filter(|other| other.name != self.name) {
                 let function = function_at(program, *at)?;
+                if function.starts_with(OUTLINED) {
+                    continue;
+                }
                 wrong.push(format!(
                     "{} has code of {file}, which {} owns, in {function}. A piece never runs another one: whoever asks \
                      for both asks for one after the other, or what both need is in a file that none of them owns.",
@@ -212,8 +227,7 @@ pub fn past_the_gate(pieces: &[Piece], from: &From<'_>) -> Result<Vec<String>, B
     let calls = found.into_iter().filter_map(|((file, function), first)| {
         let piece = of(&file)?;
         let name = format!("{:#}", demangle(&function));
-        // Steps that many functions have, which the compiler wrote once.
-        if function.starts_with("OUTLINED_FUNCTION") {
+        if function.starts_with(OUTLINED) {
             return None;
         }
         // One that was made for something in this file, and the firmware has the same for something else. The compiler keeps
