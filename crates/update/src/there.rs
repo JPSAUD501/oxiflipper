@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_modules::{FOLDER, HEADER, Manifest, origin};
+use oxiflipper_modules::{FOLDER, HEADER, Needed, origin};
 use oxiflipper_rescue::Path;
 use oxiflipper_storage::Error;
 
@@ -10,11 +10,11 @@ use crate::{Files, LIST, Reason};
 /// looks at the list and at the start of each part, which is quick enough for each time that a card goes in. What the
 /// person changed or took away of the rest is for [`repair_files`](crate::repair_files), and whether a part is whole is
 /// for who loads it.
-pub async fn has_files<F: Files>(files: &mut F, manifest: &Manifest) -> Result<bool, Reason> {
+pub async fn has_files<F: Files>(files: &mut F, needed: Needed) -> Result<bool, Reason> {
     if !is_there(files.stat(LIST).await)? {
         return Ok(false);
     }
-    for part in manifest.modules {
+    for (build, part) in needed.files() {
         let path = Path::of(&[FOLDER, "/", part.name]).ok_or(Reason::CardRead)?;
         let mut file = match files.open(&path).await {
             Ok(file) => file,
@@ -22,9 +22,8 @@ pub async fn has_files<F: Files>(files: &mut F, manifest: &Manifest) -> Result<b
         };
         let mut start = [0; HEADER];
         let count = files.read(&mut file, 0, &mut start).await.map_err(Reason::reading)?;
-        let size = HEADER as u64 + u64::from(part.image) + u64::from(part.moves);
-        let is_ours = count == HEADER && origin(&start).is_some_and(|(build, _)| build == manifest.build);
-        if !is_ours || file.size() != size {
+        let is_ours = count == HEADER && origin(&start).is_some_and(|(its, _)| its == build);
+        if !is_ours || file.size() != part.size() {
             return Ok(false);
         }
     }

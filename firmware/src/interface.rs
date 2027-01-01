@@ -36,6 +36,7 @@ use crate::{
         presence::Presence,
         roles::Roles,
         rooms::Slot,
+        theme::Wardrobe,
     },
     ports::store::Store,
     power,
@@ -73,12 +74,13 @@ pub struct Around {
     pub roles: &'static Roles,
     pub shelves: &'static Shelves,
     pub slot: Slot,
+    pub wardrobe: &'static Wardrobe,
 }
 
 #[embassy_executor::task(name = "screen")]
 pub async fn run(wires: Wires, around: Around) {
     let Wires { display, panel, bus, keys } = wires;
-    let Around { shell, foreman, settings, keeper, roles, shelves, mut slot } = around;
+    let Around { shell, foreman, settings, keeper, roles, shelves, mut slot, wardrobe } = around;
     let store = settings.store;
     display::start(display, bus, panel);
     let mut chosen = Chosen::bring_back(shell, settings);
@@ -101,6 +103,8 @@ pub async fn run(wires: Wires, around: Around) {
         chosen.look(shell);
         foreman.round(shell);
         presence.look(shell);
+        wardrobe.choose(&shell.settings.look.theme);
+        wardrobe.dress(|theme| shell.wear(theme));
 
         let new = Wish::of(shell.says_now(), shell.is_lit());
         if new != wish {
@@ -121,7 +125,7 @@ pub async fn run(wires: Wires, around: Around) {
             only_if(contacts.is_at_rest(), keys.close()),
             // The keys go before the news, or a job with much to say would keep them waiting.
             select3(TYPED.wait(), poll_fn(|cx| hear(foreman, shell, cx)), select(shelves.news(), slot.next())),
-            select(Timer::at(next), only_if(!is_locked, chosen.news())),
+            select3(Timer::at(next), only_if(!is_locked, chosen.news()), wardrobe.news()),
         )
         .await;
         if let Either4::First(()) = came {

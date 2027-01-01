@@ -2,7 +2,7 @@
 
 use oxiflipper_hash::Sha256;
 
-/// Where the modules are on the card. Each is there by its name, which ends with `.mod`.
+/// Where the modules and the pieces are on the card. Each is there by its name, which ends with `.mod` or `.piece`.
 pub const FOLDER: &str = "oxiflipper/parts";
 
 /// How a module starts, whatever build it is of.
@@ -51,7 +51,7 @@ pub struct Manifest {
 /// One module. All lengths are in bytes. The file is a header, the image and the [moves](crate::Moves). What else the
 /// module needs in memory is not in the file, because it starts as zeros.
 ///
-/// `cargo cut` writes the numbers of a piece into the finished firmware, so they are in this order.
+/// `cargo firmware` writes the numbers of a piece into the finished firmware, so they are in this order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(C)]
 pub struct Listed {
@@ -72,7 +72,53 @@ impl Manifest {
     }
 }
 
+/// What the flash has of a piece, which `cargo firmware` cut out of it.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct Record {
+    /// All of its numbers are 0 until `cargo firmware` wrote them, and then nothing is loaded.
+    pub listed: Listed,
+    /// How many bytes the errand takes while it goes on.
+    pub work: u32,
+}
+
+impl Record {
+    pub const fn empty(name: &'static str) -> Self {
+        Self { listed: Listed { name, hash: [0; 32], image: 0, cold: 0, zeros: 0, moves: 0 }, work: 0 }
+    }
+}
+
+/// All that a firmware loads from the card. It is whole when each of these is there, exactly as it is listed.
+#[derive(Clone, Copy, Debug)]
+pub struct Needed {
+    pub modules: Manifest,
+    /// What the pieces have in common with the firmware that they were cut out of. The modules were made before that.
+    pub build: Build,
+    pub pieces: &'static [Record],
+}
+
+impl Needed {
+    /// Of a firmware that has everything in its flash.
+    pub const NOTHING: Self = Self {
+        modules: Manifest { build: Build([0; 16]), lent: &[], modules: &[] },
+        build: Build([0; 16]),
+        pieces: &[],
+    };
+
+    /// Each file, with the build that its header names.
+    pub fn files(&self) -> impl Iterator<Item = (Build, &'static Listed)> {
+        let (modules, pieces) = (self.modules.build, self.build);
+        let modules = self.modules.modules.iter().map(move |listed| (modules, listed));
+        modules.chain(self.pieces.iter().map(move |piece| (pieces, &piece.listed)))
+    }
+}
+
 impl Listed {
+    /// How long its file is.
+    pub const fn size(&self) -> u64 {
+        HEADER as u64 + self.image as u64 + self.moves as u64
+    }
+
     /// How much memory it takes to load it.
     pub const fn room(&self) -> usize {
         self.image as usize + self.zeros as usize

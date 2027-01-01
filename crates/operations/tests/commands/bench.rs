@@ -16,6 +16,7 @@ use oxiflipper_area_infrared::Light;
 use oxiflipper_catalog::System;
 use oxiflipper_console::{self as console, Greeting, Trust};
 use oxiflipper_design::{Key, Turn};
+use oxiflipper_modules::Needed;
 use oxiflipper_operations::{
     Absent, BuzzerDrivers, Caller, Calls, ContactsDrivers, Family, Host, InfraredDrivers, InfraredLight, NfcDrivers,
     PinsDrivers, RfidDrivers, SubGhzDrivers, UnpackDrivers, Unpacking, UpdateDrivers, Wanted, serve_bluetooth,
@@ -304,7 +305,7 @@ async fn bring(room: &Room) {
                     let mut space = Box::new(Workspace::new());
                     let Device { battery, machine, store, .. } = device;
                     let own = Own { store, chosen: store };
-                    let device = Ports { card, clock, battery, machine, parts: &[], own };
+                    let device = Ports { card, clock, battery, machine, needed: Needed::NOTHING, own };
                     let drivers = UpdateDrivers { device, offers: &room.offer, space: &mut space };
                     let drivers = begins.map(|_| drivers);
                     match family {

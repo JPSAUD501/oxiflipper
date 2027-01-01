@@ -13,6 +13,7 @@ oxiflipper-hash.workspace = true
 oxiflipper-modules.workspace = true
 oxiflipper-pack.workspace = true
 rustc-demangle = "0.1"
+serde_json.workspace = true
 
 [lints]
 workspace = true

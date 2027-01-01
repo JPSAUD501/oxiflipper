@@ -32,6 +32,7 @@ oxiflipper-gallery.workspace = true
 oxiflipper-ibutton = { path = "../../protocols/ibutton" }
 oxiflipper-infrared = { path = "../../protocols/infrared" }
 oxiflipper-kit.workspace = true
+oxiflipper-modules.workspace = true
 oxiflipper-packages.workspace = true
 oxiflipper-parts.workspace = true
 oxiflipper-pictures.workspace = true

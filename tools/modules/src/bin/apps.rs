@@ -7,7 +7,7 @@
 //! cargo apps                        # only the packages
 //! cargo apps counter tetris         # only these
 //! cargo apps --example app_test     # also this example of the firmware, with the packages in it that it opens. What comes
-//!                                   # after its name is for `cargo build`
+//!                                   # after its name is for `cargo firmware`
 //! ```
 //!
 //! They are in `target/apps`, each beside the notice that has to go with it.
@@ -38,7 +38,7 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
     if let [first, rest @ ..] = &more[..] {
         let example = rest.first().filter(|_| first == "--example").ok_or("say --example and its name first")?;
         let trial = workspace.trial(example)?;
-        run(workspace.build("oxiflipper-firmware").env("OXIFLIPPER_APPS", trial).args(more))?;
+        run(workspace.firmware().env("OXIFLIPPER_APPS", trial).args(more))?;
     }
 
     let wrong = wrong(&packages);
