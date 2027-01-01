@@ -503,7 +503,7 @@ impl Port {
                 break;
             }
         }
-        Ok(self.device.shell.found())
+        Ok(self.device.shell.found().message)
     }
 }
 

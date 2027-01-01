@@ -14,7 +14,10 @@ use oxiflipper_link::{Link, NotSaid, Program, Ticket};
 use oxiflipper_ports::{
     Clock, Deed, LinkTrouble, LinkWay, Links, PEER_NAME, Peer, PeerKind, Permit, Stack, StackKind, StackVersion, Which,
 };
-use oxiflipper_protocol::oxi::{ProblemCode, Reply};
+use oxiflipper_protocol::{
+    Everyone,
+    oxi::{ProblemCode, Reply},
+};
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::Ending;
 
@@ -36,7 +39,9 @@ impl<'a> People<'a> {
 
     /// Answers "connection.list".
     pub fn list(&self, ticket: Ticket, first: u32) -> Result<(), NotSaid> {
-        connection::list(self, first, |result| self.link.borrow_mut().reply(ticket, Reply::ConnectionList(*result)))
+        connection::list(self, first, |result| {
+            self.link.borrow_mut().reply(ticket, Reply::ConnectionList(*result).by::<Everyone>())
+        })
     }
 
     /// Does what the person said yes to. Nothing here takes time.

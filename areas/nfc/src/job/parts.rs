@@ -11,7 +11,7 @@ use oxiflipper_ui::{Ending, Permit, Work as _};
 
 use super::{Doing, Ports, Trouble, ending};
 use crate::{
-    Found, Held, Source, Work,
+    Found, Held, Work,
     part::{self, Cut, Every},
 };
 
@@ -296,25 +296,110 @@ pub(super) async fn typed_pages<N: Near>(work: &Work, mut on: Doing<'_, N, part:
     }
 }
 
-/// And what a command does with a card and its file.
-pub(super) async fn typed_with_file<N: Near>(work: &Work, mut on: Doing<'_, N, Every>) -> Result<(), Trouble> {
-    match work {
-        Work::Scan { seconds } => on.scan(*seconds).await,
-        Work::Read { ways, goes_on, seconds, .. } => on.read(*ways, *goes_on, *seconds).await,
-        Work::Prepare { method, of } => on.prepare(*method, *of).await,
-        Work::Unlock { secret, risk, of, path } => on.unlock((*secret, *risk, *of), path.as_ref()).await,
-        Work::Room { path } => on.room(path.as_str()).await,
-        Work::Store { path, new, is_numbered } => on.store(path, *new, *is_numbered).await,
-        Work::Open { path } => on.open(path).await,
-        Work::Use { of, language, seconds } => {
-            if let Source::File(path) = of
-                && on.held.is_empty()
-            {
-                on.open(path).await?;
+/// What a command of the cable does with a card and its file. All of it is far larger than the memory that is left beside a
+/// command, so each of these gets into a file of its own, and the card stays with the command from one to the next. Such a
+/// command can take more than one work, and has a permit for all of them.
+pub mod typed {
+    use super::*;
+    use crate::job::permit_for;
+
+    macro_rules! works {
+        ($on:ident: $($name:ident as $Part:ident { $($work:pat => $does:expr,)+ })+) => {
+            $(pub async fn $name<N: Near>(
+                work: &Work,
+                permit: Option<&Permit>,
+                ports: Ports<'_, N>,
+                held: &mut Held,
+                stop: &Stop,
+                tell: &Tell<'_, Found>,
+            ) -> Ending {
+                let permit = match permit_for(work, permit) {
+                    Ok(permit) => permit,
+                    Err(code) => return Ending::Failed(code),
+                };
+                let mut $on = Doing::<_, part::$Part>::new(ports, permit, held, stop, tell);
+                let done = match work {
+                    $($work => $does.await,)+
+                    _ => Err(Trouble::Code(ProblemCode::Unsupported)),
+                };
+                ending(done, tell).await
+            })+
+
+            /// Which of them does something with the card in hand.
+            #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+            pub enum Typed {
+                $($Part,)+
             }
-            on.be_it(of, *language, *seconds).await
+
+            impl Typed {
+                pub fn of(work: &Work, held: &Held) -> Option<Self> {
+                    $(if part::does_with::<part::$Part>(work, held) {
+                        return Some(Self::$Part);
+                    })+
+                    None
+                }
+
+                /// For whoever has the code of all of them.
+                pub async fn perform<N: Near>(
+                    self,
+                    work: &Work,
+                    permit: Option<&Permit>,
+                    ports: Ports<'_, N>,
+                    held: &mut Held,
+                    stop: &Stop,
+                    tell: &Tell<'_, Found>,
+                ) -> Ending {
+                    match self {
+                        $(Self::$Part => $name(work, permit, ports, held, stop, tell).await,)+
+                    }
+                }
+            }
+        };
+    }
+
+    works! { on:
+        scans as Scans {
+            Work::Scan { seconds } => on.scan(*seconds),
         }
-        _ => Err(Trouble::Code(ProblemCode::Unsupported)),
+        reads_tags as ReadsTags {
+            Work::Read { ways, goes_on, seconds, .. } => on.read(*ways, *goes_on, *seconds),
+        }
+        reads_blocks as ReadsBlocks {
+            Work::Read { ways, goes_on, seconds, .. } => on.read(*ways, *goes_on, *seconds),
+        }
+        reads_others as ReadsOthers {
+            Work::Read { ways, goes_on, seconds, .. } => on.read(*ways, *goes_on, *seconds),
+        }
+        unlocks_tags as UnlocksTags {
+            Work::Prepare { method, of } => on.prepare(*method, *of),
+            Work::Unlock { secret, risk, of, path } => on.unlock((*secret, *risk, *of), path.as_ref()),
+        }
+        unlocks_slix as UnlocksSlix {
+            Work::Prepare { method, of } => on.prepare(*method, *of),
+            Work::Unlock { secret, risk, of, path } => on.unlock((*secret, *risk, *of), path.as_ref()),
+        }
+        unlocks_felica as UnlocksFelica {
+            Work::Prepare { method, of } => on.prepare(*method, *of),
+            Work::Unlock { secret, risk, of, path } => on.unlock((*secret, *risk, *of), path.as_ref()),
+        }
+        saves_tags as SavesTags {
+            Work::Store { path, new, is_numbered } => on.store(path, *new, *is_numbered),
+        }
+        saves_others as SavesOthers {
+            Work::Store { path, new, is_numbered } => on.store(path, *new, *is_numbered),
+        }
+        opens as Opens {
+            Work::Open { path } => on.open(path),
+        }
+        acts_as_tag as ActsAsTag {
+            Work::Use { of, language, seconds } => on.be_it(of, *language, *seconds),
+        }
+        acts_as_other as ActsAsOther {
+            Work::Use { of, language, seconds } => on.be_it(of, *language, *seconds),
+        }
+        acts_as_number as ActsAsNumber {
+            Work::Use { of, language, seconds } => on.be_it(of, *language, *seconds),
+        }
     }
 }
 

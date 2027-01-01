@@ -13,7 +13,7 @@ use oxiflipper_protocol::oxi::{
     TagReadResultMissingWhy, TagReadTechnology, TagUseResult,
 };
 use oxiflipper_tags::{Hearing, Reader};
-use oxiflipper_ui::{Area as _, Language, Stays};
+use oxiflipper_ui::{Area as _, Language, Of, Stays};
 use oxiflipper_ultralight::Outcome;
 
 use crate::{
@@ -212,7 +212,7 @@ impl Nfc {
     /// Keeps the screen and the question, and gives the card. The last card that was read is the one in hand, or else the
     /// one that is in the draft.
     fn begin(&mut self, request: &Request<'_>, is_here: bool) -> Result<Hand, ProblemCode> {
-        let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
+        let operation = request.operation_for::<Of<Self>>().ok_or(ProblemCode::Unsupported)?;
         let mut asked = Asked {
             operation,
             has_begun: false,

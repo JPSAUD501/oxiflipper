@@ -37,7 +37,7 @@ static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
 #[interrupt]
 fn TSC() {
-    // SAFETY: only this interrupt calls it, and it is masked until `start`.
+    // SAFETY: only this interrupt calls it, and it is masked until the executor starts.
     unsafe { EXECUTOR.on_interrupt() }
 }
 
@@ -64,23 +64,19 @@ async fn host() {
 }
 
 /// The right to have something polled in that interrupt. There is one, so nothing else keeps it waiting.
-pub struct Urgent {
-    is_started: bool,
-}
+pub struct Urgent(());
 
 impl Urgent {
-    /// Only for who takes the chip apart.
-    pub const fn new() -> Self {
-        Self { is_started: false }
+    /// Only for who takes the chip apart. The task is there from then on, and not from the first work, because whoever has a
+    /// work may be code from the card, and the interrupt can keep nothing of that.
+    pub fn start() -> Self {
+        EXECUTOR.start(interrupt::TSC).spawn(defmt::unwrap!(host()));
+        Self(())
     }
 
     /// Waits until the work is done, which happens in the interrupt. Dropped before that, the work stops where it waits,
-    /// and is dropped by the task. The interrupt is off before and after.
+    /// and is dropped by the task. The interrupt is off after it.
     pub async fn run<W: Future<Output: Send> + Send + ?Sized>(&mut self, work: Pin<&mut W>) -> W::Output {
-        if !self.is_started {
-            EXECUTOR.start(interrupt::TSC).spawn(defmt::unwrap!(host()));
-            self.is_started = true;
-        }
         let done = Signal::<CriticalSectionRawMutex, _>::new();
         let work = pin!(async { done.signal(work.await) });
         let _lent = Lent::new(work);

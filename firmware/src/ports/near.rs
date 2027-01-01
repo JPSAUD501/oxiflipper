@@ -44,10 +44,12 @@ impl<'b> Parts<'b> {
                 interrupt: bench.nfc_or_rfid.reborrow(),
                 line: bench.line_2.reborrow(),
                 line_interrupt: &mut bench.line_2_interrupt,
+                rise: &bench.line_2_rise,
             },
             wires: nfc_card::Parts {
                 timer: bench.timer_2.reborrow(),
                 dma: Dma { first: bench.dma2_channel_1.reborrow(), second: bench.dma2_channel_2.reborrow(), rings },
+                rise: &bench.line_2_rise,
             },
             urgent: &mut bench.urgent,
             random,

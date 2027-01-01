@@ -512,6 +512,7 @@ impl Area for Rfid {
     };
     const PARTS: u8 = 6;
     const LEADS: &'static [(Lead, u8)] = &LEADS;
+    const IN_HAND: &'static [Operation] = &[Operation::TagFacts, Operation::TagSave];
     type Options = Options;
     type Work = Work;
     type Found = Found;

@@ -9,7 +9,7 @@ use oxiflipper_protocol::oxi::{
     BatteryReadResult, BatteryReadResultState, CardFormatResult, CardMeasureResult, CardMeasureResultSpeed,
     CardReadResult, CardReadResultState, CardReleaseResult, CardUseResult, JobFound, Operation, ProblemCode, Request,
 };
-use oxiflipper_ui::{Settings as Device, Stays};
+use oxiflipper_ui::{Of, Settings as Device, Stays};
 
 use crate::{
     Does, Screen, Settings, Topic, Work,
@@ -90,7 +90,7 @@ impl Settings {
         work: Work,
     ) -> Result<(), ProblemCode> {
         let wanted = Wanted {
-            operation: request.operation().ok_or(ProblemCode::Unsupported)?,
+            operation: request.operation_for::<Of<Self>>().ok_or(ProblemCode::Unsupported)?,
             charge_up_to: settings.power.charge_up_to.get().unsigned_abs(),
             free_before: None,
             revision: Text::default(),

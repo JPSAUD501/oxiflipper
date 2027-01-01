@@ -253,21 +253,13 @@ pub async fn typed_pages<N: Near>(
     ending(parts::typed_pages(work, Doing::new(ports, permit, held, stop, tell)).await, tell).await
 }
 
-/// The same for one that puts a card in a file, or acts as the one in a file. It opens the file that the work is about.
-pub async fn typed_with_file<N: Near>(
-    work: &Work,
-    permit: Option<&Permit>,
-    ports: Ports<'_, N>,
-    held: &mut Held,
-    stop: &Stop,
-    tell: &Tell<'_, Found>,
-) -> Ending {
-    let permit = match permit_for(work, permit) {
-        Ok(permit) => permit,
-        Err(code) => return Ending::Failed(code),
+/// Whether a command can make this file. It needs no card.
+pub async fn typed_room(path: &str, mut files: Files<'_>, tell: &Tell<'_, Found>) -> Ending {
+    let room = async {
+        tell.fact(Found::Room(file::room(&mut files, path).await?)).await;
+        Ok(())
     };
-    held.lend();
-    ending(parts::typed_with_file(work, Doing::new(ports, permit, held, stop, tell)).await, tell).await
+    ending(room.await, tell).await
 }
 
 /// The permit of a command, which is for the most that one of its works does.
@@ -290,12 +282,6 @@ pub async fn converse<N: Near>(
     }
     let mut air = Air { near: &mut ports.near, clock: ports.clock, ticks: ports.ticks, stop, tell };
     ending(line::converse(&mut air, line).await.map(|never| match never {}), tell).await
-}
-
-/// Asks a card for all that it is, for a command. What it reads for that is only here.
-pub async fn typed_scan<N: Near>(seconds: u32, mut ports: Ports<'_, N>, stop: &Stop, tell: &Tell<'_, Found>) -> Ending {
-    let mut air = Air { near: &mut ports.near, clock: ports.clock, ticks: ports.ticks, stop, tell };
-    ending(scan(&mut air, seconds, &mut Dump::Nothing).await, tell).await
 }
 
 async fn scan<N: Near>(air: &mut Air<'_, N>, seconds: u32, dump: &mut Dump) -> Result<(), Trouble> {

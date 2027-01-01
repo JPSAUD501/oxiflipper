@@ -8,7 +8,7 @@ use oxiflipper_protocol::oxi::{
     IbuttonKindsResult, IbuttonKindsResultKind, IbuttonSearchResult, JobFound, Operation, ProblemCode, Request,
     TagContentsResult, TagFactsResult, TagReadResult, TagReadTechnology, TagUseResult,
 };
-use oxiflipper_ui::{Area as _, Stays, Wrong};
+use oxiflipper_ui::{Area as _, Of, Stays, Wrong};
 
 use crate::{
     Began, By, Edit, End, Ibutton, Keep, LINE, New, Piece, Screen, Subject, Then, WINDOW,
@@ -211,7 +211,7 @@ impl Ibutton {
             }
             _ => return Err(ProblemCode::Unsupported.into()),
         }
-        self.asked = request.operation();
+        self.asked = request.operation_for::<Of<Self>>();
         Ok(())
     }
 

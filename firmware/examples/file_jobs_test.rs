@@ -715,7 +715,7 @@ impl Jobs {
     /// What a program would hear.
     fn has_answer(&self, at: usize, ending: u32, shell: &Shell<System>) {
         let Some(answer) = REPORT.answers.get(at) else { return };
-        let (number, words) = match shell.found() {
+        let (number, words) = match shell.found().message {
             JobFound::FileFind(rows) | JobFound::FileTree(rows) | JobFound::TrashList(rows) => (rows.next, rows.rows),
             JobFound::FileDelete(result) => (result.number, ""),
             JobFound::TrashRestore(result) => (0, result.path),

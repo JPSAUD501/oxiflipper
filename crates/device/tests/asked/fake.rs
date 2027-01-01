@@ -146,6 +146,7 @@ impl Card for Files {
 }
 
 /// The parts that a test looks at while the device is in use can be held by both.
+#[derive(Clone)]
 pub struct Fake {
     pub did: Rc<RefCell<Vec<String>>>,
     pub now: Moment,

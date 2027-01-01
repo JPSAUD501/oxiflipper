@@ -26,7 +26,7 @@ pub fn link(
     linker: PathBuf,
     args: impl Iterator<Item = OsString>,
 ) -> Result<ExitCode, Box<dyn Error>> {
-    let mut given = Given::new(linker, args)?;
+    let given = Given::new(linker, args)?;
     let pieces = Pieces::of(&given.out);
     pieces.forget()?;
     let whole = Whole::read(fs::read(&given.main)?)?;
@@ -35,7 +35,6 @@ pub fn link(
         return Ok(ExitCode::SUCCESS);
     }
 
-    given.keep(whole.messages());
     let scratch = given.out.with_extension("made");
     fs::create_dir_all(&scratch)?;
     let wrong = cut(workspace, &given, &whole, &pieces, &scratch);

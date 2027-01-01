@@ -3,6 +3,8 @@
 //! The bytes of protobuf. The generated types say which field has which number, and everything that is the same for all of
 //! them is here once: a message is read and written through a `dyn`, so another message costs its fields and nothing else.
 
+use core::{fmt, iter::from_fn};
+
 /// Why bytes are not a message that we can use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Broken {
@@ -72,30 +74,104 @@ impl<'a> Value<'a> {
         core::str::from_utf8(self.bytes(most)?).map_err(|_| Broken::Value)
     }
 
-    pub fn message<M: Default + Read<'a>>(self) -> Result<M, Broken> {
-        let mut message = M::default();
-        read(self.bytes(usize::MAX)?, &mut message)?;
-        Ok(message)
-    }
-
     /// A message that has no fields, or none that we know.
     pub fn nothing(self) -> Result<(), Broken> {
         self.bytes(usize::MAX).map(|_| ())
     }
 }
 
-/// A message that takes its fields one by one, in any order. It leaves out those that it does not know.
-pub trait Read<'a> {
-    fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken>;
+/// Where a field goes, and which value it takes. A message says only this of each field, and [`read`] does the rest once
+/// for all of them.
+pub enum Slot<'s, 'a> {
+    /// A field that we do not know. It is left out.
+    Unknown,
+    /// A message without fields. That it is there says it all.
+    Nothing,
+    Uint32(&'s mut u32),
+    Int32(&'s mut i32),
+    Bool(&'s mut bool),
+    /// With the most bytes that it may have.
+    Text(&'s mut &'a str, usize),
+    Bytes(&'s mut &'a [u8], usize),
+    Choice(&'s mut dyn Choice),
+    Message(&'s mut dyn Read<'a>),
 }
 
-/// Reads the fields of a message into it. When a field comes twice the last one counts.
-pub fn read<'a>(mut bytes: &'a [u8], message: &mut (dyn Read<'a> + '_)) -> Result<(), Broken> {
-    while !bytes.is_empty() {
-        let (number, kind) = key(&mut bytes)?;
-        message.field(number, value(&mut bytes, kind)?)?;
+/// One of a few, by its number.
+pub trait Choice {
+    fn choose(&mut self, value: Value<'_>) -> Result<(), Broken>;
+}
+
+impl<C: for<'v> TryFrom<Value<'v>, Error = Broken>> Choice for C {
+    fn choose(&mut self, value: Value<'_>) -> Result<(), Broken> {
+        *self = value.try_into()?;
+        Ok(())
+    }
+}
+
+/// A message that says where each of its fields goes, by the number.
+pub trait Read<'a> {
+    fn slot(&mut self, number: u32) -> Slot<'_, 'a>;
+}
+
+/// Reads the fields of a message into it, in any order. When a field comes twice the last one counts.
+pub fn read<'a>(bytes: &'a [u8], message: &mut (dyn Read<'a> + '_)) -> Result<(), Broken> {
+    for field in fields(bytes) {
+        let (number, value) = field?;
+        match message.slot(number) {
+            Slot::Unknown => {}
+            Slot::Nothing => value.nothing()?,
+            Slot::Uint32(to) => *to = value.uint32()?,
+            Slot::Int32(to) => *to = value.int32()?,
+            Slot::Bool(to) => *to = value.number()? != 0,
+            Slot::Text(to, most) => *to = value.text(most)?,
+            Slot::Bytes(to, most) => *to = value.bytes(most)?,
+            Slot::Choice(to) => to.choose(value)?,
+            Slot::Message(to) => read(value.bytes(usize::MAX)?, to)?,
+        }
     }
     Ok(())
+}
+
+/// [`read`] of the program that took the message, which goes with it: a part of an area calls that, and has none of its own.
+#[derive(Clone, Copy)]
+pub struct Reader(for<'a, 'm> fn(&'a [u8], &'m mut (dyn Read<'a> + 'm)) -> Result<(), Broken>);
+
+impl Reader {
+    pub(crate) const HERE: Self = Self(read);
+
+    pub(crate) fn read<'a>(self, bytes: &'a [u8], message: &mut (dyn Read<'a> + '_)) -> Result<(), Broken> {
+        (self.0)(bytes, message)
+    }
+}
+
+/// It says nothing about the message.
+impl PartialEq for Reader {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Reader {}
+
+impl fmt::Debug for Reader {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        to.write_str("Reader")
+    }
+}
+
+/// The fields of a message as they come, for one that is not made from a definition. Nothing comes after what is broken.
+pub fn fields(mut bytes: &[u8]) -> impl Iterator<Item = Result<(u32, Value<'_>), Broken>> {
+    from_fn(move || {
+        if bytes.is_empty() {
+            return None;
+        }
+        let field = key(&mut bytes).and_then(|(number, kind)| Ok((number, value(&mut bytes, kind)?)));
+        if field.is_err() {
+            bytes = &[];
+        }
+        Some(field)
+    })
 }
 
 /// The number of the next field, and which kind of value comes after it.
@@ -154,11 +230,20 @@ pub struct Writer<'b> {
     buffer: &'b mut [u8],
     length: usize,
     is_full: bool,
+    /// How the program that made the writer puts a field in it. A part that writes its message into it has no code of its
+    /// own for that, as with [`Reader`].
+    put_field: fn(&mut Self, u32, Field<'_>),
+}
+
+/// What a field is written from.
+enum Field<'f> {
+    Value(Value<'f>),
+    Message(&'f dyn Write),
 }
 
 impl<'b> Writer<'b> {
     pub fn new(buffer: &'b mut [u8]) -> Self {
-        Self { buffer, length: 0, is_full: false }
+        Self { buffer, length: 0, is_full: false, put_field: Self::put_field }
     }
 
     /// How many bytes it took, if all of it fit.
@@ -166,61 +251,73 @@ impl<'b> Writer<'b> {
         (!self.is_full).then_some(self.length)
     }
 
-    pub fn number(&mut self, field: u32, number: u64) {
-        if number != 0 {
-            self.varint(u64::from(field) << 3);
-            self.varint(number);
-        }
+    /// Each of these gives the writer back for the next field.
+    pub fn number(&mut self, field: u32, number: u64) -> &mut Self {
+        if number == 0 { self } else { self.field(field, Value::Number(number)) }
+    }
+
+    pub fn uint32(&mut self, field: u32, number: u32) -> &mut Self {
+        self.number(field, number.into())
     }
 
     /// One that says whether it is there, so a zero is written too.
-    pub fn optional(&mut self, field: u32, number: Option<u32>) {
-        if let Some(number) = number {
-            self.varint(u64::from(field) << 3);
-            self.varint(number.into());
+    pub fn optional(&mut self, field: u32, number: Option<u32>) -> &mut Self {
+        match number {
+            Some(number) => self.field(field, Value::Number(number.into())),
+            None => self,
         }
     }
 
-    pub fn int32(&mut self, field: u32, number: i32) {
-        self.number(field, i64::from(number).cast_unsigned());
+    pub fn int32(&mut self, field: u32, number: i32) -> &mut Self {
+        self.number(field, i64::from(number).cast_unsigned())
     }
 
     /// A `sint32` or a `sint64`.
-    pub fn signed(&mut self, field: u32, number: i64) {
-        self.number(field, (number << 1 ^ number >> 63).cast_unsigned());
+    pub fn signed(&mut self, field: u32, number: i64) -> &mut Self {
+        self.number(field, (number << 1 ^ number >> 63).cast_unsigned())
     }
 
-    pub fn fixed32(&mut self, field: u32, number: u32) {
-        if number != 0 {
-            self.varint(u64::from(field) << 3 | 5);
-            self.put(&number.to_le_bytes());
-        }
+    pub fn fixed32(&mut self, field: u32, number: u32) -> &mut Self {
+        if number == 0 { self } else { self.field(field, Value::Fixed32(number)) }
     }
 
-    pub fn fixed64(&mut self, field: u32, number: u64) {
-        if number != 0 {
-            self.varint(u64::from(field) << 3 | 1);
-            self.put(&number.to_le_bytes());
-        }
+    pub fn fixed64(&mut self, field: u32, number: u64) -> &mut Self {
+        if number == 0 { self } else { self.field(field, Value::Fixed64(number)) }
     }
 
     /// One with more bytes than `most` is cut between two letters, so what the definitions allow always fits.
-    pub fn text(&mut self, field: u32, text: &str, most: usize) {
-        self.bytes(field, &text.as_bytes()[..text.floor_char_boundary(most)]);
+    pub fn text(&mut self, field: u32, text: &str, most: usize) -> &mut Self {
+        self.bytes(field, &text.as_bytes()[..text.floor_char_boundary(most)])
     }
 
-    pub fn bytes(&mut self, field: u32, bytes: &[u8]) {
-        if !bytes.is_empty() {
-            self.varint(u64::from(field) << 3 | 2);
-            self.varint(bytes.len() as u64);
-            self.put(bytes);
-        }
+    pub fn bytes(&mut self, field: u32, bytes: &[u8]) -> &mut Self {
+        if bytes.is_empty() { self } else { self.field(field, Value::Bytes(bytes)) }
     }
 
     /// Writes a message inside this one, also when all of it is empty: that it is there says something.
-    pub fn message(&mut self, field: u32, message: &dyn Write) {
-        self.varint(u64::from(field) << 3 | 2);
-        self.sized(message);
+    pub fn message(&mut self, field: u32, message: &dyn Write) -> &mut Self {
+        (self.put_field)(self, field, Field::Message(message));
+        self
+    }
+
+    fn field(&mut self, field: u32, value: Value<'_>) -> &mut Self {
+        (self.put_field)(self, field, Field::Value(value));
+        self
+    }
+
+    /// Writes the number of a field with the kind of its value, and the value.
+    fn put_field(&mut self, field: u32, from: Field<'_>) {
+        match from {
+            Field::Value(Value::Number(number)) => _ = self.begin(field, 0).varint(number),
+            Field::Value(Value::Fixed64(number)) => _ = self.begin(field, 1).put(&number.to_le_bytes()),
+            Field::Value(Value::Bytes(bytes)) => _ = self.begin(field, 2).varint(bytes.len() as u64).put(bytes),
+            Field::Value(Value::Fixed32(number)) => _ = self.begin(field, 5).put(&number.to_le_bytes()),
+            Field::Message(message) => self.begin(field, 2).sized(message),
+        }
+    }
+
+    fn begin(&mut self, field: u32, kind: u64) -> &mut Self {
+        self.varint(u64::from(field) << 3 | kind)
     }
 
     /// Writes the length of a message, and the message.
@@ -244,15 +341,15 @@ impl<'b> Writer<'b> {
         self.length = start + length;
     }
 
-    fn varint(&mut self, mut number: u64) {
+    fn varint(&mut self, mut number: u64) -> &mut Self {
         while number >= 0x80 {
             self.put(&[number as u8 | 0x80]);
             number >>= 7;
         }
-        self.put(&[number as u8]);
+        self.put(&[number as u8])
     }
 
-    fn put(&mut self, bytes: &[u8]) {
+    fn put(&mut self, bytes: &[u8]) -> &mut Self {
         match self.buffer.get_mut(self.length..self.length + bytes.len()) {
             Some(room) if !self.is_full => {
                 room.copy_from_slice(bytes);
@@ -260,8 +357,50 @@ impl<'b> Writer<'b> {
             }
             _ => self.is_full = true,
         }
+        self
     }
 }
+
+/// An answer and what writes it. Each area has its own messages, and only it knows how they are written, so what carries
+/// them to a program has no code for any.
+#[derive(Clone, Copy)]
+pub struct Written<M> {
+    pub message: M,
+    write: fn(&M, &mut Writer<'_>),
+}
+
+impl<M> Written<M> {
+    pub(crate) const fn new(message: M, write: fn(&M, &mut Writer<'_>)) -> Self {
+        Self { message, write }
+    }
+}
+
+/// Nothing, which nobody has to write.
+impl<M: Default> Default for Written<M> {
+    fn default() -> Self {
+        Self::new(M::default(), |_, _| {})
+    }
+}
+
+impl<M> Write for Written<M> {
+    fn write(&self, to: &mut Writer<'_>) {
+        (self.write)(&self.message, to);
+    }
+}
+
+impl<M: fmt::Debug> fmt::Debug for Written<M> {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.message.fmt(to)
+    }
+}
+
+impl<M: PartialEq> PartialEq for Written<M> {
+    fn eq(&self, other: &Self) -> bool {
+        self.message == other.message
+    }
+}
+
+impl<M: Eq> Eq for Written<M> {}
 
 /// A message with no fields.
 pub(crate) struct Nothing;

@@ -20,7 +20,10 @@ use oxiflipper_parts::{
     keys::{BOUNCE, Contacts},
 };
 use oxiflipper_ports::{Battery as _, finding::Finding as _};
-use oxiflipper_protocol::oxi::{ConnectionForget, Operation, ProblemCode, Reply, Request};
+use oxiflipper_protocol::{
+    Knows, Operations, Write, Writer,
+    oxi::{ConnectionForget, Operation, ProblemCode, Reply, Request},
+};
 use oxiflipper_rescue::Mode;
 use oxiflipper_services::battery::Notice;
 use oxiflipper_ui::{Begun, Beside, Order, Permit, SdCard, Shell, Told};
@@ -302,6 +305,41 @@ fn shell_permit() -> Option<Permit> {
 /// The numbers of the jobs come from the programs.
 struct ByPrograms<'g>(&'g mut Host<App>);
 
+/// What is answered whatever screen is on, beside what the programs answer today.
+struct Answers;
+
+impl Knows for Answers {
+    const KNOWN: Operations = Operations::of(&[
+        Operation::ArrowsList,
+        Operation::ArrowsReset,
+        Operation::ArrowsSet,
+        Operation::CrashDelete,
+        Operation::CrashList,
+        Operation::CrashRead,
+        Operation::DolphinGoUp,
+        Operation::DolphinRead,
+        Operation::DolphinSet,
+        Operation::FavoritesAdd,
+        Operation::FavoritesList,
+        Operation::FavoritesMove,
+        Operation::FavoritesRemove,
+        Operation::FindRead,
+        Operation::FindSave,
+        Operation::FindStart,
+        Operation::FindStop,
+        Operation::HomeOpen,
+        Operation::LockNow,
+        Operation::LockOpen,
+        Operation::LockRead,
+        Operation::MenuAdd,
+        Operation::MenuList,
+        Operation::MenuMove,
+        Operation::MenuRemove,
+        Operation::MenuReset,
+        Operation::NoticeList,
+    ]);
+}
+
 impl Numbers<App> for ByPrograms<'_> {
     fn order(&mut self, shell: &mut Shell<App>) -> Option<Order<oxiflipper_ui::Ticket>> {
         self.0.order(shell)
@@ -374,8 +412,8 @@ impl Rounds {
     /// What a program asks for and needs no screen. Nobody passes these on yet.
     #[inline(never)]
     fn answer(&mut self, shell: &mut Shell<App>, guests: &mut Guests) {
-        let request = handed::<Request<'static>>();
-        let mut give = |reply: Reply<'_>| _ = core::hint::black_box(core::ptr::from_ref(&reply).addr());
+        let Ok(request) = handed::<Request<'static>>().read_for::<Answers>() else { return };
+        let mut give = |reply: Reply<'_>| reply.by::<Answers>().write(&mut Writer::new(handed()));
         let has = |name: &str| oxiflipper_shortcuts::find(name).is_some();
         _ = core::hint::black_box(oxiflipper_area_home::answer(shell, &request, &has, &mut give));
         if let Some(arrival) = oxiflipper_area_settings::question(handed::<Operation>(), handed()) {

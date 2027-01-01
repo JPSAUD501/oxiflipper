@@ -280,6 +280,7 @@ mod areas {
                 interrupt: bench.nfc_or_rfid.reborrow(),
                 line: bench.line_2.reborrow(),
                 line_interrupt: &mut bench.line_2_interrupt,
+                rise: &bench.line_2_rise,
             },
             Clock::new(),
         );

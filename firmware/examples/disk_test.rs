@@ -3,6 +3,7 @@
 //! The firmware without Bluetooth and modules, and with it a file of the card that is a disk of the computer.
 //! scripts/usb-test/disk.py plays that computer in the emulator. A packet of one letter to the command line asks for
 //! something, and another one asks how it went. While the disk is there, a job at another desk tries to get its file.
+//! What the disk does is a piece, which comes from the card each time.
 //!
 //! It formats a card that has no file system, so it must not run on a device whose card somebody needs.
 
@@ -55,6 +56,8 @@ mod display;
 mod feedback;
 #[path = "../src/flash.rs"]
 mod flash;
+#[path = "../src/from_card.rs"]
+mod from_card;
 #[path = "../src/gauge.rs"]
 mod gauge;
 #[path = "../src/header/mod.rs"]
@@ -63,16 +66,23 @@ mod header;
 mod held;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
+#[path = "../src/kept.rs"]
+mod kept;
 #[path = "../src/keys.rs"]
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+mod loader;
 #[path = "../src/log.rs"]
 mod log;
+#[path = "../src/piece.rs"]
+mod piece;
 #[path = "../src/placed.rs"]
 mod placed;
 #[path = "../src/platform"]
 mod platform {
+    pub mod at_cable;
     pub mod cable;
     pub mod card;
 }
@@ -117,7 +127,10 @@ mod watch;
 use arena::Arena;
 use board::Board;
 use placed::Placed;
-use platform::cable::{Guest, Role, Stage, Users};
+use platform::{
+    at_cable::{AtCable, at_cable},
+    cable::{Guest, Role, Stage, Users},
+};
 use ports::{clock::Ticking, disk::DiskRole, files::OwnDesk};
 use shared::Shared;
 
@@ -126,6 +139,10 @@ const FOLDER: Folder = Folder::new("apps_data/mass_storage");
 const SIZE: u64 = 4 << 20;
 /// How much the computer has written when the person presses Back.
 const ENOUGH: u64 = 64 << 10;
+
+at_cable! {
+    DiskCode, "disk-at-cable.piece", DiskRole, owns "crates/usb/src/disk.rs";
+}
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
@@ -212,6 +229,8 @@ async fn begin(parts: Parts) {
     }));
     let usual: &CommandLine = defmt::unwrap!(singleton!(: CommandLine = CommandLine(bench)));
     let disk: &DiskRole = defmt::unwrap!(singleton!(: DiskRole = DiskRole::new(keeper, NAME)));
+    let disk: &AtCable<DiskCode, DiskRole> =
+        defmt::unwrap!(singleton!(: AtCable<DiskCode, DiskRole> = AtCable::new(disk, keeper)));
 
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
@@ -276,12 +295,12 @@ fn path(name: &str) -> Path<'_> {
 #[embassy_executor::task]
 async fn jobs(
     bench: &'static Bench,
-    role: &'static DiskRole,
+    role: &'static AtCable<DiskCode, DiskRole>,
     mut desk: OwnDesk,
     mut other: OwnDesk,
     arena: &'static Arena,
 ) {
-    let mut port = role.port(&bench.users);
+    let mut port = role.of.port(&bench.users, &role.role);
     let all = arena.free();
     loop {
         let wish = bench.wish.wait().await;

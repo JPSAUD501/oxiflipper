@@ -4,7 +4,7 @@
 
 use core::mem;
 
-use oxiflipper_storage::{Blocks, Error, File, Info, Place, Storage};
+use oxiflipper_storage::{Blocks, Error, File, Info, Place, plain::Volume};
 
 use crate::{
     Failure, Path,
@@ -37,11 +37,7 @@ impl Walk {
     }
 
     /// Leads the path, which is at the folder at first, to the next one. In the end it is back at the folder.
-    pub async fn next<B: Blocks>(
-        &mut self,
-        storage: &mut Storage<B>,
-        path: &mut Path,
-    ) -> Result<Option<Info>, Failure> {
+    pub fn next<B: Blocks>(&mut self, files: &mut Volume<B>, path: &mut Path) -> Result<Option<Info>, Failure> {
         match self.here.take() {
             Some(Here::File) => path.pop(),
             Some(Here::Folder) => {
@@ -52,7 +48,7 @@ impl Walk {
         }
         loop {
             if let Some(place) = self.places[self.depth]
-                && let Some((info, next)) = path.enter(storage, place).await?
+                && let Some((info, next)) = path.enter(files, place)?
             {
                 self.places[self.depth] = next;
                 self.here = Some(if info.is_folder { Here::Folder } else { Here::File });
@@ -86,9 +82,9 @@ impl Remove {
         Ok(Self { start: path.len(), is_recursive, is_deleting: false })
     }
 
-    pub async fn step<B: Blocks>(&mut self, storage: &mut Storage<B>, path: &mut Path) -> Result<bool, Failure> {
+    pub fn step<B: Blocks>(&mut self, files: &mut Volume<B>, path: &mut Path) -> Result<bool, Failure> {
         let was_dropped = mem::replace(&mut self.is_deleting, true);
-        let result = part::delete(storage, path).await;
+        let result = part::delete(files, path);
         self.is_deleting = result == Ok(false);
         match result {
             Ok(false) => {}
@@ -98,7 +94,7 @@ impl Remove {
             // would be the next one again and again.
             Err(Error::NotFound) if was_dropped => path.pop(),
             Err(Error::NotEmpty) if self.is_recursive => {
-                path.enter(storage, Place::START).await?.ok_or(Failure::Internal)?;
+                path.enter(files, Place::START)?.ok_or(Failure::Internal)?;
             }
             Err(error) => return Err(error.into()),
         }
@@ -129,64 +125,64 @@ impl Copy {
     }
 
     /// True once all is there.
-    pub async fn step<B: Blocks>(
+    pub fn step<B: Blocks>(
         &mut self,
-        storage: &mut Storage<B>,
+        files: &mut Volume<B>,
         from: &mut Path,
         to: &mut Path,
         room: &mut [u8],
     ) -> Result<bool, Failure> {
         match &mut self.now {
             Copying::Begins => {
-                if !from.stat(storage).await?.is_folder {
-                    return self.open(storage, from, to).await;
+                if !from.stat(files)?.is_folder {
+                    return self.open(files, from, to);
                 }
                 if from.has_inside(to) || from.on_card() == to.on_card() {
                     return Err(Failure::BadName);
                 }
-                to.prepare(storage).await?;
-                storage.make_folder(to.on_card()).await?;
+                to.prepare(files)?;
+                files.make_folder(to.on_card())?;
                 self.walk = Some(Walk::new());
                 self.now = Copying::Walks;
             }
             Copying::File(file, part) => {
-                let count = storage.read(file, part.size(), room).await?;
+                let count = files.read(file, part.size(), room)?;
                 if count > 0 {
-                    part.add(storage, &room[..count]).await?;
+                    part.add(files, &room[..count])?;
                 } else {
-                    part.finish(storage, to, false).await?;
+                    part.finish(files, to, false)?;
                     self.now = Copying::Walks;
                     return Ok(self.walk.is_none());
                 }
             }
             Copying::Walks => {
                 let Some(walk) = &mut self.walk else { return Ok(true) };
-                let Some(info) = walk.next(storage, from).await? else { return Ok(true) };
+                let Some(info) = walk.next(files, from)? else { return Ok(true) };
                 to.follow(self.to, from, self.from)?;
                 if info.is_folder {
-                    storage.make_folder(to.on_card()).await?;
+                    files.make_folder(to.on_card())?;
                 } else {
-                    return self.open(storage, from, to).await;
+                    return self.open(files, from, to);
                 }
             }
         }
         Ok(false)
     }
 
-    async fn open<B: Blocks>(&mut self, storage: &mut Storage<B>, from: &Path, to: &Path) -> Result<bool, Failure> {
-        match storage.stat(to.on_card()).await {
+    fn open<B: Blocks>(&mut self, files: &mut Volume<B>, from: &Path, to: &Path) -> Result<bool, Failure> {
+        match files.stat(to.on_card()) {
             Ok(_) => return Err(Failure::Exists),
             Err(Error::NotFound) => {}
             Err(error) => return Err(error.into()),
         }
-        let file = storage.open(from.on_card()).await?;
-        self.now = Copying::File(file, Part::create(storage, self.number, to).await?);
+        let file = files.open(from.on_card())?;
+        self.now = Copying::File(file, Part::create(files, self.number, to)?);
         Ok(false)
     }
 
     /// Leaves no half of a file, wherever it was when it ended.
-    pub async fn give_up<B: Blocks>(&self, storage: &mut Storage<B>) {
-        part::forget(storage, self.number).await;
+    pub fn give_up<B: Blocks>(&self, files: &mut Volume<B>) {
+        part::forget(files, self.number);
     }
 }
 
@@ -216,15 +212,10 @@ impl Join {
     }
 
     /// True once there is nothing left to move.
-    pub async fn step<B: Blocks>(
-        &mut self,
-        storage: &mut Storage<B>,
-        from: &mut Path,
-        to: &mut Path,
-    ) -> Result<bool, Failure> {
+    pub fn step<B: Blocks>(&mut self, files: &mut Volume<B>, from: &mut Path, to: &mut Path) -> Result<bool, Failure> {
         match self.now {
             Joining::Begins => {
-                let info = match storage.stat(from.on_card()).await {
+                let info = match files.stat(from.on_card()) {
                     // Whoever moves old files does not know if there are any.
                     Err(Error::NotFound) => return Ok(true),
                     info => info?,
@@ -236,17 +227,17 @@ impl Join {
                 if is_same || from.has_inside(to) {
                     return Err(Failure::BadName);
                 }
-                to.prepare(storage).await?;
+                to.prepare(files)?;
                 self.now = Joining::Moves;
             }
-            Joining::Moves => match storage.rename(from.on_card(), to.on_card()).await {
+            Joining::Moves => match files.rename(from.on_card(), to.on_card()) {
                 Ok(()) => return Ok(self.moved(from)),
                 Err(Error::Exists) if to.len() == self.from && to.has_inside(from) => {
                     self.now = Joining::StepsAside(1);
                 }
                 Err(Error::Exists) => {
-                    let has_folder = storage.stat(to.on_card()).await?.is_folder;
-                    self.now = match storage.stat(from.on_card()).await?.is_folder {
+                    let has_folder = files.stat(to.on_card())?.is_folder;
+                    self.now = match files.stat(from.on_card())?.is_folder {
                         true if has_folder => Joining::Empties,
                         true => return Err(Failure::Exists),
                         false => Joining::Numbers(1),
@@ -256,7 +247,7 @@ impl Join {
             },
             Joining::Numbers(number) => {
                 to.number(number - 1, number)?;
-                match storage.rename(from.on_card(), to.on_card()).await {
+                match files.rename(from.on_card(), to.on_card()) {
                     Ok(()) => return Ok(self.moved(from)),
                     Err(Error::Exists) => self.now = Joining::Numbers(number + 1),
                     Err(error) => return Err(error.into()),
@@ -264,7 +255,7 @@ impl Join {
             }
             Joining::StepsAside(number) => {
                 to.number(number - 1, number)?;
-                match storage.rename(&from.on_card()[..self.from], to.on_card()).await {
+                match files.rename(&from.on_card()[..self.from], to.on_card()) {
                     Ok(()) => {
                         let length = to.len();
                         to.follow(length, from, self.from)?;
@@ -278,11 +269,11 @@ impl Join {
                 }
             }
             Joining::Empties => {
-                if from.enter(storage, Place::START).await?.is_some() {
+                if from.enter(files, Place::START)?.is_some() {
                     to.follow(self.to, from, self.from)?;
                     self.now = Joining::Moves;
                 } else {
-                    storage.delete(from.on_card()).await?;
+                    files.delete(from.on_card())?;
                     return Ok(self.moved(from));
                 }
             }

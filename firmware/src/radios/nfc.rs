@@ -6,11 +6,7 @@
 //! exact however late a task gets to it. A reader can wait longer than it asked for, so its waits are on the clock of the
 //! tasks, which counts in steps of 31 microseconds.
 
-use core::{
-    future::poll_fn,
-    sync::atomic::{AtomicU32, Ordering::Relaxed},
-    task::Poll,
-};
+use core::{future::poll_fn, sync::atomic::Ordering::Relaxed, task::Poll};
 
 use cortex_m::peripheral::DWT;
 use embassy_futures::select::{Either, select};
@@ -21,7 +17,6 @@ use embassy_stm32::{
     pac::{EXTI, GPIOA, SYSCFG, exti::regs::Lines},
     peripherals::{EXTI2, PA2},
 };
-use embassy_sync::waitqueue::AtomicWaker;
 use embassy_time::{Duration, TICK_HZ, Timer};
 use oxiflipper_header::Moment as Time;
 use oxiflipper_nfc::Cycles;
@@ -29,6 +24,7 @@ use oxiflipper_st25r3916::{Line, Moment, Radio};
 
 use super::spi::{Selected, Wires};
 use crate::{
+    bench::Rise,
     header::edges,
     interrupts::{Direct, Running},
     turns::hold,
@@ -41,14 +37,15 @@ pub struct Parts<'b> {
     pub interrupt: Peri<'b, PA2>,
     pub line: Peri<'b, EXTI2>,
     pub line_interrupt: &'b mut Direct<vector::EXTI2>,
+    pub rise: &'b Rise,
 }
 
 /// The chip. Its first job sets it up, and it rests after each one.
 pub type Nfc<'b> = Radio<Selected<'b>, Rises<'b>>;
 
 pub fn nfc(parts: Parts<'_>, clock: Clock) -> Nfc<'_> {
-    let Parts { wires, select, interrupt, line, line_interrupt } = parts;
-    Radio::new(Selected { bus: wires.for_nfc(), select }, Rises::new(clock, interrupt, line, line_interrupt))
+    let Parts { wires, select, interrupt, line, line_interrupt, rise } = parts;
+    Radio::new(Selected { bus: wires.for_nfc(), select }, Rises::new(clock, interrupt, line, line_interrupt, rise))
 }
 
 const LINE: usize = 2;
@@ -96,20 +93,17 @@ impl Clock {
     }
 }
 
-/// When the line last rose, in beats of the core.
-static ROSE: AtomicU32 = AtomicU32::new(0);
-pub(super) static RISEN: AtomicWaker = AtomicWaker::new();
-
 /// Runs in the interrupt.
-fn note() {
-    ROSE.store(DWT::cycle_count(), Relaxed);
+fn note(rise: &Rise) {
+    rise.at.store(DWT::cycle_count(), Relaxed);
     EXTI.pr(0).write_value(Lines(1 << LINE));
-    RISEN.wake();
+    rise.waits.wake();
 }
 
 /// The interrupt line of the chip, with the moments when it rose.
 pub struct Rises<'b> {
     clock: Clock,
+    last: &'b Rise,
     // Before the pin, which rises when it is given back.
     _running: Running<'b, vector::EXTI2>,
     _line: Peri<'b, EXTI2>,
@@ -117,11 +111,17 @@ pub struct Rises<'b> {
 }
 
 impl<'b> Rises<'b> {
-    fn new(clock: Clock, pin: Peri<'b, PA2>, line: Peri<'b, EXTI2>, interrupt: &'b mut Direct<vector::EXTI2>) -> Self {
+    fn new(
+        clock: Clock,
+        pin: Peri<'b, PA2>,
+        line: Peri<'b, EXTI2>,
+        interrupt: &'b mut Direct<vector::EXTI2>,
+        last: &'b Rise,
+    ) -> Self {
         const PORT_A: u8 = 0;
         let pin = Pin::new(pin);
         // For a line that is high already, and does not rise.
-        ROSE.store(DWT::cycle_count(), Relaxed);
+        last.at.store(DWT::cycle_count(), Relaxed);
         cortex_m::interrupt::free(|_| {
             // The keys are in the same registers.
             SYSCFG.exticr(LINE / 4).modify(|w| w.set_exti(LINE % 4, PORT_A));
@@ -130,7 +130,9 @@ impl<'b> Rises<'b> {
             EXTI.pr(0).write_value(Lines(1 << LINE));
             EXTI.cpu(0).imr(0).modify(|w| w.set_line(LINE, true));
         });
-        Self { clock, _running: interrupt.run(note), _line: line, _pin: pin }
+        // SAFETY: the driver is a part of the future of whoever has the bench, which is dropped and never forgotten.
+        let running = unsafe { interrupt.run(last, note) };
+        Self { clock, last, _running: running, _line: line, _pin: pin }
     }
 }
 
@@ -144,8 +146,8 @@ impl Line for Rises<'_> {
 
     async fn rise(&mut self, until: Moment) -> Option<u32> {
         let rise = poll_fn(|context| {
-            RISEN.register(context.waker());
-            if is_high() { Poll::Ready(ROSE.load(Relaxed)) } else { Poll::Pending }
+            self.last.waits.register(context.waker());
+            if is_high() { Poll::Ready(self.last.at.load(Relaxed)) } else { Poll::Pending }
         });
         match select(rise, sleep(self.now(), until)).await {
             Either::First(beats) => Some(beats),

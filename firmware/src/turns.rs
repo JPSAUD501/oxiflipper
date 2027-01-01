@@ -54,8 +54,7 @@ impl<T: Rest> Turns<T> {
     }
 
     fn turn<'t>(&'t self, part: oxiflipper_turns::Turn<'t, CriticalSectionRawMutex, T>) -> Turn<'t, T> {
-        self.who.lock(|who| *who = "");
-        Turn { part, who: &self.who, _awake: sleep::stay_awake() }
+        Turn { part, who: Who(&self.who), _awake: sleep::stay_awake() }
     }
 
     /// See [`oxiflipper_turns::Turns::wanted`].
@@ -69,15 +68,24 @@ impl<T: Rest> Turns<T> {
 pub struct Turn<'t, T: Rest> {
     /// First, because it takes the clocks to leave the part at rest.
     part: oxiflipper_turns::Turn<'t, CriticalSectionRawMutex, T>,
-    who: &'t CriticalSectionMutex<&'static str>,
+    who: Who<'t>,
     _awake: Held,
+}
+
+/// The name goes with the turn, because it may be in code that does too.
+struct Who<'t>(&'t CriticalSectionMutex<&'static str>);
+
+impl Drop for Who<'_> {
+    fn drop(&mut self) {
+        self.0.lock(|who| *who = "");
+    }
 }
 
 impl<T: Rest> Turn<'_, T> {
     /// Says what a person calls whoever has it, for who finds it in use.
     #[allow(dead_code, reason = "an example may have no job")]
     pub fn is_for(&self, who: &'static str) {
-        self.who.lock(|name| *name = who);
+        self.who.0.lock(|name| *name = who);
     }
 }
 

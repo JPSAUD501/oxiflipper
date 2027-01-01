@@ -352,7 +352,7 @@ fn a_program_lists_the_themes_and_uses_one() {
     let mut stage = Stage::new(&room);
     assert_eq!(stage.ask(&Request::LookUse(LookUse { name: "../Rain" })), Err(ProblemCode::NotFound));
     assert_eq!(stage.ask(&Request::LookUse(LookUse { name: "Rain" })), Ok(()));
-    let JobFound::LookUse(result) = stage.device.shell.found() else { panic!("another answer") };
+    let JobFound::LookUse(result) = stage.device.shell.found().message else { panic!("another answer") };
     let parts = result.parts.expect("it says what is in it");
     assert_eq!((result.before, parts.icons, parts.left_out, parts.unused), ("", 1, 1, 1));
     assert_eq!(
@@ -363,7 +363,7 @@ fn a_program_lists_the_themes_and_uses_one() {
 
     stage.read();
     assert_eq!(stage.ask(&Request::LookThemes(LookThemes { after: "" })), Ok(()));
-    let JobFound::LookThemes(result) = stage.device.shell.found() else { panic!("another answer") };
+    let JobFound::LookThemes(result) = stage.device.shell.found().message else { panic!("another answer") };
     let themes: Vec<_> = result.names.lines().zip(result.themes).collect();
     let themes = themes.iter().map(|(name, theme)| (*name, theme.is_in_use, theme.is_prepared, theme.icons));
     assert_eq!(themes.collect::<Vec<_>>(), [("momentum", false, false, 0), ("Rain", true, true, 1)]);

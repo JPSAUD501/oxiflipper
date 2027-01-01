@@ -117,6 +117,15 @@ enum Trouble {
     Other,
 }
 
+/// What a program hears when the code for what it asked for does not come. To it, something that is not found is what it
+/// named, and this is a part of the firmware.
+pub(crate) const fn without_code(why: ProblemCode) -> ProblemCode {
+    match why {
+        ProblemCode::NotFound | ProblemCode::Unsupported => ProblemCode::PartMissing,
+        why => why,
+    }
+}
+
 /// What OK does about it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Lead {

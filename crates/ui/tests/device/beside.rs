@@ -359,7 +359,7 @@ fn an_operation_without_a_screen_leaves_what_is_open() {
     assert_eq!(ask(&mut desk, 2), Err(ProblemCode::Busy));
     desk.tell(1, Told::Found(4));
     desk.tell(1, Told::Over(Ending::Done));
-    assert_eq!(desk.device.shell.found_by(1), JobFound::SignalSend(SignalSendResult { sent: 4 }));
+    assert_eq!(desk.device.shell.found_by(1).message, JobFound::SignalSend(SignalSendResult { sent: 4 }));
 
     assert!(ask(&mut desk, 3).is_ok());
     desk.device.press(Key::Back);

@@ -267,6 +267,7 @@ async fn begin(bench: &'static Bench, keys: Keys, wires: Wires, bus: bus::Wires)
     let roles: &Roles = defmt::unwrap!(singleton!(: Roles = Roles::new(&bench.bluetooth, &bench.random, about, me)));
     let place = defmt::unwrap!(singleton!(: Option<Keyboard> = None));
     let keyboard = keyboard::new(place, &local.users, roles, &me);
+    keyboard::is_played_by(keyboard, keyboard);
     let wires: &Cable = defmt::unwrap!(singleton!(: Cable = Cable::new(wires)));
     let bus: &Bus = defmt::unwrap!(singleton!(: Bus = Bus::new(bus, bus::Speed::K400)));
     tasks.spawn(defmt::unwrap!(platform::cable::run(&local.users, wires, &local.arena, &Usual)));

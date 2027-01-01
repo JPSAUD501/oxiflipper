@@ -9,7 +9,7 @@ use core::pin::pin;
 use core::task::{Context, Poll};
 
 use oxiflipper_app::Tell;
-use oxiflipper_design::Touch;
+use oxiflipper_design::{Text, Touch};
 use oxiflipper_ports::{
     Card, Clock, Files, Folder, Stop,
     bench::{Body, Inside, Refused, Rgb, Subghz, Wave, Wrong},
@@ -134,13 +134,21 @@ impl Say<'_, '_> {
 
     /// The screen has words for why, and a program only hears the code, so the rest is in the log.
     async fn refused(&self, why: Refused) -> ProblemCode {
-        match &why {
+        let words = match &why {
             Refused::Wrong(Wrong { what, measured, expected }) => {
-                self.inside.note(format_args!("test: {} is {measured:#04X}, and not {expected:#04X}", what.as_str()));
+                let what = what.as_str();
+                Text::<64>::from_format(format_args!("{what} is {measured:#04X}, and not {expected:#04X}"))
             }
-            Refused::Busy(who) => self.inside.note(format_args!("test: in use by {}", who.as_str())),
-            why => self.inside.note(format_args!("test: {why:?}")),
-        }
+            Refused::Busy(who) => Text::from_format(format_args!("in use by {}", who.as_str())),
+            Refused::Region => Text::of("not allowed here"),
+            Refused::NoRegion => Text::of("nobody said where this is"),
+            Refused::Unsupported => Text::of("this part cannot"),
+            Refused::NoRoom => Text::of("no memory left"),
+            Refused::Failed => Text::of("no answer"),
+            Refused::NoFiveVolts => Text::of("no answer, and the pins have no 5 V"),
+            Refused::Stuck => Text::of("it does not get where it was told to"),
+        };
+        self.inside.note(format_args!("test: {}", words.as_str()));
         let code = code(&why);
         self.fact(Found::Refused(why)).await;
         code
