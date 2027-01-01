@@ -9,8 +9,8 @@ use std::{
 };
 
 use oxiflipper_console::{
-    Arguments, Around, Command, Commands, Effect, Greeting, Hears, LONGEST_LINE, List, Next, Operation, Shell, Trust,
-    Work, Wrong,
+    Arguments, Around, Command, Commands, Effect, Greeting, Hears, LONGEST_LINE, List, Next, Operation, Row, Running,
+    Shell, Trust, Work, Wrong, commands,
 };
 
 const STOPPED: &str = "the person pressed Back on the Flipper";
@@ -39,32 +39,29 @@ enum Run {
     },
     Say(String),
     Long(usize),
-    /// A game on the card, with what was typed after its name.
-    Card(String),
 }
 
-const COMMANDS: List = List::Both(&HERE, &List::ByName(Command::new("<game>", "", "A game on the card, by its name")));
-const HERE: List = List::These(&[
-    Command::new("count", "<last>", "Counts, one each second"),
-    Command::new("lamp", "", "Has a light on until Ctrl+C").alone(),
-    Command::new("mark", "", "Makes a mark"),
-    Command::new("wipe", "", "Erases it all"),
-    Command::new("stuck", "", "Has a light on, and waits for a chip that does not answer"),
-    Command::new("take", "<bytes>", "Takes raw bytes"),
-    Command::new("say", "<text>", "Says it").words(&["hello", "help me", "no"]),
-    Command::new("long", "", "Has a long answer"),
-    Command::new("deep", "", "Has its own commands").opens("[deep]", "It is dark\r\n"),
-    Command::new("say", "", "Says where it is").within("[deep]"),
-    Command::new("glow", "", "Leaves a light on").within("[deep]"),
-]);
+const COMMANDS: List = commands![
+    Row::new("count", "<last>", "Counts, one each second"),
+    Row::new("lamp", "", "Has a light on until Ctrl+C").alone(),
+    Row::new("mark", "", "Makes a mark"),
+    Row::new("wipe", "", "Erases it all"),
+    Row::new("stuck", "", "Has a light on, and waits for a chip that does not answer"),
+    Row::new("take", "<bytes>", "Takes raw bytes"),
+    Row::new("say", "<text>", "Says it").words(&["hello", "help me", "no"]),
+    Row::new("long", "", "Has a long answer"),
+    Row::new("deep", "", "Has its own commands").opens("[deep]", "It is dark\r\n"),
+    Row::new("say", "", "Says where it is").within("[deep]"),
+    Row::new("glow", "", "Leaves a light on").within("[deep]"),
+];
 
 impl Commands for Some {
     type Run = Run;
 
     const LIST: &'static List = &COMMANDS;
 
-    async fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
-        Ok(match (command.name, command.within) {
+    async fn start(&mut self, command: Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+        Ok(match (command.name(), command.within()) {
             ("count", _) => Run::Count { next: 1, last: arguments.number().ok_or(Wrong::Argument("count", "<last>"))? },
             ("lamp", _) => Run::Lamp,
             ("glow", _) => Run::Glow,
@@ -72,17 +69,15 @@ impl Commands for Some {
             ("wipe", _) => Run::Wipe,
             ("stuck", _) => Run::Stuck,
             ("take", _) => Run::Take { left: arguments.number().ok_or(Wrong::Say("how many?"))? as usize },
-            ("say", None) => Run::Say(arguments.rest().into()),
+            ("say", "") => Run::Say(arguments.rest().into()),
             ("long", _) => Run::Long(0),
-            ("<game>", _) if arguments.rest().contains('/') => return Err(Wrong::Unknown),
-            ("<game>", _) => Run::Card(arguments.rest().into()),
             _ => Run::Say("deep".into()),
         })
     }
 
     fn effect(run: &Run) -> Effect {
         match run {
-            Run::Lamp | Run::Glow | Run::Mark | Run::Stuck | Run::Card(_) => Effect::Changes,
+            Run::Lamp | Run::Glow | Run::Mark | Run::Stuck => Effect::Changes,
             Run::Take { .. } => Effect::Reads,
             Run::Wipe => Effect::Critical,
             _ => Effect::Open,
@@ -140,15 +135,6 @@ impl Commands for Some {
                 page.text(text);
                 Next::Done
             }
-            Run::Card(line) => {
-                let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
-                if !["snake", "say"].contains(&name) {
-                    page.text(name);
-                    return Next::Unknown;
-                }
-                page.text("plays ").text(name).text(" with ").text(rest);
-                Next::Done
-            }
             Run::Long(count) => {
                 while page.room() > 0 {
                     page.raw(&[b'a' + (*count % 26) as u8]);
@@ -177,8 +163,8 @@ fn wait<T>(future: impl Future<Output = T>) -> T {
 
 /// The other end of the cable, and the clock.
 struct Terminal {
-    shell: Shell<Some>,
-    commands: Some,
+    shell: Shell,
+    commands: Running<Some>,
     now: u64,
     /// The last thing that the shell asked for.
     work: Work,
@@ -186,7 +172,7 @@ struct Terminal {
 
 impl Terminal {
     fn open(trust: Trust) -> Self {
-        let mut terminal = Self { shell: Shell::new(), commands: Some::default(), now: 1_000, work: Work::Again };
+        let mut terminal = Self { shell: Shell::new(&const { COMMANDS.with_ours() }), commands: Running::new(Some::default()), now: 1_000, work: Work::Again };
         terminal.shell.open(Greeting { drawing: "~o~\r\n", firmware: "Oxiflipper 1" }, trust, terminal.now);
         terminal
     }
@@ -246,7 +232,7 @@ fn a_program_finds_the_prompt_and_opens_a_session() {
     assert_eq!(terminal.types("start_rpc_session\r\x04\x03"), "start_rpc_session\r\n");
     assert_eq!(terminal.work, Work::OpenSession);
     let mut left = [0; 8];
-    assert_eq!(terminal.shell.left(&mut left), 2);
+    assert_eq!(terminal.shell.left().take(&mut left), 2);
     assert_eq!(left[..2], [4, 3]);
     assert_eq!(terminal.shell.feed(b"for the session"), 0);
 
@@ -263,7 +249,7 @@ fn a_program_finds_the_prompt_and_opens_a_session() {
     assert_eq!([&[4, 8][..], &[3, 0x2a], &[0]].map(|packet| terminal.shell.feed(packet)), [2, 2, 1]);
     terminal.see();
     assert_eq!(terminal.work, Work::OpenSession);
-    assert_eq!(terminal.shell.left(&mut left), 5);
+    assert_eq!(terminal.shell.left().take(&mut left), 5);
     assert_eq!(left[..5], [4, 8, 3, 0x2a, 0]);
 
     terminal.shell.session_ended();
@@ -294,19 +280,19 @@ fn an_answer_has_any_length_and_ctrl_c_ends_it() {
 fn a_command_that_ends_only_with_ctrl_c_always_hears_it() {
     let mut terminal = Terminal::ready();
     terminal.types("lamp\r");
-    assert!(terminal.commands.lamp);
+    assert!(terminal.commands.commands.lamp);
     terminal.types(&"x".repeat(1_000));
     assert_eq!(terminal.types("\x03"), "\r\n>: ");
-    assert!(!terminal.commands.lamp);
+    assert!(!terminal.commands.commands.lamp);
 
     // A script can send both at once.
     assert_eq!(terminal.types("lamp\r\x03"), "lamp\r\n\r\n>: ");
-    assert!(!terminal.commands.lamp);
+    assert!(!terminal.commands.commands.lamp);
 
     // It goes off too when the cable comes out.
     terminal.types("lamp\r");
     wait(terminal.shell.close(&mut terminal.commands, terminal.now, &mut || {}));
-    assert!(!terminal.commands.lamp);
+    assert!(!terminal.commands.commands.lamp);
 }
 
 #[test]
@@ -321,24 +307,24 @@ fn a_command_that_is_dropped_where_it_waits_is_stopped() {
         while !waits(&mut terminal) {
             terminal.shell.take(&mut [0; 64]);
         }
-        assert!(terminal.commands.lamp);
+        assert!(terminal.commands.commands.lamp);
         assert_eq!(terminal.shell.acts(), Some(Effect::Changes));
         terminal
     };
     let mut terminal = dropped();
     terminal.shell.stop(terminal.now);
     assert!(terminal.see().contains(STOPPED));
-    assert!(!terminal.commands.lamp);
+    assert!(!terminal.commands.commands.lamp);
     assert_eq!(terminal.types("say no\r"), "say no\r\nno\r\n>: ");
 
     let mut terminal = dropped();
     wait(terminal.shell.close(&mut terminal.commands, terminal.now, &mut || {}));
-    assert!(!terminal.commands.lamp);
+    assert!(!terminal.commands.commands.lamp);
 
     // Nobody knows how far it came, so it does not go on.
     let mut terminal = dropped();
     assert_eq!(terminal.see(), "\r\n>: ");
-    assert!(!terminal.commands.lamp);
+    assert!(!terminal.commands.commands.lamp);
 }
 
 #[test]
@@ -350,10 +336,10 @@ fn a_script_can_send_a_line_and_leave() {
         for _ in 0..rounds {
             wait(terminal.shell.work(&mut terminal.commands, terminal.now));
         }
-        let was_done = terminal.commands.mark;
+        let was_done = terminal.commands.commands.mark;
         let mut is_told = false;
         wait(terminal.shell.close(&mut terminal.commands, terminal.now, &mut || is_told = true));
-        assert!(terminal.commands.mark, "after {rounds} rounds");
+        assert!(terminal.commands.commands.mark, "after {rounds} rounds");
         assert!(is_told || was_done, "after {rounds} rounds nobody sees it");
     }
 }
@@ -370,7 +356,7 @@ fn a_line_after_one_that_only_reads_is_still_done() {
                 terminal.shell.take(&mut [0; 64]);
             }
             assert_eq!(wait(terminal.shell.close(&mut terminal.commands, terminal.now, &mut || {})), None);
-            assert!(terminal.commands.mark, "{first} after {rounds} rounds");
+            assert!(terminal.commands.commands.mark, "{first} after {rounds} rounds");
         }
     }
 }
@@ -385,10 +371,10 @@ fn back_stops_the_last_line_of_a_script_that_left() {
         let close = pin!(terminal.shell.close(&mut terminal.commands, terminal.now, &mut acts));
         assert!(close.poll(&mut Context::from_waker(Waker::noop())).is_pending());
     }
-    assert!(is_told && terminal.commands.lamp);
+    assert!(is_told && terminal.commands.commands.lamp);
     terminal.shell.stop(terminal.now);
     wait(terminal.shell.close(&mut terminal.commands, terminal.now, &mut || {}));
-    assert!(!terminal.commands.lamp && !terminal.commands.mark);
+    assert!(!terminal.commands.commands.lamp && !terminal.commands.commands.mark);
 }
 
 #[test]
@@ -424,22 +410,22 @@ fn the_person_is_asked_once() {
     terminal.types("lamp\r");
     assert_eq!(terminal.work, Work::Ask(Effect::Changes));
     assert_eq!(terminal.see(), "");
-    assert!(!terminal.commands.lamp);
+    assert!(!terminal.commands.commands.lamp);
     terminal.shell.decide(Trust::Yes);
     terminal.see();
-    assert!(terminal.commands.lamp);
+    assert!(terminal.commands.commands.lamp);
     terminal.types("\x03lamp\r");
-    assert!(terminal.commands.lamp);
+    assert!(terminal.commands.commands.lamp);
 
     // Back on the device.
     terminal.shell.stop(terminal.now);
     assert!(terminal.see().contains(STOPPED));
     assert!(terminal.types("lamp\r").contains(STOPPED));
-    assert!(!terminal.commands.lamp);
+    assert!(!terminal.commands.commands.lamp);
     assert_eq!(terminal.types("count 1\r"), "count 1\r\n1\r\n\r\n>: ");
     terminal.after(10_000);
     terminal.types("lamp\r");
-    assert!(terminal.commands.lamp);
+    assert!(terminal.commands.commands.lamp);
 }
 
 #[test]
@@ -458,7 +444,7 @@ fn a_question_that_nobody_answers_goes_away() {
         seen += &terminal.see();
         assert!(seen.contains(says), "{seen:?}");
         assert!(terminal.types("lamp\r").contains(says));
-        assert!(!terminal.commands.lamp);
+        assert!(!terminal.commands.commands.lamp);
     }
 
     let mut terminal = Terminal::open(Trust::Asks);
@@ -479,7 +465,7 @@ fn what_erases_asks_each_time_and_its_answer_is_for_nothing_else() {
         assert_eq!(terminal.work, Work::AskFor(Operation::DeviceWipe));
         terminal.shell.decide(answer);
         terminal.see();
-        assert_eq!(terminal.commands.wipes, wipes);
+        assert_eq!(terminal.commands.commands.wipes, wipes);
     }
     terminal.types("wipe\r");
     terminal.after(60_000);
@@ -490,7 +476,7 @@ fn what_erases_asks_each_time_and_its_answer_is_for_nothing_else() {
     terminal.types("wipe\r");
     terminal.shell.decide(Trust::Yes);
     terminal.see();
-    assert_eq!((terminal.commands.wipes, terminal.shell.trust()), (1, Trust::Asks));
+    assert_eq!((terminal.commands.commands.wipes, terminal.shell.trust()), (1, Trust::Asks));
 }
 
 #[test]
@@ -499,27 +485,6 @@ fn some_commands_wait_until_the_app_is_closed() {
     terminal.shell.set_app(true);
     assert!(terminal.types("lamp\r").contains("cannot be run while an application is open"));
     assert!(terminal.types("say no\r").contains("\r\nno\r\n"));
-}
-
-#[test]
-fn a_name_that_is_no_command_can_be_on_the_card() {
-    let mut terminal = Terminal::ready();
-    assert_eq!(terminal.types("snake level 3\r"), "snake level 3\r\nplays snake with level 3\r\n>: ");
-    // What the device has itself wins.
-    assert_eq!(terminal.types("say no\r"), "say no\r\nno\r\n>: ");
-    assert!(terminal.types("mork 1\r").contains("could not find command `mork`, did you mean `mark`?"));
-    assert!(terminal.types("games/snake\r").contains("could not find command `games/snake`"));
-    let help = terminal.types("help\r");
-    assert!(help.contains("stuck") && help.contains("A game on the card, by its name\r\n`help <command>`"), "{help}");
-    // An inner command line has only its own.
-    assert!(terminal.types("deep\rsnake\r").contains("could not find command `snake`"));
-
-    let mut terminal = Terminal::open(Trust::Asks);
-    terminal.after(100);
-    terminal.types("snake\r");
-    assert_eq!(terminal.work, Work::Ask(Effect::Changes));
-    terminal.shell.decide(Trust::No);
-    assert!(!terminal.see().contains("plays"));
 }
 
 #[test]
@@ -539,7 +504,7 @@ fn what_a_command_leaves_on_goes_off_with_whoever_wanted_it() {
     let glows = || {
         let mut terminal = Terminal::ready();
         terminal.types("deep\rglow\r");
-        assert_eq!((terminal.commands.lamp, terminal.shell.acts()), (true, Some(Effect::Changes)));
+        assert_eq!((terminal.commands.commands.lamp, terminal.shell.acts()), (true, Some(Effect::Changes)));
         terminal
     };
     let ends: [&dyn Fn(&mut Terminal); 3] = [
@@ -553,7 +518,7 @@ fn what_a_command_leaves_on_goes_off_with_whoever_wanted_it() {
     for end in ends {
         let mut terminal = glows();
         end(&mut terminal);
-        assert_eq!((terminal.commands.lamp, terminal.shell.acts()), (false, None));
+        assert_eq!((terminal.commands.commands.lamp, terminal.shell.acts()), (false, None));
     }
 }
 
@@ -622,11 +587,11 @@ fn a_locked_device_answers_only_what_it_is() {
     terminal.types("lamp\r");
     terminal.shell.set_locked(true);
     assert!(terminal.see().contains(LOCKED));
-    assert!(!terminal.commands.lamp);
+    assert!(!terminal.commands.commands.lamp);
     for command in ["take 3\r", "mark\r", "wipe\r"] {
         assert!(terminal.types(command).contains(LOCKED), "{command}");
     }
-    assert!(!terminal.commands.mark);
+    assert!(!terminal.commands.commands.mark);
     assert_eq!(terminal.types("count 2\r"), "count 2\r\n1\r\n");
     terminal.shell.set_locked(true);
     assert_eq!(terminal.after(1_000), "2\r\n\r\n>: ");
@@ -634,7 +599,7 @@ fn a_locked_device_answers_only_what_it_is() {
     // The yes was for as long as the cable is in.
     terminal.shell.set_locked(false);
     terminal.types("mark\r");
-    assert!(terminal.commands.mark);
+    assert!(terminal.commands.commands.mark);
 
     let mut terminal = Terminal::open(Trust::Asks);
     terminal.after(100);
@@ -645,5 +610,5 @@ fn a_locked_device_answers_only_what_it_is() {
     // It came too late.
     terminal.shell.decide(Trust::Yes);
     assert!(terminal.see().contains(LOCKED));
-    assert!(!terminal.commands.mark);
+    assert!(!terminal.commands.commands.mark);
 }

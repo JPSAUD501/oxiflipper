@@ -25,7 +25,7 @@ use embassy_futures::{
     yield_now,
 };
 use embassy_sync::{
-    blocking_mutex::raw::{CriticalSectionRawMutex, NoopRawMutex},
+    blocking_mutex::raw::NoopRawMutex,
     signal::Signal,
     waitqueue::MultiWakerRegistration,
 };
@@ -34,7 +34,7 @@ use oxiflipper_card::State;
 use oxiflipper_design::{Text, Turn};
 use oxiflipper_device::{End, Messages};
 use oxiflipper_link::{Area, Areas, Heard, Link, Manners, PICTURE, Program, Room, SessionId, Ticket, Token, Who};
-use oxiflipper_ports::{Deed, DeedState, LinkTrouble, Links, Peer, Which};
+use oxiflipper_ports::{Deed, DeedState, LinkTrouble, Links, Peer, WakerSlot, Which};
 use oxiflipper_programs::{Answers, Known, Programs, Ringer, Taken, Typist, World, mirror};
 use oxiflipper_protocol::{
     gui::InputKey,
@@ -115,20 +115,23 @@ struct Place {
     /// The program ended it, and has everything that was said.
     is_over: Cell<bool>,
     /// There can be room for what came, and something to send.
-    has_room: Signal<CriticalSectionRawMutex, ()>,
-    has_more: Signal<CriticalSectionRawMutex, ()>,
+    is_stirred: Cell<bool>,
+    carrier: WakerSlot,
 }
 
 impl Place {
     const fn new() -> Self {
-        Self { session: Cell::new(None), is_over: Cell::new(false), has_room: Signal::new(), has_more: Signal::new() }
+        Self {
+            session: Cell::new(None),
+            is_over: Cell::new(false),
+            is_stirred: Cell::new(false),
+            carrier: WakerSlot::new(),
+        }
     }
 
     fn stir(&self) {
-        if self.session.get().is_some() {
-            self.has_room.signal(());
-            self.has_more.signal(());
-        }
+        self.is_stirred.set(true);
+        self.carrier.wake();
     }
 }
 
@@ -342,37 +345,36 @@ fn has_card(files: &Files) -> bool {
 }
 
 impl Line<'_> {
-    /// Takes some of the bytes that came, and says how many, at least one of them. It waits while the program asks for more
-    /// than the device can do. One that is dropped here took nothing.
-    pub async fn feed(&self, bytes: &[u8]) -> usize {
-        loop {
-            let count = self.sessions.link.borrow_mut().feed(self.id, bytes);
-            if count > 0 {
-                self.sessions.news.signal(());
-            }
-            if count > 0 || bytes.is_empty() {
-                return count;
-            }
-            self.place.has_room.wait().await;
+    /// Takes some of the bytes that came, and says how many. It is none while the program asks for more than the device can
+    /// do.
+    pub fn feed(&self, bytes: &[u8]) -> usize {
+        let count = self.sessions.link.borrow_mut().feed(self.id, bytes);
+        if count > 0 {
+            self.sessions.news.signal(());
         }
+        count
     }
 
-    /// Gives what is to be sent, and waits for it. None when nothing more comes: the program ended this, or the device turns
-    /// off or starts again. One that is dropped here gave nothing.
-    pub async fn take(&self, room: &mut [u8]) -> Option<usize> {
-        loop {
-            let count = self.sessions.link.borrow_mut().take(self.id, room);
-            if count > 0 {
-                // There is room for more now.
-                self.sessions.news.signal(());
-                self.sessions.work.signal(());
-                return Some(count);
-            }
-            if self.place.is_over.get() || self.sessions.parts.own.is_ending() {
-                return None;
-            }
-            self.place.has_more.wait().await;
+    /// Gives what is to be sent, and says how much.
+    pub fn take(&self, room: &mut [u8]) -> usize {
+        let count = self.sessions.link.borrow_mut().take(self.id, room);
+        if count > 0 {
+            // There is room for more now.
+            self.sessions.news.signal(());
+            self.sessions.work.signal(());
         }
+        count
+    }
+
+    /// Nothing more comes, once there is nothing to take: the program ended this, or the device turns off or starts again.
+    pub fn is_over(&self) -> bool {
+        self.place.is_over.get() || self.sessions.parts.own.is_ending()
+    }
+
+    /// Ready when any of that can be other than it was.
+    pub fn poll_stirred(&self, cx: &mut Context<'_>) -> Poll<()> {
+        self.place.carrier.register(cx.waker());
+        if self.place.is_stirred.take() { Poll::Ready(()) } else { Poll::Pending }
     }
 
     /// Who it is, once it said so and was let in.

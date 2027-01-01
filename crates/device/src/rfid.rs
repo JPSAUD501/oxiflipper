@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Heard, Hears, List, Next, Page, Wrong};
+use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Heard, Hears, List, Next, Page, Wrong, Row, commands};
 
 use crate::kept::{Name, is_stopped};
 
@@ -110,9 +110,9 @@ pub enum Pulse {
 }
 
 pub const LIST: List =
-    List::These(&[Command::new("rfid", "<cmd> <args>", "Reads a 125 kHz tag, writes it or acts as it")
+    commands![Row::new("rfid", "<cmd> <args>", "Reads a 125 kHz tag, writes it or acts as it")
         .words(&["emulate", "raw_analyze", "raw_emulate", "raw_read", "read", "write"])
-        .alone()]);
+        .alone()];
 
 const USAGE: Wrong = Wrong::Say(
     "Usage:\r\n\
@@ -333,7 +333,7 @@ impl<R: Rfid> Commands for RfidCommands<R> {
 
     const LIST: &'static List = &LIST;
 
-    async fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, _: Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         let word = arguments.word().ok_or(USAGE)?;
         Ok(match word {
             "read" if arguments.is_empty() => Run::Read { wave: Wave::Any, is_on: false },

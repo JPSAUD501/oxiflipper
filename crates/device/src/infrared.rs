@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Page, Wrong};
+use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Page, Wrong, Row, commands};
 
 use crate::kept::Name;
 
@@ -117,9 +117,9 @@ pub struct Which {
     pub number: u32,
 }
 
-pub const LIST: List = List::These(&[Command::new("ir", "<cmd> <args>", "Receives infrared signals, or sends them")
+pub const LIST: List = commands![Row::new("ir", "<cmd> <args>", "Receives infrared signals, or sends them")
     .words(&["decode", "rx", "tx", "universal"])
-    .alone()]);
+    .alone()];
 
 const USAGE: &str = "Usage:\r\n\
     \tir rx [raw]\r\n\
@@ -423,7 +423,7 @@ impl<I: Infrared> Commands for InfraredCommands<I> {
 
     const LIST: &'static List = &LIST;
 
-    async fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, _: Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         const WRONG: Run = Run::Usage { is_wrong: true, remote: None };
         if self.infrared.is_busy() {
             return Err(Wrong::Say("INFRARED is busy. Exiting."));

@@ -3,7 +3,7 @@
 use core::marker::PhantomData;
 use core::str::FromStr;
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Page, Wrong};
+use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Page, Wrong, Row, commands};
 
 use crate::{
     Moment,
@@ -276,20 +276,20 @@ const GREETING: &str = concat!(
     "\r\n\x1b[97mWelcome to NFC Command Line Interface!\r\n",
     "Run `help` or `?` to list available commands\r\n\x1b[0m",
 );
-pub const LIST: List = List::These(&[
-    Command::new("nfc", "", "Opens the command line for cards of 13.56 MHz").opens(SHELL, GREETING),
-    Command::new("apdu", "[-p <protocol>] -d <payloads>", "Sends payloads to a card, and shows its answers")
+pub const LIST: List = commands![
+    Row::new("nfc", "", "Opens the command line for cards of 13.56 MHz").opens(SHELL, GREETING),
+    Row::new("apdu", "[-p <protocol>] -d <payloads>", "Sends payloads to a card, and shows its answers")
         .within(SHELL),
-    Command::new("dump", "[-p <protocol>] [-k <key>] [-f <file>] [-t <ms>]", "Reads a card into a file").within(SHELL),
-    Command::new("emulate", "-f <file>", "Acts as the card in a file").within(SHELL),
-    Command::new("field", "", "Has the field on until Ctrl+C").within(SHELL),
-    Command::new("mfu", "<rdbl | info | wrbl> <args>", "Reads and writes Mifare Ultralight cards")
+    Row::new("dump", "[-p <protocol>] [-k <key>] [-f <file>] [-t <ms>]", "Reads a card into a file").within(SHELL),
+    Row::new("emulate", "-f <file>", "Acts as the card in a file").within(SHELL),
+    Row::new("field", "", "Has the field on until Ctrl+C").within(SHELL),
+    Row::new("mfu", "<rdbl | info | wrbl> <args>", "Reads and writes Mifare Ultralight cards")
         .words(&["info", "rdbl", "wrbl"])
         .within(SHELL),
-    Command::new("raw", "-p <protocol> -d <bytes> [-t <waves>] [-k] [-c] [-s]", "Sends bytes, and shows the answer")
+    Row::new("raw", "-p <protocol> -d <bytes> [-t <waves>] [-k] [-c] [-s]", "Sends bytes, and shows the answer")
         .within(SHELL),
-    Command::new("scanner", "[-t]", "Says what kind of card is there").within(SHELL),
-]);
+    Row::new("scanner", "[-t]", "Says what kind of card is there").within(SHELL),
+];
 const BUSY: Wrong = Wrong::Say("\x1b[33mNFC app is running, unable to run NFC CLI at the same time!\r\n\x1b[0m");
 
 /// What a command does, with the keys that it takes.
@@ -1319,11 +1319,11 @@ impl<N: Nfc, H: Has> Commands for NfcCommands<N, H> {
 
     const LIST: &'static List = &LIST;
 
-    async fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, command: Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         if self.nfc.is_busy() {
             return Err(BUSY);
         }
-        let action = match command.name {
+        let action = match command.name() {
             "apdu" => &APDU,
             "dump" => &DUMP,
             "emulate" => &EMULATE,

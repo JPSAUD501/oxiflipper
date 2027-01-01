@@ -2,7 +2,7 @@
 
 use core::marker::PhantomData;
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Heard, Hears, List, Next, Page, Wrong};
+use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Heard, Hears, List, Next, Page, Wrong, Row, commands};
 
 use crate::kept::{CTRL_C, Name, Text, is_stopped};
 
@@ -175,7 +175,7 @@ pub enum NotEncrypted {
 }
 
 pub const LIST: List =
-    List::These(&[Command::new("subghz", "<cmd> <args>", "Receives the signals of remotes, or sends them")
+    commands![Row::new("subghz", "<cmd> <args>", "Receives the signals of remotes, or sends them")
         .words(&[
             "chat",
             "decode_raw",
@@ -188,7 +188,7 @@ pub const LIST: List =
             "tx_carrier",
             "tx_from_file",
         ])
-        .alone()]);
+        .alone()];
 
 const USAGE: &str = "Usage:\r\n\
     subghz <cmd> <args>\r\n\
@@ -802,7 +802,7 @@ impl<S: SubGhz, H: Has> Commands for SubGhzCommands<S, H> {
     const LIST: &'static List = &LIST;
 
     /// What only listens has a frequency when none is said. What sends is told all of it.
-    async fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, _: Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         let is_debug = self.subghz.is_debug();
         let frequency = |arguments: &mut Arguments<'_>, name| {
             if arguments.is_empty() { Ok(COMMON) } else { arguments.number().ok_or(Wrong::Argument(name, FREQUENCY)) }

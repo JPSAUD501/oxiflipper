@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Wrong};
+use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Wrong, Row, commands};
 
 use crate::Still;
 
@@ -11,13 +11,13 @@ pub trait Buzzer {
     fn sound(&mut self, frequency: Option<u32>);
 }
 
-pub const LIST: List = List::These(&[Command::new(
+pub const LIST: List = commands![Row::new(
     "buzzer",
     "<freq|note> <frequency|name> [<0-...>[<ms|s|m|h>]]",
     "Sounds at a frequency, or a note such as a4",
 )
 .words(&["freq", "note"])
-.alone()]);
+.alone()];
 
 const NOTES: [&str; 12] = ["c", "cs", "d", "ds", "e", "f", "fs", "g", "gs", "a", "as", "b"];
 /// Of the eighth octave, in thousandths of a hertz. One octave down is half of it.
@@ -69,7 +69,7 @@ impl<B: Buzzer> Commands for BuzzerCommands<B> {
 
     const LIST: &'static List = &LIST;
 
-    async fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, _: Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         let wrong = Wrong::Argument("buzzer", "<freq|note>");
         let word = arguments.word().ok_or(wrong)?;
         match self.buzzer.still() {

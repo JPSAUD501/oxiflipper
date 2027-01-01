@@ -5,21 +5,23 @@
 //! `ports/device.rs` answers. Whoever has the shell asks the person what whoever types may do, and shows that they act.
 
 use core::{
-    cell::Cell,
-    future::pending,
-    mem::{self, MaybeUninit},
+    cell::{Cell, Ref, RefCell, RefMut},
+    future::{Future, poll_fn},
+    mem::MaybeUninit,
+    pin::Pin,
+    task::Poll,
 };
 
 use embassy_futures::{
-    select::{Either, Either3, select, select3},
+    select::{Either, select},
     yield_now,
 };
-use embassy_sync::{blocking_mutex::raw::NoopRawMutex, pipe::Pipe, signal::Signal};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_console::{Effect, Greeting, Shell, Trust, Work};
 use oxiflipper_device::BasicCommands;
 use oxiflipper_link::Program;
-use oxiflipper_operations::{Caller, Calls};
+use oxiflipper_operations::{Calls, Typed};
+use oxiflipper_ports::WakerSlot;
 use oxiflipper_programs::{Typist, Wants};
 use oxiflipper_protocol::oxi::ActorWay;
 use oxiflipper_usb::{Plug, Serial};
@@ -29,7 +31,7 @@ use crate::{
     placed::Placed,
     platform::{
         cable::{Guest, Role, Stage},
-        link::Sessions,
+        link::{Line, Sessions},
     },
     ports::{
         device::{Asked, Files, Own},
@@ -39,25 +41,78 @@ use crate::{
 };
 
 const PACKET: usize = 64;
-/// How long the last answer may take before the device turns off or starts again.
-const LAST_WORDS: Duration = Duration::from_millis(100);
+/// How long the last answer may take before the device turns off or starts again, in milliseconds.
+const LAST_WORDS: u64 = 100;
 const GREETING: Greeting = Greeting { drawing: "", firmware: concat!("Oxiflipper ", env!("CARGO_PKG_VERSION")) };
 
-/// All that a person can type: what has to work without a card, and who brings the rest from it.
-type Commands = (BasicCommands<Asked, &'static Files>, Caller<'static>);
+type Commands = Typed<'static, Asked, &'static Files>;
 
 /// All the buffers of a [`Console`], which are too large for a stack. A new one has nothing in it.
 pub struct Memory {
-    shell: MaybeUninit<Shell<Commands>>,
+    shell: MaybeUninit<Shell>,
     commands: MaybeUninit<Commands>,
     /// What came from the computer, and what it did not take yet.
-    came: Pipe<NoopRawMutex, 64>,
-    said: Pipe<NoopRawMutex, 256>,
+    came: Way<[u8; 2 * PACKET]>,
+    said: Way<[u8; 4 * PACKET]>,
 }
 
 impl Memory {
     pub const fn new() -> Self {
-        Self { shell: MaybeUninit::uninit(), commands: MaybeUninit::uninit(), came: Pipe::new(), said: Pipe::new() }
+        Self {
+            shell: MaybeUninit::uninit(),
+            commands: MaybeUninit::uninit(),
+            came: Way::new([0; _]),
+            said: Way::new([0; _]),
+        }
+    }
+}
+
+/// Bytes on their way from one task to the other.
+struct Way<B: ?Sized = [u8]> {
+    at: Cell<usize>,
+    end: Cell<usize>,
+    bytes: RefCell<B>,
+}
+
+impl<B> Way<B> {
+    const fn new(bytes: B) -> Self {
+        Self { at: Cell::new(0), end: Cell::new(0), bytes: RefCell::new(bytes) }
+    }
+}
+
+impl Way {
+    fn is_empty(&self) -> bool {
+        self.at.get() == self.end.get()
+    }
+
+    fn clear(&self) {
+        self.at.set(self.end.get());
+    }
+
+    fn has_room_for(&self, count: usize) -> bool {
+        self.bytes.borrow().len() - (self.end.get() - self.at.get()) >= count
+    }
+
+    fn left(&self) -> Ref<'_, [u8]> {
+        Ref::map(self.bytes.borrow(), |bytes| &bytes[self.at.get()..self.end.get()])
+    }
+
+    /// So many of those that were left are gone.
+    fn went(&self, count: usize) {
+        self.at.set(self.at.get() + count);
+    }
+
+    fn room(&self) -> RefMut<'_, [u8]> {
+        let mut bytes = self.bytes.borrow_mut();
+        let (at, end) = (self.at.take(), self.end.get());
+        bytes.copy_within(at..end, 0);
+        self.end.set(end - at);
+        RefMut::map(bytes, |bytes| &mut bytes[end - at..])
+    }
+
+    /// So many are in the room.
+    fn came(&self, count: usize) {
+        self.end.set(self.end.get() + count);
     }
 }
 
@@ -78,18 +133,13 @@ pub struct Console {
     sessions: &'static Sessions,
     /// Until [`Console::run`] has it.
     talk: Cell<Option<Talk>>,
-    came: &'static Pipe<NoopRawMutex, 64>,
-    said: &'static Pipe<NoopRawMutex, 256>,
-    /// All that the session before left is in order, and another can begin.
-    ready: Signal<NoopRawMutex, ()>,
-    is_open: Cell<bool>,
-    /// A program opened the port, or left.
-    turned: Signal<NoopRawMutex, ()>,
-    /// It said who it is.
-    called: Signal<NoopRawMutex, Program>,
-    /// Nothing more comes after what is on its way, and then the computer has it.
-    last: Signal<NoopRawMutex, ()>,
-    sent: Signal<NoopRawMutex, ()>,
+    came: &'static Way,
+    said: &'static Way,
+    port: Cell<Port>,
+    /// It said who it is, and the one who has the port does not know yet.
+    called: Cell<Option<Program>>,
+    /// Nothing more comes after what is on its way. Until the computer has it.
+    is_last: Cell<bool>,
     /// Good until the cable is out.
     trust: Cell<Trust>,
     /// Which time that the cable went in this is, for the session that is open or was the last one.
@@ -100,10 +150,23 @@ pub struct Console {
     offers: Cell<bool>,
     /// What the person said about them.
     answer: Cell<Option<bool>>,
-    stopped: Signal<NoopRawMutex, Stopped>,
+    stopped: Cell<Option<Stopped>>,
     /// Until somebody says that it is not.
     is_locked: Cell<bool>,
-    answered: Signal<NoopRawMutex, ()>,
+    /// Something of this is other than it was, for the one who talks.
+    is_new: Cell<bool>,
+    talker: WakerSlot,
+    /// The one who has the port.
+    carrier: WakerSlot,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Port {
+    /// What the program before left is not in order yet.
+    Rests,
+    /// Another one can come.
+    Waits,
+    Open,
 }
 
 /// What cuts off whatever they do.
@@ -115,39 +178,12 @@ enum Stopped {
 }
 
 struct Talk {
-    shell: &'static mut Shell<Commands>,
+    shell: &'static mut Shell,
     commands: &'static mut Commands,
-    own: &'static Own,
-    /// What was typed after the command that starts a session.
-    rest: Rest,
-    /// What came since then. It is not in [`Console::go`], which is dropped when the program leaves.
-    came: Rest<PACKET>,
     /// What comes is for a session, and no command.
     is_carrying: bool,
+    program: Option<Program>,
     asks: Option<Wants>,
-}
-
-/// Bytes on their way, of which some may have gone.
-struct Rest<const SIZE: usize = { 2 * PACKET }> {
-    bytes: [u8; SIZE],
-    at: usize,
-    end: usize,
-}
-
-impl<const SIZE: usize> Rest<SIZE> {
-    const EMPTY: Self = Self { bytes: [0; SIZE], at: 0, end: 0 };
-
-    fn left(&self) -> &[u8] {
-        &self.bytes[self.at..self.end]
-    }
-
-    fn is_empty(&self) -> bool {
-        self.at == self.end
-    }
-
-    fn fill(&mut self, write: impl FnOnce(&mut [u8; SIZE]) -> usize) {
-        (self.at, self.end) = (0, write(&mut self.bytes));
-    }
 }
 
 /// The session is over, wherever it was.
@@ -157,22 +193,20 @@ impl Drop for Left<'_> {
     fn drop(&mut self) {
         // At once, also when the card keeps who puts the rest in order.
         self.0.own.let_go();
-        self.0.is_open.set(false);
-        self.0.turned.signal(());
+        self.0.port.set(Port::Rests);
+        self.0.is_new();
     }
 }
 
 impl Console {
     pub fn new(memory: &'static mut Memory, doors: Doors, sessions: &'static Sessions) -> Self {
         let Doors { own, files, offer, calls } = doors;
-        let commands = (BasicCommands::new(Asked(own), files), Caller::new(calls));
+        let commands = Typed::new(BasicCommands::new(Asked(own), files), calls);
         let talk = Talk {
-            shell: memory.shell.write(Shell::new()),
+            shell: memory.shell.write(Shell::new(Commands::LIST)),
             commands: memory.commands.write(commands),
-            own,
-            rest: Rest::EMPTY,
-            came: Rest::EMPTY,
             is_carrying: false,
+            program: None,
             asks: None,
         };
         Self {
@@ -183,22 +217,26 @@ impl Console {
             talk: Cell::new(Some(talk)),
             came: &memory.came,
             said: &memory.said,
-            ready: Signal::new(),
-            is_open: Cell::new(false),
-            turned: Signal::new(),
-            called: Signal::new(),
-            last: Signal::new(),
-            sent: Signal::new(),
+            port: Cell::new(Port::Rests),
+            called: Cell::new(None),
+            is_last: Cell::new(false),
             trust: Cell::new(Trust::Asks),
             plug: Cell::new(None),
             was_unplugged: Cell::new(false),
             typist: Cell::new(Typist::default()),
             offers: Cell::new(false),
             answer: Cell::new(None),
-            stopped: Signal::new(),
+            stopped: Cell::new(None),
             is_locked: Cell::new(true),
-            answered: Signal::new(),
+            is_new: Cell::new(false),
+            talker: WakerSlot::new(),
+            carrier: WakerSlot::new(),
         }
+    }
+
+    fn is_new(&self) {
+        self.is_new.set(true);
+        self.talker.wake();
     }
 
     /// Whoever types commands. [`Sessions::changed`] says when this is another one.
@@ -210,83 +248,38 @@ impl Console {
     pub fn allow(&self, is_allowed: bool) {
         if self.typist.get().asks.is_some() {
             self.answer.set(Some(is_allowed));
-            self.answered.signal(());
+            self.is_new();
         }
     }
 
     /// The person pressed Back while they act.
     pub fn stop(&self) {
-        self.stopped.signal(Stopped::ByBack);
-    }
-
-    async fn stops(&self) -> Stopped {
-        match select(self.stopped.wait(), self.calls.turns.back()).await {
-            Either::First(stopped) => stopped,
-            Either::Second(()) => Stopped::ByBack,
-        }
+        self.stopped.set(Some(Stopped::ByBack));
+        self.is_new();
     }
 
     /// Whether the device is locked.
     pub fn lock(&self, is_locked: bool) {
         if !self.is_locked.replace(is_locked) && is_locked {
-            self.stopped.signal(Stopped::ByLock);
+            self.stopped.set(Some(Stopped::ByLock));
+            self.is_new();
         }
     }
 
     /// Serves whoever opens the port, for as long as the device is on. The cable plays this as its usual role meanwhile.
     /// Only once.
     pub async fn run(&'static self) -> ! {
-        self.talk(defmt::unwrap!(self.talk.take())).await
-    }
-
-    /// A session only carries the bytes, so that what it began is ended well wherever it is dropped.
-    pub async fn serve(&self, port: &mut Serial<'_>, guest: &Guest<'_>, plug: Option<Plug>) {
-        self.ready.wait().await;
-        if self.plug.replace(plug) != plug {
-            // Somebody else can be at the other end now.
-            self.was_unplugged.set(true);
-        }
-        self.is_open.set(true);
-        self.turned.signal(());
-        let _left = Left(self);
-        let Serial { reader, writer, .. } = port;
-        let hear = async {
-            let mut packet = [0; PACKET];
-            while let Ok(count) = reader.read(&mut packet).await {
-                self.came.write_all(&packet[..count]).await;
-            }
-        };
-        let say = async {
-            let mut packet = [0; PACKET];
-            loop {
-                let result = match select(self.said.read(&mut packet), self.last.wait()).await {
-                    Either::First(count) => writer.write(&packet[..count]).await,
-                    Either::Second(()) => writer.settle().await.inspect(|()| self.sent.signal(())),
-                };
-                if result.is_err() {
-                    return;
-                }
-            }
-        };
-        let call = async {
-            loop {
-                guest.is_called(self.called.wait().await.as_str());
-            }
-        };
-        select3(hear, say, call).await;
-    }
-
-    /// The other end of [`Console::serve`]: one program after the other.
-    async fn talk(&self, mut talk: Talk) -> ! {
+        let mut talk = defmt::unwrap!(self.talk.take());
         loop {
             self.came.clear();
             self.said.clear();
-            self.last.reset();
-            self.called.reset();
-            self.ready.signal(());
-            self.turned.wait().await;
-            self.ready.reset();
-
+            self.is_last.set(false);
+            self.called.set(None);
+            self.turn(Port::Waits);
+            while self.port.get() == Port::Waits {
+                self.stopped.set(None);
+                self.waits(None, Until::News(None)).await;
+            }
             if self.was_unplugged.take() {
                 self.trust.set(Trust::Asks);
                 self.sessions.ask_again(ActorWay::Usb);
@@ -295,174 +288,231 @@ impl Console {
                 // They may have been away.
                 self.trust.set(Trust::Asks);
             }
-            self.stopped.reset();
+            self.stopped.set(None);
             talk.shell.open(GREETING, self.trust.get(), millis());
-            let left = async {
-                while self.is_open.get() {
-                    self.turned.wait().await;
-                }
-            };
-            select(left, self.go(&mut talk)).await;
-            talk.shell.set_locked(self.is_locked.get());
-            if !talk.is_carrying {
-                // A script types its last command and leaves.
-                talk.shell.feed(talk.came.left());
-                let mut packet = [0; PACKET];
-                while let Ok(count) = self.came.try_read(&mut packet) {
-                    talk.shell.feed(&packet[..count]);
-                }
-            }
-            talk.end_session();
-            // The last command can go on for a while, and Back stops it as any other.
-            let mut acts = || self.tell(Typist { asks: None, acts: true });
-            loop {
-                self.show(&talk);
-                let goes_on = async {
-                    match talk.close(&mut acts).await {
-                        Some(at) => reaches(at).await,
-                        None => return false,
-                    }
-                    true
-                };
-                match select(goes_on, self.stops()).await {
-                    Either::First(true) => {}
-                    Either::First(false) => break,
-                    Either::Second(stopped) => talk.stop(stopped),
-                }
-            }
-            self.show(&talk);
-            self.sessions.end().await;
+            self.talk(&mut talk).await;
+            self.close(&mut talk).await;
         }
     }
 
-    /// The command line, until the device is to turn off or to start again.
-    async fn go(&self, talk: &mut Talk) {
-        let mut said = Rest::<PACKET>::EMPTY;
-        loop {
-            // A command with much to do leaves room for the others.
-            yield_now().await;
-            talk.shell.set_locked(self.is_locked.get());
-            if let Some(is_allowed) = self.answer.take() {
-                talk.shell.decide(if is_allowed { Trust::Yes } else { Trust::No });
-                talk.asks = None;
-            }
-            let count = talk.shell.feed(talk.came.left());
-            talk.came.at += count;
-            let mut has_moved = count > 0;
-            self.show(talk);
-            let (mut goes_on, mut wakes_at) = (true, None);
-            match select(talk.shell.work(talk.commands, millis()), self.stops()).await {
-                Either::First(Work::Again) => {}
-                Either::First(Work::Wait(at)) => (goes_on, wakes_at) = (false, at),
-                Either::First(Work::Ask(_)) => talk.asks = Some(Wants::Act),
-                Either::First(Work::AskFor(operation)) => talk.asks = Some(Wants::Once(operation)),
-                Either::First(Work::AskNoMore) => talk.asks = None,
-                Either::First(Work::OpenSession) => {
-                    self.said.write_all(said.left()).await;
-                    said = Rest::EMPTY;
-                    self.show(talk);
-                    self.carry(talk).await;
-                    if self.own.is_ending() {
-                        return self.end_well().await;
-                    }
-                }
-                Either::Second(stopped) => {
-                    talk.stop(stopped);
-                    continue;
-                }
-            }
-            self.trust.set(talk.shell.trust());
-            self.show(talk);
-            if said.is_empty() {
-                said.fill(|room| talk.shell.take(room));
-            }
-            if let Ok(count) = self.said.try_write(said.left()) {
-                said.at += count;
-                has_moved |= count > 0;
-            }
-            if self.own.is_ending() && !goes_on && said.is_empty() {
-                return self.end_well().await;
-            }
-            if has_moved || goes_on && said.is_empty() {
-                continue;
-            }
-
-            let has_room = async {
-                match said.is_empty() {
-                    true => pending().await,
-                    false => self.said.write(said.left()).await,
-                }
-            };
-            let more = async {
-                match talk.came.is_empty() {
-                    true => self.came.read(&mut talk.came.bytes).await,
-                    false => pending().await,
-                }
-            };
-            let time = async {
-                match wakes_at {
-                    Some(at) => reaches(at).await,
-                    None => pending().await,
-                }
-            };
-            // Nothing is dropped now, and what stopped is looked at in the next round.
-            match select3(has_room, more, select3(time, self.answered.wait(), self.stops())).await {
-                Either3::First(count) => said.at += count,
-                Either3::Second(count) => (talk.came.at, talk.came.end) = (0, count),
-                Either3::Third(Either3::Third(stopped)) => talk.stop(stopped),
-                Either3::Third(_) => {}
-            }
+    /// A session only carries the bytes, so that what it began is ended well wherever it is dropped.
+    pub async fn serve(&self, port: &mut Serial<'_>, guest: &Guest<'_>, plug: Option<Plug>) {
+        self.until(|this| this.port.get() == Port::Waits).await;
+        if self.plug.replace(plug) != plug {
+            // Somebody else can be at the other end now.
+            self.was_unplugged.set(true);
         }
-    }
-
-    /// The bytes of a session, until its program ends it. When this is dropped, the session is over too.
-    async fn carry(&self, talk: &mut Talk) {
-        let Some(line) = self.sessions.open(ActorWay::Usb) else {
-            talk.shell.refuse_session("the Flipper is locked");
-            return;
-        };
-        talk.is_carrying = true;
-        talk.rest.fill(|room| talk.shell.left(room));
-        let Talk { rest, came, .. } = talk;
+        self.turn(Port::Open);
+        let _left = Left(self);
+        let Serial { reader, writer, .. } = port;
         let hear = async {
-            loop {
-                while !rest.is_empty() {
-                    rest.at += line.feed(rest.left()).await;
-                }
-                while !came.is_empty() {
-                    came.at += line.feed(came.left()).await;
-                }
-                let count = self.came.read(&mut came.bytes).await;
-                (came.at, came.end) = (0, count);
+            let mut packet = [0; PACKET];
+            while let Ok(count) = reader.read(&mut packet).await {
+                self.until(|this| this.came.has_room_for(PACKET)).await;
+                self.came.room()[..count].copy_from_slice(&packet[..count]);
+                self.came.came(count);
+                self.is_new();
             }
         };
         let say = async {
-            let (mut packet, mut called) = ([0; PACKET], None);
-            while let Some(count) = line.take(&mut packet).await {
-                self.said.write_all(&packet[..count]).await;
-                let program = line.program();
-                if mem::replace(&mut called, program) != program
-                    && let Some(program) = program
-                {
-                    self.called.signal(program);
+            let mut packet = [0; PACKET];
+            loop {
+                self.until(|this| !this.said.is_empty() || this.is_last.get()).await;
+                if let Some(program) = self.called.take() {
+                    guest.is_called(program.as_str());
+                }
+                let count = self.said.left().len().min(PACKET);
+                let result = if count > 0 {
+                    packet[..count].copy_from_slice(&self.said.left()[..count]);
+                    self.said.went(count);
+                    self.is_new();
+                    writer.write(&packet[..count]).await
+                } else {
+                    let result = writer.settle().await;
+                    self.is_last.set(result.is_err());
+                    self.is_new();
+                    result
+                };
+                if result.is_err() {
+                    return;
                 }
             }
         };
         select(hear, say).await;
-        drop(line);
-        self.own.let_go();
-        talk.rest = Rest::EMPTY;
-        if !self.own.is_ending() {
-            talk.is_carrying = false;
-            talk.shell.session_ended();
+    }
+
+    fn turn(&self, port: Port) {
+        self.port.set(port);
+        self.is_new();
+        self.carrier.wake();
+    }
+
+    /// Waits, for the one who has the port, until this is so.
+    fn until(&self, is_so: fn(&Self) -> bool) -> impl Future<Output = ()> {
+        poll_fn(move |cx| {
+            self.carrier.register(cx.waker());
+            if is_so(self) { Poll::Ready(()) } else { Poll::Pending }
+        })
+    }
+
+    /// Waits, for the one who talks, until then or until this time. What stops them always ends it, and so does a program
+    /// that leaves.
+    async fn waits(&self, at: Option<u64>, until: Until<'_>) {
+        // A tick is no whole part of a millisecond.
+        let mut time = at.map(|at| Timer::at(Instant::from_millis(at) + Duration::from_ticks(1)));
+        let port = self.port.get();
+        poll_fn(|cx| {
+            self.talker.register(cx.waker());
+            if self.calls.turns.poll_back(cx).is_ready() {
+                self.stopped.set(Some(Stopped::ByBack));
+            }
+            let is_over = self.stopped.get().is_some()
+                || self.port.get() != port
+                || match until {
+                    Until::Stopped => false,
+                    Until::News(line) => {
+                        self.is_new.take() | line.is_some_and(|line| line.poll_stirred(cx).is_ready())
+                    }
+                }
+                || time.as_mut().is_some_and(|time| Pin::new(time).poll(cx).is_ready());
+            if is_over { Poll::Ready(()) } else { Poll::Pending }
+        })
+        .await;
+    }
+
+    /// The command line and its sessions, until the program leaves, or the device is to turn off or to start again.
+    async fn talk(&self, talk: &mut Talk) {
+        let mut line = None;
+        while self.port.get() == Port::Open {
+            // A command with much to do leaves room for the others.
+            yield_now().await;
+            let (mut goes_on, mut wakes_at) = (true, None);
+            self.look(talk);
+            let mut has_moved = false;
+            if let Some(open) = &line {
+                has_moved = self.carry(open, talk);
+                goes_on = false;
+                if !has_moved && self.said.has_room_for(1) && open.is_over() {
+                    line = None;
+                    self.own.let_go();
+                    if !self.own.is_ending() {
+                        talk.is_carrying = false;
+                        talk.shell.session_ended();
+                        continue;
+                    }
+                }
+            } else {
+                let count = talk.shell.feed(&self.came.left());
+                self.came.went(count);
+                has_moved |= count > 0;
+                self.show(talk);
+                let work = talk.shell.work(talk.commands, millis());
+                let Either::First(work) = select(work, self.waits(None, Until::Stopped)).await else { continue };
+                match work {
+                    Work::Again => {}
+                    Work::Wait(at) => (goes_on, wakes_at) = (false, at),
+                    Work::Ask(_) => talk.asks = Some(Wants::Act),
+                    Work::AskFor(operation) => talk.asks = Some(Wants::Once(operation)),
+                    Work::AskNoMore => talk.asks = None,
+                    Work::OpenSession => {
+                        line = self.sessions.open(ActorWay::Usb);
+                        talk.is_carrying = line.is_some();
+                        if line.is_none() {
+                            talk.shell.refuse_session("the Flipper is locked");
+                        }
+                    }
+                }
+                self.trust.set(talk.shell.trust());
+                self.show(talk);
+                let count = talk.shell.take(&mut self.said.room());
+                self.said.came(count);
+                has_moved |= count > 0;
+            }
+            if has_moved {
+                self.carrier.wake();
+            } else if self.own.is_ending() && !goes_on && self.said.has_room_for(1) {
+                return self.end_well().await;
+            } else if !goes_on || !self.said.has_room_for(1) {
+                // Nothing is dropped now, and what stopped is looked at in the next round.
+                self.waits(wakes_at, Until::News(line.as_ref())).await;
+            }
         }
+    }
+
+    /// Hears what the person did.
+    fn look(&self, talk: &mut Talk) {
+        match self.stopped.take() {
+            Some(Stopped::ByBack) => talk.shell.stop(millis()),
+            Some(Stopped::ByLock) => talk.shell.set_locked(true),
+            None => {}
+        }
+        talk.shell.set_locked(self.is_locked.get());
+        if let Some(is_allowed) = self.answer.take() {
+            talk.shell.decide(if is_allowed { Trust::Yes } else { Trust::No });
+            talk.asks = None;
+        }
+    }
+
+    /// Carries some bytes of a session, and says whether there were any.
+    fn carry(&self, line: &Line<'_>, talk: &mut Talk) -> bool {
+        // First what was typed after the command that starts a session.
+        let heard = talk.shell.left();
+        let fed = line.feed(heard.left());
+        heard.skip(fed);
+        let mut moved = fed;
+        if heard.is_empty() {
+            let count = line.feed(&self.came.left());
+            self.came.went(count);
+            moved += count;
+        }
+        let count = line.take(&mut self.said.room());
+        self.said.came(count);
+        let program = line.program();
+        if program.is_some() && program != talk.program {
+            self.called.set(program);
+        }
+        talk.program = program;
+        moved + count > 0
     }
 
     /// Waits until the computer has all that was said.
     async fn end_well(&self) {
-        self.sent.reset();
-        self.last.signal(());
-        select(self.sent.wait(), Timer::after(LAST_WORDS)).await;
+        self.is_last.set(true);
+        self.carrier.wake();
+        let until = millis() + LAST_WORDS;
+        while self.is_last.get() && self.port.get() == Port::Open && millis() < until {
+            self.stopped.set(None);
+            self.waits(Some(until), Until::News(None)).await;
+        }
+    }
+
+    /// The program left, or the device ends. A script types its last command and leaves, and that can go on for a while. Back
+    /// stops it as any other.
+    async fn close(&self, talk: &mut Talk) {
+        talk.shell.set_locked(self.is_locked.get());
+        if talk.is_carrying {
+            talk.shell.left().clear();
+            talk.shell.session_ended();
+            talk.is_carrying = false;
+        } else {
+            talk.shell.feed(&self.came.left());
+        }
+        let mut goes_on = true;
+        while goes_on {
+            self.show(talk);
+            let mut acts = || self.tell(Typist { asks: None, acts: true });
+            let work = talk.shell.close(talk.commands, millis(), &mut acts);
+            match select(work, self.waits(None, Until::Stopped)).await {
+                Either::First(None) => goes_on = false,
+                Either::First(at) => self.waits(at, Until::Stopped).await,
+                Either::Second(()) => {}
+            }
+            self.look(talk);
+        }
+        self.own.let_go();
+        talk.asks = None;
+        self.show(talk);
+        self.sessions.end().await;
     }
 
     fn show(&self, talk: &Talk) {
@@ -481,6 +531,14 @@ impl Console {
     }
 }
 
+/// What the one who talks waits for, beside the end.
+#[derive(Clone, Copy)]
+enum Until<'l> {
+    Stopped,
+    /// Anything, and what is new on this line.
+    News(Option<&'l Line<'l>>),
+}
+
 impl Role for Console {
     fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
         let plug = stage.users.look().plug;
@@ -490,35 +548,6 @@ impl Role for Console {
             usb::command_line(stage, known.name(), session).await;
         })
     }
-}
-
-impl Talk {
-    fn stop(&mut self, stopped: Stopped) {
-        match stopped {
-            Stopped::ByBack => self.shell.stop(millis()),
-            Stopped::ByLock => self.shell.set_locked(true),
-        }
-    }
-
-    fn end_session(&mut self) {
-        (self.rest, self.came, self.is_carrying) = (Rest::EMPTY, Rest::EMPTY, false);
-        self.shell.session_ended();
-    }
-
-    /// Ends the command line, or says when to call this again: what was typed before its program left can still be done.
-    async fn close(&mut self, acts: &mut dyn FnMut()) -> Option<u64> {
-        let goes_on = self.shell.close(self.commands, millis(), acts).await;
-        if goes_on.is_none() {
-            self.own.let_go();
-            self.asks = None;
-        }
-        goes_on
-    }
-}
-
-async fn reaches(at: u64) {
-    // A tick is no whole part of a millisecond.
-    Timer::at(Instant::from_millis(at) + Duration::from_ticks(1)).await;
 }
 
 fn millis() -> u64 {

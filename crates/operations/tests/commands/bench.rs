@@ -385,7 +385,7 @@ fn turn_the_power(room: &Room, shell: &mut Shell<System<Heap>>, is_on: &mut bool
 
 async fn cable(room: &'static Room) {
     let mut commands = Caller::new(&room.calls);
-    let mut shell = console::Shell::new();
+    let mut shell = console::Shell::new(&const { Caller::LIST.with_ours() });
     shell.open(Greeting { drawing: "", firmware: "" }, Trust::Yes, room.device.clock.time());
     loop {
         let now = room.device.clock.time();
@@ -401,7 +401,7 @@ async fn cable(room: &'static Room) {
         room.typed.borrow_mut().drain(..taken);
         let work = {
             let mut work = pin!(shell.work(&mut commands, now));
-            let mut back = pin!(room.calls.turns.back());
+            let mut back = pin!(poll_fn(|cx| room.calls.turns.poll_back(cx)));
             poll_fn(|cx| {
                 room.news.register(cx.waker());
                 if !room.is_in.get() || back.as_mut().poll(cx).is_ready() {
@@ -424,7 +424,7 @@ async fn cable(room: &'static Room) {
             Some(console::Work::Wait(until)) => until,
             Some(_) => panic!("nobody asks here"),
         };
-        let mut back = pin!(room.calls.turns.back());
+        let mut back = pin!(poll_fn(|cx| room.calls.turns.poll_back(cx)));
         let is_back = poll_fn(|cx| {
             room.news.register(cx.waker());
             if back.as_mut().poll(cx).is_ready() {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, List, Next, Page, Wrong};
+use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, List, Next, Page, Wrong, Row, commands};
 
 use crate::kept::Name;
 
@@ -32,8 +32,8 @@ pub enum NotOpened {
     Failed,
 }
 
-const LIST: List = List::These(&[Command::new("loader", "<cmd> <args>", "Opens an app, or closes it")
-    .words(&["close", "info", "list", "open", "signal"])]);
+const LIST: List = commands![Row::new("loader", "<cmd> <args>", "Opens an app, or closes it")
+    .words(&["close", "info", "list", "open", "signal"])];
 
 const USAGE: Wrong = Wrong::Say(
     "Usage:\r\n\
@@ -124,7 +124,7 @@ impl<A: Apps> Commands for AppCommands<A> {
 
     const LIST: &'static List = &LIST;
 
-    async fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, _: Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         Ok(match arguments.word() {
             Some("list") => Run::List { number: 0, shelf: None },
             Some("open") => {

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_console::{
-    Arguments, Around, Command, Commands, Effect, Ends, Heard, Hears, List, Next, Operation, Page, Wrong,
-};
+use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Ends, Heard, Hears, List, Next, Operation, Page, Wrong, Row, commands};
 
 use crate::{
     Card, Device, End, Failure, LogLevel, Path, Power, PowerDebug, Rail,
@@ -17,19 +15,19 @@ const OFF_AFTER: u64 = 666;
 const INFO: &str = "<device|power|power_debug>";
 pub(crate) const ON_OFF: &str = "<1|0>";
 
-const LIST: List = List::These(&[
-    Command::new("!", "", "The same as device_info"),
-    Command::new("device_info", "", "Shows what the device is"),
-    Command::new("info", INFO, "Shows what the device is, or its battery").words(&["device", "power", "power_debug"]),
-    Command::new("log", "[level]", "Shows what the firmware says, until Ctrl+C")
+const LIST: List = commands![
+    Row::new("!", "", "The same as device_info"),
+    Row::new("device_info", "", "Shows what the device is"),
+    Row::new("info", INFO, "Shows what the device is, or its battery").words(&["device", "power", "power_debug"]),
+    Row::new("log", "[level]", "Shows what the firmware says, until Ctrl+C")
         .words(&["debug", "default", "error", "info", "none", "trace", "warn"]),
-    Command::new("power", "<cmd>", "Turns the device off, or starts it again").words(&[
+    Row::new("power", "<cmd>", "Turns the device off, or starts it again").words(&[
         "5v",
         "off",
         "reboot",
         "reboot2dfu",
     ]),
-]);
+];
 
 const LOG_USAGE: Wrong = Wrong::Say(
     "<log> — start logging using the current level from the system settings\r\n\
@@ -191,12 +189,12 @@ impl<D: Device, C: Card> Commands for BasicCommands<D, C> {
 
     const LIST: &'static List = &LIST;
 
-    fn takes(command: &Command, arguments: Arguments<'_>) -> bool {
-        LIST.has(command) || command.name == "storage" && is_format(arguments)
+    fn takes(command: Command, arguments: Arguments<'_>) -> bool {
+        LIST.has(command) || command.name() == "storage" && is_format(arguments)
     }
 
-    async fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Self::Run, Wrong> {
-        Ok(match command.name {
+    async fn start(&mut self, command: Command, arguments: &mut Arguments<'_>) -> Result<Self::Run, Wrong> {
+        Ok(match command.name() {
             "!" | "device_info" => Run::Facts { form: Form::Old, at: 0 },
             "info" => match arguments.rest() {
                 "device" => Run::Facts { form: Form::Dots, at: 0 },

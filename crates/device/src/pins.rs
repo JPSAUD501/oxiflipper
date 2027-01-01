@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Page, Wrong};
+use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Page, Wrong, Row, commands};
 use oxiflipper_protocol::{
     gpio::{self, GpioInputPull, GpioOtgMode, GpioPin, GpioPinMode},
     pb::{CommandStatus, HeardMainContent, SaidMainContent},
@@ -189,10 +189,10 @@ const fn name_of(pin: GpioPin) -> &'static str {
     }
 }
 
-pub const LIST: List = List::These(&[
-    Command::new("gpio", "<cmd> <args>", "Reads the pins, or sets them").words(&["mode", "read", "set"]).alone(),
-    Command::new("i2c", "", "Looks for chips on the pins 15 and 16").alone(),
-]);
+pub const LIST: List = commands![
+    Row::new("gpio", "<cmd> <args>", "Reads the pins, or sets them").words(&["mode", "read", "set"]).alone(),
+    Row::new("i2c", "", "Looks for chips on the pins 15 and 16").alone(),
+];
 
 const USAGE: Wrong = Wrong::Say(
     "Usage:\r\n\
@@ -273,8 +273,8 @@ impl<P: Pins, B: Bus> Commands for PinCommands<P, B> {
 
     const LIST: &'static List = &LIST;
 
-    async fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
-        if command.name == "i2c" {
+    async fn start(&mut self, command: Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+        if command.name() == "i2c" {
             return Ok(Run::Bus { is_on: false });
         }
         let is_mode = match arguments.word() {

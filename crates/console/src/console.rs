@@ -21,7 +21,7 @@ const COLUMN: usize = 30;
 const LONGEST_PIECE: usize = COLUMN + 16;
 
 /// A command that is within this is in every inner command line.
-pub(crate) const EVERY: &str = "";
+pub(crate) const EVERY: &str = "*";
 pub(crate) const PROMPT: &str = ">: ";
 pub(crate) const RED: &str = "\x1b[31m";
 pub(crate) const RESET: &str = "\x1b[0m";
@@ -64,6 +64,7 @@ struct Menu {
 
 /// The line that is typed, and what is still to be shown.
 pub(crate) struct Console {
+    all: &'static List,
     /// While a command runs, a piece of its answer is here.
     line: [u8; LONGEST_LINE],
     length: usize,
@@ -78,8 +79,8 @@ pub(crate) struct Console {
     /// How much of the first piece is out.
     said: usize,
     menu: Option<Menu>,
-    /// The inner command line that is open.
-    pub within: Option<&'static str>,
+    /// The inner command line that is open. It is empty in the first one.
+    pub within: &'static str,
 }
 
 /// How many letters a text shows, without what sets its colors.
@@ -91,8 +92,9 @@ fn columns(text: &str) -> usize {
 }
 
 impl Console {
-    pub const fn new() -> Self {
+    pub const fn new(all: &'static List) -> Self {
         Self {
+            all,
             line: [0; LONGEST_LINE],
             length: 0,
             cursor: 0,
@@ -103,7 +105,7 @@ impl Console {
             waiting: 0,
             said: 0,
             menu: None,
-            within: None,
+            within: "",
         }
     }
 
@@ -111,7 +113,7 @@ impl Console {
     pub fn clear(&mut self) {
         self.forget_line();
         self.drop_output();
-        self.within = None;
+        self.within = "";
     }
 
     /// Nobody is there to read it.
@@ -133,6 +135,12 @@ impl Console {
         str::from_utf8(&self.line[..self.length]).unwrap_or_default()
     }
 
+    /// What stands before the first space of the line, and what is typed after it.
+    pub fn name_and_rest(&self) -> (&str, &str) {
+        let (name, rest) = self.text().split_once(' ').unwrap_or((self.text(), ""));
+        (name, trim(rest))
+    }
+
     pub fn say(&mut self, piece: Piece) {
         if let Some(Piece::Line { to, .. }) = self.waiting.checked_sub(1).map(|last| &mut self.pieces[last])
             && let Piece::Line { from, to: end } = piece
@@ -149,18 +157,22 @@ impl Console {
         self.say(Piece::Text(text));
     }
 
+    pub fn say_texts(&mut self, texts: &[&'static str]) {
+        texts.iter().for_each(|text| self.say_text(text));
+    }
+
     fn say_move(&mut self, by: usize, way: u8) {
         self.say(Piece::Move { by, way });
     }
 
     /// The first column is 1.
     fn say_column(&mut self, at: usize) {
-        let before = columns(self.within.unwrap_or_default()) + PROMPT.len();
+        let before = columns(self.within) + PROMPT.len();
         self.say_move(before + letters(&self.line[..at]) + 1, b'G');
     }
 
     fn say_prompt(&mut self) {
-        self.say_text(self.within.unwrap_or_default());
+        self.say_text(self.within);
         self.say_text(PROMPT);
     }
 
@@ -179,11 +191,11 @@ impl Console {
     }
 
     /// The next bytes to send.
-    pub fn take(&mut self, all: &'static List, room: &mut [u8]) -> usize {
+    pub fn take(&mut self, room: &mut [u8]) -> usize {
         let mut filled = 0;
         while self.waiting > 0 && filled < room.len() {
             let mut scratch = [0; LONGEST_PIECE];
-            let bytes = self.render(all, &mut scratch);
+            let bytes = self.render(&mut scratch);
             let count = (bytes.len() - self.said).min(room.len() - filled);
             room[filled..][..count].copy_from_slice(&bytes[self.said..][..count]);
             let is_whole = self.said + count == bytes.len();
@@ -205,7 +217,7 @@ impl Console {
         filled
     }
 
-    fn render<'a>(&'a self, all: &'static List, scratch: &'a mut [u8; LONGEST_PIECE]) -> &'a [u8] {
+    fn render<'a>(&'a self, scratch: &'a mut [u8; LONGEST_PIECE]) -> &'a [u8] {
         let mut page = Page::new(scratch);
         match self.pieces[0] {
             Piece::Text(text) => return text.as_bytes(),
@@ -215,67 +227,61 @@ impl Console {
             }
             Piece::Menu { next } => {
                 if let Some(menu) = self.menu {
-                    self.name(all, next, next == menu.chosen, &mut page);
+                    self.name(next, next == menu.chosen, &mut page);
                 }
                 if next % COLUMNS == COLUMNS - 1 {
                     page.text("\r\n");
                 }
             }
-            Piece::Choice { number, is_chosen } => self.name(all, number, is_chosen, &mut page),
+            Piece::Choice { number, is_chosen } => self.name(number, is_chosen, &mut page),
         }
         let length = page.len();
         &scratch[..length]
     }
 
-    fn name(&self, all: &'static List, number: usize, is_chosen: bool, page: &mut Page<'_>) {
-        let name = self.choice(all, number).unwrap_or_default();
+    fn name(&self, number: usize, is_chosen: bool, page: &mut Page<'_>) {
+        let name = self.choice(number).unwrap_or_default();
         page.text(if is_chosen { "\x1b[7m" } else { "" });
         page.padded(name, COLUMN);
         page.text(if is_chosen { RESET } else { "" });
     }
 
     /// One of the words that the one before the cursor can become: a command, or what goes first after it.
-    fn choice(&self, all: &'static List, number: usize) -> Option<&'static str> {
+    fn choice(&self, number: usize) -> Option<&'static str> {
         let before = str::from_utf8(&self.line[..self.cursor]).unwrap_or_default().trim_start_matches(' ');
-        let is_here = |command| self.has(command);
-        match before.split_once(' ') {
+                match before.split_once(' ') {
             None => {
                 let mut last = "";
-                for _ in 0..number {
-                    last = all.after(last, &|command| is_here(command) && command.name.starts_with(before))?.name;
+                for _ in 0..=number {
+                    last = self.all.after(last, &|command| self.has(command) && command.name().starts_with(before))?.name();
                 }
-                all.after(last, &|command| is_here(command) && command.name.starts_with(before))
-                    .map(|command| command.name)
+                Some(last)
             }
             Some((name, rest)) => {
-                let command = self.find(all, name)?;
+                let command = self.find(name)?;
                 let word = rest.trim_start_matches(' ');
-                command.words.iter().filter(|choice| choice.starts_with(word)).nth(number).copied()
+                command.words().split('\n').filter(|choice| choice.starts_with(word)).nth(number)
             }
         }
     }
 
     /// Whether a command is of the command line that is open.
-    fn has(&self, command: &Command) -> bool {
-        command.within == self.within || command.within == Some(EVERY) && self.within.is_some()
+    fn has(&self, command: Command) -> bool {
+        let within = command.within();
+        within == self.within || within == EVERY && !self.within.is_empty()
     }
 
-    pub fn find(&self, all: &'static List, name: &str) -> Option<&'static Command> {
-        all.after("", &|command| command.name == name && self.has(command))
-    }
-
-    /// The one that looks elsewhere for a name that no command here has.
-    pub fn by_name(&self, all: &'static List) -> Option<&'static Command> {
-        all.by_name().filter(|command| self.has(command))
+    pub fn find(&self, name: &str) -> Option<Command> {
+        self.all.after("", &|command| command.name() == name && self.has(command))
     }
 
     /// The name that is closest to one that is no command.
-    fn similar(&self, all: &'static List, name: &str) -> Option<&'static str> {
+    fn similar(&self, name: &str) -> Option<&'static str> {
         let mut best = None;
         let mut closest = name.len().div_ceil(2) + 1;
         let mut last = "";
-        while let Some(command) = all.after(last, &|command| self.has(command)) {
-            last = command.name;
+        while let Some(command) = self.all.after(last, &|command| self.has(command)) {
+            last = command.name();
             let distance = distance(name.as_bytes(), last.as_bytes());
             if distance < closest {
                 (best, closest) = (Some(last), distance);
@@ -284,14 +290,9 @@ impl Console {
         best
     }
 
-    /// A page is the line again.
-    pub fn take_page(&mut self, length: usize) {
-        self.length = length;
-    }
-
-    pub fn say_unknown(&mut self, all: &'static List) {
+    pub fn say_unknown(&mut self) {
         let name = self.text().split(' ').next().unwrap_or_default();
-        let (end, similar) = (name.len(), self.similar(all, name));
+        let (end, similar) = (name.len(), self.similar(name));
         self.say_text(RED);
         self.say_text("could not find command `");
         self.say(Piece::Line { from: 0, to: end });
@@ -318,26 +319,25 @@ impl Console {
     }
 
     /// Writes the commands that fit, and gives the last of them.
-    pub fn help(&mut self, all: &'static List, mut last: &'static str) -> (usize, Option<&'static str>) {
+    pub fn help(&mut self, mut last: &'static str) -> (usize, Option<&'static str>) {
         const WIDTH: usize = 18;
-        let by_name = self.by_name(all);
         let mut length = 0;
         let mut is_first = last.is_empty();
         loop {
-            let command = all.after(last, &|command| self.has(command));
+            let command = self.all.after(last, &|command| self.has(command));
             let mut page = Page::new(&mut self.line[length..]);
             if core::mem::take(&mut is_first) {
                 page.text("Available commands:\r\n");
             }
-            if let Some(command) = command.or(by_name) {
-                page.text("\x1b[32m").padded(command.name, WIDTH).text(RESET).text(command.about).text("\r\n");
+            if let Some(command) = command {
+                page.text("\x1b[32m").padded(command.name(), WIDTH).text(RESET).text(command.about()).text("\r\n");
             }
             let Some(command) = command else {
                 page.text("`help <command>` says more about one of them");
                 return (length + page.len(), None);
             };
             length += page.len();
-            last = command.name;
+            last = command.name();
             if self.line.len() - length < LONGEST_ROW {
                 return (length, Some(last));
             }
@@ -354,14 +354,14 @@ impl Console {
     }
 
     /// True when there is a line to run.
-    pub fn key(&mut self, all: &'static List, Pressed { key, held }: Pressed) -> bool {
+    pub fn key(&mut self, Pressed { key, held }: Pressed) -> bool {
         // With Alt these mean something else in other command lines, and nothing here.
         let is_typed = matches!(key, Key::Letter(_) | Key::Enter | Key::Tab | Key::Backspace);
         let key = if is_typed && held.alt || key == Key::Tab && held.shift { Key::Unknown } else { key };
         if let Some(menu) = self.menu {
             match key {
                 Key::Enter => {
-                    self.choose(all, menu);
+                    self.choose(menu);
                     self.close_menu();
                     return false;
                 }
@@ -435,7 +435,7 @@ impl Console {
                 self.say_rest();
             }
             Key::Backspace | Key::Delete => self.say_text(BELL),
-            Key::Tab => self.open_menu(all),
+            Key::Tab => self.open_menu(),
             Key::Down | Key::Left | Key::Right | Key::Escape => {}
             Key::Insert | Key::PageUp | Key::PageDown | Key::Function(_) | Key::Unknown => {}
         }
@@ -559,15 +559,15 @@ impl Console {
         rest.iter().position(|byte| kind(*byte) != kind(*first)).map_or(self.length, |at| self.cursor + at)
     }
 
-    fn open_menu(&mut self, all: &'static List) {
+    fn open_menu(&mut self) {
         let start = self.line[..self.cursor].iter().rposition(|byte| *byte == b' ').map_or(0, |at| at + 1);
         let mut count = 0;
-        while self.choice(all, count).is_some() {
+        while self.choice(count).is_some() {
             count += 1;
         }
         let menu = Menu { start, count, chosen: 0 };
         if count == 1 {
-            self.choose(all, menu);
+            self.choose(menu);
             return;
         }
         self.menu = Some(menu);
@@ -590,8 +590,8 @@ impl Console {
     }
 
     /// Puts the chosen word in the place of the one that is there.
-    fn choose(&mut self, all: &'static List, menu: Menu) {
-        let Some(word) = self.choice(all, menu.chosen) else { return };
+    fn choose(&mut self, menu: Menu) {
+        let Some(word) = self.choice(menu.chosen) else { return };
         let length = self.length - (self.cursor - menu.start) + word.len();
         if length > LONGEST_LINE {
             self.say_text(BELL);
