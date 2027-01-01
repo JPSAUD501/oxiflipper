@@ -69,7 +69,7 @@ pub use subghz::{
 pub use taking::Takes;
 pub use turns::{Host, Turns};
 pub use unpacking::{UnpackDrivers, Unpacking, serve_unpacking};
-pub use updates::{Offers, UpdateDrivers, serve_updates};
+pub use updates::{Offers, UpdateDrivers, serve_copies, serve_updates};
 
 use core::fmt;
 

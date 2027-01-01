@@ -24,6 +24,9 @@ const ANSWER_WITHIN: u64 = 60_000;
 /// What [`save_settings`] adds to the name of a copy until it is whole.
 const HALF: &str = ".new";
 
+/// The command line sends each of them to where it can be done.
+const ELSEWHERE: &str = "It is in another file";
+
 type End = Result<(), &'static str>;
 type Station<'s> = station::Station<'s, Asked, End>;
 type Doing<'s> = station::Doing<'s, Asked, End>;
@@ -65,51 +68,78 @@ struct Goes {
     waker: WakerSlot,
 }
 
-/// `update`, for as long as this is there. Without drivers it only reads a line.
-pub async fn serve_updates(calls: &Calls, mut drivers: Option<UpdateDrivers<'_>>) -> ! {
+/// The command that installs a package, for as long as this is there. Without drivers it only reads a line.
+pub async fn serve_updates(calls: &Calls, drivers: Option<UpdateDrivers<'_>>) -> ! {
+    serve(calls, drivers, async |drivers, doing, place, goes| match doing.work.work {
+        Work::Check => drivers.install(doing, place, goes).await,
+        Work::Backup | Work::Restore => says(doing, drivers, Err(ELSEWHERE)).await,
+    })
+    .await
+}
+
+/// The same for those that copy the settings. They are apart because they fit in memory as a part, beside what an archive
+/// takes, and with the other they do not.
+pub async fn serve_copies(calls: &Calls, drivers: Option<UpdateDrivers<'_>>) -> ! {
+    serve(calls, drivers, async |drivers, doing, place, _| match doing.work.work {
+        Work::Backup => drivers.save(doing, place).await,
+        // Half of it would leave some settings of each, so it goes on to its end, also when nobody waits for that.
+        Work::Restore => {
+            let restored = drivers.restore(place).await;
+            says(doing, drivers, restored).await;
+        }
+        Work::Check => says(doing, drivers, Err(ELSEWHERE)).await,
+    })
+    .await
+}
+
+async fn serve(
+    calls: &Calls,
+    mut drivers: Option<UpdateDrivers<'_>>,
+    works: impl AsyncFn(&mut UpdateDrivers<'_>, &Doing<'_>, &Place, &Goes),
+) -> ! {
     let station = Station::new(&calls.turns);
     let goes = Goes { is_told: Cell::new(false), waker: WakerSlot::new() };
     let does = async |doing: &Doing<'_>| {
-        if let Some(drivers) = &mut drivers {
-            drivers.work(doing, &goes).await;
+        let Some(drivers) = &mut drivers else { return };
+        match &doing.work.place {
+            Some(place) => works(drivers, doing, place, &goes).await,
+            None => says(doing, drivers, Err("There is no such place on the SD card")).await,
         }
     };
     station.serve(calls, UpdateCommands::new(UpdatesDoor { station: &station, goes: &goes }), does).await
 }
 
+async fn says(doing: &Doing<'_>, drivers: &UpdateDrivers<'_>, ended: End) {
+    let tell = &doing.tell();
+    doing.unless_stopped(drivers.device.clock, || tell.fact(ended)).await;
+}
+
 impl UpdateDrivers<'_> {
-    async fn work(&mut self, doing: &Doing<'_>, goes: &Goes) {
-        let (clock, tell) = (self.device.clock, &doing.tell());
-        let says = async |ended: End| _ = doing.unless_stopped(clock, || tell.fact(ended)).await;
-        let Asked { work, place } = &doing.work;
-        let Some(place) = place else { return says(Err("There is no such place on the SD card")).await };
-        match work {
-            // Half of it would leave some settings of each, so it goes on to its end, also when nobody waits for that.
-            Work::Restore => says(self.restore(place).await).await,
-            Work::Backup => {
-                let saved = doing.unless_stopped(clock, || self.back_up(place)).await;
-                if saved != Some(Ok(())) {
-                    // There is no half of it when it did not get that far.
-                    _ = OnCard::new(self.device.card, None).delete(half_of(place.as_str()).as_str()).await;
-                }
-                if let Some(saved) = saved {
-                    says(saved).await;
-                }
-            }
-            Work::Check => match doing.unless_stopped(clock, || self.check(place)).await {
-                None => {}
-                Some(Err(why)) => says(Err(why)).await,
-                Some(Ok((weighed, agreed, agreement))) => {
-                    says(Ok(())).await;
-                    doing.unless_stopped(clock, || goes.told()).await;
-                    // The command is over as soon as it told this, and that stops the job.
-                    if goes.is_told.get() {
-                        let yes = Yes { permit: &agreement, agreed, by_program: true, reader: agreement.0 };
-                        // It only comes back when the device did not start again.
-                        hand_over(self.device, &weighed, yes).await;
-                    }
-                }
-            },
+    async fn install(&mut self, doing: &Doing<'_>, place: &Place, goes: &Goes) {
+        let clock = self.device.clock;
+        let (weighed, agreed, agreement) = match doing.unless_stopped(clock, || self.check(place)).await {
+            None => return,
+            Some(Err(why)) => return says(doing, self, Err(why)).await,
+            Some(Ok(checked)) => checked,
+        };
+        says(doing, self, Ok(())).await;
+        doing.unless_stopped(clock, || goes.told()).await;
+        // The command is over as soon as it told this, and that stops the job.
+        if goes.is_told.get() {
+            let yes = Yes { permit: &agreement, agreed, by_program: true, reader: agreement.0 };
+            // It only comes back when the device did not start again.
+            hand_over(self.device, &weighed, yes).await;
+        }
+    }
+
+    async fn save(&self, doing: &Doing<'_>, place: &Place) {
+        let saved = doing.unless_stopped(self.device.clock, || self.back_up(place)).await;
+        if saved != Some(Ok(())) {
+            // There is no half of it when it did not get that far.
+            _ = OnCard::new(self.device.card, None).delete(half_of(place.as_str()).as_str()).await;
+        }
+        if let Some(saved) = saved {
+            says(doing, self, saved).await;
         }
     }
 

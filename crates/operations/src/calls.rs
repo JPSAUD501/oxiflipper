@@ -57,8 +57,10 @@ pub enum Family {
     NfcPages,
     /// The commands of that area with a card and its file.
     NfcFiles,
-    /// A package of a firmware, and a copy of the settings.
+    /// The command that installs a package of a firmware.
     Updates,
+    /// The same one with a copy of the settings.
+    Copies,
 }
 
 const RADIOS: List = List::Both(&device::infrared::LIST, &List::Both(&device::rfid::LIST, &CONTACTS));
@@ -96,6 +98,7 @@ impl Family {
             (Self::Nfc, "scanner", _) => Self::NfcScan,
             (Self::Nfc, "mfu", _) => Self::NfcPages,
             (Self::Nfc, "dump" | "emulate", _) => Self::NfcFiles,
+            (Self::Updates, _, Some("backup" | "restore")) => Self::Copies,
             _ => *family,
         })
     }

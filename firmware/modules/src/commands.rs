@@ -7,10 +7,10 @@ use core::future::Future;
 
 use oxiflipper_operations::{
     BuzzerDrivers, Calls, ContactsDrivers, InfraredDrivers, NfcDrivers, PinsDrivers, RfidDrivers, SubGhzDrivers,
-    UnpackDrivers, UpdateDrivers, serve_bluetooth, serve_buzzer, serve_contacts, serve_infrared, serve_infrared_files,
-    serve_infrared_universal, serve_nfc, serve_nfc_pages, serve_nfc_scan, serve_pins, serve_rfid, serve_rfid_acts,
-    serve_rfid_raw, serve_rfid_writes, serve_subghz, serve_subghz_chat, serve_subghz_files, serve_subghz_keys,
-    serve_subghz_sends, serve_unpacking, serve_updates,
+    UnpackDrivers, UpdateDrivers, serve_bluetooth, serve_buzzer, serve_contacts, serve_copies, serve_infrared,
+    serve_infrared_files, serve_infrared_universal, serve_nfc, serve_nfc_pages, serve_nfc_scan, serve_pins, serve_rfid,
+    serve_rfid_acts, serve_rfid_raw, serve_rfid_writes, serve_subghz, serve_subghz_chat, serve_subghz_files,
+    serve_subghz_keys, serve_subghz_sends, serve_unpacking,
 };
 use oxiflipper_ui::Ending;
 
@@ -89,7 +89,7 @@ families! {
     Bluetooth, "bluetooth-commands.mod", for<'d> LentTests<'d>, serve_bluetooth;
     Buzzer, "buzzer-commands.mod", for<'d> Option<BuzzerDrivers<'d>>, serve_buzzer;
     Pins, "pins-commands.mod", for<'d> Option<PinsDrivers<'d>>, serve_pins;
-    Updates, "update-commands.mod", for<'d> Option<UpdateDrivers<'d>>, serve_updates;
+    Copies, "update-copy-commands.mod", for<'d> Option<UpdateDrivers<'d>>, serve_copies;
     /// It does what is asked of [`Unpacking`](oxiflipper_operations::Unpacking), by programs too, and has no line.
     Unpacking, "unpacking-commands.mod", for<'d> UnpackDrivers<'d>, |_, drivers| serve_unpacking(drivers);
 }

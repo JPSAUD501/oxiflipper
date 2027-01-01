@@ -23,7 +23,7 @@ use oxiflipper_firmware_modules::{
 use oxiflipper_modules::Refusal;
 use oxiflipper_operations::{
     Absent, BuzzerDrivers, Calls, ContactsDrivers, Family, InfraredDrivers, InfraredLight, Light, NfcDrivers,
-    PinsDrivers, RfidDrivers, SubGhzDrivers, UnpackDrivers, Unpacking, UpdateDrivers, Wanted,
+    PinsDrivers, RfidDrivers, SubGhzDrivers, UnpackDrivers, Unpacking, UpdateDrivers, Wanted, serve_updates,
 };
 use oxiflipper_parts::identity::Identity;
 use oxiflipper_ports::{Air, Antenna as From, Card, Pool};
@@ -80,6 +80,18 @@ macro_rules! dma {
     };
 }
 
+/// Waits for this in memory of the arena that is as large as it. Most of the time no command runs, so nobody keeps what the
+/// drivers and the wait for the card take.
+macro_rules! in_room {
+    ($arena:expr, $does:expr, $first:expr, $second:expr) => {{
+        const ROOM: usize = wait_room::size($does);
+        match WaitRoom::<ROOM>::new($arena) {
+            Some(mut room) => room.begin(|| $does($first, $second)).await,
+            None => Absent::NoRoom,
+        }
+    }};
+}
+
 /// What commands are done with.
 pub struct Drivers {
     pub shared: &'static Shared,
@@ -106,9 +118,11 @@ pub struct Code {
 
 #[embassy_executor::task(name = "commands")]
 pub async fn run(code: Code, mut drivers: Drivers) {
-    let brings = async |wanted| match WaitRoom::<ROOM>::new(code.arena) {
-        Some(mut room) => room.begin(|| bring((code, &mut drivers), wanted)).await,
-        None => Absent::NoRoom,
+    let brings = async |wanted: Wanted| match wanted.family {
+        // Beside the 37 KB for an archive there is no place for what the radios take.
+        Family::Updates => in_room!(code.arena, install, (code, &mut drivers), wanted),
+        Family::Copies => in_room!(code.arena, copies, (code, &mut drivers), wanted),
+        _ => in_room!(code.arena, bring, (code, &mut drivers), wanted),
     };
     code.calls.keep(brings).await
 }
@@ -126,15 +140,9 @@ pub async fn keep_pins(calls: &'static Calls, shared: &'static Shared) {
         .await;
 }
 
-/// What the drivers and the wait for the card take. Most of the time no command runs, so nobody keeps it for them.
-const ROOM: usize = wait_room::size(bring);
-
 async fn bring((code, drivers): (Code, &mut Drivers), wanted: Wanted) -> Absent {
-    // Nothing begins once the device ends, and the end waits for what goes on. Settings that come back would be of two
-    // times when they are cut.
-    let is_critical = wanted.family == Family::Updates && wanted.begins == Some(Effect::Replaces);
-    let kind = if is_critical { Kind::Critical } else { Kind::Job };
-    let Some(_working) = ending::begin(kind) else { return Absent::Ends };
+    // Nothing begins once the device ends, and the end waits for what goes on.
+    let Some(_working) = ending::begin(Kind::Job) else { return Absent::Ends };
     // The charger is heard on every antenna, and an erase of the flash stops this core for longer than a signal waits.
     let has_bench = wanted.needs.is_some_and(|needs| needs.has_bench());
     let _quiet = has_bench.then(|| (power::pause_charging(), drivers.store.hold_still()));
@@ -159,18 +167,13 @@ async fn bring((code, drivers): (Code, &mut Drivers), wanted: Wanted) -> Absent 
             Family::SubghzFiles => subghz::<modules::SubghzFiles>(code, drivers, wanted).await,
             Family::SubghzChat => subghz::<modules::SubghzChat>(code, drivers, wanted).await,
             Family::SubghzKeys => subghz::<modules::SubghzKeys>(code, drivers, wanted).await,
-            Family::Updates => updates(code, drivers, wanted).await,
+            // They never get here, because they have less room than this takes.
+            Family::Updates | Family::Copies => Absent::NoRoom,
             // In one part they are far larger than the memory for it.
             Family::NfcFiles => Absent::NotYet,
         }
     };
-    let ends = async {
-        if is_critical {
-            pending::<()>().await;
-        }
-        ending::begun().await;
-    };
-    match select(ends, serves).await {
+    match select(ending::begun(), serves).await {
         Either::First(()) => Absent::Ends,
         Either::Second(absent) => absent,
     }
@@ -179,12 +182,7 @@ async fn bring((code, drivers): (Code, &mut Drivers), wanted: Wanted) -> Absent 
 /// Takes archives apart for the command line and for programs. It is no command, so it goes on beside one.
 #[embassy_executor::task(name = "archives")]
 pub async fn take_apart(code: Code, unpacking: &'static Unpacking, mut desk: OwnDesk) {
-    const ROOM: usize = wait_room::size(unpack);
-    let brings = async || match WaitRoom::<ROOM>::new(code.arena) {
-        Some(mut room) => room.begin(|| unpack((code, unpacking), desk.card())).await,
-        None => Absent::NoRoom,
-    };
-    unpacking.keep(brings).await
+    unpacking.keep(async || in_room!(code.arena, unpack, (code, unpacking), desk.card())).await
 }
 
 async fn unpack((code, unpacking): (Code, &Unpacking), card: &dyn Card) -> Absent {
@@ -406,13 +404,45 @@ impl<'d> SubGhzTools<'d> {
     }
 }
 
-async fn updates(code: Code, drivers: &mut Drivers, wanted: Wanted) -> Absent {
-    if wanted.begins.is_none() {
-        return code.serve::<modules::Updates>(None).await;
+/// This one is in the program and not on the card: its code and the 37 KB for an archive are more than the arena has free
+/// while a cable is in use.
+async fn install(with: (Code, &mut Drivers), wanted: Wanted) -> Absent {
+    let calls = with.0.calls;
+    updates(with, wanted, async |drivers| -> Absent { serve_updates(calls, drivers).await }).await
+}
+
+async fn copies(with: (Code, &mut Drivers), wanted: Wanted) -> Absent {
+    let code = with.0;
+    updates(with, wanted, async |drivers| code.serve::<modules::Copies>(drivers).await).await
+}
+
+async fn updates(
+    (code, drivers): (Code, &mut Drivers),
+    wanted: Wanted,
+    does: impl AsyncFnOnce(Option<UpdateDrivers<'_>>) -> Absent,
+) -> Absent {
+    // Settings that come back would be of two times when they are cut.
+    let is_critical = wanted.begins == Some(Effect::Replaces);
+    let kind = if is_critical { Kind::Critical } else { Kind::Job };
+    let Some(_working) = ending::begin(kind) else { return Absent::Ends };
+    let serves = async {
+        if wanted.begins.is_none() {
+            return does(None).await;
+        }
+        let Some(mut space) = code.workspace() else { return Absent::NoRoom };
+        let device = drivers.updates.ports(drivers.desk.card());
+        does(Some(UpdateDrivers { device, offers: drivers.offer, space: &mut space })).await
+    };
+    let ends = async {
+        if is_critical {
+            pending::<()>().await;
+        }
+        ending::begun().await;
+    };
+    match select(ends, serves).await {
+        Either::First(()) => Absent::Ends,
+        Either::Second(absent) => absent,
     }
-    let Some(mut space) = code.workspace() else { return Absent::NoRoom };
-    let device = drivers.updates.ports(drivers.desk.card());
-    code.serve::<modules::Updates>(Some(UpdateDrivers { device, offers: drivers.offer, space: &mut space })).await
 }
 
 async fn bluetooth(code: Code, drivers: &mut Drivers) -> Absent {

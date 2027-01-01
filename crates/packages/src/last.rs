@@ -184,7 +184,7 @@ pub(crate) async fn fields(
     let mut text = [0; LONGEST];
     let count = card.read(&mut file, 0, &mut text).await?;
     let text = core::str::from_utf8(&text[..count]).unwrap_or_default();
-    for (key, value) in text.lines().filter_map(|line| line.split_once(": ")) {
+    for (key, value) in text.lines().filter_map(|line| line.split_once(':')) {
         each(key, value.trim());
     }
     Ok(true)

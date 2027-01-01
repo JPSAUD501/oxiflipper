@@ -19,10 +19,10 @@ use oxiflipper_design::{Key, Turn};
 use oxiflipper_operations::{
     Absent, BuzzerDrivers, Caller, Calls, ContactsDrivers, Family, Host, InfraredDrivers, InfraredLight, NfcDrivers,
     PinsDrivers, RfidDrivers, SubGhzDrivers, UnpackDrivers, Unpacking, UpdateDrivers, Wanted, serve_bluetooth,
-    serve_buzzer, serve_contacts, serve_infrared, serve_infrared_files, serve_infrared_universal, serve_nfc,
-    serve_nfc_files, serve_nfc_pages, serve_nfc_scan, serve_pins, serve_rfid, serve_rfid_acts, serve_rfid_raw,
-    serve_rfid_writes, serve_subghz, serve_subghz_chat, serve_subghz_files, serve_subghz_keys, serve_subghz_sends,
-    serve_unpacking, serve_updates,
+    serve_buzzer, serve_contacts, serve_copies, serve_infrared, serve_infrared_files, serve_infrared_universal,
+    serve_nfc, serve_nfc_files, serve_nfc_pages, serve_nfc_scan, serve_pins, serve_rfid, serve_rfid_acts,
+    serve_rfid_raw, serve_rfid_writes, serve_subghz, serve_subghz_chat, serve_subghz_files, serve_subghz_keys,
+    serve_subghz_sends, serve_unpacking, serve_updates,
 };
 use oxiflipper_packages::{Own, Ports};
 use oxiflipper_ports::{Clock, Desk, Slot, WakerSlot, serve};
@@ -300,13 +300,17 @@ async fn bring(room: &Room) {
                     }
                 }
                 Family::Bluetooth => serve_bluetooth(calls, room.tester.clone()).await,
-                Family::Updates => {
+                Family::Updates | Family::Copies => {
                     let mut space = Box::new(Workspace::new());
                     let Device { battery, machine, store, .. } = device;
                     let own = Own { store, chosen: store };
                     let device = Ports { card, clock, battery, machine, parts: &[], own };
                     let drivers = UpdateDrivers { device, offers: &room.offer, space: &mut space };
-                    serve_updates(calls, begins.map(|_| drivers)).await
+                    let drivers = begins.map(|_| drivers);
+                    match family {
+                        Family::Copies => serve_copies(calls, drivers).await,
+                        _ => serve_updates(calls, drivers).await,
+                    }
                 }
             }
         })
