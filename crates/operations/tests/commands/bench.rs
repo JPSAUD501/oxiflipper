@@ -22,8 +22,8 @@ use oxiflipper_operations::{
     InfraredLight, NfcDrivers, NfcFileDrivers, PinsDrivers, RfidDrivers, SubGhzDrivers, UnpackDrivers, Unpacking,
     UpdateDrivers, Wanted, serve_bluetooth, serve_buzzer, serve_contacts, serve_copies, serve_device, serve_files,
     serve_infrared, serve_infrared_files, serve_infrared_universal, serve_nfc, serve_nfc_files, serve_nfc_pages,
-    serve_nfc_scan, serve_pins, serve_rfid, serve_rfid_acts, serve_rfid_raw, serve_rfid_writes, serve_subghz,
-    serve_subghz_chat, serve_subghz_files, serve_subghz_keys, serve_subghz_sends, serve_unpacking, serve_updates,
+    serve_pins, serve_rfid, serve_rfid_acts, serve_rfid_raw, serve_rfid_writes, serve_subghz, serve_subghz_chat,
+    serve_subghz_files, serve_subghz_keys, serve_subghz_sends, serve_unpacking, serve_updates,
 };
 use oxiflipper_packages::{Own, Ports};
 use oxiflipper_ports::{self as ports, Clock, Desk, Slot, WakerSlot, serve};
@@ -311,12 +311,11 @@ async fn bring(room: &Room) {
                         }
                     }
                 }
-                Family::Nfc | Family::NfcScan | Family::NfcPages => {
+                Family::Nfc | Family::NfcPages => {
                     let near = device.near.clone();
                     let drivers = NfcDrivers { card, near, random, clock, ticks: clock.ticks() };
                     let drivers = begins.map(|_| drivers);
                     match family {
-                        Family::NfcScan => serve_nfc_scan(calls, drivers).await,
                         Family::NfcPages => serve_nfc_pages(calls, drivers).await,
                         _ => serve_nfc(calls, drivers).await,
                     }

@@ -60,11 +60,9 @@ pub enum Family {
     Pins,
     Bluetooth,
     Nfc,
-    /// The command of that area that asks a card for all that it is.
-    NfcScan,
     /// The one with the pages of an Ultralight.
     NfcPages,
-    /// The commands of that area with a card and its file.
+    /// The commands of that area that say what a card is, or have to do with its file.
     NfcFiles,
     /// The command that installs a package of a firmware.
     Updates,
@@ -108,9 +106,8 @@ impl Family {
             (Self::Subghz, _, Some("tx_from_file")) => Self::SubghzFiles,
             (Self::Subghz, _, Some("chat")) => Self::SubghzChat,
             (Self::Subghz, _, Some("encrypt_keeloq" | "encrypt_raw")) => Self::SubghzKeys,
-            (Self::Nfc, "scanner", _) => Self::NfcScan,
             (Self::Nfc, "mfu", _) => Self::NfcPages,
-            (Self::Nfc, "dump" | "emulate", _) => Self::NfcFiles,
+            (Self::Nfc, "scanner" | "dump" | "emulate", _) => Self::NfcFiles,
             (Self::Updates, _, Some("backup" | "restore")) => Self::Copies,
             _ => *family,
         })

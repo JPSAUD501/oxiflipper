@@ -10,11 +10,11 @@ use oxiflipper_design::Text;
 use oxiflipper_device::{
     Moment,
     nfc::{
-        self as commands, Answer, CardTrouble, Chosen, Counter, Counters, Exchange, Has, Kind, Nfc as Antenna,
-        NfcCommands, Protocol as Payloads, Run, Technology, Ultralight, Work as Asked,
+        self as commands, Answer, CardTrouble, Chosen, Counter, Counters, Exchange, Has, Nfc as Antenna, NfcCommands,
+        Protocol as Payloads, Run, Technology, Ultralight, Work as Asked,
     },
 };
-use oxiflipper_nfc::{Protocol, Scan, Trouble, blocks::Message};
+use oxiflipper_nfc::{Trouble, blocks::Message};
 use oxiflipper_ports::{Card, Clock, Files, Near, Random, Stop, Ticks};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_tags::Hearing;
@@ -34,8 +34,6 @@ type Station<'s> = station::Station<'s, Nfc, Heard>;
 
 /// How long a card can say nothing new before a command that waits for none gives up, in milliseconds.
 const PATIENCE: u64 = 2_000;
-/// The most kinds that a card is at once.
-const MOST_KINDS: usize = 8;
 
 /// What is done for a command with a card.
 #[allow(clippy::large_enum_variant, reason = "there is only one, and no heap for it")]
@@ -59,7 +57,6 @@ impl Does for Nfc {
 #[derive(Clone)]
 #[allow(clippy::large_enum_variant, reason = "it is looked at at once, and there is no heap for it")]
 enum Heard {
-    Speaks(Scan),
     Paged(Paged),
     Chip(Chip),
     Maker(Option<Text<48>>),
@@ -101,7 +98,6 @@ impl Sees {
 impl From<Its> for Heard {
     fn from(found: Its) -> Self {
         match found {
-            Its::Speaks(_, _, scan) => Self::Speaks(scan),
             Its::Paged(_, paged) => Self::Paged(paged),
             Its::Chip(chip) => Self::Chip(chip),
             Its::Maker(name) => Self::Maker(name),
@@ -145,15 +141,6 @@ pub async fn serve_nfc<N: Near>(calls: &Calls, drivers: Option<NfcDrivers<'_, N>
     serve::<N, commands::Talks>(calls, drivers, &line, works).await
 }
 
-/// The same for the one that asks any card for all that it is.
-pub async fn serve_nfc_scan<N: Near>(calls: &Calls, drivers: Option<NfcDrivers<'_, N>>) -> ! {
-    let works = async |work: &Nfc, _: Permits<'_>, ports: Ports<'_, &mut N>, stop: &Stop, tell: &Tell<'_, Its>| {
-        let Nfc::Job(Work::Scan { seconds }) = work else { return NOT_HERE };
-        area::typed_scan(*seconds, ports, stop, tell).await
-    };
-    serve::<N, commands::Scans>(calls, drivers, &line::Line::new(), works).await
-}
-
 /// The same for `mfu`, which knows the pages of a card. The card that it reads is here and not where the screens have theirs,
 /// which stays as it is.
 pub async fn serve_nfc_pages<N: Near>(calls: &Calls, drivers: Option<NfcDrivers<'_, N>>) -> ! {
@@ -188,7 +175,6 @@ async fn serve<N: Near, H: Has>(
 enum Stage {
     /// Nothing that comes to an end by itself.
     Free,
-    Scans,
     /// One question after the other. The field stays on between them.
     Talks,
     Page {
@@ -205,7 +191,6 @@ struct NfcDoor<'s> {
     /// None where a line is only read.
     clock: Option<&'s dyn Clock>,
     stage: Stage,
-    kinds: [Option<Kind>; MOST_KINDS],
     answer: Option<line::Answer>,
     /// The checksum of the answer is not for whoever asked.
     hides_check: bool,
@@ -223,7 +208,6 @@ impl<'s> NfcDoor<'s> {
             line,
             clock,
             stage: Stage::Free,
-            kinds: [None; MOST_KINDS],
             answer: None,
             hides_check: false,
             page: [0; 4],
@@ -271,10 +255,6 @@ impl<'s> NfcDoor<'s> {
 
     fn hear(&mut self, heard: Heard) -> Option<Result<(), CardTrouble>> {
         Some(match heard {
-            Heard::Speaks(scan) => {
-                self.kinds = kinds_of(&scan);
-                Ok(())
-            }
             Heard::Paged(paged) => self.turn_page(paged),
             Heard::Chip(chip) => {
                 self.chip = Some(chip);
@@ -301,56 +281,6 @@ impl<'s> NfcDoor<'s> {
             Paged::Nobody => Err(CardTrouble::NotPresent),
             Paged::Over(_) | Paged::Another | Paged::OtherKind | Paged::Unclear => Err(CardTrouble::Protocol),
         }
-    }
-}
-
-/// What can read a card, the one that says the most first.
-fn kinds_of(scan: &Scan) -> [Option<Kind>; MOST_KINDS] {
-    let mut kinds = [None; MOST_KINDS];
-    for kind in scan.found().map(kind_of) {
-        if !kinds.contains(&Some(kind))
-            && let Some(place) = kinds.iter_mut().find(|place| place.is_none())
-        {
-            *place = Some(kind);
-        }
-    }
-    kinds
-}
-
-/// What a card is for a command. Those that this firmware does not read are what they stand on.
-const fn kind_of(protocol: Protocol) -> Kind {
-    match protocol {
-        Protocol::Iso14443_3a | Protocol::Classic => Kind::Iso14443_3a,
-        Protocol::Iso14443_3b => Kind::Iso14443_3b,
-        Protocol::Iso14443_4a | Protocol::Plus => Kind::Iso14443_4a,
-        Protocol::Iso14443_4b => Kind::Iso14443_4b,
-        Protocol::Iso15693_3 => Kind::Iso15693_3,
-        Protocol::Felica => Kind::Felica,
-        Protocol::Ultralight => Kind::Ultralight,
-        Protocol::Desfire => Kind::Desfire,
-        Protocol::Slix => Kind::Slix,
-        Protocol::St25tb => Kind::St25tb,
-        Protocol::Ntag4xx => Kind::Ntag4xx,
-        Protocol::Type4 => Kind::Type4,
-        Protocol::Emv => Kind::Emv,
-    }
-}
-
-const fn ways_of(kind: Kind) -> As {
-    match kind {
-        Kind::Iso14443_3a => As::A,
-        Kind::Iso14443_3b => As::B,
-        Kind::Iso14443_4a => As::BlocksA,
-        Kind::Iso14443_4b => As::BlocksB,
-        Kind::Iso15693_3 => As::V,
-        Kind::Felica => As::Felica,
-        Kind::Ultralight => As::Ultralight,
-        Kind::Desfire => As::Desfire,
-        Kind::Slix => As::Slix,
-        Kind::St25tb => As::St25tb,
-        Kind::Ntag4xx => As::Ntag4xx,
-        Kind::Type4 => As::Type4,
-        Kind::Emv => As::Bank,
     }
 }
 
@@ -447,10 +377,6 @@ impl Antenna for NfcDoor<'_> {
         self.station.finish().await;
         match work {
             Asked::Field => self.go_on(Stage::Free, Work::Field),
-            Asked::Scan => {
-                (self.kinds, self.sees) = ([None; MOST_KINDS], Sees::Nobody);
-                self.go_on(Stage::Scans, Work::Scan { seconds: 0 });
-            }
             Asked::ReadPage(page) => {
                 self.go_on(Stage::Page { writes: false }, Work::Page { page, write: None, seconds: 1 });
             }
@@ -463,7 +389,7 @@ impl Antenna for NfcDoor<'_> {
                 (self.chip, self.sees, self.since) = (None, Sees::Nobody, self.now());
                 self.go_on(Stage::Chip, Work::read(As::Ultralight));
             }
-            Asked::Dump(..) | Asked::Save(_) | Asked::Open(_) | Asked::Emulate(_) => {
+            Asked::Scan | Asked::Dump(..) | Asked::Save(_) | Asked::Open(_) | Asked::Emulate(_) => {
                 self.station.failed(NOT_HERE);
             }
             Asked::Exchange(_) | Asked::Detect(_) | Asked::Send(..) => {}
@@ -498,16 +424,12 @@ impl Antenna for NfcDoor<'_> {
     }
 
     fn why_late(&self) -> CardTrouble {
-        if self.stage == Stage::Scans { CardTrouble::Timeout } else { self.sees.trouble() }
+        self.sees.trouble()
     }
 
     async fn stop(&mut self) {
         self.stage = Stage::Free;
         self.station.finish().await;
-    }
-
-    fn found(&self, number: usize) -> Option<Kind> {
-        *self.kinds.get(number)?
     }
 
     fn answer(&self) -> Answer<'_> {

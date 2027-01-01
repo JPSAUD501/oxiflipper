@@ -37,7 +37,9 @@ pub trait Nfc {
 
     /// By number, what [`Work::Scan`] found, the one that says the most first. It is known until other work starts, or
     /// [`Nfc::stop`].
-    fn found(&self, number: usize) -> Option<Kind>;
+    fn found(&self, _: usize) -> Option<Kind> {
+        None
+    }
     fn answer(&self) -> Answer<'_> {
         Answer { card: None, check: None, bytes: &[] }
     }
@@ -622,27 +624,19 @@ pub struct NfcCommands<N, H = All> {
 
 /// Which of the commands are there. What only the others do stays out of a program that has a part of them.
 pub trait Has {
-    /// `scanner`.
-    const SCANS: bool = false;
     /// `field`, `raw` and `apdu`.
     const TALKS: bool = false;
     /// `mfu`.
     const PAGES: bool = false;
-    /// `dump` and `emulate`.
+    /// `scanner`, `dump` and `emulate`.
     const FILES: bool = false;
 }
 
 pub struct All;
 impl Has for All {
-    const SCANS: bool = true;
     const TALKS: bool = true;
     const PAGES: bool = true;
     const FILES: bool = true;
-}
-
-pub struct Scans;
-impl Has for Scans {
-    const SCANS: bool = true;
 }
 
 pub struct Talks;
@@ -1387,7 +1381,7 @@ impl<N: Nfc, H: Has> Commands for NfcCommands<N, H> {
                 return self.end().await;
             }
             Run::Field { is_on } => only!(H::TALKS, self.field(is_on, around.page)),
-            Run::Scan { as_tree, is_on } => only!(H::SCANS, self.scan(*as_tree, is_on, now, around.page)),
+            Run::Scan { as_tree, is_on } => only!(H::FILES, self.scan(*as_tree, is_on, now, around.page)),
             Run::Emulate { path, step } => only!(H::FILES, self.emulate(path.text(), step, now, around.page)),
             Run::Dump { path, kind, key, timeout, step } => {
                 only!(H::FILES, self.dump(path, kind, *key, *timeout, step, around))

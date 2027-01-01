@@ -12,8 +12,8 @@ use oxiflipper_operations::{
     BuzzerDrivers, Calls, ContactsDrivers, InfraredDrivers, NfcDrivers, NfcFileDrivers, PinsDrivers, RfidDrivers,
     SubGhzDrivers, UnpackDrivers, UpdateDrivers, serve_bluetooth, serve_buzzer, serve_contacts, serve_copies,
     serve_infrared, serve_infrared_files, serve_infrared_universal, serve_nfc, serve_nfc_files, serve_nfc_pages,
-    serve_nfc_scan, serve_pins, serve_rfid, serve_rfid_acts, serve_rfid_raw, serve_rfid_writes, serve_subghz,
-    serve_subghz_chat, serve_subghz_files, serve_subghz_keys, serve_subghz_sends, serve_unpacking,
+    serve_pins, serve_rfid, serve_rfid_acts, serve_rfid_raw, serve_rfid_writes, serve_subghz, serve_subghz_chat,
+    serve_subghz_files, serve_subghz_keys, serve_subghz_sends, serve_unpacking,
 };
 use oxiflipper_ui::Ending;
 
@@ -121,7 +121,6 @@ kits! {
     }
     NfcKit, for<'d> Option<NfcDrivers<'d, LentAntenna<'d>>> {
         Nfc, "nfc-commands.mod", serve_nfc;
-        NfcScan, "nfc-scan-commands.mod", serve_nfc_scan;
         NfcPages, "nfc-pages-commands.mod", serve_nfc_pages;
     }
     /// Its command leaves when a part below has to do something, and comes again after that.

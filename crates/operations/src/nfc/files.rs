@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The commands that put a card in a file, and act as the one in a file.
+//! The commands that ask a card what it is, put one in a file, and act as the one in a file.
 //!
 //! What they do with a card is far larger than what they say about it, and there is no memory for both at once. So they
 //! take turns: a command that wants something done leaves its [`CardDesk`] behind, with all that it knows, and it is
@@ -12,6 +12,7 @@ use core::task::{Context, Poll};
 
 use embassy_futures::select::select;
 use oxiflipper_app::{Hears, Progress, Tell};
+use oxiflipper_area_nfc::As;
 use oxiflipper_area_nfc::{
     self as area, Found as Its, Held, Method, Risk, Room, Secret, Source, Unlocked, Wants, Work, parts::typed::Typed,
 };
@@ -21,15 +22,19 @@ use oxiflipper_device::{
     Moment,
     nfc::{self as commands, CardKey, CardTrouble, Kind, NfcCommands, NotLoaded, Place, Run, Work as Asked},
 };
+use oxiflipper_nfc::{Protocol, Scan};
 use oxiflipper_ports::{Card, Clock, Files, Stop};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Ending, Language, Permit, Work as _};
 
-use super::{MOST_KINDS, NOT_HERE, Sees, kinds_of, moment, ways_of};
+use super::{NOT_HERE, Sees, moment};
 use crate::{
     Calls,
     taking::{Jobs, Taking},
 };
+
+/// The most kinds that a card is at once.
+const MOST_KINDS: usize = 8;
 
 /// What stays of such a command while something is done for it.
 #[derive(Default)]
@@ -338,6 +343,56 @@ impl commands::Nfc for Door<'_> {
             (None, Some(card)) => kind_in_file(card).ok_or(NotLoaded::BadFile),
             _ => Err(NotLoaded::BadFile),
         }
+    }
+}
+
+/// What can read a card, the one that says the most first.
+fn kinds_of(scan: &Scan) -> [Option<Kind>; MOST_KINDS] {
+    let mut kinds = [None; MOST_KINDS];
+    for kind in scan.found().map(kind_of) {
+        if !kinds.contains(&Some(kind))
+            && let Some(place) = kinds.iter_mut().find(|place| place.is_none())
+        {
+            *place = Some(kind);
+        }
+    }
+    kinds
+}
+
+/// What a card is for a command. Those that this firmware does not read are what they stand on.
+const fn kind_of(protocol: Protocol) -> Kind {
+    match protocol {
+        Protocol::Iso14443_3a | Protocol::Classic => Kind::Iso14443_3a,
+        Protocol::Iso14443_3b => Kind::Iso14443_3b,
+        Protocol::Iso14443_4a | Protocol::Plus => Kind::Iso14443_4a,
+        Protocol::Iso14443_4b => Kind::Iso14443_4b,
+        Protocol::Iso15693_3 => Kind::Iso15693_3,
+        Protocol::Felica => Kind::Felica,
+        Protocol::Ultralight => Kind::Ultralight,
+        Protocol::Desfire => Kind::Desfire,
+        Protocol::Slix => Kind::Slix,
+        Protocol::St25tb => Kind::St25tb,
+        Protocol::Ntag4xx => Kind::Ntag4xx,
+        Protocol::Type4 => Kind::Type4,
+        Protocol::Emv => Kind::Emv,
+    }
+}
+
+const fn ways_of(kind: Kind) -> As {
+    match kind {
+        Kind::Iso14443_3a => As::A,
+        Kind::Iso14443_3b => As::B,
+        Kind::Iso14443_4a => As::BlocksA,
+        Kind::Iso14443_4b => As::BlocksB,
+        Kind::Iso15693_3 => As::V,
+        Kind::Felica => As::Felica,
+        Kind::Ultralight => As::Ultralight,
+        Kind::Desfire => As::Desfire,
+        Kind::Slix => As::Slix,
+        Kind::St25tb => As::St25tb,
+        Kind::Ntag4xx => As::Ntag4xx,
+        Kind::Type4 => As::Type4,
+        Kind::Emv => As::Bank,
     }
 }
 

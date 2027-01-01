@@ -3,12 +3,12 @@
 //! What the works of each area get from the drivers. The code of most of them is on the card, so here are only its ports
 //! and what goes on beside it. The areas whose works are in the flash are called at the end.
 
-use core::{array, cell::Cell, future::pending, mem::MaybeUninit, pin::pin};
+use core::{array, future::pending, mem::MaybeUninit, pin::pin};
 
 use embassy_futures::select::{Either, select};
 use oxiflipper_app::{Changes, Hears, Tell};
 use oxiflipper_area_ibutton::Shelf as KeyShelf;
-use oxiflipper_area_infrared::{Light, Out};
+use oxiflipper_area_infrared::Out;
 use oxiflipper_firmware_modules::{
     BadusbPorts, ComputerPorts, FilesPorts, FindPorts, IbuttonPorts, InfraredPorts, Job, LoginChip, LoginPorts,
     LookPorts, ModsPorts, NfcPorts, PinsPorts, RfidPorts, SubghzPorts, UpdatePorts, Works,
@@ -38,25 +38,18 @@ use crate::{
         sets::{self, Lacks},
     },
     ports::{
-        antenna::Antenna,
         backlight::Backlight,
         bridge::Wired,
         clock::Ticking,
         codes::Codes,
-        coil::{self, RfidCoil},
-        contact::IButton,
         curve::Curve,
-        ear::InfraredEar,
         ears::Ears,
-        emitter::{InfraredLight, Lamp, ModulePin},
         files::{OwnDesk, turn},
         given::Given,
         gps::Receiver,
         key_cable::{KeyCable, packets},
-        key_pins::KeyPins,
         makers::{BlockByBlock, MakersKey},
         modules::Plugged,
-        near,
         pins::Kept,
         power,
         radio::{
@@ -77,7 +70,7 @@ use crate::{
         subghz,
     },
     shared::Shared,
-    signals::{self, Comparator, Dma, Lane, Rings, ibutton::Wire},
+    signals::{Comparator, Dma, Lane, Rings},
     slips::Work,
 };
 

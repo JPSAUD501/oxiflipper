@@ -284,12 +284,6 @@ pub async fn converse<N: Near>(
     ending(line::converse(&mut air, line).await.map(|never| match never {}), tell).await
 }
 
-/// Asks a card for all that it is, for a command. What it reads for that is only here.
-pub async fn typed_scan<N: Near>(seconds: u32, mut ports: Ports<'_, N>, stop: &Stop, tell: &Tell<'_, Found>) -> Ending {
-    let mut air = Air { near: &mut ports.near, clock: ports.clock, ticks: ports.ticks, stop, tell };
-    ending(scan(&mut air, seconds, &mut Dump::Nothing).await, tell).await
-}
-
 async fn scan<N: Near>(air: &mut Air<'_, N>, seconds: u32, dump: &mut Dump) -> Result<(), Trouble> {
     let found = match raw::scan(air, seconds, dump).await? {
         Some((text, lines, scan)) => Found::Speaks(lines, text, scan),

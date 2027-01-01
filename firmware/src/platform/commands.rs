@@ -199,7 +199,6 @@ const fn part(family: Family) -> Option<(&'static str, Of)> {
         Family::RfidRaw => (modules::RfidRaw::FILE, Of::Rfid),
         Family::Ibutton => (modules::Ibutton::FILE, Of::Ibutton),
         Family::Nfc => (modules::Nfc::FILE, Of::Nfc),
-        Family::NfcScan => (modules::NfcScan::FILE, Of::Nfc),
         Family::NfcPages => (modules::NfcPages::FILE, Of::Nfc),
         Family::Buzzer => (modules::Buzzer::FILE, Of::Buzzer),
         Family::Pins => (modules::Pins::FILE, Of::Pins),
