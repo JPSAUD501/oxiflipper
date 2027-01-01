@@ -11,8 +11,9 @@ use oxiflipper_app_air::{AppAir, Next, Room as AirRoom, Space};
 use oxiflipper_app_bluetooth::Who;
 use oxiflipper_app_cable::{AppComputer, AppLeader, NEWS};
 use oxiflipper_app_cards::{AppCards, Memory, Room as CardsRoom};
-use oxiflipper_app_nfc::{Desk, Held, Room as NfcRoom, Worker};
+use oxiflipper_app_nfc::Desk;
 use oxiflipper_calls::{Writer, answer_bluetooth, put_news};
+use oxiflipper_kit::nfc::Frame;
 use oxiflipper_ports::Files;
 use oxiflipper_sandbox::Drivers;
 
@@ -74,7 +75,7 @@ async fn drivers(world: &'static World) {
             }
         )*};
     }
-    each!(air(world, handed(), handed()), cards(world, handed()), nfc(world, handed()), wires(world));
+    each!(air(world, handed(), handed()), cards(world, handed()), nfc(world), wires(world));
     each!(computer(world), bluetooth(world));
 }
 
@@ -83,10 +84,8 @@ async fn ask(mut drivers: impl Drivers) {
     let mut answer = [0; 256];
     let to = &mut Writer::new(&mut answer);
     loop {
-        let mut into = [0; 256];
         black_box(drivers.air(handed(), to).await.is_ok());
         black_box(drivers.nfc(handed()).await.is_ok());
-        black_box(drivers.nfc_exchange(handed(), handed(), &mut into).await.is_ok());
         black_box(drivers.nfc_step(handed(), handed()).await.is_ok());
         black_box(drivers.rfid(handed()).await.is_ok());
         black_box(drivers.contact_key(handed()).await.is_ok());
@@ -154,14 +153,12 @@ async fn cards(world: &'static World, card: &'static OwnDeskOfApp) {
 /// The desk of the app, for as long as the device is on.
 pub struct OwnDeskOfApp(&'static dyn oxiflipper_ports::Card);
 
-async fn nfc(world: &'static World, mut card: OwnDesk) {
+async fn nfc(world: &'static World) {
     let World { shared, arena, random, .. } = *world;
     let Some(rings) = rings::<EDGES>(arena) else { return };
-    let Some(held) = lasting(arena, Held::new) else { return };
     let desk = Desk::new();
-    let worker = Worker::new(&desk, held, card.card(), &Ticking, random);
     let news = async {
-        let mut room = NfcRoom::new();
+        let mut room = Frame::new();
         loop {
             black_box(desk.news(&mut room).await);
             match handed::<u8>() {
@@ -174,7 +171,7 @@ async fn nfc(world: &'static World, mut card: OwnDesk) {
             }
         }
     };
-    select3(ask(desk.port()), app_nfc::serve(&desk, worker, &shared.bench, rings, random), news).await;
+    select3(ask(desk.port()), app_nfc::serve(&desk, &shared.bench, rings, random), news).await;
 }
 
 async fn wires(world: &'static World) {
@@ -221,7 +218,6 @@ async fn computer(world: &'static World) {
     };
     // Whoever is at the computer, over the console or a session of the link.
     let others = async {
-        let mut into = [0; 256];
         if let Some(session) = desks.session.look() {
             black_box((session.read(&mut into).await, session.write(handed()).await));
         }

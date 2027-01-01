@@ -8,20 +8,21 @@ use core::{
 
 use oxiflipper_calls::{
     Bad, Computer, Crosses, KeyUse, NfcRequest, OnAir, OnBluetooth, REQUEST, Request, Rest, RfidUse, UsbRoleBytes,
-    Wave, Ways, WireUse, Wired, Writer, put_answer, read_ntag,
+    Wave, Ways, WireUse, Wired, Writer, put_answer,
 };
 use oxiflipper_design::Line;
 use oxiflipper_kit::{
-    Came, KeyRole, LONGEST_COMMAND, Part, Refusal, Role, UsbRole,
-    nfc::{Frame, Listen, Send, Step},
+    Came, KeyRole, Part, Refusal, UsbRole,
+    nfc::{Frame, Listen, Send, Step, Weight},
 };
 
 use crate::{
     cage::Cage,
-    drivers::{Cards, Drivers},
+    drivers::Drivers,
     files::Files,
     guard::{Guard, Press},
     guest::{End, give},
+    rules::nfc::NfcUse,
 };
 
 /// See [`Hardware::keep_sending`](oxiflipper_kit::Hardware::keep_sending).
@@ -81,10 +82,7 @@ pub(crate) async fn act<H: Drivers>(
         }
         Request::KeepSending(part) => only!(H::CAN.sends(), at.keep_sending(press, part))?,
         Request::OnAir(ask) => only!(H::CAN.air, at.air(press, ask))?,
-        Request::Nfc(ask) if const { matches!(H::CAN.nfc, Cards::All) } => {
-            only!(matches!(H::CAN.nfc, Cards::All), at.nfc(press, ask))?
-        }
-        Request::Nfc(ask) => only!(matches!(H::CAN.nfc, Cards::Ntag), at.be_ntag(press, ask))?,
+        Request::Nfc(ask) => only!(H::CAN.nfc, at.nfc(press, ask))?,
         Request::Rfid(ask) => only!(H::CAN.rfid, at.rfid(press, ask))?,
         Request::ContactKey(ask) => only!(H::CAN.contact_key, at.contact_key(press, ask))?,
         Request::Wired(ask) => only!(H::CAN.wired, at.wired(press, ask))?,
@@ -130,18 +128,47 @@ impl<F: Files, H: Drivers> Desk<'_, '_, F, H> {
 
     async fn nfc(self, press: impl FnOnce() -> Press, ask: Rest<'_>) -> Done {
         let ask = open(ask)?;
+        let mut frame = Frame::new();
+        let step = match ask {
+            NfcRequest::Send { technology, frame: wave, gap, within, receive } => {
+                wave.put_in(&mut frame);
+                Step::Send(Send { technology, frame: &frame, gap, listen: Listen { within, receive } })
+            }
+            NfcRequest::Reset(time) => Step::Reset(time),
+            _ => Step::Over,
+        };
+        let weight = match &step {
+            Step::Send(send) => self.guard.tag.weigh(send.technology, send.frame),
+            _ => Weight::Looks,
+        };
+        let ask = NfcUse { ask, weight };
         if let Err(refusal) = self.guard.check(&ask, press) {
             return Ok(Err(refusal));
         }
-        Ok(nfc(self.files, self.drivers, ask, self.to).await.inspect(|()| self.guard.done(&ask)))
-    }
-
-    async fn be_ntag(self, press: impl FnOnce() -> Press, ask: Rest<'_>) -> Done {
-        let Some(ask) = read_ntag(ask).map(NfcRequest::Be) else { return Ok(Err(Refusal::NotPossible)) };
-        if let Err(refusal) = self.guard.check(&ask, press) {
-            return Ok(Err(refusal));
+        if let Step::Over = step {
+            return Ok(self.drivers.nfc(ask.ask).await.inspect(|()| self.guard.done(&ask)));
         }
-        Ok(self.drivers.nfc(ask).await.inspect(|()| self.guard.done(&ask)))
+        let mut heard = Frame::new();
+        let came = match self.drivers.nfc_step(step, &mut heard).await {
+            Ok(came) => came,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        self.guard.done(&ask);
+        if let NfcRequest::Send { technology, .. } = ask.ask {
+            self.guard.tag.heard(technology, &frame, &heard);
+        }
+        match came {
+            Came::Frame | Came::Collision { .. } => match Wave::new(&heard) {
+                Some(wave) => {
+                    self.to.put(came);
+                    self.to.put(wave);
+                }
+                // More came than a frame can have.
+                None => self.to.put(Came::Broken),
+            },
+            came => self.to.put(came),
+        }
+        Ok(Ok(()))
     }
 
     async fn rfid(self, press: impl FnOnce() -> Press, ask: Rest<'_>) -> Done {
@@ -268,49 +295,4 @@ async fn contact_key(files: &mut impl Files, drivers: &mut impl Drivers, ask: Ke
         ask => ask,
     };
     drivers.contact_key(ask).await
-}
-
-async fn nfc(
-    files: &mut impl Files,
-    drivers: &mut impl Drivers,
-    ask: NfcRequest<'_>,
-    to: &mut Writer<'_>,
-) -> Result<(), Refusal> {
-    let whole = &mut Line::default();
-    let mut frame = Frame::new();
-    let step = match ask {
-        NfcRequest::Exchange { layer, say, most } => {
-            let mut bytes = [0; LONGEST_COMMAND];
-            let room = &mut bytes[..usize::from(most).min(LONGEST_COMMAND)];
-            let count = drivers.nfc_exchange(layer, say, room).await?;
-            to.put(room.get(..count).ok_or(Refusal::Broken)?);
-            return Ok(());
-        }
-        NfcRequest::Send { technology, frame: wave, gap, within, receive } => {
-            wave.put_in(&mut frame);
-            Step::Send(Send { technology, frame: &frame, gap, listen: Listen { within, receive } })
-        }
-        NfcRequest::Reset(time) => Step::Reset(time),
-        NfcRequest::Save(file) => return drivers.nfc(NfcRequest::Save(place(files, file, true, whole).await?)).await,
-        NfcRequest::Write(file) => {
-            return drivers.nfc(NfcRequest::Write(place(files, file, false, whole).await?)).await;
-        }
-        NfcRequest::Be(Role::File(file)) => {
-            return drivers.nfc(NfcRequest::Be(Role::File(place(files, file, false, whole).await?))).await;
-        }
-        ask => return drivers.nfc(ask).await,
-    };
-    let mut heard = Frame::new();
-    match drivers.nfc_step(step, &mut heard).await? {
-        came @ (Came::Frame | Came::Collision { .. }) => match Wave::new(&heard) {
-            Some(wave) => {
-                to.put(came);
-                to.put(wave);
-            }
-            // More came than a frame can have.
-            None => to.put(Came::Broken),
-        },
-        came => to.put(came),
-    }
-    Ok(())
 }

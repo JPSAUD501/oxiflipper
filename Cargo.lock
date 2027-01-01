@@ -1957,22 +1957,10 @@ dependencies = [
  "embassy-futures",
  "embassy-sync",
  "oxiflipper-calls",
- "oxiflipper-desfire",
- "oxiflipper-design",
- "oxiflipper-emv",
- "oxiflipper-felica",
- "oxiflipper-files",
- "oxiflipper-iso15693",
  "oxiflipper-kit",
- "oxiflipper-nfc",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-sandbox",
- "oxiflipper-slix",
- "oxiflipper-st25tb",
- "oxiflipper-storage",
- "oxiflipper-type4",
- "oxiflipper-ultralight",
 ]
 
 [[package]]
@@ -3174,6 +3162,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-hash",
  "oxiflipper-kit",
+ "oxiflipper-kit-nfc",
  "oxiflipper-program",
 ]
 
@@ -3838,6 +3827,24 @@ dependencies = [
  "oxiflipper-storage",
  "oxiflipper-subghz",
  "oxiflipper-terminal",
+]
+
+[[package]]
+name = "oxiflipper-kit-nfc"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-desfire",
+ "oxiflipper-design",
+ "oxiflipper-emv",
+ "oxiflipper-felica",
+ "oxiflipper-files",
+ "oxiflipper-iso15693",
+ "oxiflipper-kit",
+ "oxiflipper-slix",
+ "oxiflipper-st25tb",
+ "oxiflipper-stage",
+ "oxiflipper-type4",
+ "oxiflipper-ultralight",
 ]
 
 [[package]]

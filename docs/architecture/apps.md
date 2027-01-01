@@ -269,18 +269,17 @@ hardware.subghz().press_file("/ext/subghz/Gate.sub", Key::Up, Step::By(1), Radio
 hardware.subghz().listen_for_packets(&Tuning::new(433_920_000, Preset::GFSK_9K99))?;
 hardware.subghz().send_made(&Tuning::new(433_920_000, Preset::Am650), Lasts::UntilStopped)?; // then App::pulses
 hardware.subghz().mirror(Some(Pin::C3))?; // for a logic analyzer
-// NFC: News::Card, News::Asked, News::Field
-hardware.nfc().read(&[Family::Ultralight])?;
-hardware.nfc().talk(Technology::A)?; // then, for each News::Card:
-let count = hardware.nfc().exchange(Layer::Command, &SELECT, &mut answer)?;
-hardware.nfc().be(Role::File("/ext/nfc/Badge.nfc"))?;
-hardware.nfc().be(Role::Ntag { id, memory: &message })?;
-// NFC, frame by frame. A reader of ours or of the app: News::Ended when Back ends it
-hardware.nfc().be_reader()?; // and from then on, without a key:
+// NFC, frame by frame: look without a key, or be a reader with one. News::Ended when Back ends it
+hardware.nfc().look()?;
 while !hardware.nfc().run(&mut reader)? {}
 // A card of its own: News::Chosen, News::Frame, News::Field
-hardware.nfc().be(Role::Frames(Front::A(identity)))?;
+hardware.nfc().be(Front::A(identity))?;
 hardware.nfc().prepare(&[0x30, 4], Some(&page))?;
+// Whole cards, with the library that is in the package of the app
+type Cards = oxiflipper_kit_nfc::Cards<{ families(&[Family::Ultralight]) }>;
+if let Some(Seen::Card { card, .. }) = cards.look(hardware.nfc(), &mut progress)? { cards.save(files, "Badge.nfc")?; }
+cards.act(hardware.nfc())?; // and then cards.news for each News
+be_ntag(hardware.nfc(), id, &message)?;
 // 125 kHz: News::Tag, News::Tried for each try at a blank. Contact keys: News::ContactKey, News::Served
 hardware.rfid().write(&card)?;
 hardware.rfid().record("Badge.ask.raw", Demodulation::Ask.field())?;
@@ -339,9 +338,11 @@ hardware.leader().answer(Ok(()))?;
 
 To hold the charge back is `Glow::holding_charge`, with the light.
 
-**An app that is a reader brings a program, and not calls for each step.** Momentum's apps ask its library to choose a card, to wake it, to send some bits, and to wait in between. Here all of that is a [`Reader`](../../protocols/nfc/src/radio.rs): it says what to send, when, and until when to listen, and is told what came. `Nfc::run` lets one talk. The readers of the firmware are in `kit` too, so an app reads an ST25TB, or a FeliCa Lite and a SLIX with the key that the person typed, without a line about frames. The driver keeps the gap that a reader asks for as the least, and a card minds no more than that. An app hears how a step ended, and not when the radio began to send or to hear, because there is nothing to do at that moment. How long the receiver is deaf after a question is for the driver, which knows the chip.
+**An app that is a reader brings a program, and not calls for each step.** Momentum's apps ask its library to choose a card, to wake it, to send some bits, and to wait in between. Here all of that is a [`Reader`](../../protocols/nfc/src/radio.rs): it says what to send, when, and until when to listen, and is told what came. `Nfc::run` lets one talk. The readers of each family are crates of their own, so an app reads an ST25TB, or a FeliCa Lite and a SLIX with the key that the person typed, without a line about frames. The driver keeps the gap that a reader asks for as the least, and a card minds no more than that. An app hears how a step ended, and not when the radio began to send or to hear, because there is nothing to do at that moment. How long the receiver is deaf after a question is for the driver, which knows the chip.
 
-**A card that an app makes up has its answers ready before it is asked.** A reader waits for less than a tenth of a millisecond in type A. That is over before an app hears of the question, also one that is built in. So `Nfc::prepare` says what the answer is to all that starts with some bytes, and an app that hears `News::Frame` gets ready for the next time. What needs the question to work out the answer, such as a login, is only for `Role::Program`, whose card can ask the reader to wait. When an answer starts is not for the app either: the standards say it, and the device keeps to them. The card goes to sleep when the reader says so, and an app that wants to be nobody any more stops it. A card of type B cannot be made at all, because the chip does not hear its readers.
+**A card that an app makes up has its answers ready before it is asked.** A reader waits for less than a tenth of a millisecond in type A. That is over before an app hears of the question, also one that is built in. So `Nfc::prepare` says what the answer is to all that starts with some bytes, and an app that hears `News::Frame` gets ready for the next time. A memory is ready as a whole, with `prepare_pages` and `prepare_blocks`, and what is read of it is no news to the app, because there is nothing to do. What needs the question to work out the answer is ready with `prepare_once` when the reader asks again, and [`Program`](../../crates/kit-nfc/src/program.rs) is a card of ISO 14443-4, which can ask the reader to wait. When an answer starts is not for the app either: the standards say it, and the device keeps to them. The card goes to sleep when the reader says so, and an app that wants to be nobody any more stops it. A card of type B cannot be made at all, because the chip does not hear its readers.
+
+**Whole cards are a library in the package, and not a driver in the firmware.** [`kit-nfc`](../../crates/kit-nfc/src/lib.rs) finds a card, reads it, writes it, keeps it in the files of the Flipper and is it, and [`be_ntag`](../../crates/kit/src/hardware/ntag.rs) is the small one for a tag with a message. As a driver it took 146 KB of flash from everybody, also from who has no such app. An app names its families when it is built, because all of them together do not fit in the memory that an app may take. Nothing in it waits: it looks at the air once for each call, and the app calls it again when it is woken. What a reader writes is in the memory of the app, and the app says whether that goes to the file.
 
 **An app explains a card without being open.** It names the families in `App::EXPLAINS`, which are in its package too. When one of them was read, the device gives `App::explain` the file and shows the facts that it says with the card. An app that does not know the card says nothing, and then the next one is asked, in the order of the list. The first that says something is the only one, so two that know the same city do not say it twice. This is what the parsers of Momentum are on its SD card. The difference is that it is an app as all others: the person allowed it, it runs in the sandbox, and it has nothing of the hardware meanwhile. One that has to ask the card for more does that open, as a reader.
 

@@ -7,9 +7,9 @@ use crate::plain;
 
 use oxiflipper_design::{Fact, Key};
 use oxiflipper_kit::{
-    App, Ban, Change, Family, Language, News, Part, Refusal, Right, Rights, Role, Scene, With,
+    App, Ban, Change, Family, Language, News, Part, Refusal, Right, Rights, Scene, With,
     cards::{felica, iso15693, slix, st25tb},
-    nfc::{self, Frame, Front, Heard, Reader as _, Session, Step, Technology, Trouble, a},
+    nfc::{self, Frame, Front, Technology, Trouble, a},
 };
 use oxiflipper_stage::{Slot, Stage, explain};
 use plain::{Does, stage};
@@ -116,6 +116,47 @@ fn a_secret_of_the_person_reads_the_card_that_it_is_for() {
     assert_eq!(stage.app().0.slix, Some(Ok(Some(PASSWORD))));
 }
 
+/// Up only looks, and OK is a reader. Each of them then reads a tag, writes to it and locks it.
+#[derive(Default)]
+struct Locks {
+    asked: Vec<Result<(), Refusal>>,
+}
+
+impl Does for Locks {
+    const RIGHTS: Rights = Rights::NONE.with(Right::Card);
+
+    fn open(_with: &mut With<'_>) -> Self {
+        Self::default()
+    }
+
+    fn key(&mut self, key: Key, with: &mut With<'_>) {
+        let nfc = with.hardware.nfc();
+        let begun = match key {
+            Key::Up => nfc.look(),
+            Key::Ok => nfc.be_reader(),
+            _ => Ok(()),
+        };
+        assert_eq!(begun, Ok(()));
+        for page in [[0x30, 4, 0, 0, 0, 0, 0, 0], [0xA2, 9, 0, 0, 0, 0, 0, 0], [0xA2, 2, 0, 0, 0xFF, 0xFF, 0, 0]] {
+            let length = if page[0] == 0x30 { 4 } else { 8 };
+            let listen = nfc::Listen { within: nfc::Cycles(0), receive: nfc::Receive::Checked };
+            let frame = &frame(&page[..length]);
+            let send = nfc::Send { technology: Technology::A, frame, gap: nfc::Cycles(0), listen };
+            self.asked.push(nfc.step(nfc::Step::Send(send), &mut Frame::new()).map(|_| ()));
+        }
+    }
+}
+
+#[test]
+fn what_an_app_says_to_a_card_takes_what_it_does_to_it() {
+    let no_key = Err(Refusal::NotAllowed(Ban::Key));
+    let mut stage = stage::<Locks>();
+    stage.press(Key::Up);
+    assert_eq!(stage.app().0.asked, [Ok(()), no_key, no_key]);
+    stage.press(Key::Ok);
+    assert_eq!(stage.app().0.asked[3..], [Ok(()), Ok(()), no_key]);
+}
+
 /// OK reads an ST25TB, some frames each time that it is woken.
 #[derive(Default)]
 struct Slow {
@@ -213,7 +254,7 @@ impl Does for Badge {
     fn key(&mut self, _key: Key, with: &mut With<'_>) {
         let nfc = with.hardware.nfc();
         assert_eq!(nfc.prepare(&[0x30], None), Err(Refusal::NotAllowed(Ban::Key)));
-        assert_eq!(nfc.be(Role::Frames(Front::A(BADGE))), Ok(()));
+        assert_eq!(nfc.be(Front::A(BADGE)), Ok(()));
         assert_eq!(nfc.prepare(&[0x30], Some(&frame(&[0xAA]))), Ok(()));
     }
 
@@ -231,29 +272,12 @@ impl Does for Badge {
     }
 }
 
-/// Finds the card and asks nothing more, so that the test can go on by hand.
-fn choose(stage: &mut Stage<plain::Plain<Badge>>) {
-    let mut reader: Session<a::Choosing, ()> = Session::new(());
-    while reader.identity().is_none() {
-        let sent = match reader.next() {
-            Step::Send(send) => Some(send.frame.clone()),
-            Step::Reset(_) | Step::Wait(_) => None,
-            Step::Over => panic!("the card does not answer"),
-        };
-        let Some(sent) = sent else { continue };
-        let answer = stage.reader_says(&sent);
-        let heard = answer.as_ref().map_or(Heard::Silence, Heard::Frame);
-        reader.heard(heard);
-    }
-    assert_eq!(reader.identity(), Some(&BADGE));
-}
-
 #[test]
 fn a_card_has_its_answers_ready_and_learns_what_it_is_asked() {
     let mut stage = stage::<Badge>();
     assert_eq!(stage.reader_says(&Frame::short(0x26, 7)), None, "it is no card yet");
     stage.press(Key::Ok);
-    choose(&mut stage);
+    assert_eq!(stage.reader_chooses(), Some(BADGE));
     assert!(stage.app().0.is_chosen && stage.app().0.asked.is_empty(), "who chooses it is nothing for the app");
     let [known, other] = [frame(&[0x30, 4]), frame(&[0x60, 1])];
     assert_eq!(stage.reader_says(&known).as_ref().map(Frame::bytes), Some(&[0xAA][..]));
@@ -263,7 +287,7 @@ fn a_card_has_its_answers_ready_and_learns_what_it_is_asked() {
 
     assert!(stage.news(News::Field(Part::Nfc, None)));
     assert_eq!((stage.app().0.is_chosen, stage.reader_says(&known)), (false, None));
-    choose(&mut stage);
+    assert_eq!(stage.reader_chooses(), Some(BADGE));
     stage.press(Key::Back);
     assert_eq!(stage.reader_says(&known), None);
 }
@@ -293,7 +317,7 @@ impl App for Tickets {
     }
 
     fn explain(file: &str, with: &mut With<'_>, tell: &mut dyn FnMut(Fact<'_>)) {
-        assert_eq!(with.hardware.nfc().read(&[]), Err(Refusal::NotAllowed(Ban::Right(Right::Card))));
+        assert_eq!(with.hardware.nfc().look(), Err(Refusal::NotAllowed(Ban::Right(Right::Card))));
         let mut start = [0; 7];
         if with.files.read(file, 0, &mut start) == Ok(7) && start == *b"ticket " {
             let name = match with.language {

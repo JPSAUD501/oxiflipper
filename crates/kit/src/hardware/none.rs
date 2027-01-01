@@ -4,10 +4,10 @@ use oxiflipper_bluetooth::Beacon;
 use oxiflipper_signal::{Carrier, Level, Pulse};
 
 use crate::{
-    Band, BitShape, Bluetooth, BluetoothRole, Buttons, Came, ContactKeys, Drive, Family, Frequency, Hardware, I2c,
-    I2cAddress, I2cStep, Infrared, KeyRole, Lasts, Layer, Leader, Mistake, Nfc, OneWire, Part, Pin, Pins, Power, Pull,
-    Radio, Refusal, Region, Rfid, Role, Sent, Serial, SerialPort, SerialSettings, Session, Shift, Spi, SpiSettings,
-    SubGhz, Technology, Terminal, Tuning, Usb, UsbRole, Which, WireChip, WireTalk,
+    Band, BitShape, Bluetooth, BluetoothRole, Buttons, Came, ContactKeys, Drive, Frequency, Hardware, I2c, I2cAddress,
+    I2cStep, Infrared, KeyRole, Lasts, Leader, Mistake, Nfc, OneWire, Part, Pin, Pins, Power, Pull, Radio, Refusal,
+    Region, Rfid, Sent, Serial, SerialPort, SerialSettings, Session, Shift, Spi, SpiSettings, SubGhz, Terminal, Tuning,
+    Usb, UsbRole, Which, WireChip, WireTalk,
     ccid::Status,
     hid::Report,
     ibutton::Speed,
@@ -175,39 +175,7 @@ impl SubGhz for NoHardware {
 }
 
 impl Nfc for NoHardware {
-    fn read(&mut self, _: &[Family]) -> Result<(), Refusal> {
-        REFUSED
-    }
-
-    fn save(&mut self, _: &str) -> Result<(), Refusal> {
-        REFUSED
-    }
-
-    fn talk(&mut self, _: Technology) -> Result<(), Refusal> {
-        REFUSED
-    }
-
-    fn exchange(&mut self, _: Layer, _: &[u8], _: &mut [u8]) -> Result<usize, Refusal> {
-        Err(Refusal::NotPossible)
-    }
-
-    fn be(&mut self, _: Role<'_>) -> Result<(), Refusal> {
-        REFUSED
-    }
-
-    fn answer(&mut self, _: &[u8]) -> Result<(), Refusal> {
-        REFUSED
-    }
-
-    fn write(&mut self, _: &str) -> Result<(), Refusal> {
-        REFUSED
-    }
-
-    fn watch_field(&mut self) -> Result<(), Refusal> {
-        REFUSED
-    }
-
-    fn hold_field(&mut self) -> Result<(), Refusal> {
+    fn look(&mut self) -> Result<(), Refusal> {
         REFUSED
     }
 
@@ -219,7 +187,31 @@ impl Nfc for NoHardware {
         Err(Refusal::NotPossible)
     }
 
+    fn watch_field(&mut self) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn hold_field(&mut self) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn be(&mut self, _: nfc::Front) -> Result<(), Refusal> {
+        REFUSED
+    }
+
     fn prepare(&mut self, _: &[u8], _: Option<&nfc::Frame>) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn prepare_once(&mut self, _: &[u8], _: &nfc::Frame) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn prepare_pages(&mut self, _: &[u8]) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn prepare_blocks(&mut self, _: nfc::Blocks<'_>) -> Result<(), Refusal> {
         REFUSED
     }
 }

@@ -1,0 +1,27 @@
+[package]
+name = "oxiflipper-kit-nfc"
+description = "Whole cards of 13.56 MHz for an app: to find, read, keep, write and be them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-desfire = { path = "../../protocols/desfire" }
+oxiflipper-design.workspace = true
+oxiflipper-emv = { path = "../../protocols/emv" }
+oxiflipper-felica = { path = "../../protocols/felica" }
+oxiflipper-files.workspace = true
+oxiflipper-iso15693 = { path = "../../protocols/iso15693" }
+oxiflipper-kit.workspace = true
+oxiflipper-slix = { path = "../../protocols/slix" }
+oxiflipper-st25tb = { path = "../../protocols/st25tb" }
+oxiflipper-type4 = { path = "../../protocols/type4" }
+oxiflipper-ultralight = { path = "../../protocols/ultralight" }
+
+[dev-dependencies]
+oxiflipper-stage.workspace = true
+
+[lints]
+workspace = true

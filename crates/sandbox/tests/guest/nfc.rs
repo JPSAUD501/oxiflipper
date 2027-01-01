@@ -4,10 +4,10 @@
 
 use std::cell::RefCell;
 
-use oxiflipper_calls::{Call, Did, Event, Families, NfcRequest, Reader, Request, Rest, Wave, Writer, read_answer};
+use oxiflipper_calls::{Call, Did, Event, NfcRequest, Reader, Request, Rest, Wave, Writer, read_answer};
 use oxiflipper_design::{Action, Fact};
 use oxiflipper_kit::{
-    Ban, Came, Layer, Refusal, Right, Rights,
+    Ban, Came, Refusal, Right, Rights,
     nfc::{self, Cycles, Frame, Receive, Step as Does, Technology},
 };
 use oxiflipper_sandbox::{Drivers, End, Guest, Screen};
@@ -23,16 +23,11 @@ struct Echo<'a>(&'a RefCell<Vec<&'static str>>);
 impl Drivers for Echo<'_> {
     async fn nfc(&mut self, request: NfcRequest<'_>) -> Result<(), Refusal> {
         self.0.borrow_mut().push(match request {
-            NfcRequest::Read(_) => "read",
+            NfcRequest::Look => "look",
             NfcRequest::BeReader => "be reader",
             _ => "something else",
         });
         Ok(())
-    }
-
-    async fn nfc_exchange(&mut self, _: Layer, _: &[u8], _: &mut [u8]) -> Result<usize, Refusal> {
-        self.0.borrow_mut().push("exchange");
-        Ok(usize::MAX)
     }
 
     async fn nfc_step(&mut self, step: Does<'_>, into: &mut Frame) -> Result<Came, Refusal> {
@@ -52,13 +47,16 @@ fn nfc(ask: NfcRequest<'static>) -> Step {
     Box::new(move |desk, _| left(Call::Ask, write(desk, |to| put_nfc(to, ask))))
 }
 
-fn read() -> Step {
-    nfc(NfcRequest::Read(Families::default()))
+fn look() -> Step {
+    nfc(NfcRequest::Look)
 }
 
 fn sends(gap: Cycles) -> Step {
+    says_frame(gap, Frame::short(0x26, 7))
+}
+
+fn says_frame(gap: Cycles, frame: Frame) -> Step {
     Box::new(move |desk, _| {
-        let frame = Frame::short(0x26, 7);
         let (technology, receive) = (Technology::A, Receive::Collisions);
         let frame = Wave::new(&frame).expect("it is whole");
         let request = NfcRequest::Send { technology, frame, gap, within: Cycles(2_000), receive };
@@ -77,9 +75,9 @@ fn hears(refusal: Option<Refusal>, mut then: Step) -> Step {
 #[test]
 fn a_driver_only_hears_what_an_app_may_and_what_can_be_done() {
     let room = Room::new();
-    let play = |named, given, steps| {
+    let play = |action: Action<'static>, named, given, steps| {
         let (screen, heard) = (Screen::new(), RefCell::new(Vec::new()));
-        let steps = [offers(Action::press("Read").sends())].into_iter().chain(steps).collect();
+        let steps = [offers(action)].into_iter().chain(steps).collect();
         let guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen);
         let mut guest = guest.with_drivers(Echo(&heard), named, given);
         for event in [Event::Look, OK] {
@@ -87,12 +85,13 @@ fn a_driver_only_hears_what_an_app_may_and_what_can_be_done() {
         }
         heard.take()
     };
-    let steps = vec![read(), hears(Some(NO_RIGHT), sends(Cycles(0))), hears(Some(NO_RIGHT), says(Did::Stay, None))];
-    assert!(play(Rights::NONE, CARD, steps).is_empty(), "its package does not name it");
+    let (sends_it, locks) = (Action::press("Read").sends(), Action::press("Lock").sends().commits());
+    let steps = vec![look(), hears(Some(NO_RIGHT), sends(Cycles(0))), hears(Some(NO_RIGHT), says(Did::Stay, None))];
+    assert!(play(sends_it, Rights::NONE, CARD, steps).is_empty(), "its package does not name it");
 
     // To send, what counts is the key.
     let steps = vec![
-        read(),
+        look(),
         hears(Some(NO_RIGHT), nfc(NfcRequest::BeReader)),
         hears(None, sends(nfc::Cycles::millis(7_000))),
         hears(Some(Refusal::NotPossible), sends(Cycles(0))),
@@ -103,13 +102,36 @@ fn a_driver_only_hears_what_an_app_may_and_what_can_be_done() {
             let mut frame = Frame::new();
             from.take::<Wave<'_>>().expect("a frame").put_in(&mut frame);
             assert_eq!(frame, Frame::short(0x26, 7));
-            let request = NfcRequest::Exchange { layer: Layer::Command, say: &[1], most: 9 };
-            nfc(request)(desk, length)
+            says(Did::Stay, None)(desk, length)
         }),
-        // It says that it gave more than there was room for.
-        hears(Some(Refusal::Broken), says(Did::Stay, None)),
     ];
-    assert_eq!(play(CARD, Rights::NONE, steps), ["be reader", "step", "exchange"]);
+    assert_eq!(play(sends_it, CARD, Rights::NONE, steps), ["be reader", "step"]);
+
+    // Who only looks writes nothing, and what is for ever takes a key that says so, each time.
+    let page = |page| {
+        let mut frame = Frame::new();
+        frame.extend(&[0xA2, page, 0, 0, 0xFF, 0xFF, 0, 0]);
+        says_frame(Cycles(0), frame)
+    };
+    let no_key = Some(Refusal::NotAllowed(Ban::Key));
+    let steps = vec![
+        look(),
+        hears(None, sends(Cycles(0))),
+        hears(None, page(9)),
+        hears(no_key, nfc(NfcRequest::BeReader)),
+        hears(None, page(9)),
+        hears(None, page(2)),
+        hears(no_key, says(Did::Stay, None)),
+    ];
+    assert_eq!(play(sends_it, CARD, CARD, steps), ["look", "step", "be reader", "step"]);
+    let steps = vec![
+        nfc(NfcRequest::BeReader),
+        hears(None, page(2)),
+        hears(None, page(2)),
+        hears(no_key, page(9)),
+        hears(None, says(Did::Stay, None)),
+    ];
+    assert_eq!(play(locks, CARD, CARD, steps), ["be reader", "step", "step"]);
 }
 
 #[test]
@@ -125,7 +147,7 @@ fn an_app_that_is_not_open_only_says_what_is_on_a_card() {
     ] {
         let (screen, heard) = (Screen::new(), RefCell::new(Vec::new()));
         let guest =
-            Guest::new(script(vec![read(), hears(Some(NO_RIGHT), gives(answer))]), room.home(), Mute, Mute, &screen);
+            Guest::new(script(vec![look(), hears(Some(NO_RIGHT), gives(answer))]), room.home(), Mute, Mute, &screen);
         let mut guest = guest.with_drivers(Echo(&heard), CARD, CARD);
         let mut found = Vec::new();
         let mut hear = |fact: Fact<'_>| found.push(fact.value.to_owned());

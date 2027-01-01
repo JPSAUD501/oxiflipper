@@ -7,7 +7,7 @@ use core::future::{Future, ready};
 
 use oxiflipper_calls::{Computer, KeyUse, NfcRequest, OnAir, OnBluetooth, RfidUse, WireUse, Wired, Writer};
 use oxiflipper_kit::{
-    Came, Layer, Part, Refusal,
+    Came, Part, Refusal,
     nfc::{Frame, Step},
 };
 use oxiflipper_sandbox::Drivers;
@@ -33,10 +33,6 @@ impl Drivers for AppDrivers {
     }
 
     fn nfc(&mut self, _: NfcRequest<'_>) -> impl Future<Output = Done> {
-        ready(handed())
-    }
-
-    fn nfc_exchange(&mut self, _: Layer, _: &[u8], _: &mut [u8]) -> impl Future<Output = Result<usize, Refusal>> {
         ready(handed())
     }
 

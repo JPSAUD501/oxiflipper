@@ -1,6 +1,6 @@
 [package]
 name = "oxiflipper-app-nfc"
-description = "The cards and readers of 13.56 MHz for an app that nobody trusts, over any radio that has them"
+description = "The radio of 13.56 MHz, frame by frame, for an app that nobody trusts"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,21 +11,9 @@ publish.workspace = true
 embassy-futures.workspace = true
 embassy-sync.workspace = true
 oxiflipper-calls.workspace = true
-oxiflipper-desfire = { path = "../../protocols/desfire" }
-oxiflipper-design.workspace = true
-oxiflipper-emv = { path = "../../protocols/emv" }
-oxiflipper-felica = { path = "../../protocols/felica" }
-oxiflipper-files.workspace = true
-oxiflipper-iso15693 = { path = "../../protocols/iso15693" }
 oxiflipper-kit.workspace = true
-oxiflipper-nfc = { path = "../../protocols/nfc" }
 oxiflipper-ports.workspace = true
 oxiflipper-sandbox.workspace = true
-oxiflipper-slix = { path = "../../protocols/slix" }
-oxiflipper-st25tb = { path = "../../protocols/st25tb" }
-oxiflipper-storage.workspace = true
-oxiflipper-type4 = { path = "../../protocols/type4" }
-oxiflipper-ultralight = { path = "../../protocols/ultralight" }
 
 [dev-dependencies]
 critical-section = { version = "1.2", features = ["std"] }

@@ -25,7 +25,7 @@ mod version;
 mod writer;
 
 pub use container::Container;
-pub use emulated::Emulated;
+pub use emulated::{Emulated, Place};
 pub use file::Loading;
 pub use reader::Reading;
 pub use tag::{Rest, Tag};

@@ -21,8 +21,13 @@ pub struct Emulated<'r, 'a> {
     has_changed: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// What the reader selected last, for who cannot keep an [`Emulated`] between two commands.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct Place(Selected);
+
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 enum Selected {
+    #[default]
     Card,
     Application,
     Container,
@@ -31,7 +36,16 @@ enum Selected {
 
 impl<'r, 'a> Emulated<'r, 'a> {
     pub fn new(tag: &'r mut Tag<'a>) -> Self {
-        Self { tag, selected: Selected::Card, has_changed: false }
+        Self::at(tag, Place::default())
+    }
+
+    /// Goes on where the last one was.
+    pub fn at(tag: &'r mut Tag<'a>, Place(selected): Place) -> Self {
+        Self { tag, selected, has_changed: false }
+    }
+
+    pub fn place(&self) -> Place {
+        Place(self.selected)
     }
 
     pub fn tag(&self) -> &Tag<'a> {

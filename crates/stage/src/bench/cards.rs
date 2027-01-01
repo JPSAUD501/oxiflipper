@@ -6,7 +6,7 @@ use oxiflipper_kit::{
     signal::{Carrier, Pulse},
 };
 
-use super::{A_WHILE, Act, Does, Hears, Tools, length};
+use super::{A_WHILE, Act, Does, Hears, Tools, Used, length};
 
 impl Rfid for Tools<'_> {
     fn read(&mut self) -> Result<(), Refusal> {
@@ -101,11 +101,11 @@ impl Rfid for Tools<'_> {
     fn lock_block(&mut self, block: t5577::Block, password: t5577::Password) -> Result<(), Refusal> {
         let write = t5577::write_block(block.page, block.at, block.data, true, password).ok_or(Refusal::NotPossible)?;
         self.check(Part::Rfid, Right::Card, Nature::Sends)?;
-        if !self.bench.is_final || self.bench.used.is_some() {
+        if !self.has_final_key(Part::Rfid) {
             return Err(Refusal::NotAllowed(Ban::Key));
         }
         self.begin(Part::Rfid, Does::Works, length(write), Lasts::Once, Act::Locks(block));
-        self.bench.used = Some(Part::Rfid);
+        self.bench.used = Some(Used { part: Part::Rfid, is_final: true });
         Ok(())
     }
 }

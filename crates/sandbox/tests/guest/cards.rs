@@ -3,9 +3,9 @@
 //! What an app from the card may do with the cards of 125 kHz, the keys that are held to a reader and the chips on one
 //! wire.
 
-use oxiflipper_calls::{Commands, KeyUse, NfcRequest, Request, Rest, RfidUse, Row, WireUse};
+use oxiflipper_calls::{Commands, KeyUse, Request, Rest, RfidUse, Row, WireUse};
 use oxiflipper_kit::{
-    Ban, KeyRole, Part, Pin, Refusal, Right, Rights, Role, Which, WireTalk,
+    Ban, KeyRole, Part, Pin, Refusal, Right, Rights, Which, WireTalk,
     rfid::{
         Card, Demodulation, Protocol,
         t5577::{Block, Page},
@@ -33,10 +33,6 @@ fn key(ask: KeyUse<'_>, answer: Result<(), Refusal>) -> Asked {
 
 fn wire(ask: WireUse<'_>, answer: Result<(), Refusal>) -> Asked {
     asked(Request::OneWire(Rest::FOLLOWS), ask, answer)
-}
-
-fn nfc(ask: NfcRequest<'_>, answer: Result<(), Refusal>) -> Asked {
-    asked(Request::Nfc(Rest::FOLLOWS), ask, answer)
 }
 
 /// Asks for all of this with each event, on a picture where OK does this, and gives what got to the driver.
@@ -106,14 +102,10 @@ fn a_driver_gets_no_file_that_the_app_may_not_have() {
         // What the person chose may be read.
         be("/ext/nfc/Casa.nfc", Ok(())),
     ];
-    let more =
-        vec![nfc(NfcRequest::Be(Role::File("/ext/nfc/Casa.nfc")), Ok(())), nfc(NfcRequest::Save("Casa.nfc"), Ok(()))];
     let done = [
         format!("{:?}", RfidUse::Record { file: "apps_data/mine/tags/card.ask.raw", field }),
         format!("{:?}", KeyUse::Be(KeyRole::File("nfc/Casa.nfc"))),
-        format!("{:?}", NfcRequest::Be(Role::File("nfc/Casa.nfc"))),
-        format!("{:?}", NfcRequest::Save("apps_data/mine/Casa.nfc")),
     ];
-    assert_eq!(play(&room, Action::press("Be").sends(), vec![(OK, asks), (OK, more)]), done);
+    assert_eq!(play(&room, Action::press("Be").sends(), vec![(OK, asks)]), done);
     assert!(room.device.card.names("apps_data/mine").contains(&"tags".to_owned()), "there is a place for it");
 }

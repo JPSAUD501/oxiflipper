@@ -3,6 +3,7 @@
 use oxiflipper_kit::{
     Ban, Ending, Leaves, Nature, News, Part, Refusal, Right, Rights, SerialPort,
     bluetooth::{Address, AddressKind},
+    nfc::KnownTag,
 };
 
 /// Decides what an app may do with the hardware. The app is on the other side of the wall, so nothing that it says about
@@ -22,7 +23,15 @@ pub(crate) struct Guard {
     /// The device that the signal of [`Part::Beacon`] is from.
     signal: Option<(Address, AddressKind)>,
     /// What the last key of the person sent, or began to send. It sends nothing else.
-    used: Option<Part>,
+    used: Option<Used>,
+    /// The card that the app talks to.
+    pub tag: KnownTag,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Used {
+    part: Part,
+    is_final: bool,
 }
 
 /// One more than the last [`Part`].
@@ -43,9 +52,11 @@ pub(crate) enum Needs {
     Start,
     /// It goes on with what a key began, of the same nature.
     Begun,
+    /// It goes on with what was begun, of any nature. Whether something was is for the driver to know.
+    Any,
     /// A signal of this device, which may change without another key.
     Signal(Address, AddressKind),
-    /// What nobody can ever take back takes a key each time, and one that says so.
+    /// What nobody can ever take back takes a key each time, and one that says so. The same key may begin it.
     Final,
     /// To send again and again. The key that sent the first of them may ask for it too.
     Keep,
@@ -71,7 +82,7 @@ pub(crate) trait Rules {
 impl Guard {
     pub const fn new(named: Rights, given: Rights) -> Self {
         let (begun, kept) = ([None; PARTS], [false; PARTS]);
-        Self { named, given, is_locked: false, begun, kept, talks: 0, signal: None, used: None }
+        Self { named, given, is_locked: false, begun, kept, talks: 0, signal: None, used: None, tag: KnownTag::NONE }
     }
 
     /// The person pressed another key.
@@ -131,7 +142,8 @@ impl Guard {
 
     fn has(&self, takes: Takes, press: impl FnOnce() -> Press) -> Result<(), Refusal> {
         let Takes { part, right, nature, needs } = takes;
-        let goes_on = needs == Needs::Begun && self.begun[part as usize] == Some(nature);
+        let begun = self.begun[part as usize];
+        let goes_on = needs == Needs::Begun && begun == Some(nature) || needs == Needs::Any && begun.is_some();
         // To send with a radio or to be a card, what counts is the key. To type takes both.
         let is_let = self.given.has(right) || nature == Nature::Sends && right != Right::Keyboard || goes_on;
         if !(self.named.has(right) && is_let) {
@@ -142,6 +154,7 @@ impl Guard {
         }
         let has_key = match needs {
             Needs::Begun => goes_on,
+            Needs::Any => true,
             _ if !self.needs_key(takes) => true,
             _ if !self.is_key_left(takes) => false,
             _ => {
@@ -156,7 +169,7 @@ impl Guard {
     fn needs_key(&self, Takes { part, nature, needs, .. }: Takes) -> bool {
         let (begun, is_kept) = (self.begun[part as usize], self.kept[part as usize]);
         match needs {
-            Needs::Begun => false,
+            Needs::Begun | Needs::Any => false,
             Needs::Signal(address, kind) => begun.is_none() || self.signal != Some((address, kind)),
             // One pin more, or another rate, is not a new use.
             Needs::Start if matches!(part, Part::Pins | Part::Spi | Part::Serial | Part::Power) => {
@@ -170,20 +183,25 @@ impl Guard {
 
     /// A key sends one signal. What an app serves is no signal, and a board may take several parts at once.
     fn is_key_left(&self, Takes { part, nature, needs, .. }: Takes) -> bool {
-        nature != Nature::Sends || self.used.is_none_or(|used| needs == Needs::Keep && used == part)
+        let may_go_on = |used: Used| match needs {
+            Needs::Keep => used.part == part,
+            Needs::Final => used == Used { part, is_final: false },
+            _ => false,
+        };
+        nature != Nature::Sends || self.used.is_none_or(may_go_on)
     }
 
     /// The driver did it.
     pub fn done(&mut self, asks: &impl Rules) {
         let Some(takes @ Takes { part, nature, needs, .. }) = asks.takes(self.named) else { return };
         if nature == Nature::Sends && self.needs_key(takes) {
-            self.used = Some(part);
+            self.used = Some(Used { part, is_final: needs == Needs::Final });
         }
         if needs == Needs::Keep {
             self.kept[part as usize] = true;
             return;
         }
-        if nature.needs_key() && needs != Needs::Begun {
+        if nature.needs_key() && !matches!(needs, Needs::Begun | Needs::Any) {
             self.begun[part as usize] = Some(nature);
         }
         if let Needs::Signal(address, kind) = needs {

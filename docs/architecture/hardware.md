@@ -390,7 +390,7 @@ How long the firmware takes was measured in the [emulator](emulator.md) with [`r
 | FeliCa Lite-S | It waits for its moment, 302 µs or more after the question | 163 µs |
 | SLIX2 | The first edge is where it belongs, 318 µs after the question | 355 µs |
 
-An app that is one of these hears of its reader, and that comes out of the same time: up to 80 µs for the NTAG215 and 85 for the Type 4 Tag, measured with [apps from their packages](../../scripts/app-nfc-test/run.py). What is added there has to come after the answer.
+An app that is one of these hears of its reader, and that comes out of the same time: up to 85 µs for the NTAG215, measured with [apps from their packages](../../scripts/app-nfc-test/run.py), of the 86 that there are. The firmware finds the answer in one pass over all that are ready, so [`Prepared`](../../protocols/nfc/src/prepared.rs) keeps few that go out once and is built for speed. What is added there has to come after the answer.
 
 Those are the driver and a card that are built into one program. In a [part](modules.md) an NTAG215 takes 68 µs at most, and [`nfc.py`](../../scripts/radios-test/nfc.py) fails above 78. The firmware is built for size, and only the two crates of a part that decide on such an answer are not. So the time is won by what is left out, and whoever changes something on this way has to keep that:
 

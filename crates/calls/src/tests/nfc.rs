@@ -4,12 +4,12 @@ use std::{string::String, vec, vec::Vec};
 
 use oxiflipper_design::Fact;
 use oxiflipper_kit::{
-    Came, CardId, Family, Layer, MOST_FACTS, News, NfcCard, Part, Role, Technology,
-    nfc::{self, Cycles, Frame, Front, Receive, Trouble, a},
+    Came, MOST_FACTS, News, Part,
+    nfc::{Blocks, Cycles, Frame, Front, Receive, Technology, a},
 };
 
 use super::{as_bytes, news_as_bytes};
-use crate::{Families, NfcRequest, Reader, Request, Rest, Wave, read_facts, read_ntag};
+use crate::{NfcRequest, Reader, Request, Rest, Wave, read_facts};
 
 /// With a parity of its own and a few bits after the last whole byte, and without either.
 fn frames() -> [Frame; 2] {
@@ -25,57 +25,34 @@ fn wave(frame: &Frame) -> Wave<'_> {
     Wave::new(frame).expect("it is whole")
 }
 
-fn badge() -> NfcCard {
-    NfcCard { family: Family::Type4, id: CardId::new(&[1, 2, 3, 4]).expect("four"), kind: Some(([0, 4], 0x20)) }
-}
-
 pub fn each_request() -> Vec<Vec<u8>> {
     let [own, plain] = &frames();
     let card = a::Identity { uid: a::Uid::Seven([4, 1, 2, 3, 4, 5, 6]), atqa: [0, 0x44], sak: 0 };
     let fronts = [Front::A(card), Front::F { system: [0x88, 0xB4], number: [1; 8], abilities: [2; 8] }, Front::V];
-    let roles = [
-        Role::File("/ext/nfc/Casa.nfc"),
-        Role::Ntag { id: badge().id, memory: &[3, 0, 0xFE] },
-        Role::Id(NfcCard { kind: None, ..badge() }),
-        Role::Program { card: badge(), history: b"badge" },
-    ];
     let send = |technology, frame, receive| {
         let (gap, within) = (Cycles(1_000), Cycles(70_000));
         NfcRequest::Send { technology, frame: wave(frame), gap, within, receive }
     };
     let mut all = vec![
-        NfcRequest::Read(Families::of(&[Family::Slix, Family::Emv])),
-        NfcRequest::Save("Casa.nfc"),
-        NfcRequest::Answer(&[0x90, 0]),
-        NfcRequest::Write("Casa.nfc"),
+        NfcRequest::Look,
         NfcRequest::WatchField,
         NfcRequest::HoldField,
         NfcRequest::BeReader,
-        send(nfc::Technology::A, own, Receive::Kept),
-        send(nfc::Technology::B, plain, Receive::Checked),
-        send(nfc::Technology::F, plain, Receive::Checked),
-        send(nfc::Technology::V, plain, Receive::Collisions),
+        send(Technology::A, own, Receive::Kept),
+        send(Technology::B, plain, Receive::Checked),
+        send(Technology::F, plain, Receive::Checked),
+        send(Technology::V, plain, Receive::Collisions),
         NfcRequest::Reset(Cycles::millis(5)),
-        NfcRequest::Prepare { start: &[0x30], answer: Some(wave(own)) },
-        NfcRequest::Prepare { start: &[], answer: None },
+        NfcRequest::Prepare { start: &[0x30], answer: Some(wave(own)), is_once: true },
+        NfcRequest::Prepare { start: &[], answer: None, is_once: false },
+        NfcRequest::Pages(&[3, 0, 0xFE, 0]),
+        NfcRequest::Blocks(Blocks { start: &[2, 0x20], first: 0, head: &[0], size: 2, memory: &[1, 2, 3, 4] }),
     ];
-    all.extend(roles.into_iter().chain(fronts.map(Role::Frames)).map(NfcRequest::Be));
-    let ways = [Technology::A, Technology::B, Technology::F, Technology::V, Technology::PicoPass];
-    all.extend(ways.map(NfcRequest::Talk));
-    let layers = [Layer::Bare, Layer::Checked, Layer::Command];
-    all.extend(layers.map(|layer| NfcRequest::Exchange { layer, say: &[0, 0xA4], most: 264 }));
+    all.extend(fronts.map(NfcRequest::Be));
     let crossed = all.into_iter().map(|request| {
         let bytes = as_bytes(request);
         assert_eq!(Reader::new(&bytes).take(), Ok(request));
-        let whole = [as_bytes(Request::Nfc(Rest::FOLLOWS)), bytes].concat();
-        // Whoever reads nothing else finds this one, and only this one.
-        let Ok(Request::Nfc(rest)) = Reader::new(&whole).take() else { panic!("it is about NFC") };
-        let ntag = match request {
-            NfcRequest::Be(role @ Role::Ntag { .. }) => Some(role),
-            _ => None,
-        };
-        assert_eq!(read_ntag(rest), ntag);
-        whole
+        [as_bytes(Request::Nfc(Rest::FOLLOWS)), bytes].concat()
     });
     crossed.collect()
 }
@@ -87,10 +64,6 @@ pub fn each_news() -> Vec<Vec<u8>> {
         News::Gone(Part::Nfc),
         News::Field(Part::Nfc, Some(13_560_000)),
         News::Field(Part::Nfc, None),
-        News::Card(badge()),
-        News::ReadInPart(badge(), None),
-        News::ReadInPart(badge(), Some(Trouble::Gone)),
-        News::Asked(&[0, 0xA4]),
         News::Chosen,
         News::Frame(own),
         News::Frame(plain),

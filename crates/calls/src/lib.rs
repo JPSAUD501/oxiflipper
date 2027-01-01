@@ -47,7 +47,7 @@ pub use event::{Answer, Called, Event, LONGEST_NAME};
 pub use hardware::{Item, ROW, Rest, Row, put_answer, read_answer};
 pub use inside::{Firmware, Inside, TooMuch};
 pub use news::{Told, put_news};
-pub use nfc::{Families, LONGEST_FACTS, NfcNews, NfcRequest, Wave, read_facts, read_ntag};
+pub use nfc::{Families, LONGEST_FACTS, NfcNews, NfcRequest, Wave, read_facts};
 pub use one_wire::{Commands, WireUse};
 pub use request::{BLOCKS, NO_MORE, Reply, Request, entries, put_entry, put_reply, read_reply};
 pub use said::{Did, Ends, Said, Wish};

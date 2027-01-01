@@ -55,7 +55,27 @@ crate-type = ["staticlib"]
 test = false
 
 [[example]]
-name = "nfc_reads"
+name = "nfc_ultralight"
+crate-type = ["staticlib"]
+test = false
+
+[[example]]
+name = "nfc_type4"
+crate-type = ["staticlib"]
+test = false
+
+[[example]]
+name = "nfc_felica"
+crate-type = ["staticlib"]
+test = false
+
+[[example]]
+name = "nfc_slix"
+crate-type = ["staticlib"]
+test = false
+
+[[example]]
+name = "nfc_desfire"
 crate-type = ["staticlib"]
 test = false
 
@@ -84,6 +104,7 @@ oxiflipper-program.workspace = true
 oxiflipper-calls.workspace = true
 oxiflipper-design.workspace = true
 oxiflipper-kit.workspace = true
+oxiflipper-kit-nfc.workspace = true
 
 [lints]
 workspace = true
