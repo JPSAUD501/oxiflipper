@@ -65,7 +65,7 @@ impl<A: App> Shell<A> {
         let (place, is_for_person) = (self.app.place(), self.listens_for_person());
         let change = self.with(event);
         let is_its_own = change == Change::Returned || self.app.place() == place;
-        if !is_its_own || self.app.nature().says == Says::Asking {
+        if !is_its_own || self.area_says() == Says::Asking {
             return (change, false);
         }
         if is_for_person {

@@ -3,7 +3,7 @@
 //! Between a key and the screen that it opens, while the code of that screen comes from the card: the state "opening",
 //! what a person sees of it, and what is said when it does not come.
 
-use oxiflipper_design::{Action, Content, Icon, Message, Picture, Signal, View};
+use oxiflipper_design::{Action, Content, Icon, Picture, Signal, View};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_stays::Stays;
 
@@ -12,7 +12,7 @@ use crate::{
     area::{Answer, Returned, Route},
     memory::PartId,
     sdcard::{READING, SdCard},
-    shown::Shown,
+    shown::{Notice, Shown},
     words::{Both, Language, card, common},
 };
 
@@ -212,8 +212,8 @@ impl Loading {
             Lead::Repair => Action::press(say(common::PUT_BACK)),
         });
         let back = can_leave.then_some(say(card::LEAVE));
-        let message = Message { picture: Picture::Icon(icon), heading: say(heading), body: say(body), progress: None };
-        to.view(name, &View { action, back, ..View::new(title, Content::Message(message)) });
+        let notice = Notice::new(title, Picture::Icon(icon), say(heading), say(body));
+        to.notice(name, &Notice { action, back, ..notice });
     }
 
     /// Each of these screens, for an area that is opened by this name, with the card as it is then.

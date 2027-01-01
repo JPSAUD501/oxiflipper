@@ -112,7 +112,7 @@ impl<A: App> Shell<A> {
         self.asked(by, &before, change);
         if self.is_covered() {
             self.is_unseen |= change.is_new();
-            if self.app.nature().is_at_work() {
+            if self.area_says().is_at_work() {
                 self.with(A::stop);
             }
             return;
@@ -127,7 +127,7 @@ impl<A: App> Shell<A> {
             if let Some(awaited) = awaited {
                 self.sends_with_arrows = !matches!(awaited.key, Key::Ok | Key::Back);
             }
-            let is_command = does.sends && (change == Change::Sent || self.nature().says == Says::SendingWhileHeld);
+            let is_command = does.sends && (change == Change::Sent || self.screen_says() == Says::SendingWhileHeld);
             self.begin(does, is_command, change == Change::Returned, by);
         }
         self.end_what_nobody_may_begin();

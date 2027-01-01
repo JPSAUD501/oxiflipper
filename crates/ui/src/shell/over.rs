@@ -78,6 +78,18 @@ impl<A: App> Shell<A> {
         self.guests.nature().unwrap_or_else(|| self.app.nature())
     }
 
+    /// What it says, which is all that most want to know of it. The rest is then on the stack in here alone.
+    #[inline(never)]
+    pub(super) fn screen_says(&self) -> Says {
+        self.nature().says
+    }
+
+    /// The same of the area, whatever is over it.
+    #[inline(never)]
+    pub(super) fn area_says(&self) -> Says {
+        self.app.nature().says
+    }
+
     /// It is seen over the lock.
     pub(super) fn is_ringing(&self) -> bool {
         self.guests.rank() == Some(Rank::Alarm)
@@ -141,7 +153,7 @@ impl<A: App> Shell<A> {
         self.catch_up();
         self.panel = None;
         if !is_met {
-            if self.app.nature().is_sending() {
+            if self.area_says().is_sending() {
                 let change = self.with(A::stop);
                 self.follow(change);
             }
@@ -219,11 +231,11 @@ impl<A: App> Shell<A> {
             return;
         }
         self.has_news |= self.end_what_nobody_asks_for() || change.is_new();
-        if self.app.nature().is_sending() && !self.is_let() {
+        if self.area_says().is_sending() && !self.is_let() {
             self.with(A::stop);
         }
         // Nothing may come over this, and its screen says what not to do.
-        if self.app.nature().says == Says::Critical {
+        if self.area_says() == Says::Critical {
             self.guests.step_aside();
             self.follow(Change::Opened);
             self.settle();
@@ -270,7 +282,7 @@ impl<A: App> Shell<A> {
 
     /// The screen has a question now, so an answer that the work did not take was to the one before.
     pub(super) fn forget_answer(&mut self) {
-        if self.app.nature().says == Says::Asking
+        if self.area_says() == Says::Asking
             && let Some(answered) = &mut self.answered
         {
             answered.given = None;
