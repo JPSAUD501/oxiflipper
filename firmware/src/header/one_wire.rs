@@ -131,7 +131,7 @@ impl<'h> Answerer<'h> {
 
     /// Nobody asks the chip meanwhile, so this takes only a few microseconds.
     pub fn with<R>(&mut self, act: impl FnOnce(&mut Chip) -> R) -> Option<R> {
-        There::with(|device| device.as_mut().map(|device| act(device.key())))
+        There::with(|device| device.first_mut().map(|device| act(device.key())))
     }
 
     /// Wakes that one when a master told the chip something.
@@ -205,21 +205,28 @@ impl Drop for NoPull {
 /// The chip that the interrupts answer for.
 struct There;
 
-struct Shared(UnsafeCell<Option<Device<Chip, OnPin>>>);
+/// None or one. While there is none nothing of it is written, so the flash does not keep what it is then.
+type Place = heapless::Vec<Device<Chip, OnPin>, 1>;
+
+struct Shared(UnsafeCell<Place>);
 
 // SAFETY: only `There` looks at it, and says there why nobody else does at the same time.
 unsafe impl Sync for Shared {}
 
-static DEVICE: Shared = Shared(UnsafeCell::new(None));
+static DEVICE: Shared = Shared(UnsafeCell::new(Place::new()));
 
 impl There {
     fn put(device: Device<Chip, OnPin>) -> Self {
-        Self::with(|place| *place = Some(device));
+        Self::with(|place| {
+            place.clear();
+            // There is room, as it is empty.
+            _ = place.push(device);
+        });
         Self
     }
 
     /// For a task.
-    fn with<R>(act: impl FnOnce(&mut Option<Device<Chip, OnPin>>) -> R) -> R {
+    fn with<R>(act: impl FnOnce(&mut Place) -> R) -> R {
         cortex_m::interrupt::free(|_| {
             // SAFETY: no interrupt comes meanwhile, and none was in the middle of something when a task runs.
             act(unsafe { &mut *DEVICE.0.get() })
@@ -229,7 +236,7 @@ impl There {
     /// For the interrupts of the wire and of the alarm.
     fn answer(act: impl FnOnce(&mut Device<Chip, OnPin>)) {
         // SAFETY: both are as urgent as each other, so only one is here at a time, and a task keeps both out.
-        let device = unsafe { (*DEVICE.0.get()).as_mut() };
+        let device = unsafe { (*DEVICE.0.get()).first_mut() };
         if let Some(device) = device {
             act(device);
             if device.key().has_news() {
@@ -241,6 +248,6 @@ impl There {
 
 impl Drop for There {
     fn drop(&mut self) {
-        Self::with(|place| *place = None);
+        Self::with(Place::clear);
     }
 }
