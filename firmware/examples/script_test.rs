@@ -149,9 +149,9 @@ async fn run() {
     let arena: &'static Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
     let desks: &'static [Desk; 1] = defmt::unwrap!(cortex_m::singleton!(: [Desk; 1] = [Desk::new()]));
     let sheet: &'static Sheet = defmt::unwrap!(cortex_m::singleton!(: Sheet = Sheet::new()));
-    let mut storage = Storage::new(&CARD);
-    defmt::unwrap!(storage.format("TRIAL", 1, &mut |_| {}).await.ok());
-    let storage = RefCell::new(storage);
+    // It is made where it stays, because there is no room on the stack to move it.
+    let mut storage = RefCell::new(Storage::new(&CARD));
+    defmt::unwrap!(storage.get_mut().format("TRIAL", 1, &mut |_| {}).await.ok());
     let served = [&desks[0]];
     let card = serve(async || storage.borrow_mut(), &served, sheet, &Ticking);
     select(all(arena, &desks[0]), card).await;
