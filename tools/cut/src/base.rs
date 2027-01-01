@@ -8,7 +8,7 @@ use std::error::Error;
 use std::fs;
 use std::path::Path;
 
-use object::elf::{SHF_ALLOC, STT_FUNC};
+use object::elf::{SHF_ALLOC, STT_FUNC, STT_NOTYPE};
 use object::read::elf::{ElfFile32, Sym};
 use object::{Endianness, Object, ObjectSection, ObjectSymbol, SectionFlags};
 
@@ -34,8 +34,13 @@ impl Base {
         let bytes = fs::read(into)?;
         let file = ElfFile32::<Endianness>::parse(&*bytes)?;
         let (mut others, mut named, mut functions) = (HashMap::new(), HashMap::<_, Vec<_>>::new(), BTreeMap::new());
-        for symbol in file.symbols().filter(ObjectSymbol::is_definition) {
+        for symbol in file.symbols() {
             let (name, kind) = (symbol.name()?.to_owned(), symbol.elf_symbol().st_type().0);
+            // What the linker script says has no size and no kind, and `$t` only says where code begins.
+            let is_from_script = kind == STT_NOTYPE.0 && !symbol.is_undefined() && !name.starts_with('$');
+            if !symbol.is_definition() && !is_from_script {
+                continue;
+            }
             let address = symbol.elf_symbol().st_value(Endianness::Little);
             if kind == STT_FUNC.0 {
                 functions.insert(address & !1, (address + symbol.size() as u32, name.clone()));
