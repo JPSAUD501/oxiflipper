@@ -1266,8 +1266,8 @@ class Port(Walk):
             self.picture(flipper, "failed-problem")
             flipper.press("back", "update.failed")
             flipper.press("back")
-            if not self.is_first(flipper.on_screen()):
-                raise Wrong(f"Back leads to {flipper.on_screen()}.")
+            # The news are under it, and go by themselves once there are no pictures either.
+            flipper.until("the first screen", lambda: self.is_first(flipper.on_screen()))
             self.again(flipper)
 
     def cut_as_it_begins(self) -> None:
