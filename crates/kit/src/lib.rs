@@ -53,12 +53,12 @@ pub use foot::{Mark, draw_foot, draw_key, draw_mark, key_width};
 pub use game_over::{AtEnd, GameOver};
 pub use hardware::{
     AppIdentity, Ban, Band, BitShape, Bluetooth, BluetoothProfile, BluetoothRole, BluetoothService, Button, Buttons,
-    By, CARD_ANSWER, Came, ContactKey, ContactKeys, DataBits, DiskIdentity, Drive, Ending, Endpoint, EndpointKind,
-    Family, Flaw, Frequency, Hardware, I2C_STEPS, I2c, I2cAddress, I2cStep, Infrared, KeyRole, LONGEST_NTAG, Lasts,
-    Leader, Leaves, Led, MADE, MESSAGE, Making, Missing, Mistake, Nature, News, Nfc, NoHardware, ON_BUS, OnBus,
-    OneWire, PULSES, Parity, Part, Pin, Pins, Power, Pull, Radio, Refusal, Region, Request, Rfid, Sent, Serial,
-    SerialPort, SerialSettings, Session, Shift, SmartCard, Spi, SpiMode, SpiSettings, Stops, SubGhz, Terminal, Try,
-    Tuning, Usb, UsbClass, UsbInterface, UsbRole, Way, Which, WireChip, WireTalk, be_ntag,
+    By, CARD_ANSWER, Came, ContactKeys, DataBits, DiskIdentity, Drive, Ending, Endpoint, EndpointKind, Family, Flaw,
+    Frequency, Hardware, I2C_STEPS, I2c, I2cAddress, I2cStep, Infrared, LONGEST_NTAG, Lasts, Leader, Leaves, Led, MADE,
+    MESSAGE, Making, Missing, Mistake, Nature, News, Nfc, NoHardware, ON_BUS, OnBus, OnCoil, OneWire, PULSES, Parity,
+    Part, Pin, Pins, Power, Pull, Radio, Refusal, Region, Request, Rfid, Sent, Serial, SerialPort, SerialSettings,
+    Session, Shift, SmartCard, Spi, SpiMode, SpiSettings, Stops, SubGhz, Terminal, Tuning, Usb, UsbClass, UsbInterface,
+    UsbRole, WAVES, Way, Which, WireChip, WireTalk, be_ntag,
 };
 pub use known::{BatteryDetails, Fact, Modules};
 pub use log::{LONGEST_LOG, LogLevel};

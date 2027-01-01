@@ -60,8 +60,6 @@ pub fn each_request() -> Vec<Vec<u8>> {
 pub fn each_news() -> Vec<Vec<u8>> {
     let [own, plain] = &frames();
     let news = [
-        News::Progress(Part::Nfc, 40),
-        News::Gone(Part::Nfc),
         News::Field(Part::Nfc, Some(13_560_000)),
         News::Field(Part::Nfc, None),
         News::Chosen,

@@ -3,7 +3,9 @@
 use oxiflipper_kit::{
     Ban, Ending, Leaves, Nature, News, Part, Refusal, Right, Rights, SerialPort,
     bluetooth::{Address, AddressKind},
+    ibutton::Changes,
     nfc::KnownTag,
+    rfid::Gaps,
 };
 
 /// Decides what an app may do with the hardware. The app is on the other side of the wall, so nothing that it says about
@@ -26,6 +28,10 @@ pub(crate) struct Guard {
     used: Option<Used>,
     /// The card that the app talks to.
     pub tag: KnownTag,
+    /// What goes to a blank of 125 kHz, as far as its pieces are here.
+    pub gaps: Gaps,
+    /// What the key that is held to the device heard last.
+    pub key: Changes,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -77,12 +83,29 @@ pub(crate) trait Rules {
 
     /// Whether the hardware can do it, whoever has it. The kit never asks for anything else, but an app is not bound to it.
     fn is_possible(&self) -> bool;
+
+    /// Whether it is a piece of something that begins with the last one. A key sends all of them.
+    fn goes_on(&self) -> bool {
+        false
+    }
 }
 
 impl Guard {
     pub const fn new(named: Rights, given: Rights) -> Self {
         let (begun, kept) = ([None; PARTS], [false; PARTS]);
-        Self { named, given, is_locked: false, begun, kept, talks: 0, signal: None, used: None, tag: KnownTag::NONE }
+        Self {
+            named,
+            given,
+            is_locked: false,
+            begun,
+            kept,
+            talks: 0,
+            signal: None,
+            used: None,
+            tag: KnownTag::NONE,
+            gaps: Gaps::NEW,
+            key: Changes::NEW,
+        }
     }
 
     /// The person pressed another key.
@@ -193,7 +216,9 @@ impl Guard {
 
     /// The driver did it.
     pub fn done(&mut self, asks: &impl Rules) {
-        let Some(takes @ Takes { part, nature, needs, .. }) = asks.takes(self.named) else { return };
+        let Some(takes @ Takes { part, nature, needs, .. }) = asks.takes(self.named).filter(|_| !asks.goes_on()) else {
+            return;
+        };
         if nature == Nature::Sends && self.needs_key(takes) {
             self.used = Some(Used { part, is_final: needs == Needs::Final });
         }

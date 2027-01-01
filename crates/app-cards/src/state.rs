@@ -2,13 +2,11 @@
 
 //! Who has the antenna and the wire, and what the app wants from them.
 
-use oxiflipper_design::Line;
 use oxiflipper_kit::{
-    Ban, By, ContactKey, Ending, KeyRole, Lasts, Leaves, Nature, Part, Refusal,
-    rfid::{Card, Demodulation, em4305, t5577},
+    Ban, By, Ending, Lasts, Leaves, Nature, OnCoil, Part, Refusal, WireTalk,
+    ibutton::Speed,
     signal::{Carrier, Pulse},
 };
-use oxiflipper_storage::File;
 
 use crate::{
     host::Host,
@@ -16,80 +14,53 @@ use crate::{
 };
 
 /// What an app listens to with the antenna or the contact.
-#[derive(Clone)]
-#[expect(clippy::large_enum_variant, reason = "there is one, and no heap for it")]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Hears {
-    Cards(Option<Demodulation>),
     Field,
     Raw(Carrier),
-    Record(Line, Carrier),
-    Keys,
+    Contact,
 }
 
-impl Hears {
-    /// The app cannot tell by itself that it missed something of this.
-    const fn has_gaps(&self) -> bool {
-        matches!(self, Self::Raw(_) | Self::Record(..))
-    }
-}
-
-/// What a key began.
-#[derive(Clone)]
+/// What a key began. What goes out is in the place.
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Work {
-    Card(Card),
-    /// So many pulses of the place, in waves of the reader.
-    Load(usize),
-    Play(Line),
-    Write(Card),
-    WriteT5577(t5577::Write),
-    WriteEm4305(em4305::Image),
-    HoldField(u32),
-    /// The coil goes on and off as so many pulses of the place say.
-    Bare(usize),
-    Ask(Carrier, usize),
-    Key(Role),
-    WriteKey(Role),
+    Antenna(OnCoil),
+    Say,
+    /// Is the key with this number.
+    Be([u8; 8]),
 }
 
-/// A [`KeyRole`], with nothing borrowed.
-#[derive(Clone)]
-#[expect(clippy::large_enum_variant, reason = "there is one, and no heap for it")]
-pub(crate) enum Role {
-    Key(ContactKey),
-    File(Line),
-}
-
-impl From<KeyRole<'_>> for Role {
-    fn from(role: KeyRole<'_>) -> Self {
-        match role {
-            KeyRole::Key(key) => Self::Key(key),
-            KeyRole::File(file) => Self::File(line(file)),
+impl Work {
+    pub const fn lasts(&self) -> Lasts {
+        match self {
+            Self::Antenna(OnCoil::Load(lasts) | OnCoil::Bare(lasts)) => *lasts,
+            Self::Antenna(OnCoil::Ask(_)) | Self::Say | Self::Be(_) => Lasts::UntilStopped,
         }
     }
+
+    pub const fn part(&self) -> Part {
+        if let Self::Antenna(_) = self { Part::Rfid } else { Part::ContactKey }
+    }
 }
 
-pub(crate) fn line(text: &str) -> Line {
-    Line::from_format(format_args!("{text}"))
-}
-
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub(crate) enum Job {
     Hears(Hears),
-    Begun(Work, Lasts),
+    Begun(Work),
 }
 
-/// Something that is held to the device.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Thing {
-    Card(Card),
-    Key(ContactKey),
-}
-
-/// A recording, for when it goes on after something else had the antenna.
-#[derive(Clone)]
-pub(crate) struct Recording {
-    pub file: File,
-    pub at: u64,
+/// What the app asks of the key that it listens to. The bytes are in the place.
+#[derive(Clone, Copy)]
+pub(crate) enum Asks {
+    Nothing,
+    Talk {
+        how: WireTalk,
+        write: usize,
+        read: usize,
+    },
+    Bit(bool, Speed),
+    /// It is answered.
+    Did(Result<bool, Refusal>),
 }
 
 pub(crate) enum Bench<B> {
@@ -115,17 +86,15 @@ pub(crate) struct State<H: Host> {
     pub user: Option<Part>,
     pub bench: Bench<H::Bench>,
     pub hears: Option<Hears>,
-    /// Another one each time that the app begins to listen.
-    pub listening: u32,
-    begun: Option<(Work, Lasts)>,
+    pub asks: Asks,
+    begun: Option<Work>,
     keeps: bool,
     /// No job may run, because a call of the app has their memory.
     pub is_paused: bool,
+    /// How many bytes of the place are what goes out now.
+    pub length: usize,
     /// Another one each time that the job that should run is another one.
     pub turn: u32,
-    /// What the app was told that is there, and when it was last seen.
-    pub there: Option<(Thing, u64)>,
-    pub recording: Option<Recording>,
     /// The frequency of the reader that the app was told of.
     pub field: Option<u32>,
     pub wire: Wire<H>,
@@ -140,13 +109,12 @@ impl<H: Host> State<H> {
         user: None,
         bench: Bench::Free,
         hears: None,
-        listening: 0,
+        asks: Asks::Nothing,
         begun: None,
         keeps: false,
         is_paused: false,
+        length: 0,
         turn: 0,
-        there: None,
-        recording: None,
         field: None,
         wire: Wire::None,
         news: Queue::NEW,
@@ -174,8 +142,7 @@ impl<H: Host> State<H> {
     pub fn listen(&mut self, host: &H, part: Part, hears: Hears) -> Result<(), Refusal> {
         self.claim(host, part)?;
         self.news.forget(part, |item| !item.is_of_begun());
-        (self.hears, self.there, self.recording, self.field) = (Some(hears), None, None, None);
-        self.listening += 1;
+        (self.hears, self.field) = (Some(hears), None);
         if self.begun.is_none() {
             self.turn += 1;
             self.count = 0;
@@ -184,10 +151,10 @@ impl<H: Host> State<H> {
     }
 
     /// It takes the place of what was begun before, which the app then does not hear of any more.
-    pub fn begin(&mut self, host: &H, part: Part, work: Work, lasts: Lasts) -> Result<(), Refusal> {
-        self.claim(host, part)?;
-        self.news.forget(part, Item::is_of_begun);
-        self.begun = Some((work, lasts));
+    pub fn begin(&mut self, host: &H, work: Work) -> Result<(), Refusal> {
+        self.claim(host, work.part())?;
+        self.news.forget(work.part(), Item::is_of_begun);
+        self.begun = Some(work);
         self.turn += 1;
         Ok(())
     }
@@ -203,9 +170,9 @@ impl<H: Host> State<H> {
         if self.is_paused || self.user != Some(part) {
             return None;
         }
-        match (&self.begun, &self.hears) {
-            (Some((work, lasts)), _) => Some(Job::Begun(work.clone(), *lasts)),
-            (None, Some(hears)) if !self.is_locked => Some(Job::Hears(hears.clone())),
+        match (self.begun, self.hears) {
+            (Some(work), _) => Some(Job::Begun(work)),
+            (None, Some(hears)) if !self.is_locked => Some(Job::Hears(hears)),
             _ => None,
         }
     }
@@ -224,11 +191,11 @@ impl<H: Host> State<H> {
 
     /// Ends what a key began, and tells nobody. False when there was nothing.
     pub fn quiet(&mut self) -> bool {
-        let Some((work, _)) = self.begun.take() else { return false };
+        let Some(work) = self.begun.take() else { return false };
         if let Some(part) = self.user {
             self.news.forget(part, Item::is_of_begun);
         }
-        if matches!(work, Work::Ask(..)) {
+        if matches!(work, Work::Antenna(OnCoil::Ask(_))) {
             self.count = 0;
         }
         self.turn += 1;
@@ -238,8 +205,9 @@ impl<H: Host> State<H> {
 
     /// What the app listens to was not heard for a while.
     fn hears_again(&mut self) {
-        if self.hears.as_ref().is_some_and(Hears::has_gaps) {
-            self.news.push(Item::Broken(Part::Rfid));
+        // The app cannot tell by itself that it missed something of this.
+        if let (Some(part), Some(Hears::Raw(_) | Hears::Contact)) = (self.user, self.hears) {
+            self.news.push(Item::Broken(part));
         }
     }
 
@@ -281,7 +249,7 @@ impl<H: Host> State<H> {
             }
         } else if self.user == Some(part) {
             (self.hears, self.begun, self.keeps, self.count) = (None, None, false, 0);
-            (self.there, self.recording) = (None, None);
+            self.asks = Asks::Nothing;
             self.turn += 1;
             self.settle();
         }
@@ -308,7 +276,7 @@ impl<H: Host> State<H> {
             && let Some(part) = self.user
             && (self.keeps || self.begun.is_some())
         {
-            let is_held = matches!(self.begun, Some((_, Lasts::WhileHeld)));
+            let is_held = self.is_held();
             let is_up = how == Leaves::Back && is_held;
             self.quiet();
             self.keeps = false;
@@ -334,45 +302,18 @@ impl<H: Host> State<H> {
         self.turn += 1;
     }
 
+    fn is_held(&self) -> bool {
+        self.begun.is_some_and(|work| work.lasts() == Lasts::WhileHeld)
+    }
+
     pub fn key_up(&mut self) {
-        if matches!(self.begun, Some((_, Lasts::WhileHeld))) {
+        if self.is_held() {
             self.end(Ending::Whole);
         }
     }
 
     pub fn sending(&self) -> Option<Lasts> {
-        let lasts = self.begun.as_ref().map(|(_, lasts)| *lasts);
+        let lasts = self.begun.as_ref().map(Work::lasts);
         if self.keeps { Some(Lasts::UntilStopped) } else { lasts }
-    }
-
-    /// Notes what is there. The app hears of it only when it is something else than before.
-    pub fn sees(&mut self, thing: Thing, now: u64) {
-        if self.there.is_none_or(|(before, _)| before != thing) {
-            self.news.push(match thing {
-                Thing::Card(card) => Item::Tag(card),
-                Thing::Key(key) => Item::ContactKey(key),
-            });
-        }
-        self.there = Some((thing, now));
-    }
-
-    /// Notes that it is not there right now, and says so to the app once it was away for so long.
-    pub fn misses(&mut self, patience: u64, now: u64) {
-        if let Some((thing, last)) = self.there
-            && now.saturating_sub(last) >= patience
-        {
-            self.there = None;
-            self.news.push(Item::Gone(match thing {
-                Thing::Card(_) => Part::Rfid,
-                Thing::Key(_) => Part::ContactKey,
-            }));
-        }
-    }
-
-    /// Nobody looked until now, so it may still be there.
-    pub fn looks_again(&mut self, now: u64) {
-        if let Some((_, last)) = &mut self.there {
-            *last = now;
-        }
     }
 }

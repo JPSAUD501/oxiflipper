@@ -93,14 +93,15 @@ pub trait Drivers {
         async { Err(Refusal::NotPossible) }
     }
 
-    /// The cards of 125 kHz. What `goes_on` is kept here, up to [`PULSES`](oxiflipper_kit::PULSES), and goes out with the
-    /// last piece.
+    /// The antenna of 125 kHz. What comes in pieces is kept here, up to [`WAVES`](oxiflipper_kit::WAVES), and goes out with
+    /// the last one. What locks something of a blank was asked for before, as far as the gaps of one call say it: so the
+    /// field is on for longer than any chip counts before the first of them.
     fn rfid(&mut self, _ask: RfidUse<'_>) -> impl Future<Output = Result<(), Refusal>> {
         async { Err(Refusal::NotPossible) }
     }
 
     /// The keys that are held to a reader.
-    fn contact_key(&mut self, _ask: KeyUse<'_>) -> impl Future<Output = Result<(), Refusal>> {
+    fn contact_key(&mut self, _ask: KeyUse<'_>, _to: &mut Writer<'_>) -> impl Future<Output = Result<(), Refusal>> {
         async { Err(Refusal::NotPossible) }
     }
 

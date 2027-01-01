@@ -113,3 +113,18 @@ fn an_app_gives_pulses_and_nothing_else_for_them() {
     assert_eq!(play(given(9, &[])), Err(End::Nonsense));
     assert_eq!(play(given(3, &[1])), Err(End::Nonsense));
 }
+
+/// A key sends one signal, and one that is long comes in pieces.
+#[test]
+fn a_signal_in_pieces_takes_one_key() {
+    let lengths = [300; 4];
+    let piece = |goes_on, answer| {
+        let lengths = Row::new(&lengths).expect("four are few");
+        air(OnAir::SendRaw { carrier: CARRIER, lengths, lasts: Lasts::Once, goes_on }, answer)
+    };
+    let events = vec![
+        (Event::Wake, vec![piece(true, NO_KEY)]),
+        (OK, vec![piece(true, Ok(())), piece(true, Ok(())), piece(false, Ok(())), piece(true, NO_KEY)]),
+    ];
+    assert_eq!(play(&Room::new(), RADIO, RADIO, Action::press("Send").sends(), events).len(), 3);
+}

@@ -1,96 +1,72 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_calls::KeyUse;
-use oxiflipper_ibutton::Model;
-use oxiflipper_kit::{ContactKey, KeyRole, Part, Refusal};
+use oxiflipper_calls::{KeyUse, ROW, Reader, Writer};
+use oxiflipper_ibutton::{Model, Speed};
+use oxiflipper_kit::{Ban, Missing, Part, Refusal, WireTalk};
 use oxiflipper_sandbox::Drivers as _;
+use oxiflipper_signal::Pulse;
 
-use crate::room::{Room, Thing, key, number, number_of};
+use crate::room::{Room, Thing, key, number, number_of, pieces};
 
-const FILE: &str = "a.ibtn";
-
-pub fn role(number: [u8; 8]) -> KeyRole<'static> {
-    KeyRole::Key(ContactKey::Dallas(number))
+/// The answer is as it crosses.
+pub fn does(room: &mut Room, work: KeyUse<'static>) -> Result<Vec<u8>, Refusal> {
+    room.call(async move |hand| {
+        let mut answer = [0; ROW + 2];
+        let mut to = Writer::new(&mut answer);
+        hand.contact_key(work, &mut to).await?;
+        let length = to.finish().expect("it fits");
+        Ok(answer[..length].to_vec())
+    })
 }
 
-fn does(room: &mut Room, work: KeyUse<'static>) -> Result<(), Refusal> {
-    room.call(async move |hand| hand.contact_key(work).await)
+pub fn be(room: &mut Room, number: [u8; 8], memory: &'static [u8]) -> Result<(), Refusal> {
+    pieces(memory).try_for_each(|piece| does(room, KeyUse::Be { number, piece }).map(|_| ()))
 }
 
-/// A finger holds it, so it is away now and then.
+const TALK: KeyUse<'static> =
+    KeyUse::Talk { how: WireTalk { speed: Speed::Regular, has_reset: true, pause: 0 }, write: &[0x33], read: 8 };
+
+/// The app hears what talks by itself, and asks what waits to be asked, in any order.
 #[test]
-fn a_key_is_told_once_while_it_is_held() {
+fn a_key_is_heard_and_asked() {
     let mut room = Room::new();
-    let is_there = |number| format!("ContactKey(Dallas({number:?}))");
-    does(&mut room, KeyUse::Read).expect("it is free");
-    for _ in 0..5 {
-        room.things.touch.hold(Thing::Key(key(number(1), &[])));
-        room.wait(1000);
-        room.things.touch.hold(Thing::Nothing);
-        room.wait(700);
-    }
-    assert_eq!(room.news(), [is_there(number(1))]);
-    room.wait(2000);
-    assert_eq!(room.news(), ["Gone(ContactKey)"]);
-    room.things.touch.hold(Thing::Key(key(number(2), &[])));
-    room.wait(1000);
-    assert_eq!(room.news(), [is_there(number(2))]);
-}
+    assert_eq!(does(&mut room, TALK), Err(Refusal::NotAllowed(Ban::Key)), "it does not listen yet");
+    does(&mut room, KeyUse::Listen).expect("it is free");
+    room.wait(10);
+    assert_eq!(does(&mut room, TALK), Err(Refusal::Missing(Missing::Chip)));
+    let pulses = [Pulse::high(83), Pulse::low(41), Pulse::high(41)];
+    room.things.touch.held().ear.borrow().give(pulses);
+    room.wait(20);
+    assert_eq!(room.pulses(), pulses.map(Some));
 
-/// With its memory, from the pins to a file and to the pins again.
-#[test]
-fn a_key_that_was_read_is_kept_whole() {
-    let mut room = Room::new();
-    let number = number_of(Model::Ds1992, 7);
-    let memory: Vec<u8> = (0..128).collect();
-    room.things.touch.hold(Thing::Key(key(number, &memory)));
-    does(&mut room, KeyUse::Read).expect("it is free");
-    room.wait(5000);
-    assert_eq!(room.news().len(), 1);
-    does(&mut room, KeyUse::Save(FILE)).expect("it was read");
-    room.wait(1000);
-    assert_eq!(room.news(), [""; 0], "it is still there");
-    let bytes = room.things.device.card.file(FILE).expect("it was saved");
-    let text = String::from_utf8(bytes).expect("it is a text");
-    assert!(text.contains("DS1992") && text.contains("70 71 72 73"), "{text}");
-
-    // Another one that has the number is made the same.
-    room.things.touch.hold(Thing::Key(key(number, &[])));
-    does(&mut room, KeyUse::Write(KeyRole::File(FILE))).expect("it has it");
-    room.wait(20_000);
-    let news = room.news();
-    assert_eq!(news.last().map(String::as_str), Some("Ended(ContactKey, Whole)"), "{news:?}");
-    match &*room.things.touch.held().thing.borrow() {
-        Thing::Key(key) => assert_eq!(key.memory(), memory),
-        Thing::Nothing => panic!("it is held"),
-    }
-}
-
-#[test]
-fn a_key_with_a_memory_of_its_own_is_left_as_it_is() {
-    let mut room = Room::new();
-    does(&mut room, KeyUse::Write(role(number(1)))).expect("it is free");
-    room.wait(3000);
-    assert_eq!(room.news(), ["Tried(ContactKey, Nothing)"]);
-    room.things.touch.hold(Thing::Key(key(number_of(Model::Ds1992, 7), &[])));
-    room.wait(3000);
-    assert_eq!(room.news(), ["Tried(ContactKey, Other)"]);
     room.things.touch.hold(Thing::Key(key(number(1), &[])));
-    room.wait(3000);
-    assert_eq!(room.news(), ["Ended(ContactKey, Whole)"]);
+    assert_eq!(does(&mut room, TALK), Ok(number(1).to_vec()));
+    room.cards.lock(true);
+    assert_eq!(does(&mut room, TALK), Err(Refusal::NotAllowed(Ban::Locked)));
+    room.cards.lock(false);
+    assert_eq!(does(&mut room, TALK), Ok(number(1).to_vec()));
+    room.call(async |hand| hand.stop(Part::ContactKey).await);
     assert!(room.is_at_rest());
 }
 
 #[test]
-fn it_tells_when_somebody_took_the_number() {
+fn it_is_a_key_and_keeps_what_a_reader_writes() {
     let mut room = Room::new();
-    does(&mut room, KeyUse::Be(role(number(3)))).expect("it is free");
+    let of_memory = number_of(Model::Ds1992, 3);
+    assert_eq!(be(&mut room, number(3), &[1]), Err(Refusal::NotPossible), "it has no memory");
+    be(&mut room, of_memory, &[7; 100]).expect("it is free");
     room.wait(1000);
     assert_eq!(room.news(), [""; 0]);
     room.things.touch.ask();
     room.wait(1000);
     assert_eq!(room.news(), ["Served(ContactKey)"]);
-    assert_eq!(room.things.touch.held().got.take(), [number(3)]);
+    assert_eq!(room.things.touch.held().got.take(), [of_memory]);
+    let memory = |at| KeyUse::Memory { at, read: 64 };
+    assert!(matches!(does(&mut room, memory(0)), Err(Refusal::InUse(_))), "it changes meanwhile");
     room.call(async |hand| hand.stop(Part::ContactKey).await);
     assert!(room.is_at_rest());
+    let answers = [0, 64, 128].map(|at| does(&mut room, memory(at)).expect("it was one"));
+    let read: Vec<u8> =
+        answers.iter().flat_map(|answer| Reader::new(answer).take::<&[u8]>().expect("bytes")).copied().collect();
+    assert_eq!(read, [[7; 100].as_slice(), &[0; 28]].concat());
 }

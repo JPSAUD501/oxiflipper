@@ -133,9 +133,11 @@ impl Last {
         if let Some(reached) = reached {
             self.scroll.reach(reached);
         }
-        // One that always wants to go on at once would leave no time to sleep, and draw more than anyone sees.
-        let is_soon = |then: u32| (then.wrapping_sub(time) as i32) < LEAST_SLEEP as i32;
-        self.wakes = wakes.map(|then| if is_soon(then) { time.wrapping_add(LEAST_SLEEP) } else { then });
+        // One that always wants to go on at once would leave no time to sleep, and draw more than anyone sees. What it
+        // hears meanwhile does not put that off, or one that hears something all the time would never go on.
+        let is_soon = |then: &u32| (then.wrapping_sub(time) as i32) < LEAST_SLEEP as i32;
+        let soonest = self.wakes.filter(is_soon).unwrap_or(time.wrapping_add(LEAST_SLEEP));
+        self.wakes = wakes.map(|then| if is_soon(&then) { soonest } else { then });
         Ok(has_closed)
     }
 
@@ -308,6 +310,9 @@ impl<C: Cage, F: Files, S: Sound, D: Device + Slots, H: Drivers> Guest<'_, C, F,
             let is_dropped = core::mem::replace(&mut last.is_at_work, true);
             if let Some(end) = last.end.or(is_dropped.then_some(End::Stopped)) {
                 return Err(end);
+            }
+            if let Event::Wake = event {
+                last.wakes = None;
             }
         }
         let answer = apart(|| self.talk(event, news, now)).await;

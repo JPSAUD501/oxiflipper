@@ -74,6 +74,11 @@ impl<'a> Reading<'a> {
         Self { wanted: Some(rom), is_crowded: true, ..Self::new(memory) }
     }
 
+    /// Goes on with a key of which so much was [read](Self::read) before into the same memory.
+    pub const fn after(self, key: Dallas, read: usize) -> Self {
+        Self { key: Some(key), done: read, ..self }
+    }
+
     /// The key that is being read, as soon as its number is known.
     pub const fn key(&self) -> Option<Dallas> {
         self.key

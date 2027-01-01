@@ -40,7 +40,7 @@ mod wires;
 pub use air::{AirNews, LONGEST_MADE, Lengths, OnAir, read_pulses};
 pub use bluetooth::{LONGEST_ROLE, OnBluetooth, RoleBytes, answer_bluetooth};
 pub use card::{Card, CardCommand, LONGEST_CARD, Written};
-pub use cards::{CardNews, KeyUse, RfidUse};
+pub use cards::{KeyUse, Piece, RfidUse};
 pub use computer::{Computer, ComputerNews, UsbRoleBytes, answer_computer};
 pub use device::{Beats, LONGEST_STROKES, read_strokes};
 pub use event::{Answer, Called, Event, LONGEST_NAME};

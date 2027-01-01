@@ -187,6 +187,13 @@ impl Chunk {
     }
 }
 
+impl<const ROOM: usize> Chunk<[u8; ROOM]> {
+    /// Gives no more than so many bytes at once, and four of them are its start.
+    pub const fn of() -> Self {
+        Self { bytes: [0; ROOM], length: 0 }
+    }
+}
+
 impl<'b> Chunk<&'b mut [u8]> {
     /// What it gives is never longer than these. Four of them are its start.
     pub fn over(bytes: &'b mut [u8]) -> Self {

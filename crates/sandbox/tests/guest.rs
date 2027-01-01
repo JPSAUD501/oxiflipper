@@ -838,6 +838,23 @@ fn an_app_sleeps_a_little_between_two_turns() {
     }
 }
 
+#[test]
+fn what_an_app_hears_does_not_put_off_what_it_waits_for() {
+    let room = Room::new();
+    let screen = Screen::new();
+    let steps = (0..4).map(|_| says(Did::Stay, Some(5000))).collect();
+    let mut guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen);
+    for (time, event, then) in [
+        (4995, Event::Wake, 5005),
+        (5003, Event::ClockSet, 5005),
+        (5020, Event::ClockSet, 5005),
+        (5021, Event::Wake, 5031),
+    ] {
+        assert_eq!(room.run(guest.tell(event, Now { time, ..NOW }, |_| ())), Ok(()));
+        assert_eq!(screen.wakes(), Some(then), "{time}");
+    }
+}
+
 /// Whoever types asks again and again, and the last ones are fewer.
 #[test]
 fn an_app_gives_strokes_and_its_screen_stays() {

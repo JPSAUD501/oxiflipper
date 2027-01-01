@@ -7,12 +7,13 @@ use core::{
 };
 
 use oxiflipper_calls::{
-    Bad, Computer, Crosses, KeyUse, NfcRequest, OnAir, OnBluetooth, REQUEST, Request, Rest, RfidUse, UsbRoleBytes,
-    Wave, Ways, WireUse, Wired, Writer, put_answer,
+    Bad, Computer, Crosses, NfcRequest, OnAir, OnBluetooth, REQUEST, Request, Rest, UsbRoleBytes, Wave, Ways, WireUse,
+    Wired, Writer, put_answer,
 };
 use oxiflipper_design::Line;
 use oxiflipper_kit::{
-    Came, KeyRole, Part, Refusal, UsbRole,
+    Came, Part, Refusal, UsbRole,
+    ibutton::Changes,
     nfc::{Frame, Listen, Send, Step, Weight},
 };
 
@@ -22,7 +23,10 @@ use crate::{
     files::Files,
     guard::{Guard, Press},
     guest::{End, give},
-    rules::nfc::NfcUse,
+    rules::{
+        cards::{CoilUse, ContactUse},
+        nfc::NfcUse,
+    },
 };
 
 /// See [`Hardware::keep_sending`](oxiflipper_kit::Hardware::keep_sending).
@@ -172,19 +176,28 @@ impl<F: Files, H: Drivers> Desk<'_, '_, F, H> {
     }
 
     async fn rfid(self, press: impl FnOnce() -> Press, ask: Rest<'_>) -> Done {
-        let ask = open(ask)?;
+        let ask = CoilUse::new(open(ask)?, self.guard.gaps);
         if let Err(refusal) = self.guard.check(&ask, press) {
             return Ok(Err(refusal));
         }
-        Ok(rfid(self.files, self.drivers, ask).await.inspect(|()| self.guard.done(&ask)))
+        Ok(self.drivers.rfid(ask.ask).await.inspect(|()| {
+            self.guard.gaps = ask.gaps;
+            self.guard.done(&ask);
+        }))
     }
 
     async fn contact_key(self, press: impl FnOnce() -> Press, ask: Rest<'_>) -> Done {
-        let ask = open(ask)?;
+        let ask = ContactUse::new(open(ask)?, self.guard.key);
         if let Err(refusal) = self.guard.check(&ask, press) {
             return Ok(Err(refusal));
         }
-        Ok(contact_key(self.files, self.drivers, ask).await.inspect(|()| self.guard.done(&ask)))
+        // Until it is known that all of it went out.
+        self.guard.key = Changes::UNKNOWN;
+        let done = self.drivers.contact_key(ask.ask, self.to).await;
+        Ok(done.inspect(|()| {
+            self.guard.key = ask.after;
+            self.guard.done(&ask);
+        }))
     }
 
     async fn wired(self, press: impl FnOnce() -> Press, ask: Rest<'_>) -> Done {
@@ -274,25 +287,4 @@ async fn computer(
     let file = place(files, file, !is_read_only, whole).await?;
     let role = UsbRole::Disk { file, is_read_only, identity: &identity };
     drivers.computer(Computer::Be(UsbRoleBytes::Given(&role)), to).await
-}
-
-async fn rfid(files: &mut impl Files, drivers: &mut impl Drivers, ask: RfidUse<'_>) -> Result<(), Refusal> {
-    let whole = &mut Line::default();
-    let ask = match ask {
-        RfidUse::Record { file, field } => RfidUse::Record { file: place(files, file, true, whole).await?, field },
-        RfidUse::Play { file, lasts } => RfidUse::Play { file: place(files, file, false, whole).await?, lasts },
-        ask => ask,
-    };
-    drivers.rfid(ask).await
-}
-
-async fn contact_key(files: &mut impl Files, drivers: &mut impl Drivers, ask: KeyUse<'_>) -> Result<(), Refusal> {
-    let whole = &mut Line::default();
-    let ask = match ask {
-        KeyUse::Save(file) => KeyUse::Save(place(files, file, true, whole).await?),
-        KeyUse::Be(KeyRole::File(file)) => KeyUse::Be(KeyRole::File(place(files, file, false, whole).await?)),
-        KeyUse::Write(KeyRole::File(file)) => KeyUse::Write(KeyRole::File(place(files, file, false, whole).await?)),
-        ask => ask,
-    };
-    drivers.contact_key(ask).await
 }

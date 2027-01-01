@@ -2,16 +2,17 @@
 
 //! Cards of 125 kHz, contact keys and the chips on one wire for an app behind the wall.
 
-use oxiflipper_calls::{KeyUse, RfidUse, WireUse, Writer};
+use core::iter::{empty, repeat_n};
+
+use oxiflipper_calls::{KeyUse, Piece, RfidUse, WireUse, Writer};
 use oxiflipper_design::{Action, Content, Key, Name, Page, Scroll, Touch, Turn, View};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, ContactKey, ContactKeys, Ending, Group, Hardware, KeyRole, Language, Lasts,
-    License, News, OneWire, Origin, Part, Pin, Refusal, Rfid, Right, Rights, Scene, Trouble, Try, Which, WireChip,
-    WireTalk, With,
+    About, App, Both, Card, Change, ContactKeys, Ending, Group, Hardware, Language, Lasts, License, News, OnCoil,
+    OneWire, Origin, Part, Pin, Refusal, Rfid, Right, Rights, Scene, Trouble, WAVES, Which, WireChip, WireTalk, With,
     ibutton::{Command, Speed},
     rfid::{
-        self, Demodulation, Protocol,
-        t5577::{Block, Page as Half},
+        self, Demodulation, Waves,
+        t5577::{self, Page as Half},
     },
     signal::Pulse,
 };
@@ -19,40 +20,49 @@ use oxiflipper_stage::{Act, Slot, Stage};
 
 use super::Crossed;
 
-/// Does it with the hardware of the stage. What goes on waits in `begun` for the rest.
-pub fn rfid(work: RfidUse<'_>, begun: &mut Vec<Pulse>, rfid: &mut dyn Rfid) -> Result<(), Refusal> {
-    if let RfidUse::SendPulses { pulses, .. } | RfidUse::Ask { pulses, .. } | RfidUse::BePulses { pulses, .. } = work {
-        begun.extend(pulses.values());
+/// What goes on waits in `begun` for the rest. None is that there is more to come. One that never ended is nothing.
+fn whole(piece: Piece<'_>, begun: &mut Vec<u8>) -> Option<Vec<u8>> {
+    if piece.is_first {
+        begun.clear();
+    } else {
+        assert!(!begun.is_empty(), "the first piece is missing");
     }
+    begun.extend(piece.bytes);
+    piece.is_last.then(|| std::mem::take(begun))
+}
+
+fn waves(bytes: &[u8]) -> impl Iterator<Item = Waves> {
+    bytes.as_chunks().0.iter().map(|bytes| Waves::from_bytes(*bytes))
+}
+
+/// Does it with the hardware of the stage.
+pub fn rfid(work: RfidUse<'_>, begun: &mut Vec<u8>, rfid: &mut dyn Rfid) -> Result<(), Refusal> {
     match work {
-        RfidUse::SendPulses { goes_on: true, .. }
-        | RfidUse::Ask { goes_on: true, .. }
-        | RfidUse::BePulses { goes_on: true, .. } => Ok(()),
-        RfidUse::SendPulses { lasts, .. } => rfid.send_pulses(&std::mem::take(begun), lasts),
-        RfidUse::Ask { field, .. } => rfid.ask(field, &std::mem::take(begun)),
-        RfidUse::BePulses { lasts, .. } => rfid.be_pulses(&std::mem::take(begun), lasts),
-        RfidUse::Read => rfid.read(),
-        RfidUse::Be(card) => rfid.be(&card),
-        RfidUse::Write(card) => rfid.write(&card),
-        RfidUse::WriteT5577 { image, old, new } => rfid.write_t5577(&image, old, new),
         RfidUse::WatchField => rfid.watch_field(),
-        RfidUse::HoldField(frequency) => rfid.hold_field(frequency),
-        RfidUse::ReadOnly(how) => rfid.read_only(how),
-        RfidUse::Record { file, field } => rfid.record(file, field),
-        RfidUse::Play { file, lasts } => rfid.play(file, lasts),
         RfidUse::Listen(field) => rfid.listen(field),
-        RfidUse::WriteEm4305(image) => rfid.write_em4305(&image),
-        RfidUse::WriteBlocks { blocks, password } => rfid.write_blocks(&blocks.values().collect::<Vec<_>>(), password),
-        RfidUse::LockBlock { block, password } => rfid.lock_block(block, password),
+        RfidUse::Send { how, piece } => whole(piece, begun).map_or(Ok(()), |bytes| rfid.send(how, &mut waves(&bytes))),
     }
 }
 
-pub fn contact_key(work: KeyUse<'_>, keys: &mut dyn ContactKeys) -> Result<(), Refusal> {
+pub fn contact_key(
+    work: KeyUse<'_>,
+    begun: &mut Vec<u8>,
+    keys: &mut dyn ContactKeys,
+    to: &mut Writer<'_>,
+) -> Result<(), Refusal> {
     match work {
-        KeyUse::Read => keys.read(),
-        KeyUse::Save(file) => keys.save(file),
-        KeyUse::Be(key) => keys.be(key),
-        KeyUse::Write(key) => keys.write(key),
+        KeyUse::Listen => keys.listen(),
+        KeyUse::Talk { how, write, read } => {
+            let mut bytes = vec![0; read.into()];
+            keys.talk(how, write, &mut bytes).map(|()| to.raw(&bytes))
+        }
+        KeyUse::Bit { bit, speed } => keys.bit(bit, speed).map(|bit| to.put(bit)),
+        KeyUse::Say(piece) => whole(piece, begun).map_or(Ok(()), |bytes| keys.say(&mut waves(&bytes))),
+        KeyUse::Be { number, piece } => whole(piece, begun).map_or(Ok(()), |bytes| keys.be(number, &bytes)),
+        KeyUse::Memory { at, read } => {
+            let mut bytes = vec![0; read.into()];
+            keys.memory(at, &mut bytes).map(|count| to.put(&bytes[..count]))
+        }
     }
 }
 
@@ -80,7 +90,6 @@ struct Cards {
 }
 
 const STEPS: usize = 11;
-const BLOCK: Block = Block { page: Half::First, at: 3, data: 0x1234_5678 };
 
 impl Cards {
     fn say(&mut self, what: &str) {
@@ -89,35 +98,43 @@ impl Cards {
     }
 }
 
-fn card(protocol: Protocol) -> rfid::Card {
-    rfid::Card::new(protocol, &vec![1; protocol.size()]).expect("it has all of its bytes")
+/// More than go into one message.
+fn long() -> Vec<Waves> {
+    (1..=300).map(|at| Waves { on: 8 * at, off: 2000 - at, times: at % 3 + 1 }).collect()
 }
 
-/// More than go into one message.
-fn long() -> Vec<Pulse> {
-    (1..=300).map(|at| if at % 2 == 0 { Pulse::low(at) } else { Pulse::high(at) }).collect()
+fn lock() -> Vec<Waves> {
+    rfid::waves(t5577::write_block(Half::First, 3, 7, true, None).expect("there is one")).collect()
 }
 
 fn step(step: usize, hardware: &mut dyn Hardware) -> Result<String, Refusal> {
-    let (field, tag) = (Demodulation::Ask.field(), card(Protocol::Em4100));
+    let field = Demodulation::Ask.field();
+    let load = OnCoil::Load(Lasts::Times(2));
     match step {
-        0 => {
-            hardware.rfid().read_only(Demodulation::Ask)?;
-            hardware.contact_keys().read()?;
-        }
-        1 => hardware.rfid().record("card.ask.raw", field)?,
-        2 => hardware.rfid().be_pulses(&long(), Lasts::Times(2))?,
-        3 => hardware.rfid().ask(field, &long()[..129])?,
+        0 => hardware.rfid().listen(field)?,
+        1 => hardware.rfid().watch_field()?,
+        2 => hardware.rfid().send(load, &mut long().into_iter())?,
+        3 => hardware.rfid().send(OnCoil::Ask(field), &mut empty())?,
         4 => {
-            hardware.keep_sending(Part::Rfid)?;
-            hardware.rfid().write_t5577(&tag.t5577().expect("it has one"), None, Some(7))?;
-            hardware.rfid().write_em4305(&tag.em4305().expect("it has one"))?;
-            hardware.rfid().write_blocks(&[BLOCK, BLOCK], None)?;
-            hardware.stop(Part::Rfid);
+            hardware.keep_sending(Part::ContactKey)?;
+            let keys = hardware.contact_keys();
+            keys.listen()?;
+            let mut read = [0; 300];
+            let how = WireTalk { has_reset: true, ..WireTalk::default() };
+            keys.talk(how, &[0xCC; 300], &mut read)?;
+            return Ok(format!("{:?} {}", &read[290..], keys.bit(true, Speed::Regular)?));
         }
-        5 => hardware.rfid().lock_block(BLOCK, Some(1))?,
-        6 => hardware.rfid().write_blocks(&[BLOCK; 10], None)?,
-        7 => hardware.contact_keys().be(KeyRole::Key(ContactKey::Cyfral(0x1234)))?,
+        5 => hardware.rfid().send(OnCoil::Ask(field), &mut lock().into_iter())?,
+        6 => hardware.rfid().send(load, &mut repeat_n(Waves::once(8, 8), WAVES + 1))?,
+        7 => {
+            hardware.keep_sending(Part::ContactKey)?;
+            let keys = hardware.contact_keys();
+            keys.say(&mut long().into_iter())?;
+            keys.be([1; 8], &[7; 1000])?;
+            let mut read = [0; 500];
+            let counts = [keys.memory(0, &mut read)?, keys.memory(900, &mut read)?];
+            return Ok(format!("{counts:?} {:?}", &read[98..102]));
+        }
         8 => {
             let wire = hardware.one_wire();
             wire.open(Pin::C1)?;
@@ -191,7 +208,7 @@ fn what_an_app_does_with_cards_and_keys_crosses_as_it_is() {
             bench.chips = vec![[0x28; 8], [0x26; 8]];
             bench.answers = Box::new(|_, asked| Some(if asked == [1] { vec![0] } else { vec![0x50, 5] }));
         });
-        let (tag, pulses) = (card(Protocol::Em4100), &long()[..100]);
+        let pulses = &[Pulse::high(300); 12];
         let mut pictures = Vec::new();
         for _ in 0..STEPS {
             // The person sees what the last one did before they press again.
@@ -199,10 +216,8 @@ fn what_an_app_does_with_cards_and_keys_crosses_as_it_is() {
             stage.press(Key::Ok);
             pictures.push(stage.draw().strips().flat_map(|strip| strip.to_vec()).collect());
             for news in [
-                News::Tag(&tag),
                 News::Pulses(Part::Rfid, pulses),
-                News::Tried(Part::Rfid, Try::Refused),
-                News::ContactKey(ContactKey::Metakom(7)),
+                News::Pulses(Part::ContactKey, pulses),
                 News::Served(Part::ContactKey),
                 News::Told(0x4E, &[1, 2, 3]),
                 News::Ended(Part::Rfid, Ending::Refused(Refusal::File(Trouble::Full))),
@@ -219,7 +234,9 @@ fn what_an_app_does_with_cards_and_keys_crosses_as_it_is() {
     let acts_there: Vec<&Act> = crossed.done().iter().map(|done| &done.act).collect();
     assert_eq!(acts, acts_there);
     assert_eq!(seen, seen_there);
-    assert!(acts.contains(&&Act::LoadsField(long(), Lasts::Times(2))) && acts.contains(&&Act::Locks(BLOCK)));
+    assert!(acts.contains(&&Act::OnCoil(OnCoil::Load(Lasts::Times(2)), long())));
+    assert!(acts.contains(&&Act::OnCoil(OnCoil::Ask(Demodulation::Ask.field()), lock())));
+    assert!(acts.contains(&&Act::IsKey([1; 8], vec![7; 1000])));
 }
 
 /// What is long goes over the wire in pieces, and to the chip it is one talk.

@@ -235,7 +235,6 @@ fn what_an_app_does_with_a_radio_crosses_as_it_is() {
                 News::Code(&code, Strength(-512)),
                 News::Packet(b"hello", Strength(-900), Quality(12)),
                 News::Broken(Part::SubGhz, 0),
-                News::Progress(Part::SubGhz, 40),
             ] {
                 stage.news(news);
             }

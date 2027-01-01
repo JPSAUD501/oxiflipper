@@ -3,16 +3,14 @@
 //! The cards of 125 kHz and the keys that are held to a reader, on the side of the app.
 
 use oxiflipper_kit::{
-    ContactKeys, KeyRole, Lasts, PULSES, Refusal, Rfid,
-    rfid::{Card, Demodulation, em4305, t5577},
-    signal::{Carrier, Pulse},
+    ContactKeys, OnCoil, Refusal, Rfid, WAVES, WireTalk, ibutton::Speed, rfid::Waves, signal::Carrier,
 };
 
-use super::hardware::Far;
+use super::{hardware::Far, one_wire::in_rows};
 use crate::{
-    Request,
-    cards::{KeyUse, RfidUse},
-    hardware::{Item, Rest, Row, pieces, row},
+    Bad, Reader, Request,
+    cards::{KeyUse, Piece, RfidUse},
+    hardware::{ROW, Rest, pieces},
 };
 
 impl Far<'_, '_> {
@@ -20,102 +18,88 @@ impl Far<'_, '_> {
         self.ask(Request::Rfid(Rest::FOLLOWS), work, |_| Ok(()))
     }
 
-    fn use_key(&mut self, work: KeyUse<'_>) -> Result<(), Refusal> {
-        self.ask(Request::ContactKey(Rest::FOLLOWS), work, |_| Ok(()))
-    }
-
-    fn train<'p>(
+    fn use_key<T>(
         &mut self,
-        pulses: &'p [Pulse],
-        work: impl Fn(Row<'p, Pulse>, bool) -> RfidUse<'p>,
-    ) -> Result<(), Refusal> {
-        if pulses.len() > PULSES {
+        work: KeyUse<'_>,
+        hear: impl FnOnce(&mut Reader<'_>) -> Result<T, Bad>,
+    ) -> Result<T, Refusal> {
+        self.ask(Request::ContactKey(Rest::FOLLOWS), work, hear)
+    }
+}
+
+/// Gives the waves in pieces as they cross.
+fn wound(
+    waves: &mut dyn Iterator<Item = Waves>,
+    give: &mut dyn FnMut(Piece<'_>) -> Result<(), Refusal>,
+) -> Result<(), Refusal> {
+    let mut waves = waves.peekable();
+    let (mut room, mut count) = ([0; ROW / Waves::SIZE * Waves::SIZE], 0);
+    loop {
+        let is_first = count == 0;
+        let places = room.as_chunks_mut().0.iter_mut();
+        let new = places.zip(&mut waves).map(|(place, wave)| *place = wave.to_bytes()).count();
+        count += new;
+        if count > WAVES {
             return Err(Refusal::NotPossible);
         }
-        pieces(pulses, Pulse::MOST).try_for_each(|(piece, goes_on)| self.use_rfid(work(row(piece)?, goes_on)))
+        let is_last = waves.peek().is_none();
+        give(Piece { bytes: &room[..new * Waves::SIZE], is_first, is_last })?;
+        if is_last {
+            return Ok(());
+        }
     }
 }
 
 impl Rfid for Far<'_, '_> {
-    fn read(&mut self) -> Result<(), Refusal> {
-        self.use_rfid(RfidUse::Read)
-    }
-
-    fn be(&mut self, card: &Card) -> Result<(), Refusal> {
-        self.use_rfid(RfidUse::Be(*card))
-    }
-
-    fn write(&mut self, card: &Card) -> Result<(), Refusal> {
-        self.use_rfid(RfidUse::Write(*card))
-    }
-
-    fn write_t5577(&mut self, image: &t5577::Image, old: t5577::Password, new: t5577::Password) -> Result<(), Refusal> {
-        self.use_rfid(RfidUse::WriteT5577 { image: *image, old, new })
-    }
-
     fn watch_field(&mut self) -> Result<(), Refusal> {
         self.use_rfid(RfidUse::WatchField)
-    }
-
-    fn hold_field(&mut self, frequency: u32) -> Result<(), Refusal> {
-        self.use_rfid(RfidUse::HoldField(frequency))
-    }
-
-    fn send_pulses(&mut self, pulses: &[Pulse], lasts: Lasts) -> Result<(), Refusal> {
-        self.train(pulses, |pulses, goes_on| RfidUse::SendPulses { pulses, lasts, goes_on })
-    }
-
-    fn read_only(&mut self, how: Demodulation) -> Result<(), Refusal> {
-        self.use_rfid(RfidUse::ReadOnly(how))
-    }
-
-    fn record(&mut self, file: &str, field: Carrier) -> Result<(), Refusal> {
-        self.use_rfid(RfidUse::Record { file, field })
-    }
-
-    fn play(&mut self, file: &str, lasts: Lasts) -> Result<(), Refusal> {
-        self.use_rfid(RfidUse::Play { file, lasts })
     }
 
     fn listen(&mut self, field: Carrier) -> Result<(), Refusal> {
         self.use_rfid(RfidUse::Listen(field))
     }
 
-    fn ask(&mut self, field: Carrier, pulses: &[Pulse]) -> Result<(), Refusal> {
-        self.train(pulses, |pulses, goes_on| RfidUse::Ask { field, pulses, goes_on })
-    }
-
-    fn be_pulses(&mut self, pulses: &[Pulse], lasts: Lasts) -> Result<(), Refusal> {
-        self.train(pulses, |pulses, goes_on| RfidUse::BePulses { pulses, lasts, goes_on })
-    }
-
-    fn write_em4305(&mut self, image: &em4305::Image) -> Result<(), Refusal> {
-        self.use_rfid(RfidUse::WriteEm4305(*image))
-    }
-
-    fn write_blocks(&mut self, blocks: &[t5577::Block], password: t5577::Password) -> Result<(), Refusal> {
-        self.use_rfid(RfidUse::WriteBlocks { blocks: row(blocks)?, password })
-    }
-
-    fn lock_block(&mut self, block: t5577::Block, password: t5577::Password) -> Result<(), Refusal> {
-        self.use_rfid(RfidUse::LockBlock { block, password })
+    fn send(&mut self, how: OnCoil, waves: &mut dyn Iterator<Item = Waves>) -> Result<(), Refusal> {
+        wound(waves, &mut |piece| self.use_rfid(RfidUse::Send { how, piece }))
     }
 }
 
 impl ContactKeys for Far<'_, '_> {
-    fn read(&mut self) -> Result<(), Refusal> {
-        self.use_key(KeyUse::Read)
+    fn listen(&mut self) -> Result<(), Refusal> {
+        self.use_key(KeyUse::Listen, |_| Ok(()))
     }
 
-    fn save(&mut self, file: &str) -> Result<(), Refusal> {
-        self.use_key(KeyUse::Save(file))
+    fn talk(&mut self, how: WireTalk, write: &[u8], read: &mut [u8]) -> Result<(), Refusal> {
+        in_rows(how, write, read, &mut |how, write, into| {
+            self.use_key(KeyUse::Talk { how, write, read: into.len() as u16 }, |answer| {
+                into.copy_from_slice(answer.raw(into.len())?);
+                Ok(())
+            })
+        })
     }
 
-    fn be(&mut self, key: KeyRole<'_>) -> Result<(), Refusal> {
-        self.use_key(KeyUse::Be(key))
+    fn bit(&mut self, bit: bool, speed: Speed) -> Result<bool, Refusal> {
+        self.use_key(KeyUse::Bit { bit, speed }, |answer| answer.take())
     }
 
-    fn write(&mut self, key: KeyRole<'_>) -> Result<(), Refusal> {
-        self.use_key(KeyUse::Write(key))
+    fn say(&mut self, waves: &mut dyn Iterator<Item = Waves>) -> Result<(), Refusal> {
+        wound(waves, &mut |piece| self.use_key(KeyUse::Say(piece), |_| Ok(())))
+    }
+
+    fn be(&mut self, number: [u8; 8], memory: &[u8]) -> Result<(), Refusal> {
+        let mut is_first = true;
+        pieces(memory, ROW).try_for_each(|(bytes, goes_on)| {
+            let piece = Piece { bytes, is_first: core::mem::take(&mut is_first), is_last: !goes_on };
+            self.use_key(KeyUse::Be { number, piece }, |_| Ok(()))
+        })
+    }
+
+    fn memory(&mut self, at: u16, into: &mut [u8]) -> Result<usize, Refusal> {
+        let read = into.len().min(ROW);
+        self.use_key(KeyUse::Memory { at, read: read as u16 }, |answer| {
+            let bytes = answer.take::<&[u8]>()?;
+            into.get_mut(..bytes.len()).ok_or(Bad)?.copy_from_slice(bytes);
+            Ok(bytes.len())
+        })
     }
 }

@@ -1935,18 +1935,16 @@ dependencies = [
  "embassy-futures",
  "embassy-sync",
  "oxiflipper-calls",
- "oxiflipper-design",
  "oxiflipper-edges",
- "oxiflipper-files",
- "oxiflipper-golden",
  "oxiflipper-ibutton",
  "oxiflipper-kit",
+ "oxiflipper-kit-cards",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-rfid",
  "oxiflipper-sandbox",
  "oxiflipper-signal",
- "oxiflipper-storage",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -3162,6 +3160,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-hash",
  "oxiflipper-kit",
+ "oxiflipper-kit-cards",
  "oxiflipper-kit-nfc",
  "oxiflipper-program",
 ]
@@ -3827,6 +3826,14 @@ dependencies = [
  "oxiflipper-storage",
  "oxiflipper-subghz",
  "oxiflipper-terminal",
+]
+
+[[package]]
+name = "oxiflipper-kit-cards"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-kit",
 ]
 
 [[package]]

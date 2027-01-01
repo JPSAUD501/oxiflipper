@@ -20,16 +20,16 @@ use std::{
 
 use made::Made;
 use oxiflipper_kit::{
-    AppIdentity, Ban, BitShape, Bluetooth, Buttons, By, ContactKey, ContactKeys, Drive, Ending, Hardware, I2c,
-    Infrared, Lasts, Leader, Leaves, Nature, News, Nfc, OneWire, Part, Pin, Pins, Power, Pull, Refusal, Reply, Rfid,
-    Right, Rights, Serial, SerialPort, SerialSettings, Session, Shift, Spi, SubGhz, Terminal, Tuning, Usb, WireTalk,
+    AppIdentity, Ban, BitShape, Bluetooth, Buttons, By, ContactKeys, Drive, Ending, Hardware, I2c, Infrared, Lasts,
+    Leader, Leaves, Nature, News, Nfc, OnCoil, OneWire, Part, Pin, Pins, Power, Pull, Refusal, Reply, Rfid, Right,
+    Rights, Serial, SerialPort, SerialSettings, Session, Shift, Spi, SubGhz, Terminal, Tuning, Usb, WireTalk,
     bluetooth::Beacon,
     ccid::Status,
     hid::Report,
-    ibutton::{Chip, Speed},
+    ibutton::{Changes, Chip, Speed},
     infrared::Message,
     nfc::{Front, KnownTag, Prepared},
-    rfid::{self, Demodulation, t5577::Block},
+    rfid::Waves,
     signal::{Carrier, Level, Pulse},
     subghz::{Code, Key, Settings, Step, Strength},
 };
@@ -73,6 +73,10 @@ pub struct Bench {
     card: Option<Prepared>,
     /// The card that it talks to.
     tag: KnownTag,
+    /// What the contact key heard that it talks to.
+    key: Changes,
+    /// What is in the memory of the contact key that the app was last. A reader may write there.
+    pub in_key: Vec<u8>,
     pub(crate) named: Rights,
     /// The key that the app hears of right now `sends` on the picture.
     pub(crate) has_key: bool,
@@ -207,13 +211,12 @@ pub enum Act {
     Says(Part, Vec<u8>),
     /// It keeps the field on.
     HoldsField(Part),
-    IsTag(rfid::Card),
-    WritesTag(rfid::Card),
-    WritesBlocks(Vec<u32>),
-    /// It turns the coil on and off.
-    TurnsCoil(Vec<Pulse>, Lasts),
-    IsKey(ContactKey),
-    WritesKey(ContactKey),
+    /// It turns the coil of 125 kHz on and off.
+    OnCoil(OnCoil, Vec<Waves>),
+    /// It is the contact key with this number and this memory.
+    IsKey([u8; 8], Vec<u8>),
+    /// It is a contact key that says this again and again.
+    SaysAsKey(Vec<Waves>),
     /// It is a keyboard, a serial port, or something of its own. A disk is an [`Act::File`].
     IsDevice(Part),
     Presses(Part, Report),
@@ -247,14 +250,6 @@ pub enum Act {
     IsReader,
     /// It is a card with answers that it gets ready.
     IsFront(Front),
-    /// It is a card of 125 kHz that is only pulses, in waves of the reader's field.
-    LoadsField(Vec<Pulse>, Lasts),
-    /// The words of an EM4305 and their places.
-    WritesWords(Vec<(u8, u32)>),
-    /// Some blocks of a T5577.
-    WritesSome(Vec<Block>),
-    /// It writes this block, which can never be written again.
-    Locks(Block),
     /// How it says on 1-Wire what the next [`Act::Says`] has, when that is not as [`OneWire::exchange`] does it.
     TalksOnWire(WireTalk),
     Bit(bool, Speed),
@@ -299,12 +294,8 @@ enum Hears {
     Signals,
     Raw,
     Packets,
-    /// Cards, or keys.
+    /// Those of 13.56 MHz.
     Cards,
-    /// Only the cards of 125 kHz that are heard this way.
-    CardsBy(Demodulation),
-    /// It goes to a file.
-    Records,
     Field,
     Pins,
     Bus,
@@ -377,6 +368,8 @@ impl Default for Bench {
             near: Vec::new(),
             card: None,
             tag: KnownTag::NONE,
+            key: Changes::NEW,
+            in_key: Vec::new(),
             levels: HashMap::new(),
             pins: HashMap::new(),
             opposites: HashMap::new(),
@@ -503,9 +496,7 @@ impl Bench {
         match *news {
             News::Infrared(_) => hears(Part::Infrared) == Some(Hears::Signals),
             News::Pulses(Part::Rfid, _) => hears(Part::Rfid) == Some(Hears::Raw) || self.does(Part::Rfid, Does::Asks),
-            News::Broken(Part::Rfid, _) => {
-                matches!(hears(Part::Rfid), Some(Hears::Raw | Hears::Records)) || self.does(Part::Rfid, Does::Asks)
-            }
+            News::Broken(Part::Rfid, _) => hears(Part::Rfid) == Some(Hears::Raw) || self.does(Part::Rfid, Does::Asks),
             News::Pulses(part, _) | News::Silence(part) => hears(part) == Some(Hears::Raw),
             News::Code(..) => hears(Part::SubGhz) == Some(Hears::Signals),
             News::Packet(..) => hears(Part::SubGhz) == Some(Hears::Packets),
@@ -516,14 +507,8 @@ impl Bench {
                 true
             }
             News::Chosen | News::Frame(_) => self.does(Part::Nfc, Does::Frames),
-            News::Gone(part) => matches!(hears(part), Some(Hears::Cards | Hears::CardsBy(_))),
             News::Field(part, _) => hears(part) == Some(Hears::Field),
-            News::Tag(card) => match hears(Part::Rfid) {
-                Some(Hears::CardsBy(how)) => card.protocol().is_heard_as(how),
-                hears => hears == Some(Hears::Cards),
-            },
-            News::ContactKey(_) => hears(Part::ContactKey) == Some(Hears::Cards),
-            News::Progress(part, _) | News::Tried(part, _) | News::Served(part) => self.does(part, Does::Works),
+            News::Served(part) => self.does(part, Does::Works),
             // The test says how it went: a card was written, the computer went away.
             News::Ended(part, _) => {
                 let has_begun = self.uses.get(&part).is_some_and(|with| with.begun.is_some());
@@ -547,7 +532,9 @@ impl Bench {
                 is_device
             }
             News::Lamps(_) => self.does(Part::Usb, Does::Controls) || self.does(Part::Bluetooth, Does::Controls),
-            News::Broken(part @ (Part::Infrared | Part::SubGhz), _) => hears(part) == Some(Hears::Raw),
+            News::Broken(part @ (Part::Infrared | Part::SubGhz | Part::ContactKey), _) => {
+                hears(part) == Some(Hears::Raw)
+            }
             News::Broken(Part::Pins, number) => {
                 let hears = |(pin, with): (&Pin, &PinUse)| {
                     pin.number() == number && matches!(with.does, PinDoes::Hears(_) | PinDoes::Watches(_))

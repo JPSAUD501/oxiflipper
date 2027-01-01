@@ -15,7 +15,7 @@ use oxiflipper_edges::Slot;
 use oxiflipper_header::Pin as Wire;
 use oxiflipper_ibutton::Chip;
 use oxiflipper_kit::{By, Pin, Refusal};
-use oxiflipper_ports::{Card, Clock, Coil, Holder};
+use oxiflipper_ports::{Clock, Coil, Holder};
 
 use super::{
     clock::Ticking,
@@ -46,14 +46,13 @@ pub type Memory = [[AtomicU32; 1024]; 2];
 pub struct Device {
     name: Holder,
     shared: &'static Shared,
-    card: &'static dyn Card,
     rings: &'static Memory,
 }
 
 impl Device {
-    /// `name` is what a person reads who wants a pin that the app has. The card is a desk that nobody else has.
-    pub fn new(name: &str, shared: &'static Shared, card: &'static dyn Card, rings: &'static mut Memory) -> Self {
-        Self { name: Holder::of(name), shared, card, rings }
+    /// `name` is what a person reads who wants a pin that the app has.
+    pub fn new(name: &str, shared: &'static Shared, rings: &'static mut Memory) -> Self {
+        Self { name: Holder::of(name), shared, rings }
     }
 
     async fn lend(&self, parts: Parts) -> Result<Loan, Refusal> {
@@ -106,10 +105,6 @@ impl Host for Device {
 
     fn clock(&self) -> &dyn Clock {
         &Ticking
-    }
-
-    fn card(&self) -> &dyn Card {
-        self.card
     }
 
     fn try_bench(&self) -> Option<OnBench> {

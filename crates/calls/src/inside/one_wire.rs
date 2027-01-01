@@ -38,24 +38,12 @@ impl OneWire for Far<'_, '_> {
     }
 
     fn talk(&mut self, how: WireTalk, write: &[u8], read: &mut [u8]) -> Result<(), Refusal> {
-        let WireTalk { speed, mut has_reset, pause } = how;
-        // The first pieces are out before the firmware sees the pause.
-        if pause > WireTalk::LONGEST_PAUSE {
-            return Err(Refusal::NotPossible);
-        }
-        let mut talk = |write: &[u8], pause, into: &mut [u8]| {
-            let how = WireTalk { speed, has_reset: core::mem::take(&mut has_reset), pause };
+        in_rows(how, write, read, &mut |how, write, into| {
             self.use_wire(WireUse::Talk { how, write, read: into.len() as u16 }, |answer| {
                 into.copy_from_slice(answer.raw(into.len())?);
                 Ok(())
             })
-        };
-        // The last piece that goes out and the first that comes back are one request, with the pause between them.
-        let (first, others) = read.split_at_mut(read.len().min(ROW));
-        for (write, goes_on) in pieces(write, ROW) {
-            if goes_on { talk(write, 0, &mut [])? } else { talk(write, pause, first)? }
-        }
-        others.chunks_mut(ROW).try_for_each(|into| talk(&[], 0, into))
+        })
     }
 
     fn bit(&mut self, bit: bool, speed: Speed) -> Result<bool, Refusal> {
@@ -75,4 +63,30 @@ impl OneWire for Far<'_, '_> {
     fn answer(&mut self, code: u8, says: &[u8]) -> Result<(), Refusal> {
         self.use_wire(WireUse::Answer { code, says }, |_| Ok(()))
     }
+}
+
+/// Writes this, and reads as much as there is room for.
+type Talk<'a> = dyn FnMut(WireTalk, &[u8], &mut [u8]) -> Result<(), Refusal> + 'a;
+
+/// One talk, in requests that are no longer than a row each.
+pub(super) fn in_rows(
+    how: WireTalk,
+    write: &[u8],
+    read: &mut [u8],
+    talk: &mut Talk<'_>,
+) -> Result<(), Refusal> {
+    let WireTalk { speed, mut has_reset, pause } = how;
+    // The first pieces are out before the firmware sees the pause.
+    if pause > WireTalk::LONGEST_PAUSE {
+        return Err(Refusal::NotPossible);
+    }
+    let mut talk = |write: &[u8], pause, into: &mut [u8]| {
+        talk(WireTalk { speed, has_reset: core::mem::take(&mut has_reset), pause }, write, into)
+    };
+    // The last piece that goes out and the first that comes back are one request, with the pause between them.
+    let (first, others) = read.split_at_mut(read.len().min(ROW));
+    for (write, goes_on) in pieces(write, ROW) {
+        if goes_on { talk(write, 0, &mut [])? } else { talk(write, pause, first)? }
+    }
+    others.chunks_mut(ROW).try_for_each(|into| talk(&[], 0, into))
 }

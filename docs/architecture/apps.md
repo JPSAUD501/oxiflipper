@@ -183,7 +183,7 @@ A key that sends is one whose `Action` `sends` on the picture, as for typing, so
 
 **What a key began, the app may change without another.** On the pins, SPI, the serial ports and the 5 V the key was for the board, and a board needs more than one step: `drive` takes one more pin, `open` another rate, and `Power::restart` turns the board off and on. So a flasher or a debugger goes on by the clock, or as the computer asks. The lock ends that too, and then it takes a key again.
 
-**A lock that is for ever is asked for apart.** `Rfid::lock_block` is the call that locks a blank. Its key has to say on the picture that it sends and that it cannot be taken back (`Action::commits`), and `keep_sending` is not enough. No other write sets a lock. Only what an app says by hand with `ask` could, because the firmware does not know what those pulses mean, so an app that locks that way puts it on a key that `commits` too.
+**A lock that is for ever is asked for apart.** Its key has to say on the picture that it sends and that it cannot be taken back (`Action::commits`), and `keep_sending` is not enough. An app only has frames and gaps to say to a card, so the firmware reads what they say, and knows the [few commands that nobody can take back](sandbox.md#what-an-app-may-do).
 
 **A board with many screens is why Back does not end what serves.** Its 5 V and its serial port would go away with each step back. What only pulls a line low, I2C and 1-Wire, begins without a key, so a sensor has its value as the app opens. The firmware cannot tell a write that chooses a register from one that erases a memory. So whoever writes an app for a memory chip puts what erases or writes on a key that says so.
 
@@ -280,11 +280,18 @@ type Cards = oxiflipper_kit_nfc::Cards<{ families(&[Family::Ultralight]) }>;
 if let Some(Seen::Card { card, .. }) = cards.look(hardware.nfc(), &mut progress)? { cards.save(files, "Badge.nfc")?; }
 cards.act(hardware.nfc())?; // and then cards.news for each News
 be_ntag(hardware.nfc(), id, &message)?;
-// 125 kHz: News::Tag, News::Tried for each try at a blank. Contact keys: News::ContactKey, News::Served
-hardware.rfid().write(&card)?;
-hardware.rfid().record("Badge.ask.raw", Demodulation::Ask.field())?;
-hardware.rfid().ask(Demodulation::Ask.field(), &command)?; // a blank by hand, and what comes back: News::Pulses
-hardware.contact_keys().be(KeyRole::Key(ContactKey::Cyfral(0x1234)))?;
+// 125 kHz, wave by wave: hear a card, be one, and tell a blank something. What comes back is News::Pulses
+hardware.rfid().listen(Demodulation::Ask.field())?;
+hardware.rfid().send(OnCoil::Load(Lasts::UntilStopped), &mut card.waves())?;
+hardware.rfid().send(OnCoil::Ask(Demodulation::Ask.field()), &mut waves(gaps))?;
+// Contact keys: ask one, or be one. News::Served for each reader that took the number
+hardware.contact_keys().listen()?;
+hardware.contact_keys().talk(how, &[0x33], &mut number)?;
+hardware.contact_keys().be(number, &memory)?;
+// Whole ones, with the library for both. Each gets all of the news, and wakes when it says
+tags.write(hardware, &card, now)?; // then Seen::Tried for each try, and Seen::Written
+keys.read(hardware.contact_keys(), now)?; // then Seen::There, with all of its memory
+play(hardware, files, "/ext/lfrfid/Badge.ask.raw", Lasts::Once)?;
 // The cable: News::Connected, News::Bytes, News::Port, News::Request, News::Disk
 hardware.usb().be(UsbRole::Controls(None))?;
 hardware.usb().press(Report::Mouse(Mouse { x: 5, ..Mouse::default() }))?;
@@ -342,7 +349,7 @@ To hold the charge back is `Glow::holding_charge`, with the light.
 
 **A card that an app makes up has its answers ready before it is asked.** A reader waits for less than a tenth of a millisecond in type A. That is over before an app hears of the question, also one that is built in. So `Nfc::prepare` says what the answer is to all that starts with some bytes, and an app that hears `News::Frame` gets ready for the next time. A memory is ready as a whole, with `prepare_pages` and `prepare_blocks`, and what is read of it is no news to the app, because there is nothing to do. What needs the question to work out the answer is ready with `prepare_once` when the reader asks again, and [`Program`](../../crates/kit-nfc/src/program.rs) is a card of ISO 14443-4, which can ask the reader to wait. When an answer starts is not for the app either: the standards say it, and the device keeps to them. The card goes to sleep when the reader says so, and an app that wants to be nobody any more stops it. A card of type B cannot be made at all, because the chip does not hear its readers.
 
-**Whole cards are a library in the package, and not a driver in the firmware.** [`kit-nfc`](../../crates/kit-nfc/src/lib.rs) finds a card, reads it, writes it, keeps it in the files of the Flipper and is it, and [`be_ntag`](../../crates/kit/src/hardware/ntag.rs) is the small one for a tag with a message. As a driver it took 146 KB of flash from everybody, also from who has no such app. An app names its families when it is built, because all of them together do not fit in the memory that an app may take. Nothing in it waits: it looks at the air once for each call, and the app calls it again when it is woken. What a reader writes is in the memory of the app, and the app says whether that goes to the file.
+**Whole cards are a library in the package, and not a driver in the firmware.** [`kit-nfc`](../../crates/kit-nfc/src/lib.rs) finds a card, reads it, writes it, keeps it in the files of the Flipper and is it, and [`be_ntag`](../../crates/kit/src/hardware/ntag.rs) is the small one for a tag with a message. As a driver it took 146 KB of flash from everybody, also from who has no such app. An app names its families when it is built, because all of them together do not fit in the memory that an app may take. Nothing in it waits: it looks at the air once for each call, and the app calls it again when it is woken. What a reader writes is in the memory of the app, and the app says whether that goes to the file. [`kit-cards`](../../crates/kit-cards/src/lib.rs) is the same for cards of 125 kHz and for contact keys. A recording that it plays ends after 1,365 waves, which is a second of a card, because all of them wait in the memory of the firmware before the first one goes out.
 
 **An app explains a card without being open.** It names the families in `App::EXPLAINS`, which are in its package too. When one of them was read, the device gives `App::explain` the file and shows the facts that it says with the card. An app that does not know the card says nothing, and then the next one is asked, in the order of the list. The first that says something is the only one, so two that know the same city do not say it twice. This is what the parsers of Momentum are on its SD card. The difference is that it is an app as all others: the person allowed it, it runs in the sandbox, and it has nothing of the hardware meanwhile. One that has to ask the card for more does that open, as a reader.
 

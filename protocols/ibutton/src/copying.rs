@@ -80,6 +80,11 @@ impl<'a> Copying<'a> {
         })
     }
 
+    /// Goes on where so much was [written](Self::written) before.
+    pub const fn after(self, written: usize) -> Self {
+        Self { done: written, ..self }
+    }
+
     /// How many bytes of the memory the other key has by now, from the start on.
     pub const fn written(&self) -> usize {
         self.done

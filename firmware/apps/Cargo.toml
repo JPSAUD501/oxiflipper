@@ -26,9 +26,14 @@ name = "hostile_cards"
 crate-type = ["staticlib"]
 test = false
 
-# It does each thing with a card, a contact key and a chip, for another one.
+# They do each thing with a card, and with a contact key and a chip, for another one.
 [[example]]
 name = "cards"
+crate-type = ["staticlib"]
+test = false
+
+[[example]]
+name = "contacts"
 crate-type = ["staticlib"]
 test = false
 
@@ -104,6 +109,7 @@ oxiflipper-program.workspace = true
 oxiflipper-calls.workspace = true
 oxiflipper-design.workspace = true
 oxiflipper-kit.workspace = true
+oxiflipper-kit-cards.workspace = true
 oxiflipper-kit-nfc.workspace = true
 
 [lints]

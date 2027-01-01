@@ -58,6 +58,7 @@ oxiflipper-header = { path = "crates/header" }
 oxiflipper-kept = { path = "crates/kept" }
 oxiflipper-keypad = { path = "crates/keypad" }
 oxiflipper-kit = { path = "crates/kit" }
+oxiflipper-kit-cards = { path = "crates/kit-cards" }
 oxiflipper-kit-nfc = { path = "crates/kit-nfc" }
 oxiflipper-link = { path = "crates/link" }
 oxiflipper-modules = { path = "crates/modules" }

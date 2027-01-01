@@ -5,7 +5,7 @@
 use core::fmt;
 
 use oxiflipper_kit::{
-    Ban, By, Ending, Lasts, Missing, Part, Refusal, Right, Try,
+    Ban, By, Ending, Lasts, Missing, Part, Refusal, Right,
     signal::{Carrier, Level, Pulse},
 };
 
@@ -63,8 +63,6 @@ crosses_as!(Right {
 });
 
 crosses_as!(Ending { 0 => Whole, 1 => Stopped, 2 => Refused(refusal) });
-
-crosses_as!(Try { 0 => Nothing, 1 => Other, 2 => Refused, 3 => Part, 4 => Slow });
 
 crosses_as!(Lasts { 0 => Once, 1 => Times(times), 2 => WhileHeld, 3 => UntilStopped });
 

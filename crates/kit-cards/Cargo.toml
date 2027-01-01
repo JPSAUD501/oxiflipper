@@ -1,0 +1,15 @@
+[package]
+name = "oxiflipper-kit-cards"
+description = "Whole cards of 125 kHz and contact keys for an app: to read, keep, write and be them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-files.workspace = true
+oxiflipper-kit.workspace = true
+
+[lints]
+workspace = true

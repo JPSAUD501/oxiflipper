@@ -75,7 +75,7 @@ async fn drivers(world: &'static World) {
             }
         )*};
     }
-    each!(air(world, handed(), handed()), cards(world, handed()), nfc(world), wires(world));
+    each!(air(world, handed(), handed()), cards(world), nfc(world), wires(world));
     each!(computer(world), bluetooth(world));
 }
 
@@ -129,12 +129,12 @@ async fn air(world: &'static World, mut desk: OwnDesk, choices: &'static dyn Fn(
     select3(ask(air.hand()), runs, news).await;
 }
 
-async fn cards(world: &'static World, card: &'static OwnDeskOfApp) {
+async fn cards(world: &'static World) {
     let World { shared, arena, .. } = *world;
     let Some(rings) = lasting(arena, || [const { [const { AtomicU32::new(0) }; 1024] }; 2]) else { return };
     let rings: &'static mut app_cards::Memory = rings;
     let Some(memory) = lasting(arena, handed::<Memory>) else { return };
-    let cards = AppCards::new(Device::new(NAME, shared, card.0, rings), memory);
+    let cards = AppCards::new(Device::new(NAME, shared, rings), memory);
     let news = async {
         let mut room = CardsRoom::new();
         loop {
@@ -149,9 +149,6 @@ async fn cards(world: &'static World, card: &'static OwnDeskOfApp) {
     };
     select3(ask(cards.hand()), cards.keep(), news).await;
 }
-
-/// The desk of the app, for as long as the device is on.
-pub struct OwnDeskOfApp(&'static dyn oxiflipper_ports::Card);
 
 async fn nfc(world: &'static World) {
     let World { shared, arena, random, .. } = *world;
@@ -218,6 +215,7 @@ async fn computer(world: &'static World) {
     };
     // Whoever is at the computer, over the console or a session of the link.
     let others = async {
+        let mut into = [0; NEWS];
         if let Some(session) = desks.session.look() {
             black_box((session.read(&mut into).await, session.write(handed()).await));
         }

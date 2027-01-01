@@ -70,6 +70,7 @@ device-lint = [
     "--package=oxiflipper-iso15693",
     "--package=oxiflipper-kept",
     "--package=oxiflipper-keypad",
+    "--package=oxiflipper-kit-cards",
     "--package=oxiflipper-kit-nfc",
     "--package=oxiflipper-known-cards",
     "--package=oxiflipper-led",
