@@ -97,14 +97,6 @@ fn memory() -> Result<String, Box<dyn Error>> {
         return Err("memory.x has the flash in other places than build.rs".into());
     }
     let is_given = |name| env::var_os(name).is_some();
-    println!("cargo::rerun-if-env-changed=OXIFLIPPER_OVERSIZED");
-    if is_given("OXIFLIPPER_OVERSIZED") {
-        return Ok(memory
-            .replace("FLASH : ORIGIN = 0x08000000, LENGTH = 784K", "FLASH : ORIGIN = 0x00200000, LENGTH = 64M")
-            .replace("RAM   : ORIGIN = 0x20000000, LENGTH = 56K", "RAM   : ORIGIN = 0x1F00E000, LENGTH = 16M")
-            .replace("SHARED : ORIGIN = 0x20030000, LENGTH = 18K", "SHARED : ORIGIN = 0x21000000, LENGTH = 16M")
-            .replace("BEYOND : ORIGIN = 0x20038000, LENGTH = 11K", "BEYOND : ORIGIN = 0x22000000, LENGTH = 16M"));
-    }
     let memory = match (is_given("OXIFLIPPER_BEHIND_RESIDENT"), is_given("OXIFLIPPER_NO_STORE")) {
         (true, _) => memory.replace(FIRST, BEHIND_RESIDENT),
         (false, true) => memory.replace(WITH_STORE, WITHOUT_STORE).replace(ENDS_BEFORE, ENDS_WITH_IT),
