@@ -184,12 +184,14 @@ mod areas {
 
     use crate::{
         REPORT,
+        arena::Arena,
         bench::Bench,
         header::serial::Which,
         made_up::{
             System,
             jobs::{Found, Trial, Work as Job},
         },
+        placed::Placed,
         ports::given::Given,
         radios::{
             nfc::{Clock, Parts, nfc},
@@ -225,13 +227,19 @@ mod areas {
         if *job == Job::Fail {
             return Ending::Failed(ProblemCode::Unsupported);
         }
-        let done = running.stop().race(async || {
-            let mut bench = given.shared.bench.take().await;
-            match job {
-                Job::ReadCards | Job::BreakReading => read(&tell, &mut bench, *job == Job::BreakReading).await,
-                _ => listen(&tell, &mut bench, *job == Job::BreakListening).await,
-            }
+        // In the arena, as what the jobs of an area keep. Here it would take of the stack, for good.
+        let done = Arena::shared().and_then(|arena| {
+            Placed::new(arena, || {
+                running.stop().race(async || {
+                    let mut bench = given.shared.bench.take().await;
+                    match job {
+                        Job::ReadCards | Job::BreakReading => read(&tell, &mut bench, *job == Job::BreakReading).await,
+                        _ => listen(&tell, &mut bench, *job == Job::BreakListening).await,
+                    }
+                })
+            })
         });
+        let Some(done) = done else { return Ending::Failed(ProblemCode::TooManyOpen) };
         done.await.unwrap_or(Ending::Stopped)
     }
 

@@ -234,7 +234,7 @@ impl Flipper {
             Work::Home(oxiflipper_area_home::Work::Things) => {
                 tell(Found::Home(oxiflipper_area_home::Found::Things(false)));
             }
-            Work::Home(_) => tell(Found::Home(oxiflipper_area_home::Found::Count(0))),
+            Work::Home(_) => tell(Found::Home(oxiflipper_area_home::Found::Row(oxiflipper_area_home::Seen::Count(0)))),
             Work::Infrared(infrared::Work::Open { path }) => {
                 if path.as_str() != TV {
                     return missing;

@@ -9,7 +9,6 @@ use core::{
     future::{pending, poll_fn},
     mem::swap,
     ops::ControlFlow,
-    pin::pin,
     task::Poll,
 };
 
@@ -18,7 +17,10 @@ use oxiflipper_ports::{Files, WakerSlot};
 use oxiflipper_storage::Error;
 use oxiflipper_ui::{Arrow, Arrows, AtHome, Dolphin, Edit, Favorites, Target};
 
-use crate::keep::{List, bring_each, each, edit, keep_dolphin, keep_each_arrow};
+use crate::{
+    Seldom,
+    keep::{List, bring_each, each, has_old, keep_dolphin},
+};
 
 /// Where the one who has the files and the one who has the screens leave things for each other. Both are tasks of one
 /// executor. What is large is put together here and stays here: each other place for it would take its RAM too.
@@ -61,31 +63,61 @@ enum Work {
     Dolphin([u8; Dolphin::SIZE]),
 }
 
-/// The same without what is large. The arrows stay on the table while they are written.
-enum Order {
-    Edit(List),
-    Arrows,
-    Dolphin([u8; Dolphin::SIZE]),
-}
-
+/// The same without what is large, which stays on the table while it is written.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Task {
-    Edit(List),
+    /// The paths are others after one that is `is_moved`, so the list is read again.
+    Edit {
+        list: List,
+        is_moved: bool,
+    },
     Arrows,
     Dolphin,
 }
 
-/// Where a piece of work has its memory while it goes on. Together they need more than the table itself, and most of the time
-/// none of them goes on.
-pub trait Aside {
-    /// It may have to wait for room first.
-    fn within<T, F: Future<Output = T>>(&self, make: impl FnOnce() -> F) -> impl Future<Output = T>;
+/// What is done with each card and after each thing that the dolphin did, so its code is always there.
+#[derive(Clone, Copy)]
+pub enum Often<'s> {
+    /// Whether the card has something where an older version of the other firmware had it.
+    HasOld,
+    /// The arrows and the dolphin of the card come to the table.
+    Brings(&'s Table),
+    /// This list does. It gives whether the files have more rows than there is room for.
+    Lists(&'s Table, List),
+    /// The dolphin that is on the table goes to the card.
+    Dolphin(&'s Table),
 }
 
-/// In the same place as whoever asks for it.
-impl Aside for () {
-    async fn within<T, F: Future<Output = T>>(&self, make: impl FnOnce() -> F) -> T {
-        make().await
+impl Often<'_> {
+    pub async fn run(self, files: &mut Files<'_>) -> Result<bool, Error> {
+        match self {
+            Self::HasOld => has_old(files).await,
+            Self::Brings(table) => {
+                let brought = bring_each(files, |arrow, target| {
+                    if let Thing::Came { arrows, .. } = &mut *table.thing.borrow_mut() {
+                        arrows.bring(arrow, target);
+                    }
+                })
+                .await?;
+                if let Thing::Came { dolphin, .. } = &mut *table.thing.borrow_mut() {
+                    *dolphin = Ok(brought);
+                }
+                Ok(false)
+            }
+            Self::Lists(table, list) => {
+                each(files, list, |_, target| {
+                    if let Thing::List { rows, .. } = &mut *table.thing.borrow_mut() {
+                        rows.bring(&target);
+                    }
+                    ControlFlow::Continue(())
+                })
+                .await
+            }
+            Self::Dolphin(table) => {
+                let Some(state) = table.dolphin() else { return Ok(false) };
+                keep_dolphin(files, &state).await.map(|()| false)
+            }
+        }
     }
 }
 
@@ -93,19 +125,20 @@ impl Table {
     /// Does all that has to do with files, for as long as the device is on.
     ///
     /// `next` waits until another card can be read, or none any more, and gives its serial number. A card that comes back
-    /// counts as another one. It may be dropped while it waits. `also` is what else is to be done with each card, once the
-    /// screens have theirs.
+    /// counts as another one. It may be dropped while it waits. `often` and `seldom` do what they are given, as its `run`
+    /// does: whoever has them says where that takes its memory and its code from. `also` is what else is to be done with
+    /// each card, once the screens have theirs.
     pub async fn keep(
         &self,
-        files: &mut Files<'_>,
-        aside: &impl Aside,
         mut next: impl AsyncFnMut() -> Option<u32>,
-        mut also: impl AsyncFnMut(&mut Files<'_>),
+        often: impl AsyncFn(Often<'_>) -> Result<bool, Error>,
+        seldom: impl AsyncFn(Seldom<'_>) -> Result<(), Error>,
+        also: impl AsyncFn(),
     ) -> Infallible {
         let mut card = None;
         loop {
             // The card is asked for first, so nothing that was begun with one goes on with another.
-            match select(next(), self.with(card, files, aside, &mut also)).await {
+            match select(next(), self.with(card, &often, &seldom, &also)).await {
                 Either::First(other) => card = other,
                 Either::Second(never) => match never {},
             }
@@ -116,90 +149,61 @@ impl Table {
     async fn with(
         &self,
         card: Option<u32>,
-        files: &mut Files<'_>,
-        aside: &impl Aside,
-        also: &mut impl AsyncFnMut(&mut Files<'_>),
+        often: &impl AsyncFn(Often<'_>) -> Result<bool, Error>,
+        seldom: &impl AsyncFn(Seldom<'_>) -> Result<(), Error>,
+        also: &impl AsyncFn(),
     ) -> Infallible {
         let Some(card) = card else { pending().await };
-        // First of all, because it moves what older versions had elsewhere.
         self.is_taken().await;
         self.begin(card);
-        let put = |arrow, target| {
-            if let Thing::Came { arrows, .. } = &mut *self.thing.borrow_mut() {
-                arrows.bring(arrow, target);
-            }
+        let mut done = match often(Often::HasOld).await {
+            Ok(true) => seldom(Seldom::MovesOld).await,
+            looked => looked.map(drop),
         };
-        let brought = aside.within(|| bring_each(files, put)).await;
-        if let Thing::Came { dolphin, .. } = &mut *self.thing.borrow_mut() {
-            *dolphin = brought;
+        if done.is_ok() {
+            done = often(Often::Brings(self)).await.map(drop);
         }
-        self.is_busy.set(false);
+        self.is_brought(done);
         for list in [List::Favorites, List::Menu] {
             self.is_taken().await;
-            aside.within(|| self.fill(files, list, None)).await;
+            self.begin_list(list);
+            self.is_listed(often(Often::Lists(self, list)).await, None);
         }
-        aside.within(|| also(files)).await;
+        also().await;
         loop {
-            match self.order().await {
-                Order::Edit(list) => {
-                    let Some(change) = self.edit() else { continue };
-                    let done = aside.within(|| edit(files, list, &change)).await;
-                    if done.is_ok() && !matches!(change, Edit::Moved { .. }) {
-                        self.is_over(Task::Edit(list), done);
-                    } else {
-                        aside.within(|| self.fill(files, list, done.err())).await;
-                    }
+            let task = self.order().await;
+            let done = match task {
+                Task::Edit { list, .. } => seldom(Seldom::Edits(self, list)).await,
+                Task::Arrows => seldom(Seldom::Arrows(self)).await,
+                Task::Dolphin => often(Often::Dolphin(self)).await.map(drop),
+            };
+            match task {
+                Task::Edit { list, is_moved } if is_moved || done.is_err() => {
+                    self.begin_list(list);
+                    self.is_listed(often(Often::Lists(self, list)).await, done.err());
                 }
-                Order::Arrows => {
-                    let done = aside.within(|| keep_each_arrow(files, |arrow| self.arrow(arrow))).await;
-                    self.is_over(Task::Arrows, done);
-                }
-                Order::Dolphin(state) => {
-                    let done = aside.within(|| keep_dolphin(files, &state)).await;
-                    self.is_over(Task::Dolphin, done);
-                }
+                _ => self.is_over(task, done),
             }
         }
     }
 
-    /// Reads a list for the screens.
-    async fn fill(&self, files: &mut Files<'_>, list: List, lost: Option<Error>) {
-        self.begin_list(list);
-        // Pinned, it is made where it stays. Without that it goes there over the stack.
-        let read = pin!(each(files, list, |_, target| {
-            if let Thing::List { rows, .. } = &mut *self.thing.borrow_mut() {
-                rows.bring(&target);
-            }
-            ControlFlow::Continue(())
-        }))
-        .await;
-        if let Thing::List { rows, trouble, .. } = &mut *self.thing.borrow_mut() {
-            match read {
-                Ok(is_cut) => {
-                    if is_cut {
-                        rows.is_longer();
-                    }
-                    rows.is_read();
-                }
-                Err(_) => rows.read_again(),
-            }
-            *trouble = lost.or(read.err());
-        }
-        self.is_busy.set(false);
-    }
-
-    /// It has to leave the table, because the list may be read into its place.
-    #[inline(never)] // Or it is there more than once on the way.
-    fn edit(&self) -> Option<Edit> {
+    pub(crate) fn edit(&self) -> Option<Edit> {
         match &*self.thing.borrow() {
             Thing::ToDo(Work::Edit(_, change)) => Some(change.clone()),
             _ => None,
         }
     }
 
-    fn arrow(&self, arrow: Arrow) -> Option<Target> {
+    pub(crate) fn arrow(&self, arrow: Arrow) -> Option<Target> {
         match &*self.thing.borrow() {
             Thing::ToDo(Work::Arrows(arrows)) => arrows.get(arrow).cloned(),
+            _ => None,
+        }
+    }
+
+    fn dolphin(&self) -> Option<[u8; Dolphin::SIZE]> {
+        match &*self.thing.borrow() {
+            Thing::ToDo(Work::Dolphin(state)) => Some(*state),
             _ => None,
         }
     }
@@ -215,6 +219,30 @@ impl Table {
     fn begin_list(&self, list: List) {
         self.is_busy.set(true);
         *self.thing.borrow_mut() = Thing::List { list, rows: Favorites::default(), trouble: None };
+    }
+
+    fn is_brought(&self, done: Result<(), Error>) {
+        if let (Thing::Came { dolphin, .. }, Err(error)) = (&mut *self.thing.borrow_mut(), done) {
+            *dolphin = Err(error);
+        }
+        self.is_busy.set(false);
+    }
+
+    /// `lost` is why the card did not take a change to it.
+    fn is_listed(&self, read: Result<bool, Error>, lost: Option<Error>) {
+        if let Thing::List { rows, trouble, .. } = &mut *self.thing.borrow_mut() {
+            match read {
+                Ok(is_cut) => {
+                    if is_cut {
+                        rows.is_longer();
+                    }
+                    rows.is_read();
+                }
+                Err(_) => rows.read_again(),
+            }
+            *trouble = lost.or(read.err());
+        }
+        self.is_busy.set(false);
     }
 
     #[inline(never)] // As above.
@@ -238,15 +266,15 @@ impl Table {
         .await;
     }
 
-    async fn order(&self) -> Order {
+    async fn order(&self) -> Task {
         poll_fn(|cx| {
             self.keeper.register(cx.waker());
             let Thing::ToDo(work) = &*self.thing.borrow() else { return Poll::Pending };
             self.is_busy.set(true);
             Poll::Ready(match work {
-                Work::Edit(list, _) => Order::Edit(*list),
-                Work::Arrows(_) => Order::Arrows,
-                Work::Dolphin(state) => Order::Dolphin(*state),
+                Work::Edit(list, edit) => Task::Edit { list: *list, is_moved: matches!(edit, Edit::Moved { .. }) },
+                Work::Arrows(_) => Task::Arrows,
+                Work::Dolphin(_) => Task::Dolphin,
             })
         })
         .await
@@ -355,8 +383,8 @@ impl Home {
             }
             Thing::Done(task) => {
                 match *task {
-                    Task::Edit(List::Favorites) => favorites.is_done(),
-                    Task::Edit(List::Menu) => home.menu.is_done(),
+                    Task::Edit { list: List::Favorites, .. } => favorites.is_done(),
+                    Task::Edit { list: List::Menu, .. } => home.menu.is_done(),
                     // Something new meanwhile is still to be written.
                     Task::Arrows => _ = self.arrows.turns(Owed::Asked, Owed::Nothing),
                     Task::Dolphin => _ = self.dolphin.turns(Owed::Asked, Owed::Nothing),
@@ -365,7 +393,7 @@ impl Home {
             }
             Thing::Failed(task, error) => {
                 match task {
-                    Task::Edit(_) => {}
+                    Task::Edit { .. } => {}
                     Task::Arrows => _ = self.arrows.turns(Owed::Asked, Owed::Failed),
                     Task::Dolphin => _ = self.dolphin.turns(Owed::Asked, Owed::Failed),
                 }

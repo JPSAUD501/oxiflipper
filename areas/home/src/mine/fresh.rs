@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What comes by itself, once, after an update: what is new, in the words of the package, and the pictures that it
-//! brought, in Momentum's format. The first screen is there while the card is looked at, so a start that has nothing to
-//! say is as any other.
+//! brought, in Momentum's format. [Home](crate::Home) opens it only when there is something.
 
 use core::{ops::ControlFlow, str};
 
@@ -13,13 +12,15 @@ use oxiflipper_design::{
 use oxiflipper_files::Place;
 use oxiflipper_packages::{news_in, short};
 use oxiflipper_packs::{Picture as Dots, PictureReader, Size, Slides, slide_length};
-use oxiflipper_ports::{Files, Folder};
+use oxiflipper_ports::Files;
 use oxiflipper_storage::{Error, File};
 use oxiflipper_ui::{Around, Change, End, Ending, Language, Nature, NoOptions, Now, Says, Shown, Sight, Stays};
 use oxiflipper_update::{LAST, PICTURES, Step, UNTOLD};
 
-use crate::{
-    HOUR, notes,
+use crate::{HOUR, untold::find};
+
+use super::{
+    notes,
     words::*,
     work::{Found, Work},
 };
@@ -60,7 +61,7 @@ impl Outcome {
 
 #[derive(Stays)]
 enum Page {
-    /// There is nothing to show yet, and maybe never.
+    /// There is nothing to show yet.
     Looks,
     News(Scroll),
     /// What there is to say when the package has no words.
@@ -84,7 +85,7 @@ pub struct Fresh {
     name: Text<40>,
 }
 
-/// What it reads: the words of a package, or the dots of a picture. It is in the [place](crate::shared::Shared) that the
+/// What it reads: the words of a package, or the dots of a picture. It is in the [place](crate::memory::Shared) that the
 /// screens have together.
 #[derive(Stays)]
 pub struct Read {
@@ -112,20 +113,14 @@ pub enum Next {
     Stays(Change),
     /// To the page of another area.
     Goes(&'static str),
-    /// `sweeps` is whether the card has something that was shown.
-    IsOver {
-        sweeps: bool,
-    },
+    IsOver,
+    /// Nobody saw it, so it is for another time.
+    IsNotRead,
 }
 
 impl Fresh {
     pub fn new(language: Language, is_first: bool) -> Self {
         Self { page: Page::Looks, language, is_first, wanted: None, has_some: false, name: Text::default() }
-    }
-
-    /// The first screen is what the person sees.
-    pub const fn is_quiet(&self) -> bool {
-        matches!(self.page, Page::Looks)
     }
 
     pub const fn work(&self) -> Option<Work> {
@@ -150,8 +145,7 @@ impl Fresh {
         };
         let end = if self.goes_by() { Some(End::Screen(EACH)) } else { None };
         // What is on the card is there the next time.
-        let off_after = if self.is_quiet() { None } else { Some(HOUR) };
-        Nature { says, end, off_after, ..Nature::STILL }
+        Nature { says, end, off_after: Some(HOUR), ..Nature::STILL }
     }
 
     /// The time of the page is over.
@@ -165,7 +159,7 @@ impl Fresh {
 
     pub fn touch(&mut self, touch: Touch, is_ok: bool, around: &Around<'_, '_, NoOptions>) -> Next {
         if touch == Touch::Press(Key::Back) {
-            return Next::IsOver { sweeps: true };
+            return Next::IsOver;
         }
         match &mut self.page {
             Page::Ended(Outcome::Failed | Outcome::WithoutFiles | Outcome::WithoutSettings)
@@ -185,7 +179,7 @@ impl Fresh {
                 match key {
                     Key::Left => self.wanted = from.checked_sub(1).or(self.wanted),
                     _ if from + 1 < slides.pictures => self.wanted = Some(from + 1),
-                    _ => return Next::IsOver { sweeps: true },
+                    _ => return Next::IsOver,
                 }
             }
             Page::Looks | Page::Ended(_) => {}
@@ -227,14 +221,15 @@ impl Fresh {
     pub fn is_over(&mut self, work: &Work, ending: Ending) -> Next {
         match work {
             Work::Fresh(_) if ending == Ending::Done => {
-                if self.is_quiet() {
+                if matches!(self.page, Page::Looks) {
                     self.wanted = Some(0);
                 }
                 Next::Stays(Change::Stay)
             }
-            Work::Slide(at) if self.wanted == Some(*at) => Next::IsOver { sweeps: self.has_some },
-            Work::Fresh(_) => Next::IsOver { sweeps: false },
-            _ => Next::Stays(Change::Stay),
+            Work::Slide(at) if self.wanted == Some(*at) && (self.has_some || ending == Ending::Done) => Next::IsOver,
+            Work::Slide(at) if self.wanted != Some(*at) => Next::Stays(Change::Stay),
+            Work::Rows(_) | Work::Record => Next::Stays(Change::Stay),
+            Work::Fresh(_) | Work::Slide(_) => Next::IsNotRead,
         }
     }
 
@@ -242,7 +237,10 @@ impl Fresh {
         let updated = Text::<64>::from_format(format_args!("{} {}", sight.say(UPDATED_TO), short(self.name.as_str())));
         let updated = Name(updated.as_str());
         match &self.page {
-            Page::Looks => {}
+            Page::Looks => {
+                let content = Content::Loading(sight.say(OPENING));
+                to.view("news.opening", &View::new(sight.say(WHAT_IS_NEW), content));
+            }
             Page::News(scroll) => {
                 let content = Content::Page(Reading::new(read.map_or("", Read::text), scroll));
                 to.view(
@@ -404,23 +402,4 @@ async fn read_slide(
         (place, left) = (place + count as u64, left - count);
     }
     Ok(reader.finish().is_ok().then_some(slides))
-}
-
-/// What was shown does not come again.
-pub async fn sweep(files: &mut Files<'_>) -> Result<(), Error> {
-    for path in [UNTOLD, PICTURES] {
-        match files.delete(Folder::CARD.path(path)?).await {
-            Ok(()) | Err(Error::NotFound) => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(())
-}
-
-async fn find(files: &mut Files<'_>, path: &str) -> Result<Option<File>, Error> {
-    match files.open(Folder::CARD.path(path)?).await {
-        Ok(file) => Ok(Some(file)),
-        Err(Error::NotFound | Error::NotAFolder | Error::IsAFolder) => Ok(None),
-        Err(error) => Err(error),
-    }
 }

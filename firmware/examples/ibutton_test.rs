@@ -52,6 +52,8 @@ use panic_probe as _;
 mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
+#[path = "../src/beside.rs"]
+mod beside;
 #[path = "../src/bluetooth.rs"]
 mod bluetooth;
 #[path = "../src/board.rs"]
@@ -168,6 +170,7 @@ mod wait_room;
 mod watch;
 
 use arena::Arena;
+use beside::beyond;
 use board::Board;
 use header::five_volts;
 use in_flash::{InFlash, in_flash};
@@ -316,8 +319,8 @@ fn start() {
 
 /// Apart from the first task, as in the firmware.
 #[inline(never)]
-fn keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
-    defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
+fn keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena) -> &'static card::Keeper {
+    defmt::unwrap!(beyond!(card::Keeper, arena)).write(card::keeper(card.detect, shared))
 }
 
 /// What only tasks share is made here, as in the firmware.
@@ -326,8 +329,8 @@ async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
     let Parts { shared, card, display, panel, keys } = parts;
-    let keeper = keeper(card, shared);
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let keeper = keeper(card, shared, arena);
     REPORT.lie_in(arena);
     REPORT.start();
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
@@ -483,6 +486,8 @@ async fn run(device: Device, display: display::Wires, keys: keys::Wires, arena: 
     display::start(display, bus, panel);
     let keys = Keys::new(keys);
     let shell = shell(arena, rooms);
+    // The shell hears of it only when the work is over: it draws what is new, and the stack has no room for both.
+    let found = place(arena).write(heapless::Vec::<home::Found, 24>::new());
     let mut contacts = Contacts::default();
     let (mut going, mut jobs) = (None::<Going>, 0);
     let mut listener = defmt::unwrap!(keeper.listen());
@@ -495,11 +500,7 @@ async fn run(device: Device, display: display::Wires, keys: keys::Wires, arena: 
             }
             let look = shell.revision();
             if shown.replace(look) != Some(look) {
-                // A long list says a few rows at a time.
-                let mut first = 0;
-                while !say_screen(&shell.look(first)) {
-                    first += 5;
-                }
+                say_what_is_there(shell);
             }
         }
         REPORT.millis.store(millis(), Relaxed);
@@ -565,16 +566,17 @@ async fn run(device: Device, display: display::Wires, keys: keys::Wires, arena: 
             // It is over in a moment, and nobody presses a key meanwhile.
             (Some(work), _) => {
                 let has = |screen: &str| System::cards().any(|card| screen.split('.').next() == Some(card.name));
-                let tell = &mut |found| {
-                    if let Some(found) = order.work.found::<home::Home>(found) {
-                        shell.tell(number, Told::Found(found));
-                    }
-                };
+                let give = &mut |new| _ = found.push(new);
                 let mut files = Files::new(desk.card());
-                let ending = match home::run(&mut files, &mut Mods::new(&NoMods), work, &has, tell).await {
+                let ending = match home::run(&mut files, &mut Mods::new(&NoMods), work, &has, give).await {
                     Ok(()) => Ending::Done,
                     Err(code) => Ending::Failed(code),
                 };
+                for found in found.drain(..) {
+                    if let Some(found) = order.work.found::<home::Home>(found) {
+                        shell.tell(number, Told::Found(found));
+                    }
+                }
                 shell.tell(number, Told::Over(ending));
             }
             (_, Some(work)) => {
@@ -615,6 +617,16 @@ const fn name(key: Key) -> &'static str {
         Key::Right => "Right",
         Key::Ok => "OK",
         Key::Back => "Back",
+    }
+}
+
+/// Apart, because a look is large, and the stack has no room for it while the shell draws.
+#[inline(never)]
+fn say_what_is_there(shell: &mut Shell<System>) {
+    // A long list says a few rows at a time.
+    let mut first = 0;
+    while !say_screen(&shell.look(first)) {
+        first += 5;
     }
 }
 

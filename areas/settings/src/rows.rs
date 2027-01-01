@@ -132,9 +132,9 @@ names! {
     Update "update"
     Diagnostics "diagnostics"
     FilesOptions "files.options"
-    Favorites "home.edit.favorites"
-    Menu "home.edit.menu"
-    Arrows "home.edit.arrows"
+    Favorites "mine.edit.favorites"
+    Menu "mine.edit.menu"
+    Arrows "mine.edit.arrows"
 }
 
 impl Beyond {

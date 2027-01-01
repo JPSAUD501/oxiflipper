@@ -28,6 +28,14 @@ CLUSTERS = 4400
 """A card has clusters of this size, and with so many of them it is FAT16, which keeps the image small."""
 FREE = 24
 """So many clusters are left, so that it is soon full."""
+LAST = """Filetype: Oxiflipper last update
+Version: 1
+Package: Oxiflipper 0.2
+Folder: update/new
+Result: done
+"""
+UPDATE = {"update/.last": LAST, "update/.untold": "", "update/new/news.en.txt": "A new snake.\n"}
+"""What an update leaves to be read."""
 
 
 def card(parts: Path, scratch: Path) -> Path:
@@ -47,7 +55,11 @@ def card(parts: Path, scratch: Path) -> Path:
     tool("mmd", "::oxiflipper", "::oxiflipper/parts", "::spare")
     for folder in ("oxiflipper/parts", "spare"):
         tool("mcopy", *files, f"::{folder}/")
-    used = sum(2 * -(-file.stat().st_size // CLUSTER) for file in files) + 4
+    tool("mmd", "::update", "::update/new")
+    for name, text in UPDATE.items():
+        (scratch / "text").write_text(text)
+        tool("mcopy", scratch / "text", f"::{name}")
+    used = sum(2 * -(-file.stat().st_size // CLUSTER) for file in files) + 4 + len(UPDATE) + 2
     with filler.open("wb") as file:
         file.truncate((CLUSTERS - used - FREE - 8) * CLUSTER)
     tool("mcopy", filler, "::filler")

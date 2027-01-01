@@ -341,7 +341,7 @@ async fn begin(parts: Parts) {
 }
 
 #[inline(never)]
-#[expect(clippy::mut_from_ref, reason = "it is not made of the other")]
+#[expect(clippy::mut_from_ref, reason = "it is in a place of its own")]
 fn shell(store: &Store, arena: &'static Arena) -> &'static mut Shell<Areas> {
     let shell = Shell::new_in(defmt::unwrap!(beside!(Shell<Areas>, arena)), Areas::default, Settings::default());
     Choices::bring_back(shell, store);

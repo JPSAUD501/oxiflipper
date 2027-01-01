@@ -64,7 +64,7 @@ impl Device {
             let found = match work {
                 home::Work::Things => home::Found::Things(false),
                 home::Work::Waits => home::Found::Waits(Default::default()),
-                _ => home::Found::Count(0),
+                _ => home::Found::Row(home::Seen::Count(0)),
             };
             self.shell.tell(order.number, Told::Found(Found::Home(found)));
             self.shell.tell(order.number, Told::Over(Ending::Done));

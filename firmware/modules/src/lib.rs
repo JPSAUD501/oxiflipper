@@ -82,6 +82,9 @@ parts! {
     "look", look::Look, for<'p> LookPorts<'p> {
         0, "look.mod", |job| ports::look::work(&mut job);
     }
+    "mine", mine::Mine, for<'p> MinePorts<'p> {
+        0, "mine.mod", |job| ports::mine::work(job);
+    }
     "mods", mods::Mods, for<'p> ModsPorts<'p> {
         0, "mods.mod", |job| ports::mods::work(job);
     }

@@ -3319,6 +3319,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-firmware-mine"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-home",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
+ "oxiflipper-ui",
+]
+
+[[package]]
 name = "oxiflipper-firmware-mods"
 version = "0.1.0"
 dependencies = [
@@ -3343,6 +3356,7 @@ dependencies = [
  "oxiflipper-area-diagnostics",
  "oxiflipper-area-files",
  "oxiflipper-area-find",
+ "oxiflipper-area-home",
  "oxiflipper-area-ibutton",
  "oxiflipper-area-infrared",
  "oxiflipper-area-login",

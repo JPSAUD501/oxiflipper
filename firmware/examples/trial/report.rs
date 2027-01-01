@@ -17,7 +17,7 @@ struct Report {
     is_over: AtomicU32,
     check_count: AtomicU32,
     picture_count: AtomicU32,
-    checks: UnsafeCell<[Check; 72]>,
+    checks: UnsafeCell<[Check; 80]>,
 }
 
 /// Apart, because it is large, and most programs keep none.

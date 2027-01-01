@@ -2,6 +2,8 @@
 
 #![cfg(any(not(feature = "code"), feature = "mods"))]
 
+use core::pin::pin;
+
 use oxiflipper_app::Outbox;
 use oxiflipper_area_mods::Found;
 pub use oxiflipper_area_mods::Mods;
@@ -26,6 +28,6 @@ pub(crate) async fn work(job: Job<'_, Mods>) -> Ending {
     let permit = job.permit.map(|permit| permit as &dyn Permit);
     let outbox = Outbox::<Found, AT_ONCE>::new();
     let mut tell = |told: Told<Found>| pass_on(told, &outbox, &job.tell);
-    let work = outbox.empty_into(&job.tell, job.work.run(&mut shelves, permit, &mut tell));
-    job.stop.race(|| work).await.unwrap_or(Ending::Stopped)
+    let work = pin!(job.work.run(&mut shelves, permit, &mut tell));
+    job.stop.race(|| outbox.empty_into(&job.tell, work)).await.unwrap_or(Ending::Stopped)
 }

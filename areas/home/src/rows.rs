@@ -10,7 +10,7 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::{List, icon, label};
 use oxiflipper_ui::{Language, Stays, Target};
 
-use crate::work::{Edge, Part, Shelf, Work};
+use crate::work::{Edge, Look, Part, Shelf};
 
 /// So many rows are read at once. It is more than the display ever shows, so the next one is there when a key goes to it.
 /// A page of the main menu has as many, in the style that shows the most.
@@ -322,7 +322,7 @@ impl Rows {
     }
 
     /// What is to be read for the person who is on this row of a list.
-    pub fn work(&self, window: Option<&Window>, source: Source, selected: usize) -> Option<Work> {
+    pub fn work(&self, window: Option<&Window>, source: Source, selected: usize) -> Option<Look> {
         let first = selected.saturating_sub(SEEN / 2).min(self.count.unwrap_or(0).saturating_sub(SEEN));
         self.work_to_see(window, source, first..first + SEEN, selected)
     }
@@ -334,7 +334,7 @@ impl Rows {
         source: Source,
         seen: Range<usize>,
         near: usize,
-    ) -> Option<Work> {
+    ) -> Option<Look> {
         if self.waits {
             return None;
         }
@@ -356,10 +356,10 @@ impl Rows {
             }
         };
         Some(match source {
-            Source::List(list) => Work::Rows { list, from },
+            Source::List(list) => Look::List { list, from },
             Source::Shelf(shelf) => {
                 let edge = window.map_or(Edge::First, |window| self.edge(window, from, count));
-                Work::Files(Part { shelf, from, edge })
+                Look::Files(Part { shelf, from, edge })
             }
         })
     }

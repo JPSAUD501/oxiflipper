@@ -316,6 +316,8 @@ fn LCD() {
 
 /// How long the stack is, in words.
 const STACK: usize = 8 * 1024;
+// So the other one only has to do until then: see build.rs.
+core::arch::global_asm!(".global _least_stack", ".set _least_stack, 0");
 /// What nobody used of it yet.
 const PAINT: u32 = 0xcccc_cccc;
 
@@ -661,7 +663,7 @@ impl Device {
         let Ok(order) = self.shell.whole(order) else { return };
         if order.work.look::<home::Home>().is_some() {
             // The first screen has nothing here.
-            if let Some(found) = order.work.found::<home::Home>(home::Found::Count(0)) {
+            if let Some(found) = order.work.found::<home::Home>(home::Found::Row(home::Seen::Count(0))) {
                 self.shell.tell(order.number, Told::Found(found));
             }
             self.shell.tell(order.number, Told::Over(Ending::Done));

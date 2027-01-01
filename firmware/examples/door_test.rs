@@ -109,7 +109,7 @@ fn LCD() {
 }
 
 #[interrupt]
-fn SAI1() {
+fn QUADSPI() {
     // SAFETY: only this interrupt calls it, and it is masked until `start`.
     unsafe { OUTSIDE.on_interrupt() }
 }
@@ -119,8 +119,8 @@ fn main() -> ! {
     let board = Board::take();
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
     interrupt::LCD.set_priority(interrupts::TASKS);
-    interrupt::SAI1.set_priority(Priority::P12);
-    OUTSIDE.start(interrupt::SAI1).spawn(defmt::unwrap!(read_cards()));
+    interrupt::QUADSPI.set_priority(Priority::P12);
+    OUTSIDE.start(interrupt::QUADSPI).spawn(defmt::unwrap!(read_cards()));
     let tasks = TASKS.start(interrupt::LCD);
     tasks.spawn(defmt::unwrap!(keep_waiting()));
     tasks.spawn(defmt::unwrap!(try_all(shared)));

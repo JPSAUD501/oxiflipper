@@ -14,6 +14,7 @@ pub mod ibutton;
 pub mod infrared;
 pub mod login;
 pub mod look;
+pub mod mine;
 pub mod mods;
 pub mod nfc;
 pub mod pins;
