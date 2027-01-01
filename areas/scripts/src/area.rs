@@ -579,8 +579,8 @@ impl Area for Scripts {
         })
     }
 
-    fn gave(found: &Found) -> JobFound<'_> {
-        match found {
+    fn gave(found: &Found) -> Option<JobFound<'_>> {
+        Some(match found {
             Found::Listed(listed) => JobFound::ScriptList(ScriptListResult {
                 paths: listed.paths(),
                 next: listed.next,
@@ -606,8 +606,8 @@ impl Area for Scripts {
             Found::Ended { line, .. } => {
                 JobFound::ScriptEnd(ScriptRunResult { end: ScriptEnd::Ended, line: *line, about: "" })
             }
-            _ => JobFound::Unknown,
-        }
+            _ => return None,
+        })
     }
 
     fn answer(&self, request: &Request<'_>, _: u32, give: &mut dyn FnMut(Reply<'_>)) -> bool {

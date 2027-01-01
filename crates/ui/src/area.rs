@@ -783,8 +783,8 @@ pub trait Area: Default + Stays + Sized {
     }
 
     /// The last thing that such a work found, for the program.
-    fn gave(_: &Self::Found) -> JobFound<'_> {
-        JobFound::Unknown
+    fn gave(_: &Self::Found) -> Option<JobFound<'_>> {
+        None
     }
 
     /// Takes what a program brings for the work that it asked for and that goes on, such as bytes for the port that is

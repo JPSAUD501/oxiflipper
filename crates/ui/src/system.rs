@@ -1779,7 +1779,7 @@ pub fn does_in<A: Area, C: Cases>(
 
 #[doc(hidden)]
 pub fn gave_in<A: Area, C: Cases>(found: C::Seen<'_>) -> Option<Written<JobFound<'_>>> {
-    Some(A::gave(C::look::<A, sort::Found>(found)?).by::<Of<A>>())
+    Some(A::gave(C::look::<A, sort::Found>(found)?)?.by::<Of<A>>())
 }
 
 /// The registry of the areas, one line for each: the first screen of the device, and then the others in the order of the

@@ -666,10 +666,10 @@ impl Area for Computer {
         Some(Ok(Work { role: around.options.role(None), does: Does::Looks { program, system } }))
     }
 
-    fn gave(found: &Found) -> JobFound<'_> {
+    fn gave(found: &Found) -> Option<JobFound<'_>> {
         match found {
-            Found::Now(now) => acting::now(now),
-            _ => JobFound::Unknown,
+            Found::Now(now) => Some(acting::now(now)),
+            _ => None,
         }
     }
 
