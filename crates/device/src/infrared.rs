@@ -117,7 +117,7 @@ pub struct Which {
     pub number: u32,
 }
 
-const LIST: List = List::These(&[Command::new("ir", "<cmd> <args>", "Receives infrared signals, or sends them")
+pub const LIST: List = List::These(&[Command::new("ir", "<cmd> <args>", "Receives infrared signals, or sends them")
     .words(&["decode", "rx", "tx", "universal"])
     .alone()]);
 
@@ -423,7 +423,7 @@ impl<I: Infrared> Commands for InfraredCommands<I> {
 
     const LIST: &'static List = &LIST;
 
-    fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         const WRONG: Run = Run::Usage { is_wrong: true, remote: None };
         if self.infrared.is_busy() {
             return Err(Wrong::Say("INFRARED is busy. Exiting."));

@@ -3130,6 +3130,7 @@ dependencies = [
  "oxiflipper-link",
  "oxiflipper-modules",
  "oxiflipper-nfc",
+ "oxiflipper-operations",
  "oxiflipper-packages",
  "oxiflipper-parts",
  "oxiflipper-ports",
@@ -3189,6 +3190,22 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-modules",
  "oxiflipper-ports",
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-firmware-commands"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-device",
+ "oxiflipper-modules",
+ "oxiflipper-nfc",
+ "oxiflipper-operations",
+ "oxiflipper-ports",
+ "oxiflipper-signal",
  "oxiflipper-ui",
 ]
 
@@ -3338,7 +3355,9 @@ dependencies = [
  "oxiflipper-area-subghz",
  "oxiflipper-area-update",
  "oxiflipper-badusb",
+ "oxiflipper-device",
  "oxiflipper-nfc",
+ "oxiflipper-operations",
  "oxiflipper-packages",
  "oxiflipper-ports",
  "oxiflipper-protocol",
@@ -4081,6 +4100,7 @@ dependencies = [
 name = "oxiflipper-operations"
 version = "0.1.0"
 dependencies = [
+ "embassy-futures",
  "oxiflipper-app",
  "oxiflipper-area-ibutton",
  "oxiflipper-area-infrared",
@@ -4094,12 +4114,12 @@ dependencies = [
  "oxiflipper-console",
  "oxiflipper-design",
  "oxiflipper-device",
- "oxiflipper-ears",
  "oxiflipper-golden",
  "oxiflipper-ibutton",
  "oxiflipper-infrared",
  "oxiflipper-iso15693",
  "oxiflipper-nfc",
+ "oxiflipper-packages",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
@@ -4110,6 +4130,8 @@ dependencies = [
  "oxiflipper-tags",
  "oxiflipper-ui",
  "oxiflipper-ultralight",
+ "oxiflipper-update",
+ "oxiflipper-updating",
 ]
 
 [[package]]

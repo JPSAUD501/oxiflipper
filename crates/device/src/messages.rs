@@ -12,7 +12,7 @@ use oxiflipper_protocol::{
 use oxiflipper_storage::{Blocks, Error, File, Info, Place, Space, Storage};
 
 use crate::{
-    Card, Device, End, Failure, Moment, Path, Power, PowerDebug, Unpacked,
+    Card, Device, End, Failure, Moment, NotOpen, Path, Power, PowerDebug, Unpacked,
     facts::{self, Fact, Form, LONGEST_NAME, Paper},
     part::{self, Part},
     tree::Remove,
@@ -718,10 +718,10 @@ async fn write<const LINKED: usize, C: Card>(
 
 async fn unpack<C: Card>(card: &mut C, archive: &Path, folder: &Path) -> Result<Job, Failure> {
     folder.prepare(&mut *card.storage().await?).await?;
-    Ok(if card.unpack(archive.on_card(), folder.on_card()).await {
-        Job::Unpack
-    } else {
-        Job::Say(Answer::Status(CommandStatus::ErrorStorageInvalidParameter))
+    Ok(match card.unpack(archive.on_card(), folder.on_card()).await {
+        Ok(()) => Job::Unpack,
+        Err(NotOpen::NoArchive) => Job::Say(Answer::Status(CommandStatus::ErrorStorageInvalidParameter)),
+        Err(NotOpen::NoCode(_)) => Job::Say(Answer::Status(CommandStatus::ErrorStorageInternal)),
     })
 }
 

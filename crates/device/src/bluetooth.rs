@@ -73,9 +73,10 @@ pub enum Test {
     },
 }
 
-const LIST: List = List::These(&[Command::new("bt", "<cmd> <args>", "Says what the Bluetooth radio is, or tests it")
-    .words(&["hci_info", "rx_carrier", "rx_packet", "tx_carrier", "tx_packet"])
-    .alone()]);
+pub const LIST: List =
+    List::These(&[Command::new("bt", "<cmd> <args>", "Says what the Bluetooth radio is, or tests it")
+        .words(&["hci_info", "rx_carrier", "rx_packet", "tx_carrier", "tx_packet"])
+        .alone()]);
 
 const USAGE: &str = "Usage:\r\nbt <cmd> <args>\r\nCmd list:\r\n\thci_info\t - HCI info\r\n";
 const TESTS: &str = "\ttx_carrier <channel:0-39> <power:0-6>\t - start tx carrier test\r\n\
@@ -181,7 +182,7 @@ impl<B: Bluetooth> Commands for BluetoothCommands<B> {
 
     const LIST: &'static List = &LIST;
 
-    fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         Ok(match arguments.word() {
             Some("hci_info") => Run::Version,
             Some(word) if self.bluetooth.can_test() => {

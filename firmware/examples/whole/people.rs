@@ -9,6 +9,7 @@ use embassy_executor::Spawner;
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
 use embassy_time::Instant;
 use oxiflipper_area_home as home;
+use oxiflipper_operations::{Calls, Unpacking};
 use oxiflipper_packages::Own as Chosens;
 use oxiflipper_parts::identity::Identity;
 use oxiflipper_ports::{Asking, KeyDesk, Keys, Links, Pool, disk::Disk, mods::Shelf};
@@ -22,6 +23,7 @@ use crate::{
         self,
         beacon::Finder,
         cable::{Guest, Role, Users},
+        commands::{self, Code, Drivers},
         console::{Console, Doors, Memory},
         home::{Home, Why},
         link::{Host, Sessions},
@@ -44,10 +46,10 @@ use crate::{
         links::Everybody,
         machine::{self, Machine},
         mods,
+        offer::Offer,
         store::Store,
         tester::Tester,
         update::Updates,
-        updating::{self, Updating},
     },
     rooms::Shelves,
     shared::Shared,
@@ -98,7 +100,9 @@ pub struct World {
     pub store: &'static Store,
     pub keeper: &'static Keeper,
     identity: &'static Identity,
-    updating: &'static Updating,
+    calls: &'static Calls,
+    offer: &'static Offer,
+    unpacking: &'static Unpacking,
     sessions: &'static Sessions,
     pub console: &'static Console,
     pub finder: &'static Finder<'static>,
@@ -113,14 +117,14 @@ impl World {
         let (arena, keeper): (&'static Arena, &'static Keeper) = (handed(), handed());
         let identity = lasting!(Identity, handed());
         let machine = lasting!(Machine, Machine::new(*identity, store, keeper, shared.bluetooth, arena, shared));
-        let updates =
-            || Updates::new(machine, Chosens { store, chosen: handed() }, arena, crate::made::MANIFEST.modules);
-        let updating = lasting!(Updating, Updating::new(updates(), arena));
+        let chosens = Chosens { store, chosen: handed() };
+        let updates = lasting!(Updates, Updates::new(machine, chosens, arena, crate::made::MANIFEST.modules));
+        let (calls, offer) = (lasting!(Calls, Calls::new()), lasting!(Offer, Offer::new()));
+        let unpacking = lasting!(Unpacking, Unpacking::new());
 
         let own = lasting!(Own, Own::new(shared, identity, arena));
-        let files = lasting!(Files, Files::new(keeper, identity, arena));
-        let (sessions, console) =
-            programs(Doors { own, files, tester: Tester::new(roles), updating }, shared, arena, store);
+        let files = lasting!(Files, Files::new(keeper, identity, unpacking));
+        let (sessions, console) = programs(Doors { own, files, offer, calls }, shared, arena, store);
         let links = lasting!(Everybody<'static>, Everybody::new(roles, sessions));
 
         let me = platform::guise::put_on(&handed(), identity);
@@ -151,11 +155,13 @@ impl World {
                 mods: mods.front,
                 wardrobe: lasting!(Wardrobe, theme::wardrobe(handed::<ThemeName>())),
                 machine,
-                updates: lasting!(Updates, updates()),
+                updates,
                 store,
                 keeper,
                 identity,
-                updating,
+                calls,
+                offer,
+                unpacking,
                 sessions,
                 console,
                 finder,
@@ -191,7 +197,8 @@ pub struct Guests {
     pub notices: Notices,
     pub lock: &'static Lock,
     pub wardrobe: &'static Wardrobe,
-    pub updating: &'static Updating,
+    pub calls: &'static Calls,
+    pub offer: &'static Offer,
     pub console: &'static Console,
     pub sessions: &'static Sessions,
     pub updates: &'static Updates,
@@ -206,7 +213,7 @@ pub fn start(tasks: Spawner, lent: &crate::works::Lent) {
     let world = lent.world;
     let World { shared, keeper, store, roles, machine, .. } = *world;
     tasks.spawn(defmt::unwrap!(machine::run(machine)));
-    tasks.spawn(defmt::unwrap!(updating::run(world.updating, handed())));
+    start_commands(tasks, world);
     tasks.spawn(defmt::unwrap!(run_sessions(world.sessions)));
     tasks.spawn(defmt::unwrap!(run_console(world.console)));
     tasks.spawn(defmt::unwrap!(keyboard::run(world.keyboard, roles)));
@@ -241,7 +248,8 @@ pub fn start(tasks: Spawner, lent: &crate::works::Lent) {
         notices: Notices::new(notices),
         lock,
         wardrobe: world.wardrobe,
-        updating: world.updating,
+        calls: world.calls,
+        offer: world.offer,
         console: world.console,
         sessions: world.sessions,
         updates: world.updates,
@@ -251,6 +259,28 @@ pub fn start(tasks: Spawner, lent: &crate::works::Lent) {
     });
     #[cfg(feature = "apps")]
     crate::apps::start(tasks, world);
+}
+
+/// The commands that come from the card, each with the drivers of its radio.
+#[inline(never)]
+fn start_commands(tasks: Spawner, world: &'static World) {
+    let World { shared, store, arena, shelves, keeper, calls, .. } = *world;
+    let code = Code { calls, shelves, arena, keeper };
+    let drivers = Drivers {
+        shared,
+        store,
+        desk: handed(),
+        random: world.random,
+        tester: Tester::new(world.roles),
+        identity: world.identity,
+        law: world.country.law(),
+        choices: handed(),
+        updates: world.updates,
+        offer: world.offer,
+    };
+    tasks.spawn(defmt::unwrap!(commands::run(code, drivers)));
+    tasks.spawn(defmt::unwrap!(commands::keep_pins(calls, shared)));
+    tasks.spawn(defmt::unwrap!(commands::take_apart(code, world.unpacking, handed())));
 }
 
 #[embassy_executor::task]

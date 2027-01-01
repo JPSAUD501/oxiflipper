@@ -18,7 +18,7 @@ pub fn what_sounded(bench: &Bench) -> Vec<String> {
 fn it_is_as_loud_as_the_person_chose() {
     let mut bench = Bench::new();
     let settings = Settings { volume: 40, ..Settings::default() };
-    bench.room.station.know(settings);
+    bench.room.calls.turns.know(settings);
     bench.ask("buzzer freq 440");
     let tones = [Some(Tone { pitch: 44_000, volume: 40 }), None];
     assert_eq!(bench.room.device.speaker.played(), tones);
@@ -27,7 +27,7 @@ fn it_is_as_loud_as_the_person_chose() {
         (Settings { is_silent: true, ..settings }, "Flipper is in stealth mode."),
         (Settings { volume: 0, ..settings }, "Sound is disabled in settings."),
     ] {
-        bench.room.station.know(quiet);
+        bench.room.calls.turns.know(quiet);
         let said = bench.ask("buzzer freq 440");
         assert!(said.starts_with(says), "{said:?}");
     }

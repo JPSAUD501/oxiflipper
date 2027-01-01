@@ -94,6 +94,7 @@ mod platform {
     pub mod card;
     pub mod chosen;
     pub mod comfort;
+    pub mod commands;
     pub mod condition;
     pub mod console;
     #[cfg(feature = "apps")]
@@ -136,6 +137,7 @@ mod ports {
     pub mod bench;
     pub mod bridge;
     pub mod built;
+    pub mod buzzer;
     pub mod card_reader;
     pub mod cipher;
     pub mod clock;
@@ -157,9 +159,11 @@ mod ports {
     pub mod links;
     pub mod log;
     pub mod machine;
+    pub mod makers;
     pub mod mods;
     pub mod modules;
     pub mod near;
+    pub mod offer;
     pub mod person;
     pub mod pins;
     pub mod power;
@@ -170,9 +174,7 @@ mod ports {
     pub mod serial_ear;
     pub mod store;
     pub mod tester;
-    pub mod unpacking;
     pub mod update;
-    pub mod updating;
     pub mod wires;
 }
 #[path = "../src/power.rs"]

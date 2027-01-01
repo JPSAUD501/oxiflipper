@@ -175,7 +175,6 @@ pub enum Out<'b> {
     Code,
     Bits(&'b BinRaw),
     Recording(File, Place),
-    Wave,
 }
 
 /// How often it goes out, for as long as somebody holds the key or so many times.
@@ -205,6 +204,15 @@ impl<'a> Turns<'a> {
             How::Times(times) => self.sent.get() < times,
         }
     }
+
+    fn ended(&self, end: Result<(), Unsent<Trouble>>, how: &Sending, tuned: &Tuned, radio: &mut dyn Radio) -> Ended {
+        let end = match end {
+            Ok(()) | Err(Unsent::Stopped) => Ok(()),
+            Err(Unsent::Late) => Err(late(&tuning(how, tuned), how.limits, radio)),
+            Err(Unsent::Source(trouble)) => Err(trouble),
+        };
+        Ended { times: self.sent.get(), end }
+    }
 }
 
 fn tuning<'t>(how: &Sending, tuned: &'t Tuned) -> Tuning<'t> {
@@ -224,25 +232,78 @@ pub async fn send(
     stop: &Stop,
     progress: &dyn Fn(u32, u32),
 ) -> Result<Option<Ended>, Trouble> {
+    let path = match what {
+        What::File(path) => *path,
+        What::Code(tuned, code) => {
+            return send_told(tuned, Some(*code), how, change, tools, permit, stop, progress).await;
+        }
+        What::Wave(tuned) => return send_told(tuned, None, how, change, tools, permit, stop, progress).await,
+    };
     if permit.is_none() {
         return Err(Trouble::Unasked);
     }
     let Tools { files, radio, cipher, codes } = tools;
     let mut bits = BinRaw::EMPTY;
-    let ready = stop.race(|| prepare(what, how, files, radio, cipher, codes, &mut bits)).await;
+    let ready = stop.race(|| prepare(path, how, files, radio, cipher, codes, &mut bits)).await;
     let Ok(ready) = ready else { return Ok(None) };
     let (tuned, out, least) = ready?;
     let out = match out {
         Prepared::Code => Out::Code,
         Prepared::Bits => Out::Bits(&bits),
         Prepared::Recording(file, from) => Out::Recording(file, from),
-        Prepared::Wave => Out::Wave,
     };
     let least = if how.how == How::Held && !matches!(out, Out::Recording(..)) { least } else { 1 };
     // Nothing is in the way any more, for whoever waits to know that it is being sent.
     progress(0, 1);
     let turns = Turns::new(how.how, least, change, stop);
     play(out, how, &tuned, &turns, Tools { files, radio, cipher, codes }, permit, progress).await.map(Some)
+}
+
+/// The same for a code that is in no file, or for nothing but the carrier. Whoever has only this does not bring what reads a
+/// file.
+#[allow(clippy::too_many_arguments, reason = "each comes from somebody else")]
+pub async fn send_told(
+    tuned: &Tuned,
+    code: Option<Code>,
+    how: &Sending,
+    change: &dyn Fn() -> Option<How>,
+    tools: Tools<'_, '_>,
+    permit: Option<&impl Permit>,
+    stop: &Stop,
+    progress: &dyn Fn(u32, u32),
+) -> Result<Option<Ended>, Trouble> {
+    let permit = permit.ok_or(Trouble::Unasked)?;
+    let Tools { files, radio, cipher, codes } = tools;
+    let prepare = async || {
+        ready(how, tuned, radio)?;
+        if let Some(code) = code {
+            press(how, code, 0, files, cipher, codes).await?;
+        }
+        Ok::<_, Trouble>(())
+    };
+    let Ok(prepared) = stop.race(prepare).await else { return Ok(None) };
+    prepared?;
+    progress(0, 1);
+    let turns = Turns::new(how.how, 1, change, stop);
+    let mut sender = Sender::new(radio.emitter(), permit, stop);
+    let end = match code {
+        Some(_) => say(&mut sender, tuned, codes, &turns).await,
+        None => sender.play(carrier(tuned), &mut Wave).await,
+    };
+    Ok(Some(turns.ended(end, how, tuned, radio)))
+}
+
+async fn say(
+    sender: &mut Sender<'_>,
+    tuned: &Tuned,
+    codes: &mut dyn Codes,
+    turns: &Turns<'_>,
+) -> Result<(), Unsent<Trouble>> {
+    whole(sender, carrier(tuned), Saying(codes), turns.least, || turns.goes_on()).await
+}
+
+const fn carrier(tuned: &Tuned) -> Carrier {
+    Carrier { frequency: tuned.frequency, duty: 1_000_000 }
 }
 
 /// What is [`ready`] goes out.
@@ -257,24 +318,18 @@ pub async fn play(
 ) -> Result<Ended, Trouble> {
     let permit = permit.ok_or(Trouble::Unasked)?;
     let Tools { files, radio, codes, .. } = tools;
-    let carrier = Carrier { frequency: tuned.frequency, duty: 1_000_000 };
-    let (least, stop) = (turns.least, turns.stop);
+    let stop = turns.stop;
     let mut sender = Sender::new(radio.emitter(), permit, stop);
     let end = match out {
-        Out::Code => whole(&mut sender, carrier, Saying(codes), least, || turns.goes_on()).await,
-        Out::Bits(bits) => whole(&mut sender, carrier, bits.play(), least, || turns.goes_on()).await,
-        Out::Wave => sender.play(carrier, &mut Wave).await,
+        Out::Code => say(&mut sender, tuned, codes, turns).await,
+        Out::Bits(bits) => whole(&mut sender, carrier(tuned), bits.play(), turns.least, || turns.goes_on()).await,
         Out::Recording(mut file, from) => {
             let player = Player::new(OnCard { files, file: &mut file, at: from.offset.into(), progress }, from);
-            sender.play(carrier, &mut Rounds { player, from, stop, goes_on: || turns.goes_on(), has_any: false }).await
+            let mut rounds = Rounds { player, from, stop, goes_on: || turns.goes_on(), has_any: false };
+            sender.play(carrier(tuned), &mut rounds).await
         }
     };
-    let end = match end {
-        Ok(()) | Err(Unsent::Stopped) => Ok(()),
-        Err(Unsent::Late) => Err(late(&tuning(how, tuned), how.limits, radio)),
-        Err(Unsent::Source(trouble)) => Err(trouble),
-    };
-    Ok(Ended { times: turns.sent.get(), end })
+    Ok(turns.ended(end, how, tuned, radio))
 }
 
 /// Why a signal ended too early. The time of a region that is up ends it as a slow card does, and so does a radio that
@@ -306,13 +361,12 @@ enum Prepared {
     Code,
     Bits,
     Recording(File, Place),
-    Wave,
 }
 
 /// Everything up to the first pulse, and how often one press sends it at least. The counter of a remote is in its file
 /// before that one goes out, so that no empty battery leaves the file behind the receiver.
 async fn prepare(
-    what: &What<'_>,
+    path: &str,
     how: &Sending,
     files: &mut Files<'_>,
     radio: &mut dyn Radio,
@@ -320,18 +374,6 @@ async fn prepare(
     codes: &mut dyn Codes,
     bits: &mut BinRaw,
 ) -> Result<(Tuned, Prepared, u32), Trouble> {
-    let path = match what {
-        What::File(path) => *path,
-        What::Code(tuned, code) => {
-            ready(how, tuned, radio)?;
-            press(how, *code, 0, files, cipher, codes).await?;
-            return Ok((*tuned, Prepared::Code, 1));
-        }
-        What::Wave(tuned) => {
-            ready(how, tuned, radio)?;
-            return Ok((*tuned, Prepared::Wave, 1));
-        }
-    };
     let (saved, file) = read(files, codes, place(path)?, bits).await?;
     ready(how, &saved.radio, radio)?;
     let out = match saved.signal {

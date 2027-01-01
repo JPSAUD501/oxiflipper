@@ -9,7 +9,7 @@ use oxiflipper_chat::{Around, Chat, Trouble};
 use oxiflipper_console::{Greeting, Shell, Trust, Work};
 use oxiflipper_device::subghz::{
     ChatTrouble, Decoded, FileTrouble, Keys, Listening, Loaded, NoChat, NotEncrypted, Plain, Pulse, Radio, SimpleKey,
-    SubGhz, SubGhzCommands,
+    SubGhz, SubGhzCommands, Talks,
 };
 use oxiflipper_ports::{Antenna, Barred, Clock as _, Limits, Permit, Stop};
 use oxiflipper_pretend::{Clock, Device, Person, Tasks};
@@ -78,7 +78,7 @@ impl Flipper {
         });
 
         let (clock, typed, seen) = (self.desk.clock.clone(), self.typed.clone(), self.seen.clone());
-        let mut commands = SubGhzCommands::new(OnlyChat { name: self.name, desk: self.desk.clone() });
+        let mut commands = SubGhzCommands::<_, Talks>::new(OnlyChat { name: self.name, desk: self.desk.clone() });
         tasks.add(async move {
             let mut shell = Shell::new();
             shell.open(Greeting { drawing: "", firmware: "Oxiflipper" }, Trust::Yes, clock.time());

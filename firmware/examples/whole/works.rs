@@ -35,7 +35,6 @@ use crate::{
     platform::ending,
     ports::{
         antenna::Antenna,
-        app_air::MakersKey,
         backlight::Backlight,
         bridge::Wired,
         clock::Ticking,
@@ -51,6 +50,7 @@ use crate::{
         gps::Receiver,
         key_cable::{KeyCable, packets},
         key_pins::KeyPins,
+        makers::{BlockByBlock, MakersKey},
         modules::Plugged,
         near,
         pins::Kept,
@@ -297,9 +297,9 @@ async fn infrared(mut doing: Doing<'_, area::Infrared>, card: &dyn Card) -> Endi
 
 /// The keys of the makers, for the lists of the card and for those that somebody makes here.
 pub struct Makers {
-    opens: crate::ports::app_air::BlockByBlock,
+    opens: BlockByBlock,
     /// Nobody gives one for this way yet. It is the same chip and the same code.
-    seals: crate::ports::app_air::BlockByBlock,
+    seals: BlockByBlock,
 }
 
 impl Makers {

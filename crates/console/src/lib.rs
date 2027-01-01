@@ -30,7 +30,7 @@
 //!     type Run = Count;
 //!     const LIST: &'static List = &List::These(&[Command::new("count", "<last>", "Counts")]);
 //!
-//!     fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Count, Wrong> {
+//!     async fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Count, Wrong> {
 //!         let last = arguments.number().ok_or(Wrong::Argument("count", "<last>"))?;
 //!         Ok(Count { next: 1, last })
 //!     }

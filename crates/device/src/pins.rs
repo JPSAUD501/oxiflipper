@@ -38,7 +38,11 @@ pub trait Pins {
 
     /// Every pin of this one is free again. The 5 V stay.
     fn let_go(&mut self);
+}
 
+/// The wires of the pins 15 and 16.
+#[allow(async_fn_in_trait, reason = "the device has one core and one executor, so no future is ever sent")]
+pub trait Bus {
     /// The addresses of the chips on the I2C bus of the pins, which have 7 bits, with a bit for each. `None` when data or
     /// clock never goes up, so that nobody can answer.
     async fn find_chips(&mut self) -> Option<u128>;
@@ -185,7 +189,7 @@ const fn name_of(pin: GpioPin) -> &'static str {
     }
 }
 
-const LIST: List = List::These(&[
+pub const LIST: List = List::These(&[
     Command::new("gpio", "<cmd> <args>", "Reads the pins, or sets them").words(&["mode", "read", "set"]).alone(),
     Command::new("i2c", "", "Looks for chips on the pins 15 and 16").alone(),
 ]);
@@ -205,8 +209,9 @@ const BUS: &str = "Scanning external i2c on PC0(SCL)/PC1(SDA)\r\n\
     --+--------------------------------\r\n";
 
 /// `gpio` and `i2c`.
-pub struct PinCommands<P> {
+pub struct PinCommands<P, B> {
     pins: P,
+    bus: B,
 }
 
 pub enum Run {
@@ -222,9 +227,9 @@ pub enum Change {
     High(bool),
 }
 
-impl<P: Pins> PinCommands<P> {
-    pub const fn new(pins: P) -> Self {
-        Self { pins }
+impl<P: Pins, B: Bus> PinCommands<P, B> {
+    pub const fn new(pins: P, bus: B) -> Self {
+        Self { pins, bus }
     }
 
     fn shown(&self) -> impl Iterator<Item = (usize, Pin)> + '_ {
@@ -263,12 +268,12 @@ impl<P: Pins> PinCommands<P> {
     }
 }
 
-impl<P: Pins> Commands for PinCommands<P> {
+impl<P: Pins, B: Bus> Commands for PinCommands<P, B> {
     type Run = Run;
 
     const LIST: &'static List = &LIST;
 
-    fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         if command.name == "i2c" {
             return Ok(Run::Bus { is_on: false });
         }
@@ -346,7 +351,7 @@ impl<P: Pins> Commands for PinCommands<P> {
                 return Next::More;
             }
             Run::Bus { is_on: true } => {
-                let chips = self.pins.find_chips().await;
+                let chips = self.bus.find_chips().await;
                 for row in 0..8u8 {
                     page.digits(row.into(), 16, 1).text(" | ");
                     for column in 0..16 {

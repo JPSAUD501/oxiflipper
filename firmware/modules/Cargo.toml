@@ -32,7 +32,9 @@ oxiflipper-area-rfid = { path = "../../areas/rfid" }
 oxiflipper-area-subghz = { path = "../../areas/subghz" }
 oxiflipper-area-update = { path = "../../areas/update" }
 oxiflipper-badusb = { path = "../../protocols/badusb" }
+oxiflipper-device = { path = "../../crates/device" }
 oxiflipper-nfc = { path = "../../protocols/nfc" }
+oxiflipper-operations = { path = "../../crates/operations" }
 oxiflipper-packages.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true

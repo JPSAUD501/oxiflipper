@@ -44,7 +44,7 @@ pub fn is_near(bench: &mut Bench, line: &str) {
     radio.set_strength(-635);
     radio.fail((line == "subghz chat 434420000 0\r").then_some(Untuned::NoRadio));
     if line == "sysctl debug 1\r" {
-        bench.room.station.know(Settings { is_debug: true, ..Settings::default() });
+        bench.room.calls.turns.know(Settings { is_debug: true, ..Settings::default() });
     }
     if line.starts_with("subghz encrypt_keeloq /ext/a /ext/b ") {
         bench.put("a", KEYS.as_bytes());

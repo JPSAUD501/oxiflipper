@@ -151,7 +151,7 @@ async fn works(room: &Room) {
             let nobody = Runner::<(), nfc::Found, 9>::new();
             nobody.start(Job { number: 1, effect: work.effect(), needs: Needs::NOTHING, work: () }).expect("it is new");
             let (typing, ()) = nobody.next().await;
-            assert_eq!(nfc::typed(&work, None, ports, held, stop, &typing.tell()).await, Ending::Done);
+            assert_eq!(nfc::typed_pages(&work, None, ports, held, stop, &typing.tell()).await, Ending::Done);
         }
         let ports = Ports { files: Files::new(&room.desks[0]), near: &mut near, clock, ticks: clock.ticks(), random };
         let tell = running.tell();

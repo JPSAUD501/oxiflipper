@@ -14,6 +14,7 @@ use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_design::{Key, Signal};
 use oxiflipper_foreman::Numbers;
+use oxiflipper_operations::Host as Lends;
 use oxiflipper_parts::{
     identity::Panel,
     keys::{BOUNCE, Contacts},
@@ -104,9 +105,12 @@ pub async fn run(wires: Wires, around: Around) {
     let mut has_drawn = false;
     // `people.rs` made them, and `src/start.rs` does not know of them yet.
     let guests = handed::<&'static mut Guests>();
+    // A command of the cable and a job of the screens never have the same radio.
+    let lends = Lends::new(&guests.calls.turns, foreman.runners());
     let mut rounds = Rounds::begin(shell, guests);
     loop {
         chosen.look(shell);
+        lends.look(shell);
         rounds.go(shell, guests, foreman);
         presence.look(shell);
 
@@ -134,7 +138,7 @@ pub async fn run(wires: Wires, around: Around) {
                 select(shelves.news(), slot.next()),
             ),
             select3(
-                Timer::at(next),
+                select(Timer::at(next), poll_fn(|cx| lends.poll_called(cx))),
                 only_if(!is_locked, chosen.news()),
                 select4(
                     guests.sessions.changed(),
@@ -212,11 +216,11 @@ pub async fn run(wires: Wires, around: Around) {
             _ => {}
         }
         if let Some((key, true)) = touch
-            && guests.updating.asks()
+            && guests.offer.is_shown()
         {
             match (key, shell_permit()) {
-                (Key::Ok, Some(permit)) => guests.updating.agree(&permit, oxiflipper_updating::Reader::default()),
-                _ => guests.updating.refuse(),
+                (Key::Ok, Some(permit)) => guests.offer.agree(&permit, oxiflipper_updating::Reader::default()),
+                _ => guests.offer.refuse(),
             }
             touch = None;
         }
@@ -331,8 +335,8 @@ impl Rounds {
         let link = handed::<oxiflipper_area_connection::Link<'static>>();
         core::hint::black_box(self.pairing.follow(shell, link));
         self.answer(shell, guests);
-        if guests.updating.asks() {
-            core::hint::black_box(guests.updating.look(|weighed| core::ptr::from_ref(weighed).addr()));
+        if guests.offer.is_shown() {
+            core::hint::black_box(guests.offer.look(|weighed| core::ptr::from_ref(weighed).addr()));
         }
         guests.roles.set_me(guise::put_on(&shell.settings, &handed()));
         oxiflipper_catalog::tv_colors(shell.app(), &shell.settings.look);

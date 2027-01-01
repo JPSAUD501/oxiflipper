@@ -6,12 +6,15 @@
 use embassy_time::{Duration, with_timeout};
 use oxiflipper_bluetooth::Power;
 use oxiflipper_device::bluetooth::{Bluetooth, NotTested, Test, Version};
+use oxiflipper_firmware_modules::{Begun, commands::Tests};
 use oxiflipper_second_core::{Channel, Kind, Pattern, Speed, Test as Trial, Use};
 
 use crate::{
+    arena::Arena,
     bluetooth::{Order, State},
     calendar,
     platform::roles::{Hold, Roles, Standing},
+    wait_room::{WaitRoom, larger, size},
 };
 
 /// The name that whoever wants the radio meanwhile reads.
@@ -129,6 +132,67 @@ impl Bluetooth for Tester {
         self.hold = None;
         count
     }
+}
+
+/// The same for the commands of the cable, whose code comes from the SD card.
+pub struct Testing<'b> {
+    tester: &'b mut Tester,
+    room: WaitRoom<'b, LARGEST>,
+}
+
+impl<'b> Testing<'b> {
+    /// None when there is no memory for a wait.
+    pub fn new(tester: &'b mut Tester, arena: &'b Arena) -> Option<Self> {
+        Some(Self { tester, room: WaitRoom::new(arena)? })
+    }
+}
+
+impl Tests for Testing<'_> {
+    fn can_test(&self) -> bool {
+        self.tester.can_test()
+    }
+
+    fn version(&mut self) -> Begun<'_, Option<Version>> {
+        let Self { tester, room } = self;
+        room.begin(|| version(tester, ()))
+    }
+
+    fn has_company(&self) -> bool {
+        self.tester.has_company()
+    }
+
+    fn begin(&mut self, test: Test) -> Begun<'_, Result<(), NotTested>> {
+        let Self { tester, room } = self;
+        room.begin(|| begin(tester, test))
+    }
+
+    fn goes_on(&self) -> bool {
+        self.tester.goes_on()
+    }
+
+    fn strength(&mut self) -> Option<i32> {
+        self.tester.strength()
+    }
+
+    fn end(&mut self) -> Begun<'_, u32> {
+        let Self { tester, room } = self;
+        room.begin(|| end(tester, ()))
+    }
+}
+
+/// What the largest of the three waits takes.
+const LARGEST: usize = larger(size(version), larger(size(begin), size(end)));
+
+async fn version(tester: &mut Tester, (): ()) -> Option<Version> {
+    tester.version().await
+}
+
+async fn begin(tester: &mut Tester, test: Test) -> Result<(), NotTested> {
+    tester.begin(test).await
+}
+
+async fn end(tester: &mut Tester, (): ()) -> u32 {
+    tester.end().await
 }
 
 fn trial(test: Test) -> Option<Trial> {

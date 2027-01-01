@@ -9,7 +9,7 @@ use oxiflipper_hash::Md5;
 use oxiflipper_storage::{BLOCK, Blocks, Entry, File, Info, Place, Storage, System};
 
 use crate::{
-    Card, Failure, Path, Unpacked, part,
+    Card, Failure, NotOpen, Path, Unpacked, part,
     path::LONGEST_PATH,
     tree::{Copy, Join, Walk},
 };
@@ -451,8 +451,12 @@ impl<C: Card> FileCommands<C> {
 
     async fn extract(&mut self, since: &mut Option<u64>, now: u64, page: &mut Page<'_>) -> Next {
         let Some(since) = *since else {
-            if !self.card.unpack(self.path.on_card(), self.other.on_card()).await {
-                page.text("Failed to open archive\r\n");
+            if let Err(why) = self.card.unpack(self.path.on_card(), self.other.on_card()).await {
+                page.text(match why {
+                    NotOpen::NoArchive => "Failed to open archive",
+                    NotOpen::NoCode(sentence) => sentence,
+                });
+                page.text("\r\n");
                 return Next::Done;
             }
             *since = Some(now);
@@ -614,7 +618,7 @@ impl<C: Card> Commands for FileCommands<C> {
 
     const LIST: &'static List = &LIST;
 
-    fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run<C::Format>, Wrong> {
+    async fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run<C::Format>, Wrong> {
         let verb = arguments.one_of(&VERBS).ok_or(USAGE)?;
         let path = arguments.quoted().ok_or(USAGE)?;
         self.other = Path::EMPTY;

@@ -11,7 +11,7 @@ use std::{
 use oxiflipper_design::Text;
 use oxiflipper_device::{
     Boot, Card, DateOrder, Device, End, Facts, Firmware, Gauge, HeapTrack, Hours, Keys, Light, LogLevel, Memory,
-    Moment, Power, PowerDebug, Radio, Rail, Setting, Settings, State, Still, Task, Units, Unpacked,
+    Moment, NotOpen, Power, PowerDebug, Radio, Rail, Setting, Settings, State, Still, Task, Units, Unpacked,
 };
 use oxiflipper_protocol::gui::{InputKey, InputType};
 use oxiflipper_storage::{Error, Format, Storage, sd};
@@ -123,11 +123,11 @@ impl Card for Files {
     }
 
     /// An archive here is a text with what is in it. A folder ends with a stroke, and `!` is where it is broken.
-    async fn unpack(&mut self, archive: &str, folder: &str) -> bool {
+    async fn unpack(&mut self, archive: &str, folder: &str) -> Result<(), NotOpen> {
         *self.into.borrow_mut() = Some(folder.into());
-        let Some(names) = self.read(archive) else { return false };
+        let Some(names) = self.read(archive) else { return Err(NotOpen::NoArchive) };
         *self.unpacked.borrow_mut() = String::from_utf8(names).expect("names").lines().map(Into::into).collect();
-        true
+        Ok(())
     }
 
     async fn go_on_unpacking(&mut self, name: &mut [u8]) -> Unpacked {

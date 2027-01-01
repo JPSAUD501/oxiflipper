@@ -88,6 +88,7 @@ oxiflipper-kit.workspace = true
 oxiflipper-link.workspace = true
 oxiflipper-modules.workspace = true
 oxiflipper-nfc = { path = "../protocols/nfc" }
+oxiflipper-operations = { path = "../crates/operations" }
 oxiflipper-packages.workspace = true
 oxiflipper-parts.workspace = true
 oxiflipper-ports.workspace = true

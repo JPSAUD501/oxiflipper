@@ -32,9 +32,9 @@ pub async fn run(shelves: &'static Shelves, keeper: &'static Keeper) {
     shelves.0.run(async || OnCard(keeper.files().await)).await
 }
 
-type Lent = oxiflipper_card::Files<'static, CriticalSectionRawMutex, card::Socket>;
+pub(super) type Lent = oxiflipper_card::Files<'static, CriticalSectionRawMutex, card::Socket>;
 
-struct OnCard(Lent);
+pub(super) struct OnCard(pub(super) Lent);
 
 struct Part<'c> {
     files: &'c mut Lent,

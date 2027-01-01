@@ -4,6 +4,7 @@
 //! it is.
 
 pub mod badusb;
+pub mod bluetooth;
 pub mod computer;
 pub mod diagnostics;
 pub mod files;

@@ -2,7 +2,8 @@
 
 //! The parts of the firmware that are on the card. Those of one area are compiled at once, into a static library, and each
 //! is linked from that by its own name. So a part has nothing of another one, the slow half of the work is done once for
-//! each area, and only for those that changed, and their list is only in `firmware/modules/src/lib.rs`.
+//! each area, and only for those that changed, and their list is only in `firmware/modules/src/lib.rs`. The commands of the
+//! cable are one more such library, with the list in `commands.rs` beside it.
 //!
 //! The [script engine](crate::engine) comes with them, in pieces of its own.
 //!
@@ -30,7 +31,8 @@ use crate::{
 
 /// Has a folder for each area with parts, by its name, with the package that makes its library.
 const AREAS: &str = "firmware/parts";
-const LIST: &str = "firmware/modules/src/lib.rs";
+/// The parts of the areas, and those with commands.
+const LISTS: [&str; 2] = ["firmware/modules/src/lib.rs", "firmware/modules/src/commands.rs"];
 /// Beside the files of the parts: what `firmware/build.rs` reads of them.
 const MANIFEST: &str = "manifest";
 /// How the name of each part ends, and that of nothing else in the library.
@@ -168,10 +170,12 @@ impl Workspace {
     pub fn parts(&self) -> Result<Parts, Box<dyn Error>> {
         let folder = self.parts_folder();
         let linked = self.linked(&self.areas()?)?;
-        let list = fs::read_to_string(self.root.join(LIST))?;
-        for file in list.split('"').filter(|word| word.ends_with(END)) {
-            if !linked.iter().any(|part| file.strip_suffix(END) == Some(&part.name)) {
-                return Err(format!("{file} is in {LIST}, and no package in {AREAS} makes it").into());
+        for list in LISTS {
+            let parts = fs::read_to_string(self.root.join(list))?;
+            for file in parts.split('"').filter(|word| word.ends_with(END)) {
+                if !linked.iter().any(|part| file.strip_suffix(END) == Some(&part.name)) {
+                    return Err(format!("{file} is in {list}, and no package in {AREAS} makes it").into());
+                }
             }
         }
 
@@ -259,7 +263,7 @@ impl Workspace {
         for library in self.libraries(areas)? {
             let names = names(&fs::read(&library)?, END)?;
             if names.is_empty() {
-                return Err(format!("{} has none of the parts in {LIST}", library.display()).into());
+                return Err(format!("{} has none of the parts in {}", library.display(), LISTS.join(" and ")).into());
             }
             parts.extend(names.into_iter().map(|name| (name, library.clone())));
         }

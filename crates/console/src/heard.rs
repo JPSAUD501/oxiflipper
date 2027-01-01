@@ -9,8 +9,14 @@ pub struct Heard {
     length: usize,
 }
 
+impl Default for Heard {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Heard {
-    pub(crate) const fn new() -> Self {
+    pub const fn new() -> Self {
         Self { bytes: [0; ROOM], length: 0 }
     }
 
