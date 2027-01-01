@@ -9,10 +9,7 @@
 #![no_std]
 #![no_main]
 
-use core::{
-    mem::MaybeUninit,
-    sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed},
-};
+use core::sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed};
 
 use cortex_m::asm;
 use defmt_rtt as _;
@@ -313,6 +310,7 @@ async fn begin(parts: Parts) {
 }
 
 #[inline(never)]
+#[expect(clippy::mut_from_ref, reason = "it is not made of the other")]
 fn shell(store: &Store, arena: &'static Arena) -> &'static mut Shell<Areas> {
     let shell = Shell::new_in(defmt::unwrap!(beside!(Shell<Areas>, arena)), Areas::default, Settings::default());
     Choices::bring_back(shell, store);

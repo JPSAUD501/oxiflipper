@@ -8,14 +8,14 @@
 use core::alloc::Layout;
 use core::future::Future;
 use core::marker::PhantomData;
-use core::mem;
+use core::mem::{self, MaybeUninit};
 use core::pin::Pin;
 use core::ptr::NonNull;
-use core::task::{Context, Poll};
+use core::task::{Context, Poll, ready};
 
 use oxiflipper_app::{Hears, Progress, Tell};
 use oxiflipper_ports::Stop;
-use oxiflipper_ui::{Area, Cases as _, Ending, Gate, Gated, Permit, sort};
+use oxiflipper_ui::{Area, Cases as _, Ending, Gate, Gated, Label, Permit, sort};
 
 #[cfg(any(not(feature = "code"), feature = "commands"))]
 use crate::commands::{Serves, Visit};
@@ -64,10 +64,11 @@ pub struct Errand<'j> {
 
 /// Between a work that goes on and the shell.
 pub trait Line {
-    /// Gives the latest value of the work, once, when the screen has another one by now.
-    fn change(&self, to: &mut dyn FnMut(Seen<'_>));
-    /// Gives a place for something that was found as soon as there is one. It wakes whoever asked when there may be.
-    fn poll_place(&self, cx: &mut Context<'_>, to: &mut dyn FnMut(Lent<'_>)) -> Poll<()>;
+    /// Puts the latest value of the work there, once, when the screen has another one by now.
+    fn change(&self, to: Lent<'_>);
+    /// Copies what was found as soon as there is a place for it, and wakes whoever asked when there may be. Without
+    /// anything it only says whether there is one.
+    fn poll_found(&self, cx: &mut Context<'_>, found: Option<Seen<'_>>) -> Poll<()>;
     fn progress(&self, progress: Progress);
 }
 
@@ -85,11 +86,9 @@ impl<'j, A: Area> Told<'j, A> {
 
 impl<A: Area> Hears<A::Found> for Told<'_, A> {
     fn poll_fact(&self, cx: &mut Context<'_>, fact: &mut Option<A::Found>) -> Poll<()> {
-        self.line.poll_place(cx, &mut |place| {
-            if let Some(fact) = fact.take() {
-                place.put::<A, sort::Found>(fact);
-            }
-        })
+        ready!(self.line.poll_found(cx, fact.as_ref().map(Marked::see::<A, sort::Found>)));
+        *fact = None;
+        Poll::Ready(())
     }
 
     fn progress(&self, progress: Progress) {
@@ -100,9 +99,12 @@ impl<A: Area> Hears<A::Found> for Told<'_, A> {
 /// What [`Job::change`] is for a work on this line.
 fn latest<A: Area>(line: &dyn Line) -> impl Fn() -> Option<A::Work> {
     move || {
-        let mut work = None;
-        line.change(&mut |seen| work = seen.copy::<A, sort::Work>());
-        work
+        let (mut work, mut is_there) = (MaybeUninit::<A::Work>::uninit(), false);
+        let (at, label) = (NonNull::from(&mut work).cast(), const { Label::of::<A, sort::Work>() });
+        // SAFETY: the place is one for what the label says, and only this has it.
+        line.change(unsafe { Lent::place(at, label, &mut is_there) });
+        // SAFETY: whoever fills the place says so.
+        is_there.then(|| unsafe { work.assume_init() })
     }
 }
 

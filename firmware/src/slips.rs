@@ -102,13 +102,12 @@ impl Slip {
         (0..shape.count.into()).find(|at| facts.get() & 1 << at == 0)
     }
 
-    /// Gives a place that is [free](Self::free) to somebody who puts there what was found. There is none when that is of
-    /// another area.
-    fn keep(&self, at: usize, to: &mut dyn FnMut(Lent<'_>)) -> Option<Fact> {
+    /// Copies what was found to a place that is [free](Self::free). There is none when that is of another area.
+    fn keep(&self, at: usize, found: Seen<'_>) -> Option<Fact> {
         let Inside { shape, facts, .. } = self.inside();
         let mut is_there = false;
         // SAFETY: the place has room for what the label says. It is free, so nobody has an address of it.
-        to(unsafe { Lent::place(self.place(at), shape.each, &mut is_there) });
+        unsafe { Lent::place(self.place(at), shape.each, &mut is_there) }.copy(found);
         is_there.then(|| {
             facts.set(facts.get() | 1 << at);
             Fact { slip: self.clone(), at }
@@ -117,13 +116,13 @@ impl Slip {
 
     /// The same as soon as there is such a place, and the runner has room for it too. That may still have all of those of
     /// the value before.
-    fn poll_keep(&self, tell: &Tell<'_, Found>, cx: &mut Context<'_>, to: &mut dyn FnMut(Lent<'_>)) -> Poll<()> {
+    fn poll_keep(&self, tell: &Tell<'_, Found>, cx: &mut Context<'_>, found: Option<Seen<'_>>) -> Poll<()> {
         let Some(at) = self.free() else {
             self.inside().room.register(cx.waker());
             return Poll::Pending;
         };
         ready!(tell.poll_fact(cx, &mut None));
-        tell.poll_fact(cx, &mut self.keep(at, to).map(Found::Of))
+        tell.poll_fact(cx, &mut found.and_then(|found| self.keep(at, found)).map(Found::Of))
     }
 }
 
@@ -212,10 +211,7 @@ impl Work {
     pub fn found<A: Area>(&self, found: A::Found) -> Option<Found> {
         match self {
             Self::Lasts(_) => A::lasted_of(&found).map(Found::Lasts),
-            Self::Of(slip) => {
-                let mut found = Some(found);
-                slip.keep(slip.free()?, &mut put::<A>(&mut found)).map(Found::Of)
-            }
+            Self::Of(slip) => slip.keep(slip.free()?, Marked::see::<A, sort::Found>(&found)).map(Found::Of),
         }
     }
 
@@ -224,19 +220,14 @@ impl Work {
     }
 }
 
-/// Puts what was found in the place for it.
-fn put<A: Area>(found: &mut Option<A::Found>) -> impl FnMut(Lent<'_>) {
-    |place| {
-        if let Some(found) = found.take() {
-            place.put::<A, sort::Found>(found);
-        }
-    }
-}
-
 impl<A: Area> Hears<A::Found> for Telling<'_, A> {
     fn poll_fact(&self, cx: &mut Context<'_>, fact: &mut Option<A::Found>) -> Poll<()> {
         match self.work {
-            Work::Of(slip) => slip.poll_keep(&self.tell, cx, &mut put::<A>(fact)),
+            Work::Of(slip) => {
+                ready!(slip.poll_keep(&self.tell, cx, fact.as_ref().map(Marked::see::<A, sort::Found>)));
+                *fact = None;
+                Poll::Ready(())
+            }
             Work::Lasts(_) => {
                 ready!(self.tell.poll_fact(cx, &mut None));
                 // One that says something else of itself says it to nobody.
@@ -252,17 +243,17 @@ impl<A: Area> Hears<A::Found> for Telling<'_, A> {
 }
 
 impl Line for OnLine<'_> {
-    fn change(&self, to: &mut dyn FnMut(Seen<'_>)) {
+    fn change(&self, to: Lent<'_>) {
         if let Some(work) = (self.change)()
             && let Some(seen) = work.seen()
         {
-            to(seen);
+            to.copy(seen);
         }
     }
 
-    fn poll_place(&self, cx: &mut Context<'_>, to: &mut dyn FnMut(Lent<'_>)) -> Poll<()> {
+    fn poll_found(&self, cx: &mut Context<'_>, found: Option<Seen<'_>>) -> Poll<()> {
         match self.work {
-            Work::Of(slip) => slip.poll_keep(&self.tell, cx, to),
+            Work::Of(slip) => slip.poll_keep(&self.tell, cx, found),
             // No part does it.
             Work::Lasts(_) => Poll::Ready(()),
         }
