@@ -9,19 +9,20 @@
 
 use core::{
     cell::RefCell,
+    convert::Infallible,
     future::{Future, poll_fn},
     pin::{Pin, pin},
     task::{Context, Poll},
 };
 
-use embassy_futures::select::{Either, select};
+use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_stm32::gpio::Level;
 use embassy_time::{Duration, Instant, with_timeout};
 use oxiflipper_calls::{Wired, Writer};
 use oxiflipper_header::{Hearing, Moment, Pin as Wire, State as Supply, Why};
 use oxiflipper_kit::{By, Ending, News, OnBus, Part, Pin as KitPin, Refusal, SerialPort, signal};
 use oxiflipper_ports::{Holder, Taken};
-use oxiflipper_sandbox::Drivers;
+use oxiflipper_sandbox::{Act, Can, Drivers, Window, serve};
 use oxiflipper_signal::Pulse;
 
 use crate::{
@@ -141,6 +142,27 @@ impl AppWires {
     /// `name` is what a person reads who wants a pin that the app has.
     pub fn new(name: &str, shared: &'static Shared, arena: &'static Arena) -> Self {
         Self { name: Holder::of(name), shared, arena, state: RefCell::new(State::new()) }
+    }
+
+    /// Does what the app behind this window asks for, and tells it what comes of it. It goes on beside
+    /// [`keep`](Self::keep), for as long as the app is open.
+    pub async fn serve(&self, window: &Window, room: &mut Room) -> Infallible {
+        let mut person = |act| match act {
+            Act::Locks(is_locked) => self.lock(is_locked),
+            Act::Key(false) => self.key_up(),
+            Act::Key(true) | Act::Leaves(_) => {}
+        };
+        let news = async {
+            loop {
+                if let Some(news) = window.idle(self.next(room)).await {
+                    window.tell(&news);
+                }
+            }
+        };
+        let mut hand = self.hand();
+        match select3(window.watch(&mut person), serve(window, &mut hand), news).await {
+            Either3::First(never) | Either3::Second(never) | Either3::Third(never) => never,
+        }
     }
 
     pub const fn hand(&self) -> Hand<'_> {
@@ -334,6 +356,8 @@ impl Drop for Hand<'_> {
 }
 
 impl Drivers for Hand<'_> {
+    const CAN: Can = Can::WIRED;
+
     async fn wired(&mut self, wired: Wired<'_>, to: &mut Writer<'_>) -> Result<(), Refusal> {
         let (wires, words) = (self.wires, &mut self.words);
         wires.with(|state| state.end_unfinished(Some(&wired)));

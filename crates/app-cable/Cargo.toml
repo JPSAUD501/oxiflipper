@@ -8,6 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+embassy-futures.workspace = true
 embassy-sync.workspace = true
 embassy-time.workspace = true
 oxiflipper-badusb = { path = "../../protocols/badusb" }
@@ -23,7 +24,6 @@ oxiflipper-usb.workspace = true
 
 [dev-dependencies]
 critical-section = { version = "1.2", features = ["std"] }
-embassy-futures.workspace = true
 embassy-time = { workspace = true, features = ["generic-queue-8", "mock-driver"] }
 embassy-usb.workspace = true
 oxiflipper-design.workspace = true

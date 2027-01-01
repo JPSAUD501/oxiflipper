@@ -1,62 +1,58 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use core::{
+    convert::Infallible,
     future::{Future, poll_fn},
     pin::pin,
     task::Poll,
 };
 
 use oxiflipper_calls::{
-    Bad, Computer, Crosses, NfcRequest, OnAir, OnBluetooth, REQUEST, Request, Rest, UsbRoleBytes, Wave, Ways, WireUse,
-    Wired, Writer, put_answer,
+    Bad, Computer, NfcRequest, OnAir, OnBluetooth, Request, UsbRoleBytes, Wave, Ways, WireUse, Wired, Writer,
+    put_answer,
 };
 use oxiflipper_design::Line;
 use oxiflipper_kit::{
     Came, Part, Refusal, UsbRole,
     ibutton::Changes,
-    nfc::{Frame, KnownTag, Listen, Send, Step},
+    nfc::{Frame, Listen, Send, Step},
 };
 
 use crate::{
-    cage::Cage,
-    drivers::Drivers,
-    files::Files,
-    guard::{Guard, Press, Rules},
-    guest::{End, give},
+    drivers::{Can, Drivers},
+    guard::{Guard, Rules},
+    guest::asked,
     rules::{
         cards::{CoilUse, ContactUse},
         nfc::NfcUse,
     },
+    window::Window,
 };
 
 /// See [`Hardware::keep_sending`](oxiflipper_kit::Hardware::keep_sending).
 #[derive(Clone, Copy)]
 pub(crate) struct KeepSending(pub Part);
 
-/// Whether [`act`] is who answers this.
-pub(crate) const fn is_asked(request: &Request<'_>) -> bool {
-    matches!(
-        request,
-        Request::Stop(_)
-            | Request::KeepSending(_)
-            | Request::OnAir(_)
-            | Request::Nfc(_)
-            | Request::Rfid(_)
-            | Request::ContactKey(_)
-            | Request::Wired(_)
-            | Request::OneWire(_)
-            | Request::Bluetooth(_)
-            | Request::Computer(_)
-    )
-}
-
 /// Waits for this where there is a driver for it. The compiler keeps what an `async` function may wait for, also behind a
 /// condition that it knows to be false. In a plain function it does not.
 macro_rules! only {
     ($can:expr, $work:expr) => {{
         let mut work = pin!($work);
-        poll_fn(|cx| if const { $can } { work.as_mut().poll(cx) } else { Poll::Ready(Err(Refusal::NotPossible)) }).await
+        poll_fn(|cx| {
+            if const { H::CAN.has($can) } { work.as_mut().poll(cx) } else { Poll::Ready(Err(Refusal::NotPossible)) }
+        })
+        .await
     }};
+}
+
+/// Does what the app behind this window asks these drivers for, when it may. It goes on for as long as the app is open.
+pub async fn serve<H: Drivers>(window: &Window, drivers: &mut H) -> Infallible {
+    window.open(H::CAN);
+    loop {
+        window.asked(H::CAN).await;
+        let done = act(window, drivers).await;
+        window.answers(done);
+    }
 }
 
 /// What an app wants of the hardware, with what the firmware has to know of it to let it.
@@ -74,19 +70,19 @@ enum Wanted<'a> {
 
 impl<'a> Wanted<'a> {
     /// What no driver can answer is refused as it came, so that a firmware without that driver has no code that reads it.
-    fn of<H: Drivers>(request: Request<'a>, guard: &Guard) -> Result<Option<Self>, End> {
+    fn of<H: Drivers>(request: Request<'a>, guard: &Guard) -> Result<Option<Self>, Bad> {
         Ok(Some(match request {
-            Request::KeepSending(part) if const { H::CAN.sends() } => Self::KeepSending(KeepSending(part)),
-            Request::OnAir(ask) if const { H::CAN.air } => Self::Air(open(ask)?),
-            Request::Nfc(ask) if const { H::CAN.nfc } => Self::Nfc(NfcUse::new(open(ask)?, &guard.tag)),
-            Request::Rfid(ask) if const { H::CAN.rfid } => Self::Rfid(CoilUse::new(open(ask)?, guard.gaps)),
-            Request::ContactKey(ask) if const { H::CAN.contact_key } => {
-                Self::ContactKey(ContactUse::new(open(ask)?, guard.key))
+            Request::KeepSending(part) if const { H::CAN.has(Can::SENDS) } => Self::KeepSending(KeepSending(part)),
+            Request::OnAir(ask) if const { H::CAN.has(Can::AIR) } => Self::Air(ask.open()?),
+            Request::Nfc(ask) if const { H::CAN.has(Can::NFC) } => Self::Nfc(NfcUse::new(ask.open()?, &guard.tag)),
+            Request::Rfid(ask) if const { H::CAN.has(Can::RFID) } => Self::Rfid(CoilUse::new(ask.open()?, guard.gaps)),
+            Request::ContactKey(ask) if const { H::CAN.has(Can::CONTACT_KEY) } => {
+                Self::ContactKey(ContactUse::new(ask.open()?, guard.key))
             }
-            Request::Wired(ask) if const { H::CAN.wired } => Self::Wired(open(ask)?),
-            Request::OneWire(ask) if const { H::CAN.one_wire } => Self::OneWire(open(ask)?),
-            Request::Bluetooth(ask) if const { H::CAN.bluetooth } => Self::Bluetooth(open(ask)?),
-            Request::Computer(ask) if const { H::CAN.computer } => Self::Computer(open(ask)?),
+            Request::Wired(ask) if const { H::CAN.has(Can::WIRED) } => Self::Wired(ask.open()?),
+            Request::OneWire(ask) if const { H::CAN.has(Can::ONE_WIRE) } => Self::OneWire(ask.open()?),
+            Request::Bluetooth(ask) if const { H::CAN.has(Can::BLUETOOTH) } => Self::Bluetooth(ask.open()?),
+            Request::Computer(ask) if const { H::CAN.has(Can::COMPUTER) } => Self::Computer(ask.open()?),
             _ => return Ok(None),
         }))
     }
@@ -132,69 +128,69 @@ impl<'a> Wanted<'a> {
     }
 }
 
-/// Does it when the app may, and says how long the answer is that is on the desk now.
-pub(crate) async fn act<H: Drivers>(
-    cage: &mut impl Cage,
-    files: &mut impl Files,
-    drivers: &mut H,
-    guard: &mut Guard,
-    room: &mut [u8; REQUEST],
-    press: &dyn Fn() -> Press,
-    request: Request<'_>,
-) -> Result<usize, End> {
-    let mut to = Writer::new(room);
+/// How long the answer is. Otherwise what the app said makes no sense.
+#[expect(clippy::await_holding_refcell_ref, reason = "only who has the turn looks at it")]
+async fn act<H: Drivers>(window: &Window, drivers: &mut H) -> Result<usize, Bad> {
+    let message = window.message();
+    let mut room = window.reply();
+    let mut to = Writer::new(&mut *room);
     put_answer(&mut to, Ok(()));
-    let done = if let Request::Stop(part) = request {
-        guard.stop(part);
-        drivers.stop(part).await;
-        Ok(())
-    } else {
-        match Wanted::of::<H>(request, guard)? {
-            None => Err(Refusal::NotPossible),
-            Some(wanted) => match guard.check(wanted.rules(), press) {
-                Err(refusal) => Err(refusal),
-                Ok(()) => {
-                    wanted.begins(guard);
-                    let done = drive(files, drivers, &wanted, &mut guard.tag, &mut to).await;
-                    done.inspect(|()| wanted.is_done(guard))
-                }
-            },
+    let done = match asked(&message)? {
+        Request::Stop(part) => {
+            drivers.stop(part).await;
+            Ok(())
+        }
+        request => {
+            let wanted = Wanted::of::<H>(request, &window.guard())?;
+            match wanted {
+                None => Err(Refusal::NotPossible),
+                Some(wanted) => drive(window, drivers, &wanted, &mut to).await,
+            }
         }
     };
     // What does not fit is a mistake of the driver, and the app is not to blame for it.
-    let done = done.and_then(|()| to.finish().ok_or(Refusal::Broken));
-    let length = done.unwrap_or_else(|refusal| {
-        let mut to = Writer::new(room);
+    Ok(done.and_then(|()| to.finish().ok_or(Refusal::Broken)).unwrap_or_else(|refusal| {
+        let mut to = Writer::new(&mut *room);
         put_answer(&mut to, Err(refusal));
         to.length()
-    });
-    Ok(give(cage, &room[..length]))
+    }))
 }
 
 async fn drive<H: Drivers>(
-    files: &mut impl Files,
+    window: &Window,
     drivers: &mut H,
     wanted: &Wanted<'_>,
-    tag: &mut KnownTag,
     to: &mut Writer<'_>,
 ) -> Result<(), Refusal> {
-    match *wanted {
-        Wanted::KeepSending(KeepSending(part)) => only!(H::CAN.sends(), drivers.keep_sending(part)),
-        Wanted::Air(ask) => only!(H::CAN.air, air(files, drivers, ask, to)),
-        Wanted::Nfc(NfcUse { ask, .. }) => only!(H::CAN.nfc, nfc(drivers, ask, tag, to)),
-        Wanted::Rfid(CoilUse { ask, .. }) => only!(H::CAN.rfid, drivers.rfid(ask)),
-        Wanted::ContactKey(ContactUse { ask, .. }) => only!(H::CAN.contact_key, drivers.contact_key(ask, to)),
-        Wanted::Wired(ask) => only!(H::CAN.wired, drivers.wired(ask, to)),
-        Wanted::OneWire(ask) => only!(H::CAN.one_wire, drivers.one_wire(ask, to)),
-        Wanted::Bluetooth(ask) => only!(H::CAN.bluetooth, drivers.bluetooth(ask, to)),
-        Wanted::Computer(ask) => only!(H::CAN.computer, computer(files, drivers, ask, to)),
+    let verdict = window.guard().check(wanted.rules(), None);
+    match verdict {
+        Some(verdict) => verdict?,
+        None => {
+            let press = window.press().await;
+            // By now the lock may be there.
+            window.guard().check(wanted.rules(), Some(press)).unwrap_or(Err(Refusal::NotPossible))?;
+        }
     }
+    wanted.begins(&mut window.guard());
+    match *wanted {
+        Wanted::KeepSending(KeepSending(part)) => only!(Can::SENDS, drivers.keep_sending(part)),
+        Wanted::Air(ask) => only!(Can::AIR, air(window, drivers, ask, to)),
+        Wanted::Nfc(NfcUse { ask, .. }) => only!(Can::NFC, nfc(window, drivers, ask, to)),
+        Wanted::Rfid(CoilUse { ask, .. }) => only!(Can::RFID, drivers.rfid(ask)),
+        Wanted::ContactKey(ContactUse { ask, .. }) => only!(Can::CONTACT_KEY, drivers.contact_key(ask, to)),
+        Wanted::Wired(ask) => only!(Can::WIRED, drivers.wired(ask, to)),
+        Wanted::OneWire(ask) => only!(Can::ONE_WIRE, drivers.one_wire(ask, to)),
+        Wanted::Bluetooth(ask) => only!(Can::BLUETOOTH, drivers.bluetooth(ask, to)),
+        Wanted::Computer(ask) => only!(Can::COMPUTER, computer(window, drivers, ask, to)),
+    }?;
+    wanted.is_done(&mut window.guard());
+    Ok(())
 }
 
 async fn nfc(
+    window: &Window,
     drivers: &mut impl Drivers,
     ask: NfcRequest<'_>,
-    tag: &mut KnownTag,
     to: &mut Writer<'_>,
 ) -> Result<(), Refusal> {
     let (mut frame, mut heard) = (Frame::new(), Frame::new());
@@ -208,7 +204,7 @@ async fn nfc(
     };
     let came = drivers.nfc_step(step, &mut heard).await?;
     if let NfcRequest::Send { technology, .. } = ask {
-        tag.heard(technology, &frame, &heard);
+        window.guard().tag.heard(technology, &frame, &heard);
     }
     match came {
         Came::Frame | Came::Collision { .. } => match Wave::new(&heard) {
@@ -224,36 +220,27 @@ async fn nfc(
     Ok(())
 }
 
-fn open<'a, T: Crosses<'a>>(ask: Rest<'a>) -> Result<T, End> {
-    ask.open().map_err(|Bad| End::Nonsense)
-}
-
 /// Where the file is on the card for which the app has this name.
-async fn place<'w>(
-    files: &mut impl Files,
-    name: &str,
-    is_written: bool,
-    whole: &'w mut Line,
-) -> Result<&'w str, Refusal> {
-    *whole = files.place(name, is_written).await.map_err(Refusal::File)?;
+async fn place<'w>(window: &Window, name: &str, is_written: bool, whole: &'w mut Line) -> Result<&'w str, Refusal> {
+    *whole = window.place(name, is_written).await.map_err(Refusal::File)?;
     Ok(whole.as_str())
 }
 
 async fn air(
-    files: &mut impl Files,
+    window: &Window,
     drivers: &mut impl Drivers,
     mut ask: OnAir<'_>,
     to: &mut Writer<'_>,
 ) -> Result<(), Refusal> {
     let whole = &mut Line::default();
     if let OnAir::SendFile { file, .. } | OnAir::PressFile { file, .. } | OnAir::Buttons { file } = &mut ask {
-        *file = place(files, file, false, whole).await?;
+        *file = place(window, file, false, whole).await?;
     }
     drivers.air(ask, to).await
 }
 
 async fn computer(
-    files: &mut impl Files,
+    window: &Window,
     drivers: &mut impl Drivers,
     ask: Computer<'_>,
     to: &mut Writer<'_>,
@@ -261,7 +248,7 @@ async fn computer(
     let Computer::Be(role) = ask else { return drivers.computer(ask, to).await };
     let Some((file, is_read_only, identity)) = role.disk() else { return drivers.computer(ask, to).await };
     let whole = &mut Line::default();
-    let file = place(files, file, !is_read_only, whole).await?;
+    let file = place(window, file, !is_read_only, whole).await?;
     let role = UsbRole::Disk { file, is_read_only, identity: &identity };
     drivers.computer(Computer::Be(UsbRoleBytes::Given(&role)), to).await
 }

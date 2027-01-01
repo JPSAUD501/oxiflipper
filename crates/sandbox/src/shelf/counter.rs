@@ -58,11 +58,18 @@ enum State {
 pub(super) enum Question {
     Folders,
     List { is_first: bool },
+    Open(Wanted),
+    Explain { protocol: Protocol, file: Line },
+    Errand(What),
+}
+
+/// What an [`Errand`](super::Errand) is for.
+#[derive(Clone)]
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the path in")]
+pub(super) enum What {
     About(Target),
     Trust { key: Key, kin: Kin },
     Allow { key: Key, right: Right, is_allowed: bool },
-    Open(Wanted),
-    Explain { protocol: Protocol, file: Line },
     Install { from: Line, folder: Text<32>, is_unsigned: bool },
     Delete { key: Key, how: Delete },
 }
@@ -107,11 +114,11 @@ impl Question {
         Some(match ask {
             Ask::Folders(_) => Self::Folders,
             Ask::List { from, .. } => Self::List { is_first: *from == 0 },
-            Ask::About { which: Which::Key(key), .. } => Self::About(Target::Key((*key).clone())),
-            Ask::About { which: Which::Path(path), .. } => Self::About(Target::Path(Line::whole(path)?)),
-            Ask::Trust { key, kin } => Self::Trust { key: (*key).clone(), kin: *kin },
+            Ask::About { which: Which::Key(key), .. } => Self::Errand(What::About(Target::Key((*key).clone()))),
+            Ask::About { which: Which::Path(path), .. } => Self::Errand(What::About(Target::Path(Line::whole(path)?))),
+            Ask::Trust { key, kin } => Self::Errand(What::Trust { key: (*key).clone(), kin: *kin }),
             Ask::Allow { key, right, is_allowed } => {
-                Self::Allow { key: (*key).clone(), right: *right, is_allowed: *is_allowed }
+                Self::Errand(What::Allow { key: (*key).clone(), right: *right, is_allowed: *is_allowed })
             }
             Ask::Open { key, file } => {
                 let file = match file {
@@ -121,10 +128,12 @@ impl Question {
                 Self::Open(Wanted { key: (*key).clone(), file })
             }
             Ask::Explain { protocol, file, .. } => Self::Explain { protocol: *protocol, file: Line::whole(file)? },
-            Ask::Install { from, folder, is_unsigned, .. } => {
-                Self::Install { from: Line::whole(from)?, folder: Text::whole(folder)?, is_unsigned: *is_unsigned }
-            }
-            Ask::Delete { key, how, .. } => Self::Delete { key: (*key).clone(), how: *how },
+            Ask::Install { from, folder, is_unsigned, .. } => Self::Errand(What::Install {
+                from: Line::whole(from)?,
+                folder: Text::whole(folder)?,
+                is_unsigned: *is_unsigned,
+            }),
+            Ask::Delete { key, how, .. } => Self::Errand(What::Delete { key: (*key).clone(), how: *how }),
         })
     }
 }

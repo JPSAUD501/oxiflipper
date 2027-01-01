@@ -34,7 +34,7 @@ impl<H: Host> AppCards<'_, H> {
         while let Some((turn, job)) = self.job(Part::ContactKey) {
             match job {
                 Job::Hears(_) => {
-                    select(self.changed(turn), self.serve(contact)).await;
+                    select(self.changed(turn), self.hear_key(contact)).await;
                 }
                 Job::Begun(work) => self.run(turn, pin!(self.be(contact, work))).await,
             }
@@ -43,7 +43,7 @@ impl<H: Host> AppCards<'_, H> {
 
     /// Hears the key that is there, and asks it what the app wants to know. A key lives of the wire, so what is there
     /// stays as it is between two of these.
-    async fn serve<C: Contact>(&self, contact: &mut C) -> Infallible {
+    async fn hear_key<C: Contact>(&self, contact: &mut C) -> Infallible {
         loop {
             select(self.asked(), self.give_all_of(contact.ear(), SILENCE)).await;
             let asks = self.state.borrow().asks;

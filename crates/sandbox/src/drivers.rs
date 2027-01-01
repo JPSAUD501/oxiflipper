@@ -9,44 +9,55 @@ use oxiflipper_kit::{
 };
 
 /// Which questions of an app get to the [`Drivers`]. All others are [not possible](Refusal::NotPossible), whatever is in
-/// them, and the firmware is without the code that reads them.
-#[derive(Clone, Copy, Debug)]
-pub struct Can {
-    pub air: bool,
-    pub nfc: bool,
-    pub rfid: bool,
-    pub contact_key: bool,
-    pub wired: bool,
-    pub one_wire: bool,
-    pub bluetooth: bool,
-    pub computer: bool,
-}
+/// them, and the code that reads them is not with who serves.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Can(u8);
 
 impl Can {
-    pub const NOTHING: Self = Self {
-        air: false,
-        nfc: false,
-        rfid: false,
-        contact_key: false,
-        wired: false,
-        one_wire: false,
-        bluetooth: false,
-        computer: false,
-    };
-    pub const ALL: Self = Self {
-        air: true,
-        nfc: true,
-        rfid: true,
-        contact_key: true,
-        wired: true,
-        one_wire: true,
-        bluetooth: true,
-        computer: true,
-    };
+    pub const NOTHING: Self = Self(0);
+    pub const AIR: Self = Self(1);
+    pub const NFC: Self = Self(1 << 1);
+    pub const RFID: Self = Self(1 << 2);
+    pub const CONTACT_KEY: Self = Self(1 << 3);
+    pub const WIRED: Self = Self(1 << 4);
+    pub const ONE_WIRE: Self = Self(1 << 5);
+    pub const BLUETOOTH: Self = Self(1 << 6);
+    pub const COMPUTER: Self = Self(1 << 7);
+    pub const ALL: Self = Self(u8::MAX);
 
-    /// Whether there is anything that an app could [keep sending](Drivers::keep_sending) with.
-    pub(crate) const fn sends(&self) -> bool {
-        !matches!(self, Self { air: false, nfc: false, rfid: false, contact_key: false, .. })
+    /// What an app could [keep sending](Drivers::keep_sending) with.
+    pub(crate) const SENDS: Self = Self::AIR.or(Self::NFC).or(Self::RFID).or(Self::CONTACT_KEY);
+
+    pub const fn or(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    pub(crate) const fn and(self, other: Self) -> Self {
+        Self(self.0 & other.0)
+    }
+
+    pub(crate) const fn without(self, other: Self) -> Self {
+        Self(self.0 & !other.0)
+    }
+
+    pub(crate) const fn has(self, other: Self) -> bool {
+        self.and(other).0 != 0
+    }
+
+    /// Who may have something of this part.
+    pub(crate) const fn of(part: Part) -> Self {
+        match part {
+            Part::Infrared | Part::SubGhz => Self::AIR,
+            Part::Nfc => Self::NFC,
+            Part::Rfid => Self::RFID,
+            Part::ContactKey => Self::CONTACT_KEY,
+            // What the radio hears or sends may come out of a pin.
+            Part::Pins => Self::WIRED.or(Self::AIR),
+            Part::I2c | Part::Spi | Part::Serial | Part::Power => Self::WIRED,
+            Part::OneWire => Self::ONE_WIRE,
+            Part::Usb | Part::Terminal | Part::Session => Self::COMPUTER,
+            Part::Bluetooth | Part::Beacon => Self::BLUETOOTH,
+        }
     }
 }
 
@@ -54,8 +65,8 @@ impl Can {
 /// it wants as a value, and only what it may do, and what can be done at all, gets here.
 ///
 /// Whether something else has the part is for whoever is here to know, and so are the limits of the place and of the time.
-/// Whoever is here also ends what goes on when the person leaves it, as [`Nature`](oxiflipper_kit::Nature) says, and says
-/// so with [`Guest::leaves`](crate::Guest::leaves). When this is dropped, all that the app did is over.
+/// Whoever is here also ends what goes on when the person leaves it, as [`Nature`](oxiflipper_kit::Nature) says, which
+/// [`Window::watch`](crate::Window::watch) tells. When this is dropped, all that the app did is over.
 ///
 /// A file in a message is a whole path from the root of the card, as [`Files::place`](crate::Files::place) gives it, and one
 /// that the app may have.
@@ -77,7 +88,7 @@ pub trait Drivers {
 
     /// The infrared light and the radio below 1 GHz. What `goes_on` is kept here until the last piece.
     ///
-    /// An app that makes its signal meanwhile gives the pulses of it to [`Guest::pulses`](crate::Guest::pulses).
+    /// An app that makes its signal meanwhile is asked for the pulses of it with [`Window::pulses`](crate::Window::pulses).
     fn air(&mut self, _ask: OnAir<'_>, _to: &mut Writer<'_>) -> impl Future<Output = Result<(), Refusal>> {
         async { Err(Refusal::NotPossible) }
     }
@@ -125,12 +136,4 @@ pub trait Drivers {
     fn bluetooth(&mut self, _ask: OnBluetooth<'_>, _to: &mut Writer<'_>) -> impl Future<Output = Result<(), Refusal>> {
         async { Err(Refusal::NotPossible) }
     }
-}
-
-/// None of it is possible.
-#[derive(Clone, Copy, Default, Debug)]
-pub struct NoDrivers;
-
-impl Drivers for NoDrivers {
-    const CAN: Can = Can::NOTHING;
 }

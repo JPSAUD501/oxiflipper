@@ -121,22 +121,26 @@ fn play(rights: Rights, driver: Driver, all: Vec<Then>) -> Vec<String> {
         events.push(Ok(hears));
         steps.extend(during(asked));
     }
-    let guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen);
-    let mut guest = guest.with_drivers(Lent(&driver), rights, rights);
-    room.run(async {
+    let window = &Window::new(rights, rights);
+    let mut guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen, window);
+    room.run(with(window, Lent(&driver), async {
         for event in events {
             let heard = match event {
                 Err(is_locked) => {
-                    guest.lock(is_locked);
+                    window.lock(is_locked);
                     continue;
                 }
                 Ok(Hears::Key) => guest.tell(OK, NOW, |_| ()).await,
                 Ok(Hears::Timer) => guest.tell(Event::Wake, NOW, |_| ()).await,
-                Ok(Hears::News(news)) => guest.news(&news, NOW, |_| ()).await.map(|heard| heard.expect("it crosses")),
+                Ok(Hears::News(news)) => {
+                    let (heard, crosses) = comes(&mut guest, async { window.tell(&news) }).await;
+                    assert!(crosses);
+                    heard.map(|heard| heard.expect("it is news"))
+                }
             };
             assert_eq!(heard, Ok(()));
         }
-    });
+    }));
     driver.into_inner().done
 }
 

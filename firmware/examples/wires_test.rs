@@ -20,7 +20,7 @@ use defmt_rtt as _;
 use embassy_executor::InterruptExecutor;
 use embassy_futures::{
     join::join,
-    select::{Either, select},
+    select::{Either, select, select3},
 };
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
@@ -32,7 +32,7 @@ use oxiflipper_kit::{
     Over, Rgb, Rights, Sound, Space, Trouble, Units, bluetooth::Name,
 };
 use oxiflipper_modules::Bytes;
-use oxiflipper_sandbox::{Checked, End, Files, Guest, Now, Pieces, Screen, Slots, load};
+use oxiflipper_sandbox::{Checked, End, Files, Guest, Now, Pieces, Screen, Slots, Window, load};
 
 #[path = "../src/arena.rs"]
 mod arena;
@@ -143,7 +143,7 @@ use header::{
     owner::{Ask, Loan, Parts},
     serial::{Came, Hears, Port, Which},
 };
-use ports::app_wires::{AppWires, Hand, Room};
+use ports::app_wires::{AppWires, Room};
 use shared::Shared;
 
 mod made {
@@ -200,7 +200,7 @@ async fn others() {
 
 type Text = heapless::String<256>;
 type Said = heapless::String<2048>;
-type App<'a, 'w> = Guest<'a, Cage<'a>, Nothing, Nothing, Nothing, Hand<'w>>;
+type App<'a> = Guest<'a, Cage<'a>, Nothing, Nothing, Nothing>;
 
 struct Console<'a> {
     port: Port<'a>,
@@ -251,13 +251,15 @@ async fn front(shared: &'static Shared, mut seat: Seat) {
             "wires" | "wires without" | "greedy" => {
                 let name = line.split(' ').next().unwrap_or("");
                 let wires = AppWires::new("Wires", shared, arena);
+                let (cage, rights) = open(arena, &mut seat, name, line.ends_with("without")).await;
+                let window = Window::new(rights, rights);
                 {
-                    let mut guest = open(arena, &mut seat, name, line.ends_with("without"), screen, &wires).await;
+                    let mut guest = Guest::new(cage, Nothing, Nothing, Nothing, screen, &window);
+                    let mut room = Room::Empty;
                     // Each of these is some kilobytes, so it stays where it was made.
-                    let work = pin!(work(&wires, &mut guest, screen, &mut console, &mut said));
-                    match select(wires.keep(), work).await {
-                        Either::First(()) | Either::Second(()) => {}
-                    }
+                    let work = pin!(work(&mut guest, screen, &mut console, &mut said));
+                    let serves = pin!(wires.serve(&window, &mut room));
+                    select3(wires.keep(), serves, work).await;
                 }
                 said.clear();
                 _ = write!(said, "left");
@@ -268,14 +270,7 @@ async fn front(shared: &'static Shared, mut seat: Seat) {
     }
 }
 
-async fn open<'a, 'w>(
-    arena: &'a Arena,
-    seat: &'a mut Seat,
-    name: &str,
-    has_no_rights: bool,
-    screen: &'a Screen,
-    wires: &'w AppWires,
-) -> App<'a, 'w> {
+async fn open<'a>(arena: &'a Arena, seat: &'a mut Seat, name: &str, has_no_rights: bool) -> (Cage<'a>, Rights) {
     let mut room = [0; LONGEST_CARD];
     let checked = defmt::unwrap!(Checked::new(&mut Stored::new(name), &mut room).await.ok());
     let mut block = defmt::unwrap!(arena.block(checked.package().memory()));
@@ -283,8 +278,7 @@ async fn open<'a, 'w>(
     let rights = if has_no_rights { Rights::NONE } else { checked.package().card.rights };
     let allowed = checked.allow(rights, None);
     let placed = defmt::unwrap!(load(&mut Stored::new(name), &allowed, block.bytes(), base).await.ok());
-    let cage = defmt::unwrap!(Cage::new(seat, block, &placed));
-    Guest::new(cage, Nothing, Nothing, Nothing, screen).with_drivers(wires.hand(), rights, rights)
+    (defmt::unwrap!(Cage::new(seat, block, &placed)), rights)
 }
 
 /// What one line has the app hear. All of them go the same way, because each place that tells an app something takes room on
@@ -298,11 +292,11 @@ struct Job<'l> {
 }
 
 /// All that is done with one app, until it is dropped.
-async fn work(wires: &AppWires, guest: &mut App<'_, '_>, screen: &Screen, console: &mut Console<'_>, said: &mut Said) {
+async fn work(guest: &mut App<'_>, screen: &Screen, console: &mut Console<'_>, said: &mut Said) {
     const OK: Event<'static> = Event::Touch { touch: Touch::Release(Key::Ok), is_ok: true };
     /// The app does the same with it, and nothing on the screen says that it sends.
     const UP: Event<'static> = Event::Touch { touch: Touch::Press(Key::Up), is_ok: false };
-    let mut room = Room::Empty;
+    let window = guest.window();
     let mut other: Option<Loan> = None;
     let mut line = Text::new();
     let mut is_open = false;
@@ -377,12 +371,11 @@ async fn work(wires: &AppWires, guest: &mut App<'_, '_>, screen: &Screen, consol
                     _ = write!(said, "ok");
                 }
                 "lock" | "unlock" => {
-                    wires.lock(what == "lock");
-                    guest.lock(what == "lock");
+                    window.lock(what == "lock");
                     _ = write!(said, "ok");
                 }
                 "up" => {
-                    wires.key_up();
+                    window.key_up();
                     _ = write!(said, "ok");
                 }
                 "late" => _ = write!(said, "{}", LATE.swap(0, Relaxed)),
@@ -392,11 +385,10 @@ async fn work(wires: &AppWires, guest: &mut App<'_, '_>, screen: &Screen, consol
         }
         console.say(said).await;
         line = loop {
-            match select(console.next(), wires.next(&mut room)).await {
-                Either::First(line) => break line,
-                Either::Second(told) => {
-                    let hear: Pin<&mut dyn Future<Output = Result<Option<()>, End>>> =
-                        pin!(guest.news(&told, now(), |_| ()));
+            match select(window.comes(), console.next()).await {
+                Either::Second(line) => break line,
+                Either::First(()) => {
+                    let hear: Pin<&mut dyn Future<Output = Result<Option<()>, End>>> = pin!(guest.come(now(), |_| ()));
                     _ = hear.await;
                 }
             }

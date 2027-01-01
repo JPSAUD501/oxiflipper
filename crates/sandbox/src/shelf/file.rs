@@ -1,21 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_calls::{Card, Families, LONGEST_CARD};
-use oxiflipper_design::{Drawing, Text};
-use oxiflipper_kit::{Both, Language, License, Right as KitRight, Rights};
+use oxiflipper_kit::{Both, Language};
 use oxiflipper_modules::Bytes;
 use oxiflipper_ports::{
     Card as Port, Files, Path,
-    mods::{Dots, Refusal, Right, Trouble},
+    mods::{Refusal, Trouble},
 };
 use oxiflipper_storage::{Error, File};
 
-use super::record::Record;
-use crate::package::{self, Package};
+use crate::package;
 
 /// How the file of a mod ends, and that of a script.
 const MOD: &str = ".oxi";
-const SCRIPT: &str = ".js";
+pub(super) const SCRIPT: &str = ".js";
 
 /// Reads a package from its start on, a block at a time.
 pub(super) struct Reader<'c> {
@@ -85,7 +82,7 @@ pub(super) fn refused(refusal: package::Refusal<Error>) -> Trouble {
     })
 }
 
-fn has_end(name: &str, end: &str) -> bool {
+pub(super) fn has_end(name: &str, end: &str) -> bool {
     let at = name.len().checked_sub(end.len());
     at.and_then(|at| name.get(at..)).is_some_and(|other| other.eq_ignore_ascii_case(end))
 }
@@ -100,99 +97,4 @@ pub(super) fn both(text: Both<&str>, language: Language) -> &str {
         Language::English => text.english,
         Language::Portuguese => text.portuguese,
     }
-}
-
-/// What the list says of a file. `path` is in `apps`, or wherever else it is.
-pub(super) async fn record(
-    card: &dyn Port,
-    whole: Path<'_>,
-    path: &str,
-    bytes: u32,
-    language: Language,
-    room: &mut [u8; LONGEST_CARD],
-) -> Result<Record, Trouble> {
-    let name = path.rsplit_once('/').map_or(path, |(_, name)| name);
-    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
-    let mut record = Record {
-        path: Text::whole(path).ok_or(Trouble::NotFound)?,
-        name: Text::of(stem),
-        id: Text::default(),
-        purpose: Text::default(),
-        folder: Text::default(),
-        opens: Text::default(),
-        explains: Families::default(),
-        icon: None,
-        bytes,
-        refused: None,
-        is_first: false,
-    };
-    if has_end(name, SCRIPT) {
-        return Ok(record);
-    }
-    let looked = match Reader::open(card, whole).await {
-        Ok(mut file) => Package::look(&mut file, room).await,
-        Err(error) => Err(package::Refusal::Unread(error)),
-    };
-    match looked {
-        Ok(package) => {
-            let Card { id, name, purpose, folder, icon, opens, explains, .. } = package.card;
-            // One with an id that is no name says nothing that can be believed.
-            match Text::whole(id).filter(|_| !id.is_empty()) {
-                Some(id) => record.id = id,
-                None => (record.id, record.refused) = (Text::of(stem), Some(Refusal::Damaged)),
-            }
-            record.name = Text::of(both(name, language));
-            record.purpose = Text::of(both(purpose, language));
-            record.folder = Text::whole(folder).unwrap_or_default();
-            record.opens = Text::whole(opens).unwrap_or_default();
-            record.explains = explains;
-            record.icon = icon.and_then(dots);
-        }
-        Err(refusal) => match refused(refusal) {
-            Trouble::Refused(refusal) => (record.id, record.refused) = (Text::of(stem), Some(refusal)),
-            // The card is there and this file is not right, which is so whatever of it cannot be read.
-            Trouble::Failed => (record.id, record.refused) = (Text::of(stem), Some(Refusal::Damaged)),
-            trouble => return Err(trouble),
-        },
-    }
-    Ok(record)
-}
-
-fn dots(icon: Drawing<'_>) -> Option<Dots> {
-    icon.bits().try_into().ok()
-}
-
-/// The names of licenses are the same in every language.
-pub(super) fn license(license: Option<License>) -> &'static str {
-    match license {
-        None => "",
-        Some(License::Gpl3) => "GPL 3.0",
-        Some(License::Lgpl3) => "LGPL 3.0",
-        Some(License::Mit) => "MIT",
-        Some(License::Bsd2) => "BSD 2-Clause",
-        Some(License::Bsd3) => "BSD 3-Clause",
-        Some(License::Apache2) => "Apache 2.0",
-        Some(License::PublicDomain) => "Public domain",
-    }
-}
-
-pub(super) const fn kit_right(right: Right) -> KitRight {
-    match right {
-        Right::Keyboard => KitRight::Keyboard,
-        Right::AllFiles => KitRight::AllFiles,
-        Right::Write => KitRight::Write,
-        Right::Pins => KitRight::Pins,
-        Right::Radio => KitRight::Radio,
-        Right::Card => KitRight::Card,
-        Right::Internet => KitRight::Internet,
-        Right::Accessory => KitRight::Accessory,
-        Right::Terminal => KitRight::Terminal,
-        Right::Identity => KitRight::Identity,
-    }
-}
-
-/// These rights, with this one or without it.
-pub(super) fn with(rights: Rights, right: KitRight, is_allowed: bool) -> Rights {
-    let others = rights.iter().filter(|other| *other != right);
-    others.chain(is_allowed.then_some(right)).fold(Rights::NONE, Rights::with)
 }

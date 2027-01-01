@@ -14,6 +14,7 @@ use oxiflipper_ports::{
 use super::{
     Keeper, Machine, Opening, Prepared,
     counter::{Counter, Item},
+    index,
 };
 use crate::apart::apart;
 
@@ -41,8 +42,8 @@ impl<M: Machine> Keeper<'_, M> {
         for at in 0..self.count().await? {
             let record = {
                 let files = &mut Files::new(self.card);
-                let mut list = self.index.open(files).await?;
-                self.index.read(files, &mut list, at).await?
+                let mut list = index::open(files).await?;
+                index::read(files, &mut list, at).await?
             };
             let Some(key) = record.key().filter(|_| record.explains.has(family)) else { continue };
             let facts = match apart(|| self.ask_one(&key, record.id.as_str(), file)).await {

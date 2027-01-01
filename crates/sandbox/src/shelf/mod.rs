@@ -3,15 +3,18 @@
 //! The mods that are on the card: which there are, what the person allowed each, and which one is open. It is all behind
 //! [`Shelf`](oxiflipper_ports::mods::Shelf), so whoever asks knows nothing of this.
 
+mod answer;
 mod counter;
+mod errand;
 mod explain;
 mod file;
 mod grants;
 mod index;
+mod keep;
+mod make;
 mod old;
 mod record;
 mod tally;
-mod work;
 
 use core::{alloc::Layout, future::Future, future::pending, ops::DerefMut, pin::pin};
 
@@ -26,8 +29,9 @@ use oxiflipper_ports::{
 use oxiflipper_storage::Error;
 
 pub use counter::{Counter, Counters};
+pub use errand::Errand;
 pub use explain::Facts;
-pub use index::Sorter;
+pub use make::{Listing, Sorter};
 pub use tally::Tally;
 
 use crate::{
@@ -38,7 +42,7 @@ use crate::{
     package::{Allowed, Package, load},
     shipped,
 };
-use counter::{Question, Wanted};
+use counter::{Question, Wanted, What};
 use grants::{Grants, HomeName};
 use index::Index;
 
@@ -63,6 +67,13 @@ pub trait Machine: Door + Clone {
     /// Does this in memory of its own, which is only there meanwhile: the work that is the largest would have room for itself
     /// beside each other one, and beside the mod that is open. None is that there is no memory for it.
     fn within<F: Future>(&self, make: impl FnOnce() -> F) -> impl Future<Output = Option<F::Output>>;
+
+    /// Ends with what [`Listing::make`] says. It is seldom that somebody needs the code for it. None is that there is no
+    /// memory for it.
+    fn list(&self, listing: Listing<'_>) -> impl Future<Output = Option<Result<u16, Trouble>>>;
+
+    /// The same for [`Errand::perform`].
+    fn errand(&self, errand: Errand<'_>) -> impl Future<Output = Option<Result<Answer, Trouble>>>;
 
     fn language(&self) -> Language;
 
@@ -188,20 +199,17 @@ impl<'a, M: Machine> Keeper<'a, M> {
                 continue;
             }
             self.ended = None;
-            let answer = match question {
-                // These are done or not done, so they do not stop in the middle.
-                Question::Install { from, folder, is_unsigned } => {
-                    let work = machine.within(|| self.install(counter, from.as_str(), folder.as_str(), is_unsigned));
-                    work.await.unwrap_or(Err(Trouble::Failed)).map(Answer::Installed)
+            // These are done or not done, so they do not stop in the middle.
+            let ends = matches!(question, Question::Errand(What::Install { .. } | What::Delete { .. }));
+            let given_up = async {
+                match ends {
+                    true => pending().await,
+                    false => counter.given_up().await,
                 }
-                Question::Delete { key, how } => {
-                    let work = machine.within(|| self.delete(counter, &key, how));
-                    work.await.unwrap_or(Err(Trouble::Failed)).map(Answer::Trashed)
-                }
-                question => match select(machine.within(|| self.answer(counter, question)), counter.given_up()).await {
-                    Either::First(Some(answer)) => answer,
-                    Either::First(None) | Either::Second(()) => Err(Trouble::Failed),
-                },
+            };
+            let answer = match select(machine.within(|| self.answer(counter, question)), given_up).await {
+                Either::First(Some(answer)) => answer,
+                Either::First(None) | Either::Second(()) => Err(Trouble::Failed),
             };
             counter.finish(answer);
         }
@@ -291,7 +299,8 @@ impl<'a, M: Machine> Keeper<'a, M> {
 
     async fn prepare(&mut self, key: &Key) -> Result<Prepared, Trouble> {
         let Key::Mod(id) = key else { return Err(Trouble::Refused(Refusal::Missing)) };
-        let whole = self.path_of(key).await?;
+        let count = self.count().await?;
+        let whole = index::path_of(self.card, count, key).await?;
         let mut file =
             file::Reader::open(self.card, path(whole.as_str()).map_err(file::trouble)?).await.map_err(file::trouble)?;
         let mut room = [0; LONGEST_CARD];
@@ -308,16 +317,9 @@ impl<'a, M: Machine> Keeper<'a, M> {
         Ok(Prepared { path: whole, folder, allowed, memory: package.memory(), shelf: package.shelf() })
     }
 
-    /// Where the file of this one is, from `/ext` on.
-    async fn path_of(&mut self, key: &Key) -> Result<Line, Trouble> {
-        let count = self.count().await?;
-        let record = self.index.find(&mut Files::new(self.card), count, key).await?;
-        Ok(Line::from_format(format_args!("{APPS}/{}", record.path.as_str())))
-    }
-
     async fn count(&mut self) -> Result<u16, Trouble> {
         let Self { index, card, machine, .. } = self;
-        apart(|| index.count(*card, machine.language(), || machine.room())).await
+        apart(|| index.count(*card, machine)).await
     }
 }
 

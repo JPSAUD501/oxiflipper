@@ -21,20 +21,20 @@ use core::{
 
 use defmt_rtt as _;
 use embassy_executor::{InterruptExecutor, Spawner};
-use embassy_futures::select::{Either4, select, select4};
+use embassy_futures::select::{Either4, select, select3, select4};
 use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals::IPCC};
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_app_air::{AppAir, Hand, Next, Opens as _, Room, Space, Vault};
+use oxiflipper_app_air::{AppAir, Opens as _, Room, Space, Vault};
 use oxiflipper_calls::{Event, LONGEST_CARD};
 use oxiflipper_design::{Content, Key, Line, Touch, Turn};
 use oxiflipper_kit::{
-    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, Leaves, LogLevel, MADE, Naming, NoRandom, Note,
-    Order, Rgb, Sound, Units, bluetooth::Name, signal::Pulse,
+    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, Leaves, LogLevel, Naming, NoRandom, Note,
+    Order, Rgb, Sound, Units, bluetooth::Name,
 };
 use oxiflipper_modules::Bytes;
 use oxiflipper_parts::{identity, keys::Contacts};
 use oxiflipper_ports::{Antenna, Card, Files, Folder, Limits};
-use oxiflipper_sandbox::{Checked, End, Guest, Home, Now, Screen, Slots, load};
+use oxiflipper_sandbox::{Checked, End, Guest, Home, Now, Screen, Slots, Window, load};
 use oxiflipper_storage::{Error, File};
 
 #[path = "../src/arena.rs"]
@@ -456,12 +456,14 @@ impl Place<'_> {
         let home = defmt::unwrap!(Home::new(Files::new(card), "radios", rights, None));
 
         let air = &AppAir::new(&*asked, &Ticking, space);
-        let guest = Guest::new(cage, home, Mute, Mute, screen).with_drivers(air.hand(), rights, rights);
+        let window = &Window::new(rights, rights);
+        let guest = Guest::new(cage, home, Mute, Mute, screen, window);
         let since = Instant::now();
         let mut codes = oxiflipper_subghz::Engine::default();
         let mut host =
-            Host { guest, air, screen, keys, contacts, found, room, shared, since, pressed: None, end: None };
-        select(
+            Host { guest, air, window, screen, keys, contacts, found, shared, since, pressed: None, end: None };
+        select3(
+            air.serve(window, room),
             async {
                 host.tell(Event::Open { file: Some(deed), random: 0 }).await;
                 trial(&mut host).await;
@@ -505,13 +507,13 @@ impl Bytes for Package<'_> {
 
 /// What is between the person and the app.
 struct Host<'h, 'a> {
-    guest: Guest<'h, Cage<'h>, Home<'h>, Mute, Mute, Hand<'h, 'a>>,
+    guest: Guest<'h, Cage<'h>, Home<'h>, Mute, Mute>,
     air: &'h AppAir<'a>,
+    window: &'h Window,
     screen: &'h Screen,
     keys: &'h mut Keys,
     contacts: &'h mut Contacts,
     found: &'h mut Findings,
-    room: &'h mut Room,
     shared: &'static Shared,
     /// When the person did the last thing.
     since: Instant,
@@ -531,29 +533,18 @@ impl Host<'_, '_> {
             }
         };
         let key = next_key(self.keys, self.contacts);
-        match select4(self.air.next(self.room), key, wake, Timer::at(until)).await {
-            Either4::First(Next::Pulses { part, count }) => {
-                let mut pulses = [Pulse::low(0); MADE];
-                match apart(|| self.guest.pulses(at(now()), part, &mut pulses[..count])).await {
-                    Ok(pulses) => self.air.gave(part, pulses),
-                    Err(end) => self.end = Some(end),
-                }
-            }
-            Either4::First(Next::Heard(heard)) => {
-                self.end = apart(|| self.guest.news(&heard, at(now()), |_| ())).await.err();
-            }
+        match select4(self.window.comes(), key, wake, Timer::at(until)).await {
+            Either4::First(()) => self.end = apart(|| self.guest.come(at(now()), |_| ())).await.err(),
             Either4::Second((Key::Back, true)) => {
                 (self.since, self.pressed) = (Instant::now(), Some(Key::Back));
-                self.air.leave();
-                self.guest.leaves(Leaves::Back);
+                self.window.leaves(Leaves::Back);
             }
             Either4::Second((key, true)) => {
                 self.pressed = Some(key);
                 // What it is for begins as the key goes down.
-                self.air.key_down();
                 self.tell(Event::Touch { touch: Touch::Hold(key), is_ok: key == Key::Ok }).await;
             }
-            Either4::Second((_, false)) => self.air.key_up(),
+            Either4::Second((_, false)) => self.window.key_up(),
             Either4::Third(()) => self.tell(Event::Wake).await,
             Either4::Fourth(()) => {}
         }
@@ -619,8 +610,7 @@ impl Host<'_, '_> {
 
     fn lock(&mut self, is_locked: bool) {
         self.since = Instant::now();
-        self.air.lock(is_locked);
-        self.guest.lock(is_locked);
+        self.window.lock(is_locked);
     }
 
     /// Nothing goes out any more, and that did not take long.
