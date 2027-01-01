@@ -37,7 +37,7 @@ pub(crate) const DAMAGED: Both = Both("A file of it is damaged", "Tem defeito");
 pub(crate) const NOT_KEPT: Both = Both("The device did not keep it", "Não guardou");
 pub(crate) const CARD_IN_USE: Both = Both("Card in use", "Cartão em uso");
 /// What puts it in use is one of the pieces of the firmware.
-pub(crate) const PART_MISSING: Both = Both("A part is not on the SD card", "Falta uma parte no cartão SD");
+pub(crate) const PART_MISSING: Both = Both("A part is not on the SD card", "Falta uma parte");
 
 pub(crate) const UNUSED: Both = Both("Unused", "Sem uso");
 pub(crate) const MORE_LEFT: Both = Both("And more", "E mais");
