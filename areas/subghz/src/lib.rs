@@ -63,10 +63,10 @@ use heard::Rows;
 pub use held::{HeardWith, Hearing, Held, Kept, Moment};
 pub use job::{
     CommandJob, Tools, begins, chooses, counts, decodes_for_program, does, drafts, encrypts_for_command, fails, finds,
-    hears, hears_for_program, learns, listens_for_command, looks_for_command, looks_for_program, looks_inside, makes,
-    makes_for_program, names, names_recording, opens, reads_for_program, records, records_for_program, saves, searches,
-    sends_files_for_command, sends_for_command, sends_for_program, sets, settles, teaches, teaches_for_program, tells,
-    tells_saved, tunes, work, writes_for_program,
+    hears, hears_for_program, keeps_for_program, learns, listens_for_command, looks_for_command, looks_for_program,
+    looks_inside, makes, makes_for_program, names, names_recording, opens, reads_for_program, records,
+    records_for_program, saves, searches, sends_files_for_command, sends_for_command, sends_for_program, sets, settles,
+    teaches, teaches_for_program, tells, tells_saved, tunes, work, writes_for_program,
 };
 pub use lessons::Course;
 use lessons::Does;

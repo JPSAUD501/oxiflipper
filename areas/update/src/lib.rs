@@ -19,7 +19,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_ui::{
     Area, Around, At, Card, CardProblem, CardTrouble, Change, Door, Ending, Entry, Errand, Kinds, Language, Lead,
-    Nature, NoOptions, Returned, Route, Says, SdCard, Shown, Sight, Spot, Stays, Step, Thing, To, Told, Wrong,
+    Nature, NoOptions, Of, Returned, Route, Says, SdCard, Shown, Sight, Spot, Stays, Step, Thing, To, Told, Wrong,
 };
 use oxiflipper_update::{Part, Problem, Reason, Repaired, Restored, Step as Stage};
 use oxiflipper_updating::{Reader, Rest, Speed};
@@ -1184,7 +1184,7 @@ impl Area for Update {
             }
             _ => return Err(ProblemCode::Unsupported),
         };
-        self.asked = request.operation();
+        self.asked = request.operation_for::<Of<Self>>();
         self.language = around.settings().language;
         Ok(())
     }

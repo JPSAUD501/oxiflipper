@@ -165,6 +165,7 @@ parts! {
         28, "subghz-agent-record.mod", |job| subghz::records_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
         29, "subghz-agent-save.mod", |job| subghz::writes_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
         30, "subghz-agent-teach.mod", |job| subghz::teaches_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        31, "subghz-agent-keep.mod", |job| subghz::keeps_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
     }
     "update", update::Update, for<'p> UpdatePorts<'p> {
         0, "update.mod", |job| ports::update::look(&mut job);

@@ -14243,6 +14243,599 @@ pub mod oxi {
             })
         }
 
+        /// The same for whoever gets none but those that `K` knows, without a table of all the others.
+        pub fn operation_for<K: Knows>(&self) -> Option<Operation> {
+            if let Self::Unread(operation, ..) = self {
+                return Some(*operation);
+            }
+            if const { K::KNOWN.has(Operation::Hello) } && matches!(self, Self::Hello(_)) {
+                return Some(Operation::Hello);
+            }
+            if const { K::KNOWN.has(Operation::Pair) } && matches!(self, Self::Pair(_)) {
+                return Some(Operation::Pair);
+            }
+            if const { K::KNOWN.has(Operation::Status) } && matches!(self, Self::Status) {
+                return Some(Operation::Status);
+            }
+            if const { K::KNOWN.has(Operation::JobGet) } && matches!(self, Self::JobGet(_)) {
+                return Some(Operation::JobGet);
+            }
+            if const { K::KNOWN.has(Operation::JobStop) } && matches!(self, Self::JobStop(_)) {
+                return Some(Operation::JobStop);
+            }
+            if const { K::KNOWN.has(Operation::EventsFollow) } && matches!(self, Self::EventsFollow(_)) {
+                return Some(Operation::EventsFollow);
+            }
+            if const { K::KNOWN.has(Operation::EventsLeave) } && matches!(self, Self::EventsLeave) {
+                return Some(Operation::EventsLeave);
+            }
+            if const { K::KNOWN.has(Operation::HistoryRead) } && matches!(self, Self::HistoryRead(_)) {
+                return Some(Operation::HistoryRead);
+            }
+            if const { K::KNOWN.has(Operation::ScreenLook) } && matches!(self, Self::ScreenLook(_)) {
+                return Some(Operation::ScreenLook);
+            }
+            if const { K::KNOWN.has(Operation::ScreenImage) } && matches!(self, Self::ScreenImage) {
+                return Some(Operation::ScreenImage);
+            }
+            if const { K::KNOWN.has(Operation::ScreenChoose) } && matches!(self, Self::ScreenChoose(_)) {
+                return Some(Operation::ScreenChoose);
+            }
+            if const { K::KNOWN.has(Operation::ScreenPress) } && matches!(self, Self::ScreenPress(_)) {
+                return Some(Operation::ScreenPress);
+            }
+            if const { K::KNOWN.has(Operation::TagRead) } && matches!(self, Self::TagRead(_)) {
+                return Some(Operation::TagRead);
+            }
+            if const { K::KNOWN.has(Operation::SignalSend) } && matches!(self, Self::SignalSend(_)) {
+                return Some(Operation::SignalSend);
+            }
+            if const { K::KNOWN.has(Operation::CardFormat) } && matches!(self, Self::CardFormat(_)) {
+                return Some(Operation::CardFormat);
+            }
+            if const { K::KNOWN.has(Operation::ScreenType) } && matches!(self, Self::ScreenType(_)) {
+                return Some(Operation::ScreenType);
+            }
+            if const { K::KNOWN.has(Operation::FileFind) } && matches!(self, Self::FileFind(_)) {
+                return Some(Operation::FileFind);
+            }
+            if const { K::KNOWN.has(Operation::FileTree) } && matches!(self, Self::FileTree(_)) {
+                return Some(Operation::FileTree);
+            }
+            if const { K::KNOWN.has(Operation::FileCopy) } && matches!(self, Self::FileCopy(_)) {
+                return Some(Operation::FileCopy);
+            }
+            if const { K::KNOWN.has(Operation::FileMove) } && matches!(self, Self::FileMove(_)) {
+                return Some(Operation::FileMove);
+            }
+            if const { K::KNOWN.has(Operation::FileUnpack) } && matches!(self, Self::FileUnpack(_)) {
+                return Some(Operation::FileUnpack);
+            }
+            if const { K::KNOWN.has(Operation::FileDelete) } && matches!(self, Self::FileDelete(_)) {
+                return Some(Operation::FileDelete);
+            }
+            if const { K::KNOWN.has(Operation::TrashList) } && matches!(self, Self::TrashList(_)) {
+                return Some(Operation::TrashList);
+            }
+            if const { K::KNOWN.has(Operation::TrashRestore) } && matches!(self, Self::TrashRestore(_)) {
+                return Some(Operation::TrashRestore);
+            }
+            if const { K::KNOWN.has(Operation::TrashEmpty) } && matches!(self, Self::TrashEmpty(_)) {
+                return Some(Operation::TrashEmpty);
+            }
+            if const { K::KNOWN.has(Operation::FilePack) } && matches!(self, Self::FilePack(_)) {
+                return Some(Operation::FilePack);
+            }
+            if const { K::KNOWN.has(Operation::DiskLend) } && matches!(self, Self::DiskLend(_)) {
+                return Some(Operation::DiskLend);
+            }
+            if const { K::KNOWN.has(Operation::DiskMake) } && matches!(self, Self::DiskMake(_)) {
+                return Some(Operation::DiskMake);
+            }
+            if const { K::KNOWN.has(Operation::LookThemes) } && matches!(self, Self::LookThemes(_)) {
+                return Some(Operation::LookThemes);
+            }
+            if const { K::KNOWN.has(Operation::LookCheck) } && matches!(self, Self::LookCheck(_)) {
+                return Some(Operation::LookCheck);
+            }
+            if const { K::KNOWN.has(Operation::LookUse) } && matches!(self, Self::LookUse(_)) {
+                return Some(Operation::LookUse);
+            }
+            if const { K::KNOWN.has(Operation::AppGet) } && matches!(self, Self::AppGet(_)) {
+                return Some(Operation::AppGet);
+            }
+            if const { K::KNOWN.has(Operation::AppInstall) } && matches!(self, Self::AppInstall(_)) {
+                return Some(Operation::AppInstall);
+            }
+            if const { K::KNOWN.has(Operation::AppDelete) } && matches!(self, Self::AppDelete(_)) {
+                return Some(Operation::AppDelete);
+            }
+            if const { K::KNOWN.has(Operation::ConnectionList) } && matches!(self, Self::ConnectionList(_)) {
+                return Some(Operation::ConnectionList);
+            }
+            if const { K::KNOWN.has(Operation::ConnectionLeave) } && matches!(self, Self::ConnectionLeave) {
+                return Some(Operation::ConnectionLeave);
+            }
+            if const { K::KNOWN.has(Operation::ConnectionForget) } && matches!(self, Self::ConnectionForget(_)) {
+                return Some(Operation::ConnectionForget);
+            }
+            if const { K::KNOWN.has(Operation::UpdateList) } && matches!(self, Self::UpdateList(_)) {
+                return Some(Operation::UpdateList);
+            }
+            if const { K::KNOWN.has(Operation::UpdateCheck) } && matches!(self, Self::UpdateCheck(_)) {
+                return Some(Operation::UpdateCheck);
+            }
+            if const { K::KNOWN.has(Operation::UpdateInstall) } && matches!(self, Self::UpdateInstall(_)) {
+                return Some(Operation::UpdateInstall);
+            }
+            if const { K::KNOWN.has(Operation::UpdateRepair) } && matches!(self, Self::UpdateRepair(_)) {
+                return Some(Operation::UpdateRepair);
+            }
+            if const { K::KNOWN.has(Operation::UpdateLast) } && matches!(self, Self::UpdateLast) {
+                return Some(Operation::UpdateLast);
+            }
+            if const { K::KNOWN.has(Operation::SettingsSave) } && matches!(self, Self::SettingsSave(_)) {
+                return Some(Operation::SettingsSave);
+            }
+            if const { K::KNOWN.has(Operation::SettingsRestore) } && matches!(self, Self::SettingsRestore(_)) {
+                return Some(Operation::SettingsRestore);
+            }
+            if const { K::KNOWN.has(Operation::DeviceRecovery) } && matches!(self, Self::DeviceRecovery(_)) {
+                return Some(Operation::DeviceRecovery);
+            }
+            if const { K::KNOWN.has(Operation::PartsList) } && matches!(self, Self::PartsList) {
+                return Some(Operation::PartsList);
+            }
+            if const { K::KNOWN.has(Operation::PartsRepair) } && matches!(self, Self::PartsRepair(_)) {
+                return Some(Operation::PartsRepair);
+            }
+            if const { K::KNOWN.has(Operation::FindRead) } && matches!(self, Self::FindRead) {
+                return Some(Operation::FindRead);
+            }
+            if const { K::KNOWN.has(Operation::FindStart) } && matches!(self, Self::FindStart) {
+                return Some(Operation::FindStart);
+            }
+            if const { K::KNOWN.has(Operation::FindStop) } && matches!(self, Self::FindStop) {
+                return Some(Operation::FindStop);
+            }
+            if const { K::KNOWN.has(Operation::FindSave) } && matches!(self, Self::FindSave(_)) {
+                return Some(Operation::FindSave);
+            }
+            if const { K::KNOWN.has(Operation::LoginRead) } && matches!(self, Self::LoginRead) {
+                return Some(Operation::LoginRead);
+            }
+            if const { K::KNOWN.has(Operation::LoginOpen) } && matches!(self, Self::LoginOpen) {
+                return Some(Operation::LoginOpen);
+            }
+            if const { K::KNOWN.has(Operation::BadusbCheck) } && matches!(self, Self::BadusbCheck(_)) {
+                return Some(Operation::BadusbCheck);
+            }
+            if const { K::KNOWN.has(Operation::BadusbType) } && matches!(self, Self::BadusbType(_)) {
+                return Some(Operation::BadusbType);
+            }
+            if const { K::KNOWN.has(Operation::BadusbLayouts) } && matches!(self, Self::BadusbLayouts) {
+                return Some(Operation::BadusbLayouts);
+            }
+            if const { K::KNOWN.has(Operation::BadusbAssign) } && matches!(self, Self::BadusbAssign(_)) {
+                return Some(Operation::BadusbAssign);
+            }
+            if const { K::KNOWN.has(Operation::BadusbShuffle) } && matches!(self, Self::BadusbShuffle) {
+                return Some(Operation::BadusbShuffle);
+            }
+            if const { K::KNOWN.has(Operation::ScriptRun) } && matches!(self, Self::ScriptRun(_)) {
+                return Some(Operation::ScriptRun);
+            }
+            if const { K::KNOWN.has(Operation::ScriptTry) } && matches!(self, Self::ScriptTry(_)) {
+                return Some(Operation::ScriptTry);
+            }
+            if const { K::KNOWN.has(Operation::ScriptGoOn) } && matches!(self, Self::ScriptGoOn(_)) {
+                return Some(Operation::ScriptGoOn);
+            }
+            if const { K::KNOWN.has(Operation::ScriptEnd) } && matches!(self, Self::ScriptEnd) {
+                return Some(Operation::ScriptEnd);
+            }
+            if const { K::KNOWN.has(Operation::ScriptList) } && matches!(self, Self::ScriptList(_)) {
+                return Some(Operation::ScriptList);
+            }
+            if const { K::KNOWN.has(Operation::ScriptCheck) } && matches!(self, Self::ScriptCheck(_)) {
+                return Some(Operation::ScriptCheck);
+            }
+            if const { K::KNOWN.has(Operation::ScriptOutput) } && matches!(self, Self::ScriptOutput) {
+                return Some(Operation::ScriptOutput);
+            }
+            if const { K::KNOWN.has(Operation::ComputerConnect) } && matches!(self, Self::ComputerConnect(_)) {
+                return Some(Operation::ComputerConnect);
+            }
+            if const { K::KNOWN.has(Operation::ComputerPress) } && matches!(self, Self::ComputerPress(_)) {
+                return Some(Operation::ComputerPress);
+            }
+            if const { K::KNOWN.has(Operation::ComputerType) } && matches!(self, Self::ComputerType(_)) {
+                return Some(Operation::ComputerType);
+            }
+            if const { K::KNOWN.has(Operation::ComputerPoint) } && matches!(self, Self::ComputerPoint(_)) {
+                return Some(Operation::ComputerPoint);
+            }
+            if const { K::KNOWN.has(Operation::ComputerClick) } && matches!(self, Self::ComputerClick(_)) {
+                return Some(Operation::ComputerClick);
+            }
+            if const { K::KNOWN.has(Operation::ComputerKeepAwake) } && matches!(self, Self::ComputerKeepAwake(_)) {
+                return Some(Operation::ComputerKeepAwake);
+            }
+            if const { K::KNOWN.has(Operation::MeetingPress) } && matches!(self, Self::MeetingPress(_)) {
+                return Some(Operation::MeetingPress);
+            }
+            if const { K::KNOWN.has(Operation::ComputerRead) } && matches!(self, Self::ComputerRead) {
+                return Some(Operation::ComputerRead);
+            }
+            if const { K::KNOWN.has(Operation::ComputerLeave) } && matches!(self, Self::ComputerLeave) {
+                return Some(Operation::ComputerLeave);
+            }
+            if const { K::KNOWN.has(Operation::PinsLook) } && matches!(self, Self::PinsLook) {
+                return Some(Operation::PinsLook);
+            }
+            if const { K::KNOWN.has(Operation::PinsSet) } && matches!(self, Self::PinsSet(_)) {
+                return Some(Operation::PinsSet);
+            }
+            if const { K::KNOWN.has(Operation::PinsPower) } && matches!(self, Self::PinsPower(_)) {
+                return Some(Operation::PinsPower);
+            }
+            if const { K::KNOWN.has(Operation::PinsWatch) } && matches!(self, Self::PinsWatch(_)) {
+                return Some(Operation::PinsWatch);
+            }
+            if const { K::KNOWN.has(Operation::SerialOpen) } && matches!(self, Self::SerialOpen(_)) {
+                return Some(Operation::SerialOpen);
+            }
+            if const { K::KNOWN.has(Operation::ChipsFind) } && matches!(self, Self::ChipsFind) {
+                return Some(Operation::ChipsFind);
+            }
+            if const { K::KNOWN.has(Operation::ChipsRead) } && matches!(self, Self::ChipsRead(_)) {
+                return Some(Operation::ChipsRead);
+            }
+            if const { K::KNOWN.has(Operation::ChipsWrite) } && matches!(self, Self::ChipsWrite(_)) {
+                return Some(Operation::ChipsWrite);
+            }
+            if const { K::KNOWN.has(Operation::SfpRead) } && matches!(self, Self::SfpRead) {
+                return Some(Operation::SfpRead);
+            }
+            if const { K::KNOWN.has(Operation::DoorRead) } && matches!(self, Self::DoorRead(_)) {
+                return Some(Operation::DoorRead);
+            }
+            if const { K::KNOWN.has(Operation::ModulesLook) } && matches!(self, Self::ModulesLook) {
+                return Some(Operation::ModulesLook);
+            }
+            if const { K::KNOWN.has(Operation::SerialWrite) } && matches!(self, Self::SerialWrite(_)) {
+                return Some(Operation::SerialWrite);
+            }
+            if const { K::KNOWN.has(Operation::SerialRead) } && matches!(self, Self::SerialRead(_)) {
+                return Some(Operation::SerialRead);
+            }
+            if const { K::KNOWN.has(Operation::SerialPass) } && matches!(self, Self::SerialPass(_)) {
+                return Some(Operation::SerialPass);
+            }
+            if const { K::KNOWN.has(Operation::SettingsList) } && matches!(self, Self::SettingsList(_)) {
+                return Some(Operation::SettingsList);
+            }
+            if const { K::KNOWN.has(Operation::SettingsGet) } && matches!(self, Self::SettingsGet(_)) {
+                return Some(Operation::SettingsGet);
+            }
+            if const { K::KNOWN.has(Operation::SettingsSet) } && matches!(self, Self::SettingsSet(_)) {
+                return Some(Operation::SettingsSet);
+            }
+            if const { K::KNOWN.has(Operation::AlarmList) } && matches!(self, Self::AlarmList) {
+                return Some(Operation::AlarmList);
+            }
+            if const { K::KNOWN.has(Operation::AlarmSave) } && matches!(self, Self::AlarmSave(_)) {
+                return Some(Operation::AlarmSave);
+            }
+            if const { K::KNOWN.has(Operation::AlarmDelete) } && matches!(self, Self::AlarmDelete(_)) {
+                return Some(Operation::AlarmDelete);
+            }
+            if const { K::KNOWN.has(Operation::AlarmAnswer) } && matches!(self, Self::AlarmAnswer(_)) {
+                return Some(Operation::AlarmAnswer);
+            }
+            if const { K::KNOWN.has(Operation::DeviceOff) } && matches!(self, Self::DeviceOff) {
+                return Some(Operation::DeviceOff);
+            }
+            if const { K::KNOWN.has(Operation::BatteryRead) } && matches!(self, Self::BatteryRead) {
+                return Some(Operation::BatteryRead);
+            }
+            if const { K::KNOWN.has(Operation::CardRead) } && matches!(self, Self::CardRead) {
+                return Some(Operation::CardRead);
+            }
+            if const { K::KNOWN.has(Operation::CardRelease) } && matches!(self, Self::CardRelease) {
+                return Some(Operation::CardRelease);
+            }
+            if const { K::KNOWN.has(Operation::CardUse) } && matches!(self, Self::CardUse) {
+                return Some(Operation::CardUse);
+            }
+            if const { K::KNOWN.has(Operation::CardMeasure) } && matches!(self, Self::CardMeasure) {
+                return Some(Operation::CardMeasure);
+            }
+            if const { K::KNOWN.has(Operation::DeviceReset) } && matches!(self, Self::DeviceReset) {
+                return Some(Operation::DeviceReset);
+            }
+            if const { K::KNOWN.has(Operation::DeviceWipe) } && matches!(self, Self::DeviceWipe) {
+                return Some(Operation::DeviceWipe);
+            }
+            if const { K::KNOWN.has(Operation::TagFacts) } && matches!(self, Self::TagFacts(_)) {
+                return Some(Operation::TagFacts);
+            }
+            if const { K::KNOWN.has(Operation::TagSave) } && matches!(self, Self::TagSave(_)) {
+                return Some(Operation::TagSave);
+            }
+            if const { K::KNOWN.has(Operation::TagEdit) } && matches!(self, Self::TagEdit(_)) {
+                return Some(Operation::TagEdit);
+            }
+            if const { K::KNOWN.has(Operation::TagContents) } && matches!(self, Self::TagContents(_)) {
+                return Some(Operation::TagContents);
+            }
+            if const { K::KNOWN.has(Operation::TagUse) } && matches!(self, Self::TagUse(_)) {
+                return Some(Operation::TagUse);
+            }
+            if const { K::KNOWN.has(Operation::TagCopy) } && matches!(self, Self::TagCopy(_)) {
+                return Some(Operation::TagCopy);
+            }
+            if const { K::KNOWN.has(Operation::IbuttonKinds) } && matches!(self, Self::IbuttonKinds) {
+                return Some(Operation::IbuttonKinds);
+            }
+            if const { K::KNOWN.has(Operation::IbuttonSearch) } && matches!(self, Self::IbuttonSearch(_)) {
+                return Some(Operation::IbuttonSearch);
+            }
+            if const { K::KNOWN.has(Operation::RfidKinds) } && matches!(self, Self::RfidKinds(_)) {
+                return Some(Operation::RfidKinds);
+            }
+            if const { K::KNOWN.has(Operation::RfidUnlock) } && matches!(self, Self::RfidUnlock(_)) {
+                return Some(Operation::RfidUnlock);
+            }
+            if const { K::KNOWN.has(Operation::RfidRecord) } && matches!(self, Self::RfidRecord(_)) {
+                return Some(Operation::RfidRecord);
+            }
+            if const { K::KNOWN.has(Operation::RfidSend) } && matches!(self, Self::RfidSend(_)) {
+                return Some(Operation::RfidSend);
+            }
+            if const { K::KNOWN.has(Operation::RfidAnalyze) } && matches!(self, Self::RfidAnalyze(_)) {
+                return Some(Operation::RfidAnalyze);
+            }
+            if const { K::KNOWN.has(Operation::SubghzListen) } && matches!(self, Self::SubghzListen(_)) {
+                return Some(Operation::SubghzListen);
+            }
+            if const { K::KNOWN.has(Operation::SubghzFacts) } && matches!(self, Self::SubghzFacts(_)) {
+                return Some(Operation::SubghzFacts);
+            }
+            if const { K::KNOWN.has(Operation::SubghzSave) } && matches!(self, Self::SubghzSave(_)) {
+                return Some(Operation::SubghzSave);
+            }
+            if const { K::KNOWN.has(Operation::SubghzEdit) } && matches!(self, Self::SubghzEdit(_)) {
+                return Some(Operation::SubghzEdit);
+            }
+            if const { K::KNOWN.has(Operation::SubghzRecord) } && matches!(self, Self::SubghzRecord(_)) {
+                return Some(Operation::SubghzRecord);
+            }
+            if const { K::KNOWN.has(Operation::SubghzDecode) } && matches!(self, Self::SubghzDecode(_)) {
+                return Some(Operation::SubghzDecode);
+            }
+            if const { K::KNOWN.has(Operation::SubghzFrequencies) } && matches!(self, Self::SubghzFrequencies(_)) {
+                return Some(Operation::SubghzFrequencies);
+            }
+            if const { K::KNOWN.has(Operation::SubghzFind) } && matches!(self, Self::SubghzFind(_)) {
+                return Some(Operation::SubghzFind);
+            }
+            if const { K::KNOWN.has(Operation::SubghzRepeat) } && matches!(self, Self::SubghzRepeat(_)) {
+                return Some(Operation::SubghzRepeat);
+            }
+            if const { K::KNOWN.has(Operation::SubghzStatus) } && matches!(self, Self::SubghzStatus) {
+                return Some(Operation::SubghzStatus);
+            }
+            if const { K::KNOWN.has(Operation::SubghzKinds) } && matches!(self, Self::SubghzKinds(_)) {
+                return Some(Operation::SubghzKinds);
+            }
+            if const { K::KNOWN.has(Operation::SubghzCreate) } && matches!(self, Self::SubghzCreate(_)) {
+                return Some(Operation::SubghzCreate);
+            }
+            if const { K::KNOWN.has(Operation::SubghzSteps) } && matches!(self, Self::SubghzSteps(_)) {
+                return Some(Operation::SubghzSteps);
+            }
+            if const { K::KNOWN.has(Operation::SubghzRegion) } && matches!(self, Self::SubghzRegion) {
+                return Some(Operation::SubghzRegion);
+            }
+            if const { K::KNOWN.has(Operation::SubghzEncrypt) } && matches!(self, Self::SubghzEncrypt(_)) {
+                return Some(Operation::SubghzEncrypt);
+            }
+            if const { K::KNOWN.has(Operation::SubghzKeep) } && matches!(self, Self::SubghzKeep(_)) {
+                return Some(Operation::SubghzKeep);
+            }
+            if const { K::KNOWN.has(Operation::SubghzSend) } && matches!(self, Self::SubghzSend(_)) {
+                return Some(Operation::SubghzSend);
+            }
+            if const { K::KNOWN.has(Operation::RegistersRead) } && matches!(self, Self::RegistersRead(_)) {
+                return Some(Operation::RegistersRead);
+            }
+            if const { K::KNOWN.has(Operation::MemoryRead) } && matches!(self, Self::MemoryRead) {
+                return Some(Operation::MemoryRead);
+            }
+            if const { K::KNOWN.has(Operation::TasksRead) } && matches!(self, Self::TasksRead(_)) {
+                return Some(Operation::TasksRead);
+            }
+            if const { K::KNOWN.has(Operation::LogRead) } && matches!(self, Self::LogRead(_)) {
+                return Some(Operation::LogRead);
+            }
+            if const { K::KNOWN.has(Operation::LightSet) } && matches!(self, Self::LightSet(_)) {
+                return Some(Operation::LightSet);
+            }
+            if const { K::KNOWN.has(Operation::VibrationSet) } && matches!(self, Self::VibrationSet(_)) {
+                return Some(Operation::VibrationSet);
+            }
+            if const { K::KNOWN.has(Operation::SoundPlay) } && matches!(self, Self::SoundPlay(_)) {
+                return Some(Operation::SoundPlay);
+            }
+            if const { K::KNOWN.has(Operation::KeysFollow) } && matches!(self, Self::KeysFollow(_)) {
+                return Some(Operation::KeysFollow);
+            }
+            if const { K::KNOWN.has(Operation::DisplayTest) } && matches!(self, Self::DisplayTest(_)) {
+                return Some(Operation::DisplayTest);
+            }
+            if const { K::KNOWN.has(Operation::RadioListen) } && matches!(self, Self::RadioListen(_)) {
+                return Some(Operation::RadioListen);
+            }
+            if const { K::KNOWN.has(Operation::RadioSend) } && matches!(self, Self::RadioSend(_)) {
+                return Some(Operation::RadioSend);
+            }
+            if const { K::KNOWN.has(Operation::InfraredTest) } && matches!(self, Self::InfraredTest) {
+                return Some(Operation::InfraredTest);
+            }
+            if const { K::KNOWN.has(Operation::FieldSet) } && matches!(self, Self::FieldSet(_)) {
+                return Some(Operation::FieldSet);
+            }
+            if const { K::KNOWN.has(Operation::UsbLook) } && matches!(self, Self::UsbLook) {
+                return Some(Operation::UsbLook);
+            }
+            if const { K::KNOWN.has(Operation::UsbSet) } && matches!(self, Self::UsbSet(_)) {
+                return Some(Operation::UsbSet);
+            }
+            if const { K::KNOWN.has(Operation::CardFollow) } && matches!(self, Self::CardFollow(_)) {
+                return Some(Operation::CardFollow);
+            }
+            if const { K::KNOWN.has(Operation::FavoritesList) } && matches!(self, Self::FavoritesList(_)) {
+                return Some(Operation::FavoritesList);
+            }
+            if const { K::KNOWN.has(Operation::FavoritesAdd) } && matches!(self, Self::FavoritesAdd(_)) {
+                return Some(Operation::FavoritesAdd);
+            }
+            if const { K::KNOWN.has(Operation::FavoritesMove) } && matches!(self, Self::FavoritesMove(_)) {
+                return Some(Operation::FavoritesMove);
+            }
+            if const { K::KNOWN.has(Operation::FavoritesRemove) } && matches!(self, Self::FavoritesRemove(_)) {
+                return Some(Operation::FavoritesRemove);
+            }
+            if const { K::KNOWN.has(Operation::MenuList) } && matches!(self, Self::MenuList(_)) {
+                return Some(Operation::MenuList);
+            }
+            if const { K::KNOWN.has(Operation::MenuAdd) } && matches!(self, Self::MenuAdd(_)) {
+                return Some(Operation::MenuAdd);
+            }
+            if const { K::KNOWN.has(Operation::MenuMove) } && matches!(self, Self::MenuMove(_)) {
+                return Some(Operation::MenuMove);
+            }
+            if const { K::KNOWN.has(Operation::MenuRemove) } && matches!(self, Self::MenuRemove(_)) {
+                return Some(Operation::MenuRemove);
+            }
+            if const { K::KNOWN.has(Operation::MenuReset) } && matches!(self, Self::MenuReset(_)) {
+                return Some(Operation::MenuReset);
+            }
+            if const { K::KNOWN.has(Operation::ArrowsList) } && matches!(self, Self::ArrowsList) {
+                return Some(Operation::ArrowsList);
+            }
+            if const { K::KNOWN.has(Operation::ArrowsSet) } && matches!(self, Self::ArrowsSet(_)) {
+                return Some(Operation::ArrowsSet);
+            }
+            if const { K::KNOWN.has(Operation::ArrowsReset) } && matches!(self, Self::ArrowsReset) {
+                return Some(Operation::ArrowsReset);
+            }
+            if const { K::KNOWN.has(Operation::HomeOpen) } && matches!(self, Self::HomeOpen(_)) {
+                return Some(Operation::HomeOpen);
+            }
+            if const { K::KNOWN.has(Operation::AppList) } && matches!(self, Self::AppList(_)) {
+                return Some(Operation::AppList);
+            }
+            if const { K::KNOWN.has(Operation::AppFind) } && matches!(self, Self::AppFind(_)) {
+                return Some(Operation::AppFind);
+            }
+            if const { K::KNOWN.has(Operation::AppStart) } && matches!(self, Self::AppStart(_)) {
+                return Some(Operation::AppStart);
+            }
+            if const { K::KNOWN.has(Operation::AppStatus) } && matches!(self, Self::AppStatus) {
+                return Some(Operation::AppStatus);
+            }
+            if const { K::KNOWN.has(Operation::AppExit) } && matches!(self, Self::AppExit) {
+                return Some(Operation::AppExit);
+            }
+            if const { K::KNOWN.has(Operation::AppSignal) } && matches!(self, Self::AppSignal(_)) {
+                return Some(Operation::AppSignal);
+            }
+            if const { K::KNOWN.has(Operation::LockRead) } && matches!(self, Self::LockRead) {
+                return Some(Operation::LockRead);
+            }
+            if const { K::KNOWN.has(Operation::LockNow) } && matches!(self, Self::LockNow(_)) {
+                return Some(Operation::LockNow);
+            }
+            if const { K::KNOWN.has(Operation::LockOpen) } && matches!(self, Self::LockOpen) {
+                return Some(Operation::LockOpen);
+            }
+            if const { K::KNOWN.has(Operation::DolphinRead) } && matches!(self, Self::DolphinRead) {
+                return Some(Operation::DolphinRead);
+            }
+            if const { K::KNOWN.has(Operation::DolphinSet) } && matches!(self, Self::DolphinSet(_)) {
+                return Some(Operation::DolphinSet);
+            }
+            if const { K::KNOWN.has(Operation::DolphinGoUp) } && matches!(self, Self::DolphinGoUp) {
+                return Some(Operation::DolphinGoUp);
+            }
+            if const { K::KNOWN.has(Operation::NoticeList) } && matches!(self, Self::NoticeList) {
+                return Some(Operation::NoticeList);
+            }
+            if const { K::KNOWN.has(Operation::CrashList) } && matches!(self, Self::CrashList(_)) {
+                return Some(Operation::CrashList);
+            }
+            if const { K::KNOWN.has(Operation::CrashRead) } && matches!(self, Self::CrashRead(_)) {
+                return Some(Operation::CrashRead);
+            }
+            if const { K::KNOWN.has(Operation::CrashDelete) } && matches!(self, Self::CrashDelete(_)) {
+                return Some(Operation::CrashDelete);
+            }
+            if const { K::KNOWN.has(Operation::InfraredFacts) } && matches!(self, Self::InfraredFacts(_)) {
+                return Some(Operation::InfraredFacts);
+            }
+            if const { K::KNOWN.has(Operation::InfraredSend) } && matches!(self, Self::InfraredSend(_)) {
+                return Some(Operation::InfraredSend);
+            }
+            if const { K::KNOWN.has(Operation::InfraredTry) } && matches!(self, Self::InfraredTry(_)) {
+                return Some(Operation::InfraredTry);
+            }
+            if const { K::KNOWN.has(Operation::InfraredListen) } && matches!(self, Self::InfraredListen(_)) {
+                return Some(Operation::InfraredListen);
+            }
+            if const { K::KNOWN.has(Operation::InfraredSave) } && matches!(self, Self::InfraredSave(_)) {
+                return Some(Operation::InfraredSave);
+            }
+            if const { K::KNOWN.has(Operation::InfraredEdit) } && matches!(self, Self::InfraredEdit(_)) {
+                return Some(Operation::InfraredEdit);
+            }
+            if const { K::KNOWN.has(Operation::InfraredLibraries) } && matches!(self, Self::InfraredLibraries(_)) {
+                return Some(Operation::InfraredLibraries);
+            }
+            if const { K::KNOWN.has(Operation::NfcUndo) } && matches!(self, Self::NfcUndo(_)) {
+                return Some(Operation::NfcUndo);
+            }
+            if const { K::KNOWN.has(Operation::NfcKinds) } && matches!(self, Self::NfcKinds) {
+                return Some(Operation::NfcKinds);
+            }
+            if const { K::KNOWN.has(Operation::NfcEdit) } && matches!(self, Self::NfcEdit(_)) {
+                return Some(Operation::NfcEdit);
+            }
+            if const { K::KNOWN.has(Operation::NfcLog) } && matches!(self, Self::NfcLog) {
+                return Some(Operation::NfcLog);
+            }
+            if const { K::KNOWN.has(Operation::NfcOpen) } && matches!(self, Self::NfcOpen(_)) {
+                return Some(Operation::NfcOpen);
+            }
+            if const { K::KNOWN.has(Operation::NfcListen) } && matches!(self, Self::NfcListen(_)) {
+                return Some(Operation::NfcListen);
+            }
+            if const { K::KNOWN.has(Operation::NfcScan) } && matches!(self, Self::NfcScan(_)) {
+                return Some(Operation::NfcScan);
+            }
+            if const { K::KNOWN.has(Operation::NfcSend) } && matches!(self, Self::NfcSend(_)) {
+                return Some(Operation::NfcSend);
+            }
+            if const { K::KNOWN.has(Operation::PageRead) } && matches!(self, Self::PageRead(_)) {
+                return Some(Operation::PageRead);
+            }
+            if const { K::KNOWN.has(Operation::PageWrite) } && matches!(self, Self::PageWrite(_)) {
+                return Some(Operation::PageWrite);
+            }
+            None
+        }
+
         /// What it acts on, for the record of what was done. It also says whether all of the message is sound.
         pub fn target(&self) -> Result<&'a str, Broken> {
             let (operation, bytes) = match self {

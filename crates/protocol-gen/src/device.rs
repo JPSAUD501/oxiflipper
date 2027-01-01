@@ -415,7 +415,18 @@ impl Device<'_> {
             writeln!(out, "Self::{name}{carried} => Operation::{name},")?;
         }
         out.push_str(
-            "})\n}\n\n/// What it acts on, for the record of what was done. It also says whether all of the message is sound.\n\
+            "})\n}\n\n/// The same for whoever gets none but those that `K` knows, without a table of all the others.\n\
+             pub fn operation_for<K: Knows>(&self) -> Option<Operation> {\n\
+             if let Self::Unread(operation, ..) = self { return Some(*operation); }\n",
+        );
+        for operation in &operations {
+            let name = pascal(operation.field.name());
+            let carried = if is_empty(&operation.request) { "" } else { "(_)" };
+            let known = known(&name);
+            writeln!(out, "if {known} && matches!(self, Self::{name}{carried}) {{ return Some(Operation::{name}); }}")?;
+        }
+        out.push_str(
+            "None\n}\n\n/// What it acts on, for the record of what was done. It also says whether all of the message is sound.\n\
              pub fn target(&self) -> Result<&'a str, Broken> {\n\
              let (operation, bytes) = match self {\nSelf::Unread(operation, bytes, _) => (operation, bytes),\n",
         );

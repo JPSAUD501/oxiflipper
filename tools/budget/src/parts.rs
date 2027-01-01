@@ -103,6 +103,7 @@ pub const PLANNED: &[(&str, Kind)] = &[
     ("subghz", Kind::Any),
     ("subghz-agent-decode", Kind::Any),
     ("subghz-agent-file", Kind::Any),
+    ("subghz-agent-keep", Kind::Any),
     ("subghz-agent-listen", Kind::Any),
     ("subghz-agent-look", Kind::Any),
     ("subghz-agent-new", Kind::Any),

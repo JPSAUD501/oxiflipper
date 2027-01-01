@@ -10,7 +10,7 @@ use oxiflipper_protocol::oxi::{
     JobFound, ModulesLookResultListens, Operation, PinsPower, PinsPowerRail, ProblemCode, Request,
 };
 use oxiflipper_ui::{
-    Around, At, Beside, Change, Door, Nature, Returned, Says, Shown, Sight, Spot, Stays, Step, To, Told, Wrong,
+    Around, At, Beside, Change, Door, Nature, Of, Returned, Says, Shown, Sight, Spot, Stays, Step, To, Told, Wrong,
 };
 
 use crate::{
@@ -260,7 +260,7 @@ impl<T: Tools> Door<Pins> for Part<T> {
             // The work of the screen says what came of it, and the switch keeps it so.
             around.turns(Beside::FiveVolts, *is_on);
         }
-        (pins.is_direct, pins.asked) = (true, request.operation().map(Asked::new));
+        (pins.is_direct, pins.asked) = (true, request.operation_for::<Of<Pins>>().map(Asked::new));
         Ok(())
     }
 
