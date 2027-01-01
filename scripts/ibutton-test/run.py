@@ -8,7 +8,7 @@ pins, and says whether the area of the contact keys did what its screens say.
 
 EMULATOR is a folder where scripts/emulator/setup.sh built one, with our patches: a memory key can be written there, and
 one can want the 5 V. The keys are those of crates/golden, and what the device keeps of them has to be the files that
-Momentum wrote. The readers are those of scripts/signals-test/run.py. It ends with 0 when all was right, 1 when it was
+Momentum wrote. The readers are those of scripts/emulator/signals.py. It ends with 0 when all was right, 1 when it was
 not, and 4 when the emulator did not run.
 """
 
@@ -378,8 +378,15 @@ class Keys(signals.Signals):
             self.tell("and its own number", self.number().hex(" ").upper().startswith(OTHERS[kind]))
             self.home()
 
-    def is_asked(self, reader: signals.Reader, count: int) -> list[tuple[float, float]]:
-        return super().ask_as(reader, count, self.sleep_until)
+    def is_asked(self, words: str, count: int) -> tuple[signals.Reader, str]:
+        """For its number, and for what is left of `count` from the start of its memory. Gives what the device did too."""
+        steps = [([0x33], 8), ([0xF0, 0, 0], count - 8)] if count > 8 else [([0x33], 8)]
+        reader = signals.Reader(signals.SPEEDS[words], *steps)
+        return reader, self.play_line(reader.signal, self.sleep_until)
+
+    def is_answered(self) -> bool:
+        _, said = self.is_asked("a fast reader", 8)
+        return bool(said.strip())
 
     def sleep_until(self, is_over: Callable[[], bool]) -> None:
         while not is_over():
@@ -387,32 +394,30 @@ class Keys(signals.Signals):
             time.sleep(0.02)
 
     def be_a_key(self) -> None:
-        fast = signals.READERS[0]
         for name in ("a DS1990", "a DS1992", "a DS1996"):
             file = FILES[name]
             number = file.number + file.memory[:32]
             self.open_key(name)
             self.pass_by(300)
-            self.tell("nobody is answered before OK", not self.is_asked(fast, 8))
+            self.tell("nobody is answered before OK", not self.is_answered())
             since = self.press("ok", "begins: ibutton.use")
             self.screen("use", "Its pins to the reader", since)
             self.pass_by(300)
             # Of these keys, only this one knows overdrive speed.
-            for reader in signals.READERS if name == "a DS1996" else signals.READERS[:2]:
-                self.judge_answer(reader._replace(words=f"{name}: {reader.words}"), self.is_asked(reader, len(number)),
-                                  number)
+            for words in list(signals.SPEEDS)[: 3 if name == "a DS1996" else 2]:
+                self.judge_reader(f"{name}: {words}", *self.is_asked(words, len(number)), number)
             self.tell("the person hears of a reader", True, self.screen("use", "It was read", since))
             since = self.now()
             # Another key begins to say that it is there after this one did, and does not let go.
-            self.play_line([100, -480, 60, -600, 500], self.sleep_until)
+            self.play_line("100,-480,60,-600,500", self.sleep_until)
             self.tell("and of another key", True, self.screen("use", "Another key is there", since))
             since = self.now()
-            self.is_asked(fast, 8)
+            self.is_answered()
             self.tell("until it is gone", True, self.screen("use", "It was read", since))
             self.stop({"a DS1990": "back", "a DS1992": "left", "a DS1996": "right"}[name], "it")
             self.home()
             self.pass_by(300)
-            self.tell("nobody is answered after it", not self.is_asked(fast, 8))
+            self.tell("nobody is answered after it", not self.is_answered())
 
     def be_a_key_that_talks(self) -> None:
         for key, name in zip(("back", "left", "right"), SENT, strict=True):

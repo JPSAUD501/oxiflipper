@@ -1737,8 +1737,8 @@ pub struct UsbLookResult {
     pub user: ::prost::alloc::string::String,
 }
 /// Changes what a computer finds on the cable. It types nothing, and goes back to what it was at the end.
-/// It is BUSY while another program is on the cable: "connection.list" says which. A program that is there itself loses the
-/// connection for that long, and has to give the time, or it is INVALID. "job.get" says afterwards what was found.
+/// It is BUSY while another program is on the cable: "connection.list" says which. It is INVALID for a program that is there
+/// itself, which would lose the connection: that one asks over Bluetooth. "job.get" says afterwards what was found.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct UsbSet {
     #[prost(enumeration = "UsbRole", tag = "1")]
@@ -8383,6 +8383,8 @@ pub mod actor {
         Header = 2,
         /// A simulated device. Nothing that it does is real.
         Simulator = 3,
+        /// An app on the device that carries the bytes, over a wire or a radio of its own.
+        App = 4,
     }
     impl Way {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -8395,6 +8397,7 @@ pub mod actor {
                 Self::Bluetooth => "BLUETOOTH",
                 Self::Header => "HEADER",
                 Self::Simulator => "SIMULATOR",
+                Self::App => "APP",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -8404,6 +8407,7 @@ pub mod actor {
                 "BLUETOOTH" => Some(Self::Bluetooth),
                 "HEADER" => Some(Self::Header),
                 "SIMULATOR" => Some(Self::Simulator),
+                "APP" => Some(Self::App),
                 _ => None,
             }
         }

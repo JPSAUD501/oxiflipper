@@ -44,7 +44,7 @@ impl Folder {
     /// This folder and those that it is in, from the outermost on.
     pub(crate) fn way(self) -> impl Iterator<Item = Self> {
         let ends = self.0.match_indices('/').map(|(at, _)| at).chain([self.0.len()]);
-        ends.map(move |end| Self(&self.0[..end])).filter(|folder| !folder.0.is_empty())
+        ends.filter_map(move |end| self.0.get(..end)).filter(|folder| !folder.is_empty()).map(Self)
     }
 }
 

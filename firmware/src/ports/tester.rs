@@ -10,6 +10,7 @@ use oxiflipper_second_core::{Channel, Kind, Pattern, Speed, Test as Trial, Use};
 
 use crate::{
     bluetooth::{Order, State},
+    calendar,
     platform::roles::{Hold, Roles, Standing},
 };
 
@@ -55,7 +56,7 @@ impl Tester {
 impl Bluetooth for Tester {
     fn can_test(&self) -> bool {
         let stack = self.roles.bluetooth().found().and_then(|found| found.stack);
-        stack.is_some_and(|stack| stack.kind == Kind::Full)
+        calendar::system().is_debug() && stack.is_some_and(|stack| stack.kind == Kind::Full)
     }
 
     async fn version(&mut self) -> Option<Version> {

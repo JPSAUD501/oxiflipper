@@ -14,7 +14,7 @@ use crate::{
     letters::{Align, LINE, Label, Rule, Weight, count_lines, only_letters},
     message::{AIR, Scale, above},
     motion::STEP,
-    numerals::{NUMERAL_HEIGHT, Size, numerals_width},
+    numerals::{NUMERAL_HEIGHT, Numerals, Size},
     opening,
     signal::{Color, LONG, Light, Pattern, SHORT},
     status::Status,
@@ -68,6 +68,8 @@ pub struct Prompt<'a> {
 }
 
 impl Prompt<'_> {
+    /// Apart, for the stack: whoever paints any screen has all of these in one place.
+    #[inline(never)]
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let canvas = &mut canvas.plain();
         const BAND: i32 = 17;
@@ -116,10 +118,11 @@ impl Prompt<'_> {
         if !digits.is_empty() {
             // At arm's length, to be compared with another display.
             let left = room.height - (above_name + name + what) * LINE - 3;
-            let size = if portrait { Size::for_room(digits, room.width, left) } else { Size::Plain };
-            let (wide, tall) = size.of(digits);
+            let number = Numerals::of(digits);
+            let size = if portrait { Size::for_room(&number, room.width, left) } else { Size::Plain };
+            let (wide, tall) = size.of(&number);
             let place = room.take_bottom(tall + 3).center(wide, tall);
-            canvas.write_number(digits, size, canvas.width(), place.y);
+            canvas.write_number(&number, size, canvas.width(), place.y);
             canvas.aim(digits);
         }
         // Upright there is room to see from afar who asks.
@@ -245,6 +248,8 @@ pub struct Lock<'a> {
 const TRACK: Drawing = drawing!("#####" "#...#" "#####");
 
 impl Lock<'_> {
+    /// Apart, for the stack: whoever paints any screen has all of these in one place.
+    #[inline(never)]
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let portrait = canvas.is_portrait();
         // Between the time and the words. Over a picture there is less, or the line around them leaves no room for the date,
@@ -257,9 +262,10 @@ impl Lock<'_> {
         }
         let foot = (!self.hint.is_empty()).then(|| area.take_bottom(1 + ROW));
         // Upright there is no room beside the seconds for the sign of a clock that is only about right.
-        let clock = Some(self.time).filter(|time| numerals_width(time) <= whole.width - 2);
-        let numerals = clock.unwrap_or(self.time.trim_start_matches('~'));
-        let (plain, half) = (numerals_width(numerals), Weight::Bold.width(self.half));
+        let clock = Numerals::of(self.time);
+        let is_cut = clock.width() > whole.width - 2 && self.time.starts_with('~');
+        let numerals = if is_cut { Numerals::of(self.time.trim_start_matches('~')) } else { clock };
+        let (plain, half) = (numerals.width(), Weight::Bold.width(self.half));
         if !portrait {
             // A time with its seconds needs more room than the dolphin does.
             let is_beside = plain + 3 + half <= whole.width - 2 && !self.half.is_empty();
@@ -274,11 +280,11 @@ impl Lock<'_> {
         // that room to be seen.
         let size = if portrait && self.behind.is_none() {
             let under = if self.half.is_empty() { 0 } else { LINE };
-            Size::for_room(numerals, area.width - 2, area.height - air - under - note)
+            Size::for_room(&numerals, area.width - 2, area.height - air - under - note)
         } else {
             Size::Plain
         };
-        let (_, digits) = size.of(numerals);
+        let (_, digits) = size.of(&numerals);
         // "AM" is after the time, or under it when there is no room for that.
         let is_beside = size == Size::Plain && plain + 3 + half <= whole.width - 2;
         let time = if is_beside && !self.half.is_empty() { plain + 3 + half } else { plain };
@@ -313,12 +319,12 @@ impl Lock<'_> {
         }
         if size == Size::Plain {
             let left = place.x + (place.width - time) / 2;
-            canvas.write_numerals_within(numerals, left, y, if is_beside { time } else { place.width });
+            canvas.write_numerals_within(&numerals, left, y, if is_beside { time } else { place.width });
             if !self.time.is_empty() && is_beside {
                 canvas.write(self.half, left + time, y + digits - 7, Align::Right, Weight::Bold);
             }
         } else {
-            canvas.write_number(numerals, size, whole.width, y);
+            canvas.write_number(&numerals, size, whole.width, y);
         }
         if !self.time.is_empty() && !is_beside {
             canvas.write(self.half, whole.width / 2, y + digits + 3, Align::Center, Weight::Bold);
@@ -382,6 +388,8 @@ pub struct Passcode<'a> {
 }
 
 impl Passcode<'_> {
+    /// Apart, for the stack: whoever paints any screen has all of these in one place.
+    #[inline(never)]
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let canvas = &mut canvas.plain();
         let whole = canvas.area();

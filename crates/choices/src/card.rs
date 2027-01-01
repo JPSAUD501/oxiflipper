@@ -411,7 +411,7 @@ async fn move_old_names(files: &mut Files<'_>, says: Says<'_>) -> Result<(), Err
 async fn save(files: &mut Files<'_>, path: &'static str, text: &[u8]) -> Result<(), Error> {
     const { assert!(ROOM == oxiflipper_ports::ROOM, "it goes over the desk at once") };
     for (end, _) in path.match_indices('/') {
-        match files.make_folder(on_card(&path[..end])?).await {
+        match files.make_folder(on_card(path.get(..end).unwrap_or_default())?).await {
             Ok(()) | Err(Error::Exists) => {}
             Err(error) => return Err(error),
         }

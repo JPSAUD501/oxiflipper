@@ -30,7 +30,7 @@ use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Instant, Timer, with_timeout};
-use oxiflipper_app::{Job, Needs, News, Runner, Why};
+use oxiflipper_app::{Job, Needs, News, Runner, Tell, Why};
 use oxiflipper_area_home as home;
 use oxiflipper_area_ibutton as area;
 use oxiflipper_card::Seen;
@@ -76,12 +76,18 @@ mod gauge;
 mod header;
 #[path = "../src/held.rs"]
 mod held;
+#[path = "trial/in_flash.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod in_flash;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
 #[path = "../src/keys.rs"]
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod loader;
 #[path = "../src/log.rs"]
 mod log;
 #[path = "../src/placed.rs"]
@@ -110,6 +116,7 @@ mod rest;
 #[path = "../src/restart.rs"]
 mod restart;
 #[path = "../src/rooms.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod rooms;
 #[path = "../src/second_core.rs"]
 mod second_core;
@@ -118,11 +125,15 @@ mod secrets;
 #[path = "../src/semaphore.rs"]
 mod semaphore;
 #[path = "../src/shared.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod shared;
 #[path = "../src/signals/mod.rs"]
 mod signals;
 #[path = "../src/sleep.rs"]
 mod sleep;
+#[path = "../src/slips.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
 #[path = "../src/strip.rs"]
@@ -142,11 +153,10 @@ mod watch;
 
 use arena::Arena;
 use board::Board;
-use display::Display;
 use header::five_volts;
+use in_flash::{InFlash, in_flash};
 use keys::Keys;
 use ports::{clock::Ticking, contact::IButton, ear::InfraredEar, files::OwnDesk, key_pins::KeyPins};
-use rooms::Rooms;
 use shared::{DisplayAndCard, Shared};
 use signals::{Dma, Ear, Lane, Rings, ibutton::Wire};
 use turns::Turns;
@@ -159,9 +169,7 @@ mod areas {
     }
 }
 
-use areas::{Found, Work};
-
-type System = areas::System<Rooms>;
+type System = areas::System<InFlash>;
 
 /// What run.py finds in the memory, by its mark. The order is the one there.
 #[repr(C)]
@@ -240,7 +248,8 @@ impl Write for Said {
 
 /// What the works of this area need of the firmware, beside the parts of the chip.
 struct Room {
-    runner: Runner<Order<Work>, area::Found, 4>,
+    /// Each with the part of the area that wants it.
+    runner: Runner<(u8, Order<slips::Work>), slips::Found, 4>,
     /// How the last work ended, by itself. There is none for one that was dropped.
     ending: Cell<Option<Ending>>,
 }
@@ -323,9 +332,10 @@ async fn work(arena: &'static Arena, shared: &'static Shared, desk: OwnDesk, roo
     let rings = &mut Rings::new(place(arena).write([const { [const { AtomicU32::new(0) }; 512] }; 2]));
     let shelf = place(arena).write(area::Shelf::new());
     loop {
-        let (running, order) = room.runner.next().await;
-        let Order { number, work, permit, place, .. } = order;
-        let Work::Ibutton(work) = work else { continue };
+        let (running, (part, order)) = room.runner.next().await;
+        let Order { number, work: given, permit, place, .. } = order;
+        let Some(work) = given.look::<area::Ibutton>() else { continue };
+        let telling = given.telling::<area::Ibutton>(running.tell());
         DROP.reset();
         say!("job {number} begins: {}", work.name());
         {
@@ -355,9 +365,9 @@ async fn work(arena: &'static Arena, shared: &'static Shared, desk: OwnDesk, roo
                 &mut defmt::unwrap!(KeyPins::new(IButton::new(wire, ear), arena));
             let mut bench =
                 area::Bench { contact: &mut { pins }, files: Files::new(desk.card()), clock: &Ticking, shelf };
-            let tell = running.tell();
+            let tell = Tell::new(&telling);
             let (permit, stop) = (permit.as_ref(), running.stop());
-            let does = running.run(&Ticking, || bench.run(&work, place.opening, permit, stop, &tell));
+            let does = running.run(&Ticking, || bench.run_part(part, work, place.opening, permit, stop, &tell));
             room.ending.set(match select(does, DROP.wait()).await {
                 Either::First(ending) => ending,
                 Either::Second(()) => {
@@ -449,7 +459,7 @@ struct Going {
 #[embassy_executor::task]
 async fn run(device: Device, display: display::Wires, keys: keys::Wires, arena: &'static Arena) {
     let Device { bus, panel, keeper, mut desk, room } = device;
-    let mut display = defmt::unwrap!(Display::start(display, bus, panel).await);
+    display::start(display, bus, panel);
     let keys = Keys::new(keys);
     let shell = shell(arena);
     let mut contacts = Contacts::default();
@@ -459,9 +469,8 @@ async fn run(device: Device, display: display::Wires, keys: keys::Wires, arena: 
     shell.start_up(millis());
     loop {
         if shell.is_due() {
-            let turn = bus.take().await;
             if let Some(picture) = shell.picture() {
-                defmt::unwrap!(display.show(turn, picture));
+                display::show(picture).await;
             }
             let look = shell.revision();
             if shown.replace(look) != Some(look) {
@@ -488,7 +497,7 @@ async fn run(device: Device, display: display::Wires, keys: keys::Wires, arena: 
         };
         if let Some((number, news)) = news {
             let told = match news {
-                News::Fact(found) => Told::Found(Found::Ibutton(found)),
+                News::Fact(found) => Told::Found(found),
                 News::Progress(at) => Told::Progress { done: at.done, total: at.total },
                 News::Ended(end) => {
                     going = None;
@@ -526,15 +535,20 @@ async fn run(device: Device, display: display::Wires, keys: keys::Wires, arena: 
         let number = jobs + 1;
         let Some(order) = shell.order(|_| Some(number)) else { continue };
         jobs = number;
-        let Some(order) = shell.whole(order) else {
+        let (part, effect) = (order.work.part.part, order.work.effect());
+        let Ok(order) = shell.whole(order) else {
             shell.tell(number, Told::Over(Ending::Stopped));
             continue;
         };
-        match &order.work {
+        match (order.work.look::<home::Home>(), order.work.look::<area::Ibutton>()) {
             // It is over in a moment, and nobody presses a key meanwhile.
-            Work::Home(work) => {
+            (Some(work), _) => {
                 let has = |screen: &str| System::cards().any(|card| screen.split('.').next() == Some(card.name));
-                let tell = &mut |found| _ = shell.tell(number, Told::Found(Found::Home(found)));
+                let tell = &mut |found| {
+                    if let Some(found) = order.work.found::<home::Home>(found) {
+                        shell.tell(number, Told::Found(found));
+                    }
+                };
                 let mut files = Files::new(desk.card());
                 let ending = match home::run(&mut files, &mut Mods::new(&NoMods), work, &has, tell).await {
                     Ok(()) => Ending::Done,
@@ -542,17 +556,17 @@ async fn run(device: Device, display: display::Wires, keys: keys::Wires, arena: 
                 };
                 shell.tell(number, Told::Over(ending));
             }
-            Work::Ibutton(work) => {
+            (_, Some(work)) => {
                 use area::Work as W;
                 let is_key = matches!(work, W::Use { .. });
                 let is_at_pins = is_key
                     || matches!(work, W::Read(_) | W::Look | W::Search { .. } | W::Copy { .. } | W::CopyMemory { .. });
-                let effect = order.work.effect();
-                match room.runner.start(Job { number, effect, needs: Needs::IBUTTON, work: order }) {
+                match room.runner.start(Job { number, effect, needs: Needs::IBUTTON, work: (part, order) }) {
                     Ok(()) => going = Some(Going { number, is_at_pins, is_key }),
                     Err(_) => _ = shell.tell(number, Told::Over(Ending::Failed(ProblemCode::Busy))),
                 }
             }
+            _ => defmt::unreachable!("it is of another area"),
         }
     }
 }
@@ -562,7 +576,7 @@ fn shell(arena: &'static Arena) -> &'static mut Shell<System> {
     let mut settings = Settings { sound: Some(false), ..Settings::default() };
     // Whoever presses the keys takes time to look at what comes of them.
     settings.lock.after = LockAfter::Never;
-    let shell = Shell::new_in(place(arena), || System::new(Rooms(arena)), settings);
+    let shell = Shell::new_in(place(arena), || System::new(in_flash(arena)), settings);
     shell.condition = Some(platform::condition::now(&shell.settings.clock));
     shell.sd_card(SdCard::Reading);
     shell

@@ -31,11 +31,11 @@ use object::read::elf::ElfFile32;
 use object::{Object, ObjectSection, ObjectSymbol, RelocationFlags, RelocationTarget, SectionFlags, SectionKind};
 use oxiflipper_modules::{ALIGN, Mover, Moves};
 
-pub use parts::{Part, Parts};
+pub use parts::{Origin, Part, Parts};
 
 pub const TARGET: &str = "thumbv7em-none-eabihf";
 
-/// How firmware/script/src/lent.rs marks what the firmware has.
+/// How crates/modules/src/lent.rs marks what the firmware has.
 const LENT: &str = "lent.";
 
 /// A linked program, without the addresses that the linker gave it.

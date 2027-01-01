@@ -108,15 +108,6 @@ impl Files {
             }
             Screen::Lend { lent, how } => lent.show(*how, to, sight.language()),
             Screen::Note(note, _) => self.show_note(*note, to, sight),
-            Screen::Answer { is_over, .. } => {
-                let title = sight.say(FILES);
-                if *is_over {
-                    let heading = sight.say(Both("Files read", "Arquivos lidos"));
-                    return to.view("answer", &View::new(title, message(Picture::Icon(Icon::Check), heading, "")));
-                }
-                let content = Content::Loading(sight.say(Both("Reading files", "Lendo arquivos")));
-                to.view("answer", &View { back: Some(sight.say(common::STOP)), ..View::new(title, content) });
-            }
             _ => {}
         }
     }
@@ -292,6 +283,11 @@ impl Files {
                 };
                 let content = message(picture(Icon::Warning), sight.say(heading), sight.say(body));
                 ("problem", title, content, close)
+            }
+            Note::NobodyOpens => {
+                let heading = sight.say(Both("It does not open", "Não abre"));
+                let why = Both("No mod on the card opens it", "Nenhum mod do cartão abre");
+                ("problem", title, message(picture(Icon::Mod), heading, sight.say(why)), None)
             }
             Note::NoMod => {
                 let name = names::kind_of(self.path.as_str()).and_then(|kind| kind.of_mod).unwrap_or_default();

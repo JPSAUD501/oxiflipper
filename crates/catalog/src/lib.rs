@@ -45,22 +45,39 @@ pub fn tv_colors<M: oxiflipper_ui::Memory>(system: &System<M>, look: &oxiflipper
 mod told {
     use super::Found;
 
-    impl From<oxiflipper_area_files::Found> for Found {
-        fn from(found: oxiflipper_area_files::Found) -> Self {
-            Self::Files(found)
-        }
+    macro_rules! told {
+        ($($area:ident: $its:ty,)+) => {
+            $(
+                impl From<$its> for Found {
+                    fn from(found: $its) -> Self {
+                        Self::$area(found)
+                    }
+                }
+            )+
+        };
     }
 
-    impl From<oxiflipper_area_login::Found> for Found {
-        fn from(found: oxiflipper_area_login::Found) -> Self {
-            Self::Login(found)
-        }
-    }
-
-    impl From<oxiflipper_area_diagnostics::Found> for Found {
-        fn from(found: oxiflipper_area_diagnostics::Found) -> Self {
-            Self::Diagnostics(found)
-        }
+    told! {
+        Home: oxiflipper_area_home::Found,
+        Infrared: oxiflipper_area_infrared::Found,
+        Subghz: oxiflipper_area_subghz::Found,
+        Nfc: oxiflipper_area_nfc::Found,
+        Rfid: oxiflipper_area_rfid::Found,
+        Ibutton: oxiflipper_area_ibutton::Found,
+        Files: oxiflipper_area_files::Found,
+        Badusb: oxiflipper_area_badusb::Found,
+        Computer: oxiflipper_area_computer::Found,
+        Login: oxiflipper_area_login::Found,
+        Pins: oxiflipper_area_pins::Found,
+        Scripts: oxiflipper_area_scripts::Found,
+        Mods: oxiflipper_area_mods::Found,
+        Find: oxiflipper_area_find::Found,
+        Look: oxiflipper_area_look::Found,
+        Connection: oxiflipper_area_connection::Found,
+        Update: oxiflipper_area_update::Found,
+        Parts: oxiflipper_area_parts::Found,
+        Settings: oxiflipper_area_settings::Found,
+        Diagnostics: oxiflipper_area_diagnostics::Found,
     }
 }
 

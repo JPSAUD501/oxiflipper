@@ -36,7 +36,7 @@ fn library_at(row: usize) -> Option<String> {
         shell.press_key(0, key, false).expect("nothing is in the way");
     }
     let ticket = shell.order(|_| Some(1)).expect("it opens something");
-    match shell.app().work_of(&ticket).expect("its screen is on") {
+    match shell.whole(ticket).expect("its screen is on").work {
         Work::Infrared(Remotes::Library { path }) => Some(path.as_str().to_owned()),
         Work::Files(_) => None,
         _ => panic!("row {row} opens neither"),
@@ -82,7 +82,7 @@ fn the_country_of_an_animal_has_its_name() {
             random: &device.random,
             permit: None,
         };
-        running.run(&device.clock, || rfid::work(&work, ports, stop, &tell)).await
+        running.run(&device.clock, || rfid::keep(&work, ports, stop, &tell)).await
     });
     let mut found = Vec::new();
     loop {

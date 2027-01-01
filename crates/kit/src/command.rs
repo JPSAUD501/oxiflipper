@@ -34,6 +34,8 @@ impl Command {
 }
 
 impl<'a> Word<'a> {
+    pub const LONGEST: usize = 20;
+
     pub const fn new(name: &'a str, takes: &'a str, about: &'a str) -> Self {
         Self { name, takes, about }
     }
@@ -48,6 +50,6 @@ impl<'a> Word<'a> {
             }
             at += 1;
         }
-        1 <= at && at <= 20
+        1 <= at && at <= Self::LONGEST
     }
 }

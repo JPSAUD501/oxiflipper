@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
 
-from machine import OTHER_SCREEN, WIRE, Ended, Failure, Machine, Wait
+from machine import LATE, OTHER_SCREEN, WIRE, Ended, Failure, Machine
 from reading import GRIPS, Page, read
 
 MS = 1000
@@ -67,7 +67,7 @@ class Look(NamedTuple):
 
     page: Page
     moves: bool
-    wait: Wait
+    wait: int
     answer: int | None
     """From the last thing that the finger did to the first picture that is another one, in microseconds."""
     stack: int
@@ -80,7 +80,7 @@ class Screen:
     keys: tuple[Press, ...]
     stack: int
     moves: bool
-    wait: Wait
+    wait: int
     answer: int | None = None
     back: tuple[Press, int] | None = None
     """What leaves it, and where to."""
@@ -133,7 +133,7 @@ class Hands:
 
     def press(self, press: Press) -> Look:
         machine, before, moved = self.machine, self.page, self.moves
-        machine.longest = Wait(0, 0)
+        machine.longest = 0
         changed = list[tuple[int, bytes]]()
         for is_down in (True, False):
             did = machine.clock()
@@ -157,13 +157,15 @@ class Hands:
         """Up to this time, or until the picture is still for so long. Says when there was another one, and which."""
         machine, changed = self.machine, list[tuple[int, bytes]]()
         now = rests = machine.clock()
-        last = machine.picture()
+        last, drawn = machine.picture(), now
         while now < until and (still is None or now - rests < still):
             turn = machine.turn()
             now = machine.clock()
-            if turn.draws and (dots := machine.picture()) != last:
+            drawn = turn.ended if turn.draws else drawn
+            # It goes to the display while the tasks already do something else.
+            if now - drawn < LATE and (dots := machine.picture()) != last:
                 last, rests = dots, now
-                changed.append((turn.ended + WIRE, dots))
+                changed.append((drawn + WIRE, dots))
         self.moves = still is not None and now - rests < still
         return changed
 
@@ -228,7 +230,7 @@ class Walk:
             else:
                 raise Failure(OTHER_SCREEN, f"OK on {TURN} never holds it in {self.grip}")
         page = self._home()
-        self._add(Look(page, self.hands.moves, Wait(0, 0), None, self.machine.stack_left()), self.keys)
+        self._add(Look(page, self.hands.moves, 0, None, self.machine.stack_left()), self.keys)
 
     def _go(self, press: Press) -> Page:
         self.keys = (*self.keys, press)
@@ -300,7 +302,7 @@ class Walk:
         known = next((other for other in self.screens if is_same(other.page, look.page)), None)
         self._judge(known.place if known else "", look, keys, screen.stack)
         if known:
-            known.wait = max(known.wait, look.wait, key=Wait.whole)
+            known.wait = max(known.wait, look.wait)
             known.stack = min(known.stack, look.stack)
             if look.answer is not None and known is not screen:
                 known.answer = max(known.answer or 0, look.answer)
@@ -342,11 +344,9 @@ class Walk:
 
     def _judge(self, name: str, look: Look, keys: tuple[Press, ...], before: int | None = None) -> None:
         place = name or look.page.title or said(keys)
-        if look.wait.whole() > self.limits.wait:
-            work, wire = (time / MS for time in look.wait)
-            whole = f"Nobody else had a turn for {look.wait.whole() / MS:.1f} ms"
-            says = f"{whole}: {work:.1f} of work, {wire:.1f} of the wire to the display"
-            self._blame(Fault("waits", place, keys, says, look.wait.whole()))
+        if look.wait > self.limits.wait:
+            says = f"Nobody else had a turn for {look.wait / MS:.1f} ms"
+            self._blame(Fault("waits", place, keys, says, look.wait))
         # It only gets less on the way, so what was too little before is not the fault of this key.
         if look.stack < self.limits.stack and (before is None or before >= self.limits.stack):
             self._blame(Fault("stack", place, keys, f"{look.stack} bytes of the stack are left", -look.stack))
@@ -392,7 +392,7 @@ class Walk:
                 look = hands.press(press)
             match fault.kind:
                 case "waits":
-                    fault.comes_again = look.wait.whole() > self.limits.wait
+                    fault.comes_again = look.wait > self.limits.wait
                 case "stack":
                     fault.comes_again = look.stack < self.limits.stack
                 case "sends":

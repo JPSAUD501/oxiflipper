@@ -17,6 +17,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod apart;
 mod asking;
 mod backlight;
 mod beacon;
@@ -54,6 +55,7 @@ mod stop;
 mod waker;
 mod wires;
 
+pub use apart::apart;
 pub use asking::Asking;
 pub use backlight::Backlight;
 pub use beacon::{Beacons, LastingYes, Silent};
@@ -63,7 +65,7 @@ pub use card::{
 };
 pub use cipher::{Block, Cipher, Direction, How, KeyDesk, KeySlot, Keys, NoCipher, Question};
 pub use clock::{Clock, Ticks};
-pub use coil::{Blanking, Coil, Loading, Reading};
+pub use coil::{Blanking, Coil, Loading, Reading, Watching};
 pub use contact::{Answering, Contact, Hold};
 pub use ear::{Ear, Heard, Listening};
 pub use emitter::{Emitter, Late, Permit, Piece, Sender, Unsent};
@@ -77,7 +79,7 @@ pub use links::{
     Deed, DeedState, LinkTrouble, LinkWay, Links, PEER_NAME, Peer, PeerKind, Stack, StackKind, StackVersion, Which,
 };
 pub use log::Log;
-pub use near::{Guise, Near, NearFault};
+pub use near::{Field, Guise, Near, NearFault, Reach};
 pub use packets::{Exchange, LONGEST_PACKET, Packet, Packets, RadioGone, Unheard};
 pub use person::{Battery, Charge, Person, Sign};
 pub use radio::{Antenna, Band, Barred, Copies, Limits, Meter, Radio, Region, Tuning, Untuned, Used};

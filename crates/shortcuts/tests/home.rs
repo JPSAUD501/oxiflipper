@@ -284,6 +284,7 @@ fn record(cause: Cause) -> Record {
         },
         trail: core::array::from_fn(|at| if at < 9 { 0x0800_0101 } else { 0 }),
         version: Words::from_format(format_args!("0.1.0")),
+        build: 0,
         place: Words::EMPTY,
         message: Words::EMPTY,
         doing: Words::from_format(format_args!("infrared.send")),
@@ -305,7 +306,7 @@ fn the_report_of_a_crash_has_the_lines_that_home_shows() {
         written(&record(Cause::Fault(Fault { status: 0x82, address: Some(0x10) }))),
         "Doing: infrared.send\n\
          Reason: went through a null pointer, status 0x00000082, address 0x00000010\n\
-         Where: 0x0801a2c4\n\
+         Where: 0801a2c4\n\
          Version of the firmware: 0.1.0\n\
          On for: 3 h 12 min\n\
          Stack left: 41,216\n\
@@ -317,12 +318,19 @@ fn the_report_of_a_crash_has_the_lines_that_home_shows() {
          Callers: 08000101 08000101 08000101 08000101 08000101 08000101 08000101 08000101\n\
          Callers: 08000101\n"
     );
-    // What a panic says can be of more than one line, and would else be read as a line of its own.
+    let place = Words::from_format(format_args!("0001a2c4 infrared-saving"));
+    let panic = Record { place, build: 0x1a2b_3c4d, trail: [0; DEPTH], uptime: 59, ..record(Cause::Panic) };
+    assert!(written(&panic).starts_with(
+        "Doing: infrared.send\nReason: panic\nWhere: 0001a2c4 infrared-saving\n\
+         Version of the firmware: 0.1.0, build 1a2b3c4d\n"
+    ));
+    // What an older version kept can be of more than one line, and would else be read as a line of its own.
     let message = Words::from_format(format_args!("no room\r\nStack left: none\n"));
     let place = Words::from_format(format_args!("areas/home/src/lib.rs:88"));
-    let panic = Record { message, place, trail: [0; DEPTH], uptime: 59, ..record(Cause::Panic) };
-    assert!(written(&panic).starts_with(
-        "Doing: infrared.send\nReason: no room  Stack left: none \nWhere: areas/home/src/lib.rs:88\nVersion"
+    let older = Record { message, place, build: 0, ..panic };
+    assert!(written(&older).starts_with(
+        "Doing: infrared.send\nReason: no room  Stack left: none \nWhere: areas/home/src/lib.rs:88\n\
+         Version of the firmware: 0.1.0\n"
     ));
     let silent = written(&Record::of_a_silent_hang(panic.version));
     assert_eq!(silent.lines().count(), 2, "{silent}");

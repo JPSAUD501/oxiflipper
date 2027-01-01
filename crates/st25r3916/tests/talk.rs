@@ -15,7 +15,7 @@ use model::{
 use oxiflipper_nfc::a::{self, Identity, Uid};
 use oxiflipper_nfc::blocks::{Answering, Application, Asking, Ats, Introduced, Message, Next, Talk, Work};
 use oxiflipper_nfc::{Checksum, Cycles, Frame, Reader, Receive, Technology, Trouble, b};
-use oxiflipper_st25r3916::{Fault, Guise, Radio};
+use oxiflipper_st25r3916::{Fault, Guise, Line, Radio};
 use proptest::prelude::*;
 
 const FOUR: Uid = Uid::Four([0xDE, 0xAD, 0xBE, 0xEF]);
@@ -233,6 +233,30 @@ fn iso15693_goes_both_ways() {
     assert_eq!(card.lost, 1);
 }
 
+/// Whoever talks frame by frame can think for longer than two moments can be compared.
+#[test]
+fn a_field_stays_on_for_a_reader_that_thinks_for_minutes() {
+    let world = world();
+    let (reader_door, card_door) = (chip(&world), chip(&world));
+    let mut card = Answers::new(Cycles(4352), [frame("01"), frame("02")]);
+    let mut other = started(&reader_door);
+    let mut last = Script::new(Technology::V, [frame("260100")]);
+    let talking = async {
+        let mut reading = other.reading();
+        reading.on(Technology::V).await.expect("the chip is well");
+        reading.talk(&mut Script::new(Technology::V, [frame("02")])).await.expect("the chip is well");
+        for _ in 0..4 {
+            pass(&reader_door, Cycles::millis(50_000)).await;
+        }
+        let start = reader_door.now();
+        reading.talk(&mut last).await.expect("the chip is well");
+        reader_door.now().since(start)
+    };
+    let took = beside((&card_door, &Guise::V, &mut card), talking);
+    assert!(took < Cycles::millis(20), "{took:?}");
+    assert_eq!((last.heard, card.lost), (vec!["02/8".to_owned()], 0));
+}
+
 /// A reader can ask for an answer at a quarter of the rate, where each part of it takes four times as long.
 #[test]
 fn a_card_of_iso15693_answers_as_fast_as_it_is_asked_to() {
@@ -377,9 +401,9 @@ fn whoever_waits_for_a_reader_is_told_when_the_chip_is_gone() {
         let mut watching = run(&world, pin!(radio.watch()), &mut []).expect("it watches");
         assert_eq!(run(&world, pin!(watching.change()), &mut []), Ok(has_field));
         door.with(|chip| chip.is_gone = true);
-        assert_eq!(run(&world, pin!(watching.change()), &mut []), Err(Fault::WrongChip));
+        assert_eq!(run(&world, pin!(watching.change()), &mut []), Err(Fault::WrongChip(0xFF)));
         drop(watching);
-        assert_eq!(run(&world, pin!(radio.watch()), &mut []).err(), Some(Fault::WrongChip));
+        assert_eq!(run(&world, pin!(radio.watch()), &mut []).err(), Some(Fault::WrongChip(0xFF)));
 
         for guise in [Guise::A(identity(FOUR)), Guise::V] {
             door.with(|chip| chip.is_gone = false);
@@ -390,9 +414,25 @@ fn whoever_waits_for_a_reader_is_told_when_the_chip_is_gone() {
                 assert!(step(&world, emulating.as_mut(), &mut []).is_none(), "{guise:?}");
             }
             door.with(|chip| chip.is_gone = true);
-            assert_eq!(run(&world, emulating, &mut []), Err(Fault::WrongChip), "{guise:?}");
+            assert_eq!(run(&world, emulating, &mut []), Err(Fault::WrongChip(0xFF)), "{guise:?}");
         }
     }
+}
+
+#[test]
+fn a_field_with_nothing_on_it_stays_until_it_is_dropped() {
+    let world = world();
+    let (door, other_door) = (chip(&world), chip(&world));
+    let mut radio = started(&door);
+    let mut other = started(&other_door);
+    let mut watching = run(&world, pin!(other.watch()), &mut []).expect("it watches");
+    let mut next = || run(&world, pin!(watching.change()), &mut []);
+    assert_eq!(next(), Ok(false));
+    let mut shining = run(&world, pin!(radio.shine()), &mut []).expect("it goes on");
+    assert_eq!((next(), shining.is_on()), (Ok(true), Ok(true)));
+    drop(shining);
+    assert_eq!(next(), Ok(false));
+    assert!(door.is_at_rest());
 }
 
 /// A call can be dropped wherever it waits, by a person who leaves. The field is off then, and all goes on from there.

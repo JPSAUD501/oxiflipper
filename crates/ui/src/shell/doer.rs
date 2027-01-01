@@ -12,10 +12,9 @@ use crate::{
     guests::Yes,
     loading::Loading,
     memory::{Memory, PartId},
-    seat::OnLine,
-    system::{Registry, Seats, System},
+    system::{Registry, System},
     ticket::Ticket,
-    work::{By, Order, Place},
+    work::{By, Ending, Order, Place},
 };
 
 /// How long after the key went down what it was to do still counts, once the finger is gone, in milliseconds. After that
@@ -192,7 +191,8 @@ impl<A: App> Shell<A> {
 
     /// The person presses a key on the picture that is still there. That comes first, and the program asks again.
     pub(super) fn comes_before_program(&mut self) {
-        let is_unseen = self.app.loading().is_some_and(|loading| loading.is_asked() && loading.is_silent(self.now));
+        let is_unseen =
+            self.app.loading().is_some_and(|loading| loading.is_asked() && loading.silent_for(self.now).is_some());
         if is_unseen && !self.is_covered() {
             self.gives_up(ProblemCode::Busy);
         }
@@ -200,11 +200,16 @@ impl<A: App> Shell<A> {
 
     /// Nobody asked again for what came.
     pub(super) fn forget_what_came(&mut self) {
-        let is_late = |loading: &Loading| self.now.wrapping_sub(loading.since) >= COUNTS_FOR;
-        let is_there = self.asked_for.as_ref().is_some_and(|asked| asked.how == Waited::There);
-        if is_there && self.app.loading().is_some_and(|loading| loading.is_asked() && is_late(loading)) {
+        if self.gives_up_in() == Some(0) {
             self.gives_up(ProblemCode::NotAnswered);
         }
+    }
+
+    /// When that has something to do, in milliseconds.
+    pub(super) fn gives_up_in(&self) -> Option<u32> {
+        self.asked_for.as_ref().filter(|asked| asked.how == Waited::There)?;
+        let loading = self.app.loading().filter(|loading| loading.is_asked())?;
+        Some(COUNTS_FOR.saturating_sub(self.now.wrapping_sub(loading.since)))
     }
 
     /// How it is with what a program asked for with [`Shell::ask`] or [`Shell::open`], when that was
@@ -251,21 +256,22 @@ impl<A: App> Shell<A> {
     }
 }
 
-impl<R: Registry + OnLine<0>, M: Memory> Shell<System<R, M>> {
-    /// The same order, with the work itself in the place of its [`Ticket`]. There is none when its screen is gone already.
-    pub fn whole(&self, order: Order<Ticket>) -> Option<Order<R::Work>> {
+impl<R: Registry, M: Memory> Shell<System<R, M>> {
+    /// The same order, with the work itself in the place of its [`Ticket`]. When there is none, the job is over like this:
+    /// its screen is gone already, or there is no memory for it.
+    pub fn whole(&mut self, order: Order<Ticket>) -> Result<Order<M::Work<R>>, Ending> {
         let work = self.app.work_of(&order)?;
         let Order { number, by, permit, place, beside, .. } = order;
-        Some(Order { number, work, by, permit, place, beside })
+        Ok(Order { number, work, by, permit, place, beside })
     }
 
     /// See [`System::lend`].
-    pub fn lend(&mut self, place: Place) -> Option<<R::Here<M> as Seats<R, M>>::Held> {
+    pub fn lend(&mut self, place: Place) -> Option<M::Held<R>> {
         self.app.lend(place)
     }
 
     /// See [`System::give_back`]. What opens may have waited for that: an area cannot make room before.
-    pub fn give_back(&mut self, place: Place, held: <R::Here<M> as Seats<R, M>>::Held) {
+    pub fn give_back(&mut self, place: Place, held: M::Held<R>) {
         self.app.give_back(place, held);
         if self.app.waits_for_held() {
             self.arrived(Ok(()));

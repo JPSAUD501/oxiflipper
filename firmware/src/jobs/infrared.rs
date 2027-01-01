@@ -5,7 +5,8 @@ use core::cell::Cell;
 use embassy_futures::select::{Either, select};
 use oxiflipper_app::{Needs, Tell};
 use oxiflipper_area_infrared::{
-    Found, Held, Light, Out, Ports, Work, run, run_agent, run_editing, run_learning, run_saving, run_universal,
+    Found, Held, Light, Out, Ports, Work, run, run_agent, run_collecting, run_editing, run_learning, run_saving,
+    run_universal,
 };
 use oxiflipper_ports::{Files, Sender, Stop};
 use oxiflipper_ui::{Ending, Permit, Work as _, oxi::Effect};
@@ -14,7 +15,7 @@ use crate::{
     ports::{
         clock::Ticking,
         ear::InfraredEar,
-        emitter::{InfraredLight, Lamp},
+        emitter::{InfraredLight, Lamp, ModulePin},
         pins::Kept,
         power::Given,
     },
@@ -77,7 +78,7 @@ pub async fn work(
         });
         ear = Some(InfraredEar::new(bench.timer_2.reborrow(), bench.infrared_in.reborrow(), &lane));
         let (timer, inside) = (bench.timer_1.reborrow(), &mut bench.infrared_out);
-        emitter = Some(InfraredLight::new(timer, inside, &kept, &lane, &lamp));
+        emitter = Some(InfraredLight::new(timer, inside, ModulePin::Kept(&kept), &lane, &lamp));
     }
     let permit = permit.filter(|permit| permit.effect() == Effect::Sends);
     let out = emitter.as_mut().zip(permit).map(|(emitter, permit)| Out {
@@ -94,6 +95,7 @@ pub async fn work(
             2 => run_universal(work, ports, held, stop, tell).await,
             3 => run_editing(work, ports, held, stop, tell).await,
             4 => run_saving(work, ports, held, stop, tell).await,
+            6 => run_collecting(work, ports, held, stop, tell).await,
             _ => run_agent(work, ports, held, stop, tell).await,
         }
     };

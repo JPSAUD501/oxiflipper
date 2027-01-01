@@ -8,7 +8,7 @@ use oxiflipper_design::{Icon, Line, Text};
 use oxiflipper_rfid::{Card, Facts, Format, HidProx, Jablotron, Keri, KeriNumbers, Protocol, RadioKey};
 use oxiflipper_rfid_words::{self as words, Style, Value, Words};
 use oxiflipper_tags::{Extra, Facts as Lines, Menu, Sort, Tag};
-use oxiflipper_ui::{Both, Choice, Language, Stays};
+use oxiflipper_ui::{Both, Choice, Language, Stays, options::Named};
 
 /// The words of a card are the same for the screens and the apps, and come from one place.
 const fn both(words: Words) -> Both {
@@ -40,6 +40,8 @@ pub struct InHand {
     pub password: Option<u32>,
     /// Of the file, and none for one that is not saved.
     pub path: Option<Line>,
+    /// What it says of itself. Only one without a file is known by that.
+    pub(crate) title: Text<48>,
     /// From the list of countries on the SD card.
     pub country: Text<32>,
 }
@@ -62,16 +64,20 @@ const NUMBERS: Extra<Does> =
 const FORGET: Extra<Does> = Extra { words: Both("Forget it", "Esquecer"), note: "", sends: false, does: Does::LetGo };
 
 impl InHand {
+    /// One that is in no file.
     pub fn new(card: Card) -> Self {
-        Self { card, password: None, path: None, country: Text::default() }
+        let title = Text::from_format(format_args!("{} {}", card.protocol().name(), sign(&card).as_str()));
+        Self { card, password: None, path: None, title, country: Text::default() }
+    }
+
+    /// The one of a file, which gives it its name.
+    pub fn saved(card: Card, password: Option<u32>, path: Line) -> Self {
+        Self { card, password, path: Some(path), title: Text::default(), country: Text::default() }
     }
 
     /// The name of the file, or what the card says.
     pub fn name(&self) -> Line {
-        match &self.path {
-            Some(path) => Line::of(stem(path.as_str())),
-            None => self.title(),
-        }
+        self.path.as_ref().map_or_else(|| self.title(), |path| Line::of(stem(path.as_str())))
     }
 
     /// Whether a blank has a place for a password beside what this card says.
@@ -295,7 +301,7 @@ impl Tag for InHand {
     }
 
     fn title(&self) -> Line {
-        Line::from_format(format_args!("{} {}", self.card.protocol().name(), sign(&self.card).as_str()))
+        Line::of(self.title.as_str())
     }
 
     fn facts(&self, language: Language) -> Lines {
@@ -392,13 +398,16 @@ impl Choice for Kind {
         Self(Protocol::Viking),
     ];
 
-    fn key(self) -> &'static str {
-        self.0.name()
-    }
-
-    fn words(self) -> Both {
-        Both(self.0.name(), self.0.name())
-    }
+    const NAMES: &'static [Named] = &{
+        let mut names = [("", Both("", "")); Self::ALL.len()];
+        let mut at = 0;
+        while at < names.len() {
+            let name = Self::ALL[at].0.name();
+            names[at] = (name, Both(name, name));
+            at += 1;
+        }
+        names
+    };
 }
 
 impl Kind {

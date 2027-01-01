@@ -6,6 +6,11 @@ device-lint = [
     "clippy", "--release", "--target=thumbv7em-none-eabihf",
     "--package=oxiflipper-animations",
     "--package=oxiflipper-app",
+    "--package=oxiflipper-app-air",
+    "--package=oxiflipper-app-bluetooth",
+    "--package=oxiflipper-app-cable",
+    "--package=oxiflipper-app-cards",
+    "--package=oxiflipper-app-nfc",
     "--package=oxiflipper-apps",
     "--package=oxiflipper-arcade",
     "--package=oxiflipper-archive",
@@ -76,7 +81,9 @@ device-lint = [
     "--package=oxiflipper-pocsag",
     "--package=oxiflipper-ports",
     "--package=oxiflipper-program",
+    "--package=oxiflipper-programs",
     "--package=oxiflipper-protocol",
+    "--package=oxiflipper-quick",
     "--package=oxiflipper-rescue",
     "--package=oxiflipper-rfid",
     "--package=oxiflipper-rfid-words",
@@ -148,7 +155,8 @@ rustflags = [
 ]
 
 [env]
-# How much a probe can fall behind. Nobody has one, and the memory is taken all the same, so it is not the usual 1,024.
+# How much a probe can fall behind, in a trial and in a firmware for one. It is memory that they need for more, so it is
+# not the usual 1,024.
 DEFMT_RTT_BUFFER_SIZE = "512"
 
 # So that oxi runs on a Windows that has no library of Visual C++.

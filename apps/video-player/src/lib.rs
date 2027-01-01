@@ -271,6 +271,8 @@ impl App for VideoPlayer {
     };
     const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
+    const OPENS: &'static [&'static str] = &[ENDS];
+
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: FILMS, steps: &[] },
         Scene { name: "the videos", card: FILMS, steps: &[OK] },

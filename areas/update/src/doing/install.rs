@@ -4,10 +4,10 @@
 
 use oxiflipper_app::Tell;
 use oxiflipper_packages::{
-    Agreed, Asker, OnCard, Package, Place, Ports, Stayed, Weighed, Yes, hand_over, restart, weigh,
+    Agreed, Asker, OnCard, Place, Ports, Stayed, Weighed, Yes, described, hand_over, known_speed, restart, weigh,
 };
 use oxiflipper_ports::{
-    Stop,
+    Stop, apart,
     machine::{Ask, Start as Restart, Whole},
 };
 use oxiflipper_protocol::oxi::ProblemCode;
@@ -33,7 +33,8 @@ pub async fn install(
     stop: &Stop,
     tell: &Tell<'_, Found>,
 ) -> Ending {
-    let next = match until(work, asker, stop, || begin(work, ports, space, tell)).await {
+    let mut reading = Reading { work, ports, space, tell };
+    let next = match apart(|| until(work, asker, stop, || reading.begin())).await {
         Ok(next) => next,
         Err(ending) => return ending,
     };
@@ -43,7 +44,7 @@ pub async fn install(
         Next::HandOver(weighed, agreed, reader) => {
             tell.fact(Found::Installing(weighed.rest)).await;
             let yes = Yes { permit, agreed, by_program: asker.program.is_some(), reader };
-            let found = match hand_over(ports, &weighed, yes).await {
+            let found = match apart(|| hand_over(ports, &weighed, yes)).await {
                 Stayed::Against(against) => Found::Against(against),
                 Stayed::Card(_) => Found::NotBegun(Step::Package.problem(Reason::CardWrite)),
                 Stayed::Machine(_) | Stayed::DidNotStart => return Ending::Failed(ProblemCode::Failed),
@@ -79,51 +80,54 @@ pub async fn recover(which: Recovery, ports: Ports<'_>, asker: Asker<'_>, tell: 
     Ending::Failed(ProblemCode::Failed)
 }
 
-async fn begin(
-    work: &Work,
-    ports: Ports<'_>,
-    space: &mut Workspace,
-    tell: &Tell<'_, Found>,
-) -> Result<Next, ProblemCode> {
-    match work {
-        Work::Check { place } => {
-            _ = look_at(place, Agreed { unsigned: true, other_options: true }, ports, space, tell).await?
-        }
-        Work::Install { place, agreed, reader } => {
-            // Nobody signs a package yet, so all of them need a yes.
-            if !agreed.unsigned {
-                return Err(ProblemCode::Refused);
-            }
-            if let Some(weighed) = look_at(place, *agreed, ports, space, tell).await? {
-                return Ok(Next::HandOver(weighed, *agreed, *reader));
-            }
-        }
-        _ => return Err(ProblemCode::Unsupported),
-    }
-    Ok(Next::Nothing)
+/// All that a package is read with. It goes along as one thing, because what waits is on the stack once more when it begins
+/// with many.
+struct Reading<'a> {
+    work: &'a Work,
+    ports: Ports<'a>,
+    space: &'a mut Workspace,
+    tell: &'a Tell<'a, Found>,
 }
 
-/// Reads all of a package and writes nothing. It gives it when nothing speaks against it, and tells all that does.
-async fn look_at(
-    place: &Place,
-    agreed: Agreed,
-    ports: Ports<'_>,
-    space: &mut Workspace,
-    tell: &Tell<'_, Found>,
-) -> Result<Option<Weighed>, ProblemCode> {
-    let told = |done, total| tell.progress(done, total);
-    let card = &mut OnCard::new(ports.card, Some(&told));
-    let begins = async |package: &Package, speed| {
+impl Reading<'_> {
+    async fn begin(&mut self) -> Result<Next, ProblemCode> {
+        match self.work {
+            Work::Check { place } => {
+                let agreed = Agreed { unsigned: true, other_options: true };
+                _ = apart(|| self.look_at(place, agreed)).await?;
+            }
+            Work::Install { place, agreed, reader } => {
+                // Nobody signs a package yet, so all of them need a yes.
+                if !agreed.unsigned {
+                    return Err(ProblemCode::Refused);
+                }
+                if let Some(weighed) = apart(|| self.look_at(place, *agreed)).await? {
+                    return Ok(Next::HandOver(weighed, *agreed, *reader));
+                }
+            }
+            _ => return Err(ProblemCode::Unsupported),
+        }
+        Ok(Next::Nothing)
+    }
+
+    /// Reads all of a package and writes nothing. It gives it when nothing speaks against it, and tells all that does.
+    async fn look_at(&mut self, place: &Place, agreed: Agreed) -> Result<Option<Weighed>, ProblemCode> {
+        let Self { ports, space, tell, .. } = self;
+        let told = |done, total| tell.progress(done, total);
+        let card = &mut OnCard::new(ports.card, Some(&told));
+        let speed = known_speed(card).await.map_err(card_code)?.unwrap_or_default();
         tell.fact(Found::Speed(speed)).await;
-        tell.fact(Found::Package(package.clone())).await;
-    };
-    let weighed = weigh(card, ports, place, space, begins).await.map_err(card_code)?;
-    if weighed.against.problem.is_none() && !weighed.against.has_no_updater {
-        tell.fact(Found::Fits { kilobytes: weighed.kilobytes }).await;
+        // The bar needs to know how much there is before the first of it was read.
+        let (package, _) = apart(|| described(card, place, ports.machine.chip())).await.map_err(card_code)?;
+        tell.fact(Found::Package(package)).await;
+        let weighed = apart(|| weigh(card, *ports, place, space)).await.map_err(card_code)?;
+        if weighed.against.problem.is_none() && !weighed.against.has_no_updater {
+            tell.fact(Found::Fits { kilobytes: weighed.kilobytes }).await;
+        }
+        if weighed.against.stops(agreed) {
+            tell.fact(Found::Against(weighed.against)).await;
+            return Ok(None);
+        }
+        Ok(Some(weighed))
     }
-    if weighed.against.stops(agreed) {
-        tell.fact(Found::Against(weighed.against)).await;
-        return Ok(None);
-    }
-    Ok(Some(weighed))
 }

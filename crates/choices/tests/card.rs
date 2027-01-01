@@ -13,27 +13,51 @@ use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_storage::{Error, Storage};
 use oxiflipper_ui::{
     App, Arrival, Both, Change, Favorites, Groups, Guest, Language, Nature, NoWork, Rank, Settings, Shell, Shown,
-    groups, options,
+    Stays, choice, groups, options,
 };
 
 options! {
     /// Those of the area of BadUSB.
     struct BadUsb {
-        layout: Text<64> = Text::default() => Both("", ""),
-        by: Text<16> = Text::of("cable") => Both("", ""),
-        usb_maker: Text<31> = Text::default() => Both("", ""),
-        usb_product: Text<31> = Text::default() => Both("", ""),
-        usb_numbers: Text<8> = Text::default() => Both("", ""),
-        bluetooth_name: Text<19> = Text::default() => Both("", ""),
-        bluetooth_address: Text<12> = Text::default() => Both("", ""),
+        layout: Text<64> = Text::EMPTY => Both("", ""),
+        by: By = By::Cable => Both("", ""),
+        usb_maker: Text<31> = Text::EMPTY => Both("", ""),
+        usb_product: Text<31> = Text::EMPTY => Both("", ""),
+        usb_numbers: Text<8> = Text::EMPTY => Both("", ""),
+        bluetooth_name: Text<19> = Text::EMPTY => Both("", ""),
+        bluetooth_address: Text<12> = Text::EMPTY => Both("", ""),
         bluetooth_remember: bool = true => Both("", ""),
-        bluetooth_pair: Text<16> = Text::of("compare") => Both("", ""),
+        bluetooth_pair: Pair = Pair::Compare => Both("", ""),
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Debug, Stays)]
+enum By {
+    Cable,
+    Bluetooth,
+}
+
+choice!(By {
+    Cable = "cable" Both("", ""),
+    Bluetooth = "bluetooth" Both("", ""),
+});
+
+#[derive(Clone, Copy, PartialEq, Debug, Stays)]
+enum Pair {
+    Compare,
+    Type,
+    Accept,
+}
+
+choice!(Pair {
+    Compare = "compare" Both("", ""),
+    Type = "type" Both("", ""),
+    Accept = "accept" Both("", ""),
+});
+
 options! {
     struct Remote {
-        name: Text<19> = Text::default() => Both("", ""),
+        name: Text<19> = Text::EMPTY => Both("", ""),
     }
 }
 

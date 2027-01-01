@@ -88,6 +88,13 @@ pub struct Reader {
     number: u32,
 }
 
+impl Reader {
+    /// How many lines it is past, which is also the number of the last one that it read, when the first is 1.
+    pub const fn number(&self) -> u32 {
+        self.number
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Read<'l> {
     Line(Line<'l>),
@@ -136,9 +143,18 @@ impl<const SIZE: usize> Log<SIZE> {
         if self.oldest.number.wrapping_sub(place.number) as i32 > 0 { self.oldest } else { place }
     }
 
+    /// For one that knows the line with this number and all before it.
+    pub fn reader_after(&self, number: u32) -> Reader {
+        let kept = self.next.number.wrapping_sub(self.oldest.number);
+        let known = number.wrapping_sub(self.oldest.number);
+        // One from before the oldest, or from after the next, which is of another start.
+        let known = if known > kept { 0 } else { known };
+        (0..known).fold(self.oldest, |reader, _| self.after(reader))
+    }
+
     pub fn push(&mut self, line: Line<'_>) {
-        let tag = &line.tag[..line.tag.floor_char_boundary(LONGEST / 4)];
-        let text = &line.text[..line.text.floor_char_boundary(LONGEST - tag.len())];
+        let tag = first(line.tag, LONGEST / 4);
+        let text = first(line.text, LONGEST - tag.len());
         let length = (tag.len() + text.len()) as u8;
         while self.next.offset.wrapping_sub(self.oldest.offset) as usize + HEAD + usize::from(length) > SIZE {
             self.oldest = self.after(self.oldest);
@@ -146,7 +162,7 @@ impl<const SIZE: usize> Log<SIZE> {
         let [a, b, c, d] = line.time.to_le_bytes();
         let head = [length, line.level as u8, a, b, c, d, tag.len() as u8];
         let mut at = self.next.offset;
-        for part in [&head, tag.as_bytes(), text.as_bytes()] {
+        for part in [&head, tag, text] {
             let start = at as usize % SIZE;
             let first = part.len().min(SIZE - start);
             self.ring[start..][..first].copy_from_slice(&part[..first]);
@@ -205,6 +221,11 @@ impl<const SIZE: usize> Default for Log<SIZE> {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// What fits of a text in this many bytes.
+fn first(text: &str, most: usize) -> &[u8] {
+    &text.as_bytes()[..text.floor_char_boundary(most)]
 }
 
 #[cfg(test)]

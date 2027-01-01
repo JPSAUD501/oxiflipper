@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The part that writes to a card: a copy goes to a blank, and a password comes off one. The card that is copied stays in
-//! the area while the code changes, and so do the screens under this one.
+//! The part that writes to a card: a copy goes to a blank. The card that is copied stays in the area while the code
+//! changes, and so do the screens under this one.
 
-use oxiflipper_design::{Alphabet, Key, Keyboard, Line, Text, Touch, Typing, step};
+use oxiflipper_design::{Key, Text, Touch, step};
 use oxiflipper_protocol::oxi::{JobFound, Request, TagCopyResultEnd};
-use oxiflipper_rfid::{Card as Badge, t5577};
+use oxiflipper_rfid::Card as Badge;
 use oxiflipper_tags::{Broken, Copied, Copying as Goes, Tag as _, There};
-use oxiflipper_ui::{Around, At, Change, Ending, Shown, Sight, Step, To, Told, Wrong};
+use oxiflipper_ui::{Around, Change, Ending, Shown, Sight, Step, To, Told, Wrong};
 
 use crate::{
-    Done, Draft, First, Found, InHand, Options, Rfid, Unlocked, Work, Written, pick_card,
+    Done, Draft, Found, InHand, Options, Rfid, Work,
+    password::password_of,
     rest::Does,
     screen::{Hand, Place, Purpose, Screen},
 };
@@ -21,10 +22,9 @@ mod view;
 pub(crate) struct Copying;
 
 impl Does for Copying {
-    fn open(&self, area: &mut Rfid, to: To<'_>, _: &mut Around<'_, '_, Options>) -> Option<()> {
-        let To::Screen(At { entry: "unlock.ready", .. }) = to else { return None };
-        area.enter(Place::UnlockReady);
-        Some(())
+    /// It begins with a card, and no entry has one.
+    fn open(&self, _: &mut Rfid, _: To<'_>, _: &mut Around<'_, '_, Options>) -> Option<()> {
+        None
     }
 
     fn asked(&self, area: &mut Rfid, request: &Request<'_>) -> Result<(), Wrong> {
@@ -47,7 +47,7 @@ impl Does for Copying {
         area.work_copying()
     }
 
-    fn heard(&self, area: &mut Rfid, work: &Work, told: Told<Found>) -> Step {
+    fn heard(&self, area: &mut Rfid, work: &Work, told: Told<Found>, _: &mut Around<'_, '_, Options>) -> Step {
         area.heard_copying(work, told)
     }
 
@@ -60,7 +60,8 @@ impl Rfid {
     /// To the question before a copy. From there Back leads to the menu of the card, and never to a list of passwords.
     fn ask_to_copy(&mut self) -> Step {
         self.way.cut(|place| matches!(place, Place::Locks | Place::CopyReady));
-        self.turn(Place::CopyReady)
+        self.screen = self.copy_screen(There::Silent);
+        Change::Opened.into()
     }
 
     /// The rows of [`Screen::Locks`]: the password that is offered, the last one, and the keyboard.
@@ -74,24 +75,12 @@ impl Rfid {
         self.ask_to_copy()
     }
 
-    fn typed(&mut self, purpose: Purpose, password: u32, options: &mut Options) -> Step {
-        match purpose {
-            Purpose::Lock => self.lock_with(password, options),
-            Purpose::Copy => {
-                self.old = Some(password);
-                self.ask_to_copy()
-            }
-            Purpose::Unlock => {
-                self.old = Some(password);
-                self.way.cut(|place| place == Place::UnlockReady);
-                self.turn(Place::UnlockReady)
-            }
+    fn typed_to_copy(&mut self, purpose: Purpose, password: u32, options: &mut Options) -> Step {
+        if purpose == Purpose::Lock {
+            return self.lock_with(password, options);
         }
-    }
-
-    fn ask_password(&mut self, purpose: Purpose) -> Step {
-        let keyboard = Keyboard::new(Alphabet::Hex, 8).with_lengths(&[8]);
-        self.open_screen(Screen::Password { keyboard, purpose, is_warned: false })
+        self.old = Some(password);
+        self.ask_to_copy()
     }
 
     /// The end of a copy.
@@ -116,35 +105,27 @@ impl Rfid {
     /// Something else is on the back now. What OK acts on is not the same any more, so no key from before counts.
     fn see(&mut self, card: Option<Badge>) -> Step {
         let wanted = self.hand.card().and_then(|hand| hand.card.as_written());
-        match &mut self.screen {
-            Screen::CopyReady { ready, heard, .. } if *heard != card || ready.there == There::Another => {
-                *heard = card;
-                ready.there = match card {
-                    // It says so until there is one that can be named.
-                    None if ready.there == There::Another => return Change::Stay.into(),
-                    None => There::Silent,
-                    card if card == wanted => There::Same,
-                    Some(card) => There::One(Text::of(card.protocol().name())),
-                };
-            }
-            Screen::UnlockReady { heard, .. } if *heard != card => *heard = card,
-            _ => return Change::Stay.into(),
+        let Screen::CopyReady { ready, heard, .. } = &mut self.screen else { return Change::Stay.into() };
+        if *heard == card && ready.there != There::Another {
+            return Change::Stay.into();
         }
+        *heard = card;
+        ready.there = match card {
+            // It says so until there is one that can be named.
+            None if ready.there == There::Another => return Change::Stay.into(),
+            None => There::Silent,
+            card if card == wanted => There::Same,
+            Some(card) => There::One(Text::of(card.protocol().name())),
+        };
         Change::Corrected.into()
     }
 
-    /// The same as [`Rfid::measured`], for what this part writes.
-    fn measured_copying(&mut self, work: &Work, told: Told<Found>) -> Step {
-        match (work, &told) {
-            (Work::Copy { .. }, Told::Found(found)) => self.copied_fact(found),
-            (Work::Unlock { .. }, Told::Found(found)) => self.unlocked_fact(found),
-            _ => {}
+    /// What a copy of a program came to.
+    fn measured_copying(&mut self, told: Told<Found>) -> Step {
+        if let Told::Found(found) = &told {
+            self.copied_fact(found);
         }
         self.goes_on(told)
-    }
-
-    fn written(&self) -> Written {
-        if let Done::Written(written) = self.done { written } else { Written::default() }
     }
 
     fn copied_fact(&mut self, found: &Found) {
@@ -167,48 +148,11 @@ impl Rfid {
         self.done = Done::Written(written);
     }
 
-    fn unlocked_fact(&mut self, found: &Found) {
-        let mut written = self.written();
-        match *found {
-            Found::Passed(skipped) => written.skipped = skipped,
-            Found::Unlocked(Unlocked::Opened { password, is_empty }) => {
-                written.end = TagCopyResultEnd::Copied;
-                written.kept_number = !is_empty;
-                written.password = Some(password);
-                self.opened = Some(password.to_be_bytes());
-            }
-            Found::Unlocked(Unlocked::Already) => {
-                (written.end, written.kept_number) = (TagCopyResultEnd::Same, true);
-            }
-            Found::Unlocked(Unlocked::NoneThere) => written.end = TagCopyResultEnd::NoCardThere,
-            Found::Unlocked(Unlocked::Another) => written.end = TagCopyResultEnd::OtherCard,
-            Found::Unlocked(Unlocked::NoneOpened) => written.end = TagCopyResultEnd::NoChange,
-            _ => return,
-        }
-        self.done = Done::Written(written);
-    }
-
     fn touch_copying(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
-        let (turn, now) = (around.settings().turn, around.now);
         let last = password_of(around.options.password.as_str());
         self.is_touched(touch, around);
-        // Whoever types has a Back of their own.
-        if let Screen::Password { keyboard, purpose, is_warned } = &mut self.screen {
-            let purpose = *purpose;
-            return match keyboard.touch(touch, is_ok, turn, now) {
-                Typing::Going => Change::Moved.into(),
-                Typing::Left => self.back(),
-                Typing::Saved => {
-                    let Some(password) = password_of(keyboard.text()) else { return Change::Stay.into() };
-                    if purpose == Purpose::Lock && !*is_warned && t5577::PASSWORDS.contains(&password) {
-                        *is_warned = true;
-                        let typed = Line::of(keyboard.text());
-                        keyboard.offer(typed.as_str());
-                        return Change::Corrected.into();
-                    }
-                    self.typed(purpose, password, around.options)
-                }
-            };
+        if let Some(step) = self.touch_password(touch, is_ok, around, Self::typed_to_copy) {
+            return step;
         }
         if let Some(step) = self.touch_any(touch, is_ok) {
             return step;
@@ -233,27 +177,14 @@ impl Rfid {
                     }
                     self.ask_to_copy()
                 }
-                Screen::UnlockReady { heard, .. } => {
-                    let there = *heard;
-                    self.way.cut(|place| place == Place::UnlockReady);
-                    self.screen = Screen::Unlocking { there, last, done: 0, total: 0 };
-                    Change::Opened.into()
-                }
-                Screen::Unlocked(Unlocked::Opened { .. } | Unlocked::Already) => pick_card(),
-                Screen::Unlocked(Unlocked::NoneOpened) => self.ask_password(Purpose::Unlock),
-                Screen::Unlocked(_) => self.turn(Place::UnlockReady),
                 _ => Change::Stay.into(),
             };
         }
-        // Down stops what goes on, and says more of it.
-        if touch == Touch::Press(Key::Down) {
-            match &self.screen {
-                Screen::Copying { copying: Goes::Over(Copied::NoChange | Copied::Locked), .. } => {
-                    return self.ask_password(Purpose::Copy);
-                }
-                Screen::UnlockReady { .. } => return self.ask_password(Purpose::Unlock),
-                _ => {}
-            }
+        // Down has another way to do it.
+        if touch == Touch::Press(Key::Down)
+            && let Screen::Copying { copying: Goes::Over(Copied::NoChange | Copied::Locked), .. } = &self.screen
+        {
+            return self.ask_password(Purpose::Copy);
         }
         if !matches!(touch, Touch::Press(_) | Touch::Repeat(_)) {
             return Change::Stay.into();
@@ -276,15 +207,11 @@ impl Rfid {
                 Work::Open { path: path.clone() }
             }
             Screen::Locks { offered: None, .. } => Work::Suggest,
-            Screen::CopyReady { is_looking: true, .. } | Screen::UnlockReady { is_looking: true, .. } => Work::Look,
+            Screen::CopyReady { is_looking: true, .. } => Work::Look,
             Screen::Copying { copying: Goes::Going, there } => {
                 let InHand { card, path, .. } = hand?;
                 let (old, new, path) = (self.old, self.new, path.clone());
                 Work::Copy { card: *card, there: *there, old, new, path, from: None }
-            }
-            Screen::Unlocking { there, last, .. } => {
-                let first = First::of([self.old, *last].into_iter().flatten());
-                Work::Unlock { there: *there, first, and_known: true }
             }
             Screen::Running { work, done: false } => work.clone(),
             _ => return None,
@@ -292,21 +219,17 @@ impl Rfid {
     }
 
     fn heard_copying(&mut self, work: &Work, told: Told<Found>) -> Step {
-        if let Some(step) = self.hear_trouble(work, &told) {
-            return step;
-        }
         if self.is_measured() {
-            return self.measured_copying(work, told);
+            return self.measured_copying(told);
         }
         match (work, told) {
             (Work::Open { path }, Told::Found(Found::Card { card, password })) => {
-                self.hand = Hand::Card(InHand { password, path: Some(path.clone()), ..InHand::new(card) });
+                self.hand = Hand::Card(InHand::saved(card, password, path.clone()));
                 (self.old, self.new) = (None, None);
-                self.turn(Place::CopyReady)
+                self.screen = self.copy_screen(There::Silent);
+                Change::Opened.into()
             }
-            (Work::Open { .. } | Work::Copy { .. } | Work::Unlock { .. }, Told::Over(Ending::Failed(code))) => {
-                self.did_not(code)
-            }
+            (Work::Open { .. } | Work::Copy { .. }, Told::Over(Ending::Failed(code))) => self.did_not(code),
             (Work::Look, Told::Over(Ending::Failed(code))) => self.fail(Broken::Elsewhere(code)),
             (Work::Look, Told::Found(Found::There(card))) => self.see(card),
             (Work::Suggest, Told::Found(Found::Password(password))) => {
@@ -317,24 +240,10 @@ impl Rfid {
             }
             (Work::Copy { .. }, Told::Found(Found::Copied(copied))) => self.copied(copied),
             (Work::Copy { .. }, Told::Found(Found::Another)) => {
-                self.screen = self.copy_ready(There::Another);
-                Change::Opened.into()
-            }
-            (Work::Unlock { .. }, Told::Progress { done: now, total: all }) => {
-                if let Screen::Unlocking { done, total, .. } = &mut self.screen {
-                    (*done, *total) = (now, all);
-                }
-                Change::Progress.into()
-            }
-            (Work::Unlock { .. }, Told::Found(Found::Unlocked(unlocked))) => {
-                self.screen = Screen::Unlocked(unlocked);
+                self.screen = self.copy_screen(There::Another);
                 Change::Opened.into()
             }
             _ => Change::Stay.into(),
         }
     }
-}
-
-fn password_of(text: &str) -> Option<u32> {
-    (text.len() == 8).then(|| u32::from_str_radix(text, 16).ok()).flatten()
 }

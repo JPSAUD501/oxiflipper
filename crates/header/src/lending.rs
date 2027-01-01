@@ -178,6 +178,11 @@ impl<N, const PLACES: usize> Lending<N, PLACES> {
         true
     }
 
+    /// Whether one of these is out of what somebody brought.
+    pub const fn is_out(&self, parts: Parts) -> bool {
+        self.brought.meets(parts)
+    }
+
     pub fn put_back(&mut self, number: u32, parts: Parts) {
         self.brought = self.brought.without(parts);
         if let Some(entry) = self.entry(number) {

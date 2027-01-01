@@ -47,23 +47,28 @@ use oxiflipper_nfc::{Cycles, Frame};
 use bus::{Bus, Waiting};
 use registers::{Command, Interrupts, Register, display, operation};
 
-pub use card::Guise;
 pub use doors::{Line, Moment, Wires};
-pub use field::Watching;
+pub use field::{Shining, Watching};
 pub use load::Load;
+/// What the chip has to know about a card before a reader comes. There is none of type B, because the chip cannot be one.
+pub use oxiflipper_nfc::Front as Guise;
 pub use reader::Reading;
 
 /// Why the chip cannot go on. Whatever goes wrong with a card is not here: the reader is told about that.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Fault {
     Bus,
-    /// Something else answers, or nothing.
-    WrongChip,
+    /// Something else answers, or nothing. It is what [`IDENTITY`] would be.
+    WrongChip(u8),
     /// The crystal does not start.
     Oscillator,
     /// The chip does not say that it did what it was told to.
     Stuck,
 }
+
+/// What the register of the identity says, without its last three bits, which are the revision.
+pub const IDENTITY: u8 = 0b00101 << 3;
+const REVISION: u8 = 0b111;
 
 /// When the supply is below this, the regulators have to know that it is not the 5 V one. It is 3.6 V, in steps of
 /// 23.4 mV.

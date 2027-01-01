@@ -18,6 +18,8 @@ use crate::{
     work::{Ending, NoWork},
 };
 
+mod pace;
+
 /// What any of them sends.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Sending;

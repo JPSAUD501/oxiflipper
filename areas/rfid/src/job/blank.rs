@@ -153,14 +153,6 @@ pub async fn copy(
     Ok(())
 }
 
-/// Raises the field to write in it, once the chip has forgotten what it was doing and has woken up again.
-async fn raise<'c>(coil: &'c mut dyn Coil, clock: &dyn Clock, permit: &'c Permit) -> Blanking<'c> {
-    clock.sleep(Writing::HALT.into()).await;
-    let blanking = Blanking::new(coil, permit, WRITING.field());
-    clock.sleep(Writing::WAKE.into()).await;
-    blanking
-}
-
 /// Whether a card that sends this number has this password. One that has it can be opened with it, and only an open one
 /// answers the direct read. It is closed again before this says anything, whatever was heard.
 async fn has_password(
@@ -184,6 +176,14 @@ async fn has_password(
         }
     }
     Ok(false)
+}
+
+/// Raises the field to write in it, once the chip has forgotten what it was doing and has woken up again.
+async fn raise<'c>(coil: &'c mut dyn Coil, clock: &dyn Clock, permit: &'c Permit) -> Blanking<'c> {
+    clock.sleep(Writing::HALT.into()).await;
+    let blanking = Blanking::new(coil, permit, WRITING.field());
+    clock.sleep(Writing::WAKE.into()).await;
+    blanking
 }
 
 /// Writes the gaps at 125 kHz and reads the card back. A card that answers that same field is read with the field never

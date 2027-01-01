@@ -23,6 +23,7 @@ use oxiflipper_card::Seen;
 use oxiflipper_choices::Choices;
 use oxiflipper_parts::identity::Identity;
 use oxiflipper_storage::{Error, Place, sd::Slot};
+use oxiflipper_ui::Shell;
 
 #[path = "../src/areas.rs"]
 mod areas;
@@ -73,6 +74,8 @@ mod kept;
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+mod loader;
 #[path = "../src/log.rs"]
 mod log;
 #[path = "../src/placed.rs"]
@@ -103,10 +106,14 @@ mod shared;
 mod signals;
 #[path = "../src/sleep.rs"]
 mod sleep;
+#[path = "../src/slips.rs"]
+mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
 #[path = "../src/strip.rs"]
 mod strip;
+#[path = "../src/tasks.rs"]
+mod tasks;
 #[path = "../src/time.rs"]
 mod time;
 #[path = "../src/trial.rs"]
@@ -125,11 +132,19 @@ mod wait_room;
 #[path = "../src/watch.rs"]
 mod watch;
 
+mod made {
+    #![allow(dead_code, reason = "nothing here opens a part")]
+    include!(concat!(env!("OUT_DIR"), "/modules.rs"));
+}
+
+use areas::App;
 use arena::Arena;
+use beside::beside;
 use board::Board;
 use interface::Around;
-use platform::{chosen::Keepers, jobs::Foreman, presence};
+use platform::{chosen::Keepers, jobs::Foreman, presence, region::Country};
 use ports::store::Store;
+use rooms::{Rooms, Shelves};
 use shared::Shared;
 
 /// Each job has so many files of its own.
@@ -197,14 +212,19 @@ fn around(shared: &'static Shared, keeper: &'static card::Keeper, identity: &Ide
     let settings = Keepers {
         store,
         choices: defmt::unwrap!(cortex_m::singleton!(: Choices = Choices::new(store))),
-        country: platform::region::start(identity.region),
+        country: defmt::unwrap!(cortex_m::singleton!(: Country = Country::new(identity.region))),
     };
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let shelves = Shelves::start(arena, &made::MANIFEST);
+    let place = defmt::unwrap!(beside!(Shell<App>, arena));
     Around {
+        shell: interface::shell(place, App::begin(Rooms(shelves)), store),
         foreman: defmt::unwrap!(cortex_m::singleton!(: Foreman = Foreman::new())),
         settings,
         keeper,
-        roles: presence::roles(shared, identity),
-        arena: defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take()))),
+        roles: presence::roles(shared, identity, arena),
+        shelves,
+        slot: platform::rooms::Slot::new(keeper),
     }
 }
 
@@ -261,6 +281,7 @@ async fn begin(
     tasks.spawn(defmt::unwrap!(count(keeper)));
     tasks.spawn(defmt::unwrap!(go_through(keeper, shared)));
     let around = around(shared, keeper, &identity);
+    tasks.spawn(defmt::unwrap!(platform::rooms::run(around.shelves, keeper)));
     let wires = interface::Wires { display, panel: identity.panel, bus: &shared.display_and_card, keys };
     tasks.spawn(defmt::unwrap!(interface::run(wires, around)));
 }
@@ -270,7 +291,10 @@ async fn count(keeper: &'static card::Keeper) {
     let mut listener = defmt::unwrap!(keeper.listen());
     loop {
         match listener.next().await {
-            Seen::Ready { .. } => add(&REPORT.ready),
+            Seen::Ready { serial } => {
+                platform::trash::tell(serial, false);
+                add(&REPORT.ready);
+            }
             Seen::Bad(_) => add(&REPORT.unread),
             _ => {}
         }

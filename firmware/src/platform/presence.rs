@@ -14,6 +14,8 @@ use oxiflipper_ui::{App, Shell};
 
 use super::roles::Roles;
 use crate::{
+    arena::Arena,
+    beside::beyond,
     bluetooth::{self, Giver},
     card::Keeper,
     ports::{files::OwnDesk, store::Store},
@@ -26,7 +28,7 @@ const PROTOCOL: &str = "0.25";
 
 /// The owner of the radio of the second core. There is one, and this may be called once.
 #[inline(never)]
-pub fn roles(shared: &'static Shared, identity: &Identity) -> &'static Roles {
+pub fn roles(shared: &'static Shared, identity: &Identity, arena: &'static Arena) -> &'static Roles {
     let me = Me {
         address: Address::of_chip(bluetooth::chip()),
         name: Name::new(identity.name().unwrap_or("Flipper")),
@@ -35,7 +37,7 @@ pub fn roles(shared: &'static Shared, identity: &Identity) -> &'static Roles {
     // The apps want four words, and the build knows neither its commit nor its day.
     let software = information::software_revision("00000000", env!("CARGO_PKG_VERSION"), "0", "01-01-1970");
     let about = About { software, protocol: Name::new(PROTOCOL) };
-    defmt::unwrap!(cortex_m::singleton!(: Roles = Roles::new(shared.bluetooth, &shared.random, about, me)))
+    defmt::unwrap!(beyond!(Roles, arena)).write(Roles::new(shared.bluetooth, &shared.random, about, me))
 }
 
 pub fn start(

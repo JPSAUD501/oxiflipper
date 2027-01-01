@@ -5,13 +5,14 @@
 
 use core::future::poll_fn;
 use core::ops::{Deref, DerefMut};
+use core::pin::pin;
 use core::task::{Context, Poll};
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::Touch;
 use oxiflipper_ports::{
     Card, Clock, Files, Folder, Stop,
-    bench::{Body, Inside, Refused, Rgb},
+    bench::{Body, Inside, Refused, Rgb, Subghz, Wave, Wrong},
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_storage::File;
@@ -91,8 +92,18 @@ impl Time<'_> {
         }
     }
 
-    async fn end(&self) {
-        poll_fn(|cx| self.poll_end(cx)).await;
+    /// The same, with something else that is asked meanwhile. When that has an answer it does not wait any longer.
+    async fn goes_on_beside<T>(
+        &self,
+        milliseconds: u64,
+        mut poll: impl FnMut(&mut Context<'_>) -> Poll<T>,
+    ) -> Result<bool, T> {
+        let mut rest = pin!(self.goes_on(milliseconds));
+        poll_fn(|cx| match poll(cx) {
+            Poll::Ready(answer) => Poll::Ready(Err(answer)),
+            Poll::Pending => rest.as_mut().poll(cx).map(Ok),
+        })
+        .await
     }
 
     fn poll_end(&self, cx: &mut Context<'_>) -> Poll<()> {
@@ -100,13 +111,62 @@ impl Time<'_> {
     }
 }
 
-const fn code(refused: Refused) -> ProblemCode {
-    match refused {
+const fn code(why: &Refused) -> ProblemCode {
+    match why {
         Refused::Region | Refused::NoRegion => ProblemCode::Region,
         Refused::Unsupported => ProblemCode::Unsupported,
-        Refused::Busy => ProblemCode::Busy,
-        Refused::Failed => ProblemCode::Failed,
+        Refused::Busy(_) => ProblemCode::Busy,
+        Refused::NoRoom => ProblemCode::TooManyOpen,
+        Refused::Failed | Refused::NoFiveVolts | Refused::Stuck | Refused::Wrong(_) => ProblemCode::Failed,
     }
+}
+
+/// What the ports say, as this area tells it.
+struct Say<'s, 't> {
+    inside: &'s dyn Inside,
+    tell: &'s Tell<'t, Found>,
+}
+
+impl Say<'_, '_> {
+    async fn fact(&self, found: Found) {
+        self.tell.fact(found).await;
+    }
+
+    /// The screen has words for why, and a program only hears the code, so the rest is in the log.
+    async fn refused(&self, why: Refused) -> ProblemCode {
+        match &why {
+            Refused::Wrong(Wrong { what, measured, expected }) => {
+                self.inside.note(format_args!("test: {} is {measured:#04X}, and not {expected:#04X}", what.as_str()));
+            }
+            Refused::Busy(who) => self.inside.note(format_args!("test: in use by {}", who.as_str())),
+            why => self.inside.note(format_args!("test: {why:?}")),
+        }
+        let code = code(&why);
+        self.fact(Found::Refused(why)).await;
+        code
+    }
+
+    async fn check<T>(&self, done: Result<T, Refused>) -> Result<T, ProblemCode> {
+        match done {
+            Ok(done) => Ok(done),
+            Err(why) => Err(self.refused(why).await),
+        }
+    }
+
+    /// A radio says what it is tuned to, or why it does not do it.
+    async fn tuned(&self, wave: &Wave, done: Result<u32, Refused>) -> Result<(), ProblemCode> {
+        // One on the pins that does not answer is not there.
+        let is_missing = matches!(wave, Wave::Subghz { radio: Subghz::Outside, .. })
+            && matches!(done, Err(Refused::Failed | Refused::NoFiveVolts));
+        let kilohertz = self.check(done).await.map_err(|code| if is_missing { ProblemCode::NotFound } else { code })?;
+        self.fact(Found::Tuned(kilohertz)).await;
+        Ok(())
+    }
+}
+
+/// For who could not even get the parts that a work needs: says why, as a work that finds out by itself does.
+pub async fn refuse(why: Refused, inside: &dyn Inside, tell: &Tell<'_, Found>) -> ProblemCode {
+    Say { inside, tell }.refused(why).await
 }
 
 impl<'c> Time<'c> {
@@ -137,8 +197,9 @@ pub async fn run(
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
     let time = Time::of(work, permit, ports.clock)?;
+    let say = Say { inside: ports.inside, tell };
     // Whoever stopped it knows that.
-    stop.race(|| look(&work.what, later, ports, &time, tell)).await.unwrap_or(Ok(()))
+    stop.race(|| look(&work.what, later, ports, &time, &say)).await.unwrap_or(Ok(()))
 }
 
 async fn look(
@@ -146,9 +207,9 @@ async fn look(
     later: &dyn Fn() -> Option<Work>,
     ports: Ports<'_>,
     time: &Time<'_>,
-    tell: &Tell<'_, Found>,
+    say: &Say<'_, '_>,
 ) -> Result<(), ProblemCode> {
-    let inside = ports.inside;
+    let Say { inside, tell } = *say;
     match what {
         What::Keys(strokes) => write_down(*strokes, later, inside, time).await,
         What::Memory => loop {
@@ -201,7 +262,7 @@ async fn look(
             }
         },
         What::Power => loop {
-            tell.fact(Found::Power(inside.power().ok_or(ProblemCode::Failed)?)).await;
+            tell.fact(Found::Power(say.check(inside.power()).await?)).await;
             if !time.goes_on(500).await {
                 return Ok(());
             }
@@ -225,25 +286,22 @@ async fn look(
             }
             Ok(())
         }
-        What::Lamp(lamp) => {
-            shine(&mut *Until { port: ports.body, rest: Body::rest }, *lamp, time).await;
-            Ok(())
-        }
+        What::Lamp(lamp) => shine(&mut *Until { port: ports.body, rest: Body::rest }, *lamp, time, say).await,
         What::Shake => {
             let mut body = Until { port: ports.body, rest: Body::rest };
             body.motor(true);
             body.light(Rgb([0, 255, 0]));
-            time.end().await;
-            Ok(())
+            stays(&mut *body, time, say).await
         }
         What::Play { tune, volume } => {
             let mut body = Until { port: ports.body, rest: Body::rest };
-            play(tune, *volume, &mut *body, ports.inside, ports.card, time.clock, tell).await
+            play(tune, *volume, &mut *body, ports.card, time.clock, say).await
         }
         What::Panel(panel) => {
             let mut body = Until { port: ports.body, rest: Body::rest };
             body.panel(*panel);
             while time.goes_on(1000).await {
+                say.check(body.check()).await?;
                 tell.fact(Found::Pictures(inside.pictures())).await;
             }
             Ok(())
@@ -292,7 +350,15 @@ async fn write_down(
     }
 }
 
-async fn shine(body: &mut dyn Body, lamp: Lamp, time: &Time<'_>) {
+/// Until the time is over, or something of it is not as it was told.
+async fn stays(body: &mut dyn Body, time: &Time<'_>, say: &Say<'_, '_>) -> Result<(), ProblemCode> {
+    while time.goes_on(250).await {
+        say.check(body.check()).await?;
+    }
+    Ok(())
+}
+
+async fn shine(body: &mut dyn Body, lamp: Lamp, time: &Time<'_>, say: &Say<'_, '_>) -> Result<(), ProblemCode> {
     fn set(body: &mut dyn Body, lamp: Lamp) {
         match lamp {
             Lamp::Steady(light) => body.light(light),
@@ -308,13 +374,14 @@ async fn shine(body: &mut dyn Body, lamp: Lamp, time: &Time<'_>) {
         for lamp in TURNS {
             set(body, lamp);
             if !time.goes_on(1000).await {
-                return;
+                return Ok(());
             }
+            say.check(body.check()).await?;
         }
-        return;
+        return Ok(());
     }
     set(body, lamp);
-    time.end().await;
+    stays(body, time, say).await
 }
 
 /// A tune, a piece at a time.
@@ -360,13 +427,14 @@ async fn play(
     melody: &Melody,
     volume: u8,
     body: &mut dyn Body,
-    inside: &dyn Inside,
     card: &dyn Card,
     clock: &dyn Clock,
-    tell: &Tell<'_, Found>,
+    say: &Say<'_, '_>,
 ) -> Result<(), ProblemCode> {
+    let Say { inside, tell } = say;
     if let Melody::Tone(hertz, milliseconds) = *melody {
         body.tone(Some((hertz, volume)));
+        say.check(body.check()).await?;
         clock.sleep(milliseconds.into()).await;
         tell.progress(milliseconds, milliseconds);
         return Ok(());
@@ -393,6 +461,7 @@ async fn play(
                 done = done.saturating_add(note.milliseconds);
                 if is_heard {
                     body.tone(note.hertz.map(|hertz| (hertz, volume)));
+                    say.check(body.check()).await?;
                     clock.sleep(note.milliseconds.into()).await;
                     tell.progress(done, total);
                 }

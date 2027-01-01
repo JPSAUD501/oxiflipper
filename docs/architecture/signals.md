@@ -26,6 +26,19 @@
 - **A packet has a port of its own,** [`Packets`](../../crates/ports/src/packets.rs), on the same radio. The chip is asked every millisecond whether one came. It could say so on the data pin, but that belongs to a timer here, and a packet waits in the chip until it was read.
 - **The chat of the command line speaks as Momentum's does,** so that both understand each other: raw text in packets of up to 60 bytes, that nobody answers and nobody sends again. What [`Chat`](../../crates/chat/src/lib.rs) does better, it does alone: it does not send over a packet that is on its way in, and it says what did not go out and what was lost.
 
+## An app with the light and the radio
+
+[`app-air`](../../crates/app-air/src/lib.rs) does what an app from the card asks for, over the same ports as a job of our own, and [`app_air.rs`](../../firmware/src/ports/app_air.rs) lends it the hardware. The [sandbox](sandbox.md#what-an-app-may-do) decided before that the app may do it.
+
+- **It has one of the two at a time, and only until somebody else asks.** The two share a timer. The app keeps the bench while there is something to do, and for a second after that, so that a scan does not take it anew for each strength. Whoever waits for the bench gets it at once, in the middle of a pulse too, and the app hears that it is in use.
+- **One key gives at most 60 seconds on the air,** as the test of the radio in our own screens. For the radio that is a budget: silence gives back as much as it lasts, so a list of signals gets no more than one long one. The rules of the region count beside it.
+- **Back, the panel, the lock and the end of the app stop it at once.** Whoever sends is dropped, and the light or the chip is at rest after it, whatever the app does at that moment. After that nothing goes out before another key.
+- **A signal that the app makes is played as far as it was given.** The app is asked when less than 40 ms are left. When it does not answer, the last pieces of 8 ms that are full still go out, the signal ends, and the app hears that it was not possible.
+- **The app never sees a secret.** The file of a remote is read here, the key of its maker opens the code here, and the new counter is in the file before the first pulse goes out.
+- **The signal of the radio cannot be mirrored on a pin.** The timer that hears and makes the pulses has no way to a second pin, and a copy by the core would take an interrupt for each edge. So `mirror` is refused as not possible.
+
+[`air_test`](../../firmware/examples/air_test.rs) runs such an app from a card, and [`run.py`](../../scripts/air-test/run.py) compares what was in the air of the emulator with what the app gave.
+
 ## A copy for an oscilloscope
 
 In debug mode a person can have "Signals" on pins. Then [`scope`](../../firmware/src/header/scope.rs) puts what the antenna of 125 kHz hears on pin 2, and what a played NFC card answers on pin 5. The pins are taken for as long as the antenna hears or the card is played, and whoever wants one meanwhile hears that "Debug" has it. When a pin is taken already, there is no copy, and the antenna works as always.
@@ -155,3 +168,15 @@ None of this is known, and none of it shows in the emulator:
 - **How long the field needs.** Upstream waits 450 ms before it believes what it hears. Note after how many the first right card comes. The comparator gets 1 ms before the first edge counts.
 - **A reader that turns its field off now and then.** Whether 100 ms without waves are enough for the ones that people have.
 - **TIM2 with no field at all.** We make it go around by hand while its clock stands still (`EGR.UG` with `SMCR.ECE`), so that a card is ready when the reader comes. The manual does not say that this works without a wave.
+
+## Cards and keys for an app
+
+[`app-cards`](../../crates/app-cards/src/lib.rs) gives an app the antenna, the contact and 1-Wire on a pin of the header. Its order and its times are tested on a computer, and [`app_cards.rs`](../../firmware/src/ports/app_cards.rs) gives it the hardware. The right and the key are looked at [before](sandbox.md#what-an-app-may-do) anything gets here. This is what is decided here:
+
+- **A call only begins a job.** The task that waits for news does the jobs, whether the app runs, hangs or floods it with calls. So the end of the app, Back or the panel stops one at any point, and dropping its driver leaves the antenna and the line at rest.
+- **One part of the app has the bench at a time,** because the contact is on the antenna and both use the same timers. The other one is refused and hears that the app itself has it. Asking a chip on a pin of the header needs no bench, and goes on beside both. Being a chip needs it.
+- **Somebody else who waits for the bench gets it at once,** and the app hears `Ended`. In the emulator that took a quarter of a millisecond.
+- **What an app plays on the bare coil is off after 5 ms at the latest, and for a quarter of the time at least,** also where it begins again. Without waves that is a direct current, and only the wire of the coil holds it back. A stripe of a card, pulled slowly, turns every 2 to 3 ms. That the coil stands this for long is **Assumed**.
+- **What came too late is sent again, three times in all,** when it has an end. Edges that nobody could take are `News::Broken`, and never a pulse that is too long.
+
+[`run.py`](../../scripts/app-cards-test/run.py) plays the other side of all of it, and opens an app that wants more than it may. Everybody else waited there for 3.5 ms at most, and for 16 ms after a reader at [overdrive speed](hardware.md#pulses-in-and-out). A reader that leaves only 1 µs between two bits, right as the app begins to be a chip, had to ask twice.

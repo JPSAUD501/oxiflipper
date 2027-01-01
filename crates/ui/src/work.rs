@@ -174,12 +174,35 @@ pub enum Ending {
     Failed(ProblemCode),
 }
 
+/// Of a work that only says what went wrong. Whoever stopped it knows that it did.
+impl From<Result<(), ProblemCode>> for Ending {
+    fn from(done: Result<(), ProblemCode>) -> Self {
+        done.map_or_else(Self::Failed, |()| Self::Done)
+    }
+}
+
 impl<F> Told<F> {
     pub const fn as_ref(&self) -> Told<&F> {
         match self {
             Self::Progress { done, total } => Told::Progress { done: *done, total: *total },
             Self::Found(what) => Told::Found(what),
             Self::Over(ending) => Told::Over(*ending),
+        }
+    }
+
+    pub const fn as_mut(&mut self) -> Told<&mut F> {
+        match self {
+            Self::Progress { done, total } => Told::Progress { done: *done, total: *total },
+            Self::Found(what) => Told::Found(what),
+            Self::Over(ending) => Told::Over(*ending),
+        }
+    }
+
+    pub fn map<G>(self, found: impl FnOnce(F) -> G) -> Told<G> {
+        match self {
+            Self::Progress { done, total } => Told::Progress { done, total },
+            Self::Found(what) => Told::Found(found(what)),
+            Self::Over(ending) => Told::Over(ending),
         }
     }
 

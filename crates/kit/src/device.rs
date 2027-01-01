@@ -71,8 +71,8 @@ pub trait Device {
     fn micros(&mut self) -> u32;
 
     /// A key that only this app gets, and only on this device, and the same one each time. What is locked with it can be
-    /// read by nobody who has the card alone. It is wiped by whoever asked for it, as a password is. When the device is
-    /// set up anew there is another one.
+    /// read by nobody who has the card alone. It is wiped by whoever asked for it, as a password is. When the person
+    /// deletes everything on the device there is another one, which a [`KeyMark`](crate::KeyMark) tells.
     fn own_key(&mut self) -> Result<[u8; 32], NoKey> {
         Err(NoKey::Silent)
     }

@@ -57,6 +57,9 @@ pub(crate) enum What {
     /// needed the memory, and hears what came of that. `is_back` is whether Back was pressed meanwhile. It goes to the
     /// screen once that is there, because only the screen knows what is before it.
     GoesOn { came: Option<Came>, is_back: bool },
+    /// The code of the screen that is on did not come yet, and Back was pressed. The part that led there comes again,
+    /// because it knows the way back. `has_failed` is whether that of the screen does not come at all.
+    GoesBack { has_failed: bool },
     /// A program asked for it. Once it is there the program asks again, because nobody keeps a request.
     Asked,
 }
@@ -73,7 +76,7 @@ impl What {
 }
 
 /// A [`Returned`] that is kept: the one place where an [`Answer`] waits for whoever asked.
-#[derive(Stays)]
+#[derive(Clone, Stays)]
 #[allow(clippy::large_enum_variant, reason = "there is one of it, and no heap to put the path in")]
 pub(crate) enum Came {
     Left,
@@ -110,6 +113,8 @@ enum Trouble {
     /// The card has the parts of another firmware, as after an update that did not get to its end.
     OtherVersion,
     Damaged,
+    /// Something that is open has to go there first, and does not fit.
+    Full,
     Other,
 }
 
@@ -131,9 +136,10 @@ impl Loading {
         matches!(self.what, What::Asked)
     }
 
-    /// Whether the last picture is still there.
-    pub(crate) const fn is_silent(&self, now: u32) -> bool {
-        self.waits() && now.wrapping_sub(self.since) < SILENT
+    /// How long the last picture is still there, in milliseconds. None once this has one of its own.
+    pub(crate) const fn silent_for(&self, now: u32) -> Option<u32> {
+        let age = now.wrapping_sub(self.since);
+        if self.waits() && age < SILENT { Some(SILENT - age) } else { None }
     }
 
     /// Whether it is about the card itself, so that it goes on by itself with one that can be read.
@@ -150,6 +156,7 @@ impl Loading {
             (ProblemCode::NotFound, _) => Trouble::Missing,
             (ProblemCode::Unsupported, _) => Trouble::OtherVersion,
             (ProblemCode::Damaged | ProblemCode::Changed, _) => Trouble::Damaged,
+            (ProblemCode::Full, _) => Trouble::Full,
             _ => Trouble::Other,
         })
     }
@@ -176,6 +183,7 @@ impl Loading {
 
     /// `title` is that of the area whose code it is, and `can_leave` is whether Back does without what was there before, and
     /// not only without what was to open.
+    #[inline(never)]
     pub(crate) fn show(
         &self,
         to: &mut Shown<'_>,
@@ -197,6 +205,7 @@ impl Loading {
             Trouble::Missing => ("missing", Icon::SdCard, PART_MISSING, NOT_ON_IT),
             Trouble::OtherVersion => ("other-version", Icon::SdCard, OTHER_VERSION, OF_OTHER_VERSION),
             Trouble::Damaged => ("damaged", Icon::SdCard, PART_DAMAGED, FILE_IS_ON_IT),
+            Trouble::Full => ("full", Icon::SdCard, card::FULL, card::DELETE_FIRST),
             Trouble::Other => ("failed", Icon::Warning, DOES_NOT_OPEN, HAD_PROBLEM),
         };
         let action = self.lead(card, can_repair).map(|lead| match lead {
@@ -219,6 +228,7 @@ impl Loading {
             (Some(ProblemCode::NotFound), READY),
             (Some(ProblemCode::Unsupported), READY),
             (Some(ProblemCode::Damaged), READY),
+            (Some(ProblemCode::Full), READY),
             (Some(ProblemCode::Failed), READY),
         ] {
             give(card, Self { part, failed, what: What::Opens { route: Route::to(area) }, since: 0 });

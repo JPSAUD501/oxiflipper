@@ -58,6 +58,17 @@ pub struct Service<P: 'static> {
 impl Uuid {
     /// The number of the descriptor that holds a [`ReportReference`].
     pub const REPORT_REFERENCE: Self = Self::Short(0x2908);
+    /// The long form of Bluetooth's own numbers, from the Core Specification, Vol 3, Part B, 2.5.1. The short one goes in
+    /// above it.
+    const BASE: u128 = 0x0000_0000_0000_1000_8000_0080_5F9B_34FB;
+
+    /// The same number in one form only. To the other side both are the same service.
+    pub const fn shortest(self) -> Self {
+        match self {
+            Self::Long(long) if (long ^ Self::BASE) & !(0xFFFF << 96) == 0 => Self::Short((long >> 96) as u16),
+            uuid => uuid,
+        }
+    }
 }
 
 impl Properties {
@@ -114,7 +125,7 @@ impl ReportReference {
 
 impl Characteristic {
     /// Itself and its value, what turns its messages on, and what says which report it is.
-    const fn places(&self) -> u8 {
+    pub const fn places(&self) -> u8 {
         2 + self.properties.can_tell() as u8 + self.report.is_some() as u8
     }
 }

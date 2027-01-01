@@ -377,7 +377,7 @@ async fn cable(room: &'static Room) {
         let now = room.device.clock.time();
         if !room.is_in.get() {
             let clock: &dyn Clock = &room.device.clock;
-            while let Some(at) = shell.close(&mut commands, room.device.clock.time()).await {
+            while let Some(at) = shell.close(&mut commands, room.device.clock.time(), &mut || {}).await {
                 clock.until(at).await;
             }
             return;

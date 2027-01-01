@@ -26,17 +26,22 @@ use oxiflipper_header::{Parts, Pin};
 
 use crate::speaker;
 
+pub mod answer;
 pub mod clock_out;
 pub mod converter;
 pub mod door;
 pub mod edges;
 pub mod five_volts;
+pub mod heard;
 pub mod modules;
 pub mod one_wire;
 pub mod owner;
 pub mod pulses;
+pub mod row;
+pub mod samples;
 pub mod scope;
 pub mod serial;
+pub mod spy;
 pub mod wires;
 
 /// Why there is none.
@@ -200,10 +205,15 @@ pub const fn place(pin: Pin) -> u8 {
 
 /// Right now, from an interrupt too. The pin already drives.
 fn set(pin: Pin, level: Level) {
-    let place = place(pin);
-    let port = [pac::GPIOA, pac::GPIOB, pac::GPIOC][usize::from(place / 16)];
+    let (port, number) = port(pin);
     let half = if level == Level::High { 0 } else { 16 };
-    port.bsrr().write_value(pac::gpio::regs::Bsrr(1 << (place % 16 + half)));
+    port.bsrr().write_value(pac::gpio::regs::Bsrr(1 << (number + half)));
+}
+
+/// The port of a pin, and its number there.
+fn port(pin: Pin) -> (pac::gpio::Gpio, u8) {
+    let place = place(pin);
+    ([pac::GPIOA, pac::GPIOB, pac::GPIOC][usize::from(place / 16)], place % 16)
 }
 
 /// A pin that rests again once this is dropped.
@@ -317,6 +327,11 @@ impl Loose<'_> {
     /// For one that already drives.
     pub fn set(&mut self, level: Level) {
         self.wire.set_level(level);
+    }
+
+    /// What it was told to be last, also by a row of pulses.
+    pub fn told(&self) -> Level {
+        self.wire.output_level()
     }
 
     /// What is on it, also while it drives. One that is not what it was told to be is held by somebody stronger. An analog

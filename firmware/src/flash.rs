@@ -102,6 +102,12 @@ fn driver(part: Peri<'_, FLASH>) -> Driver<'_, Blocking> {
     Driver::new_blocking(part, Config::default())
 }
 
+/// The part of a page that this firmware has no other business with, such as the journal of the updater.
+#[allow(dead_code, reason = "nobody tells yet how an update went, but for a trial")]
+pub fn look(page: oxiflipper_rescue::Page, from: usize, into: &mut [u8]) -> Result<(), Torn> {
+    read(page.address() - START + from as u32, into)
+}
+
 /// The pages of the store, to read them. They are where every firmware of ours looks for them, and build.rs sees to it that
 /// memory.x gives them to nobody else.
 #[derive(Clone, Copy)]

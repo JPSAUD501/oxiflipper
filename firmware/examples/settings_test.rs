@@ -82,6 +82,8 @@ mod platform {
     #[allow(dead_code, reason = "nothing is sent here")]
     pub mod region;
     pub mod settings;
+    #[allow(dead_code, reason = "no shell asks for it here")]
+    pub mod trash;
 }
 #[path = "../src/ports"]
 #[allow(dead_code, reason = "this needs only some of it")]
@@ -110,6 +112,7 @@ mod secrets;
 #[path = "../src/semaphore.rs"]
 mod semaphore;
 #[path = "../src/shared.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod shared;
 #[path = "../src/sleep.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
@@ -179,7 +182,7 @@ fn LCD() {
 options! {
     /// That of the area of the computer, whose file both firmwares write.
     struct Remote {
-        name: Text<19> = Text::default() => Both("", ""),
+        name: Text<19> = Text::EMPTY => Both("", ""),
     }
 }
 
@@ -293,8 +296,9 @@ async fn begin(parts: Parts) {
     let desks = platform::card::start(tasks, keeper, &ports::clock::Ticking);
 
     let shell = shell(store);
-    let country = platform::region::start(region);
-    let choices = platform::settings::start(tasks, keeper, desks.settings, store, country);
+    let country: &Country = defmt::unwrap!(cortex_m::singleton!(: Country = Country::new(region)));
+    let choices: &Choices = defmt::unwrap!(cortex_m::singleton!(: Choices = Choices::new(store)));
+    platform::settings::start(tasks, keeper, desks.settings, choices, country);
     tasks.spawn(defmt::unwrap!(run(shell, choices, store, country)));
 }
 

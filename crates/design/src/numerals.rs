@@ -2,6 +2,8 @@
 
 //! Large digits, for the one number a screen is about.
 
+use oxiflipper_quick::{PART, Sums, sums};
+
 use crate::{
     Drawing,
     canvas::{Area, Canvas},
@@ -355,16 +357,37 @@ static WIDTHS: [u8; '°' as usize + 1] = {
     let mut code = 0;
     while code < widths.len() {
         if let Some(drawing) = numeral(code as u8 as char) {
-            widths[code] = (drawing.width() + GAP) as u8;
+            widths[code] = (drawing.width() + GAP) as u8 | if matches!(code as u8, b':' | b' ') { PART } else { 0 };
         }
         code += 1;
     }
     widths
 };
 
+/// The same without the gap after the last one.
+const fn without_gap(width: i32) -> i32 {
+    if width > GAP { width - GAP } else { 0 }
+}
+
 pub fn numerals_width(text: &str) -> i32 {
-    let width_of = |letter: char| WIDTHS.get(letter as usize).map_or(0, |width| i32::from(*width));
-    only_letters(text).map(width_of).sum::<i32>().max(GAP) - GAP
+    Numerals::of(text).width()
+}
+
+/// A number, and how wide it is. Whoever writes it first looks for room, and its digits are counted once for both.
+#[derive(Clone, Copy)]
+pub(crate) struct Numerals<'a> {
+    pub text: &'a str,
+    sums: Sums,
+}
+
+impl<'a> Numerals<'a> {
+    pub fn of(text: &'a str) -> Self {
+        Self { text, sums: sums(text, &WIDTHS) }
+    }
+
+    pub const fn width(&self) -> i32 {
+        without_gap(self.sums.whole)
+    }
 }
 
 /// One number over the words of a screen, as large as there is room for: at twice the size when it can be. When the
@@ -381,8 +404,8 @@ const PARTS: [char; 2] = [':', ' '];
 
 impl Size {
     /// For a number that stays on one line.
-    pub fn on_a_line(text: &str, width: i32, height: i32) -> Self {
-        let (wide, tall) = Self::Double.of(text);
+    pub const fn on_a_line(number: &Numerals<'_>, width: i32, height: i32) -> Self {
+        let (wide, tall) = Self::Double.of(number);
         if wide <= width && tall <= height { Self::Double } else { Self::Plain }
     }
 
@@ -391,89 +414,92 @@ impl Size {
         if let Self::Plain = self { 1 } else { 2 }
     }
 
-    pub fn for_room(text: &str, width: i32, height: i32) -> Self {
-        let fits = |size: &Self| {
-            let (wide, tall) = size.of(text);
+    pub fn for_room(number: &Numerals<'_>, width: i32, height: i32) -> Self {
+        let fits = |size: Self| {
+            let (wide, tall) = size.of(number);
             wide <= width && tall <= height
         };
+        if fits(Self::Double) {
+            Self::Double
         // Three groups in a column are no number any more.
-        let is_pair = text.bytes().filter(|byte| PARTS.contains(&(*byte).into())).count() == 1;
-        let all = [Self::Double, Self::Stacked].into_iter().filter(|size| is_pair || *size != Self::Stacked);
-        all.into_iter().find(fits).unwrap_or(Self::Plain)
+        } else if number.sums.parts == 2 && fits(Self::Stacked) {
+            Self::Stacked
+        } else {
+            Self::Plain
+        }
     }
 
     /// How wide and how tall the number is.
-    pub fn of(self, text: &str) -> (i32, i32) {
+    pub const fn of(self, number: &Numerals<'_>) -> (i32, i32) {
         match self {
-            Self::Plain => (numerals_width(text), NUMERAL_HEIGHT),
-            Self::Double => (2 * numerals_width(text), 2 * NUMERAL_HEIGHT),
-            Self::Stacked => {
-                let widest = text.split(PARTS).map(numerals_width).max().unwrap_or(0);
-                (2 * widest, 4 * NUMERAL_HEIGHT + 2 * GAP)
-            }
+            Self::Plain => (number.width(), NUMERAL_HEIGHT),
+            Self::Double => (2 * number.width(), 2 * NUMERAL_HEIGHT),
+            Self::Stacked => (2 * without_gap(number.sums.widest), 4 * NUMERAL_HEIGHT + 2 * GAP),
         }
     }
 }
 
 impl Canvas<'_> {
     /// Writes a number in this size, around the middle of a place as wide as this one.
-    pub(crate) fn write_number(&mut self, text: &str, size: Size, width: i32, y: i32) {
-        let large = |canvas: &mut Self, text: &str, y| {
-            if canvas.write_double_in_theme(text, width, y) {
-                return;
-            }
-            let mut left = (width - 2 * numerals_width(text)) / 2;
-            for drawing in only_letters(text).map(numeral) {
-                let Some(drawing) = drawing else {
-                    canvas.worsen(Fit::Broken);
-                    continue;
-                };
-                if left < canvas.width() {
-                    canvas.draw_large(drawing, left, y);
-                }
-                left += 2 * (drawing.width() + GAP);
-            }
-        };
+    pub(crate) fn write_number(&mut self, number: &Numerals<'_>, size: Size, width: i32, y: i32) {
         match size {
-            Size::Plain => self.write_numerals_within(text, (width - numerals_width(text)) / 2, y, width),
-            Size::Double => large(self, text, y),
+            Size::Plain => self.write_numerals_within(number, (width - number.width()) / 2, y, width),
+            Size::Double => self.write_double(number, width, y),
             Size::Stacked => {
-                for (part, row) in text.split(PARTS).zip(0..) {
-                    large(self, part, y + row * 2 * (NUMERAL_HEIGHT + GAP));
+                for (part, row) in number.text.split(PARTS).zip(0..) {
+                    self.write_double(&Numerals::of(part), width, y + row * 2 * (NUMERAL_HEIGHT + GAP));
                 }
             }
         }
     }
 
-    /// Writes the digits from this corner. A character with no large form is left out, and breaks the picture.
-    pub fn write_numerals(&mut self, text: &str, x: i32, y: i32) {
-        self.write_numerals_within(text, x, y, 0);
+    fn write_double(&mut self, number: &Numerals<'_>, width: i32, y: i32) {
+        if self.write_double_in_theme(number.text, width, y) {
+            return;
+        }
+        if number.sums.has_unknown {
+            self.worsen(Fit::Broken);
+        }
+        let mut left = (width - 2 * number.width()) / 2;
+        let end = (left + 2 * number.sums.whole).min(self.width());
+        for drawing in only_letters(number.text).filter_map(numeral) {
+            if left >= end {
+                break;
+            }
+            self.draw_large(drawing, left, y);
+            left += 2 * (drawing.width() + GAP);
+        }
     }
 
-    /// The same for digits that are alone in the middle of a place, which has this much room for wider ones.
-    pub(crate) fn write_numerals_within(&mut self, text: &str, x: i32, y: i32, room: i32) {
+    /// The same as [`Self::write_numerals`] for digits that are alone in the middle of a place, which has this much room
+    /// for wider ones.
+    pub(crate) fn write_numerals_within(&mut self, number: &Numerals<'_>, x: i32, y: i32, room: i32) {
+        let text = number.text;
         if self.fits_in_theme(only_letters(text), Face::Numerals, i32::MAX) {
-            let own = numerals_width(text);
+            let own = number.width();
             let room = Room { x: x + own / 2, align: Align::Center, top: y, own, most: room.max(own) };
             if self.write_in_theme(only_letters(text), Face::Numerals, room) {
                 return;
             }
         }
-        let mut left = x;
         let sight = self.columns_in_sight();
-        for character in only_letters(text) {
-            let Some(drawing) = numeral(character) else {
-                self.worsen(Fit::Broken);
-                continue;
-            };
-            if left < sight.end && left + drawing.width() > sight.start {
+        if number.sums.has_unknown {
+            self.worsen(Fit::Broken);
+        }
+        let mut left = x;
+        for drawing in only_letters(text).filter_map(numeral) {
+            // What comes after the last one with a form can be long.
+            if left >= x + number.sums.whole {
+                return;
+            }
+            if left >= sight.end {
+                return self.worsen(Fit::Broken);
+            }
+            if left + drawing.width() > sight.start {
                 self.draw_letter(drawing, left, y);
             } else {
-                // Each of its dots is lost, and so are all that come after it.
+                // Each of its dots is lost.
                 self.worsen(Fit::Broken);
-                if left >= sight.end {
-                    return;
-                }
             }
             left += drawing.width() + GAP;
         }
@@ -481,15 +507,14 @@ impl Canvas<'_> {
 
     /// A number in one of the sizes of one line, hollow: a line around each of its digits. The lines of two of them are
     /// one. They are ours with every theme, because nobody knows the form of others.
-    pub(crate) fn outline_number(&mut self, text: &str, size: Size, x: i32, y: i32) {
+    pub(crate) fn outline_number(&mut self, number: &Numerals<'_>, size: Size, x: i32, y: i32) {
         let times = size.times();
-        let is_whole = text.chars().all(|character| numeral(character).is_some());
-        if !is_whole || x < 0 || x + times * numerals_width(text) > self.width() {
+        if number.sums.has_unknown || x < 0 || x + times * number.width() > self.width() {
             self.worsen(Fit::Broken);
         }
         for ink in [Ink::Dark, Ink::Clear] {
             let mut left = x;
-            for drawing in text.chars().filter_map(numeral) {
+            for drawing in only_letters(number.text).filter_map(numeral) {
                 for (column, row) in drawing.dots() {
                     let dot = Area::new(left + times * column, y + times * row, times, times);
                     if ink == Ink::Dark {

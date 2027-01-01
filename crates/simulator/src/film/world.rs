@@ -220,12 +220,7 @@ impl Room {
             (Work::Files(work), Some(Held::Files(held))) => {
                 let tell = running.tell();
                 let worker = files::Worker { card: desk, images: Some(&self.images), clock, stop, tell: &tell };
-                match part {
-                    0 => worker.look(&work, held).await,
-                    1 => worker.run_errand(&work, held, permit.as_ref()).await,
-                    2 => worker.run_job(&work, permit.as_ref()).await,
-                    _ => worker.run_unpacking(&work, permit.as_ref(), &mut memory.window).await,
-                }
+                worker.run(part, &work, held, permit.as_ref(), Some(&mut memory.window)).await
             }
             (Work::Subghz(work), Some(Held::Subghz(held))) => {
                 let changes = running.changes();
@@ -263,20 +258,21 @@ impl Room {
                     2 => infrared::run_universal(&work, ports, held, stop, &tell).await,
                     3 => infrared::run_editing(&work, ports, held, stop, &tell).await,
                     4 => infrared::run_saving(&work, ports, held, stop, &tell).await,
+                    6 => infrared::run_collecting(&work, ports, held, stop, &tell).await,
                     _ => infrared::run_agent(&work, ports, held, stop, &tell).await,
                 }
             }
             (Work::Rfid(work), _) => {
                 let (files, coil, tell) = (Files::new(desk), &mut self.device.coil.clone(), running.tell());
                 let ports = rfid::Ports { files, coil, clock, random, permit: permit.as_ref() };
-                ended(rfid::work(&work, ports, stop, &tell).await)
+                ended(rfid::work(part, &work, ports, stop, &tell).await)
             }
             (Work::Ibutton(work), _) => {
                 let mut contact = self.device.contacts.clone();
                 let shelf = &mut memory.shelf;
                 let mut bench = ibutton::Bench { contact: &mut contact, files: Files::new(desk), clock, shelf };
                 let (opening, permit) = (order.place.opening, permit.as_ref());
-                bench.run(&work, opening, permit, stop, &running.tell()).await
+                bench.run_part(part, &work, opening, permit, stop, &running.tell()).await
             }
             (Work::Badusb(work), Some(Held::Badusb(held))) => {
                 let (files, tell) = (Files::new(desk), running.tell());
@@ -294,7 +290,8 @@ impl Room {
             }
             (Work::Look(work), _) => {
                 let (files, bench) = (&mut Files::new(desk), &mut memory.bench);
-                let tools = look::Tools { files, bench, backlight: &self.device.backlight, wardrobe: &self.wardrobe };
+                let tools =
+                    look::Tools { files, bench, backlight: &self.device.backlight, fitting: self.wardrobe.fitting() };
                 let tell = running.tell();
                 let done = stop.race(|| look::work(&work, permit.as_ref(), tools, &tell)).await;
                 done.map_or(Ending::Stopped, ended)
@@ -548,7 +545,7 @@ impl<'r> World<'r> {
             self.tell(number, shell);
             let changed = shell.change(number).and_then(|order| {
                 let part = order.work.part.part;
-                shell.whole(order).map(|order| Todo { order, part, held: None })
+                shell.whole(order).ok().map(|order| Todo { order, part, held: None })
             });
             return changed.is_some_and(|todo| jobs.change(number, todo));
         }
@@ -561,9 +558,12 @@ impl<'r> World<'r> {
     fn start(&mut self, order: Order<Ticket>, shell: &mut Shell) -> bool {
         let part = order.work.part.part;
         let number = order.number;
-        let Some(order) = shell.whole(order) else {
-            shell.tell(number, Told::Over(Ending::Stopped));
-            return true;
+        let order = match shell.whole(order) {
+            Ok(order) => order,
+            Err(ending) => {
+                shell.tell(number, Told::Over(ending));
+                return true;
+            }
         };
         if !matches!(
             order.work,

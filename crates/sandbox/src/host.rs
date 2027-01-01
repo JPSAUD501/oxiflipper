@@ -7,16 +7,17 @@ use core::{
 
 use embassy_futures::select::{Either, Either3, select, select3};
 use oxiflipper_calls::{Answer, Did, Event, LONGEST_NAME};
-use oxiflipper_design::{Line, free_name, is_same_name};
+use oxiflipper_design::{Line, Turn, free_name, is_same_name};
 use oxiflipper_kit::{
-    Battery, Clock, Device, End as Typing, Entry, Naming, Next as Opens, Right, SAMPLES, Sound, Trouble, Typed, Units,
-    bluetooth::Name, file_named, name_of, shipped_name,
+    Battery, Clock, Device, End as Typing, Entry, Language, Naming, Next as Opens, Right, SAMPLES, Sound, Trouble,
+    Typed, Units, bluetooth::Name, file_named, name_of, shipped_name,
 };
 
 use crate::{
     apart::apart,
     ask::{Given, Kind, Refused, bytes_of},
     cage::Cage,
+    drivers::Drivers,
     files::Home,
     guest::{End, Guest, Now},
     secrets::Slots,
@@ -36,6 +37,21 @@ pub trait World {
     /// What the device is called.
     fn name(&self) -> Name<LONGEST_NAME>;
     fn naming(&self) -> Naming;
+
+    /// All of that at once, for an app that is told something.
+    fn now(&self, language: Language, turn: Turn) -> Now {
+        Now {
+            time: self.time(),
+            language,
+            units: self.units(),
+            name: self.name(),
+            turn,
+            clock: self.clock(),
+            battery: self.battery(),
+            naming: self.naming(),
+        }
+    }
+
     fn until(&self, time: u32) -> impl Future<Output = ()>;
     /// Comes back when a stream needs the next samples, with its number.
     fn hungry(&self) -> impl Future<Output = u32>;
@@ -56,8 +72,8 @@ pub trait World {
 ///
 /// `file` is what the person opened it with, and `random` where its numbers start. What comes back is what the app wants to
 /// have opened after it, with its whole path: a file that it may read itself, and that may be gone.
-pub async fn run<C: Cage, S: Sound, D: Device + Slots>(
-    guest: &mut Guest<'_, C, Home<'_>, S, D>,
+pub async fn run<C: Cage, S: Sound, D: Device + Slots, H: Drivers>(
+    guest: &mut Guest<'_, C, Home<'_>, S, D, H>,
     visit: &Visit<'_>,
     world: &impl World,
     file: Option<&str>,
@@ -75,8 +91,8 @@ pub async fn run<C: Cage, S: Sound, D: Device + Slots>(
     end
 }
 
-struct Host<'a, 's, 'c, 'w, C, S, D, W> {
-    guest: &'a mut Guest<'s, C, Home<'c>, S, D>,
+struct Host<'a, 's, 'c, 'w, C, S, D, H, W> {
+    guest: &'a mut Guest<'s, C, Home<'c>, S, D, H>,
     visit: &'a Visit<'w>,
     world: &'a W,
     lit: Cell<u32>,
@@ -96,7 +112,7 @@ enum Due {
     Time,
 }
 
-impl<C: Cage, S: Sound, D: Device + Slots, W: World> Host<'_, '_, '_, '_, C, S, D, W> {
+impl<C: Cage, S: Sound, D: Device + Slots, H: Drivers, W: World> Host<'_, '_, '_, '_, C, S, D, H, W> {
     async fn run(mut self, file: Option<&str>, random: u32) -> Result<Option<Opens>, End> {
         let mut next = self.tell(Event::Open { file, random }, From::Itself).await?;
         loop {
@@ -177,17 +193,8 @@ impl<C: Cage, S: Sound, D: Device + Slots, W: World> Host<'_, '_, '_, '_, C, S, 
     }
 
     fn now(&self) -> Now {
-        let ((language, turn), world) = (self.visit.seen(), self.world);
-        Now {
-            time: world.time(),
-            language,
-            units: world.units(),
-            name: world.name(),
-            turn,
-            clock: world.clock(),
-            battery: world.battery(),
-            naming: world.naming(),
-        }
+        let (language, turn) = self.visit.seen();
+        self.world.now(language, turn)
     }
 
     async fn tell(&mut self, event: Event<'_>, from: From) -> Result<Next, End> {

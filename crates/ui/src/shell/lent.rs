@@ -253,6 +253,12 @@ impl<A: App> Shell<A> {
         }
     }
 
+    /// When [`Self::go_on_lent`] has something to do, in milliseconds, while no key is down.
+    pub(super) fn lent_is_read_in(&self) -> Option<u32> {
+        let lent = self.lent.as_ref().filter(|lent| !lent.is_read && self.is_lent_in_front())?;
+        Some(READ.saturating_sub(self.now.wrapping_sub(lent.since)))
+    }
+
     pub(super) fn go_on_lent(&mut self) {
         let (is_in_front, now) = (self.is_lent_in_front(), self.now);
         let Some(lent) = &mut self.lent else { return };
@@ -272,6 +278,7 @@ impl<A: App> Shell<A> {
         }
     }
 
+    #[inline(never)]
     pub(super) fn show_lent(&self, eye: &mut dyn Eye, lent: &Lent<A::Picture>) {
         let say = |words: Both| words.of(self.settings.language);
         let title: Label<'_> =
@@ -285,6 +292,7 @@ impl<A: App> Shell<A> {
             ActorWay::Bluetooth => Icon::Bluetooth,
             ActorWay::Header => Icon::Pins,
             ActorWay::Usb | ActorWay::Simulator => Icon::Usb,
+            ActorWay::App => Icon::App,
         });
         let message = Message { picture, heading: say(HAS_IT), body: say(COMES_HERE), progress: None };
         let view = View { back: Some(say(TAKE_BACK)), ..View::new(title, Content::Message(message)) };
@@ -298,6 +306,7 @@ const fn nameless(way: ActorWay) -> Both {
         ActorWay::Bluetooth => Both("By Bluetooth", "Por Bluetooth"),
         ActorWay::Header => Both("A module", "Um módulo"),
         ActorWay::Usb | ActorWay::Simulator => Both("By cable", "Pelo cabo"),
+        ActorWay::App => Both("An app", "Um app"),
     }
 }
 

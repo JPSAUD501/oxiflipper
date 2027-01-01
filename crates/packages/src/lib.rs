@@ -19,7 +19,7 @@ mod own;
 mod package;
 pub mod words;
 
-pub use after::{Settings, settle};
+pub use after::{Settings, told, untold};
 pub use card::{OnCard, beside, is_file, kilobytes, path};
 pub use hand::{Asker, Ports, Word, is_too_low, leave_word, restart};
 pub use install::{Against, Agreed, Parts, Stayed, Weighed, Yes, hand_over, too_low, weigh};

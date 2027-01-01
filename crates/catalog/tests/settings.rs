@@ -628,8 +628,8 @@ fn a_program_changes_all_but_what_only_the_person_may() {
     port.device.shell.each_setting(&mut |group, setting| {
         let other = match setting.kind {
             Kind::Switch => if setting.now == "on" { "off" } else { "on" }.to_owned(),
-            Kind::Choice(give) => {
-                let mut keys = (0..).map_while(give).map(|(key, _)| key);
+            Kind::Choice(names) => {
+                let mut keys = names.iter().map(|(key, _)| *key);
                 keys.find(|key| *key != setting.now).expect("there are two").to_owned()
             }
             Kind::Number { least, most, .. } => {

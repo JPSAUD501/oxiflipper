@@ -3,7 +3,8 @@
 use core::array;
 use core::cell::{Cell, RefCell};
 use core::future::poll_fn;
-use core::task::{Context, Poll};
+use core::pin::pin;
+use core::task::{Context, Poll, ready};
 
 use oxiflipper_ports::WakerSlot;
 
@@ -59,9 +60,8 @@ struct Facts<F, const FACTS: usize> {
 
 impl<F, const FACTS: usize> Board<F, FACTS> {
     pub fn new() -> Self {
-        const { assert!(FACTS > 0, "a job could not tell anything") };
         Self {
-            facts: RefCell::new(Facts { kept: array::from_fn(|_| None), first: 0 }),
+            facts: RefCell::new(Facts::new()),
             progress: Cell::new(None),
             room: WakerSlot::new(),
             reader: WakerSlot::new(),
@@ -81,6 +81,11 @@ impl<F, const FACTS: usize> Board<F, FACTS> {
 }
 
 impl<F, const FACTS: usize> Facts<F, FACTS> {
+    fn new() -> Self {
+        const { assert!(FACTS > 0, "a job could not tell anything") };
+        Self { kept: array::from_fn(|_| None), first: 0 }
+    }
+
     fn take(&mut self) -> Option<F> {
         let fact = self.kept[self.first].take()?;
         self.first = (self.first + 1) % FACTS;
@@ -103,7 +108,9 @@ pub struct Tell<'r, F> {
     board: &'r dyn Hears<F>,
 }
 
-pub(crate) trait Hears<F> {
+/// Where a job tells it. A platform that keeps what was found somewhere else has its own in front of the runner's.
+pub trait Hears<F> {
+    /// It takes the fact once there is room for it, and wakes whoever asked as soon as there may be.
     fn poll_fact(&self, cx: &mut Context<'_>, fact: &mut Option<F>) -> Poll<()>;
     fn progress(&self, progress: Progress);
 }
@@ -127,7 +134,7 @@ impl<A, F: Into<A>, const FACTS: usize> Hears<F> for Board<A, FACTS> {
 }
 
 impl<'r, F> Tell<'r, F> {
-    pub(crate) fn new(board: &'r dyn Hears<F>) -> Self {
+    pub fn new(board: &'r dyn Hears<F>) -> Self {
         Self { board }
     }
 
@@ -136,11 +143,69 @@ impl<'r, F> Tell<'r, F> {
     /// It is no `async fn`, because one keeps what it was given beside what it made of it, and a fact is large.
     pub fn fact(&self, fact: F) -> impl Future<Output = ()> {
         let mut fact = Some(fact);
-        poll_fn(move |cx| self.board.poll_fact(cx, &mut fact))
+        poll_fn(move |cx| self.poll_fact(cx, &mut fact))
+    }
+
+    /// See [`Hears::poll_fact`].
+    pub fn poll_fact(&self, cx: &mut Context<'_>, fact: &mut Option<F>) -> Poll<()> {
+        self.board.poll_fact(cx, fact)
     }
 
     /// Tells how far it is. `total` is zero when nobody knows.
     pub fn progress(&self, done: u32, total: u32) {
         self.board.progress(Progress { done, total });
+    }
+}
+
+/// For a work that has no way to wait where it finds something, such as in the middle of a list. There is room for `FACTS`
+/// things, and that has to be the most that it finds before it waits for anything.
+pub struct Outbox<F, const FACTS: usize>(RefCell<Facts<F, FACTS>>);
+
+impl<F, const FACTS: usize> Default for Outbox<F, FACTS> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<F, const FACTS: usize> Outbox<F, FACTS> {
+    pub fn new() -> Self {
+        Self(RefCell::new(Facts::new()))
+    }
+
+    pub fn put(&self, fact: F) {
+        let mut facts = self.0.borrow_mut();
+        let room = facts.room();
+        debug_assert!(room.is_some(), "a work found more than {FACTS} things at once");
+        if let Some(room) = room {
+            *room = Some(fact);
+        }
+    }
+
+    /// Does the work, and tells all that it puts in here. The work goes on once somebody had room for the last of it.
+    pub async fn empty_into<J: Future>(&self, tell: &Tell<'_, F>, work: J) -> J::Output {
+        let (mut work, mut fact, mut done) = (pin!(work), None, None);
+        poll_fn(|cx| {
+            loop {
+                if fact.is_none() {
+                    fact = self.0.borrow_mut().take();
+                }
+                if fact.is_some() {
+                    ready!(tell.board.poll_fact(cx, &mut fact));
+                } else if let Some(done) = done.take() {
+                    return Poll::Ready(done);
+                } else {
+                    match work.as_mut().poll(cx) {
+                        Poll::Ready(output) => done = Some(output),
+                        Poll::Pending => {
+                            fact = self.0.borrow_mut().take();
+                            if fact.is_none() {
+                                return Poll::Pending;
+                            }
+                        }
+                    }
+                }
+            }
+        })
+        .await
     }
 }

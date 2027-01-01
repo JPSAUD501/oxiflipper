@@ -18,8 +18,8 @@
 //! that write or lock a key, are not there on purpose, so nobody can send them.
 //!
 //! Around it is what one owner in the firmware needs to give the radio to one after the other: a [`Table`] of who wants
-//! what, a [`Shelf`] with the pairings of each of the devices that others take the Flipper for, a [`Roster`] of who
-//! paired, and the beacon that was [left on](LeftOn). The order is always the same: end what there is,
+//! what, a [`Shelf`] with the pairings of each of the devices that others take the Flipper for, and of each app, a
+//! [`Roster`] of who paired, and the beacon that was [left on](LeftOn). The order is always the same: end what there is,
 //! [open](Shelf::open) the book of the next, and begin that.
 //!
 //! These are on purpose not as upstream has them:
@@ -37,8 +37,10 @@
 mod code;
 mod event;
 mod host;
+mod layout;
 mod left_on;
 mod packet;
+mod pieces;
 mod roles;
 mod roster;
 mod setup;
@@ -51,9 +53,11 @@ pub mod system;
 pub use code::Code;
 pub use event::{Device, Devices};
 pub use host::{Host, LocalVersion, News, Why};
+pub use layout::Layout;
 pub use left_on::LeftOn;
 pub use packet::Packet;
-pub use roles::{BeaconOf, Claim, Me, Table, Taken, Use, Wish};
+pub use pieces::{Head, Joined, Joiner};
+pub use roles::{AppFolder, AppRole, AppUse, BeaconOf, Claim, Me, Table, Taken, Use, Wish};
 pub use roster::{Known, Roster};
 pub use setup::{About, Refusal, Role};
 pub use shelf::{Book, START, Sheet, Shelf, Trouble};

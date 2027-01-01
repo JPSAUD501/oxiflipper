@@ -52,6 +52,13 @@ pub trait Coil {
     /// Ready when all of the gaps that were given have gone out, with the field left on.
     fn poll_written(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Late>>;
 
+    /// Gets ready to turn the coil on and off with no wave of its own: in a high pulse of [`poll_write`](Coil::poll_write)
+    /// a current goes through it, and in a low one none. After the last pulse it is off, and also when the pulses came
+    /// too late. False when the driver cannot. How long a current may go on is for the caller to see to.
+    fn start_bare(&mut self) -> bool {
+        false
+    }
+
     /// Keeps the field as it is after a write, and starts to capture a card, so a read-back follows a write without the
     /// field dropping.
     fn read_on(&mut self);
@@ -65,6 +72,12 @@ pub trait Coil {
 
     /// Whether a reader's field is felt, waking the one who asked when that is other than `known`.
     fn poll_reader(&mut self, cx: &mut Context<'_>, known: bool) -> Poll<bool>;
+
+    /// How many Hz the field has that [`poll_reader`](Coil::poll_reader) said is there, as of its last look. None when
+    /// there is no field, and from a driver that cannot tell.
+    fn frequency(&self) -> Option<u32> {
+        None
+    }
 
     /// Stops at once, turns the field off, and stops being a card.
     fn rest(&mut self);
@@ -107,6 +120,11 @@ impl<'p> Blanking<'p> {
         Self { coil, is_reading: false }
     }
 
+    /// Without a field: see [`Coil::start_bare`]. Nobody can be heard after it.
+    pub fn bare(coil: &'p mut dyn Coil, _permit: &'p impl Permit) -> Option<Self> {
+        coil.start_bare().then_some(Self { coil, is_reading: false })
+    }
+
     /// Writes all of the gaps. They are an iterator, because no write has to fit in memory.
     pub async fn write(&mut self, gaps: &mut impl Iterator<Item = Pulse>) -> Result<(), Late> {
         let mut buffer = [Pulse::low(0); PIECE];
@@ -135,6 +153,34 @@ impl<'p> Blanking<'p> {
 }
 
 impl Drop for Blanking<'_> {
+    fn drop(&mut self) {
+        self.coil.rest();
+    }
+}
+
+/// Feels for the field of a reader until it is dropped, and never loads it.
+pub struct Watching<'p> {
+    coil: &'p mut dyn Coil,
+}
+
+impl<'p> Watching<'p> {
+    pub fn new(coil: &'p mut dyn Coil) -> Self {
+        coil.start_load();
+        Self { coil }
+    }
+
+    /// Whether a reader's field is felt, waking when that is other than `known`.
+    pub async fn reader(&mut self, known: bool) -> bool {
+        poll_fn(|cx| self.coil.poll_reader(cx, known)).await
+    }
+
+    /// See [`Coil::frequency`].
+    pub fn frequency(&self) -> Option<u32> {
+        self.coil.frequency()
+    }
+}
+
+impl Drop for Watching<'_> {
     fn drop(&mut self) {
         self.coil.rest();
     }

@@ -24,7 +24,7 @@ use oxiflipper_modules::{ALIGN, Bytes, Listed, Manifest, Refusal, read};
 use oxiflipper_script::{Classes, Code, Fault, FileDoor, Language, Loaded, Object, Part, ScriptDoor, shrink};
 
 use crate::{
-    arena::{Arena, Block},
+    arena::{Arena, Block, Noted},
     loader::{panicked, read_code},
 };
 
@@ -41,13 +41,13 @@ fn find<'m>(manifest: &'m Manifest, name: &str) -> Option<&'m Listed> {
 }
 
 /// Reads a module of this build into a place that somebody has, and keeps. What was there before is gone, also when the
-/// file is refused. It gives the module, and what is left of the place behind it.
+/// file is refused. It gives the module, what is left of the place behind it, and what says in a crash that it is there.
 async fn load<'b, B: Bytes>(
     place: &'b mut Block<'_>,
-    manifest: &Manifest,
+    manifest: &'static Manifest,
     name: &str,
     file: &mut B,
-) -> Result<(&'b Head, &'b mut [u8]), Refusal<B::Error>> {
+) -> Result<(&'b Head, &'b mut [u8], Noted), Refusal<B::Error>> {
     let listed = find(manifest, name).ok_or(Refusal::Unknown)?;
     let start = place.start();
     let (module, rest) = place.bytes().split_at_mut_checked(listed.room()).ok_or(Refusal::NoRoom)?;
@@ -56,7 +56,7 @@ async fn load<'b, B: Bytes>(
     // is a `Head`. A block starts at a multiple of `ALIGN`, and these bytes are borrowed for as long as the head.
     let head = unsafe { NonNull::from(module).cast::<Head>().as_ref() };
     head.tell_panics_to(panicked);
-    Ok((head, rest))
+    Ok((head, rest, Noted::new(listed, start.addr().get() as u32)))
 }
 
 /// The module that reads files in a language.
@@ -74,7 +74,7 @@ pub struct Engine<'a> {
     place: Block<'a>,
     loaded: Loaded,
     /// Where that code is.
-    codes: [Option<Block<'a>>; Code::COUNT],
+    codes: [Option<(Noted, Block<'a>)>; Code::COUNT],
 }
 
 /// The half that reads files. It goes when this is dropped, and what it read is in the block.
@@ -82,6 +82,7 @@ pub struct Reader<'e> {
     half: script::Reader,
     block: &'e mut [u8],
     scratch: &'e mut [u8],
+    _noted: Noted,
 }
 
 /// The half that runs them.
@@ -89,6 +90,7 @@ pub struct Runner<'e> {
     half: script::Runner,
     block: &'e mut [u8],
     loaded: Loaded,
+    _noted: Noted,
 }
 
 impl<'a> Engine<'a> {
@@ -107,9 +109,13 @@ impl<'a> Engine<'a> {
         Some(Self { manifest, block, place, loaded: Loaded::NONE, codes: [const { None }; Code::COUNT] })
     }
 
-    /// The bytes that the script has.
+    /// What the script has, as it goes to the card and comes back.
+    pub fn block(&mut self) -> &mut [u8] {
+        self.block.bytes()
+    }
+
     pub fn size(&mut self) -> usize {
-        self.block.bytes().len()
+        self.block().len()
     }
 
     /// Takes the end of its block from the script, which is a gap for something else after this. It says whether it did:
@@ -130,16 +136,16 @@ impl<'a> Engine<'a> {
         language: Language,
         file: &mut B,
     ) -> Result<Reader<'_>, Refusal<B::Error>> {
-        let (head, scratch) = load(&mut self.place, self.manifest, reader_for(language), file).await?;
+        let (head, scratch, noted) = load(&mut self.place, self.manifest, reader_for(language), file).await?;
         let Brings::Reader(half) = head.brings else { return Err(Refusal::Unknown) };
-        Ok(Reader { half, block: self.block.bytes(), scratch })
+        Ok(Reader { half, block: self.block.bytes(), scratch, _noted: noted })
     }
 
     /// Puts the half that runs in its place. If that fails, the script is as it was.
     pub async fn runner<B: Bytes>(&mut self, file: &mut B) -> Result<Runner<'_>, Refusal<B::Error>> {
-        let (head, _) = load(&mut self.place, self.manifest, RUNNER, file).await?;
+        let (head, _, noted) = load(&mut self.place, self.manifest, RUNNER, file).await?;
         let Brings::Runner(half) = head.brings else { return Err(Refusal::Unknown) };
-        Ok(Runner { half, block: self.block.bytes(), loaded: self.loaded })
+        Ok(Runner { half, block: self.block.bytes(), loaded: self.loaded, _noted: noted })
     }
 
     /// Loads the code that the script needs, and keeps it. When there is no gap for it, the block gets smaller by so much.
@@ -153,7 +159,7 @@ impl<'a> Engine<'a> {
             self.shrink(left);
         }
         let mut block = arena.block(layout).ok_or(Refusal::NoRoom)?;
-        let (head, _) = load(&mut block, self.manifest, code.module(), file).await?;
+        let (head, _, noted) = load(&mut block, self.manifest, code.module(), file).await?;
         match (code, head.brings) {
             (Code::Expressions, Brings::Natives(brought)) => self.loaded.expressions = Some(brought),
             (Code::Tables, Brings::Natives(brought)) => self.loaded.tables = Some(brought),
@@ -161,7 +167,7 @@ impl<'a> Engine<'a> {
             (Code::Curves, Brings::Curves(brought)) => self.loaded.curves = Some(brought),
             _ => return Err(Refusal::Unknown),
         }
-        self.codes[code as usize] = Some(block);
+        self.codes[code as usize] = Some((noted, block));
         Ok(())
     }
 }

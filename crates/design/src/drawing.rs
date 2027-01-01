@@ -54,18 +54,6 @@ impl<'a> Drawing<'a> {
         // What a file has after the end of a row is no part of it.
         dots & (1_u32.checked_shl((self.width() - x) as u32).unwrap_or(0).wrapping_sub(1))
     }
-
-    /// The dots of each row, eight by eight: where they start, and the first one in the lowest bit.
-    pub(crate) fn rows(&self) -> impl Iterator<Item = impl Iterator<Item = (i32, u16)>> {
-        let width = self.width;
-        self.bits.chunks_exact(width.div_ceil(8)).map(move |row| {
-            row.iter().zip((0..width).step_by(8)).map(move |(byte, from)| {
-                // What a file has after the end of a row is no part of it.
-                let rest = (width - from).min(8);
-                (from as i32, u16::from(*byte) & ((1 << rest) - 1))
-            })
-        })
-    }
 }
 
 /// One bit per dot, each row starting on a byte.

@@ -59,9 +59,5 @@ pub async fn work(
     );
     let Lent { files, random, permit } = lent;
     let ports = Ports { files, coil: &mut coil, clock: &Ticking, random, permit };
-    match part {
-        0 => area::work(work, ports, stop, tell).await,
-        1 => area::work_copying(work, ports, stop, tell).await,
-        _ => area::work_tools(work, ports, stop, tell).await,
-    }
+    area::work(part, work, ports, stop, tell).await
 }

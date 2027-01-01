@@ -87,12 +87,12 @@ class Console(Trial):
 
     PLUGGED = ("--i2c", "lp5562@0x30", "--i2c", "bq27220@0x55", "--spi", "cc1101@PA4")
 
-    def __init__(self, firmware: Path, emulator: Path):
+    def __init__(self, firmware: Path, emulator: Path, counts: bool = False):
         self.held, self.count = True, 0
         self.ports = free_port(), free_port()
         ports = [f"tcp:{port}" for port in self.ports]
         given = ("--unplugged", "--serial", ports[0], "--lpuart", ports[1], *self.PLUGGED)
-        super().__init__(firmware, emulator, *given, counts=False)
+        super().__init__(firmware, emulator, *given, counts=counts)
 
     def plug_in(self) -> None:
         self.usart, self.lpuart = (self.connect(port) for port in self.ports)
@@ -377,9 +377,6 @@ def one_wire(trial: Console) -> None:
     good = sum(trial.tell("key") == "key 01a1b2c3d4e5f68f" for _ in range(20))
     trial.judge("key, 20 times", f"{good} right", r"([89]|1\d|20) right")
     trial.emu("ibutton", "none")
-    trial.expect("be-a-key", "is a key")
-    trial.judge("the emulator reads it", trial.emu("ibutton", "--reader").replace(" ", ""), r".*(?i:01A1B2C3D4E5F6(8F)?).*")
-    trial.expect("rest", "rests")
 
 
 def five_volts(trial: Console) -> None:

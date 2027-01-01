@@ -62,6 +62,7 @@ cargo firmware-lint                             # clippy for the chip
 cargo device-lint                               # the same, for the crates that run there: a new one joins the list in .cargo/config.toml
 cargo firmware                                  # links only if it fits beside the radio stack
 cargo budget                                    # what it takes, and that no part from the card is too large
+cargo budget --whole --since firmware/whole.json    # that the finished firmware did not grow
 cargo modules --example module_test             # what is loaded from the card, and a firmware that loads it
 cargo screens && cargo gallery && cargo brand   # must leave no difference in git
 cargo dolphin                                   # the same, for the dolphin that moves and its theme
@@ -112,7 +113,7 @@ Most code changes need no change to the docs. Agents can read the code. But when
 
 ## Where code lives
 
-- `crates/design` - the design system: letters, icons, every piece of a screen, what a touch of a key means, and the signals of light, vibration and sound. No dependencies but `crates/stays`.
+- `crates/design` - the design system: letters, icons, every piece of a screen, what a touch of a key means, and the signals of light, vibration and sound. No dependencies but `crates/stays` and `crates/quick`, its innermost loops, which the firmware makes quick and not small.
 - `areas/*` - one crate for each thing that a person uses the device for, with its screens, its words, its settings and what a program can ask of it. No hardware ([How to add one](docs/architecture/areas.md)).
 - `crates/catalog` - the registry: one line for each area.
 - `crates/ui` - what an area is, and the shell they all run in: keys and time go in, frames, signals and work to do come out. It knows no hardware.

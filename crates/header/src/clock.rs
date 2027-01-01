@@ -77,6 +77,13 @@ pub enum Divider {
     Sixteen,
 }
 
+/// The clock that comes nearest to so many hertz.
+pub fn nearest(hertz: u32) -> (Source, Divider) {
+    let all = Source::ALL.into_iter().flat_map(|source| Divider::ALL.map(|divider| (source, divider)));
+    all.min_by_key(|(source, divider)| (source.hertz() / divider.by()).abs_diff(hertz))
+        .unwrap_or((Source::Crystal, Divider::One))
+}
+
 impl Divider {
     pub const ALL: [Self; 5] = [Self::One, Self::Two, Self::Four, Self::Eight, Self::Sixteen];
 

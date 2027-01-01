@@ -7,7 +7,8 @@ use std::task::{Context, Poll};
 
 use oxiflipper_design::Text;
 use oxiflipper_ports::mods::{
-    About, Among, Answer, Ask, Installed, Key, Listed, Right, Rights, Shelf, Trouble, Trust, Which, Wiring, is_for,
+    About, Among, Answer, Ask, Installed, Key, Listed, Next, Right, Rights, Shelf, Trouble, Trust, Which, Wiring,
+    is_for,
 };
 
 use crate::Card;
@@ -21,6 +22,8 @@ struct Inside {
     items: RefCell<Vec<Item>>,
     opened: RefCell<Vec<String>>,
     trashed: RefCell<Vec<String>>,
+    /// What the next one that closes leads to.
+    next: RefCell<Option<Next>>,
 }
 
 struct Item {
@@ -37,6 +40,7 @@ impl Mods {
             items: RefCell::default(),
             opened: RefCell::default(),
             trashed: RefCell::default(),
+            next: RefCell::default(),
         }))
     }
 
@@ -66,6 +70,20 @@ impl Mods {
     /// When there are not so many.
     pub fn at<T>(&self, at: usize, with: impl FnOnce(&mut About) -> T) -> T {
         with(&mut self.0.items.borrow_mut()[at].about)
+    }
+
+    /// Somebody takes this one off the card.
+    ///
+    /// # Panics
+    ///
+    /// When there are not so many.
+    pub fn remove(&self, at: usize) {
+        self.0.items.borrow_mut().remove(at);
+    }
+
+    /// The next one that closes leads to this.
+    pub fn leads_to(&self, next: Next) {
+        self.0.next.replace(Some(next));
     }
 
     /// The names of those that were opened, one after the other, each with the file that it was given.
@@ -127,7 +145,7 @@ impl Mods {
                 show(items.iter().find(is_it).ok_or(Trouble::NotFound)?.about.clone());
                 Ok(Answer::Done)
             }
-            Ask::Trust(key) => self.change(key, |about| about.trust = Trust::Accepted).map(|()| Answer::Done),
+            Ask::Trust { key, .. } => self.change(key, |about| about.trust = Trust::Accepted).map(|()| Answer::Done),
             Ask::Allow { key, right, is_allowed } => {
                 self.change(key, |about| about.rights.set(*right, *is_allowed)).map(|()| Answer::Done)
             }
@@ -135,8 +153,9 @@ impl Mods {
                 let mut name = self.change(key, |about| about.name.as_str().to_owned())?;
                 name.extend(file.iter().flat_map(|file| [" with ", file]));
                 self.0.opened.borrow_mut().push(name);
-                Ok(Answer::Done)
+                Ok(self.0.next.take().map_or(Answer::Done, Answer::Next))
             }
+            Ask::Explain { .. } => Ok(Answer::Done),
             Ask::Install { from, folder, is_unsigned, progress } => {
                 let path = from.trim_start_matches("/ext/");
                 self.0.card.file(path).ok_or(Trouble::NotFound)?;
@@ -179,6 +198,7 @@ fn item(folder: &str, name: &str) -> Item {
         trust: Trust::Checked,
         bytes: 2048,
         file_bytes: None,
+        folder: Text::default(),
         rights,
         wiring: Wiring::default(),
         transmits: false,
@@ -188,6 +208,7 @@ fn item(folder: &str, name: &str) -> Item {
         license: Text::of("MIT"),
         path: Text::from_format(format_args!("/ext/apps/{folder}/{name}.oxi")),
         refused: None,
+        before: None,
     };
     Item { folder: folder.into(), about, files: Vec::new() }
 }

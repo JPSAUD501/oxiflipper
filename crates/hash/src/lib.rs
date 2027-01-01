@@ -60,13 +60,21 @@ impl Sha256 {
     }
 
     pub fn update(&mut self, bytes: &[u8]) {
-        for byte in bytes {
-            self.block[self.length % 64] = *byte;
-            self.length += 1;
-            if self.length.is_multiple_of(64) {
-                self.compress();
+        let mut bytes = bytes;
+        let begun = self.length % 64;
+        self.length += bytes.len();
+        if begun > 0 {
+            let (now, rest) = bytes.split_at(bytes.len().min(64 - begun));
+            self.block[begun..begun + now.len()].copy_from_slice(now);
+            bytes = rest;
+            if begun + now.len() < 64 {
+                return;
             }
+            compress(&mut self.state, &self.block);
         }
+        let (blocks, rest) = bytes.as_chunks();
+        blocks.iter().for_each(|block| compress(&mut self.state, block));
+        self.block[..rest.len()].copy_from_slice(rest);
     }
 
     pub fn finish(mut self) -> [u8; 32] {
@@ -82,35 +90,92 @@ impl Sha256 {
         }
         digest
     }
+}
 
-    fn compress(&mut self) {
-        let mut words = [0; 16];
-        for (word, bytes) in words.iter_mut().zip(self.block.as_chunks().0) {
-            *word = u32::from_be_bytes(*bytes);
-        }
-        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = self.state;
-        for (round, constant) in ROUNDS.iter().enumerate() {
-            let word = words[round % 16];
-            let choice = (e & f) ^ (!e & g);
-            let majority = (a & b) ^ (a & c) ^ (b & c);
-            let first = h
-                .wrapping_add(e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25))
-                .wrapping_add(choice)
-                .wrapping_add(*constant)
-                .wrapping_add(word);
-            let second = (a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22)).wrapping_add(majority);
-            (h, g, f, e) = (g, f, e, d.wrapping_add(first));
-            (d, c, b, a) = (c, b, a, first.wrapping_add(second));
+fn compress(state: &mut [u32; 8], block: &[u8; 64]) {
+    if cfg!(feature = "small") { round_by_round(state, block) } else { sixteen_at_a_time(state, block) }
+}
 
-            let (older, newer) = (words[(round + 1) % 16], words[(round + 14) % 16]);
-            words[round % 16] = word
-                .wrapping_add(older.rotate_right(7) ^ older.rotate_right(18) ^ (older >> 3))
-                .wrapping_add(words[(round + 9) % 16])
-                .wrapping_add(newer.rotate_right(17) ^ newer.rotate_right(19) ^ (newer >> 10));
+fn round_by_round(state: &mut [u32; 8], block: &[u8; 64]) {
+    let mut words = [0; 16];
+    for (word, bytes) in words.iter_mut().zip(block.as_chunks().0) {
+        *word = u32::from_be_bytes(*bytes);
+    }
+    let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
+    for (round, constant) in ROUNDS.iter().enumerate() {
+        let word = words[round % 16];
+        let choice = (e & f) ^ (!e & g);
+        let majority = (a & b) ^ (a & c) ^ (b & c);
+        let first = h
+            .wrapping_add(e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25))
+            .wrapping_add(choice)
+            .wrapping_add(*constant)
+            .wrapping_add(word);
+        let second = (a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22)).wrapping_add(majority);
+        (h, g, f, e) = (g, f, e, d.wrapping_add(first));
+        (d, c, b, a) = (c, b, a, first.wrapping_add(second));
+
+        let (older, newer) = (words[(round + 1) % 16], words[(round + 14) % 16]);
+        words[round % 16] = word
+            .wrapping_add(older.rotate_right(7) ^ older.rotate_right(18) ^ (older >> 3))
+            .wrapping_add(words[(round + 9) % 16])
+            .wrapping_add(newer.rotate_right(17) ^ newer.rotate_right(19) ^ (newer >> 10));
+    }
+    for (word, new) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
+        *word = word.wrapping_add(new);
+    }
+}
+
+/// Sixteen rounds are written out, and gone through four times. So every word has a register or a place of its own, and
+/// nothing is moved from one round to the next. That takes 1 KB more than a loop over each round and a third of the time,
+/// and a person waits for the hash of each part of the firmware that comes from the card.
+fn sixteen_at_a_time(state: &mut [u32; 8], block: &[u8; 64]) {
+    let mut words = [0; 16];
+    for (word, bytes) in words.iter_mut().zip(block.as_chunks().0) {
+        *word = u32::from_be_bytes(*bytes);
+    }
+    let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
+    for (time, constants) in ROUNDS.as_chunks::<16>().0.iter().enumerate() {
+        macro_rules! round {
+            ($at:literal: $a:ident $b:ident $c:ident $d:ident $e:ident $f:ident $g:ident $h:ident) => {
+                if time > 0 {
+                    let (older, newer) = (words[($at + 1) % 16], words[($at + 14) % 16]);
+                    words[$at] = words[$at]
+                        .wrapping_add(older.rotate_right(7) ^ older.rotate_right(18) ^ (older >> 3))
+                        .wrapping_add(words[($at + 9) % 16])
+                        .wrapping_add(newer.rotate_right(17) ^ newer.rotate_right(19) ^ (newer >> 10));
+                }
+                // The three turns of each are the same as these, with one instruction less.
+                let first = $h
+                    .wrapping_add(($e ^ $e.rotate_right(5) ^ $e.rotate_right(19)).rotate_right(6))
+                    .wrapping_add($g ^ ($e & ($f ^ $g)))
+                    .wrapping_add(constants[$at])
+                    .wrapping_add(words[$at]);
+                $d = $d.wrapping_add(first);
+                $h = first
+                    .wrapping_add(($a ^ $a.rotate_right(11) ^ $a.rotate_right(20)).rotate_right(2))
+                    .wrapping_add(($a & $b) | ($c & ($a | $b)));
+            };
         }
-        for (word, new) in self.state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
-            *word = word.wrapping_add(new);
-        }
+        round!(0: a b c d e f g h);
+        round!(1: h a b c d e f g);
+        round!(2: g h a b c d e f);
+        round!(3: f g h a b c d e);
+        round!(4: e f g h a b c d);
+        round!(5: d e f g h a b c);
+        round!(6: c d e f g h a b);
+        round!(7: b c d e f g h a);
+        round!(8: a b c d e f g h);
+        round!(9: h a b c d e f g);
+        round!(10: g h a b c d e f);
+        round!(11: f g h a b c d e);
+        round!(12: e f g h a b c d);
+        round!(13: d e f g h a b c);
+        round!(14: c d e f g h a b);
+        round!(15: b c d e f g h a);
+    }
+    for (word, new) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
+        *word = word.wrapping_add(new);
     }
 }
 
@@ -129,6 +194,15 @@ mod tests {
     use super::*;
 
     proptest! {
+        #[test]
+        fn the_small_way_gives_what_the_fast_one_does(state: [u32; 8], block in prop::array::uniform32(any::<[u8; 2]>())) {
+            let (mut small, mut fast) = (state, state);
+            let block = block.as_flattened().try_into().expect("64 bytes");
+            round_by_round(&mut small, block);
+            sixteen_at_a_time(&mut fast, block);
+            prop_assert_eq!(small, fast);
+        }
+
         #[test]
         fn the_hash_is_that_of_another_program(bytes in prop::collection::vec(any::<u8>(), 0..300), cut in 0usize..300) {
             let (first, second) = bytes.split_at(cut.min(bytes.len()));

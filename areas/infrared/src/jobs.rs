@@ -24,6 +24,7 @@ use crate::{
 };
 
 mod agent;
+mod collecting;
 mod commands;
 mod editing;
 mod learning;
@@ -33,6 +34,7 @@ mod saving;
 mod universal;
 
 pub use agent::run_agent;
+pub use collecting::run_collecting;
 pub use commands::run_commands;
 pub use editing::run_editing;
 pub use learning::run_learning;

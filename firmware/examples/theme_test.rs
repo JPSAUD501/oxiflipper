@@ -100,6 +100,7 @@ mod secrets;
 #[path = "../src/semaphore.rs"]
 mod semaphore;
 #[path = "../src/shared.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod shared;
 #[path = "../src/sleep.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]

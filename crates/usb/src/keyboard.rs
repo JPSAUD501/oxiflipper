@@ -30,6 +30,13 @@ pub struct Keyboard<'d, D: Driver<'d>> {
     state: &'d KeyboardState,
 }
 
+/// The lamps of the computer's keyboard, for somebody beside the one who types.
+#[derive(Clone, Copy)]
+pub struct Lights<'d> {
+    line: &'d Line,
+    state: &'d KeyboardState,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Unsent {
     Gone,
@@ -97,13 +104,39 @@ impl<'d, D: Driver<'d>> Keyboard<'d, D> {
 
     /// Waits for the computer to say other lamps than these.
     pub async fn lamps_other_than(&self, known: Option<Lamps>) -> Lamps {
-        self.line.until(|| self.lamps().filter(|lamps| Some(*lamps) != known)).await
+        self.lights().other_than(known).await
+    }
+
+    pub const fn lights(&self) -> Lights<'d> {
+        Lights { line: self.line, state: self.state }
+    }
+
+    /// Lets go of everything that is down. The computer knows it when this ends, so do it before the keyboard goes away.
+    pub async fn let_go(&mut self) -> Result<(), Unsent> {
+        let KeyboardState { keys, mouse, media, .. } = self.state;
+        if media.get() != Slots::default() {
+            self.send(Report::Media(Slots::default())).await?;
+        }
+        if mouse.get().buttons != Mouse::default().buttons {
+            self.send(Report::Mouse(Mouse::default())).await?;
+        }
+        if keys.get() != oxiflipper_hid::Keyboard::default() {
+            self.send(Report::Keyboard(oxiflipper_hid::Keyboard::default())).await?;
+        }
+        self.settle().await
     }
 
     /// Asks a computer that sleeps to wake up, which it may take seconds for. Not every computer lets a keyboard do it. A
     /// cable that is out looks like a computer that sleeps, so this can also be `Ok` when nobody is there.
     pub async fn wake(&self) -> Result<(), Gone> {
         self.line.wake().await
+    }
+}
+
+impl Lights<'_> {
+    /// What the computer says of them, when that is not what is known. That all of them are off is news too.
+    pub async fn other_than(&self, known: Option<Lamps>) -> Lamps {
+        self.line.until(|| self.state.lamps.get().filter(|lamps| Some(*lamps) != known)).await
     }
 }
 
@@ -151,7 +184,7 @@ impl Role for KeyboardState {
         Some(())
     }
 
-    fn asked<'a>(&self, request: Request, room: &'a mut [u8]) -> Option<&'a [u8]> {
+    fn asked<'a>(&'a self, request: Request, room: &'a mut [u8]) -> Option<&'a [u8]> {
         if !hid::is_of_class(request) {
             // A system that takes over from the setup screen reads the map, and wants reports as it says.
             return hid::asked(request, &usb::REPORT_MAP, room).inspect(|_| self.is_boot.set(false));

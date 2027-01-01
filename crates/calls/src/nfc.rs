@@ -8,7 +8,10 @@ use oxiflipper_kit::{
     nfc::{self, Cycles, Frame, Front, Receive, Trouble, a, frame::LONGEST_FRAME},
 };
 
-use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole};
+use crate::{
+    hardware::Rest,
+    wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole},
+};
 
 /// Each is a call of [`Nfc`](oxiflipper_kit::Nfc). The answer has nothing more where nothing is said here.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -43,6 +46,19 @@ pub enum NfcRequest<'a> {
         answer: Option<Wave<'a>>,
     },
 }
+
+/// The [`Role::Ntag`] of an [`NfcRequest::Be`], for a device that can be no other card and so has no use for the rest of
+/// these messages. None is that it is something else.
+pub fn read_ntag(ask: Rest<'_>) -> Option<Role<'_>> {
+    let mut from = Reader::new(ask.bytes());
+    let is_it = matches!((from.take(), from.take()), (Ok(BE), Ok(NTAG)));
+    let role = Role::Ntag { id: from.take().ok()?, memory: from.take().ok()? };
+    (is_it && from.finish().is_ok()).then_some(role)
+}
+
+/// The numbers of these two below.
+const BE: u8 = 4;
+const NTAG: u8 = 1;
 
 /// What only this part has to tell, as [`News`] has it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -109,6 +125,11 @@ impl Families {
         self.0
     }
 
+    /// None when one of them has no number yet.
+    pub const fn from_bits(bits: u16) -> Option<Self> {
+        if bits >> FAMILIES.len() == 0 { Some(Self(bits)) } else { None }
+    }
+
     pub const fn has(self, family: Family) -> bool {
         self.0 & 1 << number(family) != 0
     }
@@ -130,8 +151,7 @@ impl Crosses<'_> for Families {
     }
 
     fn read(from: &mut Reader<'_>) -> Result<Self, Bad> {
-        let bits = from.take::<u16>()?;
-        if bits >> FAMILIES.len() == 0 { Ok(Self(bits)) } else { Err(Bad) }
+        Self::from_bits(from.take()?).ok_or(Bad)
     }
 }
 

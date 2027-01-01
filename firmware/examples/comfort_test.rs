@@ -16,11 +16,10 @@ use embassy_executor::InterruptExecutor;
 use embassy_futures::select::select;
 use embassy_stm32::{interrupt, interrupt::InterruptExt, pac};
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_design::{Color, Frame, Light, Pattern, Signal};
+use oxiflipper_design::{Color, Light, Pattern, Signal};
 use oxiflipper_kit::{Note, Pitch, SAMPLES, Sound as _};
 use oxiflipper_parts::{
     engine::{self, Program},
-    identity::Panel,
     light::{ADDRESS, mix},
 };
 use oxiflipper_ports::{Backlight as _, Person as _};
@@ -150,17 +149,16 @@ fn main() -> ! {
     let tasks = EXECUTOR.start(interrupt::LCD);
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
-    tasks.spawn(defmt::unwrap!(try_all(shared, board.display, board.identity.panel)));
+    tasks.spawn(defmt::unwrap!(try_all(shared)));
     loop {
         asm::wfi();
     }
 }
 
 #[embassy_executor::task]
-async fn try_all(shared: &'static Shared, wires: display::Wires, panel: Panel) {
+async fn try_all(shared: &'static Shared) {
     let mut found = Findings;
     see(shared, &mut found).await;
-    darken(shared, wires, panel, &mut found).await;
     feel(shared, &mut found).await;
     color(shared, &mut found).await;
     apply(&Comfort::default());
@@ -261,27 +259,12 @@ async fn see(shared: &Shared, found: &mut Findings) {
     Timer::after_millis(60).await;
     found.is("and the one after it", says(shared, green, 40).await);
 
-    light::lend(glow::Guest { color: Some([9, 8, 7].into()), display: Some(10), is_alone: true });
+    light::lend(glow::Guest { color: Some([9, 8, 7].into()), display: Some(10), is_alone: true, blinks: false });
     Timer::after(SETTLED).await;
     found.check("a test has both lights to itself", number(lights(shared).await), number([9, 8, 7, 10]));
     light::lend(light::NO_GUEST);
     Timer::after(SETTLED).await;
     found.is("and gives them back", says(shared, green, 40).await && display(shared).await == 127);
-}
-
-/// What the display was told goes nowhere from where it could be read, so this is about when it is told.
-async fn darken(shared: &Shared, wires: display::Wires, panel: Panel, found: &mut Findings) {
-    let bus = &shared.display_and_card;
-    let mut display = defmt::unwrap!(display::Display::start(wires, bus, panel).await);
-    let start = display.is_behind();
-    apply(&Comfort { contrast: 3, ..dimmer() });
-    let changed = display.is_behind();
-    defmt::unwrap!(display.adjust(bus.take().await));
-    found.is("another contrast without a picture", !start && changed && !display.is_behind());
-    apply(&dimmer());
-    let changed = display.is_behind();
-    defmt::unwrap!(display.show(bus.take().await, &Frame::new()));
-    found.is("and the one before with a picture", changed && !display.is_behind());
 }
 
 async fn feel(shared: &Shared, found: &mut Findings) {

@@ -64,15 +64,16 @@ impl From<Uart> for Which {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Ways {
+pub enum Ways {
     Both,
     Speaks,
     Hears,
 }
 
 impl Ways {
-    fn pins(self, which: Which) -> [Option<Pin>; 2] {
+    fn pins(self, which: Which, is_swapped: bool) -> [Option<Pin>; 2] {
         let (tx, rx) = which.pins();
+        let (tx, rx) = if is_swapped { (rx, tx) } else { (tx, rx) };
         [(self != Self::Hears).then_some(tx), (self != Self::Speaks).then_some(rx)]
     }
 }
@@ -106,9 +107,10 @@ impl State {
 static STATES: [State; 2] = [State::new(), State::new()];
 /// In the arena while a port hears, and else nowhere.
 static RINGS: [AtomicPtr<Ring>; 2] = [const { AtomicPtr::new(ptr::null_mut()) }; 2];
-/// What an [`Own`] sends right now. DMA reads it, so it cannot be in something that moves.
+/// What an [`Own`] sends right now, or a [`Whole`] as soon as it can. DMA reads it, so it cannot be in something that
+/// moves.
 static OUT: [[AtomicU8; AT_ONCE]; 2] = [const { [const { AtomicU8::new(0) }; AT_ONCE] }; 2];
-const AT_ONCE: usize = 64;
+const AT_ONCE: usize = 256;
 
 impl Which {
     pub const ALL: [Self; 2] = [Self::Usart, Self::Lpuart];
@@ -297,21 +299,21 @@ pub struct Port<'h, H = Hears, S = Speaks<'h>> {
 
 impl<'h> Port<'h> {
     pub fn new(header: &Header<'h>, which: Which, line: Line) -> Result<Self, Closed> {
-        let open = Open::new(header, which, line, Ways::Both)?;
+        let open = Open::new(header, which, line, Ways::Both, false)?;
         Ok(Self { open, hears: Hears::new(which), speaks: Speaks::new(which) })
     }
 }
 
 impl<'h> Port<'h, Hears, ()> {
     pub fn that_hears(header: &Header<'h>, which: Which, line: Line) -> Result<Self, Closed> {
-        let open = Open::new(header, which, line, Ways::Hears)?;
+        let open = Open::new(header, which, line, Ways::Hears, false)?;
         Ok(Self { open, hears: Hears::new(which), speaks: () })
     }
 }
 
 impl<'h> Port<'h, (), Speaks<'h>> {
     pub fn that_speaks(header: &Header<'h>, which: Which, line: Line) -> Result<Self, Closed> {
-        let open = Open::new(header, which, line, Ways::Speaks)?;
+        let open = Open::new(header, which, line, Ways::Speaks, false)?;
         Ok(Self { open, hears: (), speaks: Speaks::new(which) })
     }
 }
@@ -332,6 +334,8 @@ impl<H, S> Port<'_, H, S> {
 struct Open<'h> {
     which: Which,
     line: Registers,
+    /// The two pins do what the other one should.
+    is_swapped: bool,
     _pins: [Option<Wire>; 2],
     _ring: Option<Block<'static>>,
     _claim: Claim<'h>,
@@ -340,10 +344,10 @@ struct Open<'h> {
 }
 
 impl<'h> Open<'h> {
-    fn new(header: &Header<'h>, which: Which, line: Line, ways: Ways) -> Result<Self, Closed> {
+    fn new(header: &Header<'h>, which: Which, line: Line, ways: Ways, is_swapped: bool) -> Result<Self, Closed> {
         let part = if which == Which::Usart { Parts::USART } else { Parts::LPUART };
         let registers = which.fit(line).map_err(Closed::Unfit)?;
-        let pins = ways.pins(which);
+        let pins = ways.pins(which, is_swapped);
         let claim = header.claim(pins.into_iter().flatten().fold(part, |parts, pin| parts.and(Parts::pin(pin))))?;
         let does = |way| ways == Ways::Both || ways == way;
 
@@ -355,7 +359,7 @@ impl<'h> Open<'h> {
         }
         which.state().after.lock(|after| after.set(None));
         let port = which.registers();
-        set_line(port, which, &registers);
+        set_line(port, which, &registers, is_swapped);
         port.cr3().write(|w| {
             // DDRE stays off, as in upstream. So a damaged byte is dropped by the port, and DMA goes on with the next one.
             // With it on, DMA stands still until the interrupt has run, and the good bytes after it are lost.
@@ -395,14 +399,22 @@ impl<'h> Open<'h> {
             // SAFETY: its handler is above, and shares nothing outside of a critical section.
             unsafe { vector.enable() };
         }
-        Ok(Self { which, line: registers, _pins: [out, into], _ring: ring, _claim: claim, _awake: sleep::stay_awake() })
+        Ok(Self {
+            which,
+            line: registers,
+            is_swapped,
+            _pins: [out, into],
+            _ring: ring,
+            _claim: claim,
+            _awake: sleep::stay_awake(),
+        })
     }
 
     fn change(&mut self, line: Line) -> Result<(), Unfit> {
         let registers = self.which.fit(line)?;
         let port = self.which.registers();
         port.cr1().modify(|w| w.set_ue(false));
-        set_line(port, self.which, &registers);
+        set_line(port, self.which, &registers, self.is_swapped);
         port.cr1().modify(|w| w.set_ue(true));
         self.line = registers;
         Ok(())
@@ -427,14 +439,17 @@ impl Drop for Open<'_> {
 }
 
 /// The port has to be off.
-fn set_line(port: Usart, which: Which, line: &Registers) {
+fn set_line(port: Usart, which: Which, line: &Registers, is_swapped: bool) {
     which.state().mask.store(line.mask, Relaxed);
     port.presc().write(|w| w.set_prescaler(vals::Presc::from_bits(line.prescaler)));
     match which {
         Which::Usart => port.brr().write(|w| w.0 = line.divider),
         Which::Lpuart => pac::LPUART1.brr().write(|w| w.0 = line.divider),
     }
-    port.cr2().write(|w| w.set_stop(vals::Stop::from_bits(line.stop)));
+    port.cr2().write(|w| {
+        w.set_stop(vals::Stop::from_bits(line.stop));
+        w.set_swap(is_swapped);
+    });
     port.cr1().modify(|w| {
         w.set_m0(vals::M0::from_bits(line.length & 1));
         w.set_m1(vals::M1::from_bits(line.length >> 1));
@@ -516,12 +531,25 @@ impl Hears {
 
     /// The same for who is no future.
     pub fn poll_hear(&mut self, context: &mut Context<'_>, buffer: &mut [u8]) -> Poll<Came> {
+        loop {
+            if self.poll_ready(context).is_pending() {
+                return Poll::Pending;
+            }
+            if let Some(came) = self.look(buffer) {
+                return Poll::Ready(came);
+            }
+        }
+    }
+
+    /// Ready when there is something to [`look`](Self::look) at. After a look that found nothing it waits again, and
+    /// gathers some bytes.
+    pub fn poll_ready(&mut self, context: &mut Context<'_>) -> Poll<()> {
         self.which.state().reader.register(context.waker());
         loop {
             match &mut self.waits {
                 Waits::Nothing => {
-                    if let Some(came) = self.look(buffer) {
-                        return Poll::Ready(came);
+                    if self.which.with_ear(|ear, left| ear.has_more(left)) {
+                        return Poll::Ready(());
                     }
                     self.waits = Waits::First;
                 }
@@ -682,7 +710,7 @@ impl Own {
                 }
                 self.going = now.len();
                 self.take_turn();
-                start_out(which, now.len());
+                start_out(which, 0, now.len());
             }
             let port = which.registers();
             let is_out = pac::DMA1.ch(which.channel_out()).ndtr().read().ndt() == 0 && port.isr().read().tc();
@@ -699,6 +727,120 @@ impl Own {
                 return Poll::Ready(count);
             }
         }
+    }
+}
+
+/// A port with all that it can do, for who is no future and is only asked now and then. What it sends waits in a ring, and
+/// goes out by itself for as long as somebody asks [`poll_out`](Self::poll_out).
+pub struct Whole {
+    /// Dropped first, so that the port is off before its pins let go.
+    open: Open<'static>,
+    hears: Option<Hears>,
+    talks: bool,
+    /// The pin that says who talks, and what it is while we do.
+    turns: Option<(Loose<'static>, Level)>,
+    /// The first byte of the ring that is still needed, how many are on their way out from there, and how many wait behind
+    /// those.
+    first: usize,
+    going: usize,
+    waiting: usize,
+    /// Nobody was told yet that all of it is out.
+    is_new: bool,
+}
+
+/// What such a port is told besides its [`Line`].
+pub struct Wiring {
+    pub ways: Ways,
+    pub is_swapped: bool,
+    /// As [`Speaks::take_turns`].
+    pub turns: Option<(Pin, Level)>,
+}
+
+impl Whole {
+    pub fn new(header: &Header<'static>, which: Which, line: Line, wiring: Wiring) -> Result<Self, Closed> {
+        let turns = match wiring.turns {
+            Some((pin, level)) => {
+                let mut pin = header.pin(pin)?;
+                pin.drive(other(level));
+                Some((pin, level))
+            }
+            None => None,
+        };
+        let open = Open::new(header, which, line, wiring.ways, wiring.is_swapped)?;
+        Ok(Self {
+            open,
+            hears: (wiring.ways != Ways::Speaks).then(|| Hears::new(which)),
+            talks: wiring.ways != Ways::Hears,
+            turns,
+            first: 0,
+            going: 0,
+            waiting: 0,
+            is_new: false,
+        })
+    }
+
+    pub const fn hears(&mut self) -> Option<&mut Hears> {
+        self.hears.as_mut()
+    }
+
+    /// Says how many of the bytes there was room for. None is that it only hears.
+    pub fn say(&mut self, bytes: &[u8]) -> Option<usize> {
+        if !self.talks {
+            return None;
+        }
+        let out = &OUT[self.open.which as usize];
+        let taken = self.going + self.waiting;
+        let count = bytes.len().min(AT_ONCE - taken);
+        for (after, byte) in bytes[..count].iter().enumerate() {
+            out[(self.first + taken + after) % AT_ONCE].store(*byte, Relaxed);
+        }
+        self.waiting += count;
+        self.is_new |= count > 0;
+        self.go_on();
+        Some(count)
+    }
+
+    /// Ready once, when the last bit of all is out.
+    pub fn poll_out(&mut self, context: &mut Context<'_>) -> Poll<()> {
+        let which = self.open.which;
+        which.state().speaker.register(context.waker());
+        self.go_on();
+        if self.going == 0 && core::mem::take(&mut self.is_new) { Poll::Ready(()) } else { Poll::Pending }
+    }
+
+    fn go_on(&mut self) {
+        let which = self.open.which;
+        let port = which.registers();
+        if self.going > 0 {
+            let is_out = pac::DMA1.ch(which.channel_out()).ndtr().read().ndt() == 0 && port.isr().read().tc();
+            if !is_out {
+                self.when_out();
+                return;
+            }
+            self.first = (self.first + self.going) % AT_ONCE;
+            self.going = 0;
+        }
+        // To the end of the ring, and then from its start.
+        let count = self.waiting.min(AT_ONCE - self.first);
+        if count == 0 {
+            return;
+        }
+        (self.going, self.waiting) = (count, self.waiting - count);
+        which.state().after.lock(|after| after.set(None));
+        if let Some((pin, level)) = &mut self.turns {
+            pin.set(*level);
+        }
+        start_out(which, self.first, count);
+        self.when_out();
+    }
+
+    /// The interrupt says when it is, and gives the turn back at that bit when nothing comes after it.
+    fn when_out(&self) {
+        let which = self.open.which;
+        let turn = self.turns.as_ref().filter(|_| self.waiting == 0);
+        let turn = turn.map(|(pin, level)| (pin.pin(), other(*level)));
+        which.state().after.lock(|after| after.set(turn));
+        cortex_m::interrupt::free(|_| which.registers().cr1().modify(|w| w.set_tcie(true)));
     }
 }
 
@@ -822,14 +964,14 @@ fn tell_lines(own: &mut Own, beside: Beside, told: Option<[Level; 2]>) {
     }
 }
 
-/// Sends so many of [`OUT`].
-fn start_out(which: Which, count: usize) {
+/// Sends so many of [`OUT`], from this place on.
+fn start_out(which: Which, first: usize, count: usize) {
     let (channel, port) = (which.channel_out(), which.registers());
     let ch = pac::DMA1.ch(channel);
     ch.cr().write_value(Cr(0));
     pac::DMAMUX1.ccr(channel).write(|w| w.set_dmareq_id(which.requests().1));
     ch.par().write_value(port.tdr().as_ptr() as u32);
-    ch.mar().write_value(OUT[which as usize].as_ptr() as u32);
+    ch.mar().write_value(OUT[which as usize][first..].as_ptr() as u32);
     ch.ndtr().write(|w| w.set_ndt(count as u32));
     // As in `Speaks::say`.
     port.icr().write(|w| w.set_tc(true));

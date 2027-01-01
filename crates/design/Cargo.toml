@@ -14,8 +14,13 @@ said = []
 # To draw with the letters and icons of a theme. Whoever has none to give, such as an app in its cage, does not carry the
 # code for it.
 themes = ["said"]
+# For the firmware, which has all that draws a screen: each canvas says where that is.
+lends = []
+# For the parts that are loaded from the card: they draw with what the canvas says, and bring nothing of it.
+borrows = []
 
 [dependencies]
+oxiflipper-quick.workspace = true
 oxiflipper-stays.workspace = true
 
 [dev-dependencies]

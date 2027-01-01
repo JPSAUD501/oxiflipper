@@ -35,7 +35,7 @@ use oxiflipper_storage::Error;
 pub use old::move_old;
 pub use prepared::{Block, Header, Kind, PREPARED, Summary};
 pub use read::{Prepared, SIDE, has_room};
-pub use wardrobe::{Shelf, Trial, Wardrobe, Workshop};
+pub use wardrobe::{Fitting, Shelf, Trial, Wardrobe, Workshop};
 pub use worn::Worn;
 
 /// The name of the folder of a theme. It is empty for the original.

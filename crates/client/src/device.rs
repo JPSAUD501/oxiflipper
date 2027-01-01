@@ -36,6 +36,8 @@ const PATIENCE: Duration = Duration::from_secs(10);
 const BETWEEN_TRIES: Duration = Duration::from_millis(100);
 /// How often whoever waits looks whether that is still wanted.
 const GLANCE: Duration = Duration::from_millis(100);
+/// How long whoever waits for a job hears nothing of it before they ask again.
+const ASKS_AGAIN: Duration = Duration::from_secs(5);
 
 /// The first thing that Oxiflipper says about itself. No other firmware says it.
 const OURS: &str = "oxiflipper_protocol";
@@ -438,6 +440,7 @@ impl Session {
             let Said::JobGet(mut job) = self.connection.ask(asked, ANSWERS_WITHIN)? else {
                 return Err(Error::NotUnderstood("it answered for a job with something else"));
             };
+            let asked_at = Instant::now();
             loop {
                 if !(wait.told)(&job) || has_ended(&job) || wait.is_over() {
                     return Ok(job);
@@ -450,6 +453,8 @@ impl Session {
                         Some(What::Lock(_)) => break,
                         _ => {}
                     },
+                    // Nobody tells it when the person takes its pairing back, but it hears so when it asks.
+                    Err(RecvTimeoutError::Timeout) if asked_at.elapsed() >= ASKS_AGAIN => break,
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => return Err(Error::LinkLost { may_be_done: false }),
                 }

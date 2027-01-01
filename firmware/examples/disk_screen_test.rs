@@ -29,18 +29,18 @@ use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
 use embassy_time::{Duration, Instant, Timer};
 use heapless::String;
-use oxiflipper_app::{Job, Needs, News, Runners, Why};
-use oxiflipper_area_files::{self as area, Found as Fact, Lends, Worker};
+use oxiflipper_app::{Job, Needs, News, Runners, Tell, Why};
+use oxiflipper_area_files::{self as area, Lends, Worker};
 use oxiflipper_card::Seen;
 use oxiflipper_parts::{
     charger::{self, ADDRESS, STATE},
     identity::Panel,
     keys::Contacts,
 };
-use oxiflipper_ports::{Files as OnCard, Folder, Path};
+use oxiflipper_ports::{Files as OnCard, Folder, ImageSlot, Path};
 use oxiflipper_protocol::oxi::{DiskLend, JobFound, ProblemCode, Request, ScreenContent};
 use oxiflipper_ui::{
-    App as _, BadCard, Ending, Order, Permit, Place, SdCard, Settings, Shell, Ticket, Told, Work as _,
+    App as _, Area as _, BadCard, Ending, Order, Permit, Place, SdCard, Settings, Shell, Ticket, Told, Work as _,
     settings::LockAfter,
 };
 use oxiflipper_usb::{By, Gone, User};
@@ -80,6 +80,8 @@ mod interrupts;
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+mod loader;
 #[path = "../src/log.rs"]
 mod log;
 #[path = "../src/placed.rs"]
@@ -114,6 +116,8 @@ mod semaphore;
 mod shared;
 #[path = "../src/sleep.rs"]
 mod sleep;
+#[path = "../src/slips.rs"]
+mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
 #[path = "../src/strip.rs"]
@@ -129,9 +133,13 @@ mod usb;
 #[path = "../src/watch.rs"]
 mod watch;
 
+mod made {
+    #![allow(dead_code, reason = "nothing here opens a part")]
+    include!(concat!(env!("OUT_DIR"), "/modules.rs"));
+}
+
 use arena::Arena;
 use board::Board;
-use display::Display;
 use keys::Keys;
 use placed::Placed;
 use platform::{
@@ -139,7 +147,7 @@ use platform::{
     condition,
 };
 use ports::{clock::Ticking, disk::DiskRole, files::OwnDesk};
-use rooms::Rooms;
+use rooms::{Erased, Rooms, Shelves};
 use shared::Shared;
 use usb::Serial;
 
@@ -204,17 +212,15 @@ static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
 /// What a job needs of its order.
 struct Task {
-    work: area::Work,
-    /// The part of the area that does it.
-    part: u8,
+    work: slips::Work,
     permit: Option<Permit>,
     /// What the area keeps for the one in front, until it is over.
     held: Option<OfArea>,
 }
 
-type OfArea = (Place, Held<Rooms>);
+type OfArea = (Place, Erased<()>);
 
-type Jobs = Runners<Task, Fact, 4, SIDES>;
+type Jobs = Runners<Task, slips::Found, 4, SIDES>;
 
 /// What all of it shares.
 struct Bench {
@@ -421,25 +427,26 @@ async fn work_in_front(bench: &'static Bench, desk: OwnDesk, disk: &'static OwnD
 }
 
 async fn in_front(bench: &Bench, mut desk: OwnDesk, disk: &OwnDisk) {
-    let card = desk.card();
+    let (card, images) = (desk.card(), ImageSlot::new());
     loop {
         let (running, task) = bench.jobs.next().await;
-        let Some((place, Held::Files(mut held))) = task.held else { defmt::panic!("it is of the files") };
-        let tell = running.tell();
+        let Some((place, mut lent)) = task.held else { defmt::panic!("it is of the files") };
+        let held = defmt::unwrap!(lent.held::<Files>());
+        let telling = task.work.telling::<Files>(running.tell());
+        let tell = Tell::new(&telling);
         let (clock, stop, tell) = (&Ticking, running.stop(), &tell);
-        let worker = Worker { card, images: None, clock, stop, tell };
+        let worker = Worker { card, images: Some(&images), clock, stop, tell };
         let lends = Lends { clock, stop, tell, disk };
-        let (work, permit) = (&task.work, task.permit.as_ref());
+        let (work, permit) = (defmt::unwrap!(task.work.look::<Files>()), task.permit.as_ref());
+        let part = task.work.part().map_or(0, |part| part.part);
         let does = async {
-            match (work, task.part) {
+            match (work, part) {
                 (area::Work::Lend { .. }, _) => lends.run(work, permit).await,
-                (_, 0) => worker.look(work, &mut held).await,
-                (_, 1) => worker.run_errand(work, &mut held, permit).await,
-                _ => worker.run_job(work, permit).await,
+                (_, part) => worker.run(part, work, held, permit, None).await,
             }
         };
         let ending = running.run(&Ticking, || noted(0, does)).await;
-        bench.held.set(Some((place, Held::Files(held))));
+        bench.held.set(Some((place, lent)));
         bench.endings[0].set(ending);
     }
 }
@@ -448,22 +455,26 @@ async fn in_front(bench: &Bench, mut desk: OwnDesk, disk: &OwnDisk) {
 async fn work_beside(bench: &'static Bench, disk: &'static OwnDisk) {
     loop {
         let (running, task) = bench.jobs.next_beside(0).await;
-        let tell = running.tell();
+        // Whatever goes on there lasts.
+        let slips::Work::Lasts(what) = &task.work else { defmt::panic!("it is a disk") };
+        let work = defmt::unwrap!(Files::work_of(what));
+        let telling = task.work.telling::<Files>(running.tell());
+        let tell = Tell::new(&telling);
         let lends = Lends { clock: &Ticking, stop: running.stop(), tell: &tell, disk };
-        let is_dropped = matches!(&task.work, area::Work::Lend { path, .. } if path.as_str().ends_with(NAMES[DROPPED]));
-        let work = async || {
+        let is_dropped = matches!(&work, area::Work::Lend { path, .. } if path.as_str().ends_with(NAMES[DROPPED]));
+        let does = async || {
             let drops = async {
                 while !is_dropped || !bench.users.look().is_seen {
                     Timer::after_millis(100).await;
                 }
                 Timer::after(LATER).await;
             };
-            match select(noted(1, lends.run(&task.work, task.permit.as_ref())), drops).await {
+            match select(noted(1, lends.run(&work, task.permit.as_ref())), drops).await {
                 Either::First(ending) => ending,
                 Either::Second(()) => Ending::Stopped,
             }
         };
-        let ending = running.run(&Ticking, work).await;
+        let ending = running.run(&Ticking, does).await;
         bench.endings[1].set(ending);
     }
 }
@@ -485,7 +496,7 @@ async fn interface(
     wires: (display::Wires, Panel, keys::Wires),
 ) {
     let (display, panel, keys) = wires;
-    let mut display = defmt::unwrap!(Display::start(display, &shared.display_and_card, panel).await);
+    display::start(display, &shared.display_and_card, panel);
     let (keys, mut contacts) = (Keys::new(keys), Contacts::default());
     let mut listener = defmt::unwrap!(keeper.listen());
     // It comes from home to the files of this card, so it has to know the card first.
@@ -522,11 +533,10 @@ async fn interface(
             }
         }
         wishes.follow(bench, shell);
-        if shell.is_due() {
-            let turn = shared.display_and_card.take().await;
-            if let Some(picture) = shell.picture() {
-                defmt::unwrap!(display.show(turn, picture));
-            }
+        if shell.is_due()
+            && let Some(picture) = shell.picture()
+        {
+            display::show(picture).await;
         }
         write_down(bench, shell, arena);
     }
@@ -571,9 +581,8 @@ impl Wishes {
         {
             self.jobs += 1;
             self.beside = Some(self.jobs);
-            let part = order.work.part.part;
-            let order = defmt::unwrap!(shell.whole(order));
-            defmt::unwrap!(bench.jobs.start_beside(0, defmt::unwrap!(job(order, part, None))).ok());
+            let job = defmt::unwrap!(job(shell, order, None).ok());
+            defmt::unwrap!(bench.jobs.start_beside(0, job).ok());
         }
         if self.program.is_some()
             && let JobFound::DiskLend(found) = shell.app().found()
@@ -597,9 +606,9 @@ impl Wishes {
     }
 }
 
-fn tell(bench: &Bench, shell: &mut Screens, number: u32, news: News<Fact>, seat: usize) {
+fn tell(bench: &Bench, shell: &mut Screens, number: u32, news: News<slips::Found>, seat: usize) {
     let told = match news {
-        News::Fact(found) => Told::Found(Found::Files(found)),
+        News::Fact(found) => Told::Found(found),
         News::Progress(at) => Told::Progress { done: at.done, total: at.total },
         // One that was dropped, or never began, was stopped.
         News::Ended(_) => {
@@ -622,25 +631,28 @@ fn hears(bench: &Bench, what: core::fmt::Arguments<'_>) {
 
 /// What the first screen looks for is not here.
 fn in_the_front(bench: &Bench, shell: &mut Screens, order: Order<Ticket>) {
-    let (number, place, part) = (order.number, order.place, order.work.part.part);
+    let (number, place) = (order.number, order.place);
     let held = shell.lend(place).map(|held| (place, held));
-    match shell.whole(order).and_then(|order| job(order, part, held)) {
-        Some(job) => defmt::unwrap!(bench.jobs.start(job).ok()),
-        None => _ = shell.tell(number, Told::Over(Ending::Failed(ProblemCode::Unsupported))),
+    match job(shell, order, held) {
+        Ok(job) => defmt::unwrap!(bench.jobs.start(job).ok()),
+        Err(ending) => _ = shell.tell(number, Told::Over(ending)),
     }
 }
 
-fn job(order: Order<Work>, part: u8, held: Option<OfArea>) -> Option<Job<Task>> {
-    let (number, effect) = (order.number, order.work.effect());
-    let Order { work: Work::Files(work), permit, .. } = order else { return None };
-    Some(Job { number, effect, needs: Needs::NOTHING, work: Task { work, part, permit, held } })
+fn job(shell: &mut Screens, order: Order<Ticket>, held: Option<OfArea>) -> Result<Job<Task>, Ending> {
+    let effect = order.work.effect();
+    let Order { number, work, permit, .. } = shell.whole(order)?;
+    if work.look::<Home>().is_some() {
+        return Err(Ending::Failed(ProblemCode::Unsupported));
+    }
+    Ok(Job { number, effect, needs: Needs::NOTHING, work: Task { work, permit, held } })
 }
 
 #[inline(never)]
 fn shell(arena: &'static Arena) -> &'static mut Screens {
     let mut settings = Settings::default();
     settings.lock.after = LockAfter::Never;
-    Shell::new_in(kept(arena), || System::new(Rooms(arena)), settings)
+    Shell::new_in(kept(arena), || System::new(Rooms(Shelves::start(arena, &made::MANIFEST))), settings)
 }
 
 #[inline(never)]

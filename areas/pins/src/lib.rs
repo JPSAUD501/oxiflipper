@@ -12,8 +12,8 @@
 use oxiflipper_design::{Icon, Touch, step};
 use oxiflipper_protocol::oxi::{Effect, Operation, ProblemCode};
 use oxiflipper_ui::{
-    Area, Around, Arrival, Beside, Card, Change, Ending, Entry, Lead, NewNames, Route, Shown, Sight, Stays, Step, To,
-    Told, Work as _,
+    Area, Around, Arrival, Beside, Card, Change, Ending, Entry, Lasted, Lasting, Lead, NewNames, Route, Shown, Sight,
+    Stays, Step, To, Told, Work as _,
 };
 
 mod baud;
@@ -380,14 +380,26 @@ impl Area for Pins {
         Self::code(self.part()).is_unsaved(self)
     }
 
-    fn lasted(_: &Work, told: Told<&Found>, _: &mut Options, _: u32) -> Option<Arrival> {
+    fn lasted(_: &Lasting, told: Told<&Found>, _: &mut Options, _: u32) -> Option<Arrival> {
         let Told::Found(Found::Supply(Supply::Failed(fault))) = told else { return None };
         Some(LostPower::because(*fault))
     }
 
-    fn lasting(beside: Beside, _: &Options) -> Option<Work> {
-        let does = (beside == Beside::FiveVolts).then_some(Does::FiveVolts)?;
+    fn lasting(beside: Beside, _: &Options) -> Option<Lasting> {
+        (beside == Beside::FiveVolts).then_some(Lasting::FiveVolts)
+    }
+
+    fn work_of(lasting: &Lasting) -> Option<Work> {
+        let does = (*lasting == Lasting::FiveVolts).then_some(Does::FiveVolts)?;
         Some(Work { does, takes_over: false, until: Until::Stopped })
+    }
+
+    fn found_of(lasted: Lasted) -> Option<Found> {
+        if let Lasted::Supply(supply) = lasted { Some(Found::Supply(supply)) } else { None }
+    }
+
+    fn lasted_of(found: &Found) -> Option<Lasted> {
+        if let Found::Supply(supply) = found { Some(Lasted::Supply(*supply)) } else { None }
     }
 
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {

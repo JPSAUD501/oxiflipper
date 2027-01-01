@@ -3369,7 +3369,7 @@ pub mod oxi {
         }
     }
 
-    /// Changes what a computer finds on the cable. It types nothing, and goes back to what it was at the end. It is BUSY while another program is on the cable: "connection.list" says which. A program that is there itself loses the connection for that long, and has to give the time, or it is INVALID. "job.get" says afterwards what was found.
+    /// Changes what a computer finds on the cable. It types nothing, and goes back to what it was at the end. It is BUSY while another program is on the cable: "connection.list" says which. It is INVALID for a program that is there itself, which would lose the connection: that one asks over Bluetooth. "job.get" says afterwards what was found.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct UsbSet {
         pub role: UsbRole,
@@ -11437,6 +11437,8 @@ pub mod oxi {
         Header = 2,
         /// A simulated device. Nothing that it does is real.
         Simulator = 3,
+        /// An app on the device that carries the bytes, over a wire or a radio of its own.
+        App = 4,
     }
 
     impl TryFrom<Value<'_>> for ActorWay {
@@ -11448,6 +11450,7 @@ pub mod oxi {
                 1 => Self::Bluetooth,
                 2 => Self::Header,
                 3 => Self::Simulator,
+                4 => Self::App,
                 _ => return Err(Broken::Value),
             })
         }

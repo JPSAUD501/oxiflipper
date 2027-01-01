@@ -2,7 +2,7 @@
 
 use oxiflipper_design::{
     Action, Commands, Content, Detail, Details, Drawing, Icon, Label, Line, List, Message, Name, Picture, Progress,
-    Question, Row, Scroll, Turn, View, within,
+    Question, Row, Scroll, Text, Turn, View, within,
 };
 use oxiflipper_ports::mods::{Key, Listed, Right, picture};
 use oxiflipper_ui::{Both, NoOptions, Shown, Sight, words::common};
@@ -32,7 +32,9 @@ impl Mods {
                 };
                 to.view("find", &View::new(sight.say(FIND), Content::Keyboard { keyboard, words }));
             }
-            Screen::Opening { .. } => self.show_opening("opening", to, sight),
+            Screen::Opening { .. } | Screen::Leads { .. } | Screen::Led { .. } => {
+                self.show_opening("opening", to, sight)
+            }
             Screen::Unknown { selected, .. } => {
                 let version = self.known.as_ref().map_or("", |known| known.about.version.as_str());
                 let thing = Line::from_format(format_args!("{} {version}", self.name.as_str()));
@@ -43,6 +45,14 @@ impl Mods {
                 let words = sight.say(if transmits { NOBODY_KNOWS_AND_SENDS } else { NOBODY_KNOWS });
                 let question = Question { icon: Icon::Warning, thing, words, by: "", answers, selected: *selected };
                 to.view("unknown", &View::new(sight.say(TRUST), Content::Question(question)));
+            }
+            Screen::Newer { selected, .. } => {
+                let before = self.known.as_ref().and_then(|known| known.about.before.as_ref());
+                let thing = Name(before.map(Text::as_str).unwrap_or_default());
+                let answers = &[ANOTHER_ONE, NEWER_ONE].map(|words| Action::press(sight.say(words)));
+                let words = sight.say(GETS_ITS_FILES);
+                let question = Question { icon: Icon::Mod, thing, words, by: "", answers, selected: *selected };
+                to.view("newer", &View::new(sight.say(NEWER), Content::Question(question)));
             }
             Screen::Transmits { .. } => {
                 let message = message(Icon::Radio, TRANSMITS, ON_A_KEY, sight);

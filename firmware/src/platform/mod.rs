@@ -14,6 +14,7 @@ pub mod comfort;
 pub mod condition;
 #[expect(dead_code, reason = "whoever starts the tasks does not run it yet")]
 pub mod console;
+pub mod drivers;
 pub mod ending;
 #[expect(dead_code, reason = "nobody opens home yet")]
 pub mod factory_keys;
@@ -22,14 +23,19 @@ pub mod guise;
 #[expect(dead_code, reason = "nobody opens home yet")]
 pub mod home;
 pub mod jobs;
+#[expect(dead_code, reason = "whoever has the shell makes no turn of it yet")]
+pub mod link;
+#[expect(dead_code, reason = "nothing starts it yet")]
+pub mod lock;
 #[expect(dead_code, reason = "nobody lets their screens come yet")]
 pub mod notices;
 pub mod plug;
 pub mod presence;
-#[expect(dead_code, reason = "no job has a radio yet")]
 pub mod region;
 #[expect(dead_code, reason = "no area that is open takes the radio")]
 pub mod roles;
+pub mod rooms;
 pub mod settings;
 #[expect(dead_code, reason = "the shell does not ask what to wear yet")]
 pub mod theme;
+pub mod trash;

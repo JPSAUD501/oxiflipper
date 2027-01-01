@@ -6,7 +6,7 @@
 
 use core::pin::{Pin, pin};
 
-use embassy_futures::select::{Either3, select, select3};
+use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_stm32::{
     Peri, bind_interrupts, interrupt,
     interrupt::InterruptExt,
@@ -16,7 +16,7 @@ use embassy_stm32::{
 };
 use embassy_time::{Instant, Timer};
 use oxiflipper_hid::{DiskIdentity, UsbIdentity};
-use oxiflipper_usb::{Cards, Device, DiskNumber, GAP, Guest, LAST_WORDS, Room, Users};
+use oxiflipper_usb::{Cards, Desk, Device, DiskNumber, GAP, Gone, Guest, LAST_WORDS, OwnRoom, Room, Shape, Users};
 
 use crate::{
     held::Held,
@@ -88,12 +88,12 @@ impl Drop for Plugged<'_> {
     }
 }
 
-struct Running<'d, 'u, Role: Copy> {
-    device: Device<'d, Driver<'d>>,
+struct Running<'d, 'u, D: oxiflipper_usb::Driver<'d>, Role: Copy> {
+    device: Device<'d, D>,
     users: &'u Users<Role>,
 }
 
-impl<Role: Copy> Drop for Running<'_, '_, Role> {
+impl<'d, D: oxiflipper_usb::Driver<'d>, Role: Copy> Drop for Running<'d, '_, D, Role> {
     fn drop(&mut self) {
         interrupt::USB_LP.disable();
         self.device.finish();
@@ -102,7 +102,10 @@ impl<Role: Copy> Drop for Running<'_, '_, Role> {
 }
 
 /// Both are in the memory of whoever calls this, or they would be there twice.
-async fn during<'d, R>(running: &mut Running<'d, '_, impl Copy>, job: Pin<&mut impl Future<Output = R>>) -> R {
+async fn during<'d, D: oxiflipper_usb::Driver<'d>, R>(
+    running: &mut Running<'d, '_, D, impl Copy>,
+    job: Pin<&mut impl Future<Output = R>>,
+) -> R {
     let users = running.users;
     let line = running.device.line();
     let look = async {
@@ -122,8 +125,8 @@ async fn during<'d, R>(running: &mut Running<'d, '_, impl Copy>, job: Pin<&mut i
 /// The usual role: one serial port for the command line and for agents, with a session for each program that opens it, as
 /// [`Serial::serve`] says. The computer goes on seeing the device between two sessions.
 ///
-/// When it is recalled, the session is dropped. What it had written still arrives, so it can answer and then start a job
-/// that wants the cable.
+/// When it is recalled, the session hears of it from its [`Guest`] and is dropped soon after. What it had written still
+/// arrives, so it can answer and then start a job that wants the cable.
 pub async fn command_line<Role: Copy>(
     Stage { wires, users }: Stage<'_, Role>,
     name: Option<&str>,
@@ -134,10 +137,36 @@ pub async fn command_line<Role: Copy>(
     let (device, [mut port]) = Serial::start(plugged.driver(), &mut room, name);
     let sessions = async {
         let session = async |port: &mut Serial<'_>| session(port, &users.guest()).await;
-        select(port.serve(session), users.recalled()).await;
+        select(port.serve(session), users.dismissed()).await;
         select(port.writer.settle(), Timer::after(LAST_WORDS)).await;
     };
     during(&mut Running { device, users }, pin!(sessions)).await;
+}
+
+/// The command line on the first of two ports, until the role is recalled. It is not there while the device is locked, if
+/// the person did not allow it then. The rest is as at [`command_line`].
+pub async fn beside<Role: Copy>(
+    users: &Users<Role>,
+    port: &mut Serial<'_>,
+    session: impl AsyncFn(&mut Serial<'_>, &Guest<'_, Role>),
+) {
+    loop {
+        let session = async |port: &mut Serial<'_>| session(port, &users.guest()).await;
+        select(port.serve(session), users.dismissed()).await;
+        // What is said to it meanwhile is not there any more when it opens.
+        let refuse = async {
+            let mut packet = [0; _];
+            loop {
+                if let Err(Gone) = port.reader.read(&mut packet).await {
+                    port.signals.here().await;
+                }
+            }
+        };
+        if let Either3::First(()) = select3(users.recalled(), users.opened(), refuse).await {
+            break;
+        }
+    }
+    select(port.writer.settle(), Timer::after(LAST_WORDS)).await;
 }
 
 /// One port, or two, of which the first is the command line. That one has to go when the cable is
@@ -196,6 +225,20 @@ pub async fn card_reader<R>(
     let mut plugged = Plugged::new(stage.wires).await;
     let (device, reader) = CardReader::start(plugged.driver(), &mut room, identity, cards);
     during(&mut Running { device, users: stage.users }, pin!(job(reader))).await
+}
+
+/// Whatever an app says. The app is at the desk.
+pub async fn own<R>(stage: &mut Stage<'_, impl Copy>, shape: &Shape, desk: &Desk, job: impl Future<Output = R>) -> R {
+    let mut room = OwnRoom::default();
+    let mut plugged = Plugged::new(stage.wires).await;
+    let (device, mut own) = oxiflipper_usb::Own::start(plugged.driver(), &mut room, shape, desk);
+    let job = async {
+        match select(own.serve(), job).await {
+            Either::First(never) => never,
+            Either::Second(result) => result,
+        }
+    };
+    during(&mut Running { device, users: stage.users }, pin!(job)).await
 }
 
 /// Whether the computer took what was in this endpoint, for one that keeps a single packet.

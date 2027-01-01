@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::{alloc::Layout, cell::RefCell, pin::pin};
+use core::{alloc::Layout, cell::RefCell};
 
 use embassy_futures::select::{Either, select};
 use oxiflipper_app::Tell;
 use oxiflipper_archive::WINDOW;
-use oxiflipper_area_files::{Found, Held, Work, Worker};
+use oxiflipper_area_files::{Found, Held, Work, Worker, needs_window};
 use oxiflipper_ports::{Card, Disk, ImageSlot, Images, Sheet, Stop, serve};
 use oxiflipper_storage::{Storage, sd};
 use oxiflipper_ui::{Ending, Permit, oxi::ProblemCode};
@@ -33,7 +33,7 @@ pub async fn work(
     // Without a gap for something, the person has too much open. It is asked for before anything else, and in this order,
     // because the window is the larger one.
     let mut window = None;
-    if part == 3 {
+    if needs_window(part) {
         window = arena.block(Layout::new::<[u8; WINDOW]>());
         if window.is_none() {
             return Ending::Failed(ProblemCode::Busy);
@@ -44,15 +44,8 @@ pub async fn work(
     let disk = if work.may_open_image(held) { Placed::new(arena, || open(&slot, &sheet, image)) } else { None };
     let images = disk.is_some().then_some(&slot as &dyn Images);
     let worker = Worker { card, images, clock: &Ticking, stop, tell };
-    let works = async {
-        match (part, window.as_mut().and_then(|window| window.bytes().as_mut_array())) {
-            (0, _) => pin!(worker.look(work, held)).await,
-            (1, _) => pin!(worker.run_errand(work, held, permit)).await,
-            (2, _) => pin!(worker.run_job(work, permit)).await,
-            (3, Some(window)) => pin!(worker.run_unpacking(work, permit, window)).await,
-            _ => Ending::Failed(ProblemCode::Refused),
-        }
-    };
+    let window = window.as_mut().and_then(|window| window.bytes().as_mut_array());
+    let works = worker.run(part, work, held, permit, window);
     let Some(disk) = disk else { return works.await };
     match select(works, disk).await {
         Either::First(ending) => ending,

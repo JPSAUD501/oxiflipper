@@ -62,7 +62,7 @@ impl App for Busy {
                     Endpoint::new(1, Way::FromComputer, EndpointKind::Bulk),
                 ];
                 let interfaces = [
-                    UsbInterface::new([0xFF, 0, 0], &[1, 2], &endpoints[..1]),
+                    UsbInterface::new([0xFF, 0, 0], &[2, 0x24], &endpoints[..1]),
                     UsbInterface::new([0xFF, 0, 1], &[], &endpoints[1..]),
                 ];
                 with.hardware.usb().be(UsbRole::Class(&UsbClass::new(identity, &interfaces)))

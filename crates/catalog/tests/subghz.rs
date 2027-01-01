@@ -75,7 +75,7 @@ impl Air {
     fn run(&mut self, device: &mut Device) {
         loop {
             let order = self.going.as_ref().and_then(|order| device.shell.change(order.number));
-            let order = order.and_then(|order| device.shell.whole(order));
+            let order = order.and_then(|order| device.shell.whole(order).ok());
             if let Some(Order { work: catalog::Work::Subghz(Work::Send(Sending { how, .. })), .. }) = order {
                 self.changed.push(how);
             }

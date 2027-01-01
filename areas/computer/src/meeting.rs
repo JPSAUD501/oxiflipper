@@ -3,7 +3,7 @@
 //! The keys that each program for meetings has, on each system.
 
 use oxiflipper_hid::{Key, Modifiers};
-use oxiflipper_ui::{Both, Choice, Stays};
+use oxiflipper_ui::{Both, Choice, Stays, choice};
 
 use crate::{
     settings::System,
@@ -43,74 +43,29 @@ pub enum Program {
     Webex,
 }
 
-impl Choice for Program {
-    const ALL: &'static [Self] = &[
-        Self::Unknown,
-        Self::GoogleMeet,
-        Self::MeetGlobal,
-        Self::Hangouts,
-        Self::Discord,
-        Self::FaceTime,
-        Self::Gather,
-        Self::Jamulus,
-        Self::Signal,
-        Self::Skype,
-        Self::SlackCall,
-        Self::SlackHuddle,
-        Self::TeamSpeak,
-        Self::Teams,
-        Self::Zoom,
-        Self::ZoomGlobal,
-        Self::Webex,
-    ];
-
-    fn key(self) -> &'static str {
-        match self {
-            Self::Unknown => "unknown",
-            Self::GoogleMeet => "google_meet",
-            Self::MeetGlobal => "meet_global",
-            Self::Hangouts => "hangouts",
-            Self::Discord => "discord",
-            Self::FaceTime => "facetime",
-            Self::Gather => "gather",
-            Self::Jamulus => "jamulus",
-            Self::Signal => "signal",
-            Self::Skype => "skype",
-            Self::SlackCall => "slack_call",
-            Self::SlackHuddle => "slack_huddle",
-            Self::TeamSpeak => "teamspeak",
-            Self::Teams => "teams",
-            Self::Zoom => "zoom",
-            Self::ZoomGlobal => "zoom_global",
-            Self::Webex => "webex",
-        }
-    }
-
-    fn words(self) -> Both {
-        const fn name(name: &'static str) -> Both {
-            Both(name, name)
-        }
-        match self {
-            Self::Unknown => Both("Not chosen", "Não escolhido"),
-            Self::GoogleMeet => name("Google Meet"),
-            Self::MeetGlobal => name("Meet, global"),
-            Self::Hangouts => name("Hangouts"),
-            Self::Discord => name("Discord"),
-            Self::FaceTime => name("FaceTime"),
-            Self::Gather => name("Gather"),
-            Self::Jamulus => name("Jamulus"),
-            Self::Signal => name("Signal"),
-            Self::Skype => name("Skype"),
-            Self::SlackCall => name("Slack call"),
-            Self::SlackHuddle => name("Slack huddle"),
-            Self::TeamSpeak => name("TeamSpeak"),
-            Self::Teams => name("Teams"),
-            Self::Zoom => name("Zoom"),
-            Self::ZoomGlobal => name("Zoom, global"),
-            Self::Webex => name("Webex"),
-        }
-    }
+const fn name(name: &'static str) -> Both {
+    Both(name, name)
 }
+
+choice!(Program {
+    Unknown = "unknown" Both("Not chosen", "Não escolhido"),
+    GoogleMeet = "google_meet" name("Google Meet"),
+    MeetGlobal = "meet_global" name("Meet, global"),
+    Hangouts = "hangouts" name("Hangouts"),
+    Discord = "discord" name("Discord"),
+    FaceTime = "facetime" name("FaceTime"),
+    Gather = "gather" name("Gather"),
+    Jamulus = "jamulus" name("Jamulus"),
+    Signal = "signal" name("Signal"),
+    Skype = "skype" name("Skype"),
+    SlackCall = "slack_call" name("Slack call"),
+    SlackHuddle = "slack_huddle" name("Slack huddle"),
+    TeamSpeak = "teamspeak" name("TeamSpeak"),
+    Teams = "teams" name("Teams"),
+    Zoom = "zoom" name("Zoom"),
+    ZoomGlobal = "zoom_global" name("Zoom, global"),
+    Webex = "webex" name("Webex"),
+});
 
 /// What a program can be told.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]

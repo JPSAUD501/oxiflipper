@@ -51,11 +51,7 @@ async fn work(room: &Room) {
             random: &room.pretend.random,
             permit: permit.as_ref(),
         };
-        let done = match part {
-            0 => running.run(clock, || rfid::work(&work, ports, stop, &tell)).await,
-            1 => running.run(clock, || rfid::work_copying(&work, ports, stop, &tell)).await,
-            _ => running.run(clock, || rfid::work_tools(&work, ports, stop, &tell)).await,
-        };
+        let done = running.run(clock, || rfid::work(part, &work, ports, stop, &tell)).await;
         room.ending.set(done);
     }
 }

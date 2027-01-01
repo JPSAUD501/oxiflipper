@@ -17,7 +17,7 @@ use oxiflipper_protocol::{
 use crate::{
     app::{Change, Device, Nature, Wish},
     arrows::AtHome,
-    beside::{Beside, Marks},
+    beside::{Beside, Lasted, Lasting, Marks},
     condition::Condition,
     dolphin::Deed,
     door::{Door, Whole},
@@ -527,6 +527,9 @@ pub enum Step {
     /// Another area comes over this one, which hears with [`Area::returned`] what came of it. Nothing may go on here.
     /// It only comes of a touch or of an [`Answer`], because nothing opens over what the person sees by itself.
     Go(Route),
+    /// The same for what comes by itself, and only from an area that gave its display away, once whoever had it says where
+    /// the person goes from there. It is their key that ends a mod with another screen after it.
+    Led(Route),
     /// This area is done, and another one takes its place: after a save, the list that the thing is in now. It may come by
     /// itself, because the person sees where it leads. Whoever came here from another area goes back to that one when the
     /// way is to the first screen.
@@ -617,16 +620,16 @@ pub trait Area: Default + Stays + Sized {
     /// [`System::lend`](crate::System::lend). It is `()` when there is nothing.
     type Held: Default + Stays;
 
-    /// The part of the code that has the screen that is on. It is asked without that code, so it only looks at which screen
-    /// that is. To go to a scene of another part is to put that scene in the area, and the code comes by itself.
+    /// The part of the code that has the screen that is on. Any part of the area can be asked, so it only looks at
+    /// which screen that is. To go to a scene of another part is to put that scene in the area, and the code comes by itself.
     fn part(&self) -> u8 {
         0
     }
 
     /// Back, while the code of the screen that is on is on its way or does not come: puts the screen back that led to it,
-    /// and says whether there is one. So the person is where they were, and nothing in here is lost. Like [`Area::part`] it
-    /// is asked without that code, and is only for an area that is in parts. When it says no, Back waits for the code, and
-    /// leaves the area when that does not come and nothing in here [is unsaved](Area::is_unsaved).
+    /// and says whether there is one. So the person is where they were, and nothing in here is lost. The part that led there
+    /// is asked, and it is only for an area that is in parts. When it says no, Back waits for the code, and leaves the area
+    /// when that does not come and nothing in here [is unsaved](Area::is_unsaved).
     fn retreat(&mut self, _: &mut Around<'_, '_, Self::Options>) -> bool {
         false
     }
@@ -696,15 +699,29 @@ pub trait Area: Default + Stays + Sized {
     }
 
     /// What a [`Beside`] that [lasts](Beside::lasts) does while it is on, whether the area is open or not. Another setting
-    /// gives another value. One area has each of them.
-    fn lasting(_: Beside, _: &Self::Options) -> Option<Self::Work> {
+    /// gives another value. One area has each of them, and says with the next three what it is among its own.
+    fn lasting(_: Beside, _: &Self::Options) -> Option<Lasting> {
+        None
+    }
+
+    /// It as a work of this area. There is none for what another one has.
+    fn work_of(_: &Lasting) -> Option<Self::Work> {
+        None
+    }
+
+    fn found_of(_: Lasted) -> Option<Self::Found> {
+        None
+    }
+
+    /// And the other way. There is none for what only another work finds.
+    fn lasted_of(_: &Self::Found) -> Option<Lasted> {
         None
     }
 
     /// What one that lasts says, whether this area is open or not, and also after somebody turned it off. Its options keep
     /// what is to be known of it. An area that is open hears the same with [`Area::heard`] after this. Where no screen of it
     /// changed with that, what this gives comes to the person by itself.
-    fn lasted(_: &Self::Work, _: Told<&Self::Found>, _: &mut Self::Options, _now: u32) -> Option<Arrival> {
+    fn lasted(_: &Lasting, _: Told<&Self::Found>, _: &mut Self::Options, _now: u32) -> Option<Arrival> {
         None
     }
 
@@ -737,9 +754,9 @@ pub trait Area: Default + Stays + Sized {
     /// where the code does not come. A part is asked for it also about a scene of another one that it led to.
     fn is_unsaved(&self) -> bool;
 
-    /// Where to begin this again so that the person finds it as it is now, or nothing when something would be lost by that.
-    /// There is room for only a few areas. When one more opens, the lowest one makes room, and opens again on the way back.
-    /// One that has nothing to say here, or [is unsaved](Area::is_unsaved), is on the card as it was until then.
+    /// Where to begin this again so that the person finds it as it is now, or nothing when there is no such place. There is
+    /// room for only a few areas. When one more opens, the lowest one makes room, and opens again on the way back. One that
+    /// has nothing to say here, or [is unsaved](Area::is_unsaved), is on the card as it was until then.
     fn fold(&self) -> Option<Spot> {
         None
     }
@@ -753,7 +770,7 @@ pub trait Area: Default + Stays + Sized {
 
     /// Whether this request, which names no card, key or file, means the one that is in hand here: the last one that was read.
     /// The part that does the operation is asked for it then with [`Area::ask`], in the room as it is, and goes on with that
-    /// one. Like [`Area::part`] this is asked without the code.
+    /// one. When no part of the area is there, that one comes first and is asked this too.
     fn is_meant(&self, _: &Request<'_>) -> bool {
         false
     }

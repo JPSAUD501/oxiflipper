@@ -16,7 +16,7 @@ use crate::{
     keys::{HOLD, Key, Turn},
     letters::only_letters,
     motion::FRAME,
-    numerals::{NUMERAL_HEIGHT, Size, numerals_width},
+    numerals::{NUMERAL_HEIGHT, Numerals, Size, numerals_width},
     theme::Face,
 };
 
@@ -545,8 +545,9 @@ impl Canvas<'_> {
 
     /// Writes a number around the middle of this place, and its digits roll: each one that changed goes, and the next one
     /// comes from the side of the key.
-    pub(crate) fn roll_number(&mut self, text: &str, size: Size, place: Area) {
-        self.part(place).write_number(text, size, place.width, 0);
+    pub(crate) fn roll_number(&mut self, number: &Numerals<'_>, size: Size, place: Area) {
+        self.part(place).write_number(number, size, place.width, 0);
+        let text = number.text;
         let Some((before, left)) = self.trail().and_then(|trail| trail.turn_over(Part::Number, 0, text)) else {
             return;
         };
@@ -563,7 +564,7 @@ impl Canvas<'_> {
         self.again(window, |canvas| {
             let mut write = |text: &str, x: i32, width: i32, off: i32| {
                 let place = Area { x, y: window.y + off, width, height: tall };
-                canvas.part(place).write_number(text, size, width, 0);
+                canvas.part(place).write_number(&Numerals::of(text), size, width, 0);
             };
             if !is_alike {
                 write(text, window.x, room, off);

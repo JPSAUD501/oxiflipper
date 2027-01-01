@@ -4,11 +4,13 @@
 //! can be of them. A later firmware finds a value by its name, so a line never changes its name, and it gets a new number
 //! when its bytes mean something else. Whoever reads it can still take older ones: "version 2 or 1".
 //!
-//! What lies there is not locked: whoever reads the flash of the device reads the passcode and the pairings.
+//! What lies there is not locked: whoever reads the flash of the device reads the passcode, the pairings and the
+//! secret of the apps.
 
 use oxiflipper_bluetooth::Pairings;
 use oxiflipper_catalog::Options;
 use oxiflipper_kept::{Key, Store};
+use oxiflipper_sandbox::{Secret, Tally};
 use oxiflipper_second_core::{Book, LeftOn, Roster, Shelf};
 
 use crate::flash::KeptPages;
@@ -30,8 +32,8 @@ pub struct Item {
 }
 
 macro_rules! table {
-    ($($(#[$about:meta])* $item:ident: $name:expr, version $version:literal $(or $oldest:literal)?, up to $limit:expr;)+) => {
-        $($(#[$about])* pub const $item: Item = item($name, &[$version $(, $oldest)?], $limit);)+
+    ($($(#[$about:meta])* $item:ident: $name:expr, version $version:literal $(or $oldest:literal)?, up to $limit:expr $(, $twice:ident)?;)+) => {
+        $($(#[$about])* pub const $item: Item = item($name, &[$version $(, $oldest)?], $limit)$(.$twice())?;)+
         pub const ALL: [Item; [$($name),+].len()] = [$($item),+];
     };
 }
@@ -40,11 +42,9 @@ table! {
     /// What the person set, one value for the shell and all areas, with a record for each that is not as usual. The alarms
     /// are in it too. Its limit is what all of them take when each has its longest value.
     SETTINGS: oxiflipper_choices::NAME, version 2 or 1, up to oxiflipper_choices::longest::<Options>();
-    /// The passcode, how many wrong ones there were in a row, how long none is taken yet, and whether the device was
-    /// locked.
-    LOCK: "lock", version 1, up to 32;
-    /// The random bytes that seal what the person let the mods on the card do.
-    MODS: "mods", version 1, up to 32;
+    /// The passcode, how many wrong ones there were in a row, whether the device was locked, and whether everything is
+    /// being deleted. Every store begins with it, so one without it lost it.
+    LOCK: "lock", version 1, up to 32, twice;
     /// The programs that the person let in: for each of eight its name, its secret and when it was here last.
     PROGRAMS: "programs", version 1, up to 480;
     /// The phones that know the device, as in upstream's `.bt.keys`.
@@ -57,10 +57,24 @@ table! {
     KNOWN: Roster::NAME, version 1, up to Roster::LONGEST;
     /// By what the files of the three books on the card are known again.
     CARD: Shelf::SUMS, version 1, up to Shelf::LONGEST;
+    /// The devices that know an app, as a device of its own, for each app by its folder.
+    APPS: Shelf::APPS, version 1, up to Shelf::LONGEST_APPS;
     /// The beacon that the person left on, as it goes out.
     BEACON: LeftOn::NAME, version 1, up to LeftOn::LONGEST;
     /// How often the security key signed. A site refuses a number that it saw before.
     LOGINS: "logins", version 1, up to 16;
+    /// What each app gets a key of its own from, and what seals the list of what the person let them do. When it changes, no
+    /// app reads what it locked before.
+    APP_SECRET: "app-secret", version 1, up to Secret::LENGTH;
+    /// How often the lists of what the person let the apps do were written, so that an older one does not count.
+    MODS: Tally::NAME, version 1, up to Tally::LENGTH;
+}
+
+impl Item {
+    /// See [`Key::twice`].
+    const fn twice(self) -> Self {
+        Self { key: self.key.twice(), ..self }
+    }
 }
 
 const fn item(name: &'static str, versions: &[u8], limit: usize) -> Item {
@@ -75,11 +89,12 @@ const _: () = assert!(PHONES.key.limit() + KNOWN.key.limit() + CARD.key.limit() 
 const _: () = assert!(
     SETTINGS.key.limit()
         + LOCK.key.limit()
-        + MODS.key.limit()
         + PROGRAMS.key.limit()
         + CARD.key.limit()
         + BEACON.key.limit()
         + LOGINS.key.limit()
+        + APP_SECRET.key.limit()
+        + MODS.key.limit()
         <= HELD,
     "there are more settings than can wait to be written",
 );

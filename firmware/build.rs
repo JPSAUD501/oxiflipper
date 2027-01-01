@@ -13,6 +13,9 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+/// Asks for a program that only says how large it is, which `cargo budget --oversized` does.
+const OVERSIZED: &str = "OXIFLIPPER_OVERSIZED";
+
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo::rerun-if-changed=memory.x");
     println!("cargo::rerun-if-env-changed=OXIFLIPPER_MODULES");
@@ -21,6 +24,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     let folder = env::var("OUT_DIR")?;
     fs::write(Path::new(&folder).join("memory.x"), memory()?)?;
     println!("cargo::rustc-link-search={folder}");
+    println!("cargo::rustc-link-arg=--build-id=fast");
+    // Functions of the same bytes are there once, and so are constants. Then two of them can have one address, which nobody
+    // here counts on: wakers and rows of a table are compared, and two that are the same do the same.
+    println!("cargo::rustc-link-arg=--icf=all");
+    println!("cargo::rustc-link-arg=--ignore-data-address-equality");
+    silence();
 
     fs::write(Path::new(&folder).join("built.rs"), built()?)?;
 
@@ -35,6 +44,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     let packages = env::var("OXIFLIPPER_APPS").map_or(Ok(String::new()), |folder| packages(Path::new(&folder)))?;
     fs::write(Path::new(&folder).join("packages.rs"), format!("pub static FILES: &[(&str, &[u8])] = &[{packages}];"))?;
     Ok(())
+}
+
+/// The firmware has nobody to tell anything without a probe, so it has no words for one. The examples say what went wrong.
+fn silence() {
+    const LEVELS: &str = "DEFMT_LOG";
+    println!("cargo::rerun-if-env-changed={LEVELS}");
+    if env::var_os("CARGO_FEATURE_PROBE").is_none() {
+        let levels = env::var(LEVELS).unwrap_or_else(|_| "error".into());
+        println!("cargo::rustc-env={LEVELS}={levels},oxiflipper=off,whole=off");
+    }
 }
 
 /// Which commit this is and when it was made, so that two builds of one commit are the same. Who builds without git says
@@ -76,7 +95,11 @@ fn built() -> Result<String, Box<dyn Error>> {
     ))
 }
 
+/// A program that only says how large it is knows nothing of this, because a branch with a longer name would make it larger.
 fn git(words: &[&str]) -> Option<String> {
+    if env::var_os(OVERSIZED).is_some() {
+        return None;
+    }
     let said = Command::new("git").args(words).output().ok().filter(|said| said.status.success())?;
     Some(String::from_utf8(said.stdout).ok()?.trim().to_owned())
 }
@@ -86,6 +109,7 @@ fn git(words: &[&str]) -> Option<String> {
 /// A trial of a whole area with its jobs, which come from the SD card on a device, can be too large. One that keeps nothing
 /// may have the pages of what is kept too, which makes it one for the emulator only.
 fn memory() -> Result<String, Box<dyn Error>> {
+    println!("cargo::rerun-if-env-changed={OVERSIZED}");
     const FIRST: &str = "FLASH : ORIGIN = 0x08000000,";
     const BEHIND_RESIDENT: &str = "FLASH : ORIGIN = 0x08008000,";
     const WITH_STORE: &str = "0x08000000, LENGTH = 784K";
@@ -97,10 +121,49 @@ fn memory() -> Result<String, Box<dyn Error>> {
         return Err("memory.x has the flash in other places than build.rs".into());
     }
     let is_given = |name| env::var_os(name).is_some();
-    Ok(match (is_given("OXIFLIPPER_BEHIND_RESIDENT"), is_given("OXIFLIPPER_NO_STORE")) {
+    let is_behind = is_given("OXIFLIPPER_BEHIND_RESIDENT");
+    if is_given(OVERSIZED) {
+        if is_behind {
+            return Err(format!("{OVERSIZED} is for a program that nobody runs, and never for a bundle").into());
+        }
+        return oversized(&memory);
+    }
+    let memory = match (is_behind, is_given("OXIFLIPPER_NO_STORE")) {
         (true, _) => memory.replace(FIRST, BEHIND_RESIDENT),
         (false, true) => memory.replace(WITH_STORE, WITHOUT_STORE).replace(ENDS_BEFORE, ENDS_WITH_IT),
         (false, false) => memory,
+    };
+    // An example that has the whole platform in it needs more that is always there, and less of the arena. The code of the
+    // areas is not on the card yet, and is larger than the flash, and their work with files takes more of the stack than the
+    // chip has. So it only runs in the emulator, which has more of both: see its patch 118.
+    const THEME: &str = "THEME : ORIGIN";
+    const SECTIONS: &str = "SECTIONS\n{\n";
+    println!("cargo::rerun-if-env-changed=OXIFLIPPER_LARGE_EXAMPLE");
+    if !is_given("OXIFLIPPER_LARGE_EXAMPLE") {
+        return Ok(memory);
+    }
+    Ok(memory
+        .replace("0x20000000, LENGTH = 56K", "0x20000000, LENGTH = 88K")
+        .replace("0x2000E000, LENGTH = 136K", "0x20016000, LENGTH = 104K")
+        .replace(THEME, &format!("MORE : ORIGIN = 0x08100000, LENGTH = 2M\n  {THEME}"))
+        .replace(SECTIONS, &format!("{SECTIONS}  .more : ALIGN(4) {{ *(.text*oxiflipper_*) }} > MORE\n"))
+        + "_stack_end = 0x20040000;\n_stack_start = 0x20050000;\n")
+}
+
+/// Room for anything, where the chip has nothing: a probe refuses to write it, and it could not run. The stack still ends
+/// where the arena starts.
+fn oversized(memory: &str) -> Result<String, Box<dyn Error>> {
+    const PLACES: [(&str, &str); 4] = [
+        ("FLASH : ORIGIN = 0x08000000, LENGTH = 784K", "FLASH : ORIGIN = 0x00200000, LENGTH = 64M"),
+        ("RAM   : ORIGIN = 0x20000000, LENGTH = 56K", "RAM   : ORIGIN = 0x1F00E000, LENGTH = 16M"),
+        ("SHARED : ORIGIN = 0x20030000, LENGTH = 18K", "SHARED : ORIGIN = 0x21000000, LENGTH = 16M"),
+        ("BEYOND : ORIGIN = 0x20038000, LENGTH = 11K", "BEYOND : ORIGIN = 0x22000000, LENGTH = 16M"),
+    ];
+    PLACES.iter().try_fold(memory.to_owned(), |memory, (from, to)| {
+        if !memory.contains(from) {
+            return Err(format!("memory.x has no {from}").into());
+        }
+        Ok(memory.replace(from, to))
     })
 }
 
@@ -112,11 +175,11 @@ fn modules(folder: &Path) -> Result<String, Box<dyn Error>> {
         match line.split(' ').collect::<Vec<_>>()[..] {
             ["build", id] => build = bytes(id)?,
             ["lent", name] => lent.push(name.to_owned()),
-            ["module", name, hash, image, zeros, moves, _] => {
+            ["module", name, hash, image, cold, zeros, moves, _] => {
                 let hash = bytes(hash)?;
                 write!(
                     listed,
-                    "oxiflipper_modules::Listed {{ name: {name:?}, hash: {hash:?}, image: {image}, zeros: {zeros}, moves: {moves} }},"
+                    "oxiflipper_modules::Listed {{ name: {name:?}, hash: {hash:?}, image: {image}, cold: {cold}, zeros: {zeros}, moves: {moves} }},"
                 )?;
                 write!(files, "({name:?}, include_bytes!({:?})),", folder.join(name))?;
             }

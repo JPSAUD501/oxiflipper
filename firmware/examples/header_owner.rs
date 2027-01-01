@@ -20,6 +20,7 @@ use oxiflipper_ports::{Drives, Pin, PinSet, Pins, Power, Pull, Taken};
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
+#[allow(dead_code, reason = "no app is open here")]
 mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
@@ -89,6 +90,7 @@ mod secrets;
 #[path = "../src/semaphore.rs"]
 mod semaphore;
 #[path = "../src/shared.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod shared;
 #[path = "../src/signals/mod.rs"]
 #[allow(dead_code, reason = "this needs only one of them")]

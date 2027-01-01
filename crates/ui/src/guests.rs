@@ -592,6 +592,7 @@ impl Guests {
         Next::Leaves
     }
 
+    /// See [`Guest::counts_down`].
     fn count_down(&mut self, now: u32) {
         let Some(on) = self.on.filter(|on| matches!(on.stage, Stage::Asks { .. })) else { return };
         let Some(Slot { arrival, .. }) = self.slot_mut(on.number) else { return };
@@ -609,24 +610,27 @@ impl Guests {
         Some((left - 1) % 1000 + 1)
     }
 
+    /// How long the one that is on stands yet, in milliseconds.
+    pub fn ends_in(&self, now: u32) -> Option<u32> {
+        let (on, arrival, came) = self.here_since()?;
+        let lasts = match on.stage {
+            Stage::Asks { .. } => match arrival.left(came, now) {
+                Some(left) => return Some(left),
+                None => arrival.guest.lasts()?,
+            },
+            // The person reads.
+            Stage::Details => return None,
+            Stage::Done => SAID,
+            Stage::Expired | Stage::NotDone { .. } => SAID_LATE,
+        };
+        Some(lasts.saturating_sub(now.wrapping_sub(on.since)))
+    }
+
     /// Its time is over. `is_touched` is whether a key is down, for what is there.
     pub fn tick(&mut self, now: u32, is_touched: bool) -> Next {
         self.count_down(now);
-        let Some((on, arrival, came)) = self.here_since().filter(|_| !is_touched) else { return Next::Stay };
-        let is_past = |lasts| now.wrapping_sub(on.since) >= lasts;
-        let is_over = match on.stage {
-            Stage::Asks { .. } => match arrival.left(came, now) {
-                Some(left) => left == 0,
-                None => arrival.guest.lasts().is_some_and(is_past),
-            },
-            // The person reads.
-            Stage::Details => false,
-            Stage::Done => is_past(SAID),
-            Stage::Expired | Stage::NotDone { .. } => is_past(SAID_LATE),
-        };
-        if !is_over {
-            return Next::Stay;
-        }
+        let is_over = self.ends_in(now) == Some(0);
+        let Some((on, arrival)) = self.here().filter(|_| is_over && !is_touched) else { return Next::Stay };
         let is_question = arrival.guest.rank() == Rank::Question;
         if matches!(on.stage, Stage::Asks { .. }) {
             self.answer(on.number, Reply::NotAnswered);

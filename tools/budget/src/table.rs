@@ -6,16 +6,17 @@ use std::cmp::Reverse;
 
 use oxiflipper_pack::{number, stack::Depth};
 
-use crate::FLASH;
 use crate::measure::{Crates, Measure, Part, Ways};
+use crate::oversized::{Oversized, Region, Thing};
 use crate::parts::{PLANNED, kind_of};
+use crate::{FLASH, PLACES};
 
 /// With what changed since `before`, when there is one.
 pub fn write(now: &Measure, before: Option<&Measure>) -> String {
     let (image, old) = (&now.image, before.map(|before| &before.image));
     let deep = |name: &str, now: Depth, old: Option<Depth>| row([name, &depth(now, old), "", ""]);
     let limited = |name: &str, takes: String, bytes, most| row([name, &takes, &number(most), &left(bytes, most)]);
-    let stack = image.stack.all();
+    let (stack, places) = (image.stack.all(), image.places.len() as u64);
     let mut lines = vec![
         "## Budget".to_owned(),
         String::new(),
@@ -32,8 +33,10 @@ pub fn write(now: &Measure, before: Option<&Measure>) -> String {
             old.map(|old| old.stack.task),
         ),
         deep("on either, the interrupts", image.stack.interrupts, old.map(|old| old.stack.interrupts)),
+        deep("or the part of the start without them", image.stack.alone, old.map(|old| old.stack.alone)),
         deep("on that, a panic", image.stack.panic, old.map(|old| old.stack.panic)),
         row(["Largest future", &cell(image.future, old.map(|old| old.future)), "", ""]),
+        limited("Places in the source", cell(places, old.map(|old| old.places.len() as u64)), places, PLACES),
         String::new(),
         row(["Part from the card", "Memory", "At most", "Left", "Stack", "A work"]),
         "| --- | ---: | ---: | ---: | ---: | ---: |".to_owned(),
@@ -60,14 +63,62 @@ pub fn write(now: &Measure, before: Option<&Measure>) -> String {
     lines.join("\n")
 }
 
+/// By how much each region is too small, and what is large in them.
+pub fn oversized(firmware: &Oversized) -> String {
+    let mut lines = vec![
+        "## The firmware, with room for anything".to_owned(),
+        String::new(),
+        row(["Region", "Takes", "Has", "Left"]),
+        "| --- | ---: | ---: | ---: |".to_owned(),
+    ];
+    let regions = firmware.regions.iter();
+    lines.extend(regions.map(|one| row([one.name, &number(one.takes), &number(one.most), &left(one.takes, one.most)])));
+    lines.extend([String::new(), crates(&firmware.crates, None)]);
+    lines.push(row(["constants without a name", &number(firmware.nameless)]));
+    for (title, things) in [("flash", &firmware.largest), ("memory", &firmware.largest_in_memory)] {
+        lines.extend([String::new(), format!("### The largest in the {title}"), String::new()]);
+        lines.extend([row(["Bytes", "Crate", "What"]), "| ---: | --- | --- |".to_owned()]);
+        lines.extend(things.iter().map(thing));
+    }
+    lines.join("\n")
+}
+
+/// The regions of the same program with one thing or another in it.
+pub fn hosts(all: &[(&str, Vec<Region>)]) -> String {
+    let names = all.first().into_iter().flat_map(|(_, regions)| regions.iter().map(|region| region.name));
+    let mut lines = vec![list(std::iter::once("The whole firmware").chain(names))];
+    lines.push(format!("| ---{} |", " | ---:".repeat(lines[0].matches('|').count() - 2)));
+    lines.extend(all.iter().map(|(name, regions)| {
+        let takes: Vec<_> = regions.iter().map(|region| number(region.takes)).collect();
+        list(std::iter::once(*name).chain(takes.iter().map(String::as_str)))
+    }));
+    lines.join("\n")
+}
+
+fn list<'t>(cells: impl Iterator<Item = &'t str>) -> String {
+    format!("| {} |", cells.collect::<Vec<_>>().join(" | "))
+}
+
+fn thing(one: &Thing) -> String {
+    /// A name with its generics can fill a page.
+    const LONGEST: usize = 160;
+    let mut name: String = one.name.chars().take(LONGEST).collect();
+    if name.len() < one.name.len() {
+        name.push('…');
+    }
+    row([&number(one.bytes), &one.owner, &format!("`{name}`")])
+}
+
 /// Each way with its functions, from the one that starts it to the deepest.
 pub fn ways(ways: &Ways) -> String {
-    let room = number(ways.room);
-    let all = match ways.stack {
-        Some(stack) => format!("The stack takes {} bytes of {room}.", depth(stack, None)),
-        None => format!("There are {room} bytes for the stack."),
-    };
-    let mut lines = vec![all, String::new()];
+    let mut lines = Vec::new();
+    if let Some(room) = ways.room.map(number) {
+        let all = match ways.stack {
+            Some(stack) => format!("The stack takes {} bytes of {room}.", depth(stack, None)),
+            None => format!("There are {room} bytes for the stack."),
+        };
+        lines.extend([all, String::new()]);
+    }
     for (title, ways) in &ways.groups {
         lines.extend([format!("## {title}"), String::new()]);
         for way in ways {

@@ -101,10 +101,11 @@ impl Rfid for Tools<'_> {
     fn lock_block(&mut self, block: t5577::Block, password: t5577::Password) -> Result<(), Refusal> {
         let write = t5577::write_block(block.page, block.at, block.data, true, password).ok_or(Refusal::NotPossible)?;
         self.check(Part::Rfid, Right::Card, Nature::Sends)?;
-        if !self.bench.is_final {
+        if !self.bench.is_final || self.bench.used.is_some() {
             return Err(Refusal::NotAllowed(Ban::Key));
         }
         self.begin(Part::Rfid, Does::Works, length(write), Lasts::Once, Act::Locks(block));
+        self.bench.used = Some(Part::Rfid);
         Ok(())
     }
 }

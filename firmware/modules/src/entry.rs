@@ -5,18 +5,20 @@
 #![allow(unsafe_code)]
 
 use core::alloc::Layout;
-use core::cell::Cell;
 use core::future::Future;
 use core::mem;
-use core::panic::Location;
 use core::pin::Pin;
 use core::ptr::NonNull;
 use core::task::{Context, Poll};
 
 use oxiflipper_app::Tell;
 use oxiflipper_ports::Stop;
-use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Area, Door, Ending, Permit};
+use oxiflipper_ui::{Area, Ending, Gate, Gated, Permit};
+
+use crate::{
+    marked::Marked,
+    panic::{PANICS, Panicked, Panics},
+};
 
 /// An area whose code is on the card.
 pub trait Works: Area {
@@ -43,12 +45,9 @@ pub struct Job<'j, A: Works> {
     pub tell: Tell<'j, A::Found>,
 }
 
-/// How a work ended that only says what went wrong. Whoever stopped it knows that it did.
-pub fn ended(done: Result<(), ProblemCode>) -> Ending {
-    match done {
-        Ok(()) => Ending::Done,
-        Err(code) => Ending::Failed(code),
-    }
+/// How a work ended, also one that only says what went wrong.
+pub fn ended(done: impl Into<Ending>) -> Ending {
+    done.into()
 }
 
 type Doing = dyn Future<Output = Ending>;
@@ -63,37 +62,13 @@ pub struct Head {
     size: usize,
     align: usize,
     panics: &'static Panics,
-    /// It is a `fn() -> &'static dyn Door<A>`.
-    door: *const (),
+    gate: &'static dyn Gate<Marked>,
     /// It is a `Begin<A>`.
     begin: *const (),
 }
 
-pub type Panicked = fn(Option<&Location<'_>>) -> !;
-
-/// Whom a part tells where it panicked. The firmware writes it before anything else.
-pub(crate) struct Panics(Cell<Panicked>);
-
-pub(crate) static PANICS: Panics = Panics(Cell::new(nobody));
-
-// SAFETY: all our tasks run in one interrupt, and a part is only used from there.
-unsafe impl Sync for Panics {}
-
 // SAFETY: it does not change, and what it leads to is code.
 unsafe impl Sync for Head {}
-
-fn nobody(_: Option<&Location<'_>>) -> ! {
-    loop {
-        core::hint::spin_loop();
-    }
-}
-
-impl Panics {
-    #[cfg_attr(not(feature = "code"), expect(dead_code, reason = "only a part has a panic of its own"))]
-    pub fn tell(&self, at: Option<&Location<'_>>) -> ! {
-        self.0.get()(at)
-    }
-}
 
 impl Head {
     pub const fn new<A: Part<NUMBER>, const NUMBER: u8>() -> Self {
@@ -106,13 +81,14 @@ impl Head {
             size: room.size(),
             align: room.align(),
             panics: &PANICS,
-            door: door::<A, NUMBER> as fn() -> &'static dyn Door<A> as *const (),
+            gate: Gated::<A, oxiflipper_ui::Part<NUMBER>>::PART,
             begin: begin::<A, NUMBER> as Begin<A> as *const (),
         }
     }
 
+    /// Before anything of the part runs.
     pub fn tell_panics_to(&self, whom: Panicked) {
-        self.panics.0.set(whom);
+        self.panics.tell(whom);
     }
 
     /// The memory that a work of this part needs, whichever it is.
@@ -120,21 +96,16 @@ impl Head {
         Layout::from_size_align(self.size, self.align).ok()
     }
 
-    /// The code of the screens.
-    ///
-    /// # Safety
-    /// This is the head of a part of `A`. What this gives leads into that part, so nobody has it when the part goes.
-    pub unsafe fn door<A: Area>(&self) -> &'static dyn Door<A> {
-        // SAFETY: `new` made it from this type, as the caller promises.
-        let door = unsafe { mem::transmute::<*const (), fn() -> &'static dyn Door<A>>(self.door) };
-        door()
+    /// The code of the screens. It leads into that part, so nobody has it when the part goes.
+    pub fn gate(&self) -> &(dyn Gate<Marked> + 'static) {
+        self.gate
     }
 
     /// Puts a work where it can go on. Nothing of it is done until somebody asks for it.
     ///
     /// # Safety
-    /// This is the head of a part of `A`, and that stays for as long as what this gives. So does the place, which is as
-    /// large as [`room`](Self::room) says and nobody else's.
+    /// This is the head of a part of `A`, and that stays for as long as what this gives. [`room`](Self::room) gave the size
+    /// of the place, which stays as long too and is nobody else's.
     pub unsafe fn begin<'j, A: Works>(&self, place: NonNull<u8>, job: Job<'j, A>) -> Begun<'j> {
         // SAFETY: only the lifetime is another one, and `Begun` has the right one again.
         let job = unsafe { mem::transmute::<Job<'j, A>, Job<'static, A>>(job) };
@@ -170,10 +141,6 @@ impl<T> Drop for Begun<'_, T> {
         // SAFETY: the same, and this is the only time that it is dropped.
         unsafe { self.0.drop_in_place() };
     }
-}
-
-fn door<A: Area, const NUMBER: u8>() -> &'static dyn Door<A> {
-    A::code(NUMBER)
 }
 
 unsafe fn begin<A: Part<NUMBER>, const NUMBER: u8>(place: NonNull<u8>, job: Job<'static, A>) -> NonNull<Doing> {

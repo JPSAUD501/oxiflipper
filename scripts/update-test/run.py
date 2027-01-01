@@ -33,6 +33,7 @@ import hashlib
 import io
 import os
 import random
+import re
 import shutil
 import signal
 import struct
@@ -99,15 +100,13 @@ ORDERS = [("cc1101", "30"), ("cc1101", "022e"), ("cc1101", "39"), ("st25r3916", 
 SHORTEST = 100
 """In ns. Neither data sheet asks for more between two edges, or between two times that a chip is selected."""
 
-THEME = 204 * PAGE
-"""Where the pages start that no update of ours may write."""
 STORE = 209 * PAGE
-"""And the first of those with what outlives an update."""
+"""The first page with what outlives an update."""
 
 TAIL = 200 << 10
 """How much each firmware has at most that the other one has not."""
 END = 816 << 10
-"""Where the pages of a firmware end."""
+"""Where the pages of a firmware end. What comes after them is kept, and no update of ours may write it."""
 LINES = 12
 """How many of the log to show."""
 PATIENCE = 300
@@ -367,6 +366,24 @@ class Flipper:
     def flash(self) -> bytes:
         return self.image.read_bytes()
 
+    def says(self) -> list[str]:
+        """The whole lines of firmware/examples/update_test.rs since it started."""
+        copy = self.folder / "ram"
+        self.command(f'pmemsave {RAM} {RAM_SIZE} "{copy}"')
+        ram = copy.read_bytes()
+        # Linux writes a file that is replaced to the disk at once, and the emulator would stand still for as long.
+        copy.unlink()
+        # The mark is also in the packages, and a page of one can be in the memory while it is read.
+        for found in re.finditer(re.escape(SAYS) + rb"(.{4})this is ", ram, re.DOTALL):
+            (length,) = struct.unpack("<I", found[1])
+            if length <= SAYS_MOST:
+                return ram[found.end(1) :][:length].decode(errors="replace").split("\n")[:-1]
+        return []
+
+    def until_it_says(self, line: str) -> list[str]:
+        self.until(f"the line {line!r}", lambda: any(line in said for said in self.says()))
+        return self.says()
+
     def journal(self) -> int:
         """The kind of its newest line, and 0 for none."""
         pages, newest = self.flash()[RESIDENT:FIRMWARE], (0, 0)
@@ -443,7 +460,7 @@ class Walk:
         # The older firmware differs only in what comes after it, so this one is good for both.
         self.elf = bundle.absolute().parent / "build/thumbv7em-none-eabihf/release" / self.PROGRAM
         (at, image), *_ = pieces(bundle)
-        tail = min(TAIL, END - at - len(image))
+        self.tail = tail = min(TAIL, END - at - len(image))
         if tail < PAGE:
             raise Wrong("Nothing fits behind this firmware, so two of them would be the same.")
         grow(bundle, self.bundle, random.randbytes(tail))
@@ -850,22 +867,21 @@ class Port(Walk):
             most.job, most.arena = max(most.job, report.job), max(most.arena, report.arena)
             most.stack_left = min(most.stack_left, report.stack_left)
 
-    def weigh(self, flipper: Held, goes_on: bool = True) -> str:
-        """The yes to a package that is on the display, and what comes when all of it is read. Without `goes_on` it stops
-        at what the person has to agree to beside that nobody signed it."""
-        flipper.press("ok", "update.unknown")
-        flipper.press("down")
-        at = flipper.press("ok", "update.copy", "update.bluetooth", "update.options")
-        while at in ("update.bluetooth", "update.options") and goes_on:
-            at = flipper.press("ok", *{"update.copy", "update.options"} - {at})
-        if at == "update.copy":
-            flipper.until("the end of the reading", lambda: flipper.on_screen() != "update.copy")
-            at = flipper.on_screen()
+    def weigh(self, flipper: Held) -> str:
+        """The yes to a package that is on the display, and what comes when all of it is read."""
+        self.begin_to_weigh(flipper)
+        flipper.until("the end of the reading", lambda: flipper.on_screen() != "update.going")
         self.counts(flipper)
-        return at
+        return flipper.on_screen()
+
+    def begin_to_weigh(self, flipper: Held) -> None:
+        """One of another firmware takes the place of all that is here, so that is a question first."""
+        if flipper.press("ok") == "update.unknown":
+            flipper.press("down")
+            flipper.press("ok")
 
     def is_untouched(self, flipper: Held) -> None:
-        if flipper.flash()[:THEME] != self.old[:THEME] or b".fupdate" in tool("mdir", "-b", "-a", "-i", self.used, "::"):
+        if flipper.flash()[:END] != self.old[:END] or b".fupdate" in tool("mdir", "-b", "-a", "-i", self.used, "::"):
             raise Wrong("Something was written for a package that nobody installs.")
 
     def picture(self, flipper: Held, name: str) -> None:
@@ -887,10 +903,10 @@ class Port(Walk):
             "long": (self.scratch / "long", "update.refused", "refused-damaged"),
             "options": (
                 self.copy("options", {"OB reference": options, "OB mask": mask, "OB write mask": mask}),
-                "update.options",
-                "options",
+                "update.ready",
+                "",
             ),
-            "radio": (self.copy("radio", radio), "update.bluetooth", ""),
+            "radio": (self.copy("radio", radio), "update.ready", ""),
             "old": (self.copy("old", {"Version": " 1"}), "update.refused", "refused-too-old"),
             "half": (self.copy("half", {"Loader CRC": " nothing"}), "update.refused", "refused-not-whole"),
         }
@@ -900,7 +916,7 @@ class Port(Walk):
         torn.write_bytes(bad)
         (ways["without"][0] / "firmware.dfu").unlink()
         (ways["radio"][0] / "radio.bin").write_bytes(body)
-        grow(self.bundle, ways["long"][0], bytes(THEME + PAGE - self.end))
+        grow(self.bundle, ways["long"][0], bytes(END + PAGE - self.end))
         make_card(self.card, 64, {name: package for name, (package, _, _) in ways.items()}, None)
         with self.held(self.old) as flipper:
             self.start(flipper)
@@ -910,8 +926,9 @@ class Port(Walk):
                 if number:
                     flipper.press("down")
                 at = flipper.press("ok", "update.ready", "update.refused")
-                if at == "update.ready":
-                    at = self.weigh(flipper, goes_on=False)
+                # The page of a package says what stays as it is, and OK there is a yes to that too.
+                if screen != "update.ready" and at == "update.ready":
+                    at = self.weigh(flipper)
                 self.picture(flipper, name)
                 if at != screen:
                     raise Wrong(f"{name}: it is {at}, and not {screen}.")
@@ -1013,11 +1030,6 @@ class Port(Walk):
     def only_new(self) -> None:
         make_card(self.card, 64, {self.FOLDER: self.bundle}, None)
 
-    def begin_to_weigh(self, flipper: Held) -> None:
-        flipper.press("ok", "update.unknown")
-        flipper.press("down")
-        flipper.press("ok", "update.copy")
-
     def back(self) -> None:
         """Back while all of it is read ends that at once, and the same can be asked again."""
         self.only_new()
@@ -1039,23 +1051,18 @@ class Port(Walk):
         """The card is pulled out on each screen on the way to the updater. The next thing that needs it says so, and it can
         be asked again when it is back."""
         self.only_new()
-        for step in ("ready", "unknown", "copy"):
+        for step in ("ready", "going"):
             with self.held(self.old) as flipper:
                 self.start(flipper)
                 self.open(flipper)
-                if step == "unknown":
-                    flipper.press("ok", "update.unknown")
-                elif step == "copy":
+                if step == "going":
                     self.begin_to_weigh(flipper)
                     time.sleep(0.5)
                 flipper.pull()
-                if step == "copy":
+                if step == "going":
                     flipper.sees("update.stopped", seconds=20)
                 else:
                     time.sleep(2)
-                    if step == "ready":
-                        flipper.press("ok", "update.unknown")
-                    flipper.press("down")
                     flipper.press("ok", "update.stopped")
                 self.picture(flipper, f"no-card-{step}")
                 flipper.pull(is_in=True)

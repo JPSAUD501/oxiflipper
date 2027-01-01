@@ -18,8 +18,8 @@ use oxiflipper_protocol::oxi::{
     UpdateInstallResult, UpdateLastResult, UpdateListResult, UpdateProblem, UpdateRepairResult,
 };
 use oxiflipper_ui::{
-    Area, Around, At, Card, CardProblem, CardTrouble, Change, Ending, Entry, Errand, Kinds, Language, Nature,
-    NoOptions, Returned, Route, Says, SdCard, Shown, Sight, Spot, Stays, Step, Thing, To, Told, Wrong,
+    Area, Around, At, Card, CardProblem, CardTrouble, Change, Door, Ending, Entry, Errand, Kinds, Language, Lead,
+    Nature, NoOptions, Returned, Route, Says, SdCard, Shown, Sight, Spot, Stays, Step, Thing, To, Told, Wrong,
 };
 use oxiflipper_update::{Part, Problem, Reason, Repaired, Restored, Step as Stage};
 use oxiflipper_updating::{Reader, Rest, Speed};
@@ -27,14 +27,17 @@ use oxiflipper_updating::{Reader, Rest, Speed};
 mod doing;
 mod draw;
 mod guests;
+mod heard;
+mod part;
 mod scenes;
 mod show;
 mod words;
 mod work;
 
 use doing::MOST_CHANGED;
-pub use doing::{install, look, recover, repair, restore, wait_for_cable, work};
+pub use doing::{install, keep, look, recover, repair, restore, wait_for_cable, work};
 pub use guests::INSTALLS;
+use heard::Hears;
 pub use work::{Found, Recovery, Work};
 
 #[derive(Stays)]
@@ -71,6 +74,8 @@ pub struct Update {
     said: Text<480>,
     /// The files did not open over this screen, and the person has to know why nothing happened.
     not_opened: Option<ProblemCode>,
+    /// The person went to the trash from a package that had no room, so there may be room when they come back.
+    makes_room: bool,
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the texts in")]
@@ -339,17 +344,17 @@ enum Item {
     Help,
 }
 
-/// Some of the screens, with the works that they start. A device that has no room for the whole area at once takes one of
-/// these at a time, and each has a function of its own that draws it and one that does its works.
+/// The screens of one part, with the works that they start. Each has a function of its own that draws it and one that does
+/// its works, because a device has no room for all of them at once.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Group {
-    /// What only reads the card, and the copy of the settings.
+    /// What only reads the card, and what is to know about an update that did not work.
     Look,
     /// From the question to the restart.
     Install,
-    /// The settings of a copy.
-    Restore,
-    /// The files that came with this version.
+    /// The copies of the settings.
+    Backup,
+    /// The files that came with this version, and the ways to leave it when even those do not help.
     Repair,
 }
 
@@ -373,12 +378,9 @@ impl Update {
             | Screen::Last { .. }
             | Screen::More { .. }
             | Screen::Versions { .. }
-            | Screen::Backups { .. }
-            | Screen::Save { .. }
-            | Screen::Saved
-            | Screen::Unsaved
-            | Screen::AskRestore { .. }
             | Screen::Pages(_)
+            | Screen::Failed(_)
+            | Screen::Problem { .. }
             | Screen::Help { .. } => Group::Look,
             Screen::Unknown { .. }
             | Screen::Battery
@@ -387,12 +389,15 @@ impl Update {
             | Screen::Check { .. }
             | Screen::Going { .. }
             | Screen::Stopped(_)
-            | Screen::Install { .. }
-            | Screen::Failed(_)
-            | Screen::Problem { .. }
-            | Screen::Recovery(_)
-            | Screen::NotRestarted(_) => Group::Install,
-            Screen::Restore { .. } | Screen::Restored { .. } | Screen::NotRestored(_) => Group::Restore,
+            | Screen::Install { .. } => Group::Install,
+            Screen::Backups { .. }
+            | Screen::Save { .. }
+            | Screen::Saved
+            | Screen::Unsaved
+            | Screen::AskRestore { .. }
+            | Screen::Restore { .. }
+            | Screen::Restored { .. }
+            | Screen::NotRestored(_) => Group::Backup,
             Screen::Repair
             | Screen::Repairing { .. }
             | Screen::AskChanged { .. }
@@ -400,7 +405,9 @@ impl Update {
             | Screen::Repaired { .. }
             | Screen::PartsMissing
             | Screen::RepairStopped
-            | Screen::NotRepaired(_) => Group::Repair,
+            | Screen::NotRepaired(_)
+            | Screen::Recovery(_)
+            | Screen::NotRestarted(_) => Group::Repair,
         }
     }
 
@@ -424,6 +431,7 @@ impl Update {
             asked: None,
             said: Text::default(),
             not_opened: None,
+            makes_room: false,
         }
     }
 
@@ -600,9 +608,8 @@ impl Update {
             }
             Screen::Unknown { selected: 0 } => self.back_to_package(),
             Screen::Ready { .. } | Screen::Unknown { .. } | Screen::Battery | Screen::Stopped(_) => {
-                // One that expects other options said so on its page.
-                let other_options = self.chosen.as_ref().is_some_and(|package| package.has_other_options);
-                self.to(Self::going(Agreed { unsigned: true, other_options }, reader))
+                // The page said that nobody signed it, and that the options stay when it expects others.
+                self.to(Self::going(Agreed { unsigned: true, other_options: true }, reader))
             }
             Screen::Refused(trouble) if trouble.is_final() => self.back(),
             Screen::Refused(_) | Screen::NoUpdater => self.to(Screen::Describe),
@@ -803,99 +810,29 @@ impl Update {
         Step::Card(CardTrouble::of(code).unwrap_or(CardProblem::Unusable.into()))
     }
 
-    /// The end of a work that did what it was there for, with what it found.
-    fn over(&mut self, work: &Work) -> Step {
-        let end = self.end.take();
-        let screen = match (work, end) {
-            (Work::Look, _) => {
-                self.has_looked = true;
-                self.choose_newest();
-                self.say_packages();
-                if matches!(self.screen, Screen::Look { for_versions: true }) {
-                    Screen::Versions { selected: 0 }
-                } else {
-                    self.home()
-                }
-            }
-            (Work::Describe { .. }, _) => match self.chosen.as_ref().and_then(|package| package.wrong) {
-                Some(reason) => Screen::Refused(description(reason).into()),
-                None => self.ready(),
-            },
-            (Work::Install { .. }, Some(End::NotBegun(problem))) => Screen::Stopped(Some(problem.into())),
-            (Work::Install { .. }, Some(End::Against(Against { problem: Some(problem), .. })))
-                if matches!(problem.reason, Reason::CardRead | Reason::CardWrite) =>
-            {
-                Screen::Stopped(Some(problem.into()))
-            }
-            (_, Some(End::Against(Against { problem: Some(problem), .. }))) => Screen::Refused(problem.into()),
-            (_, Some(End::Against(Against { has_no_updater: true, .. }))) => Screen::NoUpdater,
-            (Work::Install { .. }, Some(End::Against(against))) => {
-                // Without a low battery it expects other options than its page said, which now says them.
-                if against.battery.is_some() { Screen::Battery } else { self.ready() }
-            }
-            (Work::Check { .. } | Work::WaitForCable, _) => {
-                let news = self.chosen.as_ref().and_then(|package| package.news.map(|language| (package, language)));
-                self.said = news.map_or_else(Text::default, |(package, language)| {
-                    let (folder, name) = (package.folder(), packages::news_in(language));
-                    let between = if folder.is_empty() { "" } else { "/" };
-                    Text::from_format(format_args!("/ext/{folder}{between}{name}"))
-                });
-                self.ready()
-            }
-            (Work::News { .. }, _) => {
-                self.end_story();
-                return Change::Progress.into();
-            }
-            (Work::Page { .. }, _) => {
-                if let Screen::Pages(slide) = &mut self.screen {
-                    slide.is_there = true;
-                }
-                return Change::Progress.into();
-            }
-            (Work::Backups, _) => {
-                if let Screen::Backups { is_there, .. } = &mut self.screen {
-                    *is_there = true;
-                }
-                return Change::Opened.into();
-            }
-            (Work::Last, _) => {
-                let problem = self.last.as_ref().and_then(|last| last.problem);
-                self.said = problem.map_or_else(Text::default, |problem| Text::of(code(&problem).as_str()));
-                match (&self.screen, self.last.as_ref().map(|last| last.result)) {
-                    (Screen::Ending { is_new: true }, Some(Some(Outcome::Failed))) => {
-                        Screen::Failed(problem.unwrap_or(nobody_knows()).into())
+    /// What a work of the part said that hears this.
+    fn hears(&mut self, hears: &Hears, work: &Work, told: Told<Found>, now: u32) -> Step {
+        match told {
+            Told::Progress { done, total } => {
+                let part = percent(done, total);
+                let (load, known) = (self.chosen.as_ref().map(|package| package.load), self.speed);
+                match &mut self.screen {
+                    Screen::Check { percent } => *percent = part.unwrap_or(0),
+                    Screen::Going { rest, began, .. } => {
+                        let (first, before) = *began.get_or_insert((now, done));
+                        let speed = Speed::of(done.saturating_sub(before), now.wrapping_sub(first));
+                        *rest = load.unwrap_or_default().at(done, known, speed.unwrap_or(known));
                     }
-                    (Screen::Ending { is_new: true }, Some(_)) => Screen::Done,
-                    _ => Screen::Last { scroll: Scroll::default() },
+                    Screen::Repairing { percent, .. } => *percent = part,
+                    _ => return Change::Stay.into(),
                 }
+                Change::Progress.into()
             }
-            (Work::Save { .. }, Some(End::Saved { .. })) => {
-                self.end = end;
-                Screen::Saved
-            }
-            (Work::Restore { .. }, Some(End::Restored(Restored { has_own, .. }))) => {
-                self.end = end;
-                Screen::Restored { has_own }
-            }
-            (Work::Repair { replaces }, Some(End::Repaired(done))) => {
-                let Screen::Repairing { names, .. } = &mut self.screen else { return Change::Stay.into() };
-                let names = core::mem::take(names);
-                self.said = Text::default();
-                for name in names.iter().flatten() {
-                    say_line(&mut self.said, format_args!("/ext/{}\n", name.as_str()));
-                }
-                self.end = end;
-                if done.changed == 0 || *replaces {
-                    Screen::repaired(done, 0)
-                } else {
-                    Screen::AskChanged { names, done, selected: 0 }
-                }
-            }
-            (Work::Recovery(which), _) => Screen::NotRestarted(*which),
-            // It said nothing that a screen could show, so the shell stops it there.
-            _ => return Change::Stay.into(),
-        };
-        self.to(screen)
+            Told::Found(found) => (hears.found)(self, work, found),
+            Told::Over(Ending::Done) => (hears.over)(self, work),
+            Told::Over(Ending::Failed(code)) => self.failed(work, code),
+            Told::Over(Ending::Stopped) => Change::Stay.into(),
+        }
     }
 
     fn failed(&mut self, work: &Work, code: ProblemCode) -> Step {
@@ -938,111 +875,6 @@ impl Update {
         };
         self.to(screen)
     }
-
-    /// All that is new in the package was read.
-    fn end_story(&mut self) {
-        let Screen::Ready { text, is_there, .. } = &mut self.screen else { return };
-        *is_there = true;
-        if !text.as_str().is_empty() && !text.as_str().ends_with('\n') {
-            text.push('\n');
-        }
-        let mut whole = core::mem::take(text);
-        self.say_unsigned(&mut whole);
-        if let Screen::Ready { text, .. } = &mut self.screen {
-            *text = whole;
-        }
-    }
-
-    fn found_one(&mut self, work: &Work, found: Found) -> Step {
-        match (work, found) {
-            (Work::Look, Found::Package(package)) => self.packages.push(package),
-            (Work::Look, Found::Unnamed) => self.packages.is_cut = true,
-            (Work::Look, Found::HasLast) => self.has_last = true,
-            (_, Found::Package(package)) => self.chosen = Some(package),
-            (_, Found::Fits { kilobytes }) => self.fits = Some(kilobytes),
-            // It is the same work, and nothing stops it from here on.
-            (Work::Install { agreed, reader, .. }, Found::Installing(rest)) => {
-                self.screen = Screen::Install { rest, agreed: *agreed, reader: *reader };
-                // The same scene goes on, so nothing in it begins again.
-                return Change::Progress.into();
-            }
-            (_, Found::Speed(speed)) => self.speed = speed,
-            (_, Found::Text(piece)) => match &mut self.screen {
-                Screen::Ready { text, .. } => {
-                    let is_start = text.as_str().is_empty() || text.as_str().ends_with('\n');
-                    let mark = if is_start { "• " } else { "" };
-                    let _ = mark.chars().chain(piece.as_str().chars()).all(|letter| text.push(letter));
-                }
-                Screen::Pages(slide) => {
-                    let _ = piece.as_str().trim_end().chars().all(|letter| slide.text.push(letter));
-                }
-                _ => {}
-            },
-            (_, Found::Pages(count)) => {
-                if let Screen::Pages(slide) = &mut self.screen {
-                    slide.count = count;
-                }
-            }
-            (_, Found::Picture { width, height }) => {
-                if let Screen::Pages(slide) = &mut self.screen {
-                    (slide.width, slide.height) = (width, height);
-                }
-            }
-            (_, Found::Rows(rows)) => {
-                if let Screen::Pages(slide) = &mut self.screen
-                    && let Some(to) = slide.rows[slide.filled.into()..].first_chunk_mut()
-                {
-                    *to = rows;
-                    slide.filled += rows.len() as u16;
-                }
-            }
-            (_, Found::Last(last)) => self.last = Some(last),
-            (_, Found::Backup(name)) => {
-                if let Screen::Backups { backups, .. } = &mut self.screen {
-                    backups.push(name);
-                }
-            }
-            (_, Found::Saved { place, bytes }) => {
-                self.said = Text::from_format(format_args!("/ext/{}", place.as_str()));
-                self.end = Some(End::Saved { bytes });
-            }
-            (_, Found::Changed(name)) => {
-                if let Screen::Repairing { names, .. } = &mut self.screen
-                    && let Some(place) = names.iter_mut().find(|place| place.is_none())
-                {
-                    *place = Some(name);
-                }
-            }
-            (_, Found::Against(against)) => {
-                self.against = Some(against);
-                self.end = Some(End::Against(against));
-            }
-            (_, Found::NotBegun(problem)) => self.end = Some(End::NotBegun(problem)),
-            (_, Found::Restored(restored)) => self.end = Some(End::Restored(restored)),
-            (_, Found::Repaired(done)) => self.end = Some(End::Repaired(done)),
-            (_, Found::Installing(_) | Found::Unnamed | Found::HasLast) => {}
-        }
-        Change::Stay.into()
-    }
-
-    fn say_packages(&mut self) {
-        self.said = Text::default();
-        let is_whole = self.packages.iter().all(|package| {
-            let (place, name) = (package.place.as_str(), package.name.as_str());
-            say_line(&mut self.said, format_args!("/ext/{place}\t{name}\n"))
-        });
-        self.packages.is_cut |= !is_whole;
-    }
-}
-
-/// Says a line whole or not at all, because half a path is another path.
-fn say_line(said: &mut Text<480>, line: core::fmt::Arguments<'_>) -> bool {
-    let line = Line::from_format(line);
-    let has_room = said.as_str().len() + line.as_str().len() <= 480;
-    if has_room {
-        let _ = line.as_str().chars().all(|letter| said.push(letter));
-    }
-    has_room
 }
 
 /// It ended without a word.
@@ -1105,10 +937,30 @@ impl Area for Update {
         ],
         guests: &[&INSTALLS],
     };
+    const PARTS: u8 = part::COUNT;
+    const LEADS: &'static [(Lead, u8)] = part::LEADS;
     type Options = NoOptions;
     type Work = Work;
     type Found = Found;
     type Held = ();
+
+    fn part(&self) -> u8 {
+        self.group() as u8
+    }
+
+    fn retreat(&mut self, _: &mut Around<'_, '_, NoOptions>) -> bool {
+        let step = match &self.screen {
+            Screen::Check { .. } | Screen::Going { .. } => self.back_to_package(),
+            Screen::Restore { .. } => self.back_to(Screen::backups()),
+            Screen::Repairing { .. } => self.back_to_more(Item::Repair),
+            _ => self.back(),
+        };
+        !matches!(step, Step::Leave)
+    }
+
+    fn code(part: u8) -> &'static dyn Door<Self> {
+        part::door(part)
+    }
 
     fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<()> {
         self.is_whole = false;
@@ -1170,10 +1022,7 @@ impl Area for Update {
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        match self.not_opened {
-            Some(code) => show::not_opened(to, code, sight.language()),
-            None => self.draw(to, sight),
-        }
+        Self::code(self.part()).show(self, to, sight);
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
@@ -1188,6 +1037,7 @@ impl Area for Update {
         }
         let trash = self.trash_key(around.has(TRASH), around.card());
         if trash == Some(Key::Ok) && is_ok || trash.is_some_and(|key| key != Key::Ok && touch == Touch::Press(key)) {
+            self.makes_room = matches!(self.screen, Screen::Refused(_));
             return Step::Go(Route::to(TRASH));
         }
         if is_ok && let Some(file) = self.changed_file().filter(|_| around.has("files")) {
@@ -1251,10 +1101,10 @@ impl Area for Update {
     }
 
     fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, NoOptions>) -> Step {
-        match (with, &self.screen) {
-            (Returned::NotOpened(code), _) => self.not_opened = Some(code),
-            // There may be room now.
-            (Returned::Left, Screen::Refused(_)) => return self.back_to_package(),
+        let makes_room = core::mem::take(&mut self.makes_room);
+        match with {
+            Returned::NotOpened(code) => self.not_opened = Some(code),
+            Returned::Left if makes_room => return self.back_to_package(),
             _ => {}
         }
         Change::Returned.into()
@@ -1282,27 +1132,7 @@ impl Area for Update {
     }
 
     fn heard(&mut self, work: &Work, told: Told<Found>, around: &mut Around<'_, '_, NoOptions>) -> Step {
-        match told {
-            Told::Progress { done, total } => {
-                let now = percent(done, total);
-                let (load, known) = (self.chosen.as_ref().map(|package| package.load), self.speed);
-                match &mut self.screen {
-                    Screen::Check { percent } => *percent = now.unwrap_or(0),
-                    Screen::Going { rest, began, .. } => {
-                        let (first, before) = *began.get_or_insert((around.now, done));
-                        let speed = Speed::of(done.saturating_sub(before), around.now.wrapping_sub(first));
-                        *rest = load.unwrap_or_default().at(done, known, speed.unwrap_or(known));
-                    }
-                    Screen::Repairing { percent, .. } => *percent = now,
-                    _ => return Change::Stay.into(),
-                }
-                Change::Progress.into()
-            }
-            Told::Found(found) => self.found_one(work, found),
-            Told::Over(Ending::Done) => self.over(work),
-            Told::Over(Ending::Failed(code)) => self.failed(work, code),
-            Told::Over(Ending::Stopped) => Change::Stay.into(),
-        }
+        Self::code(self.part()).heard(self, work, told, around)
     }
 
     fn fold(&self) -> Option<Spot> {

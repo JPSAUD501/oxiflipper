@@ -104,7 +104,7 @@ impl Room {
             let (tell, mut bench) = (running.tell(), Box::new(Bench::new()));
             let mut files = Files::new(&self.desks[0]);
             let backlight = &self.device.backlight;
-            let tools = Tools { files: &mut files, bench: &mut bench, backlight, wardrobe: &wardrobe };
+            let tools = Tools { files: &mut files, bench: &mut bench, backlight, fitting: wardrobe.fitting() };
             _ = running.run(&self.device.clock, || look::work(&work, permit, tools, &tell)).await;
         });
         loop {
@@ -130,7 +130,7 @@ impl Room {
         // A program asks for it, as over the cable, so the shell gives what lets it be written.
         let mut shell = self.shell(Turn::Landscape);
         let asked = shell.ask(1, &Request::LookUse(LookUse { name: self.theme.as_str() }), None);
-        let order = asked.ok().and_then(|order| shell.whole(order));
+        let order = asked.ok().and_then(|order| shell.whole(order).ok());
         if let Some(Order { work: AnyWork::Look(work), permit, .. }) = order {
             self.work(work, permit.as_ref(), |_| {});
         }

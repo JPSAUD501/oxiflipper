@@ -15,6 +15,11 @@ impl Listed {
     pub fn of(area: &str, number: u8) -> Option<&'static Self> {
         crate::LIST.iter().find(|part| part.area == area && part.number == number)
     }
+
+    /// The part that has this file.
+    pub fn by_file(file: &str) -> Option<&'static Self> {
+        crate::LIST.iter().find(|part| part.file == file)
+    }
 }
 
 /// Makes everything about the parts from their one list.
@@ -31,8 +36,9 @@ macro_rules! parts {
 
             $(
                 impl Part<$number> for $area {
-                    async fn perform($job: Job<'_, Self>) -> oxiflipper_ui::Ending {
-                        ended($does.await)
+                    #[allow(unused_mut, reason = "not every one of them changes what it is lent")]
+                    async fn perform(mut $job: Job<'_, Self>) -> oxiflipper_ui::Ending {
+                        ended(oxiflipper_ports::apart(|| $does).await)
                     }
                 }
 
@@ -57,8 +63,11 @@ macro_rules! parts {
             };
         )+
 
+        /// The names of the areas whose code is on the card.
+        pub const AREAS: &[&str] = &[$(<$area as oxiflipper_ui::Area>::CARD.name),+];
+
         /// All parts that are on the card.
-        pub static LIST: &[Listed] = &[
+        pub const LIST: &[Listed] = &[
             $($(Listed { area: <$area as oxiflipper_ui::Area>::CARD.name, number: $number, file: $file },)+)+
         ];
     };

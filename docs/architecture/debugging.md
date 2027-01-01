@@ -22,7 +22,7 @@ It needs a gdb for ARM, such as `gdb-multiarch`. We tried this with gdb 15.1: a 
 ## What the device says by itself
 
 - **`oxi console`** opens its command line, and in there `log debug` follows the log and `sysctl log_level debug` has it say more from then on. It is a person's way in, and asks on the device before it changes anything ([Agents](agents.md#the-command-line)). The log can also go out of a serial port of the header, as a setting of the device.
-- **A crash is told after the restart,** in the log, with addresses. `cargo crash < LOG` says the function, the file and the line of each. It needs the ELF of that very build, which CI keeps for each run as `firmware-elf`, and which each [release](update.md#a-release) has beside its package. With another one the answers look right and are wrong.
+- **A crash is told after the restart,** in the log, with addresses. [`cargo crash`](hardware.md#what-outlives-a-restart) says the function, the file and the line of each. It needs the programs of that very build, and refuses those of another one.
 - **The drivers from Embassy say what they do only to a probe, or to the emulator,** and how much is chosen when it is built: `DEFMT_LOG=debug cargo firmware`. That made it 2 KB larger. No other switch turns on the talk of one part. Whoever needs more adds a line and takes it out again.
 
 ## With a probe

@@ -18,7 +18,7 @@ use oxiflipper_hid::{Lamps, Report};
 use oxiflipper_ports::{Gone, NotReady, computer::Way};
 use oxiflipper_second_core::{Book, Me, Taken, Use};
 use oxiflipper_typist::{Owner, Standing, Typist, What, Wire};
-use oxiflipper_usb::{By, State as CableState, Unsent, User};
+use oxiflipper_usb::{By, Computer, State as CableState, Unsent, User};
 
 use crate::{
     arena::Arena,
@@ -191,7 +191,7 @@ impl Wire for Wires<'_> {
     }
 
     fn is_asleep(&self) -> bool {
-        self.0.line().is_asleep()
+        self.0.line().computer() == Computer::Asleep
     }
 
     async fn wake(&self) {

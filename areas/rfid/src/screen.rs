@@ -48,12 +48,15 @@ impl Hand {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 #[repr(u8)]
 pub(crate) enum Part {
-    /// A card is read, saved, used and shown.
+    /// The first screen, the lists of tools, and a card that is read.
     Reading,
-    /// A copy and an unlock.
+    /// One card is opened, used and shown.
+    Keeping,
     Copying,
-    /// The lists of tools, the numbers that are typed and the recordings.
-    Tools,
+    Unlocking,
+    /// The numbers that are typed, and the name.
+    Typing,
+    Recordings,
 }
 
 /// A screen that Back can lead to again. What is on it is made anew, but for the row.
@@ -88,21 +91,14 @@ impl Place {
 
     pub const fn part(self) -> Part {
         match self {
-            Self::Home(_)
-            | Self::Read
-            | Self::Found(_)
-            | Self::More(_)
-            | Self::Naming
-            | Self::Ready
-            | Self::Details
-            | Self::Edit(_) => Part::Reading,
-            Self::Locks | Self::CopyReady | Self::UnlockReady => Part::Copying,
-            Self::Numbers(_)
-            | Self::Doors(..)
-            | Self::Types(_)
-            | Self::Recordings(_)
-            | Self::RecordReady
-            | Self::Recording(_) => Part::Tools,
+            Self::Home(_) | Self::Read | Self::Found(_) | Self::More(_) | Self::Doors(..) | Self::Types(_) => {
+                Part::Reading
+            }
+            Self::Ready | Self::Details | Self::Edit(_) => Part::Keeping,
+            Self::Locks | Self::CopyReady => Part::Copying,
+            Self::UnlockReady => Part::Unlocking,
+            Self::Naming | Self::Numbers(_) => Part::Typing,
+            Self::Recordings(_) | Self::RecordReady | Self::Recording(_) => Part::Recordings,
         }
     }
 
@@ -334,38 +330,38 @@ impl Screen {
             Self::At(place) => place.part(),
             Self::Broken { part, .. } => *part,
             Self::Running { work, .. } => match work {
-                Work::Copy { .. } | Work::Unlock { .. } => Part::Copying,
-                Work::Record { .. } | Work::Send { .. } | Work::Analyze { .. } => Part::Tools,
-                _ => Part::Reading,
+                Work::Copy { .. } => Part::Copying,
+                Work::Unlock { .. } => Part::Unlocking,
+                Work::Save { .. } | Work::Edit { .. } => Part::Typing,
+                Work::Record { .. } | Work::Send { .. } | Work::Analyze { .. } => Part::Recordings,
+                _ => Part::Keeping,
             },
             Self::Opening { then: Then::Open } => match hand {
-                Hand::File(path) if Recording::of(path.as_str()).is_some() => Part::Tools,
-                _ => Part::Reading,
+                Hand::File(path) if Recording::of(path.as_str()).is_some() => Part::Recordings,
+                _ => Part::Keeping,
             },
-            Self::Read { .. }
-            | Self::Ways { .. }
-            | Self::Naming { .. }
-            | Self::Saved { .. }
-            | Self::Use { .. }
-            | Self::Details { .. } => Part::Reading,
+            Self::Read { .. } | Self::Ways { .. } | Self::Kinds { .. } => Part::Reading,
+            Self::Use { .. } | Self::Details { .. } => Part::Keeping,
+            Self::Password { purpose: Purpose::Unlock, .. }
+            | Self::UnlockReady { .. }
+            | Self::Unlocking { .. }
+            | Self::Unlocked(_) => Part::Unlocking,
             Self::Opening { then: Then::Copy }
             | Self::Locks { .. }
             | Self::Password { .. }
             | Self::CopyReady { .. }
-            | Self::Copying { .. }
-            | Self::UnlockReady { .. }
-            | Self::Unlocking { .. }
-            | Self::Unlocked(_) => Part::Copying,
-            Self::Numbers { .. }
+            | Self::Copying { .. } => Part::Copying,
+            Self::Naming { .. }
+            | Self::Saved { .. }
+            | Self::Numbers { .. }
             | Self::Dial { .. }
-            | Self::Bytes { .. }
-            | Self::Recordings(_)
+            | Self::Bytes { .. } => Part::Typing,
+            Self::Recordings(_)
             | Self::Record { .. }
             | Self::Recorded { .. }
             | Self::Sending { .. }
             | Self::Analyzing
-            | Self::NoCard
-            | Self::Kinds { .. } => Part::Tools,
+            | Self::NoCard => Part::Recordings,
         }
     }
 

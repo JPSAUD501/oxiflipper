@@ -190,28 +190,28 @@ impl Nfc {
         if const { !has::<C>(Group::Begins) } {
             return Err(ProblemCode::Unsupported);
         }
-        if !self.is_about_hand(request) {
-            if self.is_saved_already(request) {
-                return Err(ProblemCode::NotFound);
-            }
-            (self.hand, self.screen, self.asked) = self.begun(request)?;
-            return Ok(());
+        let is_here = self.is_about_hand(request);
+        if !is_here && self.is_saved_already(request) {
+            return Err(ProblemCode::NotFound);
         }
-        if self.is_typing() {
+        if is_here && self.is_typing() {
             return Err(ProblemCode::Busy);
         }
         let is_saved = self.hand.path().is_some();
-        (_, self.screen, self.asked) = self.begun(request)?;
-        self.way.cut(Place::is_of_thing);
-        self.way.push(if is_saved { Place::Ready } else { Place::Found(0) });
-        self.learn();
+        let hand = self.begin(request, is_here)?;
+        if is_here {
+            self.way.cut(Place::is_of_thing);
+            self.way.push(if is_saved { Place::Ready } else { Place::Found(0) });
+            self.learn();
+        } else {
+            self.hand = hand;
+        }
         Ok(())
     }
 
-    /// The card, the screen and the question. The last card that was read is the one in hand, or else the one that is in
-    /// the draft.
-    fn begun(&mut self, request: &Request<'_>) -> Result<(Hand, Screen, Option<Asked>), ProblemCode> {
-        let is_here = self.is_about_hand(request);
+    /// Keeps the screen and the question, and gives the card. The last card that was read is the one in hand, or else the
+    /// one that is in the draft.
+    fn begin(&mut self, request: &Request<'_>, is_here: bool) -> Result<Hand, ProblemCode> {
         let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
         let mut asked = Asked {
             operation,
@@ -229,16 +229,28 @@ impl Nfc {
             kind: Text::default(),
             id: Text::default(),
         };
-        let (hand, screen) = match request {
+        let hand = self.start(request, is_here, &mut asked)?;
+        self.asked = Some(asked);
+        Ok(hand)
+    }
+
+    /// A screen is a kilobyte, so each goes straight to its place, and only once nothing can be wrong any more.
+    #[inline(never)]
+    fn start(&mut self, request: &Request<'_>, is_here: bool, asked: &mut Asked) -> Result<Hand, ProblemCode> {
+        Ok(match request {
             Request::TagRead(request) if request.technology == TagReadTechnology::Nfc => {
-                (Hand::Nothing, Screen::Read { hearing: Hearing::Nothing })
+                self.screen = Screen::Read { hearing: Hearing::Nothing };
+                Hand::Nothing
             }
             Request::TagFacts(request) => {
                 asked.from = request.from;
                 if is_here {
-                    (Hand::Nothing, Screen::Details { scroll: Scroll::default() })
+                    self.screen = Screen::Details { scroll: Scroll::default() };
+                    Hand::Nothing
                 } else {
-                    (Hand::File(file_or_draft(request.path)?), Screen::Opening)
+                    let path = file_or_draft(request.path)?;
+                    self.screen = Screen::Opening;
+                    Hand::File(path)
                 }
             }
             Request::TagSave(request) => {
@@ -246,7 +258,9 @@ impl Nfc {
                 asked.new = new;
                 // The last one that was read, from before the area was closed.
                 let hand = if asked.is_of_hand && !is_here { Hand::File(Line::of(DRAFT)) } else { Hand::Nothing };
-                (hand, Screen::Storing { path: file(request.path)?, new, is_numbered: request.is_numbered })
+                let path = file(request.path)?;
+                self.screen = Screen::Storing { path, new, is_numbered: request.is_numbered };
+                hand
             }
             Request::TagEdit(request) => {
                 let edit = match (request.uid, request.contents) {
@@ -254,19 +268,23 @@ impl Nfc {
                     ([], contents @ [_, ..]) => Edit::memory(request.from, contents).ok_or(ProblemCode::Invalid)?,
                     _ => return Err(ProblemCode::Invalid),
                 };
-                (Hand::File(file(request.path)?), Screen::Editing { edit, revision: request.revision })
+                let path = file(request.path)?;
+                self.screen = Screen::Editing { edit, revision: request.revision };
+                Hand::File(path)
             }
             Request::TagContents(request) => {
                 asked.from = request.from;
                 let hand = if is_here { Hand::Nothing } else { Hand::File(file_or_draft(request.path)?) };
-                (hand, Screen::Finding { part: Text::of(request.part), from: request.from })
+                self.screen = Screen::Finding { part: Text::of(request.part), from: request.from };
+                hand
             }
             Request::TagUse(request) => {
                 let (hand, new) = subject(request.path, request.kind, request.uid)?;
                 asked.new = new;
                 let (reader, log) = (Reader::Unknown, view::no_log());
                 let seconds = request.seconds;
-                (hand, Screen::Use { reader, wrote: false, log, shown: None, ends_after: 0, seconds })
+                self.screen = Screen::Use { reader, wrote: false, log, shown: None, ends_after: 0, seconds };
+                hand
             }
             // A tag gets what is in the memory, and keeps the number that its maker gave it.
             Request::TagCopy(request) if request.part == TagCopyPart::Memory => {
@@ -276,12 +294,19 @@ impl Nfc {
                 self.password = password(request.password)?;
                 let to = There { uid: Uid::default(), fits: true };
                 let place = Where::Here;
-                (hand, Screen::Copying { to, place, done: 0, total: 0, over: None, prepares: false, is_asked: true })
+                self.screen =
+                    Screen::Copying { to, place, done: 0, total: 0, over: None, prepares: false, is_asked: true };
+                hand
             }
             Request::NfcUndo(request) => {
-                (Hand::File(file(request.path)?), Screen::Undoing(Undoing::Going(request.revision)))
+                let path = file(request.path)?;
+                self.screen = Screen::Undoing(Undoing::Going(request.revision));
+                Hand::File(path)
             }
-            Request::NfcKinds => (Hand::Nothing, Screen::At(Place::Add(0))),
+            Request::NfcKinds => {
+                self.screen = Screen::At(Place::Add(0));
+                Hand::Nothing
+            }
             Request::NfcEdit(request) => {
                 let answers = match request.answers {
                     [] => None,
@@ -297,7 +322,9 @@ impl Nfc {
                     return Err(ProblemCode::Invalid);
                 }
                 let edit = Edit::Own { answers, takes_any };
-                (Hand::File(file(request.path)?), Screen::Editing { edit, revision: request.revision })
+                let path = file(request.path)?;
+                self.screen = Screen::Editing { edit, revision: request.revision };
+                Hand::File(path)
             }
             Request::NfcOpen(request) => {
                 if request.method != NfcOpenMethod::Password && !request.password.is_empty() {
@@ -313,25 +340,29 @@ impl Nfc {
                     }),
                 };
                 let hand = if request.path.is_empty() { Hand::Nothing } else { Hand::File(file(request.path)?) };
-                (
-                    hand,
-                    Screen::Unlocking { with: Opening::Asked { method, may_lock: request.may_lock }, is_here: false },
-                )
+                let with = Opening::Asked { method, may_lock: request.may_lock };
+                self.screen = Screen::Unlocking { with, is_here: false };
+                hand
             }
             Request::NfcListen(request) => {
-                (Hand::File(file(request.path)?), Screen::Listening { says_nothing: false, seconds: request.seconds })
+                let path = file(request.path)?;
+                self.screen = Screen::Listening { says_nothing: false, seconds: request.seconds };
+                Hand::File(path)
             }
             Request::NfcScan(request) => {
                 asked.from = request.seconds;
-                (Hand::Nothing, Screen::Read { hearing: Hearing::Nothing })
+                self.screen = Screen::Read { hearing: Hearing::Nothing };
+                Hand::Nothing
             }
             Request::NfcSend(request) => {
                 let exchange = exchange(request).ok_or(ProblemCode::Invalid)?;
-                (Hand::Nothing, Screen::Talking { exchange, over: None })
+                self.screen = Screen::Talking { exchange, over: None };
+                Hand::Nothing
             }
             Request::PageRead(request) => {
                 let page = u16::try_from(request.page).map_err(|_| ProblemCode::Invalid)?;
-                (Hand::Nothing, Screen::Page { page, write: None, over: None })
+                self.screen = Screen::Page { page, write: None, over: None };
+                Hand::Nothing
             }
             Request::PageWrite(request) => {
                 let page = u16::try_from(request.page).map_err(|_| ProblemCode::Invalid)?;
@@ -341,11 +372,11 @@ impl Nfc {
                     for_good: request.for_good,
                     over: over(request.over)?,
                 };
-                (Hand::Nothing, Screen::Page { page, write: Some(write), over: None })
+                self.screen = Screen::Page { page, write: Some(write), over: None };
+                Hand::Nothing
             }
             _ => return Err(ProblemCode::Unsupported),
-        };
-        Ok((hand, screen, Some(asked)))
+        })
     }
 
     /// The card that a work is about, for a work that has to find it first.

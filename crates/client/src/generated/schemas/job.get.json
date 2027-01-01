@@ -38,9 +38,10 @@
               "USB",
               "BLUETOOTH",
               "HEADER",
-              "SIMULATOR"
+              "SIMULATOR",
+              "APP"
             ],
-            "description": "HEADER: A module on the header pins. SIMULATOR: A simulated device. Nothing that it does is real."
+            "description": "HEADER: A module on the header pins. SIMULATOR: A simulated device. Nothing that it does is real. APP: An app on the device that carries the bytes, over a wire or a radio of its own."
           },
           "program": {
             "type": "string",

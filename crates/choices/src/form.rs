@@ -13,7 +13,7 @@ use oxiflipper_files::{Field, Reader};
 use oxiflipper_ports::Store;
 use oxiflipper_ui::{
     App, Arrival, Settings, Shell,
-    options::{Kind, LONGEST, Listed, Setting},
+    options::{Kind, LONGEST, Listed, Row, Setting},
 };
 
 use crate::kept::Short;
@@ -131,7 +131,7 @@ impl<'a> Value<'a> {
             Self::Number(value) => give(Text::<12>::from_format(format_args!("{value}")).as_str()),
             Self::Choice(number) => {
                 let Kind::Choice(choice) = kind else { return };
-                let mut keys = (0..).map_while(choice).map(|(key, _)| key);
+                let mut keys = choice.iter().map(|(key, _)| *key);
                 keys.find(|key| Number::of(key) == number).into_iter().for_each(give);
             }
             Self::Color([red, green, blue]) => {
@@ -393,10 +393,10 @@ pub const fn longest<O: Listed>(own: &[&str]) -> usize {
     while of < groups.len() {
         let mut group = 0;
         while group < groups[of].len() {
-            let (name, settings) = (groups[of][group].name, groups[of][group].settings);
+            let (name, rows) = (groups[of][group].name, groups[of][group].table.rows);
             let mut at = 0;
-            while at < settings.len() {
-                let Setting { key, kind, is_only_for_person, .. } = settings[at];
+            while at < rows.len() {
+                let Row { key, kind: &kind, is_only_for_person, .. } = rows[at];
                 assert!(name.len() + 1 + key.len() <= NAME, "a name is too long");
                 let line = name.len() + key.len() + longest_value(kind) + ". \n".len();
                 assert!(!is_only_for_person || line <= Arrival::LONGEST, "no question has room for it");

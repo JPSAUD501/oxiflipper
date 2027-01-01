@@ -5,10 +5,9 @@
 //! keeps the code of every `await` that is written in it.
 
 use oxiflipper_app::Tell;
-use oxiflipper_ports::{Permit, Stop};
+use oxiflipper_ports::{Permit, Stop, apart};
 use oxiflipper_protocol::oxi::ProblemCode;
 
-use super::settle::{Under, WithCard};
 use super::{Doing, Tools};
 use crate::part::{self, Cut};
 use crate::{DRAFT, Found, Held, Origin, Sending, Stream, What, Work};
@@ -28,7 +27,7 @@ macro_rules! works {
         ) -> Result<(), ProblemCode> {
             let mut $on = Doing { tools, held, stop, tell };
             let done = match work {
-                $($work => $does.await,)+
+                $($work => apart(|| $does).await,)+
                 _ => return Err(ProblemCode::Unsupported),
             };
             match done {
@@ -77,55 +76,47 @@ macro_rules! parts {
 }
 
 parts! { on:
-    /// The first screen, and what the last time left: its list, and the recording that has no name yet.
+    /// The first screen, and the list that the last time left.
     begins as Begins {
         Work::LookBack => on.look_back(),
         Work::Recall => on.recall(),
         Work::StartOver => on.start_over(),
-        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
-        Work::Send(how) => on.send_file(how),
     }
     /// The list of what is heard.
     hears as Hears {
-        Work::Listen(how) => on.listen::<WithCard>(how),
-        Work::Settle { saves_all } => on.settle(*saves_all),
+        Work::Listen(how) => on.listen::<true>(how),
         Work::Remove(at) => on.remove(*at),
     }
     /// One of that list.
     finds as Finds {
-        Work::Listen(how) => on.listen::<Under>(how),
+        Work::Listen(how) => on.listen::<false>(how),
         Work::Open { what: What::Heard(at) } => on.open_heard(*at),
         Work::Send(how @ Sending { what: What::Heard(at), .. }) => on.send_heard(how, *at),
     }
-    /// The name of one that was heard.
+    /// The names that one that was heard may get.
     names as Names {
-        Work::Listen(how) => on.listen::<Under>(how),
+        Work::Listen(how) => on.listen::<false>(how),
         Work::LookForNames { word, when } => on.look_for_names(word, *when),
-        Work::Save { what: What::Heard(at), name } => on.save_heard(*at, name.as_str()),
         Work::Open { what: What::Heard(at) } => on.open_heard(*at),
     }
     /// The name of a recording.
     names_recording as NamesRecording {
-        Work::Listen(how) => on.listen::<Under>(how),
+        Work::Listen(how) => on.listen::<false>(how),
         Work::LookForNames { word, when } => on.look_for_names(word, *when),
         Work::Save { what: What::Draft, name } => on.name_draft(name.as_str()),
         Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
     }
-    /// All that is known of one.
+    /// All that is known of one that was heard.
     tells as Tells {
-        Work::Listen(how) => on.listen::<Under>(how),
+        Work::Listen(how) => on.listen::<false>(how),
         Work::Open { what: What::Heard(at) } => on.open_heard(*at),
-        Work::Open { what } => on.open_any(what),
         Work::Watch(how) => on.watch(how),
     }
-    /// How the radio is set.
+    /// What is heard, and where.
     sets as Sets {
-        Work::Listen(how) => on.listen::<Under>(how),
+        Work::Listen(how) => on.listen::<false>(how),
         Work::ReadOwn => on.read_own(),
         Work::ReadLists => on.read_lists(),
-        Work::ChangeLists(edit) => on.change_lists(*edit),
-        Work::ReadRegion => on.read_region(),
-        Work::Watch(how) => on.watch(how),
     }
     /// A recording while it goes on.
     records as Records {
@@ -135,7 +126,7 @@ parts! { on:
     }
     /// What is in a recording.
     looks_inside as LooksInside {
-        Work::Listen(how) => on.listen::<Under>(how),
+        Work::Listen(how) => on.listen::<false>(how),
         Work::Decode { what, .. } => on.decode(what),
         Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
     }
@@ -175,32 +166,25 @@ parts! { on:
         Work::Repeat(how) => on.repeat(how),
         Work::ReadOwn => on.read_own(),
     }
-    /// A program sends, reads a file or changes it.
+    /// A program sends.
     sends_for_program as SendsForProgram {
         Work::Send(how) => on.send_file(how),
-        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_any(what),
-        Work::Change { path, to } => on.change(path, to),
     }
     /// A program listens.
     hears_for_program as HearsForProgram {
         Work::Listen(how) => on.catch(how),
         Work::Keep { path, from: Origin::Air(how) } => on.catch_to(path.as_str(), how),
-        Work::RecordTo { how, path, seconds } => on.record(how, path.as_str(), Some(*seconds)),
     }
-    /// A program looks into a recording, or makes a file of what it has already.
+    /// A program looks into a recording.
     decodes_for_program as DecodesForProgram {
         Work::Decode { what, opens } => on.decode_and_open(what, *opens),
         Work::Keep { path, from: Origin::Recording { path: from, which } } => {
             on.keep_from(path.as_str(), from.as_str(), *which)
         },
-        Work::Make { path, radio, code } => on.make(path.as_str(), radio, code),
-        Work::Encrypt { path, from, start, is_numbered } => on.encrypt(path, from.as_str(), *start, *is_numbered),
     }
     /// A program makes a remote.
     makes_for_program as MakesForProgram {
-        Work::LookForKeys(brand) => on.look_for_keys(*brand),
         Work::Create { path, model, given, is_numbered } => on.create(path, *model, given, *is_numbered),
-        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
     }
     /// A program asks how the radio is, or uses what has no file.
     looks_for_program as LooksForProgram {
@@ -210,6 +194,57 @@ parts! { on:
         Work::ReadRegion => on.read_region(),
         Work::ReadLists => on.read_lists(),
         Work::ChangeLists(edit) => on.change_lists(*edit),
+    }
+    /// Brings the card to all of the list.
+    settles as Settles {
+        Work::Settle { saves_all } => on.settle(*saves_all),
+        Work::Remove(at) => on.remove(*at),
+        Work::LookBack => on.look_back(),
+    }
+    /// What went wrong, and what to do about it.
+    fails as Fails {
+        Work::Listen(how) => on.listen::<false>(how),
+    }
+    /// The recording that has no name yet.
+    drafts as Drafts {
+        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
+        Work::Send(how) => on.send_file(how),
+    }
+    /// Gives one that was heard its name.
+    saves as Saves {
+        Work::Save { what: What::Heard(at), name } => on.save_heard(*at, name.as_str()),
+    }
+    /// All that is known of one that is on the card.
+    tells_saved as TellsSaved {
+        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_any(what),
+        Work::Watch(how) => on.watch(how),
+    }
+    /// How the radio is set.
+    tunes as Tunes {
+        Work::Listen(how) => on.listen::<false>(how),
+        Work::ReadLists => on.read_lists(),
+        Work::ChangeLists(edit) => on.change_lists(*edit),
+        Work::ReadRegion => on.read_region(),
+        Work::Watch(how) => on.watch(how),
+    }
+    /// A program reads a file or changes it.
+    reads_for_program as ReadsForProgram {
+        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_any(what),
+        Work::Change { path, to } => on.change(path, to),
+    }
+    /// A program records.
+    records_for_program as RecordsForProgram {
+        Work::RecordTo { how, path, seconds } => on.record(how, path.as_str(), Some(*seconds)),
+    }
+    /// A program makes a file of what it has already.
+    writes_for_program as WritesForProgram {
+        Work::Make { path, radio, code } => on.make(path.as_str(), radio, code),
+        Work::Encrypt { path, from, start, is_numbered } => on.encrypt(path, from.as_str(), *start, *is_numbered),
+    }
+    /// A program asks which remotes there are, and how a receiver learns one.
+    teaches_for_program as TeachesForProgram {
+        Work::LookForKeys(brand) => on.look_for_keys(*brand),
+        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
     }
 }
 

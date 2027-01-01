@@ -351,6 +351,7 @@ fn home_knows_each_line_of_the_report_of_a_crash() {
         registers: Registers { general: [1; 13], stack: 2, caller: 3, at: 4, status: 5 },
         trail: [0; DEPTH],
         version: Text::from_format(format_args!("0.1.0")),
+        build: 0x1a2b_3c4d,
         place: Text::EMPTY,
         message: Text::EMPTY,
         doing: Text::from_format(format_args!("infrared.send")),

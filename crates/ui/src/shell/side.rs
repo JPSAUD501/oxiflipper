@@ -7,7 +7,7 @@ use oxiflipper_app::Needs;
 use oxiflipper_design::{Cue, Signal};
 use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request};
 
-use super::{App, Does, Scene, Shell};
+use super::{App, Does, Scene, Shell, once};
 use crate::{
     app::{Change, Says},
     beside::{Beside, Goes},
@@ -190,10 +190,10 @@ impl<A: App> Shell<A> {
             }
         } else if is_wanted || beside.lasts() {
             // The screen of one that lasts stays until it is over, also after somebody turned it off.
-            self.go_on_with(|app, device| {
+            self.go_on_with(&mut once(|app: &mut A, device| {
                 change = app.heard_beside(beside, &work, place, told, device);
                 change
-            });
+            }));
         }
         if let Some(news) = news.filter(|_| change == Change::Stay) {
             // With no room for one more, those that wait matter as much.
@@ -293,6 +293,7 @@ impl<A: App> Shell<A> {
     /// The link of the program is over, or its pairing was taken back: what it had beside the screen ends. What the person
     /// turned on as well is theirs.
     pub fn program_left(&mut self) {
+        self.gave = None;
         self.take_sides_from_program();
         self.is_stale = true;
     }
@@ -392,7 +393,7 @@ impl<A: App> Shell<A> {
         let is_free = self.nature().says != Says::Critical && !self.is_stopping();
         let Some(card) = self.card_news.take_if(|_| is_free) else { return };
         let mut change = Change::Stay;
-        self.go_on_with(|app, device| {
+        self.go_on_with(&mut |app, device| {
             change = app.sd_card(card, device);
             change
         });

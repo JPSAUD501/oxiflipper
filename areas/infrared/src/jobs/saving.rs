@@ -11,16 +11,15 @@ use oxiflipper_storage::{Error, File, Place as Entries};
 use oxiflipper_ui::{Choice, Ending, first_free};
 
 use super::{
-    DRAFT, Entry, FNV, Failure, Kept, OTHER, Ports, Result, SAVED, digest, ending, kind,
+    DRAFT, Entry, Failure, Kept, OTHER, Ports, Result, SAVED, ending, kind,
     learning::{FOR, KIND, add_one, from_draft},
-    library::Signals,
     next, numbered, path_of, recorded, replace,
 };
 use crate::{
     FOLDER, Found, Held, REMOTE, Reason,
     button::Kind as Of,
     held::{Lines, OnCard},
-    keys::{Heard, Learned, MOST, Purpose},
+    keys::{Heard, Learned, Purpose},
     work::{To, Work},
 };
 
@@ -44,13 +43,6 @@ pub async fn run_saving(work: &Work, ports: Ports<'_>, held: &mut Held, stop: &S
                 let _ = files.delete(draft).await;
             }
             saved.map(|saved| saved.map(drop))
-        }
-        Work::Collect { path, name, number, to } => {
-            let signals = Signals::new(path.as_str(), name.as_str(), *number);
-            match stop.race(|| collect(&mut files, signals, to, held, tell)).await {
-                Ok(Ok(Some(saving))) => Ok(saving.finish().await.map_err(Failure::from)),
-                other => other.map(|saving| saving.map(drop)),
-            }
         }
         _ => return OTHER,
     };
@@ -169,14 +161,14 @@ fn stem_of(path: &str) -> &str {
 }
 
 /// Makes the name of a new remote a free one, and says which names are taken.
-async fn names_for_new(files: &mut Files<'_>, made: &Line, tell: &Tell<'_, Found>) -> Result<()> {
+pub(super) async fn names_for_new(files: &mut Files<'_>, made: &Line, tell: &Tell<'_, Found>) -> Result<()> {
     let wanted = Line::from_format(format_args!("{FOLDER}/{}{REMOTE}", made.as_str()));
     tell.fact(Found::Made(free_like(files, wanted.as_str()).await?)).await;
     remotes(files, SAVED, tell).await
 }
 
 /// Whether nothing has this path. If something does, the free name that is most like it is told.
-async fn is_free(files: &mut Files<'_>, path: &str, tell: &Tell<'_, Found>) -> Result<bool> {
+pub(super) async fn is_free(files: &mut Files<'_>, path: &str, tell: &Tell<'_, Found>) -> Result<bool> {
     let free = free_like(files, path).await?;
     let is_free = free.as_str() == stem_of(path);
     if !is_free {
@@ -261,61 +253,4 @@ async fn add(
         add_one(saving, numbered(&learned.name(slot), *number).as_str(), heard, held, old).await?;
     }
     Ok(())
-}
-
-/// What worked goes first, and then all others of the same device: those that say the same address, or that are under
-/// the same model.
-async fn collect<'f>(
-    files: &'f mut Files<'_>,
-    mut signals: Signals<'_>,
-    to: &Line,
-    held: &mut Held,
-    tell: &Tell<'_, Found>,
-) -> Result<Option<Saving<'f>>> {
-    if !is_free(files, to.as_str(), tell).await? {
-        return Ok(None);
-    }
-    let whose = |kept: &core::result::Result<Kept, _>| match kept {
-        Ok(Kept::Known(message)) => Some((message.protocol(), message.address())),
-        _ => None,
-    };
-    let own = |name: &Line| name.as_str().bytes().fold(FNV, |own, byte| digest(own, &[byte.to_ascii_lowercase()]));
-
-    let mut file = files.open(path_of(signals.path)?).await?;
-    let (first, _) = signals.next(files, &mut file, held.room()).await?.ok_or(Reason::Gone)?;
-    let (remote, model) = (whose(&first.kept), signals.model);
-
-    /// The name, where the signal starts and ends, and whether it has the end of its last line.
-    const WIDTH: usize = 4;
-    let (all, _) = held.room().as_chunks_mut::<WIDTH>();
-    let all = &mut all[..MOST];
-    all[0] = [own(&first.name), first.place.offset, first.end, first.is_closed.into()];
-    let (mut count, mut at, mut from) = (1, 0, Some(Place::START));
-    while let Some(place) = from {
-        let Some(entry) = next(files, &mut file, place, &mut []).await? else { break };
-        let [before, after] = entry.models;
-        at = if before > 0 { before } else { at };
-        let is_like = model > 0 && at == model || remote.is_some() && whose(&entry.kept) == remote;
-        let own = own(&entry.name);
-        if is_like
-            && !all[..count].iter().any(|[other, ..]| *other == own)
-            && let Some(new) = all.get_mut(count)
-        {
-            *new = [own, entry.place.offset, entry.end, entry.is_closed.into()];
-            count += 1;
-        }
-        at = if after > 0 { after } else { at };
-        from = entry.next;
-    }
-
-    let mut saving = files.save(path_of(to.as_str())?).await?;
-    saving.write_text(header(KINDS[0].name, 1)).await?;
-    for [_, start, end, is_closed] in &all[..count] {
-        saving.write(b"#\n").await?;
-        saving.copy(&mut file, u64::from(*start)..u64::from(*end)).await?;
-        if *is_closed == 0 {
-            saving.write(b"\n").await?;
-        }
-    }
-    Ok(Some(saving))
 }

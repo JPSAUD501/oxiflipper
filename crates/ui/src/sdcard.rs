@@ -266,6 +266,7 @@ impl Stand {
         Nature { says, ..Nature::STILL }
     }
 
+    #[inline(never)]
     pub fn show(&self, to: &mut Shown<'_>, area: &Card, card: Option<SdCard>, cards: &[&Card], language: Language) {
         let say = |words: Both| words.of(language);
         let to = &mut to.of("sdcard");
@@ -326,6 +327,8 @@ impl Stand {
         to.view(name, &View { action, more, back, ..View::new(title, Content::Message(message)) });
     }
 
+    /// Apart, because where it leads is made in here, and the way from there is a deep one.
+    #[inline(never)]
     pub(crate) fn touch(&mut self, touch: Touch, is_ok: bool, card: Option<SdCard>, cards: &[&Card]) -> Next {
         let is_back = touch == Touch::Press(Key::Back);
         if self.details.is_some() {

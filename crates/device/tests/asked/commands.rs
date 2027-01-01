@@ -61,6 +61,8 @@ impl Terminal {
                     self.wakes = wakes;
                     return seen;
                 }
+                // The person says yes to every question of the display.
+                Work::AskFor(_) => self.shell.decide(Trust::Yes),
                 _ => return seen,
             }
         }
@@ -90,7 +92,8 @@ impl Terminal {
     /// The cable is out.
     pub fn close(&mut self) {
         loop {
-            let close = self.shell.close(&mut self.commands, self.now);
+            let mut acts = || {};
+            let close = self.shell.close(&mut self.commands, self.now, &mut acts);
             match run_within(&mut self.polls, close) {
                 // It is called again, as after Back.
                 None => {}

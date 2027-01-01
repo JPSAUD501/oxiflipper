@@ -6,26 +6,36 @@
 use core::{ops::ControlFlow, pin::pin};
 
 use oxiflipper_app::Tell;
+use oxiflipper_archive::WINDOW;
 use oxiflipper_design::Line;
-use oxiflipper_ports::{Card, Clock, Files, Images, Path, Slot, Stop, close_image, open_image};
+use oxiflipper_ports::{Card, Clock, Files, Images, Path, Slot, Stop, apart, close_image, open_image};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::{Error, Info, Place, Space};
 use oxiflipper_trash::{self as trash, Measured, Put, Who, is_in, split};
 use oxiflipper_ui::{Ending, Permit, card_code};
 
 use crate::{
-    CARD, follow,
+    ANSWERS, BROWSER, CARD, DELETING, ERRANDS, JOBS, MAKING, UNPACKING, follow,
     names::{ends_with, split_image},
     rows::{From, Row},
-    work::{Found, Held, Show},
+    work::{Found, Held, Show, Work},
 };
 
+mod answer;
+mod delete;
 mod errands;
 mod jobs;
 mod look;
+mod make;
 mod unpack;
 
+/// Whether the works of a part need the window where a packed archive comes out.
+pub const fn needs_window(part: u8) -> bool {
+    part == UNPACKING
+}
+
 /// Whoever has the card, the time and the ears of the screens.
+#[derive(Clone, Copy)]
 pub struct Worker<'a> {
     pub card: &'a dyn Card,
     /// For what is in a disk image. When there is none, the image is in use: another job has one open, or there is no
@@ -77,6 +87,28 @@ fn of_image(cut: Cut) -> Cut {
 }
 
 impl Worker<'_> {
+    /// Does a work of this part of the area, for whoever has the code of all of them. Only what [needs a
+    /// window](needs_window) is lent one.
+    pub async fn run(
+        &self,
+        part: u8,
+        work: &Work,
+        held: &mut Held,
+        permit: Option<&Permit>,
+        window: Option<&mut [u8; WINDOW]>,
+    ) -> Ending {
+        match (part, window) {
+            (BROWSER, _) => pin!(self.look(work, held)).await,
+            (ERRANDS, _) => pin!(self.run_errand(work, held, permit)).await,
+            (JOBS, _) => pin!(self.run_job(work, permit)).await,
+            (UNPACKING, Some(window)) => pin!(self.run_unpacking(work, permit, window)).await,
+            (DELETING, _) => pin!(self.run_deleting(work, permit)).await,
+            (MAKING, _) => pin!(self.run_making(work, permit)).await,
+            (ANSWERS, _) => pin!(self.answer(work)).await,
+            _ => ending(Err(NOT_OURS)),
+        }
+    }
+
     /// The disk image that something is in. A list can be of all that is in one. A folder can have such a name too.
     async fn image_of<'p>(&self, path: &'p str, opens: bool) -> Result<Option<&'p str>, Error> {
         let Some((image, _)) = split_image(path).filter(|(_, rest)| opens || rest.len() > 1) else { return Ok(None) };
@@ -114,7 +146,7 @@ impl Worker<'_> {
     async fn with(&self, image: Option<&str>, work: impl AsyncFnOnce(On<'_>) -> Done) -> Done {
         let done = match self.open(image).await {
             Ok(on) => {
-                let done = pin!(work(on)).await;
+                let done = apart(|| work(on)).await;
                 let closed = self.close(image).await;
                 done.and_then(|()| Ok(closed?))
             }
@@ -245,7 +277,7 @@ impl<'a> On<'a> {
         permit: &Permit,
     ) -> Result<u32, Cut> {
         let InTrash { bytes, room } = self.trash_for(files, path, parts).await?;
-        let thing = Put { path, parts, who: &who(permit), when: self.clock.date(), bytes, favorite };
+        let thing = Put { path, parts, with: None, who: &who(permit), when: self.clock.date(), bytes, favorite };
         Ok(trash::put(files, thing, room).await?)
     }
 

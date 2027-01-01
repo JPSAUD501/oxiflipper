@@ -13,7 +13,7 @@ const AGAIN_AFTER: Duration = Duration::from_secs(2);
 /// How many are drawn at once.
 const PIECE: usize = 32;
 
-#[embassy_executor::task]
+#[embassy_executor::task(name = "random")]
 pub async fn run(pool: &'static Pool, random: &'static Random) -> ! {
     loop {
         let mut fresh = [0; PIECE];

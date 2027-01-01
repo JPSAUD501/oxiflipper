@@ -21,6 +21,9 @@ use panic_probe as _;
 mod clock;
 #[path = "trial/kinds.rs"]
 mod kinds;
+// It copies and clears as the firmware does.
+#[path = "../rescue/src/memory.rs"]
+mod memory;
 #[expect(dead_code, reason = "it keeps no picture")]
 #[path = "trial/report.rs"]
 mod report;
@@ -39,13 +42,13 @@ const MOST: u32 = 8;
 /// each as large as the picture.
 const HARD: [(&str, u32); 9] = [
     ("journey", 9),
-    ("pad", 14),
+    ("pad", 13),
     ("value", 15),
-    ("details", 14),
+    ("details", 12),
     ("details that OK writes", 21),
     ("page that OK runs", 18),
-    ("words in shapes", 17),
-    ("shapes", 13),
+    ("words in shapes", 15),
+    ("shapes", 12),
     // Only with a theme that has no letter of ours for a part of the text.
     ("lock", 9),
 ];

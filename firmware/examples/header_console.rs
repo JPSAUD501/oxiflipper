@@ -29,7 +29,7 @@ use embassy_stm32::{
     pac, spi,
 };
 use embassy_time::{Duration, Timer, with_timeout};
-use oxiflipper_header::{Divider, Line, Parity, Pin, Scale, Source, Stop};
+use oxiflipper_header::{Divider, Duty, Line, Parity, Pin, Scale, Source, Stop};
 use oxiflipper_ports::{
     Broken, Bus, ByteFormat, HeardByte, Modules, Receiving, SerialEar, SerialLine, SerialListening, SerialPins, Taken,
     Uart, Wires,
@@ -109,6 +109,7 @@ mod secrets;
 #[path = "../src/semaphore.rs"]
 mod semaphore;
 #[path = "../src/shared.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod shared;
 #[path = "../src/sleep.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
@@ -139,11 +140,11 @@ use header::{
     converter::{Converter, Inside},
     edges::{Change, Edges, Watch},
     five_volts, modules,
-    one_wire::{Answerer, Answers, Asks, Presence},
+    one_wire::Asks,
     owner::{Ask, Brings, Loan, Parts},
     pulses::Beats,
     serial::{Came, Hears, Port, Speaks, Which},
-    wires::{Chip, Chips},
+    wires::{Chip, Chips, Format, Words},
 };
 use shared::Shared;
 
@@ -481,7 +482,8 @@ async fn act(header: &Header<'_>, line: &str, speaks: &mut Speaks<'_>) -> Result
         "pulses" => {
             let which = pin(&mut words)?;
             let (hertz, percent) = (number(words.next()), number(words.next()));
-            let beats = Beats::new(header, which, hertz, percent as u8).map_err(why)?;
+            let duty = Duty::percent(percent as u8).ok_or_else(|| why("how much?"))?;
+            let beats = Beats::new(header, which, hertz, duty).map_err(why)?;
             say!(speaks, "{} mHz", beats.now().millihertz());
             core::future::pending().await
         }
@@ -511,20 +513,18 @@ async fn act(header: &Header<'_>, line: &str, speaks: &mut Speaks<'_>) -> Result
         }
         // What a CC1101 says that it is.
         "radio" => {
-            let mut chip = Chip::new(header, Pin::A4, 4_000_000, spi::MODE_0).map_err(why)?;
-            chip.select();
-            let mut bytes = WHO;
-            chip.bus.transfer_in_place(&mut bytes).await.map_err(why)?;
-            chip.let_go();
+            let mut chip = Chip::new(header, Format::bytes(4_000_000, spi::MODE_0)).map_err(why)?;
+            let bytes = who(&mut chip).await.map_err(why)?;
             say!(speaks, "{:02x} {:02x}", bytes[1], bytes[3]);
         }
         "radio-on" => {
-            let mut chip = Chip::new(header, Pin::A4, 250_000, spi::MODE_0).map_err(why)?;
+            let mut chip = Chip::new(header, Format::bytes(250_000, spi::MODE_0)).map_err(why)?;
             say!(speaks, "on");
             chip.select();
             loop {
-                let mut bytes = [WHO; 128];
-                chip.bus.transfer_in_place(bytes.as_flattened_mut()).await.map_err(why)?;
+                let mut words = Words::new();
+                words.0.as_chunks_mut().0.iter_mut().for_each(|words| *words = WHO);
+                chip.swap(&mut words, Words::MOST).await.map_err(why)?;
                 yield_now().await;
             }
         }
@@ -590,16 +590,6 @@ async fn act(header: &Header<'_>, line: &str, speaks: &mut Speaks<'_>) -> Result
                 number |= u64::from(wire.slot(9, 6, 55).await) << bit;
             }
             say!(speaks, "key {:016x}", number.swap_bytes());
-        }
-        "be-a-key" => {
-            let key = cortex_m::singleton!(: Key = Key::new()).ok_or_else(|| why("only once"))?;
-            let _key = Answerer::new(header, key).map_err(why)?;
-            say!(speaks, "is a key");
-            loop {
-                // The emulator's reader waits until somebody looks at the pin, because upstream's key does nothing else.
-                _ = pac::GPIOB.idr().read();
-                yield_now().await;
-            }
         }
         "five" => {
             match words.next() {
@@ -765,7 +755,7 @@ async fn use_port(shared: &'static Shared, line: &str, speaks: &mut Speaks<'_>) 
             let mut bench = shared.bench.take().await;
             let loan = lend(Ask::new("radio", Parts::pins([Pin::A7, Pin::A6, Pin::B3, Pin::A4]))).await;
             let header = loan.with(Brings::bench(&mut bench));
-            let mut radio = Chip::new(&header, Pin::A4, 4_000_000, spi::MODE_0).map_err(why)?;
+            let mut radio = Chip::new(&header, Format::bytes(4_000_000, spi::MODE_0)).map_err(why)?;
             let mut receiver = ports::gps::Receiver::new(shared);
             let mut gps = Receiving::new(&mut receiver, SerialPins::Pins15And16, 9_600);
             gps.set_speed(number(words.next()));
@@ -777,10 +767,7 @@ async fn use_port(shared: &'static Shared, line: &str, speaks: &mut Speaks<'_>) 
                     Timer::after_millis(100).await;
                     let mut bytes = [0; 64];
                     let count = gps.read(&mut bytes);
-                    let mut who = WHO;
-                    radio.select();
-                    radio.bus.transfer_in_place(&mut who).await.map_err(why)?;
-                    radio.let_go();
+                    let who = who(&mut radio).await.map_err(why)?;
                     for byte in &bytes[..count] {
                         match byte {
                             b'\n' => {
@@ -897,47 +884,11 @@ async fn once(work: impl Future) {
 /// Asks for two of its registers that cannot be written, each with a byte in which it answers.
 const WHO: [u8; 4] = [0xf0, 0, 0xf1, 0];
 
-/// The least that is a key: it says that it is there, and its number when it is asked.
-struct Key {
-    /// The bits that came since the reset.
-    heard: u8,
-    asked: u8,
-    /// How many bits of the number are out.
-    said: u8,
-}
-
-impl Key {
-    const NUMBER: u64 = u64::from_le_bytes([0x01, 0xa1, 0xb2, 0xc3, 0xd4, 0xe5, 0xf6, 0x8f]);
-
-    const fn new() -> Self {
-        Self { heard: 0, asked: 0, said: 0 }
-    }
-}
-
-impl Answers for Key {
-    fn fell(&mut self) -> Option<u32> {
-        if self.heard < 8 || self.asked != 0x33 || self.said >= 64 {
-            return None;
-        }
-        let is_one = Self::NUMBER >> self.said & 1 == 1;
-        self.said += 1;
-        if is_one {
-            // Nobody holds it, so this changes nothing. The emulator's reader takes it for the one, as upstream writes it.
-            pac::GPIOB.bsrr().write(|w| w.set_bs(14, true));
-            return None;
-        }
-        Some(30)
-    }
-
-    fn rose(&mut self, low: u32) -> Option<Presence> {
-        if low > 400 {
-            *self = Self::new();
-            return Some(Presence { after: 30, low: 120 });
-        }
-        if self.heard < 8 {
-            self.asked |= u8::from(low < 30) << self.heard;
-            self.heard += 1;
-        }
-        None
-    }
+async fn who(chip: &mut Chip<'_>) -> Result<[u8; 4], header::Refusal> {
+    let mut words = Words::new();
+    words.0[..WHO.len()].copy_from_slice(&WHO);
+    chip.select();
+    let done = chip.swap(&mut words, WHO.len()).await;
+    chip.let_go();
+    done.map(|()| core::array::from_fn(|place| words.0[place]))
 }

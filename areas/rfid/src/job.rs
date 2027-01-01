@@ -20,7 +20,7 @@ use oxiflipper_storage::Error;
 use oxiflipper_tags::{Broken, Wrong};
 use oxiflipper_ui::{Permit, Work as _, card_code};
 
-use crate::{Found, Work};
+use crate::{Found, Work, screen::Part};
 
 mod blank;
 mod draft;
@@ -38,9 +38,47 @@ pub struct Ports<'t> {
     pub permit: Option<&'t Permit>,
 }
 
+/// Does a work of this part of the area, for whoever has the code of all of them.
+pub async fn work(
+    part: u8,
+    work: &Work,
+    ports: Ports<'_>,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    const KEEPING: u8 = Part::Keeping as u8;
+    const COPYING: u8 = Part::Copying as u8;
+    const UNLOCKING: u8 = Part::Unlocking as u8;
+    const TYPING: u8 = Part::Typing as u8;
+    const RECORDINGS: u8 = Part::Recordings as u8;
+    match part {
+        KEEPING => keep(work, ports, stop, tell).await,
+        COPYING => copy(work, ports, stop, tell).await,
+        UNLOCKING => unlock(work, ports, stop, tell).await,
+        TYPING => type_in(work, ports, stop, tell).await,
+        RECORDINGS => record(work, ports, stop, tell).await,
+        _ => read(work, ports, stop, tell).await,
+    }
+}
+
 /// Does a work of the first part to its end, or until it is told to stop. What there is to say about a failure was told
 /// before this gives its code, and a stop ends as if it was done.
-pub async fn work(work: &Work, ports: Ports<'_>, stop: &Stop, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
+pub async fn read(work: &Work, ports: Ports<'_>, stop: &Stop, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
+    let Ports { mut files, coil, clock, permit, .. } = ports;
+    permit_for(work, permit)?;
+    let files = &mut files;
+    let done = match work {
+        Work::Waits => stop.race(|| draft::look(files, tell)).await,
+        Work::Draft { draft } => finish(stop.race(|| draft::keep(*draft, files)).await).await,
+        Work::Kinds => Ok(Ok(())),
+        Work::Listen { way } => stop.race(|| hearing::listen(*way, coil, clock, tell)).await,
+        _ => return Err(ProblemCode::Unsupported),
+    };
+    ended(done, tell).await
+}
+
+/// The same for the part with one card.
+pub async fn keep(work: &Work, ports: Ports<'_>, stop: &Stop, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
     let Ports { mut files, coil, clock, permit, .. } = ports;
     let permit = permit_for(work, permit)?;
     let files = &mut files;
@@ -49,6 +87,54 @@ pub async fn work(work: &Work, ports: Ports<'_>, stop: &Stop, tell: &Tell<'_, Fo
         Work::Waits => stop.race(|| draft::look(files, tell)).await,
         Work::Draft { draft } => finish(stop.race(|| draft::keep(*draft, files)).await).await,
         Work::Country { code } => stop.race(|| files_group::country(*code, files, tell)).await,
+        Work::Tell => Ok(Ok(())),
+        Work::Use { what, seconds } => {
+            stop.while_wanted(|| sending::use_card(what, *seconds, coil, clock, files, permit, tell)).await
+        }
+        _ => return Err(ProblemCode::Unsupported),
+    };
+    ended(done, tell).await
+}
+
+/// The same for the part that writes to a blank.
+pub async fn copy(work: &Work, ports: Ports<'_>, stop: &Stop, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
+    let Ports { mut files, coil, clock, random, permit } = ports;
+    let permit = permit_for(work, permit)?;
+    let files = &mut files;
+    let done = match work {
+        Work::Open { path } => stop.race(|| files_group::open(path.as_str(), files, tell)).await,
+        Work::Look => stop.race(|| hearing::look(coil, clock, tell)).await,
+        Work::Suggest => stop.race(|| blank::suggest(random, tell)).await,
+        Work::Copy { card, there, old, new, path, from } => {
+            let from = from.as_ref();
+            Ok(blank::copy(card, *there, *old, *new, path.as_ref(), from, coil, clock, files, permit, stop, tell).await)
+        }
+        _ => return Err(ProblemCode::Unsupported),
+    };
+    ended(done, tell).await
+}
+
+/// The same for the part that takes a password off a card.
+pub async fn unlock(work: &Work, ports: Ports<'_>, stop: &Stop, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
+    let Ports { mut files, coil, clock, permit, .. } = ports;
+    let permit = permit_for(work, permit)?;
+    let done = match work {
+        Work::Look => stop.race(|| hearing::look(coil, clock, tell)).await,
+        Work::Unlock { there, first, and_known } => {
+            Ok(blank::unlock(*there, *first, *and_known, coil, clock, &mut files, permit, stop, tell).await)
+        }
+        _ => return Err(ProblemCode::Unsupported),
+    };
+    ended(done, tell).await
+}
+
+/// The same for the part where the numbers of a card and its name are typed.
+pub async fn type_in(work: &Work, ports: Ports<'_>, stop: &Stop, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
+    let Ports { mut files, clock, permit, .. } = ports;
+    permit_for(work, permit)?;
+    let files = &mut files;
+    let done = match work {
+        Work::Keep { path, card } => finish(stop.race(|| files_group::keep(path.as_str(), card, files)).await).await,
         Work::Names { wanted } => stop.race(|| files_group::names(wanted, files, clock, tell)).await,
         Work::Save { name, card, password, by } => {
             let save = stop.race(|| files_group::save(name.as_str(), card, *password, *by, files, tell)).await;
@@ -61,58 +147,25 @@ pub async fn work(work: &Work, ports: Ports<'_>, stop: &Stop, tell: &Tell<'_, Fo
         Work::Edit { path, revision, number, as_typed } => {
             stop.race(|| files_group::edit(path.as_str(), *revision, number, *as_typed, files, tell)).await
         }
-        Work::Tell => Ok(Ok(())),
-        Work::Listen { way } => stop.race(|| hearing::listen(*way, coil, clock, tell)).await,
-        Work::Use { what, seconds } => {
-            stop.while_wanted(|| sending::use_card(what, *seconds, coil, clock, files, permit, tell)).await
-        }
+        Work::Waits => stop.race(|| draft::look(files, tell)).await,
+        Work::Draft { draft } => finish(stop.race(|| draft::keep(*draft, files)).await).await,
         _ => return Err(ProblemCode::Unsupported),
     };
     ended(done, tell).await
 }
 
-/// The same for the part that writes to a card.
-pub async fn work_copying(
-    work: &Work,
-    ports: Ports<'_>,
-    stop: &Stop,
-    tell: &Tell<'_, Found>,
-) -> Result<(), ProblemCode> {
-    let Ports { mut files, coil, clock, random, permit } = ports;
-    let permit = permit_for(work, permit)?;
-    let files = &mut files;
-    let done = match work {
-        Work::Open { path } => stop.race(|| files_group::open(path.as_str(), files, tell)).await,
-        Work::Look => stop.race(|| hearing::look(coil, clock, tell)).await,
-        Work::Suggest => stop.race(|| blank::suggest(random, tell)).await,
-        Work::Copy { card, there, old, new, path, from } => {
-            let from = from.as_ref();
-            Ok(blank::copy(card, *there, *old, *new, path.as_ref(), from, coil, clock, files, permit, stop, tell).await)
-        }
-        Work::Unlock { there, first, and_known } => {
-            Ok(blank::unlock(*there, *first, *and_known, coil, clock, files, permit, stop, tell).await)
-        }
-        _ => return Err(ProblemCode::Unsupported),
-    };
-    ended(done, tell).await
-}
-
-/// The same for the part with the tools.
-pub async fn work_tools(work: &Work, ports: Ports<'_>, stop: &Stop, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
+/// The same for the part with the recordings.
+pub async fn record(work: &Work, ports: Ports<'_>, stop: &Stop, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
     let Ports { mut files, coil, clock, permit, .. } = ports;
     let permit = permit_for(work, permit)?;
     let files = &mut files;
     let done = match work {
         Work::Open { path } => stop.race(|| files_group::open_recording(path.as_str(), files, tell)).await,
-        Work::Keep { path, card } => finish(stop.race(|| files_group::keep(path.as_str(), card, files)).await).await,
-        Work::Kinds => Ok(Ok(())),
         Work::Recordings { first } => stop.race(|| files_group::recordings(*first, files, tell)).await,
         Work::Record { stem, seconds, ways } => {
             Ok(hearing::record(stem, *seconds, *ways, coil, clock, files, stop, tell).await)
         }
-        Work::Follow { way, path } => Ok(hearing::follow(*way, path.as_str(), coil, clock, files, stop, tell).await),
         Work::Analyze { recording } => stop.race(|| hearing::analyze(recording, files, tell)).await,
-        Work::Waves { path } => stop.race(|| hearing::waves(path.as_str(), files, tell)).await,
         Work::Send { path, seconds } => {
             Ok(sending::send(path.as_str(), *seconds, coil, clock, files, permit, stop, tell).await)
         }

@@ -5,7 +5,7 @@
 
 use oxiflipper_ui::{Route, Spot, options::Number};
 
-use crate::menu::{Menu, Of};
+use crate::menu::{Menu, Of, Opens};
 #[allow(clippy::wildcard_imports, reason = "it is one part of the same thing")]
 use crate::*;
 
@@ -22,7 +22,7 @@ impl Files {
         Change::Opened.into()
     }
 
-    pub(crate) fn menu(&self, opens: bool, is_favorite: bool) -> Menu {
+    pub(crate) fn menu(&self, opens: Opens, is_favorite: bool) -> Menu {
         let of = match self.source {
             Source::Trash { .. } => Of::InTrash,
             _ if self.is_folder => Of::Folder {
@@ -38,12 +38,15 @@ impl Files {
         Menu::new(of, image_of(self.path.as_str()).is_none().then_some(is_favorite))
     }
 
-    /// Whether an area, or a mod, is there for it.
-    pub(crate) fn opens(&self, mut cards: impl Iterator<Item = &'static Card>) -> bool {
-        image_of(self.path.as_str()).is_none()
-            && (is_image(self.path.as_str())
-                || cards.any(|card| card.opens(self.path.as_str()))
-                || names::kind_of(self.path.as_str()).is_some_and(|kind| kind.of_mod.is_some()))
+    pub(crate) fn opens(&self, mut cards: impl Iterator<Item = &'static Card>) -> Opens {
+        let path = self.path.as_str();
+        match names::kind_of(path) {
+            _ if image_of(path).is_some() => Opens::Nobody,
+            _ if is_image(path) => Opens::Known,
+            _ if cards.any(|card| card.opens(path)) => Opens::Area,
+            Some(names::Kind { of_mod: Some(_), .. }) => Opens::Known,
+            _ => Opens::Unknown,
+        }
     }
 
     pub(crate) fn back_from_menu(&mut self) -> Step {
@@ -148,12 +151,12 @@ impl Files {
         let Some(chosen) = menu.get(row) else { return Change::Stay.into() };
         self.chosen = chosen;
         if chosen == Do::Favorite && (is_ok || matches!(touch, Touch::Press(Key::Left | Key::Right))) {
-            let is_area = around.menu().any(|card| card.opens(self.path.as_str()));
             let done = match favorite {
                 Some(_) => around.favorites().remove(&target).map(|_| ()),
                 None => {
                     // What an area opens is a thing of that area there.
-                    let target = if is_area && !self.is_folder { Target::Thing(self.path.clone()) } else { target };
+                    let target =
+                        if opens == Opens::Area && !self.is_folder { Target::Thing(self.path.clone()) } else { target };
                     around.favorites().add(target, None).map(|_| ())
                 }
             };
@@ -176,6 +179,9 @@ impl Files {
                 self.open_list(Kind::Browse, Seek::Start);
             }
             Do::Open => return Step::Go(Route::File(self.path.clone())),
+            Do::OpenWith => {
+                return Step::Go(Route::Spot(Spot::new("mods.with").about(self.path.clone())));
+            }
             Do::Reorder => {
                 let spot = Spot::new("home.edit.favorites").on_row(favorite.unwrap_or(0));
                 return Step::Go(Route::Spot(spot));

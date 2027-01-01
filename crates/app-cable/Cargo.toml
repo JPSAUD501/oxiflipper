@@ -1,0 +1,33 @@
+[package]
+name = "oxiflipper-app-cable"
+description = "What an app may do at the cable of a computer, and what it hears of it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+embassy-sync.workspace = true
+embassy-time.workspace = true
+oxiflipper-badusb = { path = "../../protocols/badusb" }
+oxiflipper-calls.workspace = true
+oxiflipper-ccid = { path = "../../protocols/ccid" }
+oxiflipper-console.workspace = true
+oxiflipper-hid = { path = "../../protocols/hid" }
+oxiflipper-kit.workspace = true
+oxiflipper-ports.workspace = true
+oxiflipper-sandbox.workspace = true
+oxiflipper-storage.workspace = true
+oxiflipper-usb.workspace = true
+
+[dev-dependencies]
+critical-section = { version = "1.2", features = ["std"] }
+embassy-futures.workspace = true
+embassy-time = { workspace = true, features = ["generic-queue-8", "mock-driver"] }
+embassy-usb.workspace = true
+oxiflipper-design.workspace = true
+oxiflipper-pretend.workspace = true
+
+[lints]
+workspace = true

@@ -28,6 +28,13 @@ pub(crate) static CARD_FORMAT: Erases = Erases::Card;
 pub(crate) static RESET: Erases = Erases::Settings;
 pub(crate) static WIPE: Erases = Erases::Everything;
 
+/// The question for the same thing, when who wants it has other words for it than ours: an old message, or a command that
+/// was typed. There is none for any other operation, or when the name does not fit.
+pub fn question(operation: Operation, by: &str) -> Option<Arrival> {
+    let guest = [&CARD_FORMAT, &RESET, &WIPE].into_iter().find(|guest| guest.operation() == Some(operation))?;
+    Arrival::new(guest).from(by)
+}
+
 impl Guest for Erases {
     fn area(&self) -> &'static str {
         "settings"
@@ -238,8 +245,8 @@ fn said(kind: Kind, value: &str, language: Language) -> &str {
     match kind {
         Kind::Switch if value == "on" => IS_ON.of(language),
         Kind::Switch if value == "off" => OFF.of(language),
-        Kind::Choice(each) => {
-            (0..).map_while(each).find(|(key, _)| *key == value).map_or(value, |(_, words)| words.of(language))
+        Kind::Choice(names) => {
+            names.iter().find(|(key, _)| *key == value).map_or(value, |(_, words)| words.of(language))
         }
         Kind::Text { .. } if value.is_empty() => ORIGINAL.of(language),
         _ => value,

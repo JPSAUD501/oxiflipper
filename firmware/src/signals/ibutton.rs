@@ -31,7 +31,7 @@ use embassy_stm32::{
 };
 use embassy_sync::{blocking_mutex::CriticalSectionMutex, waitqueue::AtomicWaker};
 use embassy_time::Timer;
-use oxiflipper_edges::{Action, Contact, Key, PER_MICRO, Responder, Slot, Tick, Waves, Width};
+use oxiflipper_edges::{Contact, Key, PER_MICRO, Slot, Tick, Waves, Width};
 use oxiflipper_ports::Heard;
 use oxiflipper_signal::{Level, Pulse, Source};
 
@@ -41,7 +41,10 @@ use super::{
     player::{Feed, Registers, play},
     read, write,
 };
-use crate::interrupts::{Direct, Interrupts, Running};
+use crate::{
+    header::answer::{Alarm, Device},
+    interrupts::{Direct, Interrupts, Running},
+};
 
 const TIMER_1: u8 = 1;
 const LINE: usize = 14;
@@ -191,32 +194,19 @@ impl Wire<'_> {
     }
 }
 
-/// Is a key for as long as this runs. It answers in the interrupts of the wire and of an alarm, because a reader looks 15
-/// us after it asks. At overdrive speed that is 2 us, and then it stays in the one of the wire until the reader is done.
-///
-/// The key can be code of a part from the card, so it is a `dyn`: this is there once, whatever the key is.
+/// Is a key for as long as this runs. How it answers is in [`answer`](crate::header::answer).
 pub async fn be_key(wire: Wire<'_>, key: &mut (dyn Key + Send)) -> ! {
     let Wire { contact, line, edge, timer, alarm, pull } = wire;
     let _pull = Pull::off(pull);
-    let _timer = Clocked::new(timer);
-    pac::TIM1.psc().write_value(PER_MICRO as u16 - 1);
-    pac::TIM1.cr1().write(|w| {
-        w.set_opm(true);
-        // Only the end of the time asks for the interrupt, and not the start.
-        w.set_urs(Urs::CounterOnly);
-    });
-    pac::TIM1.egr().write(|w| w.set_ug(true));
-    pac::TIM1.dier().write(|w| w.set_uie(true));
-
-    let mut device = Device { responder: Responder::new(key), contact: open(contact) };
+    let mut device = Device::new(key, Line(open(contact)));
     let _there = There::put(&mut device);
     let _watched = Watched::new(line);
-    let _alarm = alarm.run(|| {
-        if pac::TIM1.sr().read().uif() {
-            pac::TIM1.sr().write(|w| w.0 = !1);
+    let ring = || {
+        if Alarm::has_rung() {
             There::answer(|device| device.ring());
         }
-    });
+    };
+    let _alarm = Alarm::new(timer, || alarm.run(ring));
     let _edge = edge.run(|| {
         // The keys ask for the same interrupt.
         if pac::EXTI.pr(0).read().line(LINE) {
@@ -254,52 +244,12 @@ impl Drop for Watched<'_> {
     }
 }
 
-struct Device<'a, 'b> {
-    responder: Responder<&'a mut (dyn Key + Send)>,
-    contact: Flex<'b>,
-}
+/// The key can be code of a part from the card, so it is a `dyn`: this is there once, whatever the key is.
+type Answering<'a, 'b> = Device<&'a mut (dyn Key + Send), Line<'b>>;
 
-/// One of the two interrupts is one call here.
-impl Device<'_, '_> {
-    fn moved(&mut self) {
-        let mut line = Line(&mut self.contact);
-        let Some(is_high) = line.moved() else { return };
-        let mut action = self.responder.moved(is_high, line.now());
-        if self.responder.is_fast() {
-            // What rings from here on is not this timer.
-            pac::TIM1.cr1().modify(|w| w.set_cen(false));
-            pac::TIM1.sr().write(|w| w.0 = !1);
-            action = self.responder.stay(&mut line, action);
-        }
-        self.act(action);
-    }
+struct Line<'b>(Flex<'b>);
 
-    fn ring(&mut self) {
-        let action = self.responder.ring();
-        self.act(action);
-    }
-
-    fn act(&mut self, action: Action) {
-        let time = match action {
-            Action::None => return,
-            Action::LetGo => return self.contact.set_high(),
-            Action::Pull(time) => {
-                self.contact.set_low();
-                time
-            }
-            Action::Wait(time) => time,
-        };
-        let timer = pac::TIM1;
-        timer.cr1().modify(|w| w.set_cen(false));
-        timer.cnt().write(|w| w.set_cnt(0));
-        timer.arr().write(|w| w.set_arr((time as u16).max(2) - 1));
-        timer.cr1().modify(|w| w.set_cen(true));
-    }
-}
-
-struct Line<'a, 'b>(&'a mut Flex<'b>);
-
-impl Contact for Line<'_, '_> {
+impl Contact for Line<'_> {
     fn moved(&mut self) -> Option<bool> {
         let mut is_high = None;
         // An edge between the two would count now and ask for another interrupt too, so then it looks again.
@@ -326,7 +276,7 @@ impl Contact for Line<'_, '_> {
 /// The device that the interrupts answer for.
 struct There;
 
-struct Shared(Cell<Option<NonNull<Device<'static, 'static>>>>);
+struct Shared(Cell<Option<NonNull<Answering<'static, 'static>>>>);
 
 // SAFETY: what goes in there can be sent, because its key can.
 unsafe impl Send for Shared {}
@@ -336,12 +286,12 @@ static DEVICE: CriticalSectionMutex<Shared> = CriticalSectionMutex::new(Shared(C
 impl There {
     /// It takes the device away again before that ends, also when whoever made both is dropped. Whoever forgets that one
     /// instead leaves the device in place for good.
-    fn put(device: &mut Device<'_, '_>) -> Self {
+    fn put(device: &mut Answering<'_, '_>) -> Self {
         DEVICE.lock(|shared| shared.0.set(Some(NonNull::from(device).cast())));
         Self
     }
 
-    fn answer(act: impl FnOnce(&mut Device<'_, '_>)) {
+    fn answer(act: impl FnOnce(&mut Answering<'_, '_>)) {
         if let Some(mut device) = DEVICE.lock(|shared| shared.0.get()) {
             // SAFETY: both interrupts are as urgent as each other, so only one is here at a time, and the task does not
             // look at it. It is there while they are on.

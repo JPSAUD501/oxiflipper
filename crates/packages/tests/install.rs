@@ -11,19 +11,19 @@ use std::task::{Context, Poll};
 
 use common::{Boot, Chip as Flash, Cut, Flipper, ours, package, package_of_another, theirs};
 use oxiflipper_packages::{
-    Agreed, Last, OnCard, Outcome, Own, Place, Ports, RadioStack, Settings, Stayed, Weighed, Yes, hand_over, last,
-    settle, weigh,
+    Agreed, Last, OnCard, Outcome, Own, Place, Ports, RadioStack, Settings, Stayed, Walk, Weighed, Yes, hand_over,
+    told, untold, weigh,
 };
 use oxiflipper_ports::{
-    Charge, Desk, Permit, Slot,
+    Charge, Desk, Permit, Sheet, Slot,
     machine::{Chip, Deed, Machine, Told, Trouble},
     serve,
 };
 use oxiflipper_pretend::{Device, Tasks};
-use oxiflipper_rescue::{PAGE, POINTER, Page};
+use oxiflipper_rescue::{Journal, PAGE, POINTER, Page, State};
 use oxiflipper_storage::{Fault, Storage};
-use oxiflipper_update::{Files as _, LAST, Part, Problem, Reason, Step, UNTOLD, Workspace};
-use oxiflipper_updating::Reader;
+use oxiflipper_update::{LAST, Part, Problem, Reason, Step, Workspace};
+use oxiflipper_updating::{ASKED, Reader};
 
 /// It ends when it is told to install, and nothing else here asks it for anything.
 #[derive(Default)]
@@ -78,7 +78,7 @@ impl Room {
             let mut tasks = Tasks::new();
             tasks.add(async {
                 let storage = RefCell::new(Storage::new(self.device.card.clone()));
-                let sheet = Box::leak(Box::default());
+                let sheet: &'static Sheet = Box::leak(Box::default());
                 serve(async || storage.borrow_mut(), &[&self.desk], sheet, &self.device.clock).await
             });
             let ports = Ports {
@@ -104,8 +104,7 @@ impl Room {
     fn weigh(&self, place: &Place) -> Weighed {
         let written = self.device.card.written();
         let weighed = self.run(async |ports| {
-            let card = &mut OnCard::new(ports.card, None);
-            weigh(card, ports, place, &mut Box::new(Workspace::new()), async |_, _| {}).await
+            weigh(&mut OnCard::new(ports.card, None), ports, place, &mut Box::new(Workspace::new())).await
         });
         assert_eq!(self.device.card.written(), written, "something was written");
         weighed.expect("it ends").expect("a card that is read")
@@ -120,15 +119,18 @@ impl Room {
     }
 
     /// What the person is told at a start, who then knows it.
-    fn start(&self, settings: Settings) -> Option<Last> {
+    fn start(&mut self) -> Option<Last> {
+        self.start_with(Settings::Kept)
+    }
+
+    fn start_with(&mut self, settings: Settings) -> Option<Last> {
+        let journal = Journal::read(&mut self.flipper.chip);
         self.run(async |ports| {
             let card = &mut OnCard::new(ports.card, None);
-            settle(card, settings).await.expect("a card that is written");
-            // As the first screen does it.
-            if card.delete(UNTOLD).await.is_err() {
-                return None;
-            }
-            last(card, ports.machine.chip()).await.expect("a card that is read")
+            let last =
+                untold(card, ports.machine.chip(), journal.state(), settings).await.expect("a card that is read");
+            told(card).await.expect("a card that is written");
+            last
         })
         .expect("it ends")
     }
@@ -209,7 +211,7 @@ fn an_install_needs_the_battery_and_a_yes_to_all_and_is_told_once_after_it() {
     let new = ours(3, 2 * PAGE);
     let mut room = Room::new(&ours(2, 2 * PAGE));
     let place = room.put("new", &package(Some(&new), &[("apps/snake.txt", "new")]).files());
-    assert_eq!(room.start(Settings::Kept), None);
+    assert_eq!(room.start(), None);
     let weighed = room.weigh(&place);
 
     assert!(matches!(room.hand_over(&weighed, Agreed::default()), Some(Stayed::Against(_))));
@@ -227,12 +229,23 @@ fn an_install_needs_the_battery_and_a_yes_to_all_and_is_told_once_after_it() {
     assert_eq!(room.flipper.boot(), Boot::Updater);
     room.flipper.update().expect("an update");
     assert!(room.flipper.chip.has_firmware(&new));
-    // The new version cannot read what the one of before kept, which only it can say.
-    let last = room.start(Settings::Lost).expect("it is told");
+    let last = room.start().expect("it is told");
     assert_eq!((last.result, last.folder.as_str()), (Some(Outcome::Done), "update/new"));
-    assert_eq!(last.problem, Some(Step::Restore.problem(Reason::Damaged)));
     assert!(last.asked.is_some_and(|asked| !asked.by_program));
-    assert_eq!(room.start(Settings::Kept), None, "it is told twice");
+    assert_eq!(room.start(), None, "it is told twice");
+}
+
+#[test]
+fn settings_that_did_not_come_back_are_told_with_the_end_of_the_update() {
+    let mut room = Room::new(&ours(2, 2 * PAGE));
+    let place = room.put("new", &package(Some(&ours(3, 2 * PAGE)), &[]).files());
+    let weighed = room.weigh(&place);
+    assert_eq!(room.hand_over(&weighed, UNSIGNED), None);
+    room.flipper.is_asked = true;
+    room.flipper.update().expect("an update");
+    let last = room.start_with(Settings::Lost).expect("it is told");
+    assert_eq!((last.result, last.problem), (Some(Outcome::Done), Some(Step::Restore.problem(Reason::Damaged))));
+    assert_eq!(room.start_with(Settings::Lost), None, "it is told twice");
 }
 
 #[test]
@@ -265,13 +278,13 @@ fn a_cut_while_it_is_handed_over_leaves_the_firmware_and_is_told() {
         room.device.card.heal();
         // The word beside the clock went with the power.
         assert_eq!(room.flipper.boot(), Boot::Firmware, "after {writes} writes");
-        let last = room.start(Settings::Kept);
+        let last = room.start();
         if let Some(last) = &last {
             assert_eq!((last.result, last.folder.as_str()), (Some(Outcome::Failed), "update/new"));
             were_told += 1;
         }
         assert_eq!(room.device.card.file(POINTER), None, "after {writes} writes");
-        assert_eq!(room.start(Settings::Kept), None, "it is told twice");
+        assert_eq!(room.start(), None, "it is told twice");
         assert!(room.flipper.chip.has_firmware(&old));
         if is_over {
             assert!(last.is_some(), "nobody says that it did not begin");
@@ -280,6 +293,64 @@ fn a_cut_while_it_is_handed_over_leaves_the_firmware_and_is_told() {
         writes += 1;
     }
     assert!(writes > 5 && were_told > 0, "{writes} writes, told {were_told} times");
+}
+
+/// The new firmware runs then, and nobody may hear that the update failed.
+#[test]
+fn a_card_that_goes_while_the_files_are_put_in_is_told_as_that() {
+    let new = ours(3, 2 * PAGE);
+    let files = package(Some(&new), &[("apps/snake.txt", "new")]).files();
+    let (mut without_files, mut done) = (0, 0);
+    for writes in 0.. {
+        let mut room = Room::new(&ours(2, 2 * PAGE));
+        let weighed = room.weigh(&room.put("new", &files));
+        assert_eq!(room.hand_over(&weighed, UNSIGNED), None);
+        // The new firmware is another version.
+        let asked = String::from_utf8(room.device.card.file(ASKED).expect("it was asked for")).expect("a text");
+        let from = asked.lines().find(|line| line.starts_with("From: ")).expect("a version");
+        room.device.card.put(ASKED, asked.replace(from, "From: 0.0.0").as_bytes());
+        room.device.card.fail_after(writes, Fault::Gone);
+        _ = room.flipper.update();
+        room.device.card.heal();
+        let is_over = room.device.card.file(POINTER).is_none();
+        let state = *Journal::read(&mut room.flipper.chip).state();
+        if !matches!(state, State::Files(_) | State::Trying(_)) {
+            continue;
+        }
+        assert!(room.flipper.chip.has_firmware(&new));
+        let last = room.start().expect("it is told");
+        let expected = if let State::Files(_) = state { Outcome::WithoutFiles } else { Outcome::Done };
+        assert_eq!(last.result, Some(expected), "after {writes} writes");
+        assert_eq!(room.start(), None, "it is told twice");
+        if is_over {
+            break;
+        }
+        *if expected == Outcome::Done { &mut done } else { &mut without_files } += 1;
+    }
+    assert!(without_files > 0 && done > 0, "{without_files} without files, {done} done");
+}
+
+#[test]
+fn a_package_is_found_wherever_a_person_puts_it() {
+    let room = Room::new(&ours(2, PAGE));
+    let walk = || {
+        let mut walk = Walk::START;
+        let found = room.run(async |ports| {
+            let (card, mut found) = (&mut OnCard::new(ports.card, None), Vec::new());
+            while let Some(place) = walk.next(card).await.expect("a card that is read") {
+                found.push(place.expect("it is short").as_str().to_owned());
+            }
+            found
+        });
+        found.expect("it ends")
+    };
+    for path in ["update/new/update.fuf", "update.fuf", "as it came/update.fuf"] {
+        room.device.card.put(path, b"a package");
+    }
+    // The one at the root is no folder's, and comes last wherever the card has it.
+    assert_eq!(walk(), ["update/new/update.fuf", "as it came/update.fuf", "update.fuf"]);
+    room.device.card.put("mine.txt", b"no package");
+    assert_eq!(walk(), ["update/new/update.fuf", "as it came/update.fuf", "update.fuf"]);
 }
 
 #[test]

@@ -29,6 +29,7 @@ from typing import NamedTuple
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/emulator"))
 from pulses import Pulses, golden, joined, unpack, without_ends  # noqa: E402
+from signals import SPEEDS, Reader, Turn, off_round, played, whole_round  # noqa: E402
 from trial import PATIENCE, NoEmulator, Trial  # noqa: E402
 
 MARK = b"oxi signal test2"
@@ -90,47 +91,6 @@ def made(count: int, shortest: int, span: int) -> Pulses:
     return row
 
 
-def write(byte: int, one: Pulses, zero: Pulses) -> Pulses:
-    return [part for bit in range(8) for part in (one if byte >> bit & 1 else zero)]
-
-
-class Reader(NamedTuple):
-    """Somebody who asks a key of 1-Wire for its number and its memory, in microseconds."""
-
-    words: str
-    before: Pulses
-    reset: int
-    rest: int
-    one: Pulses
-    zero: Pulses
-    look: int
-    """After the start of a bit."""
-    presence: int
-    """When it looks whether a key is there."""
-
-    def question(self, count: int) -> tuple[Pulses, list[int]]:
-        """What it does to the wire to read so many bytes, and where in there each bit begins that the key says."""
-        line = [*self.before, -self.reset, self.rest]
-        bits = []
-        # Its number, and then its memory from the start on.
-        for command, bytes_ in (([0x33], 8), ([0xF0, 0, 0], count - 8)):
-            for byte in command if bytes_ else []:
-                line += write(byte, self.one, self.zero)
-            for _ in range(8 * bytes_):
-                bits.append(len(line))
-                line += self.one
-        return line, bits
-
-
-# The shortest and the longest that a reader may take: a reset, a one, a zero, and the start of a bit it reads. Then one at
-# overdrive speed, with the times of upstream's own, which looks at a bit 2 us after it pulled the wire.
-READERS = (
-    Reader("a fast reader", [100], 480, 480, [-1, 60], [-60, 1], 15, 68),
-    Reader("a slow one", [100], 960, 480, [-15, 55], [-120, 10], 15, 68),
-    Reader("one at overdrive speed", [100, -480, 480, *write(0x3C, [-6, 64], [-60, 10])], 70, 49, [-1, 8], [-8, 3], 2, 9),
-)
-
-
 class Stuck(Exception):
     """The program crashed, or does not go on."""
 
@@ -153,40 +113,6 @@ class Report:
     def said(self, since: int) -> str:
         assert self.said_length - since <= SAID, "more was said than there is room for"
         return bytes(self.said_ring[at % SAID] for at in range(since, self.said_length)).decode()
-
-
-class Turn:
-    """What a timer does from one time that it goes around to the next, in beats of the clock or in ticks from outside."""
-
-    def __init__(self, line: str):
-        timer, self.what, at, *registers = line.split()
-        self.timer, self.at = int(timer), int(at)
-        words = [int(word, 16) for word in registers]
-        self.cr1, self.ccmr1, self.ccmr2, self.ccer, self.psc, self.arr, self.rcr, self.rep, *compare, self.bdtr = words
-        self.compare = compare
-
-    @property
-    def is_on(self) -> bool:
-        return bool(self.cr1 & 1)
-
-    @property
-    def wave(self) -> int:
-        return (self.arr + 1) * (self.psc + 1)
-
-    @property
-    def length(self) -> int:
-        return self.wave * (self.rep + 1)
-
-    def carrier(self, channel: int) -> int:
-        """All of it on or off, by the mode of the channel: PWM 2 or forced off."""
-        mode = (self.ccmr2 if channel == 3 else self.ccmr1) >> 4 & 7
-        assert mode in (0b111, 0b100), f"a mode that nobody asked for: {mode}"
-        return self.length if mode == 0b111 else -self.length
-
-    def level(self, channel: int, is_low_at_rest: bool) -> Pulses:
-        rest = min(self.compare[channel - 1], self.arr + 1) * (self.psc + 1)
-        sign = -1 if is_low_at_rest else 1
-        return [sign * rest, -sign * (self.wave - rest)]
 
 
 class Signals(Trial):
@@ -512,42 +438,30 @@ class Signals(Trial):
             line.startswith(wanted) for line in second), *second)
 
     def be_a_key(self) -> None:
-        number = bytes.fromhex("0C 12 34 56 78 9A BC 05") + bytes(at * 7 & 0xFF for at in range(32))
+        number = bytes.fromhex("0C 12 34 56 78 9A BC 05")
+        memory = bytes(at * 7 & 0xFF for at in range(32))
         self.ok()
-        for reader in READERS:
+        for words, speed in SPEEDS.items():
+            # Its number, and then its memory from the start on.
+            reader = Reader(speed, ([0x33], 8), ([0xF0, 0, 0], 32))
             start = self.report()
-            pulls = self.ask_as(reader, len(number), lambda is_over: self.touch_until(is_over, "the reader", "up"))
+            said = self.play_line(reader.signal, lambda is_over: self.touch_until(is_over, "the reader", "up"))
             self.tell_load(start, self.pass_time(400))
-            self.judge_answer(reader, pulls, number)
+            self.judge_reader(words, reader, said, number + memory)
 
-    def play_line(self, line: Pulses, wait: Callable[[Callable[[], bool]], None]) -> list[tuple[float, float]]:
-        """Does this to the wire, and gives from when to when the device pulled it, in microseconds."""
-        self.give("ibutton", "line", ",".join(map(str, line)))
+    def play_line(self, line: str, wait: Callable[[Callable[[], bool]], None]) -> str:
+        """Does this to the wire, and gives when the device pulled it and let it go, as the emulator has it."""
+        self.give("ibutton", "line", line)
         wait(lambda: self.look_at("ibutton", "line") != "busy")
-        moves = [int(part.split()[0]) / 1000 for part in self.look_at("ibutton", "line").split(",") if part]
-        return list(zip(moves[::2], moves[1::2]))
+        return self.look_at("ibutton", "line")
 
-    def ask_as(self, reader: Reader, count: int, wait: Callable[[Callable[[], bool]], None]) -> list[tuple[float, float]]:
-        return self.play_line(reader.question(count)[0], wait)
-
-    def judge_answer(self, reader: Reader, pulls: list[tuple[float, float]], number: bytes) -> None:
-        words, before, reset, rest, *_, look, presence = reader
-        line, bits = reader.question(len(number))
-        at_reset = sum(map(abs, before)) + reset
-        here = [pull for pull in pulls if at_reset <= pull[0] < at_reset + rest]
-        self.tell(f"{words} is told that it is there",
-                  len(here) == 1 and here[0][0] <= at_reset + presence < here[0][1],
-                  ", ".join(f"after {low - at_reset:.1f} us, for {high - low:.1f} us" for low, high in here))
-        read, latest, shortest = [], 0.0, 1e9
-        for first in bits:
-            at, low, high = sum(map(abs, line[:first])), line[first], line[first + 1]
-            mine = [pull for pull in pulls if at <= pull[0] < at + abs(low) + high]
-            read.append(0 if any(pull[0] <= at + look < pull[1] for pull in mine) else 1)
-            for pull in mine:
-                latest, shortest = max(latest, pull[0] - at), min(shortest, pull[1] - at)
-        wanted = [byte >> bit & 1 for byte in number for bit in range(8)]
-        self.tell(f"{words} reads its number{f' and {len(number) - 8} bytes' if len(number) > 8 else ''}", read == wanted,
-                  f"it pulls {latest:.1f} us after the reader at the latest, and until {shortest:.1f} us at least")
+    def judge_reader(self, words: str, reader: Reader, said: str, wanted: bytes) -> None:
+        reader.hear(said)
+        self.tell(f"{words} is told that it is there", reader.is_told, reader.presence)
+        what = f"its number and {len(wanted) - 8} bytes" if len(wanted) > 8 else "its number"
+        self.tell(f"{words} reads {what}", reader.read == wanted,
+                  f"it pulls {reader.latest:.1f} us after the reader at the latest, and until "
+                  f"{reader.shortest:.1f} us at least")
 
     # ----------------------------------------------------------------- sending
 
@@ -588,18 +502,7 @@ class Signals(Trial):
         self.tell("the timer goes around when it should", off <= 2, f"{off:.1f} ns off, which is what the emulator rounds")
 
     def played(self, timer: int) -> list[Turn]:
-        """The turns while the timer ran. The one that it starts with was put there by hand before."""
-        turns, now, is_on = [], None, False
-        for turn in self.turns(timer):
-            if turn.what == "u":
-                now = turn
-                if turn.is_on:
-                    turns.append(turn)
-            elif turn.is_on and not is_on and now:
-                now.at = turn.at
-                turns.append(now)
-            is_on = turn.is_on
-        return turns
+        return played(self.turns(timer))
 
     def judge_asking(self, said: str, at_hand: int = 0) -> bool:
         """Whether it says that all of it went out. The last low and high may both not count yet for whoever asks, which are
@@ -995,14 +898,6 @@ def with_highest_bit(message: str) -> str:
     return " ".join([name, address, command, *repeat])
 
 
-def whole_round(text: str) -> Pulses:
-    """Of a card, which goes from its end to its start."""
-    round_ = joined(unpack(text))
-    if (round_[0] > 0) == (round_[-1] > 0):
-        round_[0] += round_.pop()
-    return round_
-
-
 def card_of_each() -> dict[str, tuple[str, dict[str, str]]]:
     """One card of each protocol by its name: what it is by itself, and how it is heard."""
     known = {name: dict(fields) for name, fields in golden("lfrfid/cards")}
@@ -1047,24 +942,6 @@ def for_em4305(bits: str) -> Pulses:
             row += [on, -184]
             on = 144
     return row
-
-
-def off_round(heard: Pulses, round_: Pulses) -> int | None:
-    """How far the pulses are off at most from a signal that goes round and round, wherever it began."""
-    if len(heard) < 2 * len(round_):
-        return None
-    best = None
-    for start in range(len(round_)):
-        if (heard[0] > 0) != (round_[start] > 0):
-            continue
-        off = 0
-        for at, pulse in enumerate(heard):
-            off = max(off, abs(pulse - round_[(start + at) % len(round_)]))
-            if off > 1:
-                break
-        else:
-            best = off if best is None else min(best, off)
-    return best
 
 
 def main() -> int:

@@ -5,17 +5,17 @@
 use core::convert::Infallible;
 
 use embassy_futures::select::select;
-use embassy_stm32::i2c::Error;
 use embassy_sync::{
     blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
     signal::Signal,
 };
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_design::{Color, FULL, Light, Pattern};
+use oxiflipper_design::{Color, FULL, Light, Pattern, Text};
 use oxiflipper_parts::{
     engine::{self, Program},
     light::{self, ADDRESS, Way},
 };
+use oxiflipper_ports::bench::{Refused, Wrong};
 use oxiflipper_services::{
     battery::Use,
     colors::{LIGHTS, Look, Rgb, Told},
@@ -23,7 +23,13 @@ use oxiflipper_services::{
     log::Level,
 };
 
-use crate::{bus::Bus, calendar, log, shared::Motor, strip, turns::Turns};
+use crate::{
+    bus::{Bus, Error},
+    calendar, log,
+    shared::Motor,
+    strip,
+    turns::Turns,
+};
 
 /// How the screen wants both to be.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -87,9 +93,17 @@ static STATE: CriticalSectionMutex<State> = CriticalSectionMutex::new(State {
     trial: None,
 });
 /// Nobody but the firmware sets the lights.
-pub const NO_GUEST: Guest = Guest { color: None, display: None, is_alone: false };
+pub const NO_GUEST: Guest = Guest { color: None, display: None, is_alone: false, blinks: false };
+/// What was wrong when a guest that is alone last set them.
+static TROUBLE: CriticalSectionMutex<Option<Trouble>> = CriticalSectionMutex::new(None);
 static CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static WENT_OUT: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+#[derive(Clone)]
+enum Trouble {
+    NoAnswer,
+    Wrong(Wrong),
+}
 
 fn change(act: impl FnOnce(&mut State)) {
     STATE.lock(|state| {
@@ -116,7 +130,18 @@ pub fn wish(wish: Wish) {
 
 /// How an app that is on the screen sets both, or a test of them.
 pub fn lend(guest: Guest) {
+    TROUBLE.lock(|trouble| *trouble = None);
     change(|state| state.layers.guest = guest);
+}
+
+/// Why the lights are not as the guest that is alone wants them, as far as the part said so by now.
+#[expect(dead_code, reason = "no test is opened yet")]
+pub fn check() -> Result<(), Refused> {
+    match TROUBLE.lock(|trouble| trouble.clone()) {
+        None => Ok(()),
+        Some(Trouble::NoAnswer) => Err(Refused::Failed),
+        Some(Trouble::Wrong(wrong)) => Err(Refused::Wrong(wrong)),
+    }
 }
 
 /// Says this over the screen. One that lasts goes on until there is another, or none.
@@ -209,11 +234,12 @@ pub fn has_colors() -> bool {
     STATE.lock(|state| state.has_wire)
 }
 
-#[embassy_executor::task]
+#[embassy_executor::task(name = "light")]
 pub async fn run(bus: &'static Bus, motor: &'static Turns<Motor>) {
     let mut told = Told::default();
     loop {
         let Err(error) = shine(bus, motor, &mut told).await;
+        TROUBLE.lock(|trouble| *trouble = Some(Trouble::NoAnswer));
         // The device works in the dark too, so it goes on.
         log::say!(Level::Warning, "light", "it does not answer: {error:?}");
         Timer::after_secs(1).await;
@@ -252,17 +278,20 @@ struct Lamp {
     /// How bright the person wants it, from 0 to 100.
     strength: u8,
     since: Instant,
+    /// What the registers were told: red, green and blue, and which of them an engine has.
+    told: ([u8; 3], u8),
 }
 
 impl Lamp {
-    const OFF: Self = Self { glow: Glow::Dark, strength: 0, since: Instant::MIN };
+    const OFF: Self = Self { glow: Glow::Dark, strength: 0, since: Instant::MIN, told: ([0; 3], 0) };
 
     /// How much red, green and blue there is now.
     fn level(&self, now: Instant) -> [u8; 3] {
         let part = |part: u8, most: u8| (u16::from(part) * u16::from(most) / u16::from(FULL)) as u8;
         let strength = (u16::from(self.strength.min(100)) * u16::from(FULL) / 100) as u8;
         match self.glow {
-            Glow::Dark => [0; 3],
+            // Between two flashes, where it is for most of the time.
+            Glow::Dark | Glow::Blinks(_) => [0; 3],
             Glow::Still(color) => <[u8; 3]>::from(color).map(|color| part(color, strength)),
             Glow::Says(Saying { color, light, .. }) => {
                 let level = light.level(now.saturating_duration_since(self.since).as_millis() as u32);
@@ -279,25 +308,23 @@ impl Lamp {
             return Ok(());
         }
         let from = self.level(Instant::now());
-        let peaks =
-            |color| light::mix(color).map(|color| (u16::from(color) * u16::from(strength.min(100)) / 100) as u8);
+        let peaks = |color: [u8; 3]| color.map(|part| (u16::from(part) * u16::from(strength.min(100)) / 100) as u8);
         let programs = match glow {
             Glow::Still(_) => None,
             Glow::Dark => (from != [0; 3]).then(|| from.map(|level| Program::fade(level, GOES_OUT))),
+            Glow::Blinks(color) => Some(peaks(color.into()).map(Program::blink)),
             Glow::Says(Saying { color, light, .. }) => {
-                let [red, green, blue] = peaks(color).map(|peak| Program::of(light, peak));
+                let [red, green, blue] = peaks(light::mix(color)).map(|peak| Program::of(light, peak));
                 red.zip(green).zip(blue).map(|((red, green), blue)| [red, green, blue])
             }
         };
-        *self = Self { glow, strength, since: Instant::now() };
+        *self = Self { glow, strength, since: Instant::now(), ..*self };
         let still = if programs.is_some() { from } else { self.level(Instant::now()) };
+        let [_, map] = if programs.is_some() { engine::BY_ENGINE } else { engine::BY_REGISTER };
+        self.told = (still, map);
         // An engine without a program is dark, so the registers have the light meanwhile.
-        for write in light::mixed(still, 100) {
-            bus.write(ADDRESS, &write).await?;
-        }
-        for write in [engine::BY_REGISTER, engine::HOLD, engine::IDLE] {
-            bus.write(ADDRESS, &write).await?;
-        }
+        bus.set(ADDRESS, &light::mixed(still, 100)).await?;
+        bus.set(ADDRESS, &[engine::BY_REGISTER, engine::HOLD, engine::IDLE]).await?;
         let Some(programs) = programs else { return Ok(()) };
         Timer::after_millis(engine::SETTLES).await;
         bus.write(ADDRESS, &engine::LOAD).await?;
@@ -309,23 +336,38 @@ impl Lamp {
         bus.write(ADDRESS, &engine::READY).await?;
         Timer::after_millis(engine::SETTLES).await;
         self.since = Instant::now();
-        for write in [engine::RUN, engine::BY_ENGINE] {
-            bus.write(ADDRESS, &write).await?;
-        }
-        Ok(())
+        bus.set(ADDRESS, &[engine::RUN, engine::BY_ENGINE]).await
     }
+}
+
+/// What the part has, when that is not what it was told.
+async fn differs(bus: &Bus, lamp: &Lamp, white: u8) -> Result<Option<Wrong>, Error> {
+    let ([red, green, blue], wanted) = lamp.told;
+    let is = |what, measured: u8, expected: u8| {
+        let wrong = || Wrong { what: Text::of(what), measured: measured.into(), expected: expected.into() };
+        (measured != expected).then(wrong)
+    };
+    let has: [u8; 3] = bus.read(ADDRESS, light::COLOR).await?;
+    let [display] = bus.read(ADDRESS, light::DISPLAY).await?;
+    let [map] = bus.read(ADDRESS, light::MAP).await?;
+    // By their names in its data sheet.
+    Ok(is("LP5562 R_PWM", has[2], red)
+        .or(is("LP5562 G_PWM", has[1], green))
+        .or(is("LP5562 B_PWM", has[0], blue))
+        .or(is("LP5562 W_PWM", display, white))
+        .or(is("LP5562 LED_MAP", map, wanted)))
 }
 
 async fn shine(bus: &Bus, motor: &Turns<Motor>, told: &mut Told) -> Result<Infallible, Error> {
     let _ = bus.write(ADDRESS, &light::RESET).await;
-    for write in light::START {
-        bus.write(ADDRESS, &write).await?;
-    }
+    bus.set(ADDRESS, &light::START).await?;
     Timer::after_millis(light::READY_AFTER).await;
 
     const STEP: Duration = Duration::from_millis(Way::STEP);
     const MINUTE: Duration = Duration::from_secs(60);
     let (mut lamp, mut level, mut white) = (Lamp::OFF, 0, 0);
+    // What was last looked at, for who is alone with them.
+    let mut looked = None;
     let (mut hue, mut moved) = (0, Instant::now());
     loop {
         let now = Instant::now();
@@ -369,6 +411,15 @@ async fn shine(bus: &Bus, motor: &Turns<Motor>, told: &mut Told) -> Result<Infal
         let is_told = told.lacks(wanted).is_none();
         if is_told && look.is_none() {
             STATE.lock(|state| state.has_wire = state.colors.is_some());
+        }
+
+        let alone = STATE.lock(|state| state.layers.guest.is_alone).then_some((shown, white));
+        if level == end && looked != alone {
+            looked = alone;
+            if alone.is_some() {
+                let wrong = differs(bus, &lamp, white).await?;
+                TROUBLE.lock(|trouble| *trouble = wrong.map(Trouble::Wrong));
+            }
         }
 
         let is_done = level == end && is_told;

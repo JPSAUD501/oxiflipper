@@ -294,6 +294,7 @@ fn problems(give: &mut dyn FnMut(&'static str, Files)) {
     give("", note("/ext/som.wav", Note::NoMod));
     give("", note(GATE, Note::DoesNotOpen { is_full: false }));
     give("too-many", note(GATE, Note::DoesNotOpen { is_full: true }));
+    give("nobody", note("/ext/Casa.odd", Note::NobodyOpens));
     give("not-read", note(GATE, Note::NotRead(ProblemCode::Failed, Reads::Text)));
     give("gone", note(GATE, Note::NotRead(ProblemCode::NotFound, Reads::Text)));
     give("", note(GATE, Note::TooLong));

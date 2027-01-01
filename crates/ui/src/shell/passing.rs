@@ -14,7 +14,7 @@ use crate::{
 
 /// How often a picture on which nothing moves is looked at again, in milliseconds. It has the time and the battery on it,
 /// and nobody tells the shell of those. A clock with seconds shows each of them.
-const REST: u32 = 800;
+pub(super) const REST: u32 = 800;
 
 /// Whose the picture is, from what is under the others to what is over them.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -173,30 +173,41 @@ impl<A: App> Shell<A> {
     pub fn next_picture(&self) -> Option<u32> {
         let passage = self.passing.passage.as_ref().map(|passage| passage.next_in(self.now));
         let drawing = self.next_drawing().map(|every| every.saturating_sub(self.now.wrapping_sub(self.drawn)));
-        passage.into_iter().chain(drawing).min()
+        let refuses = self.locked.as_ref().and_then(|locked| locked.refuses_for(self.now));
+        [passage, drawing, refuses].into_iter().flatten().min()
     }
 
     /// The same for what is drawn once the passage is over, counted from when it was drawn last.
     fn next_drawing(&self) -> Option<u32> {
+        let is_filling = self.fingers.keys.is_down();
         let (marks, _) = self.marks();
-        let step = if self.settings.display.motion == Motion::Full { FRAME } else { STEP };
+        // What is sent has a time that it has to keep, and a picture has not.
+        let is_sending = self.app.nature().is_sending();
+        let step = if self.settings.display.motion == Motion::Full && !is_sending { FRAME } else { STEP };
         let is_moving = self.trail.borrow().is_moving()
-            || self.fingers.keys.is_down()
+            || is_filling
             // They come as soon as they may.
             || marks.contains(&true)
             // The mark of a held key blinks after a tap.
             || self.tapped.is_some_and(|tapped| self.now.wrapping_sub(tapped) < 5 * BLINK);
-        let moves = self.shown.as_ref().and_then(Frame::next_in);
+        let moves = self.shown.as_ref().and_then(Frame::next_in).map(|every| every.max(step));
         let waits = self.is_stale.then_some(STEP);
         // Another picture may be ready behind the words of the lock.
         let behind = self.goes_on(Beside::Lock).then_some(STEP);
         let counts = self.guests.next_count(self.drawn);
-        let refuses = self.locked.as_ref().and_then(|locked| locked.refuses_for(self.drawn));
-        [moves, is_moving.then_some(step), waits, behind, counts, refuses].into_iter().flatten().min()
+        let next = [moves, is_moving.then_some(step), waits, behind, counts].into_iter().flatten().min();
+        // Nobody sees each step of it in the dark.
+        let is_dark = !self.is_awake() && !is_filling && self.scene.is_none();
+        next.map(|every| if is_dark { REST } else { every })
+    }
+
+    /// How long after the last picture another one is drawn in any case.
+    pub(super) fn period(&self) -> u32 {
+        self.next_drawing().unwrap_or(REST).min(REST)
     }
 
     pub(super) fn is_picture_due(&self) -> bool {
-        self.now.wrapping_sub(self.drawn) >= self.next_drawing().unwrap_or(REST).min(REST)
+        self.now.wrapping_sub(self.drawn) >= self.period()
     }
 }
 

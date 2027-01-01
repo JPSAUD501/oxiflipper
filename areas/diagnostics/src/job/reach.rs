@@ -10,13 +10,13 @@ use oxiflipper_design::Text;
 use oxiflipper_infrared::{Decoder, SILENCE};
 use oxiflipper_ports::{
     Clock, Ear, Emitter, Heard as Hears, Listening, Sender, Stop, Unsent,
-    bench::{Air, Bluetooth, Cable, Coil, Inside, Look, Reader, Refused, Subghz, Wave},
+    bench::{Air, Bluetooth, Cable, Coil, Inside, Look, Reader, Sample, Says, Wave},
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_signal::{Carrier, Decoder as _, Level, Pulse};
 use oxiflipper_ui::Permit;
 
-use super::{LONGEST, Time, Until, code};
+use super::{LONGEST, Say, Time, Until};
 use crate::{
     Held, What, Work, card,
     infrared::Hearing,
@@ -58,11 +58,14 @@ pub async fn run_reach(
 ) -> Result<(), ProblemCode> {
     let time = Time::of(work, permit, ports.clock)?;
     let given = permit.ok_or(ProblemCode::Refused);
-    if work.what == What::Bursts {
-        return burst(ports, given?, stop, tell).await;
+    let say = Say { inside: ports.inside, tell };
+    match &work.what {
+        What::Send(wave) => on_air(ports.air, wave, Some(given?), &time, stop, &say).await,
+        What::Listen(wave) => on_air(ports.air, wave, None, &time, stop, &say).await,
+        What::Bursts => burst(ports, given?, stop, tell).await,
+        // Whoever stopped it knows that.
+        what => stop.race(|| reach(what, given, ports, held, &time, &say)).await.unwrap_or(Ok(())),
     }
-    // Whoever stopped it knows that.
-    stop.race(|| reach(&work.what, given, ports, held, &time, tell)).await.unwrap_or(Ok(()))
 }
 
 async fn reach(
@@ -71,22 +74,24 @@ async fn reach(
     ports: ReachPorts<'_>,
     held: &mut Held,
     time: &Time<'_>,
-    tell: &Tell<'_, Found>,
+    say: &Say<'_, '_>,
 ) -> Result<(), ProblemCode> {
-    let inside = ports.inside;
+    let Say { inside, tell } = *say;
     match what {
-        What::Send(wave) => send(ports.air, wave, given?, time, tell).await,
-        What::Hop { channel, power } => hop(ports.air, *channel, *power, given?, time, tell).await,
+        What::Hop { channel, power } => hop(ports.air, *channel, *power, given?, time, say).await,
         What::Field(field) => {
             let mut coil = Until { port: ports.coil, rest: Coil::rest };
-            coil.field(*field, given?).map_err(code)?;
+            say.check(coil.field(*field, given?)).await?;
             let total = time.longest.unwrap_or(LONGEST);
             let mut done = 0;
-            while time.goes_on(1000).await {
+            loop {
+                let next = time.goes_on_beside(1000, |cx| coil.poll_lost(cx)).await;
+                if !say.check(next).await? {
+                    return Ok(());
+                }
                 done += 1000;
                 tell.progress(done, total);
             }
-            Ok(())
         }
         What::Card { takes_over } => {
             let cable = ports.cable;
@@ -95,7 +100,7 @@ async fn reach(
                 tell.fact(Found::Cable(look)).await;
                 return Ok(());
             }
-            be_card(ports.reader, cable, given?, time, tell).await
+            be_card(ports.reader, cable, given?, time, say).await
         }
         What::Cable => loop {
             tell.fact(Found::Cable(ports.cable.look())).await;
@@ -124,29 +129,22 @@ async fn reach(
             Ok(())
         }
         What::Signals => hear(ports.ear, inside, held, tell).await,
-        What::Listen(wave) => {
-            let mut air = Until { port: ports.air, rest: Air::rest };
-            tuned(wave, air.listen(wave), tell).await?;
-            while time.goes_on(SOON).await {
-                tell.fact(Found::Sample(air.sample())).await;
-            }
-            Ok(())
-        }
         What::Usb(plug) => {
             let mut cable = Until { port: ports.cable, rest: Cable::rest };
             if let Err(refused) = cable.set(*plug) {
                 tell.fact(Found::Cable(cable.look())).await;
-                return Err(code(refused));
+                say.check(Err(refused)).await?;
             }
             loop {
                 tell.fact(Found::Cable(cable.look())).await;
+                say.check(cable.check()).await?;
                 if !time.goes_on(SOON).await {
                     return Ok(());
                 }
             }
         }
-        // It has a way of its own to stop.
-        What::Bursts => Err(ProblemCode::Refused),
+        // Each has a way of its own to stop.
+        What::Send(_) | What::Listen(_) | What::Bursts => Err(ProblemCode::Refused),
         // These are of the other part.
         What::Memory
         | What::Tasks
@@ -161,39 +159,61 @@ async fn reach(
     }
 }
 
-/// A radio says what it is tuned to, or why it does not do it, which the screen may have words for.
-async fn tuned(wave: &Wave, done: Result<u32, Refused>, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
-    match done {
-        Ok(kilohertz) => {
-            tell.fact(Found::Tuned(kilohertz)).await;
-            Ok(())
+/// A radio at its test, with a look at it so often, until all of it went out or the time is over.
+async fn follow(air: &mut dyn Air, milliseconds: u64, time: &Time<'_>, say: &Say<'_, '_>) -> Result<(), ProblemCode> {
+    loop {
+        let next = time.goes_on_beside(milliseconds, |cx| air.poll_end(cx)).await;
+        if next == Ok(false) {
+            return Ok(());
         }
-        Err(refused) => {
-            tell.fact(Found::Refused(refused)).await;
-            // One on the pins that does not answer is not there.
-            let is_outside = matches!(wave, Wave::Subghz { radio: Subghz::Outside, .. });
-            Err(if is_outside && refused == Refused::Failed { ProblemCode::NotFound } else { code(refused) })
+        say.fact(Found::Sample(air.sample())).await;
+        if let Err(end) = next {
+            return say.check(end).await;
         }
     }
 }
 
-async fn send(
+/// Sends with a permit, and listens without one. However it ends, it says how many packets there were.
+async fn on_air(
     air: &mut dyn Air,
     wave: &Wave,
-    given: &Permit,
+    given: Option<&Permit>,
     time: &Time<'_>,
-    tell: &Tell<'_, Found>,
+    stop: &Stop,
+    say: &Say<'_, '_>,
 ) -> Result<(), ProblemCode> {
     let mut air = Until { port: air, rest: Air::rest };
-    tuned(wave, air.send(wave, given), tell).await?;
-    while time.goes_on(250).await {
-        let sample = air.sample();
-        tell.fact(Found::Sample(sample)).await;
-        if sample.is_over {
-            break;
+    let done = stop.race(|| test(&mut *air, wave, given, time, say)).await;
+    let is_carrier = matches!(
+        wave,
+        Wave::Subghz { says: Says::Carrier, .. } | Wave::Bluetooth { says: Bluetooth::Carrier { .. }, .. }
+    );
+    if !is_carrier && !matches!(done, Ok(Err(_))) {
+        /// In milliseconds.
+        const COUNTED_WITHIN: u64 = 500;
+        let count = time.clock.within(COUNTED_WITHIN, || poll_fn(|cx| air.poll_count(cx))).await;
+        if let Some(packets) = count {
+            // A screen that stopped it only hears of the progress.
+            say.tell.progress(packets, packets);
+            say.fact(Found::Sample(Sample { packets: Some(packets), ..air.sample() })).await;
         }
     }
-    Ok(())
+    done.unwrap_or(Ok(()))
+}
+
+async fn test(
+    air: &mut dyn Air,
+    wave: &Wave,
+    given: Option<&Permit>,
+    time: &Time<'_>,
+    say: &Say<'_, '_>,
+) -> Result<(), ProblemCode> {
+    let tuned = match given {
+        Some(given) => air.send(wave, given),
+        None => air.listen(wave),
+    };
+    say.tuned(wave, tuned).await?;
+    follow(air, 250, time, say).await
 }
 
 /// A carrier that is on another channel every two seconds, beginning with this one.
@@ -203,17 +223,18 @@ async fn hop(
     power: u8,
     given: &Permit,
     time: &Time<'_>,
-    tell: &Tell<'_, Found>,
+    say: &Say<'_, '_>,
 ) -> Result<(), ProblemCode> {
     let mut air = Until { port: air, rest: Air::rest };
     for channel in (0..40).cycle().skip(channel.into()) {
         let wave = Wave::Bluetooth { channel, says: Bluetooth::Carrier { power } };
-        tuned(&wave, air.send(&wave, given), tell).await?;
+        say.tuned(&wave, air.send(&wave, given)).await?;
         for _ in 0..8 {
-            if !time.goes_on(250).await {
-                return Ok(());
+            match time.goes_on_beside(250, |cx| air.poll_end(cx)).await {
+                Ok(true) => say.fact(Found::Sample(air.sample())).await,
+                Ok(false) => return Ok(()),
+                Err(end) => return say.check(end).await,
             }
-            tell.fact(Found::Sample(air.sample())).await;
         }
     }
     Ok(())
@@ -310,10 +331,11 @@ async fn be_card(
     cable: &dyn Cable,
     given: &Permit,
     time: &Time<'_>,
-    tell: &Tell<'_, Found>,
+    say: &Say<'_, '_>,
 ) -> Result<(), ProblemCode> {
+    let tell = say.tell;
     let mut reader = Until { port: reader, rest: Reader::rest };
-    reader.insert(card::ANSWER_TO_RESET, given).map_err(code)?;
+    say.check(reader.insert(card::ANSWER_TO_RESET, given)).await?;
     let (mut command, mut answer) = ([0; card::COMMAND], [0; card::ANSWER]);
     let mut seen: Option<Look> = None;
     loop {

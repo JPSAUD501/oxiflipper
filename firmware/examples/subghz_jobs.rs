@@ -34,7 +34,7 @@ use embassy_stm32::{
     interrupt::InterruptExt,
 };
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_app::{End, Job, Needs, News, Progress, Runner, Why};
+use oxiflipper_app::{End, Job, Needs, News, Progress, Runner, Tell, Why};
 use oxiflipper_area_home as home;
 use oxiflipper_area_subghz as subghz;
 use oxiflipper_card::{State, Step};
@@ -78,12 +78,16 @@ mod gauge;
 mod header;
 #[path = "../src/held.rs"]
 mod held;
+#[path = "trial/in_flash.rs"]
+mod in_flash;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
 #[path = "../src/keys.rs"]
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+mod loader;
 #[path = "../src/log.rs"]
 mod log;
 #[path = "../src/placed.rs"]
@@ -125,6 +129,8 @@ mod shared;
 mod signals;
 #[path = "../src/sleep.rs"]
 mod sleep;
+#[path = "../src/slips.rs"]
+mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
 #[path = "../src/strip.rs"]
@@ -143,10 +149,11 @@ mod watch;
 use arena::Arena;
 use board::Board;
 use header::{Loose, owner::Ask};
+use in_flash::{InFlash, in_flash};
 use keys::Keys;
-use platform::region::{self, Country};
+use platform::region::Country;
 use ports::{clock::Ticking, files::OwnDesk, radio_desk::Desk};
-use rooms::Rooms;
+use rooms::Erased;
 use shared::Shared;
 
 oxiflipper_ui::areas! {
@@ -156,14 +163,12 @@ oxiflipper_ui::areas! {
 
 /// What a job of this area is, for whoever runs it.
 struct Todo {
-    /// Whose code does it.
-    part: u8,
-    work: subghz::Work,
+    work: slips::Work,
     permit: Option<Permit>,
 }
 
-type Device = Shell<System<Rooms>>;
-type Jobs = Runner<Todo, subghz::Found, 4>;
+type Device = Shell<System<InFlash>>;
+type Jobs = Runner<Todo, slips::Found, 4>;
 
 /// How much text of a screen there is room for.
 const TEXT: usize = 1024;
@@ -264,7 +269,7 @@ fn start() {
     EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(parts)));
 }
 
-/// Apart from the first task, as in the firmware.
+/// Made in the first task, because only what shares its executor may share this.
 #[inline(never)]
 fn keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
     defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
@@ -283,8 +288,9 @@ async fn begin(parts: Parts) {
     let pool: &Pool = defmt::unwrap!(cortex_m::singleton!(: Pool = Pool::new()));
     tasks.spawn(defmt::unwrap!(ports::random::run(pool, &shared.random)));
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let country = defmt::unwrap!(cortex_m::singleton!(: Country = Country::new(factory)));
     let kept = Kept { shell: shell(arena), radio: radio_desk(arena), pool, front, device };
-    tasks.spawn(defmt::unwrap!(run(shared, keeper, region::start(factory), keys, kept)));
+    tasks.spawn(defmt::unwrap!(run(shared, keeper, country, keys, kept)));
 }
 
 struct Kept {
@@ -309,7 +315,7 @@ fn place<T>(arena: &Arena) -> &'static mut MaybeUninit<T> {
 fn shell(arena: &'static Arena) -> &'static mut Device {
     let mut settings = Settings::new(Language::English, Turn::Landscape);
     settings.lock.after = LockAfter::Never;
-    Shell::new_in(place(arena), || System::new(Rooms(arena)), settings)
+    Shell::new_in(place(arena), || System::new(in_flash(arena)), settings)
 }
 
 #[inline(never)]
@@ -374,7 +380,7 @@ async fn read_region(desk: &mut OwnDesk, country: &Country) {
 }
 
 /// What the works of the area keep, which the shell gets back when the job is over.
-type Lent = RefCell<Option<(Place, Held<Rooms>)>>;
+type Lent = RefCell<Option<(Place, Erased<()>)>>;
 
 /// The task that does the work of the area.
 struct Works<'r> {
@@ -397,15 +403,20 @@ impl Works<'_> {
     async fn run(self, mut radio: Desk, mut desk: OwnDesk) {
         let Shared { bench, speaker, .. } = self.shared;
         loop {
-            let (running, Todo { part, work, permit }) = self.jobs.next().await;
+            let (running, Todo { work: given, permit }) = self.jobs.next().await;
+            let work = defmt::unwrap!(given.look::<Subghz>());
+            let part = given.part().map_or(0, |part| part.part);
             REPORT.begun.fetch_add(1, Relaxed);
-            let (stop, tell, changes) = (running.stop(), running.tell::<subghz::Found>(), running.changes());
+            let (stop, changes) = (running.stop(), running.changes());
+            let telling = given.telling::<Subghz>(running.tell());
+            let tell = Tell::new(&telling);
             let (mut codes, mut ears) = (ports::codes::Codes::default(), ports::ears::Ears::default());
             let (desk, mut lent) = (&mut desk, self.lent.borrow_mut());
             let ended = {
                 let job = pin!(running.run(&Ticking, || {
                     radio.lend(bench, speaker, self.country.law(), work.copies(), async |radio| {
-                        let Some((_, Held::Subghz(held))) = &mut *lent else { return Err(ProblemCode::Failed) };
+                        let held = lent.as_mut().and_then(|(_, held)| held.held::<Subghz>());
+                        let Some(held) = held else { return Err(ProblemCode::Failed) };
                         let tools = subghz::Tools {
                             files: Files::new(desk.card()),
                             clock: &Ticking,
@@ -417,9 +428,9 @@ impl Works<'_> {
                             random: self.pool,
                             permit: permit.as_ref(),
                             names: NewNames::START,
-                            change: &|| changes.take().map(|todo| todo.work),
+                            change: &|| changes.take()?.work.look::<Subghz>().cloned(),
                         };
-                        subghz::work(part, &work, tools, held, stop, &tell).await
+                        subghz::work(part, work, tools, held, stop, &tell).await
                     })
                 }));
                 REPORT.job.fetch_max(size_of_val(&*job) as u32, Relaxed);
@@ -511,35 +522,33 @@ impl Interface<'_> {
             let (jobs, next) = (self.jobs, self.number + 1);
             let Some(order) = self.shell.order(|_| jobs.front().is_none().then_some(next)) else { return };
             self.number = next;
-            let part = order.work.part.part;
-            // It is of an area that closed meanwhile, or there is no room for what it keeps.
-            let Some(Order { number, work, permit, place, .. }) = self.shell.whole(order) else { return };
-            match work {
-                // The first screens have nothing to do with this test, and find nothing.
-                Work::Home(work) => {
-                    let found = match work {
-                        home::Work::Things => home::Found::Things(false),
-                        _ => home::Found::Count(0),
-                    };
-                    self.shell.tell(number, Told::Found(Found::Home(found)));
-                    self.shell.tell(number, Told::Over(Ending::Done));
+            let (effect, needs) = (order.work.effect(), order.work.needs());
+            // It is of an area that closed meanwhile, or there is no room for it.
+            let Ok(Order { number, work, permit, place, .. }) = self.shell.whole(order) else { return };
+            // The first screens have nothing to do with this test, and find nothing.
+            if let Some(of_home) = work.look::<Home>() {
+                let found = work.found::<Home>(match of_home {
+                    home::Work::Things => home::Found::Things(false),
+                    _ => home::Found::Count(0),
+                });
+                if let Some(found) = found {
+                    self.shell.tell(number, Told::Found(found));
                 }
-                Work::Subghz(work) => {
-                    let (effect, needs) = (work.effect(), work.needs());
-                    *self.lent.borrow_mut() = self.shell.lend(place).map(|held| (place, held));
-                    if jobs.start(Job { number, effect, needs, work: Todo { part, work, permit } }).is_err() {
-                        self.shell.tell(number, Told::Over(Ending::Failed(ProblemCode::Busy)));
-                    }
-                }
+                self.shell.tell(number, Told::Over(Ending::Done));
+                continue;
+            }
+            *self.lent.borrow_mut() = self.shell.lend(place).map(|held| (place, held));
+            if jobs.start(Job { number, effect, needs, work: Todo { work, permit } }).is_err() {
+                self.shell.tell(number, Told::Over(Ending::Failed(ProblemCode::Busy)));
             }
         }
     }
 
     fn follow_job(&mut self) {
         if let Some(number) = self.jobs.front() {
-            let change = self.shell.change(number).map(|order| (order.work.part.part, self.shell.whole(order)));
-            if let Some((part, Some(Order { work: Work::Subghz(work), permit, .. }))) = change {
-                self.jobs.change(number, Todo { part, work, permit });
+            let change = self.shell.change(number).map(|order| self.shell.whole(order));
+            if let Some(Ok(Order { work, permit, .. })) = change {
+                self.jobs.change(number, Todo { work, permit });
             }
             if !self.shell.wants(number) {
                 // Back wins over the key that is let go.
@@ -551,7 +560,7 @@ impl Interface<'_> {
         }
         while let Poll::Ready((number, news)) = self.jobs.poll_news(&mut Context::from_waker(Waker::noop())) {
             let told = match news {
-                News::Fact(found) => Told::Found(Found::Subghz(found)),
+                News::Fact(found) => Told::Found(found),
                 News::Progress(Progress { done, total }) => Told::Progress { done, total },
                 News::Ended(end) => {
                     if let Some((place, held)) = self.lent.borrow_mut().take() {

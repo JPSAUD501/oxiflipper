@@ -46,10 +46,10 @@ pub trait Card {
     ///
     /// The one who opens this door does it, because what is packed takes more memory than a session has.
     async fn unpack(&mut self, archive: &str, folder: &str) -> bool;
-    /// Does a short piece of that, and says what came out. Its name goes into `name`. An archive with a name that leads out
-    /// of the folder fails there.
+    /// Does a short piece of that, and says what comes out next, before it is on the card. Its name goes into `name`. An
+    /// archive with a name that leads out of the folder fails there.
     async fn go_on_unpacking(&mut self, name: &mut [u8]) -> Unpacked;
-    /// What is out stays.
+    /// What is out stays. It can also come when there is nothing to stop.
     async fn stop_unpacking(&mut self);
 }
 

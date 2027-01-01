@@ -223,6 +223,17 @@ impl Pattern {
         self.light.length()
     }
 
+    /// In how many milliseconds [`Pattern::is_lit`] may say something else, this long after the pattern started. One that
+    /// is over has nothing left to change.
+    pub fn changes_in(&self, age: u32) -> Option<u32> {
+        let mut left = if self.lasts() { age.checked_rem(self.length())? } else { age };
+        self.light.rhythm().iter().find_map(|part| {
+            let rest = u32::from(*part).checked_sub(left).filter(|rest| *rest > 0);
+            left = left.saturating_sub((*part).into());
+            rest
+        })
+    }
+
     /// Whether the rhythm is on, this many milliseconds after the pattern started. The light may still be on its way
     /// there: see [`Light::level`].
     pub fn is_lit(&self, age: u32) -> bool {

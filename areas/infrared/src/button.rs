@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Icon, Line};
-use oxiflipper_ui::{Both, Choice, Language, Stays, settings::Units};
+use oxiflipper_ui::{Both, Choice, Language, Stays, choice, settings::Units};
 
 /// How the person has the names that we have words for.
 #[derive(Clone, Copy)]
@@ -352,36 +352,16 @@ pub enum Kind {
     Any,
 }
 
-impl Choice for Kind {
-    const ALL: &'static [Self] =
-        &[Self::Tv, Self::Sound, Self::Air, Self::Lights, Self::Fan, Self::Player, Self::Projector, Self::Any];
-
-    fn key(self) -> &'static str {
-        match self {
-            Self::Tv => "tv",
-            Self::Sound => "sound",
-            Self::Air => "air",
-            Self::Lights => "lights",
-            Self::Fan => "fan",
-            Self::Player => "player",
-            Self::Projector => "projector",
-            Self::Any => "any",
-        }
-    }
-
-    fn words(self) -> Both {
-        match self {
-            Self::Tv => Both("TV", "TV"),
-            Self::Sound => Both("Sound", "Som"),
-            Self::Air => Both("Air cond.", "Ar-condic."),
-            Self::Lights => Both("LED lights", "Luz LED"),
-            Self::Fan => Both("Fan", "Ventilador"),
-            Self::Player => Both("Blu-ray/DVD", "Blu-ray/DVD"),
-            Self::Projector => Both("Projector", "Projetor"),
-            Self::Any => Both("Any remote", "Qualquer"),
-        }
-    }
-}
+choice!(Kind {
+    Tv = "tv" Both("TV", "TV"),
+    Sound = "sound" Both("Sound", "Som"),
+    Air = "air" Both("Air cond.", "Ar-condic."),
+    Lights = "lights" Both("LED lights", "Luz LED"),
+    Fan = "fan" Both("Fan", "Ventilador"),
+    Player = "player" Both("Blu-ray/DVD", "Blu-ray/DVD"),
+    Projector = "projector" Both("Projector", "Projetor"),
+    Any = "any" Both("Any remote", "Qualquer"),
+});
 
 impl Kind {
     pub const fn asks_for(self) -> &'static [Button] {

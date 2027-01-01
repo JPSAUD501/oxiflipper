@@ -205,7 +205,7 @@ oxiflipper_ui::words! {
         FAVORITES_SHORT = Both("Faves", "Favor."),
         DOING = Both("Doing", "Fazia"),
         REASON = Both("Reason", "Motivo"),
-        WHERE = Both("Where", "Onde"),
+        CODE = Both("Code", "Código"),
         VERSION = Both("Version", "Versão"),
         ON_FOR = Both("On for", "Ligado há"),
         STACK_LEFT = Both("Stack left", "Pilha livre"),

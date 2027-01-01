@@ -628,6 +628,10 @@ pub enum Found {
     GoesNext(Option<Goes>),
     /// No card takes what is heard, so it is only here.
     NotKept,
+    /// Whether the card does not have all of the list yet, as far as the one who listens can bring it there.
+    IsDue(bool),
+    /// Nobody sends, and it is time that the card gets the rest.
+    Rests,
     /// Two rows were the same remote, which is one now and was heard so often.
     Joined {
         into: u8,

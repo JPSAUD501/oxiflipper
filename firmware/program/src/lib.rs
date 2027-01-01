@@ -13,8 +13,9 @@ mod memory;
 
 use core::{arch::asm, cell::UnsafeCell, mem::MaybeUninit, panic::PanicInfo};
 
-use oxiflipper_calls::{Call, DESK, Firmware, TooMuch, Writer};
+use oxiflipper_calls::{Call, DESK, Firmware, TooMuch};
 use oxiflipper_kit::Origin;
+use oxiflipper_modules::callers;
 
 #[doc(hidden)]
 pub use oxiflipper_calls::{Inside, Written};
@@ -88,42 +89,46 @@ pub fn run<A: App, const ROOM: usize>(
     loop {
         length = match inside.answer(length, room, &mut outside) {
             Ok(said) => call(Call::Next, said),
-            Err(TooMuch) => fail("its screen is too much", None),
+            Err(TooMuch) => fail(Call::TooMuch, 0),
         };
     }
 }
 
+/// Whoever reads the `PanicInfo` brings the path of every file with a panic into the package.
 #[panic_handler]
-fn panic(info: &PanicInfo<'_>) -> ! {
-    match info.location() {
-        Some(at) => fail(at.file(), Some(at.line())),
-        None => fail("", None),
-    }
+fn panic(_: &PanicInfo<'_>) -> ! {
+    let stack: *const u32;
+    // SAFETY: it only reads where the stack is.
+    unsafe { asm!("mov {}, sp", out(reg) stack, options(nomem, nostack, preserves_flags)) };
+    fail(Call::Fail, place(stack))
 }
 
-/// The app never comes back from this. The message is only for whoever writes it, and is put together without the code that
-/// formats texts, because each app would have a copy.
-fn fail(place: &str, line: Option<u32>) -> ! {
-    let mut digits = [0; 11];
-    let mut at = digits.len();
-    let mut left = line;
-    while let Some(number) = left {
-        at -= 1;
-        digits[at] = b'0' + (number % 10) as u8;
-        left = Some(number / 10).filter(|number| *number > 0);
+/// Where in the code of the app somebody called what panics. 0 when that is not on the stack.
+#[inline(never)] // Or what is on the stack here is part of what it looks at.
+fn place(stack: *const u32) -> usize {
+    // From app.x.
+    unsafe extern "C" {
+        static _first: u8;
+        static _cold_end: u8;
+        static _text_end: u8;
     }
-    if line.is_some() {
-        at -= 1;
-        digits[at] = b':';
-    }
-    // The end of a path says more than its start.
-    let place = &place.as_bytes()[place.len().saturating_sub(80)..];
-    // SAFETY: whoever had the desk never goes on.
-    let desk = unsafe { (*DESK_MEMORY.0.get()).assume_init_mut() };
-    let mut to = Writer::new(desk);
-    to.raw(place);
-    to.raw(&digits[at..]);
-    call(Call::Fail, to.length());
+    let first = (&raw const _first).addr();
+    let code = (&raw const _cold_end).addr() + 4..=(&raw const _text_end).addr();
+    let end = DESK_MEMORY.0.get().addr();
+    // SAFETY: the stack ends where the desk starts, and all of it can be read.
+    let words = (stack.addr()..end).step_by(4).map(|at| unsafe { (at as *const u32).read_volatile() });
+    let before = |address: u32| {
+        let is_code = code.contains(&(address as usize));
+        // SAFETY: the app can read its code.
+        is_code.then(|| [4, 2].map(|back| unsafe { ((address - back) as *const u16).read_volatile() }))
+    };
+    // The call is right before where it would have gone on.
+    callers(words, before).next().map_or(0, |caller| (caller & !1) as usize - 2 - first)
+}
+
+/// The app never comes back from this.
+fn fail(why: Call, at: usize) -> ! {
+    call(why, at);
     loop {
         core::hint::spin_loop();
     }

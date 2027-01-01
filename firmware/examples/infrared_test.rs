@@ -30,13 +30,13 @@ use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_stm32::{interrupt, interrupt::InterruptExt, pac};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Instant, Timer};
-use oxiflipper_app::{Job, Needs, News, Runner, Why};
+use oxiflipper_app::{Job, Needs, News, Runner, Tell, Why};
 use oxiflipper_card::Seen;
 use oxiflipper_design::Key;
 use oxiflipper_header::{Seen as Charger, State};
 use oxiflipper_parts::{
     identity::Panel,
-    keys::{Contacts, Pace},
+    keys::{BOUNCE, Contacts},
 };
 use oxiflipper_ports::{
     Files as Card, Pin, Pins as _, Pull,
@@ -77,6 +77,9 @@ mod gauge;
 mod header;
 #[path = "../src/held.rs"]
 mod held;
+#[path = "trial/in_flash.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod in_flash;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
 #[path = "../src/jobs"]
@@ -88,6 +91,9 @@ mod jobs {
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod loader;
 #[path = "../src/log.rs"]
 mod log;
 #[path = "../src/placed.rs"]
@@ -115,6 +121,7 @@ mod random;
 #[path = "../src/restart.rs"]
 mod restart;
 #[path = "../src/rooms.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod rooms;
 #[path = "../src/second_core.rs"]
 mod second_core;
@@ -123,11 +130,15 @@ mod secrets;
 #[path = "../src/semaphore.rs"]
 mod semaphore;
 #[path = "../src/shared.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod shared;
 #[path = "../src/signals/mod.rs"]
 mod signals;
 #[path = "../src/sleep.rs"]
 mod sleep;
+#[path = "../src/slips.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
 #[path = "../src/strip.rs"]
@@ -145,14 +156,13 @@ mod watch;
 
 use arena::Arena;
 use board::Board;
-use display::Display;
 use header::{
     five_volts,
     owner::{Ask, Parts as Wanted},
 };
+use in_flash::{InFlash, in_flash};
 use keys::Keys;
 use ports::{clock::Ticking, files::OwnDesk, pins::Kept};
-use rooms::Rooms;
 use shared::Shared;
 use signals::Rings;
 
@@ -164,30 +174,12 @@ mod areas {
         infrared: Infrared = oxiflipper_area_infrared::Infrared;
         files: Files = oxiflipper_area_files::Files;
     }
-
-    impl From<oxiflipper_area_home::Found> for Found {
-        fn from(found: oxiflipper_area_home::Found) -> Self {
-            Self::Home(found)
-        }
-    }
-
-    impl From<oxiflipper_area_infrared::Found> for Found {
-        fn from(found: oxiflipper_area_infrared::Found) -> Self {
-            Self::Infrared(found)
-        }
-    }
-
-    impl From<oxiflipper_area_files::Found> for Found {
-        fn from(found: oxiflipper_area_files::Found) -> Self {
-            Self::Files(found)
-        }
-    }
 }
 
-use areas::{Found, Work};
+use slips::{Found, Work};
 
-type System = areas::System<Rooms>;
-type Held = areas::Held<Rooms>;
+type System = areas::System<InFlash>;
+type Held = rooms::Erased<()>;
 
 const TEXT: usize = 1024;
 
@@ -249,8 +241,8 @@ static ENDING: Signal<CriticalSectionRawMutex, Option<Ending>> = Signal::new();
 static DROP: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static OTHER: Signal<CriticalSectionRawMutex, bool> = Signal::new();
 
-/// A work, the part of its area that does it, and what the area keeps for it. The first screen keeps nothing.
-type Doing = (Order<Work>, u8, Option<Held>);
+/// A work, and what its area keeps for it. The first screen keeps nothing.
+type Doing = (Order<Work>, Option<Held>);
 
 struct Jobs {
     runner: Runner<Doing, Found, 2>,
@@ -365,12 +357,20 @@ async fn work(jobs: &'static Jobs, shared: &'static Shared, desk: OwnDesk, image
     );
     let mut rings = Rings::new(defmt::unwrap!(memory));
     loop {
-        let (running, (Order { work, permit, place, .. }, part, mut held)) = jobs.runner.next().await;
+        let (running, (Order { work: given, permit, place, .. }, mut held)) = jobs.runner.next().await;
         DROP.reset();
         let (stop, clock) = (running.stop(), &Ticking);
-        let ending = match (&work, &mut held) {
-            (Work::Infrared(work), Some(Held::Infrared(held))) => {
-                let tell = running.tell();
+        let part = given.part().map_or(0, |part| part.part);
+        let ending = match (
+            given.look::<oxiflipper_area_infrared::Infrared>(),
+            given.look::<oxiflipper_area_files::Files>(),
+            given.look::<oxiflipper_area_home::Home>(),
+        ) {
+            (Some(work), ..) => {
+                let held =
+                    defmt::unwrap!(held.as_mut().and_then(|held| held.held::<oxiflipper_area_infrared::Infrared>()));
+                let telling = given.telling::<oxiflipper_area_infrared::Infrared>(running.tell());
+                let tell = Tell::new(&telling);
                 let lent = jobs::infrared::Lent { shared, rings: &mut rings, files: Card::new(desk.card()), held };
                 let job = || weighed(jobs::infrared::work(part, work, permit.as_ref(), lent, stop, &tell));
                 match select(running.run(clock, job), DROP.wait()).await {
@@ -378,8 +378,10 @@ async fn work(jobs: &'static Jobs, shared: &'static Shared, desk: OwnDesk, image
                     Either::Second(()) => None,
                 }
             }
-            (Work::Files(work), Some(Held::Files(held))) => {
-                let tell = running.tell();
+            (_, Some(work), _) => {
+                let held = defmt::unwrap!(held.as_mut().and_then(|held| held.held::<oxiflipper_area_files::Files>()));
+                let telling = given.telling::<oxiflipper_area_files::Files>(running.tell());
+                let tell = Tell::new(&telling);
                 let (card, image) = (desk.card(), image.card());
                 running
                     .run(clock, || {
@@ -387,8 +389,9 @@ async fn work(jobs: &'static Jobs, shared: &'static Shared, desk: OwnDesk, image
                     })
                     .await
             }
-            (Work::Home(work), _) => {
-                let tell = running.tell();
+            (_, _, Some(work)) => {
+                let telling = given.telling::<oxiflipper_area_home::Home>(running.tell());
+                let tell = Tell::new(&telling);
                 let mut found = heapless::Vec::<_, 8>::new();
                 let mut files = Card::new(desk.card());
                 let is_there = |_: &str| true;
@@ -403,7 +406,7 @@ async fn work(jobs: &'static Jobs, shared: &'static Shared, desk: OwnDesk, image
                 }
                 done.map(|done| done.map_or_else(Ending::Failed, |()| Ending::Done))
             }
-            _ => defmt::unreachable!("the shell gave the room of another area"),
+            _ => defmt::unreachable!("it is of another area"),
         };
         *jobs.back.borrow_mut() = held.map(|held| (place, held));
         ENDING.signal(ending);
@@ -517,26 +520,25 @@ async fn interface(
     panel: Panel,
     keys: keys::Wires,
 ) {
-    let mut display = defmt::unwrap!(Display::start(display, &shared.display_and_card, panel).await);
-    let (keys, mut contacts, mut pace) = (Keys::new(keys), Contacts::default(), Pace::default());
+    display::start(display, &shared.display_and_card, panel);
+    let (keys, mut contacts) = (Keys::new(keys), Contacts::default());
     let mut listener = defmt::unwrap!(keeper.listen());
     let shell = shell(arena);
     let mut now = Instant::now();
     shell.start_up(millis(now));
     let mut number = 0;
     loop {
-        if shell.is_due() {
-            let turn = shared.display_and_card.take().await;
-            if let Some(picture) = shell.picture() {
-                defmt::unwrap!(display.show(turn, picture));
-                REPORT.pictures.fetch_add(1, Relaxed);
-                // It takes longer than a picture, so nothing else waits for it.
-                write_down(shell);
-            }
+        if shell.is_due()
+            && let Some(picture) = shell.picture()
+        {
+            display::show(picture).await;
+            REPORT.pictures.fetch_add(1, Relaxed);
+            // It takes longer than a picture, so nothing else waits for it.
+            write_down(shell);
         }
         REPORT.millis.store(millis(Instant::now()), Relaxed);
         REPORT.has_power.store(matches!(five_volts::supply(), State::FromBattery | State::FromCable).into(), Relaxed);
-        let next = Timer::at(now + embassy_time::Duration::from_millis(pace.wait(millis(now), true).into()));
+        let next = Timer::at(now + embassy_time::Duration::from_millis(BOUNCE.into()));
         let news = match select3(next, jobs.runner.news(), listener.next()).await {
             Either3::First(()) => None,
             Either3::Second(news) => Some(news),
@@ -612,22 +614,18 @@ fn go_on(shell: &mut Shell<System>, jobs: &Jobs, number: &mut u32, why: Why) {
     let next = *number + 1;
     let Some(order) = shell.order(|_| Some(next)) else { return };
     *number = next;
-    let part = order.work.part.part;
-    let Some(order) = shell.whole(order) else {
+    let effect = order.work.effect();
+    let Ok(order) = shell.whole(order) else {
         shell.tell(next, Told::Over(Ending::Stopped));
         return;
     };
-    let effect = order.work.effect();
-    let needs = match &order.work {
-        Work::Infrared(work) => jobs::infrared::needs(work),
-        Work::Home(_) | Work::Files(_) => Needs::NOTHING,
-    };
+    let needs = order.work.look::<oxiflipper_area_infrared::Infrared>().map_or(Needs::NOTHING, jobs::infrared::needs);
     SENDS.store(if effect == Effect::Sends { next } else { 0 }, Relaxed);
     ENDING.reset();
     REPORT.began.fetch_add(1, Relaxed);
     let held = shell.lend(order.place);
     // Nobody else has any of the hardware here, and no job goes on.
-    if jobs.runner.start(Job { number: next, effect, needs, work: (order, part, held) }).is_err() {
+    if jobs.runner.start(Job { number: next, effect, needs, work: (order, held) }).is_err() {
         shell.tell(next, Told::Over(Ending::Failed(ProblemCode::Busy)));
     }
 }
@@ -644,7 +642,7 @@ fn shell(arena: &'static Arena) -> &'static mut Shell<System> {
     let mut settings = Settings::default();
     settings.lock.after = LockAfter::Never;
     settings.display.stays_lit = StaysLit::Always;
-    let shell = Shell::new_in(place(arena), || System::new(Rooms(arena)), settings);
+    let shell = Shell::new_in(place(arena), || System::new(in_flash(arena)), settings);
     shell.condition = Some(platform::condition::now(&shell.settings.clock));
     shell.sd_card(SdCard::Reading);
     shell

@@ -10,7 +10,7 @@ use oxiflipper_ports::{
 };
 use oxiflipper_rescue::POINTER;
 use oxiflipper_storage::{Error, Stamp};
-use oxiflipper_update::{Files as _, UNTOLD};
+use oxiflipper_update::Files as _;
 use oxiflipper_updating::{ASKED, Reader, Rest, Speed};
 
 use crate::{OnCard, Own, Place, VERSION, known_speed, path};
@@ -73,8 +73,6 @@ pub async fn leave_word(card: &mut OnCard<'_, '_>, place: &Place, word: Word<'_>
     let Stamp { year, month, day, hour, minute, .. } = word.date;
     let by = if word.by_program { "program" } else { "person" };
     let (before, wants) = word.wants.map_or(("", ""), |wants| ("\nFor: ", wants));
-    // Whoever asks for this one is past the end of the last one.
-    let _ = card.delete(UNTOLD).await;
     // An update that nobody can say more about is still an update.
     let speed = match word.speed {
         None => known_speed(card).await.unwrap_or_default(),

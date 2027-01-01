@@ -4,7 +4,8 @@
 SECTIONS
 {
   .head _base : { KEEP(*(".rodata.NAME.mod")) }
-  .text : { *(.text .text.*) }
+  /* First what is only called when something is wrong. A panic is where one of these was called from. */
+  .text : { *(.text.unlikely .text.unlikely.*) _cold_end = .; *(.text .text.*) }
   .rodata : { *(.rodata .rodata.*) }
   .data : { *(.data .data.*) . = ALIGN(8); }
   .bss (NOLOAD) : { *(.bss .bss.* COMMON) . = ALIGN(8); }
@@ -12,4 +13,4 @@ SECTIONS
   /DISCARD/ : { *(.ARM.exidx .ARM.exidx.*) *(.ARM.extab .ARM.extab.*) }
 }
 ENTRY("NAME.mod")
-ASSERT(SIZEOF(.head) == 20, "the head is not where the firmware looks for it")
+ASSERT(SIZEOF(.head) == 24, "the head is not where the firmware looks for it")

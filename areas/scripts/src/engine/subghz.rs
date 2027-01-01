@@ -300,7 +300,8 @@ async fn sends(
     let path = errand.place.as_str();
     let file = {
         let mut bits = BinRaw::EMPTY;
-        let (saved, _) = read(&mut ports.files, place(path)?, &mut bits).await?;
+        let codes = air.codes.as_deref().ok_or(Trouble::Radio(Untuned::NoRadio))?;
+        let (saved, _) = read(&mut ports.files, codes, place(path)?, &mut bits).await?;
         let is_recording = matches!(saved.signal, Signal::Raw(_));
         let is_whole = matches!(&saved.signal, Signal::Code(code) if goes_whole(code.protocol()));
         (saved.radio.frequency, is_recording, if is_recording || is_whole { 1 } else { 10 })

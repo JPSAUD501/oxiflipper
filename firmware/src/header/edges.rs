@@ -20,8 +20,8 @@ use embassy_sync::{
 use embassy_time::Instant;
 use oxiflipper_header::{Moment, Parts, Pin};
 
-use super::{Claim, Header, Refusal, Wire, place, wire};
-use crate::{held::Held, sleep, turns::close};
+use super::{Claim, Header, Refusal, Wire, place, port, wire};
+use crate::{held::Held, interrupts::hurry, sleep, turns::close};
 
 const NUMBERS: [u8; 6] = Parts::LINES;
 /// The same, as the registers have them.
@@ -48,12 +48,24 @@ type Codes = [Option<(Pin, Code)>; NUMBERS.len()];
 
 static CODES: CriticalSectionMutex<Cell<Codes>> = CriticalSectionMutex::new(Cell::new([None; NUMBERS.len()]));
 
+/// The number of a line, and what runs for it. That forgets the edge by itself.
+type Urgent = (u8, fn());
+
+/// The line that cannot wait for a look at all the others.
+static URGENT: CriticalSectionMutex<Cell<Option<Urgent>>> = CriticalSectionMutex::new(Cell::new(None));
+
 /// The handler of the lines of this interrupt that are the header's.
 pub struct Told;
 
 impl<I: Interrupt> Handler<I> for Told {
     unsafe fn on_interrupt() {
-        let now = pac::EXTI.pr(0).read().0 & pac::EXTI.cpu(0).imr(0).read().0 & BITS;
+        let mut now = pac::EXTI.pr(0).read().0 & pac::EXTI.cpu(0).imr(0).read().0 & BITS;
+        if let Some((number, code)) = URGENT.lock(|urgent| urgent.get())
+            && now & 1 << number != 0
+        {
+            code();
+            now &= !(1 << number);
+        }
         // That of the NFC chip is over by now, because its handler is the first of the two, and its reader waits.
         if now == 0 {
             return;
@@ -74,9 +86,8 @@ impl<I: Interrupt> Handler<I> for Told {
 
 /// Whether the pin is high now, whoever has it. An analog one reads low.
 pub fn is_high(pin: Pin) -> bool {
-    let place = usize::from(place(pin));
-    let port = [pac::GPIOA, pac::GPIOB, pac::GPIOC][place / 16];
-    port.idr().read().0 & 1 << (place % 16) != 0
+    let (port, number) = port(pin);
+    port.idr().read().0 & 1 << number != 0
 }
 
 /// The code runs with each edge until this is dropped.
@@ -88,10 +99,36 @@ pub struct Line<'h> {
 
 impl<'h> Line<'h> {
     pub fn new(header: &Header<'h>, pin: Pin, edges: Edges, code: Code) -> Result<Self, Refusal> {
+        let line = Self::closed(header, pin, edges, false)?;
+        CODES.lock(|codes| {
+            let mut all = codes.get();
+            if let Some(slot) = NUMBERS.into_iter().position(|other| other == line.number) {
+                all[slot] = Some((pin, code));
+            }
+            codes.set(all);
+        });
+        line.begin();
+        Ok(line)
+    }
+
+    /// One whose code can wait for no longer than a microsecond, for both edges. It is as urgent as the alarm of TIM1. There
+    /// is one at a time, and its code has to forget the edge.
+    pub fn urgent(header: &Header<'h>, pin: Pin, code: fn()) -> Result<Self, Refusal> {
+        if URGENT.lock(|urgent| urgent.get()).is_some() {
+            return Err(Refusal::InUse);
+        }
+        let line = Self::closed(header, pin, Edges::Both, true)?;
+        URGENT.lock(|urgent| urgent.set(Some((line.number, code))));
+        line.begin();
+        Ok(line)
+    }
+
+    fn closed(header: &Header<'h>, pin: Pin, edges: Edges, is_urgent: bool) -> Result<Self, Refusal> {
         let number = pin.line().ok_or(Refusal::Unable)?;
         let claim = header.claim(Parts::line(number))?;
         let bit = 1 << number;
         close([number.into()]);
+        hurry(vector(number), is_urgent);
         cortex_m::interrupt::free(|_| {
             // The keys are in the same registers.
             let port = place(pin) / 16;
@@ -102,26 +139,13 @@ impl<'h> Line<'h> {
             set(pac::EXTI.rtsr(0), edges != Edges::Falling);
             set(pac::EXTI.ftsr(0), edges != Edges::Rising);
         });
-        CODES.lock(|codes| {
-            let mut all = codes.get();
-            if let Some(slot) = NUMBERS.into_iter().position(|other| other == number) {
-                all[slot] = Some((pin, code));
-            }
-            codes.set(all);
-        });
-        let line = Self { pin, number, _claim: claim };
-        line.open();
-        let vector = match number {
-            0 => interrupt::EXTI0,
-            1 => interrupt::EXTI1,
-            2 => interrupt::EXTI2,
-            4 => interrupt::EXTI4,
-            7 => interrupt::EXTI9_5,
-            _ => interrupt::EXTI15_10,
-        };
+        Ok(Self { pin, number, _claim: claim })
+    }
+
+    fn begin(&self) {
+        self.open();
         // SAFETY: its handlers are bound, and share nothing outside of a critical section.
-        unsafe { vector.enable() };
-        Ok(line)
+        unsafe { vector(self.number).enable() };
     }
 
     /// Lets it tell again, for a line that its code closed because there were too many.
@@ -137,17 +161,23 @@ fn open(number: u8) {
     });
 }
 
-/// What this pin did until now makes no interrupt any more.
-pub(super) fn forget(pin: Pin) {
-    if let Some(number) = pin.line() {
-        pac::EXTI.pr(0).write_value(Lines(1 << number));
+const fn vector(number: u8) -> interrupt::Interrupt {
+    match number {
+        0 => interrupt::EXTI0,
+        1 => interrupt::EXTI1,
+        2 => interrupt::EXTI2,
+        4 => interrupt::EXTI4,
+        7 => interrupt::EXTI9_5,
+        _ => interrupt::EXTI15_10,
     }
 }
 
 impl Drop for Line<'_> {
     fn drop(&mut self) {
         close([self.number.into()]);
+        hurry(vector(self.number), false);
         CODES.lock(|codes| codes.set(codes.get().map(|code| code.filter(|&(pin, _)| pin != self.pin))));
+        URGENT.lock(|urgent| urgent.set(urgent.get().filter(|&(number, _)| number != self.number)));
     }
 }
 

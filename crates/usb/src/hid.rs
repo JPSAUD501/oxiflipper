@@ -31,8 +31,19 @@ pub(crate) fn is_of_class(request: Request) -> bool {
 }
 
 /// The two descriptors that a computer asks the interface for.
-pub(crate) fn asked<'a>(request: Request, report_map: &'static [u8], room: &'a mut [u8]) -> Option<&'a [u8]> {
-    if (request.request_type, request.recipient, request.index) != (RequestType::Standard, Recipient::Interface, 0)
+pub(crate) fn asked<'a>(request: Request, report_map: &'a [u8], room: &'a mut [u8]) -> Option<&'a [u8]> {
+    asked_of(request, 0, report_map, room)
+}
+
+/// The same for one with another number.
+pub(crate) fn asked_of<'a>(
+    request: Request,
+    interface: u16,
+    report_map: &'a [u8],
+    room: &'a mut [u8],
+) -> Option<&'a [u8]> {
+    if (request.request_type, request.recipient, request.index)
+        != (RequestType::Standard, Recipient::Interface, interface)
         || request.request != Request::GET_DESCRIPTOR
     {
         return None;

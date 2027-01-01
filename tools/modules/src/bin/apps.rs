@@ -6,8 +6,8 @@
 //! ```sh
 //! cargo apps                        # only the packages
 //! cargo apps counter tetris         # only these
-//! cargo apps --example app_test     # also this, with some of the packages in it for a trial. What comes here is for
-//!                                   # `cargo build`
+//! cargo apps --example app_test     # also this example of the firmware, with the packages in it that it opens. What comes
+//!                                   # after its name is for `cargo build`
 //! ```
 //!
 //! They are in `target/apps`, each beside the notice that has to go with it.
@@ -25,18 +25,8 @@ const MOST: u32 = 112 * 1_024;
 
 /// Those that take more, and how much they may take until they do not any more. No app is ever added here, and no number
 /// grows.
-const LARGER: [(&str, u32); 7] = [
-    ("chess", 122_880),
-    ("flip_crypt", 124_928),
-    ("flipbip", 122_880),
-    ("flizzer_tracker", 139_264),
-    ("iconedit", 139_264),
-    ("pinball0", 118_784),
-    ("totp", 139_264),
-];
-
-/// Of each kind one, for the trial in the emulator.
-const TRIAL: [&str; 4] = ["barcode_app", "counter", "qrcode", "tetris"];
+const LARGER: [(&str, u32); 4] =
+    [("flip_crypt", 124_928), ("flizzer_tracker", 139_264), ("iconedit", 139_264), ("totp", 139_264)];
 
 fn main() -> Result<ExitCode, Box<dyn Error>> {
     let workspace = Workspace::find()?;
@@ -45,8 +35,9 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
     let packages = workspace.packages(&only)?;
     println!("{}", table(&packages));
 
-    if !more.is_empty() {
-        let trial = workspace.trial(&TRIAL)?;
+    if let [first, rest @ ..] = &more[..] {
+        let example = rest.first().filter(|_| first == "--example").ok_or("say --example and its name first")?;
+        let trial = workspace.trial(example)?;
         run(workspace.build("oxiflipper-firmware").env("OXIFLIPPER_APPS", trial).args(more))?;
     }
 

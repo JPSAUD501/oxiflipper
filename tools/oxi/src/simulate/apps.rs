@@ -137,7 +137,7 @@ pub async fn delete(
 async fn throw_away(files: &mut Files<'_>, path: &str, trash: &Trash) -> Result<u32, Error> {
     let bytes = measure(files, path, &mut |_| {}).await?.bytes;
     let Trash { who, when, room } = trash;
-    put(files, Put { path, parts: &[], who, when: *when, bytes, favorite: None }, *room).await
+    put(files, Put { path, parts: &[], who, when: *when, bytes, favorite: None, with: None }, *room).await
 }
 
 /// What is right in this folder, and whether that is a folder.

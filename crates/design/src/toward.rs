@@ -45,18 +45,20 @@ impl Toward {
 
     /// From a place in such a picture to the same place on the display as it is built.
     #[inline(always)]
-    pub(crate) const fn on_display(self, x: usize, y: usize) -> (usize, usize) {
+    pub(crate) const fn on_display(self, x: i32, y: i32) -> (i32, i32) {
+        const LAST: (i32, i32) = (WIDTH as i32 - 1, HEIGHT as i32 - 1);
         match self {
             Self::Up => (x, y),
-            Self::Right => (WIDTH - 1 - y, x),
-            Self::Down => (WIDTH - 1 - x, HEIGHT - 1 - y),
-            Self::Left => (y, HEIGHT - 1 - x),
+            Self::Right => (LAST.0 - y, x),
+            Self::Down => (LAST.0 - x, LAST.1 - y),
+            Self::Left => (y, LAST.1 - x),
         }
     }
 
     /// The columns and the rows of the display as it is built that such a picture has here. All of it has to be in sight.
     pub(crate) fn ranges(self, area: Area) -> (Range<usize>, Range<usize>) {
-        let [left, top, right, bottom] = [area.x, area.y, area.right(), area.bottom()].map(|edge| edge as usize);
+        let (left, top) = (area.x as usize, area.y as usize);
+        let (right, bottom) = (left + area.width as usize, top + area.height as usize);
         match self {
             Self::Up => (left..right, top..bottom),
             Self::Right => (WIDTH - bottom..WIDTH - top, left..right),

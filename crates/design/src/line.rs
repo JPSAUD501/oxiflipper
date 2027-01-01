@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::{fmt, slice::SliceIndex};
+use core::{
+    fmt::{self, Write as _},
+    slice::SliceIndex,
+};
 use oxiflipper_stays::Stays;
 
 /// This part of a text, or nothing when the text has no such part.
@@ -87,35 +90,30 @@ impl<const BYTES: usize> Text<BYTES> {
     pub fn from_format(text: fmt::Arguments<'_>) -> Self {
         let mut line = Self::default();
         // The only error is that it is full, and then it keeps the beginning.
-        let _ = fmt::write(&mut line, text);
+        let _ = line.any().write_fmt(text);
         line
     }
 
     /// As much of a text as there is room for.
     pub fn of(text: &str) -> Self {
         let mut line = Self::default();
-        line.push_start(text);
+        line.any().push(text);
         line
     }
 
     /// All of a text, or none of it when there is no room. Half of the name of a file is another file.
     pub fn whole(text: &str) -> Option<Self> {
         let mut line = Self::default();
-        line.push_all(text).then_some(line)
+        line.any().push(text).then_some(line)
     }
 
     /// Whether there was room for it.
     pub fn push(&mut self, character: char) -> bool {
-        let end = self.length + character.len_utf8();
-        let Some(room) = self.bytes.get_mut(self.length..end) else { return false };
-        character.encode_utf8(room);
-        self.length = end;
-        true
+        self.any().push_one(character)
     }
 
-    /// As much of a text as there is room for. Says whether that is all of it.
-    fn push_start(&mut self, text: &str) -> bool {
-        self.push_all(text) || text.chars().all(|character| self.push(character))
+    fn any(&mut self) -> Any<'_> {
+        Any { bytes: &mut self.bytes, length: &mut self.length }
     }
 
     /// All of a text, or none of it when there is no room.
@@ -167,8 +165,7 @@ impl<const BYTES: usize> Text<BYTES> {
     }
 
     pub fn as_str(&self) -> &str {
-        // Only whole characters go in, so this is always a text.
-        str::from_utf8(&self.bytes[..self.length]).unwrap_or_default()
+        letters(self.as_bytes())
     }
 
     pub(crate) fn as_bytes(&self) -> &[u8] {
@@ -183,6 +180,49 @@ impl<const BYTES: usize> Text<BYTES> {
     }
 }
 
+/// A text of any size, so that what fills one is there once, and not again for each size.
+struct Any<'t> {
+    bytes: &'t mut [u8],
+    length: &'t mut usize,
+}
+
+impl Any<'_> {
+    /// As many characters as there is room for. Says whether that was all of them.
+    fn push(&mut self, text: &str) -> bool {
+        let room = self.bytes.get_mut(*self.length..).unwrap_or_default();
+        let fits = text.floor_char_boundary(room.len());
+        room.iter_mut().zip(text.as_bytes().iter().take(fits)).for_each(|(to, byte)| *to = *byte);
+        *self.length += fits;
+        fits == text.len()
+    }
+
+    /// Names are put together letter by letter while they are drawn, so this does not go through the text of one.
+    fn push_one(&mut self, character: char) -> bool {
+        // Nearly all of them are one byte.
+        if character.is_ascii() {
+            let Some(byte) = self.bytes.get_mut(*self.length) else { return false };
+            (*byte, *self.length) = (character as u8, *self.length + 1);
+            return true;
+        }
+        let end = *self.length + character.len_utf8();
+        let Some(room) = self.bytes.get_mut(*self.length..end) else { return false };
+        character.encode_utf8(room);
+        *self.length = end;
+        true
+    }
+}
+
+impl fmt::Write for Any<'_> {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        if self.push(text) { Ok(()) } else { Err(fmt::Error) }
+    }
+}
+
+/// Only whole characters go in, so this is always a text.
+fn letters(bytes: &[u8]) -> &str {
+    str::from_utf8(bytes).unwrap_or_default()
+}
+
 impl<const BYTES: usize> fmt::Debug for Text<BYTES> {
     fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(self.as_str(), to)
@@ -191,7 +231,11 @@ impl<const BYTES: usize> fmt::Debug for Text<BYTES> {
 
 impl<const BYTES: usize> fmt::Write for Text<BYTES> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        if self.push_start(text) { Ok(()) } else { Err(fmt::Error) }
+        self.any().write_str(text)
+    }
+
+    fn write_fmt(&mut self, text: fmt::Arguments<'_>) -> fmt::Result {
+        self.any().write_fmt(text)
     }
 }
 

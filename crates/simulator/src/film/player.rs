@@ -5,7 +5,7 @@
 use oxiflipper_catalog::System as Catalog;
 use oxiflipper_design::{Frame, Key, STEP, Turn};
 use oxiflipper_kit::App;
-use oxiflipper_parts::keys::{Closed, Contacts, KEYS, Pace};
+use oxiflipper_parts::keys::{BOUNCE, Closed, Contacts, KEYS};
 use oxiflipper_stage::{Slot, Stage};
 use oxiflipper_ui::{Language, Settings};
 use oxiflipper_updating::{Reader, Rest, Shows};
@@ -20,6 +20,9 @@ use super::{
 /// How long the display has nothing on it while the device starts again, in milliseconds. Assumed: a chip that starts
 /// needs less, and a display that is told how to work needs some of it.
 const OFF: u32 = 400;
+/// How often somebody looks at least, in milliseconds, because the world of a film does not say when it has news. While
+/// the light goes, each of its steps is seen.
+const LOOKS: u32 = 100;
 /// When a script begins, in milliseconds after the device was on: by then the card was read and nothing moves.
 const SETTLED: u32 = 1_000;
 /// How long the updater takes in a film, and how long it says that it is done. It takes minutes on a device.
@@ -91,7 +94,6 @@ pub struct Device<'r> {
     shell: Shell,
     world: World<'r>,
     contacts: Contacts,
-    pace: Pace,
     closed: Closed,
     now: u32,
     /// When the loop goes on, unless a key goes down before.
@@ -132,7 +134,6 @@ impl<'r> Device<'r> {
             shell: Shell::new(Catalog::default(), settings),
             world: World::new(room),
             contacts: Contacts::default(),
-            pace: Pace::default(),
             closed: 0,
             now: 0,
             next: 0,
@@ -227,11 +228,10 @@ impl<'r> Device<'r> {
         if started {
             self.reel.feels(now);
         }
+        let is_busy = self.shell.says_now().is_some() || !self.contacts.is_at_rest() || self.world.is_busy();
         let (lamp, is_lit) = (self.shell.light(), self.shell.is_lit());
-        let is_quiet = lamp.is_none() && !is_lit;
         self.reel.see(now, Look { picture, turn: self.shell.settings.turn, lamp, is_lit, keys: self.closed });
-        let is_busy = !is_quiet || started || !self.contacts.is_at_rest() || self.world.is_busy();
-        self.next = now + self.pace.wait(now, is_busy);
+        self.next = now + self.shell.rests_for().clamp(1, if is_busy { BOUNCE } else { LOOKS });
     }
 
     /// The updater has the display since this moment, and its bar goes by the time.
@@ -269,7 +269,7 @@ impl<'r> Device<'r> {
         if let Err(problem) = self.world.restart(why) {
             self.problem = Some(problem);
         }
-        (self.contacts, self.pace) = (Contacts::default(), Pace::default());
+        self.contacts = Contacts::default();
         self.goes_off(turn, updater);
     }
 

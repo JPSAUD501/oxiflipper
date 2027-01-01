@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::Text;
 use oxiflipper_stays::Stays;
 
 use crate::{
-    options::{Counts, Described, Kind, Options, Setting, Unset, Value, give, read},
+    options::{Counts, Described, Kind, Options, Page, Plain, Row, Table},
     words::Both,
-    work::By,
 };
 
 /// One that the person made. It stays when it is off.
@@ -97,7 +95,6 @@ impl Alarms {
     pub const MOST: usize = 8;
     const KEYS: [&'static str; Self::MOST] =
         ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth"];
-    const PAGE: &'static str = "settings.alarms";
 
     pub fn iter(&self) -> impl Iterator<Item = Alarm> + '_ {
         self.0.iter().flatten().copied()
@@ -134,65 +131,61 @@ impl Alarms {
     }
 }
 
-/// How one is kept: a number that each alarm has exactly one of, and 0 for none. So nothing that is read can be an alarm
-/// that there cannot be. A program has operations of its own for them.
-struct Kept(Option<Alarm>);
-
 const IN_A_DAY: i32 = 24 * 60;
 const DAYS: i32 = 1 << 7;
 const ALARMS: i32 = 2 * DAYS * IN_A_DAY;
 
-impl Value for Kept {
-    const KIND: Kind = Kind::Number { least: 0, most: ALARMS, step: 1 };
+/// How one is kept: a number that each alarm has exactly one of, and 0 for none. So nothing that is read can be an alarm
+/// that there cannot be. A program has operations of its own for them.
+fn number_of(alarm: Option<Alarm>) -> i32 {
+    alarm.map_or(0, |Alarm { minute, days, is_on, .. }| {
+        1 + i32::from(is_on) + 2 * (i32::from(days.0) + DAYS * i32::from(minute))
+    })
+}
 
-    fn say(&self, give: &mut dyn FnMut(&str)) {
-        let number = self.0.map_or(0, |alarm| {
-            1 + i32::from(alarm.is_on) + 2 * (i32::from(alarm.days.0) + DAYS * i32::from(alarm.minute))
-        });
-        give(Text::<12>::from_format(format_args!("{number}")).as_str());
-    }
-
-    fn read(text: &str) -> Option<Self> {
-        let number = text.parse().ok().filter(|number| (0..=ALARMS).contains(number))?;
-        let Some(number) = number.checked_sub(1).filter(|number| *number >= 0) else { return Some(Self(None)) };
-        let minute = u16::try_from(number / 2 / DAYS).ok()?;
-        let days = Days(u8::try_from(number / 2 % DAYS).ok()?);
-        Some(Self(Some(Alarm { minute, days, is_on: number % 2 == 1, again: None })))
-    }
+/// There is none for a number that no alarm has.
+fn alarm_of(number: i32) -> Option<Option<Alarm>> {
+    let Some(number) = number.checked_sub(1).filter(|number| *number >= 0) else { return Some(None) };
+    let minute = u16::try_from(number / 2 / DAYS).ok().filter(|minute| i32::from(*minute) < IN_A_DAY)?;
+    let days = Days(u8::try_from(number / 2 % DAYS).ok()?);
+    Some(Some(Alarm { minute, days, is_on: number % 2 == 1, again: None }))
 }
 
 impl Described for Alarms {
-    const ALL: &'static [Setting<'static>] = &{
-        let first = Setting {
-            key: Self::KEYS[0],
-            words: Both("Alarm", "Alarme"),
-            kind: Kept::KIND,
-            is_only_for_person: false,
-            page: Self::PAGE,
-            counts: Counts::AtOnce,
-            now: "",
-            first: "",
-        };
-        let mut all = [first; Self::MOST];
-        let mut at = 1;
-        while at < Self::MOST {
-            all[at].key = Self::KEYS[at];
-            at += 1;
-        }
-        all
+    const TABLE: &'static Table = &Table {
+        page: Page::One("settings.alarms"),
+        rows: &{
+            let mut rows = [Row {
+                key: "",
+                words: Both("Alarm", "Alarme"),
+                kind: &Kind::Number { least: 0, most: ALARMS, step: 1 },
+                is_only_for_person: false,
+                counts: Counts::AtOnce,
+            }; Self::MOST];
+            let mut at = 0;
+            while at < Self::MOST {
+                rows[at].key = Self::KEYS[at];
+                at += 1;
+            }
+            rows
+        },
+        first: &Self([None; Self::MOST]),
     };
 }
 
 impl Options for Alarms {
-    fn each(&self, to: &mut dyn FnMut(&Setting<'_>)) {
-        for (setting, alarm) in Self::ALL.iter().zip(self.0) {
-            give(setting, &Kept(alarm), &Kept(None), to);
-        }
+    fn value(&self, at: usize) -> Option<Plain<'_>> {
+        self.0.get(at).map(|alarm| Plain::Number(number_of(*alarm)))
     }
 
-    fn set(&mut self, key: &str, to: Option<&str>, _: By) -> Result<(), Unset> {
-        let at = Self::KEYS.iter().position(|other| *other == key).ok_or(Unset::NotFound)?;
-        self.0[at] = read(to, Kept(None))?.0;
-        Ok(())
+    fn change(&mut self, at: usize, to: Plain<'_>) -> bool {
+        if let (Some(place), Plain::Number(number)) = (self.0.get_mut(at), to)
+            && let Some(alarm) = alarm_of(number)
+        {
+            *place = alarm;
+            true
+        } else {
+            false
+        }
     }
 }

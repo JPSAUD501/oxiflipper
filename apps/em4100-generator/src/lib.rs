@@ -95,6 +95,8 @@ impl App for Em4100Generator {
     };
     const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
+    const OPENS: &'static [&'static str] = &[ENDS];
+
     const RIGHTS: Rights = Rights::NONE.with(Right::Write);
 
     const SCENES: &'static [Scene] = &[

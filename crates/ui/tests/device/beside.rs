@@ -56,7 +56,7 @@ impl Desk {
     /// All that begins now, in front and beside.
     fn begins(&mut self) -> Vec<(u32, Does)> {
         let mut begun = Vec::new();
-        while let Some(order) = self.next().and_then(|order| self.device.shell.whole(order)) {
+        while let Some(order) = self.next().and_then(|order| self.device.shell.whole(order).ok()) {
             assert_eq!(order.permit.is_some(), oxiflipper_ui::Work::effect(&order.work) > Effect::Listens);
             let Work::Radio(work) = order.work else { panic!("it is of another area") };
             begun.push((order.number, work));
@@ -117,6 +117,22 @@ fn a_radio_listens_on_under_its_options_and_pauses_behind_the_panel() {
     // It gives way when both need the same, and begins again as soon as it can.
     desk.device.shell.gave_way(jobs[1].0);
     assert!(matches!(desk.begins()[..], [(_, Does::Gps)]));
+}
+
+/// What it hears goes to the code of its area, and there is only room for that of the one over it.
+#[test]
+fn what_listens_pauses_without_its_code_and_goes_on_later() {
+    let mut desk = Desk::radio("Options");
+    let jobs = desk.begins();
+    desk.device.memory.most_codes(1);
+    desk.device.shell.open("things", None).expect("it is there");
+    desk.device.wait(3000);
+    assert_eq!(desk.screen(), "things");
+    assert_eq!(desk.ends(&jobs), [Does::Listen, Does::Gps]);
+    assert!(desk.begins().is_empty());
+    desk.device.press(Key::Back);
+    assert_eq!(desk.screen(), "radio.options");
+    assert_eq!(desk.begins().len(), 2);
 }
 
 #[test]

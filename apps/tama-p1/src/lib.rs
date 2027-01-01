@@ -431,6 +431,8 @@ impl App for Tamagotchi {
     };
     const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
+    const OPENS: &'static [&'static str] = &["apps_data/tama_p1/*.bin"];
+
     const SCENES: &'static [Scene] = scenes::ALL;
 
     const CLOSED: Option<Self> = Some(Self {

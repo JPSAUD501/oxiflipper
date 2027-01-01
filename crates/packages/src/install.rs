@@ -4,7 +4,7 @@
 //! to the updater.
 
 use oxiflipper_ports::{
-    Permit, Slot,
+    Permit, Slot, apart,
     machine::{Chip, Trouble, Whole},
 };
 use oxiflipper_rescue::{LARGEST_UPDATER, Marked, PACKAGES, POINTER, Program, SPARE};
@@ -14,9 +14,10 @@ use oxiflipper_update::{Checked, Device, Files as _, Part, Problem, Reason, Step
 use oxiflipper_updating::{Reader, Rest, Speed};
 
 use crate::{
-    OnCard, Package, Place, Ports, Walk, Word, beside, describe, described,
+    OnCard, Package, Place, Ports, Walk, Word, beside, described,
     hand::{LAST_PICTURE, RESTART},
     is_too_low, kilobytes, known_speed, leave_word,
+    look::read as read_description,
 };
 
 /// Where a firmware has what it loads while it runs.
@@ -70,37 +71,34 @@ pub struct Weighed {
     pub kilobytes: u32,
     pub parts: Parts,
     pub against: Against,
-    /// Where the bar is now that all of it was read, for the updater, which goes on from there.
+    /// Where the bar is once all of it was read. The updater goes on from there.
     pub rest: Rest,
     /// How fast this card was.
     pub speed: Speed,
 }
 
 /// Reads all of a package and writes nothing. It tells how many kilobytes it read, and of how many, to whom the card was
-/// opened for, and before that what the package says about itself and how fast the card was the last time. Only a card that is not read any more is an error, and a place where there is no package.
+/// opened for. Only a card that is not read any more is an error, and a place where there is no package.
 pub async fn weigh(
     card: &mut OnCard<'_, '_>,
     ports: Ports<'_>,
     place: &Place,
     work: &mut Workspace,
-    begins: impl AsyncFnOnce(&Package, Speed),
 ) -> Result<Weighed, Error> {
     let chip = ports.machine.chip();
-    let (package, _) = described(card, place, chip).await?;
     let known = known_speed(card).await?.unwrap_or_default();
-    begins(&package, known).await;
+    let (package, _) = apart(|| described(card, place, chip)).await?;
     let load = package.load;
     card.count_to(u64::from(load.all()) * 1024);
     let start = ports.clock.now();
-    let (checked, mut problem) = match read(card, place, chip, work).await {
+    let (checked, mut problem) = match apart(|| read(card, place, chip, work)).await {
         Ok(checked) => (Some(checked), None),
         Err(problem) => (None, Some(problem)),
     };
     let took = u32::try_from(ports.clock.now() - start).unwrap_or(u32::MAX);
     let speed = Speed::of(load.all(), took).unwrap_or(known);
-    let rest = load.at(load.all(), known, speed);
     let mut needs = 0;
-    if let Some(checked) = checked {
+    if let Some(checked) = &checked {
         if checked.is_ours {
             needs = checked.room;
             let missing = needs.saturating_sub(Slot::new(ports.card).space().await?.free);
@@ -113,9 +111,10 @@ pub async fn weigh(
             problem = Some(Step::Bluetooth.problem(Reason::Outside).with(Part::Radio));
         }
     }
-    let has_no_updater = match checked {
+    let has_no_updater = match &checked {
         Some(checked) if problem.is_none() => {
-            !has_updater(card, beside(place, &checked.package.loader).as_str(), &chip.options).await?
+            let loader = beside(place, &checked.package.loader);
+            !apart(|| has_updater(card, loader.as_str())).await?
         }
         _ => false,
     };
@@ -123,9 +122,10 @@ pub async fn weigh(
         battery: too_low(ports),
         problem,
         has_no_updater,
-        has_other_options: checked.is_some_and(|checked| checked.has_other_options),
+        has_other_options: checked.as_ref().is_some_and(|checked| checked.has_other_options),
         is_unsigned: true,
     };
+    let rest = load.at(load.all(), known, speed);
     Ok(Weighed { package, kilobytes: kilobytes(needs), parts: Parts::InTheFlash, against, rest, speed })
 }
 
@@ -133,13 +133,16 @@ pub async fn weigh(
 async fn read(card: &mut OnCard<'_, '_>, place: &Place, chip: Chip, work: &mut Workspace) -> Result<Checked, Problem> {
     let Chip { target, end, options, radio } = chip;
     let device = Device { target, end, options, radio };
-    let mut checked = check(card, place.as_str(), &device, &mut work.desk()).await?;
-    check_files(card, &mut checked, work).await?;
+    let mut checked = {
+        let mut desk = work.desk();
+        apart(|| check(card, place.as_str(), &device, &mut desk)).await?
+    };
+    apart(|| check_files(card, &mut checked, work)).await?;
     Ok(checked)
 }
 
 /// Whether the resident part finds one that it starts, where it looks for them.
-async fn has_updater(card: &mut OnCard<'_, '_>, of_package: &str, options: &[u8; 128]) -> Result<bool, Error> {
+async fn has_updater(card: &mut OnCard<'_, '_>, of_package: &str) -> Result<bool, Error> {
     if is_updater(card, of_package).await? || is_updater(card, SPARE).await? {
         return Ok(true);
     }
@@ -149,7 +152,7 @@ async fn has_updater(card: &mut OnCard<'_, '_>, of_package: &str, options: &[u8;
         if !place.as_str().strip_prefix(PACKAGES).is_some_and(|rest| rest.starts_with('/')) {
             break;
         }
-        if let Ok((package, _)) = describe(card, &place, options).await?
+        if let Ok((package, _)) = read_description(card, &place).await?
             && is_updater(card, beside(&place, &package.loader).as_str()).await?
         {
             return Ok(true);
@@ -201,6 +204,7 @@ pub struct Yes<'p> {
     pub permit: &'p dyn Permit,
     pub agreed: Agreed,
     pub by_program: bool,
+    /// How the person reads, for the updater.
     pub reader: Reader,
 }
 
@@ -219,7 +223,7 @@ pub enum Stayed {
 /// Leaves the word for the updater and starts it. It only comes back when that did not begin.
 ///
 /// Dropped or cut before the device ends, it leaves the firmware as it is. The word can be on the card then, which nobody
-/// reads without having been asked to, and [`settle`](crate::settle) writes down at the next start that nothing came of it.
+/// reads without having been asked to, and [`untold`](crate::untold) says at the next start that nothing came of it.
 pub async fn hand_over(ports: Ports<'_>, weighed: &Weighed, yes: Yes<'_>) -> Stayed {
     // The battery goes on getting emptier while the person reads.
     let against = Against { battery: too_low(ports), ..weighed.against };
@@ -236,7 +240,7 @@ pub async fn hand_over(ports: Ports<'_>, weighed: &Weighed, yes: Yes<'_>) -> Sta
         rest: weighed.rest,
         speed: Some(weighed.speed),
     };
-    let stayed = match leave_word(card, &weighed.package.place, word, ports.own).await {
+    let stayed = match apart(|| leave_word(card, &weighed.package.place, word, ports.own)).await {
         Err(error) => Stayed::Card(error),
         Ok(()) => match Whole::new(ports.machine).install(yes.permit).await {
             Err(trouble) => Stayed::Machine(trouble),

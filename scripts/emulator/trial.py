@@ -22,14 +22,28 @@ from built import complaint
 
 RAM, RAM_SIZE = 0x2000_0000, 192 * 1024
 # What firmware/examples/trial/report.rs has in the memory.
-MARK = b"oxi trial report"
-STATE, CHECK, CHECKS = struct.Struct("<III"), struct.Struct("<56sII"), 64
+MARK, PICTURES = b"oxi trial report", b"oxi trial images"
+STATE, CHECK = struct.Struct("<III"), struct.Struct("<56sII")
+ONLY_SAID = 0xFFFF_FFFF
+"""What is wanted of a number that is neither right nor wrong."""
+MORE_FLASH = 0x0810_0000
+"""Right after the flash of the chip. Only the emulator has it, and there only when it is told what is in it."""
 PATIENCE = 60
 """For how many seconds here a program may find nothing new."""
 
 
 class NoEmulator(Exception):
     pass
+
+
+def more_flash(elf: bytes) -> bytes | None:
+    """The code that has no room in the flash of the chip, as firmware/build.rs puts it with OXIFLIPPER_LARGE_EXAMPLE."""
+    (start,), (size, count) = struct.unpack_from("<I", elf, 28), struct.unpack_from("<HH", elf, 42)
+    for at in range(start, start + size * count, size):
+        kind, offset, _, address, length = struct.unpack_from("<5I", elf, at)
+        if (kind, address) == (1, MORE_FLASH):
+            return elf[offset : offset + length]
+    return None
 
 
 def end_when_stopped() -> None:
@@ -87,6 +101,9 @@ class Trial:
         call = self.launcher("run", "--firmware", str(firmware), "--headless", "--audio", "none", *given)
         if not card:
             call.append("--no-sd")
+        if more := more_flash(firmware.read_bytes()):
+            (place := Path(self.scratch.name) / "more").write_bytes(more)
+            parts = "-global", f"stm32wb55-soc.more-memory={place}", *parts
         if counts:
             parts = "-icount", "shift=4,sleep=off", *parts
         if parts:
@@ -227,59 +244,84 @@ def tell(what: str, got: object, wanted: object) -> bool:
     return got == wanted
 
 
+def rest(_: Trial) -> None:
+    time.sleep(0.2)
+
+
+def follow(
+    trial: Trial,
+    play: Iterator[tuple[str, object, object] | None] = iter(()),
+    meanwhile: Callable[[Trial], None] = rest,
+) -> tuple[int, int]:
+    """Says each thing that the program finds, until its end. It gives what a script ends with, and how many pictures the
+    program kept."""
+    shown, moved, is_right = 0, time.monotonic(), True
+    while time.monotonic() < moved + PATIENCE:
+        meanwhile(trial)
+        if known := next(play, None):
+            is_right &= tell(*known)
+        memory = trial.after(MARK)
+        if memory is None:
+            continue
+        is_over, count, pictures = STATE.unpack_from(memory)
+        for at in range(shown, count):
+            what, got, wanted = CHECK.unpack_from(memory, STATE.size + at * CHECK.size)
+            name = what.rstrip(bytes(1)).decode()
+            if wanted == ONLY_SAID:
+                print(f"      {name}: {got}", flush=True)
+            else:
+                is_right &= tell(name, got, wanted)
+        if count > shown:
+            shown, moved = count, time.monotonic()
+        if is_over:
+            for known in play:
+                is_right &= tell(*known) if known else True
+                if time.monotonic() > moved + PATIENCE:
+                    print("The other side did not get to its end.", file=sys.stderr)
+                    return 1, pictures
+            return 0 if is_right else 1, pictures
+    print("It did not get to its end.", trial.fault(), file=sys.stderr)
+    return 1 if shown else 4, 0
+
+
 def judge(
     description: str,
     others: Callable[[Trial], Iterator[tuple[str, object, object] | None]] | None = None,
     begin: Callable[[Trial], object] = lambda _: None,
     card: Path | None = None,
     keys: dict[int, bytes] | None = None,
+    make_card: Callable[[Path, Path], Path] | None = None,
+    meanwhile: Callable[[Trial], None] = rest,
 ) -> int:
     """Runs the program that the arguments name, and says each thing that it finds. What it needs from outside once comes
     from `begin`.
 
     `others` plays who else is there, such as a card in the field. It goes on a little each time that the program is looked
-    at. It yields nothing where it has to wait, and what it looked at, what it got and what it wanted where it knows."""
+    at. It yields nothing where it has to wait, and what it looked at, what it got and what it wanted where it knows.
+    `make_card` makes the image of the SD card from the folder that the arguments then name too, in another one.
+    `meanwhile` is between two looks at the program."""
     parser = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("firmware", type=Path)
     parser.add_argument("emulator", type=Path)
+    if make_card:
+        parser.add_argument("files", type=Path)
     parser.add_argument("--pictures", type=Path)
     given = parser.parse_args()
 
-    shown, moved, is_right = 0, time.monotonic(), True
+    scratch = tempfile.TemporaryDirectory(prefix="trial-card-")
+    if make_card:
+        card = make_card(given.files, Path(scratch.name))
     try:
         with Trial(given.firmware.absolute(), given.emulator.absolute(), card=card, keys=keys) as trial:
             begin(trial)
-            play = others(trial) if others else iter(())
-            while time.monotonic() < moved + PATIENCE:
-                time.sleep(0.2)
-                if known := next(play, None):
-                    is_right &= tell(*known)
-                memory = trial.after(MARK)
-                if memory is None:
-                    continue
-                is_over, count, pictures = STATE.unpack_from(memory)
-                for at in range(shown, count):
-                    what, got, wanted = CHECK.unpack_from(memory, STATE.size + at * CHECK.size)
-                    is_right &= tell(what.rstrip(bytes(1)).decode(), got, wanted)
-                if count > shown:
-                    shown, moved = count, time.monotonic()
-                if is_over:
-                    for known in play:
-                        is_right &= tell(*known) if known else True
-                        if time.monotonic() > moved + PATIENCE:
-                            print("The other side did not get to its end.", file=sys.stderr)
-                            return 1
-                    break
-            else:
-                print("It did not get to its end.", trial.fault(), file=sys.stderr)
-                return 1 if shown else 4
+            code, count = follow(trial, others(trial) if others else iter(()), meanwhile)
+            pictures = trial.after(PICTURES) if given.pictures and count else b""
     except NoEmulator as failure:
         print(failure, file=sys.stderr)
         return 4
 
     if given.pictures:
         given.pictures.mkdir(parents=True, exist_ok=True)
-        start = STATE.size + CHECKS * CHECK.size
-        for at in range(pictures):
-            (given.pictures / f"{at}.pbm").write_bytes(picture(memory[start + at * 1024 :][:1024]))
-    return 0 if is_right else 1
+        for at in range(count):
+            (given.pictures / f"{at}.pbm").write_bytes(picture(pictures[at * 1024 :][:1024]))
+    return code

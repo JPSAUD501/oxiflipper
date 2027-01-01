@@ -41,7 +41,7 @@ pub fn socket(mut contact: Peri<'static, PC10>, shared: &'static Shared) -> Sock
     Socket { contact, supply: &shared.supply, bus: &shared.display_and_card }
 }
 
-#[embassy_executor::task]
+#[embassy_executor::task(name = "card")]
 pub async fn run(keeper: &'static Keeper) {
     keeper.run().await
 }

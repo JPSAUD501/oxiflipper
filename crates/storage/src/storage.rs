@@ -14,8 +14,9 @@ use crate::{
     },
     folder::{Folder, set_exfat_place, set_fat_place},
     names::{self, PLAN, from_code_page, to_code_page},
+    numbers::{long, put_long, put_word, wide},
     plan::Plan,
-    shape::{Chain, Shape, System, long, partitions, wide},
+    shape::{Chain, Shape, System, partitions},
     table::{Counting, Freeing, Linked, Loose},
 };
 
@@ -368,8 +369,8 @@ impl<B: Blocks> Storage<B> {
         let near = if shape.has(self.near) { self.near } else { u32::MAX };
         let slot = self.cache.load(&mut self.card, at).await?;
         let here = self.cache.change(slot);
-        here[488..492].copy_from_slice(&free.to_le_bytes());
-        here[492..496].copy_from_slice(&near.to_le_bytes());
+        put_long(here, 488, free);
+        put_long(here, 492, near);
         Ok(self.cache.store(&mut self.card, slot, at).await?)
     }
 
@@ -493,18 +494,18 @@ impl<B: Blocks> Storage<B> {
     /// The entries of a new file, with its dates and without a place.
     pub(crate) fn new_entry(&self, shape: &Shape, attributes: u8) -> (Raw, Raw) {
         let (mut head, mut stream) = ([0; ENTRY], [0; ENTRY]);
-        let now = self.now.packed().to_le_bytes();
+        let now = self.now.packed();
         if shape.is_exfat() {
             head[4] = attributes;
             for at in [8, 12, 16] {
-                head[at..at + 4].copy_from_slice(&now);
+                put_long(&mut head, at, now);
             }
             set_exfat_place(&mut stream, Chain::NONE, 0, 0);
         } else {
             head[11] = attributes;
-            head[14..18].copy_from_slice(&now);
-            head[18..20].copy_from_slice(&now[2..]);
-            head[22..26].copy_from_slice(&now);
+            put_long(&mut head, 14, now);
+            put_word(&mut head, 18, now >> 16);
+            put_long(&mut head, 22, now);
         }
         (head, stream)
     }
@@ -744,7 +745,7 @@ impl<B: Blocks> Storage<B> {
             self.plan.write(place.block, place.at, &[asleep(first, shape.is_exfat())])?;
         } else {
             if !shape.is_exfat() {
-                entry[22..26].copy_from_slice(&self.now.packed().to_le_bytes());
+                put_long(&mut entry, 22, self.now.packed());
             }
             self.plan.write(place.block, place.at, &entry)?;
         }
@@ -797,8 +798,8 @@ fn above_of(folder: &Folder) -> u32 {
 }
 
 fn set_above(entry: &mut [u8], cluster: u32) {
-    entry[20..22].copy_from_slice(&((cluster >> 16) as u16).to_le_bytes());
-    entry[26..28].copy_from_slice(&(cluster as u16).to_le_bytes());
+    put_word(entry, 20, cluster >> 16);
+    put_word(entry, 26, cluster);
 }
 
 /// What a file gets when it is new.

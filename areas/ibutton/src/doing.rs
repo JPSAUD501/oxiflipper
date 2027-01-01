@@ -14,7 +14,7 @@ use oxiflipper_storage::Error as CardError;
 use oxiflipper_ui::{Ending, Language, Permit, Work as _, card_code, first_free};
 
 use crate::{
-    Edit, Found, NAMES, New, Offered, WINDOW, What, Work, pins,
+    COPYING, Edit, Found, NAMES, New, Offered, WINDOW, What, Work, pins,
     subject::{DRAFT, make, path_of, stem},
     words::{kind_name, memory_of, proposed},
     work::Piece,
@@ -117,9 +117,44 @@ fn ended(done: Done) -> Ending {
 }
 
 impl<C: Contact> Bench<'_, C> {
-    /// Does one work, and says how it ended. `opening` is which time that an area opened the work is for. It stops at once,
-    /// but what writes to a key stops where it leaves nothing by halves.
+    /// Does a work of this part of the area, for whoever has the code of all of them.
+    pub async fn run_part(
+        &mut self,
+        part: u8,
+        work: &Work,
+        opening: u32,
+        permit: Option<&Permit>,
+        stop: &Stop,
+        tell: Tell<'_>,
+    ) -> Ending {
+        match part {
+            COPYING => self.run_copying(work, opening, permit, stop, tell).await,
+            _ => self.run(work, opening, permit, stop, tell).await,
+        }
+    }
+
+    /// Does one work of the first part, and says how it ended. `opening` is which time that an area opened the work is for.
+    /// It stops at once.
     pub async fn run(
+        &mut self,
+        work: &Work,
+        opening: u32,
+        permit: Option<&Permit>,
+        stop: &Stop,
+        tell: Tell<'_>,
+    ) -> Ending {
+        let permit = match permit_for(work, permit) {
+            Ok(permit) => permit,
+            Err(ending) => return ending,
+        };
+        match stop.race(|| self.begin(work, opening, permit, tell)).await {
+            Ok(done) => ended(done),
+            Err(Stopped) => Ending::Stopped,
+        }
+    }
+
+    /// The same for the part that writes to a key, which stops where it leaves nothing by halves.
+    pub async fn run_copying(
         &mut self,
         work: &Work,
         opening: u32,
@@ -136,10 +171,11 @@ impl<C: Contact> Bench<'_, C> {
             (Work::CopyMemory { what, over }, Some(permit)) => {
                 self.copy_memory(what, *over, opening, permit, stop, tell).await
             }
-            _ => match stop.race(|| self.begin(work, opening, permit, tell)).await {
-                Ok(done) => done,
+            (Work::Look, _) => match stop.race(|| pins::look(self.contact, self.clock, tell)).await {
+                Ok(()) => Ok(()),
                 Err(Stopped) => Err(Fail::Stopped),
             },
+            _ => Err(ProblemCode::Unsupported.into()),
         })
     }
 
@@ -149,7 +185,6 @@ impl<C: Contact> Bench<'_, C> {
                 let key = pins::read(self.contact, self.clock, self.shelf, *which, tell).await;
                 self.shelf.of = key.map(|key| (opening, key));
             }
-            Work::Look => pins::look(self.contact, self.clock, tell).await,
             Work::Search { seconds } => pins::search(self.contact, self.clock, *seconds, tell).await,
             Work::Open { path } => {
                 self.open(path, tell).await?;
@@ -226,8 +261,8 @@ impl<C: Contact> Bench<'_, C> {
                 let key = self.load(what, opening, tell).await?;
                 pins::be(self.contact, self.clock, self.shelf, key, *seconds, permit, tell).await?;
             }
-            // [`Bench::run`] does them: they look at the stop themselves.
-            Work::Copy { .. } | Work::CopyMemory { .. } => return Err(ProblemCode::Unsupported.into()),
+            // They are of the [other part](Bench::run_copying).
+            Work::Look | Work::Copy { .. } | Work::CopyMemory { .. } => return Err(ProblemCode::Unsupported.into()),
             Work::Kinds => {}
         }
         Ok(())

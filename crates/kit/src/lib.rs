@@ -102,7 +102,7 @@ pub use path::{file_named, name_of};
 pub use random::Random;
 pub use rights::{Right, Rights};
 pub use scene::{Card, Reply, Scene, Step};
-pub use secrets::{Block, Crypt, NoKey, SLOTS};
+pub use secrets::{Block, Crypt, KeyMark, NoKey, OtherKey, SLOTS};
 pub use seen::{Seen, as_nothing};
 pub use shipped::{Shipped, shipped_name};
 pub use sound::{NOTES, Note, Pitch, RATES, SAMPLES, Sound};

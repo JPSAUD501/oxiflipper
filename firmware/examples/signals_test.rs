@@ -89,6 +89,8 @@ mod gauge;
 mod header;
 #[path = "../src/held.rs"]
 mod held;
+#[path = "trial/in_flash.rs"]
+mod in_flash;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
 #[path = "../src/jobs"]
@@ -99,6 +101,9 @@ mod jobs {
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod loader;
 #[path = "../src/log.rs"]
 mod log;
 #[path = "../src/ports"]
@@ -136,6 +141,9 @@ mod shared;
 mod signals;
 #[path = "../src/sleep.rs"]
 mod sleep;
+#[path = "../src/slips.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
 #[path = "../src/strip.rs"]
@@ -161,7 +169,7 @@ use ports::{
     coil::{self, RfidCoil},
     contact::IButton,
     ear::InfraredEar,
-    emitter::{InfraredLight, Lamp},
+    emitter::{InfraredLight, Lamp, ModulePin},
     pins::{Kept, Shining},
 };
 use rest::not_at_rest;
@@ -393,9 +401,9 @@ fn show(says: Says) {
 #[embassy_executor::task]
 async fn draw(wires: display::Wires, panel: Panel, bus: &'static Turns<DisplayAndCard>) {
     const A_PICTURE: u32 = 64 * 3000;
-    let mut display = defmt::unwrap!(display::Display::start(wires, bus, panel).await);
+    display::start(wires, bus, panel);
     loop {
-        let turn = bus.take().await;
+        display::is_free().await;
         let before = Instant::now();
         let mut frame = Frame::new();
         match LETTERS.load(Relaxed) {
@@ -406,7 +414,7 @@ async fn draw(wires: display::Wires, panel: Panel, bus: &'static Turns<DisplayAn
             },
             letters => draw_page(&mut frame, letters as usize),
         }
-        defmt::unwrap!(display.show(turn, &frame));
+        display::show(&frame).await;
         asm::delay(A_PICTURE);
         REPORT.longest.fetch_max(before.elapsed().as_micros() as u32, Relaxed);
         REPORT.pictures.fetch_add(1, Relaxed);
@@ -938,7 +946,7 @@ async fn send(light: &mut InfraredLight<'_, '_>, permit: &Pressed, carrier: Carr
 
 macro_rules! light {
     ($bench:expr, $pins:expr, $lane:expr, $lamp:expr) => {
-        InfraredLight::new($bench.timer_1.reborrow(), &mut $bench.infrared_out, $pins, $lane, $lamp)
+        InfraredLight::new($bench.timer_1.reborrow(), &mut $bench.infrared_out, ModulePin::Kept($pins), $lane, $lamp)
     };
 }
 

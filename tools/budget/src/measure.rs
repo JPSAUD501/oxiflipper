@@ -24,14 +24,18 @@ const ENTRY: Depth = Depth { bytes: 27 * 4, is_open: false };
 const FIRST_HANDLER: usize = 10;
 /// The interrupt that all tasks run in, from `firmware/src/main.rs`.
 const TASKS: &str = "LCD";
-/// What `firmware/src/main.rs` does before any task runs. It gives the parts of the first task to `main`, which starts
-/// the tasks with them, so none can run on top of it.
+/// What `firmware/src/start.rs` does before any task runs. It gives what it made to `main`, which starts the tasks with it,
+/// so none can run on top of it.
 const START: &str = "::take_apart";
-/// How many urgencies there are above the tasks in `firmware/src/interrupts.rs` and `watch.rs`: signals, drivers and the
-/// watch. An interrupt is only on top of what is less urgent, so there is one of each at the most.
-const URGENCIES: usize = 3;
+/// The same, and while it runs no interrupt comes either.
+const ALONE: &str = "::make_first";
+/// How many urgencies there are above the tasks in `firmware/src/interrupts.rs` and `watch.rs`: signals, drivers,
+/// pictures and the watch. An interrupt is only on top of what is less urgent, so there is one of each at the most.
+const URGENCIES: usize = 4;
 /// How many of the deepest tasks are shown with their way.
 const DEEPEST: usize = 10;
+/// What only a text between quotes needs, to know which letters nobody can see.
+const QUOTES: &str = "unicode_data::grapheme_extend";
 
 /// How many bytes of code each crate has in a program.
 pub type Crates = BTreeMap<String, u64>;
@@ -58,6 +62,11 @@ pub struct Image {
     pub arena: u64,
     /// The most that an `async` function or block keeps while it waits.
     pub future: u64,
+    /// Whether it can write a text between quotes.
+    #[serde(default)]
+    pub quotes: bool,
+    /// The places in its source that it can say.
+    pub places: Vec<String>,
 }
 
 /// What is on the stack at the worst moment, the lowest first. That is while the tasks run, or before they do.
@@ -65,6 +74,8 @@ pub struct Image {
 pub struct Layers {
     /// The start, which ends before any task runs.
     pub start: Depth,
+    /// The part of it that no interrupt comes on top of.
+    pub alone: Depth,
     /// What `main` still has while they run.
     pub main: Depth,
     /// With the interrupt that it runs in.
@@ -84,6 +95,7 @@ pub struct Part {
     pub stack: Depth,
     /// What a work of it takes besides, while it goes on.
     pub work: u64,
+    pub places: Vec<String>,
 }
 
 /// What was just built.
@@ -94,7 +106,7 @@ pub struct Programs {
 
 impl Layers {
     pub fn all(&self) -> Depth {
-        self.panic.on(self.interrupts).on(self.task.on(self.main).or(self.start))
+        self.panic.on(self.interrupts.on(self.task.on(self.main).or(self.start)).or(self.alone))
     }
 }
 
@@ -102,7 +114,8 @@ impl Layers {
 pub struct Ways {
     /// None for a program that does not say what is over when its tasks run, as an example does not.
     pub stack: Option<Depth>,
-    pub room: u64,
+    /// None for a part, which is on the stack of the firmware.
+    pub room: Option<u64>,
     pub groups: Vec<(&'static str, Vec<Way>)>,
 }
 
@@ -141,14 +154,13 @@ impl Programs {
 }
 
 impl Ways {
-    /// Of the firmware, or of another program for the chip that is there already.
+    /// Of the firmware, or of another program for the chip that is there already, such as a part in `target/modules/at-0`.
     pub fn of(other: Option<&Path>) -> Result<Self, Box<dyn Error>> {
         let root = Workspace::find()?.root;
         let program = match other {
             Some(file) => Program::read(&fs::read(file)?, &root)?,
             None => Programs::build()?.firmware()?,
         };
-        let stacks = Stacks::of(&program)?;
         let all = |stack: &Stack, addresses: &[u64]| {
             let ways = addresses.iter().take(DEEPEST).map(|address| Way {
                 bytes: stack.from(*address).bytes,
@@ -156,11 +168,21 @@ impl Ways {
             });
             ways.collect()
         };
+        if program.free.is_none() {
+            let stack = Stack::of(&program, is_panic);
+            // The firmware calls a part through a pointer.
+            let mut doors: Vec<u64> = program.functions.iter().map(|function| function.address).collect();
+            doors.retain(|address| !stack.is_called(*address));
+            doors.sort_by_key(|address| Reverse(stack.from(*address).bytes));
+            return Ok(Self { stack: None, room: None, groups: vec![("Into the part", all(&stack, &doors))] });
+        }
+        let stacks = Stacks::of(&program)?;
         Ok(Self {
             stack: has_start(&program).then(|| stacks.layers(&program).all()),
-            room: room(&program)?,
+            room: Some(room(&program)?),
             groups: vec![
                 ("Before any task runs", all(&stacks.starting, &[stacks.main])),
+                ("The same without interrupts", all(&stacks.alone, &[stacks.main])),
                 ("Below the tasks", all(&stacks.running, &[stacks.main, stacks.tasks])),
                 ("The deepest tasks", all(&stacks.running, &stacks.deepest_tasks)),
                 ("The deepest interrupts", all(&stacks.running, &stacks.deepest_interrupts)),
@@ -180,7 +202,8 @@ impl Measure {
             let stack = Stack::of(&program, is_panic);
             let stack = Depth::deepest(program.functions.iter().map(|function| stack.from(function.address)));
             let memory = part.image as u64 + u64::from(part.zeros);
-            parts.insert(part.stem().to_owned(), Part { memory, stack, work: part.work.into() });
+            parts
+                .insert(part.stem().to_owned(), Part { memory, stack, work: part.work.into(), places: program.places });
         }
         Ok(Self { image: image(&firmware)?, crates: crates(&firmware), parts })
     }
@@ -188,7 +211,7 @@ impl Measure {
 
 fn image(program: &Program) -> Result<Image, Box<dyn Error>> {
     if !has_start(program) {
-        return Err(format!("the firmware has no {START}, so nobody can say what is over when the tasks run").into());
+        return Err("the firmware has no start that is over when the tasks run".into());
     }
     let arena = program.arena.as_ref().ok_or("the firmware does not say where its arena is")?;
     Ok(Image {
@@ -198,6 +221,8 @@ fn image(program: &Program) -> Result<Image, Box<dyn Error>> {
         room: room(program)?,
         arena: arena.end.saturating_sub(arena.start),
         future: program.largest_future,
+        quotes: program.functions.iter().any(|function| function.name.contains(QUOTES)),
+        places: program.places.clone(),
     })
 }
 
@@ -220,7 +245,7 @@ fn crates(program: &Program) -> Crates {
 }
 
 /// The folder of the crate that has this file, or where else it is from.
-fn owner(file: Option<&str>) -> String {
+pub fn owner(file: Option<&str>) -> String {
     let own = file.filter(|file| !file.starts_with('/') && !file.starts_with("target/"));
     match (own.and_then(|file| file.split_once("/src/")), file) {
         (Some((folder, _)), _) => folder.to_owned(),
@@ -245,14 +270,20 @@ fn is_start(function: &Function) -> bool {
     function.name.ends_with(START)
 }
 
+fn is_alone(function: &Function) -> bool {
+    function.name.ends_with(ALONE)
+}
+
 fn is_panic(function: &Function) -> bool {
     ["core::panicking::panic_fmt", "rust_begin_unwind"].iter().any(|name| function.name.ends_with(name))
 }
 
 /// Who is on the stack of the firmware, by address.
 struct Stacks {
-    /// With all that can be called, also before the tasks run.
+    /// With what can be called before the tasks run.
     starting: Stack,
+    /// With what is called there while no interrupt comes.
+    alone: Stack,
     /// Without what is over when they do.
     running: Stack,
     main: u64,
@@ -267,11 +298,12 @@ impl Stacks {
     fn of(program: &Program) -> Result<Self, Box<dyn Error>> {
         let tasks = program.functions.iter().find(|function| function.name == TASKS);
         let tasks = tasks.ok_or_else(|| format!("the firmware has no interrupt {TASKS} for its tasks"))?.address;
-        let running = Stack::of(program, |function| is_end(function) || is_start(function));
+        let is_over = |function: &Function| is_start(function) || is_alone(function);
+        let running = Stack::of(program, |function| is_end(function) || is_over(function));
         // The executor calls a task through a pointer, so a task is what nobody calls by its address.
         let is_task = |function: &&Function| {
             let is_called = running.is_called(function.address) || program.handlers.contains(&function.address);
-            !is_called && !is_end(function) && !is_start(function)
+            !is_called && !is_end(function) && !is_over(function)
         };
         let is_interrupt = |function: &&Function| {
             let is_handler = program.handlers.iter().skip(FIRST_HANDLER).any(|address| *address == function.address);
@@ -284,7 +316,9 @@ impl Stacks {
         let deepest_tasks = sorted(program.functions.iter().filter(is_task).map(|task| task.address).collect());
         let deepest_interrupts = sorted(program.functions.iter().filter(is_interrupt).map(|one| one.address).collect());
         let main = program.handlers.first().copied().unwrap_or_default();
-        Ok(Self { starting: Stack::of(program, is_end), running, main, tasks, deepest_tasks, deepest_interrupts })
+        let starting = Stack::of(program, |function| is_end(function) || is_alone(function));
+        let alone = Stack::of(program, |function| is_end(function) || is_start(function));
+        Ok(Self { starting, alone, running, main, tasks, deepest_tasks, deepest_interrupts })
     }
 
     fn layers(&self, program: &Program) -> Layers {
@@ -293,6 +327,7 @@ impl Stacks {
         let interrupts = self.deepest_interrupts.iter().take(URGENCIES);
         Layers {
             start: self.starting.from(self.main),
+            alone: self.alone.from(self.main),
             main: self.running.from(self.main),
             task: self.running.from(deepest).on(self.running.from(self.tasks)).on(ENTRY),
             task_name: program.name_of(deepest),

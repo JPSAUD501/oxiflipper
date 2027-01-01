@@ -14,7 +14,7 @@ use oxiflipper_area_home as home;
 use oxiflipper_area_login as login;
 use oxiflipper_area_mods as mods;
 use oxiflipper_catalog::{Areas, Found, Work};
-use oxiflipper_foreman::{Foreman, Running, Spot};
+use oxiflipper_foreman::{Foreman, Side, Spot};
 use oxiflipper_ports::{
     Asking, Charge, Clock, Desk, Files, ImageSlot, Stop,
     bench::{Inside as _, Power},
@@ -25,13 +25,13 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_services::calendar;
 use oxiflipper_storage::{Stamp, Storage};
 use oxiflipper_u2f::Hid;
-use oxiflipper_ui::{Ending, Order, Permit, Place, Told};
+use oxiflipper_ui::{Ending, Order, Permit, Told};
 use oxiflipper_update::{Extraction, Workspace};
 use tokio::sync::Mutex;
 
 /// How many facts of a job wait until somebody looks.
 const FACTS: usize = 8;
-const SIDES: usize = 1;
+const SIDES: usize = Side::ALL.len();
 /// How often a screen that watches the finder tag looks at it, in milliseconds.
 const LOOKS: u64 = 200;
 /// From 1970, where the files count from, to 2000, where the clock does.
@@ -39,7 +39,8 @@ const SINCE_1970: u32 = 946_684_800;
 
 pub type System = oxiflipper_catalog::System<Heap>;
 pub type Held = oxiflipper_catalog::Held<Heap>;
-pub type Jobs = Foreman<Areas, FACTS, SIDES>;
+pub type Jobs = Foreman<Areas, Heap, FACTS, SIDES>;
+type Running<'f> = oxiflipper_foreman::Running<'f, Areas, Heap, FACTS>;
 pub type Desks = [Desk; 3];
 
 /// The desk of each one who uses the files, by its place.
@@ -130,8 +131,10 @@ pub struct Room<'b> {
     /// Of the finder tag.
     pub keeper: Mutex<find::Keeper<'b>>,
     pub jobs: Jobs,
-    /// What the area of the job in front keeps for its works, and whose that is.
-    pub lent: Mutex<Option<Lent>>,
+    /// Which part of its area has the code of the job in front.
+    pub part: Cell<u8>,
+    /// The finder tag did something, so it has to be looked after.
+    pub has_moved: Cell<bool>,
     /// The archive that a program lets the device take apart.
     pub unpacking: Mutex<Option<(Extraction, Box<Workspace>)>>,
     /// For what is in a disk image.
@@ -143,17 +146,9 @@ pub struct Room<'b> {
     pub who: RefCell<String>,
 }
 
-pub struct Lent {
-    /// Of the job.
-    pub number: u32,
-    pub place: Place,
-    /// Whose code does it, of its area.
-    pub part: u8,
-    pub held: Held,
-}
-
 /// What the worker in front keeps from one work to the next.
 struct Own {
+    /// Where a packed archive comes out.
     window: Box<[u8; WINDOW]>,
     hid: Box<Hid>,
 }
@@ -171,7 +166,8 @@ impl<'b> Room<'b> {
                 beacons.is_left_on(),
             )),
             jobs: Jobs::new(),
-            lent: Mutex::default(),
+            part: Cell::new(0),
+            has_moved: Cell::new(false),
             unpacking: Mutex::default(),
             images: ImageSlot::new(),
             disk: RefCell::new(body.parts.disk.clone()),
@@ -195,24 +191,37 @@ impl<'b> Room<'b> {
         });
         tasks.add(async {
             let mut own = Own { window: Box::new([0; WINDOW]), hid: Box::new(Hid::new(0)) };
-            self.jobs.work(Spot::Front, clock, async |running, order| self.front(&mut own, running, order).await).await
+            let work = async |running: &Running<'_>, order: &Order<Work>, held: Option<&mut Held>| {
+                self.front(&mut own, running, order, held).await
+            };
+            self.jobs.work_with(Spot::Front, clock, work).await
         });
         tasks.add(async {
-            let work = async |running: &Running<'_, Areas, FACTS>, order: &Order<Work>| match &order.work {
+            let work = async |running: &Running<'_>, order: &Order<Work>, _: Option<&mut Held>| {
+                self.beacon(running, order).await
+            };
+            self.jobs.work_with(Spot::Beside(Side::Beacon), clock, work).await
+        });
+        for side in [Side::FiveVolts, Side::Listening, Side::Asked] {
+            let work = async |running: &Running<'_>, order: &Order<Work>, _: Option<&mut Held>| match &order.work {
                 Work::Find(work) => self.find(work, order.permit.as_ref(), running.stop(), &running.tell()).await,
                 _ => Ending::Failed(ProblemCode::Unsupported),
             };
-            self.jobs.work(Spot::Beside(0), clock, work).await
-        });
+            tasks.add(self.jobs.work_with(Spot::Beside(side), clock, work));
+        }
         tasks
     }
 
-    async fn front(&self, own: &mut Own, running: &Running<'_, Areas, FACTS>, order: &Order<Work>) -> Ending {
+    async fn front(
+        &self,
+        own: &mut Own,
+        running: &Running<'_>,
+        order: &Order<Work>,
+        held: Option<&mut Held>,
+    ) -> Ending {
         let Device { clock, bench, ear, emitter, cable, .. } = &self.body.parts;
         let (desk, stop, permit) = (&self.desks[FRONT], running.stop(), order.permit.as_ref());
-        let mut lent = self.lent.lock().await;
-        let part = lent.as_ref().map_or(0, |lent| lent.part);
-        let held = lent.as_mut().map(|lent| &mut lent.held);
+        let part = self.part.get();
         match (&order.work, held) {
             (Work::Home(work), _) => {
                 let (mut card, mut found) = (Files::new(desk), Vec::new());
@@ -230,14 +239,10 @@ impl<'b> Room<'b> {
             (Work::Files(work), Some(Held::Files(held))) => {
                 let tell = &running.tell();
                 let worker = files::Worker { card: desk, images: Some(&self.images), clock, stop, tell };
-                match part {
-                    _ if matches!(work, files::Work::Lend { .. }) => {
-                        files::Lends { clock, stop, tell, disk: &self.disk }.run(work, permit).await
-                    }
-                    0 => worker.look(work, held).await,
-                    1 => worker.run_errand(work, held, permit).await,
-                    2 => worker.run_job(work, permit).await,
-                    _ => worker.run_unpacking(work, permit, &mut own.window).await,
+                if let files::Work::Lend { .. } = work {
+                    files::Lends { clock, stop, tell, disk: &self.disk }.run(work, permit).await
+                } else {
+                    worker.run(part, work, held, permit, Some(&mut own.window)).await
                 }
             }
             (Work::Diagnostics(work), Some(Held::Diagnostics(held))) => {
@@ -305,6 +310,30 @@ impl<'b> Room<'b> {
             (Work::Find(work), _) => self.find(work, permit, stop, &running.tell()).await,
             // Nobody does those here yet, and the screen and the program hear that.
             _ => Ending::Failed(ProblemCode::Unsupported),
+        }
+    }
+
+    /// It goes on until nobody wants it, and meanwhile the shell may want another one.
+    async fn beacon(&self, running: &Running<'_>, first: &Order<Work>) -> Ending {
+        let mut next = None;
+        loop {
+            let order: &Order<Work> = next.as_ref().unwrap_or(first);
+            let Work::Find(work) = &order.work else { return Ending::Failed(ProblemCode::Unsupported) };
+            let (who, mut found) = (self.who.borrow().clone(), Vec::new());
+            let mut tell = |one| found.push(one);
+            let ending = self.keeper.lock().await.work(work, order.permit.as_ref(), &who, &mut tell).await;
+            for one in found {
+                running.tell().fact(Found::Find(one)).await;
+            }
+            self.has_moved.set(true);
+            if let Some(ending) = ending {
+                return ending;
+            }
+            let changes = running.changes();
+            match running.stop().race(|| changes.next()).await {
+                Ok(order) => next = Some(order),
+                Err(_) => return Ending::Stopped,
+            }
         }
     }
 

@@ -27,9 +27,9 @@ from trial import PATIENCE, NoEmulator, Trial
 
 MARK = b"oxi store test 1"
 NAMES = (
-    *(b"settings", b"lock", b"mods", b"programs"),
-    *(b"bluetooth." + name for name in (b"phones", b"remote", b"scripts", b"known", b"card", b"beacon")),
-    b"logins",
+    *(b"settings", b"lock", b"programs"),
+    *(b"bluetooth." + name for name in (b"phones", b"remote", b"scripts", b"known", b"card", b"apps", b"beacon")),
+    *(b"logins", b"app-secret"),
 )
 """As in firmware/src/ports/store/table.rs, in its order."""
 PAGE, HALF, STORE = 4096, 3 * 4096, 0xD1000
@@ -149,7 +149,8 @@ def torn(given: argparse.Namespace, flash: bytes) -> None:
     end = min(end_of(flash), start + HALF - 8)
     for what, place, loses in [
         ("behind the last change", (end, 8), None),
-        ("the first piece of a value", (newest(flash, b"lock"), 8), b"lock"),
+        ("the first piece of a value", (newest(flash, b"programs"), 8), b"programs"),
+        ("the first piece of one that is there twice", (newest(flash, b"lock"), 8), None),
         ("the middle of a value", (newest(flash, b"bluetooth.phones") + 32, 8), b"bluetooth.phones"),
         ("one of the two numbers of the half", (start, 8), None),
         ("a page of the other half", (other, PAGE), None),

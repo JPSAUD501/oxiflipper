@@ -29,14 +29,11 @@ use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_stm32::{interrupt, interrupt::InterruptExt, pac};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
-use embassy_time::{Instant, Timer};
-use oxiflipper_app::{Job, News, Runner, Why};
+use embassy_time::{Duration, Instant, Timer};
+use oxiflipper_app::{Job, News, Runner, Tell, Why};
 use oxiflipper_card::Seen;
 use oxiflipper_design::Key;
-use oxiflipper_parts::{
-    identity::Panel,
-    keys::{Contacts, Pace},
-};
+use oxiflipper_parts::{identity::Panel, keys::Contacts};
 use oxiflipper_ports::{
     Files as Card, Pool,
     mods::{Answer, Ask, Mods, Shelf, Trouble},
@@ -75,6 +72,8 @@ mod gauge;
 mod header;
 #[path = "../src/held.rs"]
 mod held;
+#[path = "trial/in_flash.rs"]
+mod in_flash;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
 #[path = "../src/jobs"]
@@ -85,6 +84,8 @@ mod jobs {
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+mod loader;
 #[path = "../src/log.rs"]
 mod log;
 #[path = "../src/placed.rs"]
@@ -123,6 +124,8 @@ mod shared;
 mod signals;
 #[path = "../src/sleep.rs"]
 mod sleep;
+#[path = "../src/slips.rs"]
+mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
 #[path = "../src/strip.rs"]
@@ -140,10 +143,9 @@ mod watch;
 
 use arena::Arena;
 use board::Board;
-use display::Display;
+use in_flash::{InFlash, in_flash};
 use keys::Keys;
 use ports::{clock::Ticking, files::OwnDesk};
-use rooms::Rooms;
 use shared::Shared;
 use signals::Rings;
 
@@ -153,21 +155,11 @@ mod areas {
         first home: Home = oxiflipper_area_home::Home;
         nfc: Nfc = oxiflipper_area_nfc::Nfc;
     }
-
-    impl From<oxiflipper_area_home::Found> for Found {
-        fn from(found: oxiflipper_area_home::Found) -> Self {
-            Self::Home(found)
-        }
-    }
-
-    impl From<oxiflipper_area_nfc::Found> for Found {
-        fn from(found: oxiflipper_area_nfc::Found) -> Self {
-            Self::Nfc(found)
-        }
-    }
 }
 
-use areas::{Found, Held, System, Work};
+use areas::System;
+use rooms::Erased;
+use slips::{Found, Work};
 
 /// What run.py finds in the memory, by its mark. The order is the one there.
 #[repr(C)]
@@ -275,13 +267,13 @@ static ENDING: Signal<CriticalSectionRawMutex, Option<Ending>> = Signal::new();
 static DROP: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// Where the shell is made, because it is too large to be moved there.
-type Room = MaybeUninit<Shell<System<Rooms>>>;
+type Room = MaybeUninit<Shell<System<InFlash>>>;
 /// A work, with the memory of its area.
-type Given = (Order<Work>, Held<Rooms>);
+type Given = (Order<Work>, Erased<()>);
 type Jobs = Runner<Given, Found, 2>;
 
 /// What the last work had of its area, on the way back.
-type Over = Cell<Option<(Place, Held<Rooms>)>>;
+type Over = Cell<Option<(Place, Erased<()>)>>;
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
@@ -382,22 +374,25 @@ async fn work(jobs: &'static Jobs, over: &'static Over, shared: &'static Shared,
         let (running, (Order { work, permit, place, .. }, mut held)) = jobs.next().await;
         DROP.reset();
         let (stop, clock) = (running.stop(), &Ticking);
-        let ending = match (&work, &mut held) {
-            (Work::Nfc(work), Held::Nfc(held)) => {
-                let (held, tell) = (&mut **held, running.tell());
+        let ending = match (work.look::<oxiflipper_area_nfc::Nfc>(), work.look::<oxiflipper_area_home::Home>()) {
+            (Some(on), _) => {
+                let held = defmt::unwrap!(held.held::<oxiflipper_area_nfc::Nfc>());
+                let telling = work.telling::<oxiflipper_area_nfc::Nfc>(running.tell());
+                let tell = Tell::new(&telling);
                 let files = Card::new(desk.card());
                 let job = || {
                     let permit = permit.as_ref();
                     let lent = jobs::nfc::Lent { shared, rings: &mut rings, random, files, held };
-                    weighed(jobs::nfc::work(work, permit, lent, stop, &tell))
+                    weighed(jobs::nfc::work(on, permit, lent, stop, &tell))
                 };
                 match select(running.run(clock, job), DROP.wait()).await {
                     Either::First(ending) => ending,
                     Either::Second(()) => None,
                 }
             }
-            (Work::Home(work), _) => {
-                let tell = running.tell();
+            (_, Some(on)) => {
+                let telling = work.telling::<oxiflipper_area_home::Home>(running.tell());
+                let tell = Tell::new(&telling);
                 let mut found = heapless::Vec::<_, 8>::new();
                 let mut files = Card::new(desk.card());
                 let mut mods = Mods::new(&NoMods);
@@ -405,7 +400,7 @@ async fn work(jobs: &'static Jobs, over: &'static Over, shared: &'static Shared,
                 let done = running
                     .run(clock, || async {
                         let mut tell = |new| _ = found.push(new);
-                        oxiflipper_area_home::run(&mut files, &mut mods, work, &is_there, &mut tell).await
+                        oxiflipper_area_home::run(&mut files, &mut mods, on, &is_there, &mut tell).await
                     })
                     .await;
                 for found in found {
@@ -413,6 +408,7 @@ async fn work(jobs: &'static Jobs, over: &'static Over, shared: &'static Shared,
                 }
                 done.map(|done| done.map_or_else(Ending::Failed, |()| Ending::Done))
             }
+            _ => Some(Ending::Failed(ProblemCode::Unsupported)),
         };
         over.set(Some((place, held)));
         ENDING.signal(ending);
@@ -491,8 +487,8 @@ async fn interface(
     keys: keys::Wires,
 ) {
     let (jobs, over) = lent;
-    let mut display = defmt::unwrap!(Display::start(display, &shared.display_and_card, panel).await);
-    let (keys, mut contacts, mut pace) = (Keys::new(keys), Contacts::default(), Pace::default());
+    display::start(display, &shared.display_and_card, panel);
+    let (keys, mut contacts) = (Keys::new(keys), Contacts::default());
     let mut listener = defmt::unwrap!(keeper.listen());
     let shell = shell();
     let mut now = Instant::now();
@@ -500,17 +496,16 @@ async fn interface(
     let mut number = 0;
     let mut waiting = None;
     loop {
-        if shell.is_due() {
-            let turn = shared.display_and_card.take().await;
-            if let Some(picture) = shell.picture() {
-                defmt::unwrap!(display.show(turn, picture));
-                REPORT.pictures.fetch_add(1, Relaxed);
-                // It takes longer than a picture, so nothing else waits for it.
-                write_down(shell);
-            }
+        if shell.is_due()
+            && let Some(picture) = shell.picture()
+        {
+            display::show(picture).await;
+            REPORT.pictures.fetch_add(1, Relaxed);
+            // It takes longer than a picture, so nothing else waits for it.
+            write_down(shell);
         }
         REPORT.millis.store(millis(Instant::now()), Relaxed);
-        let next = Timer::at(now + embassy_time::Duration::from_millis(pace.wait(millis(now), true).into()));
+        let next = Timer::at(now + Duration::from_millis(5));
         let news = match select3(next, jobs.news(), listener.next()).await {
             Either3::First(()) => None,
             Either3::Second(news) => Some(news),
@@ -547,7 +542,7 @@ async fn interface(
 }
 
 /// A program asks for what is in the letter. What it is told beside a job, such as the log, comes at once.
-fn ask(shell: &mut Shell<System<Rooms>>, number: &mut u32) -> Option<Order<Ticket>> {
+fn ask(shell: &mut Shell<System<InFlash>>, number: &mut u32) -> Option<Order<Ticket>> {
     let mut letter = [0; 640];
     letter.iter_mut().zip(&REPORT.letter).for_each(|(byte, from)| *byte = from.load(Relaxed));
     let letter = letter.get(..REPORT.letter_length.load(Relaxed) as usize).unwrap_or_default();
@@ -580,7 +575,7 @@ fn ask(shell: &mut Shell<System<Rooms>>, number: &mut u32) -> Option<Order<Ticke
     order
 }
 
-fn hear(shell: &mut Shell<System<Rooms>>, over: &Over, number: u32, news: News<Found>) {
+fn hear(shell: &mut Shell<System<InFlash>>, over: &Over, number: u32, news: News<Found>) {
     let is_over = matches!(news, News::Ended(_));
     let told = match news {
         News::Fact(found) => Told::Found(found),
@@ -612,7 +607,7 @@ fn hear(shell: &mut Shell<System<Rooms>>, over: &Over, number: u32, news: News<F
 
 /// Begins what the shell orders, and stops what it does not want any more. What a program asked for comes first, and what
 /// went on before it ends for that.
-fn go_on(shell: &mut Shell<System<Rooms>>, jobs: &Jobs, number: &mut u32, waiting: &mut Option<Order<Ticket>>) {
+fn go_on(shell: &mut Shell<System<InFlash>>, jobs: &Jobs, number: &mut u32, waiting: &mut Option<Order<Ticket>>) {
     if let Some(going) = jobs.front() {
         if !shell.wants(going) {
             jobs.stop(going, Why::Person);
@@ -630,13 +625,13 @@ fn go_on(shell: &mut Shell<System<Rooms>>, jobs: &Jobs, number: &mut u32, waitin
         Some(order)
     });
     let Some(order) = order else { return };
-    let Some(order) = shell.whole(order) else {
+    let (number, effect, needs) = (order.number, order.work.effect(), order.work.needs());
+    let Ok(order) = shell.whole(order) else {
         // Its screen is gone by now.
         REPORT.over.fetch_add(1, Relaxed);
         return;
     };
     let held = defmt::unwrap!(shell.lend(order.place), "somebody else has it");
-    let (number, effect, needs) = (order.number, order.work.effect(), order.work.needs());
     ENDING.reset();
     if jobs.start(Job { number, effect, needs, work: (order, held) }).is_err() {
         shell.tell(number, Told::Over(Ending::Failed(ProblemCode::Busy)));
@@ -645,20 +640,20 @@ fn go_on(shell: &mut Shell<System<Rooms>>, jobs: &Jobs, number: &mut u32, waitin
 
 /// Made here and not in the task, which would need the room for a second one on the stack each time that it runs.
 #[inline(never)]
-fn shell() -> &'static mut Shell<System<Rooms>> {
+fn shell() -> &'static mut Shell<System<InFlash>> {
     // SAFETY: `main` put it there for good.
     let arena: &'static Arena = unsafe { &*ARENA.load(Relaxed) };
     let block = ManuallyDrop::new(defmt::unwrap!(arena.block(Layout::new::<Room>())));
     // SAFETY: the block has the size and the alignment, and is only for this.
     let place = unsafe { block.start().cast::<Room>().as_mut() };
-    let shell = Shell::new_in(place, || System::new(Rooms(arena)), Settings::default());
+    let shell = Shell::new_in(place, || System::new(in_flash(arena)), Settings::default());
     shell.condition = Some(platform::condition::now(&shell.settings.clock));
     shell.sd_card(SdCard::Reading);
     shell
 }
 
 /// The screen as a program reads it, for whoever presses the keys.
-fn write_down(shell: &mut Shell<System<Rooms>>) {
+fn write_down(shell: &mut Shell<System<InFlash>>) {
     REPORT.stack_left.store(stack_left(), Relaxed);
     REPORT.screen.write(|pen| {
         let mut first = 0;

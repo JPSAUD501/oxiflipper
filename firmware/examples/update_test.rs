@@ -28,7 +28,7 @@ use defmt_rtt as _;
 use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals::IPCC};
 use embassy_time::{Instant, Timer};
-use oxiflipper_app::{Job, Needs, News, Runner, Running, Why};
+use oxiflipper_app::{Job, Needs, News, Runner, Running, Tell, Why};
 use oxiflipper_area_home as home;
 use oxiflipper_area_update as update;
 use oxiflipper_card::{Seen, Step};
@@ -84,6 +84,9 @@ mod gauge;
 mod header;
 #[path = "../src/held.rs"]
 mod held;
+#[path = "trial/in_flash.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod in_flash;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
 #[path = "../src/jobs"]
@@ -96,6 +99,9 @@ mod kept;
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod loader;
 #[path = "../src/log.rs"]
 mod log;
 #[path = "../src/placed.rs"]
@@ -137,6 +143,9 @@ mod shared;
 mod signals;
 #[path = "../src/sleep.rs"]
 mod sleep;
+#[path = "../src/slips.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
 #[path = "../src/strip.rs"]
@@ -154,10 +163,9 @@ mod usb;
 #[path = "../src/watch.rs"]
 mod watch;
 
-use areas::{Found, Work};
 use arena::Arena;
 use board::Board;
-use display::Display;
+use in_flash::{InFlash, in_flash};
 use keys::Keys;
 use placed::Placed;
 use platform::ending;
@@ -166,13 +174,12 @@ use ports::{
     files::{Desks, OwnDesk},
     machine::{self, Machine},
     store::{self, Store},
-    update::{Updates, look_back},
+    update::Updates,
 };
-use rooms::Rooms;
 use shared::Shared;
 use trial::Trial;
 
-type System = areas::System<Rooms>;
+type System = areas::System<InFlash>;
 
 /// In milliseconds.
 const LOOKS: u64 = 10;
@@ -287,7 +294,7 @@ async fn begin(parts: Parts) {
     let Parts { shared, card, identity, mailbox, display, keys } = parts;
     let panel = identity.panel;
     let (keeper, store, arena) = (keeper(card, shared), the_store(shared), the_arena());
-    let updates = updates(identity, store, keeper, arena, shared);
+    let (updates, machine) = updates(identity, store, keeper, arena, shared);
     let desk = desk();
     tasks.spawn(defmt::unwrap!(calendar::run()));
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
@@ -296,12 +303,12 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(bluetooth::run(mailbox, &shared.second_core, &shared.random, shared.bluetooth)));
     tasks.spawn(defmt::unwrap!(store::run(store)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
-    tasks.spawn(defmt::unwrap!(machine::run(updates.machine)));
+    tasks.spawn(defmt::unwrap!(machine::run(machine)));
     tasks.spawn(defmt::unwrap!(ending::run(store, keeper, shared)));
     let Desks { front, device, .. } = platform::card::start(tasks, keeper, &Ticking);
-    tasks.spawn(defmt::unwrap!(hands(desk, updates, front)));
-    let display = defmt::unwrap!(Display::start(display, &shared.display_and_card, panel).await);
-    let seat = Seat { display, shared, keys: Keys::new(keys), keeper, store, arena, device, desk };
+    tasks.spawn(defmt::unwrap!(hands(desk, updates, front, arena)));
+    display::start(display, &shared.display_and_card, panel);
+    let seat = Seat { keys: Keys::new(keys), keeper, store, arena, device, updates, desk };
     tasks.spawn(defmt::unwrap!(interface(seat)));
 }
 
@@ -328,17 +335,30 @@ fn updates(
     keeper: &'static card::Keeper,
     arena: &'static Arena,
     shared: &'static Shared,
-) -> &'static Updates {
-    let own = Own { store, chosen: &NothingChosen };
+) -> (&'static Updates, &'static Machine) {
     let machine: &Machine =
         defmt::unwrap!(singleton!(: Machine = Machine::new(identity, store, keeper, shared.bluetooth, arena, shared)));
-    defmt::unwrap!(singleton!(: Updates = Updates { machine, arena, parts: &[], own }))
+    let own = Own { store, chosen: &Settled };
+    (defmt::unwrap!(singleton!(: Updates = Updates::new(machine, own, arena, &[]))), machine)
+}
+
+/// Nobody sets anything while this runs, so the store has all of it.
+struct Settled;
+
+impl Chosen for Settled {
+    fn keep_now(&self) {}
+
+    fn poll_kept(&self, _: &mut Context<'_>) -> Poll<()> {
+        Poll::Ready(())
+    }
+
+    fn restored(&self) {}
 }
 
 /// Between the one who has the shell and the one who has the card.
 struct Desk {
-    runner: Runner<(), Found, 4>,
-    doing: RefCell<Option<Order<Work>>>,
+    runner: Runner<(), slips::Found, 4>,
+    doing: RefCell<Option<Order<slips::Work>>>,
     ending: Cell<Option<Ending>>,
     /// The size of the last job.
     job: Cell<usize>,
@@ -355,7 +375,7 @@ fn desk() -> &'static Desk {
 }
 
 #[embassy_executor::task]
-async fn hands(desk: &'static Desk, updates: &'static Updates, front: OwnDesk) {
+async fn hands(desk: &'static Desk, updates: &'static Updates, front: OwnDesk, arena: &'static Arena) {
     let mut front = front;
     loop {
         let (running, ()) = desk.runner.next().await;
@@ -363,7 +383,7 @@ async fn hands(desk: &'static Desk, updates: &'static Updates, front: OwnDesk) {
         let ending = Cell::new(Ending::Failed(ProblemCode::Busy));
         let (card, order, running) = (front.card(), &order, &running);
         // As large as the largest work, and only there while one goes on.
-        let placed = Placed::new(updates.arena, || {
+        let placed = Placed::new(arena, || {
             counted(desk, async {
                 ending.set(job(running, order, updates, card).await.unwrap_or(Ending::Stopped));
             })
@@ -381,40 +401,31 @@ fn counted<F: Future>(desk: &Desk, job: F) -> F {
 }
 
 async fn job(
-    running: &Running<'_, (), Found, 4>,
-    order: &Order<Work>,
+    running: &Running<'_, (), slips::Found, 4>,
+    order: &Order<slips::Work>,
     updates: &Updates,
     card: &dyn Card,
 ) -> Option<Ending> {
-    match &order.work {
-        Work::Home(work) => {
+    match (order.work.look::<home::Home>(), order.work.look::<update::Update>()) {
+        (Some(work), _) => {
             let mut found = heapless::Vec::<home::Found, 24>::new();
             let (files, mods) = (&mut Files::new(card), &mut Mods::new(&NoMods));
             let give = &mut |new| _ = found.push(new);
             let done = running.run(&Ticking, || home::run(files, mods, work, &has_screen, give)).await?;
-            let tell = running.tell();
+            let telling = order.work.telling::<home::Home>(running.tell());
+            let tell = Tell::new(&telling);
             for found in found {
                 tell.fact(found).await;
             }
             Some(done.map_or_else(Ending::Failed, |()| Ending::Done))
         }
-        Work::Update(work) => {
+        (_, Some(work)) => {
             let permit = order.permit.as_ref().map(|permit| permit as &dyn Permit);
-            let (asker, tell) = (Asker { permit, program: None }, running.tell::<update::Found>());
+            let telling = order.work.telling::<update::Update>(running.tell());
+            let (asker, tell) = (Asker { permit, program: None }, Tell::new(&telling));
             running.run(&Ticking, || jobs::update::work(work, updates, asker, card, running.stop(), &tell)).await
         }
-    }
-}
-
-impl From<home::Found> for Found {
-    fn from(found: home::Found) -> Self {
-        Self::Home(found)
-    }
-}
-
-impl From<update::Found> for Found {
-    fn from(found: update::Found) -> Self {
-        Self::Update(found)
+        _ => Some(Ending::Failed(ProblemCode::Unsupported)),
     }
 }
 
@@ -448,20 +459,19 @@ impl mods::Shelf for NoMods {
 
 /// What the interface has.
 struct Seat {
-    display: Display,
-    shared: &'static Shared,
     keys: Keys,
     keeper: &'static card::Keeper,
     store: &'static Store,
     arena: &'static Arena,
     device: OwnDesk,
+    updates: &'static Updates,
     desk: &'static Desk,
 }
 
 /// As `src/interface.rs`, without its light, its sounds and its pauses.
 #[embassy_executor::task]
 async fn interface(seat: Seat) {
-    let Seat { mut display, shared, keys, keeper, store, arena, mut device, desk } = seat;
+    let Seat { keys, keeper, store, arena, mut device, updates, desk } = seat;
     let report = Report::open();
     let (mut contacts, mut trial) = (Contacts::default(), Trial::default());
     let shell = shell(arena, keys.closed() & bit(Key::Down) != 0);
@@ -474,7 +484,7 @@ async fn interface(seat: Seat) {
         if let Some(seen) = at_once(listener.next()) {
             let is_first = matches!(seen, Seen::Ready { .. }) && !mem::replace(&mut has_card, true);
             if is_first {
-                _ = look_back(device.card(), store).await;
+                _ = updates.untold(device.card(), store).await;
             }
             shell.sd_card(sd_card(seen));
             if is_first {
@@ -500,7 +510,7 @@ async fn interface(seat: Seat) {
         if shell.is_due()
             && let Some(picture) = shell.picture()
         {
-            defmt::unwrap!(display.show(shared.display_and_card.take().await, picture));
+            display::show(picture).await;
             trial.shows(Instant::now());
         }
         let now = shell.revision();
@@ -533,7 +543,7 @@ fn go_on(desk: &Desk, shell: &mut Shell<System>, last: &mut u32) {
     });
     let Some(order) = next else { return };
     let (number, effect) = (order.number, order.work.effect());
-    let Some(order) = shell.whole(order) else {
+    let Ok(order) = shell.whole(order) else {
         shell.tell(number, Told::Over(Ending::Stopped));
         return;
     };
@@ -556,7 +566,7 @@ fn shell(arena: &'static Arena, was_locked: bool) -> &'static mut Shell<System> 
     settings.home.start = Number::near(i32::MAX);
     // On a busy computer, the script can be slower than any person.
     (settings.display.stays_lit, settings.lock.after) = (StaysLit::Minutes10, LockAfter::Never);
-    let shell = Shell::new_in(place, || System::new(Rooms(arena)), settings);
+    let shell = Shell::new_in(place, || System::new(in_flash(arena)), settings);
     shell.sd_card(SdCard::Reading);
     shell
 }

@@ -40,8 +40,27 @@ const LINKED: [[u32; 2]; 2] = [[0, 0x1000_0000], [0x2001_E008, 0x3004_7018]];
 /// Where the app goes to see that the loader can move it.
 const ELSEWHERE: u32 = 0x2001_E000;
 
-/// The app that is up to no good. It is for the trial in the emulator, and never for a card.
-pub const HOSTILE: &str = "hostile";
+/// The app that is up to no good.
+const HOSTILE: &str = "hostile";
+/// What an example of the firmware opens in the emulator.
+struct Trial {
+    example: &'static str,
+    /// These are only for it, and never for the card of a person.
+    own: &'static [&'static str],
+    /// These are among the ones that a person has.
+    others: &'static [&'static str],
+}
+/// Each gets no more than it opens, because all of it goes into the flash with the example.
+const TRIALS: [Trial; 7] = [
+    Trial { example: "air_test", own: &["radios"], others: &[] },
+    Trial { example: "app_cards_test", own: &["cards", "hostile_cards"], others: &[] },
+    Trial { example: "app_nfc_test", own: &["nfc_hostile", "nfc_own_reader", "nfc_reads"], others: &[] },
+    Trial { example: "app_secrets_test", own: &["locker"], others: &[] },
+    // Of each kind of app one.
+    Trial { example: "app_test", own: &[HOSTILE], others: &["barcode_app", "counter", "qrcode", "tetris"] },
+    Trial { example: "mods_test", own: &[HOSTILE], others: &[] },
+    Trial { example: "wires_test", own: &["greedy", "wires"], others: &[] },
+];
 /// How many functions that are only called through a pointer can be on the stack at a time. A screen goes through two: the
 /// one that it is given to, and the drawing or the row that is in it. Whichever is the deepest one counts this often.
 const SCREEN: u64 = 2;
@@ -88,6 +107,11 @@ impl Workspace {
         self.root.join("target/apps")
     }
 
+    /// The program that a package was made of.
+    pub fn program_of_package(&self, name: &str) -> PathBuf {
+        self.packages_folder().join("at-0").join(name)
+    }
+
     /// Makes the packages of these apps, or of all when none is named.
     pub fn packages(&self, only: &[String]) -> Result<Vec<Package>, Box<dyn Error>> {
         let (part, folder) = (["--features", "every"], self.packages_folder());
@@ -106,12 +130,17 @@ impl Workspace {
         Ok(made)
     }
 
-    /// Makes a folder with only the packages that a trial opens, which are these and [`HOSTILE`].
-    pub fn trial(&self, ids: &[&str]) -> Result<PathBuf, Box<dyn Error>> {
-        let (all, folder) = (self.packages_folder(), self.packages_folder().join("trial"));
-        let hostile = Library { package: PACKAGE, profile: "apps", example: Some(HOSTILE), part: &[], only: &[] };
-        self.packages_of(&hostile, &folder)?;
-        for file in ids.iter().map(|id| format!("{id}.oxi")) {
+    /// Makes a folder with only the packages that this example of the firmware opens. Each example has a folder of its own, so
+    /// that nothing of another one is in it.
+    pub fn trial(&self, example: &str) -> Result<PathBuf, Box<dyn Error>> {
+        let trial = TRIALS.iter().find(|trial| trial.example == example);
+        let trial = trial.ok_or_else(|| format!("no packages are listed for the example {example}"))?;
+        let (all, folder) = (self.packages_folder(), self.packages_folder().join("trial").join(example));
+        for name in trial.own {
+            let own = Library { package: PACKAGE, profile: "apps", example: Some(name), part: &[], only: &[] };
+            self.packages_of(&own, &folder)?;
+        }
+        for file in trial.others.iter().map(|id| format!("{id}.oxi")) {
             write(&folder.join(&file), &fs::read(all.join(&file))?)?;
         }
         Ok(folder)

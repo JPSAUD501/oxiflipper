@@ -75,13 +75,14 @@ pub fn run<B: Blocks, F: Flash>(
         without_files = (!matches!(finish(files.mount()), Err(Error::Gone))).then_some(path);
         end = Ok(End::Ours(Some(problem)));
     }
+    // The update does not fail because nobody can be told how it went.
+    // One that cannot be read has no name, and is still the one that was asked for.
+    let asked = if package.is_none() { named(files, folder).ok().flatten() } else { None };
+    let folder_of = |path: &Path| split_path(path).map_or(0, |(folder, _)| folder.len() + 1);
+    let asked = asked.as_ref().and_then(|path| path.get(..folder_of(path))).unwrap_or_default();
+    let (name, folder) =
+        package.as_ref().map_or(("", asked), |checked: &Checked| (&*checked.package.info, &*checked.folder));
     if end != Ok(End::Ours(None)) {
-        // One that cannot be read has no name, and is still the one that was asked for.
-        let asked = if package.is_none() { named(files, folder).ok().flatten() } else { None };
-        let asked = asked.as_deref().and_then(split_path).map_or("", |(folder, _)| folder);
-        let (name, folder) =
-            package.as_ref().map_or(("", asked), |checked: &Checked| (&*checked.package.info, &*checked.folder));
-        // The update does not fail because nobody can be told how it went.
         _ = remember(files, name, folder, &end, thrown);
     }
     if let Some(path) = without_files {

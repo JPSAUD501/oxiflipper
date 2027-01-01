@@ -24,15 +24,16 @@ use cortex_m::{asm, singleton};
 use defmt_rtt as _;
 use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::select::select;
-use embassy_stm32::{Peri, i2c::Error, interrupt, interrupt::InterruptExt, peripherals::IPCC};
+use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals::IPCC};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
 use embassy_time::{Instant, Timer};
 use heapless::{String, Vec};
-use oxiflipper_app::{Job, Needs, News, Runner, Why};
+use oxiflipper_app::{Job, Needs, News, Runner, Tell, Why};
 use oxiflipper_area_home as home;
 use oxiflipper_area_login as login;
 use oxiflipper_card::{Seen, Step};
 use oxiflipper_design::{Key, Text};
+use oxiflipper_firmware_modules::Marked;
 use oxiflipper_parts::{
     charger::{self, ADDRESS, Change, STATE},
     identity::Panel,
@@ -42,9 +43,10 @@ use oxiflipper_ports::{self as desks, Asking, Desk, KeyDesk, Pool, Sheet, serve}
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_u2f::Hid;
 use oxiflipper_ui::{
-    Arrow, BadCard, Ending, Lets, Order, Permit, SdCard, Settings, Shell, Target, Told,
+    Arrow, BadCard, Cases as _, Ending, Lets, Order, Permit, SdCard, Settings, Shell, Target, Told,
     options::Number,
     settings::{LockAfter, OpensOn, StaysLit},
+    sort,
 };
 use oxiflipper_usb::{By, Gone};
 use panic_probe as _;
@@ -57,7 +59,7 @@ mod areas {
     }
 }
 #[path = "../src/arena.rs"]
-#[expect(dead_code, reason = "nobody reads a file into it here")]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
@@ -92,6 +94,9 @@ mod header;
 #[path = "../src/held.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod held;
+#[path = "trial/in_flash.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod in_flash;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
 #[path = "../src/jobs"]
@@ -106,6 +111,9 @@ mod keys;
 #[path = "../src/light.rs"]
 #[allow(dead_code, reason = "it has no job here")]
 mod light;
+#[path = "../src/loader.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod loader;
 #[path = "../src/log.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod log;
@@ -130,6 +138,7 @@ mod random;
 #[allow(dead_code, reason = "this needs only some of it")]
 mod restart;
 #[path = "../src/rooms.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod rooms;
 #[path = "../src/second_core.rs"]
 #[allow(dead_code, reason = "there is no Bluetooth here")]
@@ -141,10 +150,14 @@ mod secrets;
 #[allow(dead_code, reason = "this needs only some of it")]
 mod semaphore;
 #[path = "../src/shared.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod shared;
 #[path = "../src/sleep.rs"]
 #[allow(dead_code, reason = "this one never sleeps")]
 mod sleep;
+#[path = "../src/slips.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod slips;
 #[path = "../src/speaker.rs"]
 #[allow(dead_code, reason = "it makes no sound here")]
 mod speaker;
@@ -168,23 +181,21 @@ mod wait_room;
 #[allow(dead_code, reason = "nobody watches here")]
 mod watch;
 
-use areas::{Found, Work};
 use arena::{Arena, Block};
 use board::Board;
-use bus::Bus;
-use display::Display;
+use bus::{Bus, Error};
+use in_flash::{InFlash, in_flash};
 use jobs::login::Login;
 use keys::Keys;
 use placed::Placed;
 use platform::cable::{Guest, Role, Stage, Users};
 use ports::{clock::Ticking, key_cable::LoginKey};
-use rooms::Rooms;
 use second_core::{Mailbox, SecondCore};
 use shared::{DisplayAndCard, Shared};
 use turns::Turns;
 use usb::Serial;
 
-type System = areas::System<Rooms>;
+type System = areas::System<InFlash>;
 
 const NAME: Option<&str> = Some("usbmom-1");
 /// What the program on the command line is called, and whoever takes the cable with Right.
@@ -206,7 +217,7 @@ enum Crowd {
 struct Bench {
     users: Users,
     arena: Arena,
-    jobs: Runner<Order<Work>, login::Found, 2>,
+    jobs: Runner<Order<slips::Work>, slips::Found, 2>,
     asking: Asking,
     files: Desk,
     sheet: Sheet,
@@ -354,13 +365,14 @@ async fn work(bench: &'static Bench, login: Login) {
     loop {
         let (running, Order { work, permit, .. }) = bench.jobs.next().await;
         let files = desks::Files::new(&bench.files);
-        let result = match work {
-            Work::Login(work) => {
-                let tell = running.tell::<login::Found>();
-                let work = || login.work(work, permit.as_ref(), files, &Ticking, running.stop(), &tell);
+        let result = match work.look::<login::Login>() {
+            Some(on) => {
+                let telling = work.telling::<login::Login>(running.tell());
+                let tell = Tell::new(&telling);
+                let work = || login.work(*on, permit.as_ref(), files, &Ticking, running.stop(), &tell);
                 running.run(&Ticking, work).await.unwrap_or(Ok(()))
             }
-            _ => Err(ProblemCode::Unsupported),
+            None => Err(ProblemCode::Unsupported),
         };
         bench.problem.set(result.err());
     }
@@ -445,7 +457,7 @@ impl Console {
 #[embassy_executor::task]
 async fn interface(bench: &'static Bench, keeper: &'static card::Keeper, console: &'static Console, wires: Wires) {
     let Wires { display, panel, bus, keys } = wires;
-    let mut display = defmt::unwrap!(Display::start(display, bus, panel).await);
+    display::start(display, bus, panel);
     let keys = Keys::new(keys);
     let mut contacts = Contacts::default();
     let mut cards = defmt::unwrap!(keeper.listen());
@@ -484,7 +496,7 @@ async fn interface(bench: &'static Bench, keeper: &'static card::Keeper, console
         if shell.is_due()
             && let Some(picture) = shell.picture()
         {
-            defmt::unwrap!(display.show(bus.take().await, picture));
+            display::show(picture).await;
         }
     }
 }
@@ -494,8 +506,9 @@ fn go_on(bench: &Bench, shell: &mut Shell<System>, last: &mut u32) {
     while let Poll::Ready((number, news)) = bench.jobs.poll_news(&mut Context::from_waker(Waker::noop())) {
         match news {
             News::Fact(found) => {
-                let is_question = matches!(found, login::Found::Asks(_));
-                shell.tell(number, Told::Found(Found::Login(found)));
+                let is_question = matches!(&found, slips::Found::Of(fact)
+                    if matches!(Marked::look::<login::Login, sort::Found>(fact.seen()), Some(login::Found::Asks(_))));
+                shell.tell(number, Told::Found(found));
                 if is_question {
                     bench.asking.seen();
                 }
@@ -530,19 +543,21 @@ fn go_on(bench: &Bench, shell: &mut Shell<System>, last: &mut u32) {
     });
     if let Some(order) = next {
         let number = order.number;
-        let Some(order) = shell.whole(order) else {
+        let Ok(order) = shell.whole(order) else {
             shell.tell(number, Told::Over(Ending::Stopped));
             return;
         };
         // It looks for its rows each time that it is on, and has none here.
-        if let Work::Home(work) = &order.work {
+        if let Some(work) = order.work.look::<home::Home>() {
             let is_first_start = matches!(work, home::Work::Things);
             let found = if is_first_start { home::Found::Things(false) } else { home::Found::Count(0) };
-            shell.tell(number, Told::Found(Found::Home(found)));
+            if let Some(found) = order.work.found::<home::Home>(found) {
+                shell.tell(number, Told::Found(found));
+            }
             shell.tell(number, Told::Over(Ending::Done));
             return;
         }
-        bench.is_key.set(matches!(order.work, Work::Login(_)));
+        bench.is_key.set(order.work.look::<login::Login>().is_some());
         if bench.is_key.get() {
             bench.least.set(bench.arena.free());
         }
@@ -562,7 +577,7 @@ fn shell(arena: &'static Arena) -> &'static mut Shell<System> {
     (settings.home.opens_on, settings.home.knows_arrows) = (OpensOn::Dolphin, true);
     // On a busy computer, the script can be slower than any person.
     (settings.display.stays_lit, settings.lock.after) = (StaysLit::Minutes10, LockAfter::Never);
-    let shell = Shell::new_in(place, || System::new(Rooms(arena)), settings);
+    let shell = Shell::new_in(place, || System::new(in_flash(arena)), settings);
     let up = Arrow { key: Key::Up, is_held: false };
     shell.home.arrows.bring(up, Some(Target::Place(Text::of("login"))));
     shell

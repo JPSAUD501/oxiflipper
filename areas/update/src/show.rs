@@ -18,7 +18,7 @@ use oxiflipper_update::{Reason, Step};
 use oxiflipper_updating::{CHECKING, INSTALLING, SAFE_TO_STOP, draw_on, draw_scene, time_left, time_needed};
 
 use crate::{
-    Before, BeforePages, COPY, Group, Item, Names, Recovery, Screen, Slide, Trouble, Update, draw, packages,
+    Before, BeforePages, COPY, Item, Names, Recovery, Screen, Slide, Trouble, Update, draw, packages,
     words::{self, *},
 };
 
@@ -30,17 +30,8 @@ fn message<'a>(picture: Picture<'a>, heading: &'a str, body: &'a str) -> Content
 }
 
 impl Update {
-    pub(crate) fn draw(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        match self.group() {
-            Group::Look => self.draw_look(to, sight),
-            Group::Install => self.draw_install(to, sight),
-            Group::Restore => self.draw_restore(to, sight),
-            Group::Repair => self.draw_repair(to, sight),
-        }
-    }
-
-    /// The screens of [`Group::Look`].
-    pub fn draw_look(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    /// The screens of [`Look`](crate::Group::Look).
+    pub(crate) fn draw_look(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let (say, language) = (|words: Both| sight.say(words), sight.language());
         let title = say(UPDATE);
         let stop = Some(say(common::STOP));
@@ -161,65 +152,29 @@ impl Update {
                 let list = List { count: self.rows(), selected: *selected, row: &row, empty: Some(empty) };
                 to.view("versions", &View::new(say(VERSIONS), Content::List(list)));
             }
-            Screen::Backups { is_there: false, .. } => {
-                let content = Content::Loading(say(common::OPENING));
-                to.view("backup", &View { back: stop, ..View::new(say(BACKUP), content) });
-            }
-            Screen::Backups { backups, selected, .. } => {
-                let row = |at: usize, give: &mut dyn FnMut(Row<'_>)| {
-                    let Some(at) = at.checked_sub(1) else {
-                        return give(Row::of(Action::press(say(SAVE_NOW)).commits()));
-                    };
-                    let Some(name) = backups.get(at) else { return give(Row::fact(say(common::NOT_ALL), "")) };
-                    let (name, number) = (copy(name, language), number_of(name));
-                    let name = name.as_str().strip_suffix(number).map_or(name.as_str(), str::trim_end);
-                    let row = Row::new(Name(name), Action::press(say(RESTORE)));
-                    // What tells two copies of one day apart is never what a narrow display leaves out.
-                    let digits = number.trim_matches(['(', ')']);
-                    give(if number.is_empty() { row } else { row.detail(Detail::Text(Name(digits).into())) });
-                };
-                let list = List { count: self.rows(), selected: *selected, row: &row, empty: None };
-                to.view("backup", &View::new(say(BACKUP), Content::List(list)));
-            }
-            Screen::Save { .. } => {
-                to.view("backup.saving", &View { back: stop, ..View::new(say(BACKUP), Content::Loading(say(SAVING))) });
-            }
-            Screen::Saved => {
-                let content = message(Picture::Icon(Icon::Check), say(SAVED), say(IN_BACKUP));
-                to.view("backup.saved", &View { action: close, ..View::new(say(BACKUP), content) });
-            }
-            Screen::Unsaved => {
-                let content = message(Picture::Icon(Icon::Warning), say(NOT_SAVED), say(CHECK_CARD));
-                to.view("backup.not-saved", &View { action: close, ..View::new(say(BACKUP), content) });
-            }
-            Screen::AskRestore { name, selected } => {
-                let answers = [Action::press(say(common::KEEP)), Action::press(say(RESTORE)).commits()];
-                let copy = copy(name.as_str(), language);
-                let question = Question {
-                    icon: Icon::Settings,
-                    thing: Name(copy.as_str()),
-                    words: say(SAVED_FIRST),
-                    by: "",
-                    answers: &answers,
-                    selected: *selected,
-                };
-                to.view("backup.restore", &View::new(say(CHANGE_ALL), Content::Question(question)));
-            }
             Screen::Help { scroll } => {
                 to.view("help", &View::new(say(HELP), Content::Page(Page::new(say(HELP_TEXT), scroll))));
+            }
+            Screen::Failed(_) => {
+                let (action, more) = (Some(Action::press(say(common::TRY_AGAIN))), Some(say(common::DETAILS)));
+                let body = words::still_here(self.here(), say(AS_IT_WAS), language);
+                let content = message(Picture::Icon(Icon::Warning), say(NOT_INSTALLED), body.as_str());
+                to.view("failed", &View { action, more, ..View::new("", content) });
+            }
+            Screen::Problem { trouble, scroll, before } => {
+                self.show_problem(to, trouble, scroll, *before, language);
             }
             _ => {}
         }
     }
 
-    /// The screens of [`Group::Install`].
-    pub fn draw_install(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    /// The screens of [`Install`](crate::Group::Install).
+    pub(crate) fn draw_install(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let (say, language) = (|words: Both| sight.say(words), sight.language());
         let package = self.chosen.as_ref();
         let name = package.map_or("", |package| package.name.as_str());
         // Without a title there is room for all that a person wants to know when something went wrong.
         let view = |icon, heading: Both, body: &'static str| View::new("", message(icon, say(heading), body));
-        let close = Some(Action::press(say(CLOSE)));
         let trash = self.trash_key(sight.has(crate::TRASH), sight.card());
         match &self.screen {
             Screen::Unknown { selected } => {
@@ -296,40 +251,59 @@ impl Update {
                 let content = Content::Journey(Journey { heading, body: left.as_str(), percent: rest.bar });
                 to.view("install", &View { drawn: Some(&draw), ..View::new("", content) });
             }
-            Screen::Failed(_) => {
-                let (action, more) = (Some(Action::press(say(common::TRY_AGAIN))), Some(say(common::DETAILS)));
-                let body = words::still_here(self.here(), say(AS_IT_WAS), language);
-                let content = message(Picture::Icon(Icon::Warning), say(NOT_INSTALLED), body.as_str());
-                to.view("failed", &View { action, more, ..View::new("", content) });
-            }
-            Screen::Problem { trouble, scroll, before } => {
-                self.show_problem(to, trouble, scroll, *before, language);
-            }
-            Screen::Recovery(Recovery::Chip) => {
-                let content = message(Picture::Icon(Icon::Usb), say(CONNECT), say(TO_LEAVE));
-                to.view("computer", &View::new(say(FROM_COMPUTER), content));
-            }
-            Screen::Recovery(Recovery::Ours) => {
-                let content = message(Picture::Icon(Icon::Tools), say(BLUE_LIGHT), say(RECOVERY_KEYS));
-                to.view("recovery", &View::new(say(RECOVERY), content));
-            }
-            Screen::NotRestarted(which) => {
-                let (name, title) = match which {
-                    Recovery::Chip => ("computer.failed", FROM_COMPUTER),
-                    Recovery::Ours => ("recovery.failed", RECOVERY),
-                };
-                let content = message(Picture::Icon(Icon::Warning), say(DID_NOT_START), say(NOTHING_CHANGED));
-                to.view(name, &View { action: close, ..View::new(say(title), content) });
-            }
             _ => {}
         }
     }
 
-    /// The screens of [`Group::Restore`].
-    pub fn draw_restore(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        let say = |words: Both| sight.say(words);
-        let close = Some(Action::press(say(CLOSE)));
+    /// The screens of [`Backup`](crate::Group::Backup).
+    pub(crate) fn draw_backup(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+        let (say, language) = (|words: Both| sight.say(words), sight.language());
+        let (stop, close) = (Some(say(common::STOP)), Some(Action::press(say(CLOSE))));
         match &self.screen {
+            Screen::Backups { is_there: false, .. } => {
+                let content = Content::Loading(say(common::OPENING));
+                to.view("backup", &View { back: stop, ..View::new(say(BACKUP), content) });
+            }
+            Screen::Backups { backups, selected, .. } => {
+                let row = |at: usize, give: &mut dyn FnMut(Row<'_>)| {
+                    let Some(at) = at.checked_sub(1) else {
+                        return give(Row::of(Action::press(say(SAVE_NOW)).commits()));
+                    };
+                    let Some(name) = backups.get(at) else { return give(Row::fact(say(common::NOT_ALL), "")) };
+                    let (name, number) = (copy(name, language), number_of(name));
+                    let name = name.as_str().strip_suffix(number).map_or(name.as_str(), str::trim_end);
+                    let row = Row::new(Name(name), Action::press(say(RESTORE)));
+                    // What tells two copies of one day apart is never what a narrow display leaves out.
+                    let digits = number.trim_matches(['(', ')']);
+                    give(if number.is_empty() { row } else { row.detail(Detail::Text(Name(digits).into())) });
+                };
+                let list = List { count: self.rows(), selected: *selected, row: &row, empty: None };
+                to.view("backup", &View::new(say(BACKUP), Content::List(list)));
+            }
+            Screen::Save { .. } => {
+                to.view("backup.saving", &View { back: stop, ..View::new(say(BACKUP), Content::Loading(say(SAVING))) });
+            }
+            Screen::Saved => {
+                let content = message(Picture::Icon(Icon::Check), say(SAVED), say(IN_BACKUP));
+                to.view("backup.saved", &View { action: close, ..View::new(say(BACKUP), content) });
+            }
+            Screen::Unsaved => {
+                let content = message(Picture::Icon(Icon::Warning), say(NOT_SAVED), say(CHECK_CARD));
+                to.view("backup.not-saved", &View { action: close, ..View::new(say(BACKUP), content) });
+            }
+            Screen::AskRestore { name, selected } => {
+                let answers = [Action::press(say(common::KEEP)), Action::press(say(RESTORE)).commits()];
+                let copy = copy(name.as_str(), language);
+                let question = Question {
+                    icon: Icon::Settings,
+                    thing: Name(copy.as_str()),
+                    words: say(SAVED_FIRST),
+                    by: "",
+                    answers: &answers,
+                    selected: *selected,
+                };
+                to.view("backup.restore", &View::new(say(CHANGE_ALL), Content::Question(question)));
+            }
             Screen::Restore { .. } => {
                 let progress = Some(Progress::Unknown);
                 let (picture, heading) = (Picture::Icon(Icon::Settings), say(RESTORING));
@@ -354,8 +328,8 @@ impl Update {
         }
     }
 
-    /// The screens of [`Group::Repair`].
-    pub fn draw_repair(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    /// The screens of [`Repair`](crate::Group::Repair).
+    pub(crate) fn draw_repair(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let (say, language) = (|words: Both| sight.say(words), sight.language());
         let stop = Some(say(common::STOP));
         let close = Some(Action::press(say(CLOSE)));
@@ -412,6 +386,22 @@ impl Update {
                 };
                 let content = message(Picture::Icon(Icon::Warning), heading, body);
                 to.view("repair.failed", &View { action: close, ..View::new(say(REPAIR_FILES), content) });
+            }
+            Screen::Recovery(Recovery::Chip) => {
+                let content = message(Picture::Icon(Icon::Usb), say(CONNECT), say(TO_LEAVE));
+                to.view("computer", &View::new(say(FROM_COMPUTER), content));
+            }
+            Screen::Recovery(Recovery::Ours) => {
+                let content = message(Picture::Icon(Icon::Tools), say(BLUE_LIGHT), say(RECOVERY_KEYS));
+                to.view("recovery", &View::new(say(RECOVERY), content));
+            }
+            Screen::NotRestarted(which) => {
+                let (name, title) = match which {
+                    Recovery::Chip => ("computer.failed", FROM_COMPUTER),
+                    Recovery::Ours => ("recovery.failed", RECOVERY),
+                };
+                let content = message(Picture::Icon(Icon::Warning), say(DID_NOT_START), say(NOTHING_CHANGED));
+                to.view(name, &View { action: close, ..View::new(say(title), content) });
             }
             _ => {}
         }

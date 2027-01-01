@@ -32,7 +32,7 @@ use oxiflipper_kit::{
 };
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
-use oxiflipper_sandbox::{Cage, End, Fault, Guest, Home, Left, NoDrivers, Now, Screen, Slots};
+use oxiflipper_sandbox::{Cage, Drivers, End, Fault, Guest, Home, Left, NoDrivers, Now, Screen, Slots};
 use oxiflipper_storage::Storage;
 
 #[path = "guest/nfc.rs"]
@@ -139,7 +139,7 @@ fn offers(action: Action<'static>) -> Step {
 }
 
 /// The person presses what OK does.
-const OK: Event<'static> = Event::Touch { touch: Touch::Release(Key::Ok), is_ok: true };
+const OK: Event<'static> = Event::Touch { touch: Touch::Press(Key::Ok), is_ok: true };
 
 /// A page with a word, and nothing else that a screen can have.
 fn screen() -> Vec<u8> {
@@ -471,6 +471,41 @@ fn a_right_opens_the_rest_of_the_card() {
     assert_eq!(room.device.card.file("nfc/old.txt"), Some(b"before".to_vec()));
 }
 
+/// Who has these can say that they are the phone of the person.
+#[test]
+fn no_right_opens_the_pairings() {
+    let room = Room::new();
+    room.device.card.put(".int/.bt.keys", b"keys");
+    room.device.card.put("apps_data/hid_ble/.bt_hid.keys", b"keys");
+    room.device.card.put("apps_data/mine/.bt_serial.keys", b"keys");
+    let screen = Screen::new();
+    let rights = Rights::NONE.with(Right::AllFiles).with(Right::Write);
+    let names = [
+        "/ext/.int/.bt.keys",
+        "/ext/INT~1/BT~1.KEY",
+        "/ext/apps_data/hid_ble/.bt_hid.keys",
+        "/ext/apps_data/hid_ble/BT_HID~1.KEY",
+        "/ext/apps_data/bad_kb/.BT_HID.Keys.bad",
+        ".bt_serial.keys",
+    ];
+    for name in names {
+        let refused = |what, then| hears(what, Err(Trouble::NotAllowed), then);
+        let steps = vec![
+            asks(Request::Read { name, from: 0, most: 16 }),
+            refused("read", asks(Request::Rename { name, to: "mine.txt" })),
+            refused("rename", asks(Request::Rename { name: "old.txt", to: name })),
+            refused("put there", says(Did::Stay, None)),
+        ];
+        let mut home = room.home_with(rights);
+        if name.starts_with('/') {
+            home.choose(&Line::of(name));
+        }
+        let end = room.run(Guest::new(script(steps), home, Mute, Mute, &screen).tell(Event::Wake, NOW, |_| ()));
+        assert_eq!(end, Ok(()), "{name}");
+    }
+    assert_eq!(room.device.card.file(".int/.bt.keys"), Some(b"keys".to_vec()));
+}
+
 #[test]
 fn a_large_file_is_changed_in_its_place_and_at_its_end() {
     let room = Room::new();
@@ -690,12 +725,8 @@ fn a_file_that_is_half_saved_is_never_there() {
     for pieces in 0..2 {
         let mut steps = vec![save()];
         steps.extend((0..pieces).map(|_| go_on(asks(Request::Piece(b"after")))));
-        steps.push(go_on(Box::new(|desk, _| left(Call::Fail, write(desk, |to| to.raw(b"app.rs:7"))))));
-        let screen = Screen::new();
-        let end = room.run(Guest::new(script(steps), room.home(), Mute, Mute, &screen).tell(Event::Wake, NOW, |_| ()));
-        let mut place = String::new();
-        screen.place(&mut |text| place.push_str(text));
-        assert_eq!((end, place.as_str()), (Err(End::Failed), "app.rs:7"));
+        steps.push(go_on(Box::new(|_, _| left(Call::Fail, 0x1a2c))));
+        assert_eq!(room.play(steps), Err(End::Failed(0x1a2c)));
         assert_eq!(room.device.card.file("apps_data/mine/old.txt"), Some(b"before".to_vec()));
     }
     let whole = vec![
@@ -720,7 +751,7 @@ fn a_length_or_a_call_that_no_app_has_ends_it() {
         of(1, REQUEST as u32 + 1),
         of(1, u32::MAX),
         of(1, 0),
-        of(3, 0),
+        of(4, 0),
         of(u32::MAX, 0),
         asks(Request::Piece(b"that nobody waits for")),
         asks(Request::Keep),
@@ -837,7 +868,7 @@ fn an_app_gives_strokes_and_its_screen_stays() {
     });
 }
 
-/// Without a driver a call has its answer too, and one that is no role is not one to go on from.
+/// A call that nobody can do has its answer too. One that is no role is not one to go on from where somebody reads it.
 #[test]
 fn the_hardware_answers_and_the_app_goes_on() {
     let room = Room::new();
@@ -857,14 +888,18 @@ fn the_hardware_answers_and_the_app_goes_on() {
             left(Call::Ask, length)
         })
     };
-    let all = Rights::NONE.with(Right::Accessory);
-    let play = |steps| {
+    /// It has all of them, and does nothing with any.
+    struct Idle;
+    impl Drivers for Idle {}
+    fn play(room: &Room, steps: Vec<Step>, drivers: impl Drivers) -> Result<(), End> {
         let screen = Screen::new();
+        let all = Rights::NONE.with(Right::Accessory);
         let guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen);
-        room.run(guest.with_drivers(NoDrivers, all, all).tell(Event::Wake, NOW, |_| ()))
-    };
-    let steps = vec![ask(OnBluetooth::Forget), refused(ask(OnBluetooth::Forget)), refused(says(Did::Stay, None))];
-    assert_eq!(play(steps), Ok(()));
+        room.run(guest.with_drivers(drivers, all, all).tell(Event::Wake, NOW, |_| ()))
+    }
+    let steps = || vec![ask(OnBluetooth::Forget), refused(ask(OnBluetooth::Forget)), refused(says(Did::Stay, None))];
+    assert_eq!(play(&room, steps(), NoDrivers), Ok(()));
+    assert_eq!(play(&room, steps(), Idle), Ok(()));
     let bad = Box::new(|desk: &mut [u8], _| {
         let length = write(desk, |to| {
             to.put(Request::Bluetooth(Rest::FOLLOWS));
@@ -873,7 +908,7 @@ fn the_hardware_answers_and_the_app_goes_on() {
         });
         left(Call::Ask, length)
     });
-    assert_eq!(play(vec![ask(OnBluetooth::Forget), refused(bad)]), Err(End::Nonsense));
+    assert_eq!(play(&room, vec![ask(OnBluetooth::Forget), refused(bad)], Idle), Err(End::Nonsense));
 }
 
 /// Writes down what gets into the log, up to what matters.
@@ -916,16 +951,13 @@ impl kit::Device for Book<'_> {
 fn the_log_has_what_an_app_says_in_one_line_and_why_it_ended() {
     let room = Room::new();
     let says = |level, text| asks(Request::Log { level, text });
-    let fails: Step = Box::new(|desk, _| {
-        let length = write(desk, |to| to.raw(b"src/lib.rs:7"));
-        left(Call::Fail, length)
-    });
+    let fails: Step = Box::new(|_, _| left(Call::Fail, 0x1a2c));
     let steps = vec![says(LogLevel::Info, "one\r\n\x1b[31mtwo"), says(LogLevel::Debug, "too much"), fails];
     let (log, screen) = (RefCell::new(Vec::new()), Screen::new());
     let mut guest = Guest::new(script(steps), room.home(), Mute, Book(&log), &screen);
-    assert_eq!(room.run(guest.tell(Event::Wake, NOW, |_| ())), Err(End::Failed));
+    assert_eq!(room.run(guest.tell(Event::Wake, NOW, |_| ())), Err(End::Failed(0x1a2c)));
     drop(guest);
-    let expected = [(LogLevel::Info, "one   [31mtwo"), (LogLevel::Error, "It failed at src/lib.rs:7")];
+    let expected = [(LogLevel::Info, "one   [31mtwo"), (LogLevel::Error, "It failed at 0x1a2c")];
     assert_eq!(log.into_inner(), expected.map(|(level, text)| (level, text.to_owned())));
 }
 

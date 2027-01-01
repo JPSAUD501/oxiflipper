@@ -84,8 +84,8 @@ async fn works(room: &Room) {
         let (running, Todo { work, permit }) = room.jobs.next().await;
         let (stop, tell) = (running.stop(), running.tell::<look::Found>());
         let mut files = Files::new(&room.desks[0]);
-        let (backlight, wardrobe) = (&room.device.backlight, &room.wardrobe);
-        let tools = Tools { files: &mut files, bench: &mut bench, backlight, wardrobe };
+        let (backlight, fitting) = (&room.device.backlight, room.wardrobe.fitting());
+        let tools = Tools { files: &mut files, bench: &mut bench, backlight, fitting };
         let job = || stop.race(|| look::work(&work, permit.as_ref(), tools, &tell));
         let ended = running.run(&room.device.clock, job).await;
         room.ended.set(ended.and_then(Result::ok));
@@ -330,7 +330,8 @@ fn a_theme_that_does_not_get_to_the_screens_says_why() {
     stage.press(&[Key::Down, Key::Ok]);
     assert_eq!((stage.device.screen().as_str(), stage.theme()), ("look.theme.failed", ""));
     room.device.theme_pages.restart();
-    stage.press(&[Key::Ok]);
+    // The first one says that it was understood, and the second asks for the same theme again.
+    stage.press(&[Key::Ok, Key::Ok]);
     assert_eq!((stage.device.screen().as_str(), stage.folder()), ("look.themes", Some(81)));
 
     // Somebody else changed the prepared file, and that makes no sense. It is made again.

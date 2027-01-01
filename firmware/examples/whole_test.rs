@@ -30,6 +30,7 @@ use oxiflipper_services::{
     calendar::{Stamp, seconds},
 };
 use oxiflipper_storage::{Error, Info};
+use oxiflipper_ui::{self as ui, Erased, LockRecord};
 use oxiflipper_whole::{Kind, Wiped};
 
 #[path = "../src/areas.rs"]
@@ -39,6 +40,7 @@ mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/beside.rs"]
+#[allow(unused_imports, reason = "it has no shell in there")]
 mod beside;
 #[path = "../src/bluetooth.rs"]
 mod bluetooth;
@@ -80,6 +82,8 @@ mod kept;
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+mod loader;
 #[path = "../src/log.rs"]
 mod log;
 #[path = "../src/placed.rs"]
@@ -110,10 +114,14 @@ mod shared;
 mod signals;
 #[path = "../src/sleep.rs"]
 mod sleep;
+#[path = "../src/slips.rs"]
+mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
 #[path = "../src/strip.rs"]
 mod strip;
+#[path = "../src/tasks.rs"]
+mod tasks;
 #[path = "../src/time.rs"]
 mod time;
 #[path = "../src/trial.rs"]
@@ -313,7 +321,7 @@ async fn walk(tasks: Spawner, shared: &'static Shared, store: &'static Store, ma
             card(&whole).await;
             let saved = Files::new(front.card()).stat(path("slow.txt")).await;
             report.same("the file of that job is whole", saved.map(|info| info.size), Ok(WHOLE as u64));
-            report.check("nothing was erased", ending::wiped().is_none());
+            report.check("nothing was erased", is_whole());
             let took = report.since_the_end();
             report.check("it took no longer than it needed", took <= 5);
 
@@ -335,9 +343,13 @@ async fn walk(tasks: Spawner, shared: &'static Shared, store: &'static Store, ma
             _ = whole.erase(&Yes, Erase::Everything, &mut |_, _| {}).await;
         }
         4 => {
-            let wiped = ending::wiped();
-            report.same("everything was erased", wiped, Some(Wiped::Whole));
-            report.check("and that is told once", ending::wiped().is_none());
+            let mut record = [0; LockRecord::SIZE];
+            let found = store.find_lock(&mut record).ok().flatten();
+            let record = found.and_then(|length| LockRecord::from_bytes(&record[..length]).ok());
+            let is_open = record.is_some_and(|record| record.code.is_none() && !record.is_locked);
+            report.check("the device is open", is_open);
+            report.same("everything was erased", record.map(|record| record.erase), Some(ui::Erase::Over(Erased::All)));
+            report.check("nothing was left halfway", is_whole());
             let mut setting = [0; 128];
             let length = store.read(&SETTINGS, &mut setting).unwrap_or_default();
             report.check("no setting is left, and those of a card do not come", &setting[..length] == AFTER_RESET);
@@ -350,6 +362,11 @@ async fn walk(tasks: Spawner, shared: &'static Shared, store: &'static Store, ma
         starts => report.say(format_args!("BAD it started {starts} times")),
     }
     pending().await
+}
+
+/// No erase was cut.
+fn is_whole() -> bool {
+    Wiped::read(calendar::kept(Wiped::WORD)).is_none()
 }
 
 async fn card(whole: &Whole<'_>) -> Option<CardFacts> {

@@ -37,7 +37,7 @@ use embassy_stm32::{
     pac::{self, gpio::vals::Pupdr},
 };
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_app::{End, Job, News, Runner, Why};
+use oxiflipper_app::{End, Job, News, Runner, Tell, Why};
 use oxiflipper_area_home as home;
 use oxiflipper_area_pins::{self as area, Listen, Parts, WiredParts, keep_five_volts, perform, perform_wired};
 use oxiflipper_card::Seen;
@@ -86,12 +86,18 @@ mod gauge;
 mod header;
 #[path = "../src/held.rs"]
 mod held;
+#[path = "trial/in_flash.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod in_flash;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
 #[path = "../src/keys.rs"]
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod loader;
 #[path = "../src/log.rs"]
 mod log;
 #[path = "../src/placed.rs"]
@@ -123,6 +129,7 @@ mod random;
 #[path = "../src/restart.rs"]
 mod restart;
 #[path = "../src/rooms.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod rooms;
 #[path = "../src/second_core.rs"]
 mod second_core;
@@ -131,11 +138,15 @@ mod secrets;
 #[path = "../src/semaphore.rs"]
 mod semaphore;
 #[path = "../src/shared.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod shared;
 #[path = "../src/signals/mod.rs"]
 mod signals;
 #[path = "../src/sleep.rs"]
 mod sleep;
+#[path = "../src/slips.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
 #[path = "../src/strip.rs"]
@@ -157,6 +168,7 @@ use header::{
     owner::{Ask, Brings, Loan, Wish},
     serial::Which,
 };
+use in_flash::{InFlash, in_flash};
 use keys::Keys;
 use placed::Placed;
 use platform::cable::{Claim, Guest, Role, Stage, Users};
@@ -171,7 +183,6 @@ use ports::{
     serial_ear::Ear,
     wires::{self, TwoWires},
 };
-use rooms::Rooms;
 use shared::Shared;
 
 mod catalog {
@@ -181,10 +192,8 @@ mod catalog {
     }
 }
 
-use catalog::{Found, Work};
-
-type System = catalog::System<Rooms>;
-type Held = catalog::Held<Rooms>;
+type System = catalog::System<InFlash>;
+type Held = rooms::Erased<()>;
 
 /// For whoever wants the pins meanwhile. It is on every board like that, in both languages.
 const NAME: &str = "GPIO";
@@ -356,16 +365,14 @@ fn keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
 
 /// A work, on its way to who does it.
 struct Task {
-    order: Order<Work>,
-    /// Whose code does it.
-    part: u8,
+    order: Order<slips::Work>,
     /// What goes on beside the screen has nothing of its area.
     held: Option<Held>,
 }
 
 /// Where the job in front runs, and the switch beside it.
 struct Lane {
-    jobs: Runner<Task, area::Found, 2>,
+    jobs: Runner<Task, slips::Found, 2>,
     /// What the last job had of its area, on the way back.
     held: Cell<Option<(Place, Held)>>,
     /// How the last job ended.
@@ -457,11 +464,12 @@ async fn front(room: &'static Room, desk: OwnDesk, adapter: &'static Adapter<Qui
     let mut bridge = Bridges::new(adapter);
     let Lane { jobs, held: back, ended } = &room.lanes[FRONT];
     loop {
-        let (running, Task { order: Order { work, permit, place, .. }, part, held }) = jobs.next().await;
-        let (Work::Pins(work), Some(Held::Pins(mut held))) = (&work, held) else {
+        let (running, Task { order: Order { work: given, permit, place, .. }, held }) = jobs.next().await;
+        let (Some(work), Some(mut held)) = (given.look::<area::Pins>(), held) else {
             ended.set(Err(ProblemCode::Unsupported));
             continue;
         };
+        let part = given.part().map_or(0, |part| part.part);
         let has = |needs| work.needs().and(needs).is_none();
         let mut bench = if has(Needs::INFRARED) { Some(room.shared.bench.take().await) } else { None };
         let mut speaker = if has(Needs::SPEAKER) { Some(room.shared.speaker.take().await) } else { None };
@@ -472,7 +480,8 @@ async fn front(room: &'static Room, desk: OwnDesk, adapter: &'static Adapter<Qui
             (one, None) | (None, one) => one,
         };
         let permit = permit.as_ref().map(|permit| permit as &dyn Permit);
-        let (stop, tell) = (running.stop(), running.tell());
+        let telling = given.telling::<area::Pins>(running.tell());
+        let (stop, tell) = (running.stop(), Tell::new(&telling));
         let mut power = Given::to_person(room.shared);
         let done = if part == 0 {
             let kept = Kept::new(NAME, brings);
@@ -501,9 +510,10 @@ async fn front(room: &'static Room, desk: OwnDesk, adapter: &'static Adapter<Qui
                 clock: &Ticking,
                 change: &|| None,
             };
-            running.run(&Ticking, || sized(1, perform_wired(work, parts, &mut held, permit, stop, &tell))).await
+            let held = defmt::unwrap!(held.held::<area::Pins>());
+            running.run(&Ticking, || sized(1, perform_wired(work, parts, held, permit, stop, &tell))).await
         };
-        back.set(Some((place, Held::Pins(held))));
+        back.set(Some((place, held)));
         ended.set(done.unwrap_or(Err(ProblemCode::Failed)));
     }
 }
@@ -515,7 +525,8 @@ async fn beside(room: &'static Room) {
     loop {
         let (running, Task { order, .. }) = jobs.next().await;
         let permit = order.permit.as_ref().map(|permit| permit as &dyn Permit);
-        let (stop, tell) = (running.stop(), running.tell());
+        let telling = order.work.telling::<area::Pins>(running.tell());
+        let (stop, tell) = (running.stop(), Tell::new(&telling));
         let mut power = Given::to_person(room.shared);
         let done = running.run(&Ticking, || sized(2, keep_five_volts(&mut power, permit, stop, &Ticking, &tell))).await;
         ended.set(done.unwrap_or(Err(ProblemCode::Failed)));
@@ -530,7 +541,7 @@ fn shell(arena: &'static Arena) -> &'static mut Shell<System> {
     let mut settings = Settings::default();
     settings.lock.after = LockAfter::Never;
     settings.display.stays_lit = StaysLit::Always;
-    Shell::new_in(place(arena), || System::new(Rooms(arena)), settings)
+    Shell::new_in(place(arena), || System::new(in_flash(arena)), settings)
 }
 
 struct Device {
@@ -641,19 +652,20 @@ impl Device {
     }
 
     fn start(&mut self, order: Order<Ticket>) {
-        let part = order.work.part.part;
-        let Some(order) = self.shell.whole(order) else { return };
-        if matches!(order.work, Work::Home(_)) {
+        let (number, effect, needs) = (order.number, order.work.effect(), order.work.needs());
+        let Ok(order) = self.shell.whole(order) else { return };
+        if order.work.look::<home::Home>().is_some() {
             // The first screen has nothing here.
-            self.shell.tell(order.number, Told::Found(Found::Home(home::Found::Count(0))));
+            if let Some(found) = order.work.found::<home::Home>(home::Found::Count(0)) {
+                self.shell.tell(order.number, Told::Found(found));
+            }
             self.shell.tell(order.number, Told::Over(Ending::Done));
             return;
         }
         let lane = if order.beside.is_some() { BESIDE } else { FRONT };
-        let (number, effect, needs) = (order.number, order.work.effect(), order.work.needs());
         self.going[lane] = Some((number, effect));
         let held = if lane == FRONT { self.shell.lend(order.place) } else { None };
-        let job = Job { number, effect, needs, work: Task { order, part, held } };
+        let job = Job { number, effect, needs, work: Task { order, held } };
         defmt::unwrap!(self.room.lanes[lane].jobs.start(job).ok());
     }
 
@@ -661,7 +673,7 @@ impl Device {
         let Lane { jobs, held, ended } = &self.room.lanes[lane];
         while let Poll::Ready((number, news)) = jobs.poll_news(&mut Context::from_waker(Waker::noop())) {
             let told = match news {
-                News::Fact(found) => Told::Found(Found::Pins(found)),
+                News::Fact(found) => Told::Found(found),
                 News::Progress(progress) => Told::Progress { done: progress.done, total: progress.total },
                 News::Ended(End { why, .. }) => {
                     self.going[lane] = None;

@@ -3,29 +3,24 @@
 //! Does what the screens want done, with the ports of the device.
 
 use oxiflipper_app::Tell;
-use oxiflipper_design::Text;
-use oxiflipper_packages::{Asker, OnCard, Place, Ports, is_file};
-use oxiflipper_ports::{Folder, Stop};
+use oxiflipper_packages::{Asker, Ports};
+use oxiflipper_ports::Stop;
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_storage::Error;
-use oxiflipper_ui::{Ending, card_code};
-use oxiflipper_update::{Reason, Workspace, save_settings};
+use oxiflipper_ui::Ending;
+use oxiflipper_update::{Reason, Workspace};
 
 use crate::work::{Found, Work};
 
+mod backup;
 mod install;
 mod look;
 mod repair;
-mod restore;
 
+pub use backup::{keep, restore};
 pub use install::{install, recover, wait_for_cable};
 pub use look::look;
 pub(crate) use repair::MOST_CHANGED;
 pub use repair::repair;
-pub use restore::restore;
-
-/// Where the copies of the settings are.
-const BACKUPS: Folder = Folder::new("backup");
 
 /// Does a work to its end, or until it is told to stop. There is one [`Workspace`], and it is lent for as long as this
 /// goes on. A device that lends it only to who needs it, or that has no room for all of this at once, calls the one that
@@ -39,13 +34,10 @@ pub async fn work(
     tell: &Tell<'_, Found>,
 ) -> Ending {
     match work {
-        Work::Look
-        | Work::Describe { .. }
-        | Work::News { .. }
-        | Work::Last
-        | Work::Page { .. }
-        | Work::Backups
-        | Work::Save { .. } => look(work, ports, asker, stop, tell).await,
+        Work::Look | Work::Describe { .. } | Work::News { .. } | Work::Last | Work::Page { .. } => {
+            look(work, ports, asker, stop, tell).await
+        }
+        Work::Backups | Work::Save { .. } => keep(work, ports, asker, stop, tell).await,
         Work::WaitForCable => wait_for_cable(ports, stop).await,
         Work::Check { .. } | Work::Install { .. } => install(work, ports, asker, space, stop, tell).await,
         Work::Recovery(which) => recover(*which, ports, asker, tell).await,
@@ -64,6 +56,9 @@ async fn until<T, F: Future<Output = Result<T, ProblemCode>>>(
     if work.needs_permit() && asker.permit.is_none() {
         return Err(Ending::Failed(ProblemCode::Refused));
     }
+    // What begins it can hold a lot, and what a future takes with it by value is on the stack once more.
+    let mut begin = Some(begin);
+    let begin = || begin.take().unwrap_or_else(|| unreachable!("it begins once"))();
     match stop.race(begin).await {
         Err(_) => Err(Ending::Stopped),
         Ok(done) => done.map_err(Ending::Failed),
@@ -75,51 +70,6 @@ impl Work {
         use oxiflipper_protocol::oxi::Effect;
         oxiflipper_ui::Work::effect(self) > Effect::Listens
     }
-}
-
-/// Saves the settings, never over a file that is there, and gives where they are.
-async fn save(card: &mut OnCard<'_, '_>, to: Option<&Place>, ports: Ports<'_>) -> Result<(Place, u32), ProblemCode> {
-    let place = match to {
-        Some(place) if is_file(card, place.as_str()).await.map_err(card_code)? => return Err(ProblemCode::Exists),
-        Some(place) => place.clone(),
-        None => {
-            match card.files.make_folder(BACKUPS.itself()).await {
-                Ok(()) | Err(Error::Exists) => {}
-                Err(error) => return Err(card_code(error)),
-            }
-            let now = ports.clock.date();
-            // For a computer that sorts them by name, the date is always in this order. A clock that nobody set gives
-            // none.
-            let day: Text<11> = if now.is_known() {
-                Text::from_format(format_args!("-{:04}-{:02}-{:02}", now.year, now.month, now.day))
-            } else {
-                Text::default()
-            };
-            let day = day.as_str();
-            let mut number = 1;
-            loop {
-                let place = if number == 1 {
-                    Text::from_format(format_args!("backup/settings{day}.tar"))
-                } else {
-                    Text::from_format(format_args!("backup/settings{day} ({number}).tar"))
-                };
-                if !is_file(card, place.as_str()).await.map_err(card_code)? {
-                    break place;
-                }
-                number += 1;
-            }
-        }
-    };
-    ports.own.write(card).await.map_err(card_code)?;
-    let bytes = save_settings(card, place.as_str(), is_private, &mut [0; 512]).await.map_err(code_of)?;
-    Ok((place, u32::try_from(bytes).unwrap_or(u32::MAX)))
-}
-
-/// What of the files of Momentum is never in a copy: the passcode, the keys, the pairings, and the rights of others.
-fn is_private(name: &str) -> bool {
-    const WORDS: [&str; 5] = ["passcode", "lock", "keys", "pairing", "rights"];
-    // Whole words, because a clock has a lock in it.
-    name.split(['.', '_', '-']).any(|part| WORDS.iter().any(|word| part.starts_with(word)))
 }
 
 const fn code_of(reason: Reason) -> ProblemCode {

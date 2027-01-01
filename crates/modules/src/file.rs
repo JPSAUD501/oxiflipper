@@ -2,7 +2,7 @@
 
 use oxiflipper_hash::Sha256;
 
-/// Where the modules are on the card. Each is there by its name, with `.mod` at its end.
+/// Where the modules are on the card. Each is there by its name, which ends with `.mod`.
 pub const FOLDER: &str = "oxiflipper/parts";
 
 /// How a module starts, whatever build it is of.
@@ -56,6 +56,9 @@ pub struct Listed {
     /// Of the whole file, by SHA-256.
     pub hash: [u8; 32],
     pub image: u32,
+    /// How much of the image, from its start, is only there for when something is wrong: its head, and the functions that
+    /// are marked as cold. A panic is where one of them was called from.
+    pub cold: u32,
     pub zeros: u32,
     pub moves: u32,
 }

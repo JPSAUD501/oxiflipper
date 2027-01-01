@@ -101,6 +101,10 @@ impl<'a> Rest<'a> {
     /// Whoever writes the message puts it right after this.
     pub const FOLLOWS: Self = Self(&[]);
 
+    pub(crate) const fn bytes(self) -> &'a [u8] {
+        self.0
+    }
+
     pub fn open<T: Crosses<'a>>(self) -> Result<T, Bad> {
         let mut from = Reader::new(self.0);
         let value = from.take()?;

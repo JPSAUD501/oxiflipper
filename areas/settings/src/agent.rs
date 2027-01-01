@@ -17,7 +17,7 @@ use oxiflipper_protocol::oxi::{
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{
     App, Options as _, Settings as Device, Shell, Stays, Unchanged, Wrong,
-    options::{Counts, Kind, LONGEST, Setting, Unset},
+    options::{Counts, Described as _, Kind, LONGEST, Plain, Setting, Unset},
     settings::{Alarm, Alarms, Days},
 };
 
@@ -283,8 +283,8 @@ fn find<A: App>(shell: &Shell<A>, key: &str, give: &mut dyn FnMut(Reply<'_>)) ->
         let mut each_step = 0;
         let kind = match setting.kind {
             Kind::Switch => SettingsGetResultKind::Switch,
-            Kind::Choice(give) => {
-                for (at, (choice, _)) in (0..).map_while(give).enumerate() {
+            Kind::Choice(names) => {
+                for (at, (choice, _)) in names.iter().enumerate() {
                     let _ = write!(choices, "{}{choice}", if at > 0 { " " } else { "" });
                 }
                 SettingsGetResultKind::Choice
@@ -368,24 +368,14 @@ fn set<A: App>(shell: &mut Shell<A>, key: &str, to: Option<&str>) -> Result<(), 
 
 /// Changes the alarms as a program changes any setting, so the display shows that one did.
 fn keep<A: App>(shell: &mut Shell<A>, alarms: &Alarms) -> Result<(), ProblemCode> {
-    type Kept = [(&'static str, Text<12>); Alarms::MOST];
-    let kept = |alarms: &Alarms| {
-        let mut kept: Kept = core::array::from_fn(|_| Default::default());
-        let mut places = kept.iter_mut();
-        alarms.each(&mut |setting| {
-            if let Some(place) = places.next() {
-                *place = (setting.key, Text::of(setting.now));
-            }
-        });
-        kept
-    };
-    let before = kept(&shell.settings.alarms);
     let mut is_changed = false;
-    for ((key, after), (_, before)) in kept(alarms).iter().zip(&before) {
-        if after != before {
-            set(shell, Key::from_format(format_args!("{ALARMS}.{key}")).as_str(), Some(after.as_str()))?;
-            is_changed = true;
-        }
+    for (at, row) in Alarms::TABLE.rows.iter().enumerate() {
+        let is_new = |after: &Plain<'_>| shell.settings.alarms.value(at) != Some(*after);
+        let Some(after) = alarms.value(at).filter(is_new) else { continue };
+        let mut text = Text::<12>::default();
+        row.kind.say(after, &mut |after| text = Text::of(after));
+        set(shell, Key::from_format(format_args!("{ALARMS}.{}", row.key)).as_str(), Some(text.as_str()))?;
+        is_changed = true;
     }
     if is_changed {
         // One that only went to another place is still put off.

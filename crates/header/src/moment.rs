@@ -25,4 +25,10 @@ impl Moment {
         let rounds = (about + (1 << 31)).saturating_sub(beats) >> 32;
         (rounds << 32) + beats
     }
+
+    /// The moment not long before this one when the beats were at that.
+    pub const fn back_at(self, beats: u32) -> Self {
+        let passed = self.beats.wrapping_sub(beats) as u128 * TICKS / BEATS;
+        Self { ticks: self.ticks.saturating_sub(passed as u64), beats }
+    }
 }

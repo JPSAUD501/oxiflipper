@@ -53,8 +53,10 @@ pub struct Shaken {
     pub until: u32,
 }
 
-/// A device that does nothing, and whose random bytes are the same each time, for a test that calls the inside of an app
-/// and not the app on a stage.
+const OWN_KEY: [u8; 32] = [0x5A; 32];
+
+/// A device that does nothing, whose random bytes are the same each time and which has no key in its chip, for a test that
+/// calls the inside of an app and not the app on a stage.
 pub struct Still;
 
 impl Default for Body {
@@ -88,7 +90,7 @@ impl Body {
             fits: 2005,
             health: 95,
         });
-        let (own_key, slots) = (Some([0x5A; 32]), BTreeMap::new());
+        let (own_key, slots) = (Some(OWN_KEY), BTreeMap::new());
         Self {
             battery,
             units,
@@ -298,5 +300,14 @@ impl Device for Still {
 
     fn micros(&mut self) -> u32 {
         0
+    }
+
+    fn own_key(&mut self) -> Result<[u8; 32], NoKey> {
+        Ok(OWN_KEY)
+    }
+
+    fn use_slot(&mut self, _slot: u8, _crypt: Crypt, _start: &Block, blocks: &mut [Block]) -> Result<(), NoKey> {
+        blocks.fill(Block::default());
+        Err(NoKey::Empty)
     }
 }

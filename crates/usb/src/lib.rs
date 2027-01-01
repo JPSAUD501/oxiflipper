@@ -5,8 +5,11 @@
 //! [`Serial`] is one port or two, for the command line, for agents and for the bridge to a UART. [`Keyboard`] is also a
 //! mouse and media keys. [`SecurityKey`] is for logins, [`Disk`] is an image file, and [`CardReader`] has a smart card that
 //! is a program. What `oxiflipper-ports` asks of the last two is here too: [`Lender`] is the port of whoever lends a file
-//! to the computer, and [`CardPort`] the one of a card. Each starts from the hardware's driver and a [`Room`], and gives a [`Device`] that somebody has to run
-//! while the role lasts. Without any of them the computer sees nothing.
+//! to the computer, and [`CardPort`] the one of a card. Each starts from the hardware's driver and a [`Room`], and gives a
+//! [`Device`] that somebody has to run while the role lasts. Without any of them the computer sees nothing.
+//!
+//! An app can be some of these too, and [`Own`], which is a device that only the app knows. It never waits, so between it
+//! and the role there is a [`Desk`].
 //!
 //! [`Users`] says who has the cable, and so which of these the device is. A job claims it for its role, and when that ends
 //! the command line is back.
@@ -27,7 +30,9 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod asks;
 mod card_reader;
+mod desk;
 mod device;
 mod disk;
 mod hid;
@@ -35,11 +40,14 @@ mod image;
 mod keyboard;
 mod line;
 mod login_desk;
+mod own;
 mod security_key;
 mod serial;
 mod users;
 
-pub use card_reader::{CardPort, CardReader, CardRooms, Cards, KNOWN_READER, READER};
+pub use asks::{Asks, AsksBus};
+pub use card_reader::{CardHeard, CardPort, CardReader, CardRooms, Cards, KNOWN_READER, READER};
+pub use desk::{Desk, Heard, LONGEST_REQUEST, PIECE};
 pub use device::{Device, Room};
 pub use disk::{Disk, DiskNumber, DiskState, Ended};
 pub use embassy_usb::{
@@ -50,9 +58,10 @@ pub use embassy_usb::{
     driver::Driver,
 };
 pub use image::{ImageFile, Lender, Loan, Loans};
-pub use keyboard::{Keyboard, KeyboardState, Unsent};
-pub use line::Line;
+pub use keyboard::{Keyboard, KeyboardState, Lights, Unsent};
+pub use line::{Computer, Line};
 pub use login_desk::LoginDesk;
+pub use own::{Own, OwnRoom, Shape};
 pub use oxiflipper_ccid::Commands;
 pub use security_key::{SecurityKey, SecurityKeyState};
 pub use serial::{Raised, Reader, Serial, SerialState, Signals, Visit, Wanted, Writer};
@@ -69,6 +78,10 @@ pub const GAP: Duration = Duration::from_millis(500);
 
 /// How long a role has to end when somebody else gets the cable: to let go of the keys, or to finish a block of a disk.
 pub const ENDS_WITHIN: Duration = Duration::from_secs(1);
+
+/// How long a program on the command line has to say goodbye when it has to go, so that whoever is at the other end knows
+/// why. A starting point: it fits in [`ENDS_WITHIN`] together with the [`LAST_WORDS`].
+pub const GOODBYE: Duration = Duration::from_millis(250);
 
 /// How long what was written last has to reach the computer. It is for one that stopped reading: any other takes a packet
 /// about every millisecond.

@@ -23,6 +23,7 @@ pub struct Watch {
     /// The count at the last look, and when that was.
     waves: u32,
     seen: u64,
+    frequency: u32,
     /// The last look at which there was one.
     was_there: u64,
 }
@@ -34,21 +35,28 @@ impl Watch {
     const GONE: u64 = CLOCK as u64 / 10;
 
     pub const fn new(now: u64) -> Self {
-        Self { is_there: false, waves: 0, seen: now, was_there: 0 }
+        Self { is_there: false, waves: 0, seen: now, frequency: 0, was_there: 0 }
     }
 
     /// Takes how many waves there were until `now`. The count may go around and start again, and `now` may not.
     pub fn look(&mut self, waves: u32, now: u64) -> bool {
         let time = now.saturating_sub(self.seen);
         if time >= Self::BETWEEN {
-            if READER.contains(&frequency(waves.wrapping_sub(self.waves), time)) {
-                (self.is_there, self.was_there) = (true, now);
+            let frequency = frequency(waves.wrapping_sub(self.waves), time);
+            if READER.contains(&frequency) {
+                (self.is_there, self.was_there, self.frequency) = (true, now, frequency);
             } else if now - self.was_there >= Self::GONE {
                 self.is_there = false;
             }
             (self.waves, self.seen) = (waves, now);
         }
         self.is_there
+    }
+
+    /// In hertz, as the last look had it that felt a field. It is true to one wave in the time between two looks, which is
+    /// at most 100 Hz.
+    pub const fn frequency(&self) -> Option<u32> {
+        if self.is_there { Some(self.frequency) } else { None }
     }
 
     /// When the next look can say something new.

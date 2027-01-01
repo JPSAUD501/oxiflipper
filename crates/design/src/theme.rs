@@ -10,7 +10,7 @@
 //! on a [plain](Canvas::plain) canvas. So is what is read letter by letter: a page, a script, the value that is typed.
 
 use crate::{
-    canvas::{Area, Canvas},
+    canvas::{Area, Canvas, Way},
     drawing::Drawing,
     frame::Ink,
     icons::Icon,
@@ -228,10 +228,13 @@ impl<'f> Canvas<'f> {
             return false;
         }
         for columns in text.filter_map(|letter| letters.letter(letter)) {
-            for (column, x) in columns.iter().zip(left..) {
-                self.column(x, top, u16::from_le_bytes(*column));
+            for columns in columns.chunks(Alphabet::WIDEST) {
+                let mut dots = [0; Alphabet::WIDEST];
+                dots.iter_mut().zip(columns).for_each(|(dots, column)| *dots = u16::from_le_bytes(*column));
+                // Where they fall on something dark the picture is not broken: whether that can be is decided with ours.
+                self.strokes(left, top, &dots[..columns.len()], Way::Down);
+                left += columns.len() as i32;
             }
-            left += columns.len() as i32;
         }
         true
     }
@@ -273,8 +276,7 @@ impl<'f> Canvas<'f> {
         self.write_ours(text, x, y, align, weight);
     }
 
-    /// Writes with the top of the capitals at `y`.
-    pub fn write(&mut self, text: &str, x: i32, y: i32, align: Align, weight: Weight) {
+    pub(crate) fn write_here(&mut self, text: &str, x: i32, y: i32, align: Align, weight: Weight) {
         match weight.face() {
             Some(face) => self.write_as(text, x, y, align, weight, face),
             None => self.write_ours(text, x, y, align, weight),

@@ -12,8 +12,9 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_ui::{
     Answer, Area, Around, Arrival, At, Beside, Both, Card, CardTrouble, Change, Door, End, Ending, Errand, ErrandKind,
-    Guest, Kinds, Language, Lead, Nature, Needs, NoOptions, NoWork, Order, Rank, Returned, Route, Says, Settings,
-    Shell, Shown, Sight, Spot, Stays, Step, Target, Thing, To, Told, Wish, options, words::common,
+    Guest, Kinds, Language, Lasting, Lead, Nature, Needs, NoOptions, NoWork, Order, Rank, Returned, Route, Says,
+    Settings, Shell, Shown, Sight, Spot, Stays, Step, Target, Thing, To, Told, Wish, options, options::Number,
+    words::common,
 };
 
 use oxiflipper_pretend::Small;
@@ -120,7 +121,7 @@ pub mod things {
 
     options! {
         pub struct Options {
-            pub label: Text<32> = Text::default() => Both("Label", "Etiqueta"),
+            pub label: Text<32> = Text::EMPTY => Both("Label", "Etiqueta"),
             pub is_long: bool = false => Both("Long", "Longa"),
         }
     }
@@ -809,8 +810,8 @@ pub mod radio {
 
     options! {
         pub struct Options {
-            /// What the beacon says.
-            pub label: Text<32> = Text::default() => Both("Label", "Etiqueta"),
+            /// How often the beacon goes out.
+            pub every: Number<1, 10> = Number::near(5) => Both("Every", "A cada"),
         }
     }
 
@@ -818,7 +819,7 @@ pub mod radio {
     pub enum Work {
         Power,
         Beacon {
-            label: Text<32>,
+            every: Number<1, 10>,
         },
         Listen,
         Gps,
@@ -1007,11 +1008,19 @@ pub mod radio {
             }
         }
 
-        fn lasting(beside: Beside, options: &Options) -> Option<Work> {
+        fn lasting(beside: Beside, options: &Options) -> Option<Lasting> {
             match beside {
-                Beside::FiveVolts => Some(Work::Power),
-                Beside::Beacon => Some(Work::Beacon { label: options.label.clone() }),
+                Beside::FiveVolts => Some(Lasting::FiveVolts),
+                Beside::Beacon => Some(Lasting::Beacon { every: options.every, strength: Number::near(0) }),
                 _ => None,
+            }
+        }
+
+        fn work_of(lasting: &Lasting) -> Option<Work> {
+            match lasting {
+                Lasting::FiveVolts => Some(Work::Power),
+                Lasting::Beacon { every, .. } => Some(Work::Beacon { every: *every }),
+                Lasting::Disk { .. } => None,
             }
         }
 
@@ -1342,7 +1351,7 @@ impl Device {
     /// What there is to do now, under this number.
     pub fn order(&mut self, number: u32) -> Option<Order<Work>> {
         let order = self.shell.order(|_| Some(number))?;
-        self.shell.whole(order)
+        self.shell.whole(order).ok()
     }
 
     /// The name of the screen, and its title.

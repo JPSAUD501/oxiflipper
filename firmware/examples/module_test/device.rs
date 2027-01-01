@@ -9,21 +9,25 @@ use core::{
     task::{Context, Poll},
 };
 
+use embassy_futures::select::{Either, select};
 use embassy_time::{Instant, Timer};
-use oxiflipper_app::{Job as AppJob, Needs, News, Runner, Why};
+use oxiflipper_app::{Job as AppJob, Needs, News, Runner, Tell, Why};
 use oxiflipper_area_badusb::Badusb;
 use oxiflipper_area_pins::Pins;
-use oxiflipper_design::{Frame, Key, Text, Turn};
-use oxiflipper_firmware_modules::{BadusbPorts, Job, Part, PinsPorts, Works};
+use oxiflipper_design::{Frame, Key, STEP, Text, Turn};
+use oxiflipper_firmware_modules::{BadusbPorts, Job, Part, PinsPorts};
 use oxiflipper_ports::{Files, Slot};
 use oxiflipper_protocol::oxi::{BadusbType, BadusbTypeBy, ProblemCode, Request};
-use oxiflipper_ui::{Ending, Language, Order, Place, Settings, Shell, Ticket, Told, Work as _};
+use oxiflipper_ui::{Ending, Language, Order, Place, Registry as _, Settings, Shell, Ticket, Told, Work as _};
 
-use areas::{Found, Held, System, Work};
+use areas::{Areas, System};
 
 use crate::{
+    arena::Arena,
     loader::Loaded,
     outside::{Always, Computer, Header, NoCard, Nothing, Time},
+    rooms::Erased,
+    slips::{Found, Work},
     store::{Lent, Store},
 };
 
@@ -34,57 +38,47 @@ pub mod areas {
         badusb: Badusb = oxiflipper_area_badusb::Badusb;
         pins: Pins = oxiflipper_area_pins::Pins;
     }
-
-    impl From<oxiflipper_area_badusb::Found> for Found {
-        fn from(found: oxiflipper_area_badusb::Found) -> Self {
-            Self::Badusb(found)
-        }
-    }
-
-    impl From<oxiflipper_area_pins::Found> for Found {
-        fn from(found: oxiflipper_area_pins::Found) -> Self {
-            Self::Pins(found)
-        }
-    }
 }
 
-/// What a work is given with: the memory of its area, the number of the part that does it, and the code of that, which is in
-/// flash when there is none.
-type Given = (Order<Work>, Held<Lent>, u8, Option<Loaded<'static>>);
+/// What a work is given with: the memory of its area, and the code of the part that does it, which is in flash when there is
+/// none.
+type Given = (Order<Work>, Erased<()>, Option<Loaded>);
 
 /// Between the shell and the works.
 pub struct Bench {
+    arena: &'static Arena,
     jobs: Runner<Given, Found, 2>,
     /// What the last work had of its area, on the way back, and how it ended.
-    over: Cell<Option<(Place, Held<Lent>, Ending)>>,
+    over: Cell<Option<(Place, Erased<()>, Ending)>>,
     computer: Computer,
     header: Header,
 }
 
 impl Bench {
-    pub fn new() -> Self {
-        Self { jobs: Runner::new(), over: Cell::new(None), computer: Computer::default(), header: Header::default() }
+    pub fn new(arena: &'static Arena) -> Self {
+        let (computer, header) = (Computer::default(), Header::default());
+        Self { arena, jobs: Runner::new(), over: Cell::new(None), computer, header }
     }
 
     /// The task that has the drivers.
     pub async fn works(&self) {
         loop {
-            let (running, (Order { work, permit, place, .. }, mut held, part, code)) = self.jobs.next().await;
+            let (running, (Order { work, permit, place, .. }, mut held, code)) = self.jobs.next().await;
             let (stop, permit) = (running.stop(), permit.as_ref());
-            let ended = match (&work, &mut held) {
-                (Work::Badusb(work), Held::Badusb(held)) => {
+            let part = work.part().map_or(0, |part| part.part);
+            let ended = match (work.look::<Badusb>(), work.look::<Pins>()) {
+                (Some(on), _) => {
+                    let held = defmt::unwrap!(held.held::<Badusb>());
+                    let telling = work.telling::<Badusb>(running.tell());
                     let mut keyboard = &self.computer;
                     let files = Files::new(&NoCard);
                     let ports = BadusbPorts { files, keyboard: &mut keyboard, clock: &Time, random: &Always(7) };
-                    let job =
-                        Job { work, ports, held: &mut **held, permit, stop, change: &|| None, tell: running.tell() };
-                    let in_flash = async |job| match part {
-                        0 => <Badusb as Part<0>>::perform(job).await,
-                        _ => <Badusb as Part<1>>::perform(job).await,
-                    };
-                    running.run(&Time, || does(code, job, in_flash)).await
+                    let job = Job { work: on, ports, held, permit, stop, change: &|| None, tell: Tell::new(&telling) };
+                    running.run(&Time, || does::<Badusb>(self.arena, part, code, job)).await
                 }
-                (Work::Pins(work), Held::Pins(held)) => {
+                (_, Some(on)) => {
+                    let held = defmt::unwrap!(held.held::<Pins>());
+                    let telling = work.telling::<Pins>(running.tell());
                     let mut header = &self.header;
                     let ports = PinsPorts {
                         pins: &mut header,
@@ -98,30 +92,32 @@ impl Bench {
                         slot: Slot::new(&NoCard),
                         clock: &Time,
                     };
-                    let job =
-                        Job { work, ports, held: &mut **held, permit, stop, change: &|| None, tell: running.tell() };
-                    // Nobody opens the other part, and the flash has no room for its works beside all the rest.
-                    running.run(&Time, || does(code, job, <Pins as Part<0>>::perform)).await
+                    let job = Job { work: on, ports, held, permit, stop, change: &|| None, tell: Tell::new(&telling) };
+                    running.run(&Time, || does::<Pins>(self.arena, part, code, job)).await
                 }
-                _ => defmt::panic!("a work has the memory of another area"),
+                _ => defmt::panic!("it is of neither"),
             };
             self.over.set(Some((place, held, ended.unwrap_or(Ending::Stopped))));
         }
     }
 }
 
-async fn does<'j, A: Works>(
-    code: Option<Loaded<'static>>,
-    job: Job<'j, A>,
-    in_flash: impl AsyncFnOnce(Job<'j, A>) -> Ending,
-) -> Ending {
-    let Some(code) = code else { return in_flash(job).await };
-    let begun = code.of::<A>().and_then(|module| module.begin(job));
-    defmt::unwrap!(begun, "there is no memory for the work").await
+async fn does<A: Part<0> + Part<1>>(arena: &'static Arena, part: u8, code: Option<Loaded>, job: Job<'_, A>) -> Ending {
+    let Some(module) = code.and_then(Loaded::of::<A>) else {
+        return match part {
+            0 => <A as Part<0>>::perform(job).await,
+            _ => <A as Part<1>>::perform(job).await,
+        };
+    };
+    let place = module.room().and_then(|room| arena.block(room));
+    module.begin(defmt::unwrap!(place, "there is no memory for the work"), job).await
 }
 
-/// By then nothing says any more that a program did something. Its mark moves, so no picture with it is as another.
+/// By then nothing says any more that a program did something.
 const ACTED: u32 = 2500;
+/// What goes on by itself keeps the mark of the program that opened it. The mark goes round the edge, and after so many
+/// steps it is where it was.
+const ROUND: u32 = 10;
 
 pub struct Device<'s> {
     shell: &'s mut Shell<System<Lent>>,
@@ -162,12 +158,12 @@ impl<'s> Device<'s> {
         self.press(Key::Back, 50).await;
         self.press(Key::Back, 50).await;
 
-        // The person goes to the pin: what a program opens has the mark that moves for as long as it goes on.
-        self.once_there(|device| device.shell.open("pins", None)).await;
+        self.once_there(|device| device.shell.open("pins.pin", None)).await;
         self.wait(ACTED).await;
-        self.press(Key::Down, 50).await;
-        self.press(Key::Ok, 50).await;
-        self.wait(ACTED).await;
+        while !(now() / STEP).is_multiple_of(ROUND) {
+            self.turn().await;
+        }
+        self.turn().await;
         (done.pictures[1], done.levels[0]) = (self.shell.draw(), header.is_high.get());
         self.shell.down(Key::Ok, now());
         self.wait(1000).await;
@@ -210,11 +206,9 @@ impl<'s> Device<'s> {
 
     /// Ten milliseconds of the device: the shell says what it wants, and hears what came of it.
     async fn turn(&mut self) {
-        Timer::after_millis(10).await;
+        let news = select(self.store.shelves.news(), Timer::after_millis(10)).await;
         self.shell.tick(now());
-        let part = self.shell.loading().filter(|loading| loading.failed.is_none()).map(|loading| loading.part);
-        if let Some(part) = part {
-            let how = self.store.bring(part).await;
+        if let Either::First(how) = news {
             self.shell.arrived(how);
         }
         let jobs = &self.bench.jobs;
@@ -236,12 +230,13 @@ impl<'s> Device<'s> {
     }
 
     fn start(&mut self, order: Order<Ticket>) {
-        let part = order.work.part.part;
-        let order = defmt::unwrap!(self.shell.whole(order), "its screen is gone");
+        let (part, effect) = (order.work.part, order.work.effect());
+        let order = defmt::unwrap!(self.shell.whole(order).ok(), "its screen is gone");
         let number = order.number;
         let held = defmt::unwrap!(self.shell.lend(order.place), "somebody else has it");
-        let effect = order.work.effect();
-        let job = AppJob { number, effect, needs: Needs::NOTHING, work: (order, held, part, self.store.code()) };
+        let area = Areas::CARDS.get(usize::from(part.area)).map_or("", |card| card.name);
+        let work = (order, held, self.store.code(area, part.part));
+        let job = AppJob { number, effect, needs: Needs::NOTHING, work };
         defmt::assert!(self.bench.jobs.start(job).is_ok(), "another work goes on");
     }
 

@@ -13,10 +13,10 @@ use oxiflipper_area_find as find;
 use oxiflipper_area_home as home;
 use oxiflipper_area_login as login;
 use oxiflipper_area_settings as settings;
-use oxiflipper_catalog::{Found, Options, Work};
+use oxiflipper_catalog::{Found, Options};
 use oxiflipper_design::{Key, Text};
 use oxiflipper_device::End as Ends;
-use oxiflipper_foreman::{Begun, Heard};
+use oxiflipper_foreman::{BESIDE, Numbers, Side};
 use oxiflipper_link::{End, Link};
 use oxiflipper_ports::{Files, Path, Slot, bench::Level};
 use oxiflipper_protocol::{
@@ -30,8 +30,8 @@ use oxiflipper_shortcuts::{List, bring, each, edit, keep_arrows, keep_dolphin};
 use oxiflipper_storage::{Error, Space, Stamp};
 use oxiflipper_trash::{Who, room as trash_room};
 use oxiflipper_ui::{
-    Beside, Change, Condition, Edit, Ending, Favorites, Has, Lets, Order, Programs, SdCard, Settings, Shell, Told,
-    settings::LogLevel,
+    Beside, Change, Condition, Edit, Ending, Favorites, Has, Lets, Order, Programs, SdCard, Settings, Shell, Ticket,
+    Told, settings::LogLevel,
 };
 use tokio::sync::MutexGuard;
 
@@ -39,7 +39,7 @@ use super::{
     apps::Trash,
     device::{Answer, FIRMWARE, Notice, SESSIONS},
     doors::{CardDoor, DeviceDoor},
-    room::{Lent, Room, System},
+    room::{Room, System},
 };
 use crate::picture::Picture;
 use oxiflipper_pretend::Tasks;
@@ -65,12 +65,7 @@ pub struct Inside<'r, 'b> {
     settings: settings::News,
     /// The same of the lists, the dolphin and the notices.
     home: home::News,
-    /// The jobs that a program started.
-    asked: Vec<Asked>,
-    /// The beacon, beside whatever is on the display.
-    beacon: Option<Order<Work>>,
-    /// The last work that ended, and how.
-    over: Option<(u32, Ending)>,
+    orders: Orders,
     held: Option<(Key, u64)>,
     revision: u32,
     pub notices: Vec<Notice>,
@@ -79,6 +74,115 @@ pub struct Inside<'r, 'b> {
     is_planned: bool,
     since: u64,
     tended: u64,
+}
+
+/// What is to be done and what is being done.
+#[derive(Default)]
+struct Orders {
+    /// The jobs that a program started.
+    asked: Vec<Asked>,
+    /// Those that did not begin yet.
+    waits: Vec<Order<Ticket>>,
+    front: Option<u32>,
+    last: u32,
+    last_beside: u32,
+    /// Something was given or is over since somebody asked.
+    has_moved: bool,
+    /// How the last work of a job ended that has another one to come: see [`Shell::is_unfinished`].
+    unfinished: Option<(u32, Ending)>,
+    /// The last job that is over, and how it ended.
+    over: Option<(u32, Ending)>,
+}
+
+impl Orders {
+    const fn number(&mut self) -> u32 {
+        self.last = self.last % (BESIDE - 1) + 1;
+        self.last
+    }
+}
+
+/// Numbers the jobs, and tells the programs what becomes of theirs.
+struct Teller<'t, 'r, 'b> {
+    room: &'r Room<'b>,
+    orders: &'t mut Orders,
+    notices: &'t mut Vec<Notice>,
+    link: &'t mut Link<'static, SESSIONS>,
+}
+
+impl Teller<'_, '_, '_> {
+    /// All works of a job are over.
+    fn end(&mut self, number: u32, ending: Ending, shell: &mut Shell<System>) {
+        let Self { room, orders, notices, link } = self;
+        room.body.parts.bench.log(Level::Debug, "device", format_args!("Work {number} ended: {ending:?}"));
+        orders.over = Some((number, ending));
+        room.body.files_changed();
+        let Some(at) = orders.asked.iter().position(|asked| asked.number == number) else { return };
+        let Asked { job, is_beside, is_stopped, .. } = orders.asked.swap_remove(at);
+        let end = match ending {
+            Ending::Done => End::Done,
+            Ending::Failed(code) if !is_stopped => End::Failed(code),
+            Ending::Failed(_) | Ending::Stopped => End::Stopped,
+        };
+        if let Some(detail) = shell.take_detail().get() {
+            link.explain(job, detail);
+        }
+        link.end(job, end, if is_beside { shell.found_by(number) } else { shell.found() });
+        notices.push(Notice::Ended { job });
+    }
+}
+
+impl Numbers<System> for Teller<'_, '_, '_> {
+    fn order(&mut self, shell: &mut Shell<System>) -> Option<Order<Ticket>> {
+        // The person may have left its screen.
+        if let Some((number, ending)) = self.orders.unfinished.take_if(|(number, _)| !shell.is_unfinished(*number)) {
+            self.orders.has_moved = true;
+            self.end(number, ending, shell);
+        }
+        let orders = &mut *self.orders;
+        let is_free = orders.front.is_none() && orders.unfinished.is_none();
+        let order = match orders.waits.iter().position(|order| order.beside.is_some() || is_free) {
+            Some(at) => orders.waits.remove(at),
+            None => shell.order(|_| is_free.then(|| orders.number()))?,
+        };
+        if order.beside.is_none() {
+            orders.front = Some(order.number);
+            self.room.part.set(order.work.part.part);
+        }
+        orders.has_moved = true;
+        Some(order)
+    }
+
+    fn number_beside(&mut self) -> u32 {
+        self.orders.last_beside = (self.orders.last_beside + 1) % BESIDE;
+        BESIDE | self.orders.last_beside
+    }
+
+    fn tell(&mut self, number: u32, told: Told<Found>, shell: &mut Shell<System>) {
+        if let Told::Progress { done, total } = told
+            && let Some(asked) = self.orders.asked.iter().find(|asked| asked.number == number)
+        {
+            self.link.progress(asked.job, done, total);
+        }
+        let ending = if let Told::Over(ending) = told { Some(ending) } else { None };
+        let is_question = matches!(told, Told::Found(Found::Login(login::Found::Asks(_))));
+        shell.tell(number, told);
+        if is_question {
+            self.room.asking.seen();
+        }
+        let Some(ending) = ending else { return };
+        self.orders.has_moved = true;
+        self.orders.front.take_if(|front| *front == number);
+        self.orders.unfinished.take_if(|(unfinished, _)| *unfinished == number);
+        if shell.is_unfinished(number) {
+            self.orders.unfinished = Some((number, ending));
+        } else {
+            self.end(number, ending, shell);
+        }
+    }
+
+    fn back(&mut self, shell: &mut Shell<System>, now: u64) {
+        shell.down(Key::Back, now as u32);
+    }
 }
 
 /// A job, by the number that the link gave it and by the one that it has here.
@@ -118,9 +222,7 @@ impl<'r, 'b> Inside<'r, 'b> {
             home: home::News::new(&shell),
             shell,
             version,
-            asked: Vec::new(),
-            beacon: None,
-            over: None,
+            orders: Orders::default(),
             held: None,
             revision: 0,
             notices: Vec::new(),
@@ -367,66 +469,22 @@ impl<'r, 'b> Inside<'r, 'b> {
         }
     }
 
-    /// Does what the shell wants beside the screen, and says whether anything happened.
-    fn keep_beacon(&mut self) -> bool {
-        let room = self.room;
-        let over = self.beacon.take_if(|order| !self.shell.wants(order.number));
-        let has_ended = over.is_some();
-        if let Some(order) = over {
-            let goes_on = self.shell.goes_on(Beside::Beacon);
-            self.keeper().ends(goes_on);
-            self.shell.tell(order.number, Told::Over(Ending::Stopped));
-        }
-        let next = match &self.beacon {
-            Some(order) => self.shell.change(order.number),
-            None => self.shell.order_beside(|beside, _| (beside == Beside::Beacon).then(|| room.jobs.number())),
-        };
-        let next = next.and_then(|order| self.shell.whole(order));
-        let Some((order, work)) = next.as_ref().and_then(|order| match &order.work {
-            Work::Find(work) => Some((order, work)),
-            _ => None,
-        }) else {
-            return has_ended;
-        };
-        let (who, mut found) = (room.who.borrow().clone(), Vec::new());
-        let mut keeper = self.keeper();
-        let mut tell = |one| found.push(one);
-        let ending = self.tasks.finish(keeper.work(work, order.permit.as_ref(), &who, &mut tell));
-        drop(keeper);
-        for one in found {
-            self.shell.tell(order.number, Told::Found(Found::Find(one)));
-        }
-        match ending {
-            Some(ending) => _ = self.shell.tell(order.number, Told::Over(ending)),
-            None => self.beacon = next,
-        }
-        self.tend();
-        true
-    }
-
     // The jobs.
 
     /// Starts what a program asked for. [`Self::has_started`] tells the link when it could not.
     pub fn start(&mut self, job: u32, asked: &Request<'_>) -> Result<(), ProblemCode> {
-        let number = self.room.jobs.number();
+        let number = self.orders.number();
         let is_beside = self.begin(number, asked)?;
-        self.asked.push(Asked { job, number, is_beside, is_stopped: false });
+        self.orders.asked.push(Asked { job, number, is_beside, is_stopped: false });
         Ok(())
     }
 
     /// Begins the work of an operation, and says whether that is beside the screen.
     fn begin(&mut self, number: u32, asked: &Request<'_>) -> Result<bool, ProblemCode> {
         let order = self.shell.ask(number, asked, None)?;
-        if order.beside.is_none() {
-            self.room.jobs.begin(order);
-            return Ok(false);
-        }
-        let order = self.shell.whole(order).ok_or(ProblemCode::Failed)?;
-        if self.room.jobs.start_beside(0, order).is_err() {
-            self.shell.tell(number, Told::Over(Ending::Failed(ProblemCode::Busy)));
-            return Err(ProblemCode::Busy);
-        }
-        Ok(true)
+        let is_beside = order.beside.is_some();
+        self.orders.waits.push(order);
+        Ok(is_beside)
     }
 
     pub fn has_started(&mut self, job: u32, started: Result<(), ProblemCode>, link: &mut Link<'static, SESSIONS>) {
@@ -439,68 +497,32 @@ impl<'r, 'b> Inside<'r, 'b> {
     }
 
     pub fn stop(&mut self, job: u32, code: ProblemCode) {
-        let Some(asked) = self.asked.iter_mut().find(|asked| asked.job == job) else { return };
+        let Some(asked) = self.orders.asked.iter_mut().find(|asked| asked.job == job) else { return };
         asked.is_stopped = true;
+        if let Some((_, ending)) = self.orders.unfinished.as_mut().filter(|(number, _)| *number == asked.number) {
+            *ending = Ending::Stopped;
+        }
         self.shell.stop(asked.number);
         self.room.jobs.stop(asked.number, Why::Link(code));
-    }
-
-    /// What the area of this job lent to it goes back.
-    fn take_back(&mut self, number: u32) {
-        let lent = self.tasks.finish(self.room.lent.lock()).take_if(|lent| lent.number == number);
-        if let Some(Lent { place, held, .. }) = lent {
-            self.shell.give_back(place, held);
-        }
     }
 
     /// Passes on what the jobs say, and says whether any said something.
     fn hear_news(&mut self, link: &mut Link<'static, SESSIONS>) -> bool {
         let mut went_on = false;
-        while let Poll::Ready(heard) = self.room.jobs.poll_news(&mut Context::from_waker(Waker::noop())) {
+        loop {
+            let beacon = self.room.jobs.beside(Side::Beacon);
+            let Poll::Ready(heard) = self.room.jobs.poll_news(&mut Context::from_waker(Waker::noop())) else {
+                return went_on;
+            };
             went_on = true;
-            let Heard { number, told, gave_way } = heard;
-            if let Told::Over(_) = &told {
-                self.take_back(number);
+            if beacon == Some(heard.number) && matches!(heard.told, Told::Over(Ending::Stopped)) {
+                let goes_on = self.shell.goes_on(Beside::Beacon);
+                self.keeper().ends(goes_on);
+                self.room.has_moved.set(true);
             }
-            if gave_way {
-                self.shell.gave_way(number);
-                continue;
-            }
-            let asked = self.asked.iter().position(|asked| asked.number == number);
-            let is_question = matches!(&told, Told::Found(Found::Login(login::Found::Asks(_))));
-            let ending = match &told {
-                Told::Progress { done, total } => {
-                    if let Some(at) = asked {
-                        link.progress(self.asked[at].job, *done, *total);
-                    }
-                    None
-                }
-                Told::Found(_) => None,
-                Told::Over(ending) => Some(*ending),
-            };
-            self.shell.tell(number, told);
-            if is_question {
-                self.room.asking.seen();
-            }
-            let Some(ending) = ending else { continue };
-            self.log(Level::Debug, format_args!("Work {number} ended: {ending:?}"));
-            self.over = Some((number, ending));
-            self.room.body.files_changed();
-            let Some(Asked { job, is_beside, is_stopped, .. }) = asked.map(|at| self.asked.swap_remove(at)) else {
-                continue;
-            };
-            let end = match ending {
-                Ending::Done => End::Done,
-                Ending::Failed(code) if !is_stopped => End::Failed(code),
-                Ending::Failed(_) | Ending::Stopped => End::Stopped,
-            };
-            if let Some(detail) = self.shell.take_detail().get() {
-                link.explain(job, detail);
-            }
-            link.end(job, end, if is_beside { self.shell.found_by(number) } else { self.shell.found() });
-            self.notices.push(Notice::Ended { job });
+            let Self { room, shell, orders, notices, .. } = self;
+            room.jobs.hear(heard, shell, &mut Teller { room, orders, notices, link });
         }
-        went_on
     }
 
     /// Passes the answer of the person on to a job that waits for it, and says whether there was one.
@@ -520,12 +542,13 @@ impl<'r, 'b> Inside<'r, 'b> {
     fn work(&mut self, link: &mut Link<'static, SESSIONS>) {
         loop {
             self.keep_home();
-            if let Some(Begun { number, place, part }) = self.room.jobs.round(&mut self.shell) {
-                let lent = self.shell.lend(place).map(|held| Lent { number, place, part: part.part, held });
-                *self.tasks.finish(self.room.lent.lock()) = lent;
-            }
+            let Self { room, shell, orders, notices, .. } = self;
+            room.jobs.round_with(shell, &mut Teller { room, orders, notices, link });
             self.tasks.settle();
-            if !(self.hear_news(link) | self.keep_beacon() | self.hear_answer()) {
+            let went_on = self.hear_news(link) | self.hear_answer();
+            if self.room.has_moved.take() {
+                self.tend();
+            } else if !(went_on | std::mem::take(&mut self.orders.has_moved)) {
                 break;
             }
         }
@@ -578,7 +601,7 @@ impl<'r, 'b> Inside<'r, 'b> {
             self.shell.lock_is_kept(&record, true);
         }
         if self.shell.is_erasing() {
-            self.shell.erase_is_over(None);
+            self.shell.did_not_erase();
         }
         if let Some(is_locked) = self.shell.lock_news() {
             link.set_locked(is_locked);
@@ -623,7 +646,7 @@ impl<'r, 'b> Inside<'r, 'b> {
             Then::After(request, number) => (request, number),
         };
         self.settle(link);
-        let ending = self.over.filter(|(over, _)| Some(*over) == number);
+        let ending = self.orders.over.filter(|(over, _)| Some(*over) == number);
         let answer = match ending {
             Some((_, Ending::Failed(code))) => Err(code),
             Some((_, Ending::Stopped)) => Err(ProblemCode::Failed),
@@ -667,12 +690,12 @@ impl<'r, 'b> Inside<'r, 'b> {
                 Then::After(if is_on { Request::FindStart } else { Request::FindStop }, None)
             }
             Request::FindSave(_) => {
-                let number = self.room.jobs.number();
+                let number = self.orders.number();
                 self.begin(number, asked)?;
                 Then::After(Request::FindSave(FindSave::default()), Some(number))
             }
             Request::LoginOpen => {
-                let number = self.room.jobs.number();
+                let number = self.orders.number();
                 self.begin(number, asked)?;
                 Then::After(Request::LoginOpen, None)
             }
