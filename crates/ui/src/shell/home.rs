@@ -63,7 +63,7 @@ impl<A: App> Shell<A> {
         if self.is_ringing() {
             return Err(ProblemCode::Refused);
         }
-        if self.scene.is_some() || self.fingers.is_any_down() || self.nature().says == Says::Critical {
+        if self.scene.is_some() || self.fingers.is_any_down() || self.screen_says() == Says::Critical {
             return Err(ProblemCode::Busy);
         }
         if self.is_locked() {

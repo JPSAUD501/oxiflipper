@@ -92,7 +92,7 @@ impl<A: App> Shell<A> {
     /// What the picture before this one showed of the same thing.
     pub(super) fn past(&self) -> Past {
         let is_uncovered = self.passing.layer != Layer::Area && self.layer() == Layer::Area;
-        if is_uncovered { self.passing.covered } else { self.shown.as_ref().map(Frame::past).unwrap_or_default() }
+        if is_uncovered { self.passing.covered } else { self.shown.past() }
     }
 
     /// The picture that is there took the place of `before`, or is still the same one when there is none.
@@ -104,9 +104,9 @@ impl<A: App> Shell<A> {
         if let Some(before) = before.as_deref().filter(|_| from == Layer::Area && layer != Layer::Area) {
             self.passing.covered = before.past();
         }
-        let (Some(before), Some(after)) = (before, &self.shown) else { return };
+        let (Some(before), after) = (before, &self.shown) else { return };
         // Who sends has to see it at once, and an alarm does not come slowly.
-        let is_sending = layer == Layer::Area && self.app.nature().is_sending();
+        let is_sending = layer == Layer::Area && self.area_says().is_sending();
         let is_urgent = is_sending || layer == Layer::Guest && self.is_ringing();
         if self.settings.display.motion == Motion::Less || is_urgent && (went.is_some() || from != layer) {
             self.passing.passage = None;
@@ -123,17 +123,17 @@ impl<A: App> Shell<A> {
         }
         let Some(way) = way else { return };
         self.set_out(before, way);
-        let (Some(passage), Some(after)) = (&self.passing.passage, &self.shown) else { return };
+        let Some(passage) = &self.passing.passage else { return };
         // First the picture comes, and then what moves on it.
         let time = passage.left(self.now);
-        let keeps_scene = passage.keeps_scene(after);
+        let keeps_scene = passage.keeps_scene(&self.shown);
         let goes_along = passage.goes_along();
         if !goes_along && self.trail.get_mut().hold(time) {
             self.draw_moving(before);
-            core::mem::swap(self.shown.get_or_insert_with(Frame::new), before);
+            core::mem::swap(&mut self.shown, before);
         }
-        if let Some(shown) = self.shown.as_mut().filter(|_| !keeps_scene) {
-            shown.wait_with_end(self.now, time);
+        if !keeps_scene {
+            self.shown.wait_with_end(self.now, time);
         }
     }
 
@@ -155,7 +155,7 @@ impl<A: App> Shell<A> {
     /// The picture for the display, when there is another one than it has.
     pub(super) fn passing_picture(&mut self) -> Option<&Frame> {
         let is_new = core::mem::take(&mut self.is_new);
-        let shown = self.shown.as_ref()?;
+        let shown = &self.shown;
         let passage = &mut self.passing.passage;
         if passage.as_ref().is_some_and(|passage| passage.is_over(self.now)) {
             *passage = None;
@@ -182,7 +182,7 @@ impl<A: App> Shell<A> {
         let is_filling = self.fingers.keys.is_down();
         let (marks, _) = self.marks();
         // What is sent has a time that it has to keep, and a picture has not.
-        let is_sending = self.app.nature().is_sending();
+        let is_sending = self.area_says().is_sending();
         let step = if self.settings.display.motion == Motion::Full && !is_sending { FRAME } else { STEP };
         let is_moving = self.trail.borrow().is_moving()
             || is_filling
@@ -190,7 +190,7 @@ impl<A: App> Shell<A> {
             || marks.contains(&true)
             // The mark of a held key blinks after a tap.
             || self.tapped.is_some_and(|tapped| self.now.wrapping_sub(tapped) < 5 * BLINK);
-        let moves = self.shown.as_ref().and_then(Frame::next_in).map(|every| every.max(step));
+        let moves = self.shown.next_in().map(|every| every.max(step));
         let waits = self.is_stale.then_some(STEP);
         // Another picture may be ready behind the words of the lock.
         let behind = self.goes_on(Beside::Lock).then_some(STEP);

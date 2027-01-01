@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{
-    Action, Canvas, Content, Detail, Icon, Journey, Key, Line, List, Message, Picture, Row, Status, Text, Touch, View,
-    step,
+    Action, Canvas, Content, Detail, Icon, Journey, Key, Line, List, Picture, Row, Status, Text, Touch, View, step,
     system::{Lock, Moon, Passcode},
 };
 use oxiflipper_stays::Stays;
@@ -12,7 +11,7 @@ use crate::{
     beside::Goes,
     condition::Condition,
     settings::Settings,
-    shown::{Eye, Known, Seen},
+    shown::{Eye, Known, Notice, Seen},
     words::{self, Language, common},
 };
 
@@ -356,9 +355,13 @@ enum Quick {
 }
 
 /// To open it is first, because that is what a held Back did before there was a passcode.
-fn quick(settings: &Settings, turns_off: bool) -> impl Iterator<Item = Quick> + Clone {
-    let has = [true, settings.sound.is_some(), turns_off && settings.lock.turns_off];
-    [Quick::Unlock, Quick::Sound, Quick::TurnOff].into_iter().zip(has).filter_map(|(row, has)| has.then_some(row))
+fn quick(settings: &Settings, turns_off: bool) -> impl Iterator<Item = Quick> {
+    const ROWS: &[Quick] = &[Quick::Unlock, Quick::Sound, Quick::TurnOff];
+    ROWS.iter().copied().filter(move |row| match row {
+        Quick::Unlock => true,
+        Quick::Sound => settings.sound.is_some(),
+        Quick::TurnOff => turns_off && settings.lock.turns_off,
+    })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -638,9 +641,8 @@ fn notice(
 ) {
     let say = |words: words::Both| words.of(settings.language);
     let (icon, heading, body, action) = what;
-    let message = Message { picture: Picture::Icon(icon), heading: say(heading), body: say(body), progress: None };
-    let action = Some(action);
-    to.see("", name, Seen::View(&View { action, ..View::new(say(words::PASSCODE), Content::Message(message)) }));
+    let notice = Notice::new(say(words::PASSCODE), Picture::Icon(icon), say(heading), say(body));
+    Notice { action: Some(action), ..notice }.show("", name, to);
 }
 
 /// With the line at the top, when it is wanted. What the person has to know is said in any case: a way that is open while

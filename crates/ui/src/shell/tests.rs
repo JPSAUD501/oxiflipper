@@ -292,7 +292,7 @@ fn who_taps_again_and_again_does_not_answer_as_a_long_name_ends() {
         }
         // And who did nothing until then has the time to read the end of it.
         let mut shell = shell_with();
-        let is_there = |shell: &Shell<Screen>| shell.shown.as_ref().is_some_and(|shown| shown.takes().is_some());
+        let is_there = |shell: &Shell<Screen>| shell.shown.takes().is_some();
         while !is_there(&shell) {
             wait(&mut shell, 10);
         }
