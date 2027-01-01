@@ -13021,6 +13021,19 @@ pub mod oxi {
         Critical,
     }
 
+    impl Effect {
+        const ALL: &'static [Self] = &[
+            Self::Open,
+            Self::Reads,
+            Self::Listens,
+            Self::Changes,
+            Self::Replaces,
+            Self::Sends,
+            Self::WritesTag,
+            Self::Critical,
+        ];
+    }
+
     /// The name of a [`Request`], without what it carries.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Stays)]
     pub enum Operation {
@@ -13420,619 +13433,261 @@ pub mod oxi {
             Self::PageWrite,
         ];
 
+        /// One row for each, in their order. A row is packed in 32 bits by [`row`].
+        const ROWS: &[u32] = &[
+            row(Effect::Open, 0, 0, false, 5),
+            row(Effect::Open, 0, 0, false, 4),
+            row(Effect::Open, 0, 0, false, 6),
+            row(Effect::Reads, 0, 0, false, 7),
+            row(Effect::Changes, 0, 0, false, 8),
+            row(Effect::Reads, 0, 0, false, 13),
+            row(Effect::Reads, 0, 0, false, 12),
+            row(Effect::Reads, 0, 0, false, 12),
+            row(Effect::Reads, 0, 0, false, 11),
+            row(Effect::Reads, 0, 0, false, 12),
+            row(Effect::Sends, 0, 0, false, 13),
+            row(Effect::Sends, 0, 0, false, 12),
+            row(Effect::Listens, 60, 0, false, 8),
+            row(Effect::Sends, 60, 1, false, 11),
+            row(Effect::Replaces, 600, 0, true, 11),
+            row(Effect::Sends, 0, 0, false, 11),
+            row(Effect::Reads, 120, 0, false, 9),
+            row(Effect::Reads, 120, 1, false, 9),
+            row(Effect::Changes, 1800, 1, false, 9),
+            row(Effect::Changes, 600, 1, false, 9),
+            row(Effect::Changes, 1800, 1, false, 11),
+            row(Effect::Replaces, 600, 1, false, 11),
+            row(Effect::Reads, 60, 0, false, 10),
+            row(Effect::Changes, 60, 0, false, 13),
+            row(Effect::Replaces, 1800, 0, false, 11),
+            row(Effect::Changes, 1800, 1, false, 9),
+            row(Effect::Replaces, 43200, 1, false, 9),
+            row(Effect::Changes, 600, 1, false, 9),
+            row(Effect::Reads, 60, 0, false, 11),
+            row(Effect::Reads, 600, 1, false, 10),
+            row(Effect::Changes, 600, 1, false, 8),
+            row(Effect::Reads, 10, 0, false, 7),
+            row(Effect::Changes, 600, 0, false, 11),
+            row(Effect::Replaces, 600, 0, false, 10),
+            row(Effect::Reads, 0, 0, false, 15),
+            row(Effect::Changes, 0, 0, false, 16),
+            row(Effect::Replaces, 60, 0, true, 17),
+            row(Effect::Reads, 60, 0, false, 11),
+            row(Effect::Reads, 600, 1, false, 12),
+            row(Effect::Critical, 600, 1, true, 14),
+            row(Effect::Replaces, 600, 0, false, 13),
+            row(Effect::Reads, 10, 0, false, 11),
+            row(Effect::Changes, 60, 0, false, 13),
+            row(Effect::Replaces, 60, 0, false, 16),
+            row(Effect::Critical, 10, 0, false, 15),
+            row(Effect::Reads, 60, 0, false, 10),
+            row(Effect::Critical, 60, 0, false, 12),
+            row(Effect::Reads, 0, 0, false, 9),
+            row(Effect::Sends, 0, 0, false, 10),
+            row(Effect::Changes, 0, 0, false, 9),
+            row(Effect::Replaces, 0, 1, false, 9),
+            row(Effect::Reads, 0, 0, false, 10),
+            row(Effect::Listens, 0, 0, false, 10),
+            row(Effect::Reads, 60, 1, false, 12),
+            row(Effect::Sends, 600, 5, false, 11),
+            row(Effect::Reads, 10, 0, false, 14),
+            row(Effect::Changes, 60, 1, false, 13),
+            row(Effect::Changes, 10, 0, false, 14),
+            row(Effect::Sends, 3600, 1, false, 10),
+            row(Effect::Sends, 60, 1, false, 10),
+            row(Effect::Sends, 3600, 1, false, 12),
+            row(Effect::Changes, 10, 0, false, 10),
+            row(Effect::Reads, 60, 0, false, 11),
+            row(Effect::Reads, 60, 1, false, 12),
+            row(Effect::Reads, 0, 0, false, 13),
+            row(Effect::Sends, 120, 0, false, 16),
+            row(Effect::Sends, 600, 0, false, 14),
+            row(Effect::Sends, 600, 0, false, 13),
+            row(Effect::Sends, 10, 0, false, 14),
+            row(Effect::Sends, 3600, 0, false, 14),
+            row(Effect::Sends, 43200, 0, false, 19),
+            row(Effect::Sends, 70, 0, false, 13),
+            row(Effect::Reads, 5, 0, false, 13),
+            row(Effect::Sends, 10, 0, false, 14),
+            row(Effect::Reads, 5, 0, false, 9),
+            row(Effect::Sends, 3600, 0, false, 8),
+            row(Effect::Sends, 5, 0, false, 10),
+            row(Effect::Listens, 600, 0, false, 10),
+            row(Effect::Sends, 3600, 0, false, 11),
+            row(Effect::Listens, 10, 0, false, 10),
+            row(Effect::Listens, 10, 0, false, 10),
+            row(Effect::Sends, 5, 0, false, 11),
+            row(Effect::Listens, 10, 0, false, 8),
+            row(Effect::Listens, 60, 0, false, 9),
+            row(Effect::Reads, 5, 0, false, 12),
+            row(Effect::Sends, 600, 0, false, 12),
+            row(Effect::Listens, 600, 0, false, 11),
+            row(Effect::Sends, 0, 0, false, 11),
+            row(Effect::Reads, 0, 0, false, 13),
+            row(Effect::Reads, 0, 0, false, 12),
+            row(Effect::Changes, 0, 1, false, 12),
+            row(Effect::Reads, 0, 0, false, 10),
+            row(Effect::Changes, 0, 0, false, 10),
+            row(Effect::Replaces, 0, 0, false, 12),
+            row(Effect::Changes, 0, 0, false, 12),
+            row(Effect::Changes, 0, 0, false, 10),
+            row(Effect::Reads, 5, 0, false, 12),
+            row(Effect::Reads, 5, 0, false, 9),
+            row(Effect::Changes, 10, 0, false, 12),
+            row(Effect::Changes, 10, 0, false, 8),
+            row(Effect::Changes, 120, 0, false, 12),
+            row(Effect::Replaces, 60, 0, true, 12),
+            row(Effect::Replaces, 600, 0, true, 11),
+            row(Effect::Reads, 10, 1, false, 9),
+            row(Effect::Changes, 10, 1, false, 8),
+            row(Effect::Replaces, 10, 1, false, 8),
+            row(Effect::Reads, 10, 1, false, 12),
+            row(Effect::Sends, 600, 0, false, 7),
+            row(Effect::WritesTag, 300, 0, false, 8),
+            row(Effect::Reads, 1, 0, false, 13),
+            row(Effect::Listens, 60, 0, false, 14),
+            row(Effect::Reads, 1, 0, false, 10),
+            row(Effect::WritesTag, 300, 0, false, 11),
+            row(Effect::Changes, 120, 1, false, 11),
+            row(Effect::Sends, 600, 1, false, 9),
+            row(Effect::Reads, 10, 1, false, 12),
+            row(Effect::Listens, 120, 0, false, 13),
+            row(Effect::Reads, 60, 1, false, 12),
+            row(Effect::Changes, 10, 1, false, 11),
+            row(Effect::Replaces, 10, 1, false, 11),
+            row(Effect::Changes, 660, 1, false, 13),
+            row(Effect::Reads, 120, 1, false, 13),
+            row(Effect::Changes, 10, 0, false, 18),
+            row(Effect::Listens, 130, 0, false, 11),
+            row(Effect::Sends, 86400, 0, false, 13),
+            row(Effect::Reads, 30, 0, false, 13),
+            row(Effect::Reads, 60, 0, false, 12),
+            row(Effect::Changes, 60, 1, false, 13),
+            row(Effect::Reads, 60, 1, false, 12),
+            row(Effect::Reads, 10, 0, false, 13),
+            row(Effect::Changes, 60, 1, false, 14),
+            row(Effect::Changes, 120, 1, false, 11),
+            row(Effect::Sends, 120, 0, false, 11),
+            row(Effect::Reads, 5, 0, false, 14),
+            row(Effect::Reads, 5, 0, false, 11),
+            row(Effect::Reads, 6, 0, false, 10),
+            row(Effect::Reads, 60, 0, false, 8),
+            row(Effect::Changes, 60, 0, false, 9),
+            row(Effect::Changes, 5, 0, false, 13),
+            row(Effect::Changes, 300, 0, false, 10),
+            row(Effect::Listens, 60, 0, false, 11),
+            row(Effect::Changes, 60, 0, false, 12),
+            row(Effect::Listens, 60, 0, false, 12),
+            row(Effect::Sends, 60, 0, false, 10),
+            row(Effect::Sends, 5, 0, false, 13),
+            row(Effect::Sends, 300, 0, false, 9),
+            row(Effect::Reads, 5, 0, false, 8),
+            row(Effect::Changes, 600, 0, false, 7),
+            row(Effect::Sends, 600, 0, false, 11),
+            row(Effect::Reads, 0, 0, false, 14),
+            row(Effect::Changes, 0, 2, false, 13),
+            row(Effect::Changes, 0, 0, false, 14),
+            row(Effect::Changes, 0, 0, false, 16),
+            row(Effect::Reads, 0, 0, false, 9),
+            row(Effect::Changes, 0, 2, false, 8),
+            row(Effect::Changes, 0, 0, false, 9),
+            row(Effect::Changes, 0, 0, false, 11),
+            row(Effect::Replaces, 0, 0, false, 10),
+            row(Effect::Reads, 0, 0, false, 11),
+            row(Effect::Changes, 0, 0, false, 10),
+            row(Effect::Replaces, 0, 0, false, 12),
+            row(Effect::Changes, 0, 2, false, 9),
+            row(Effect::Reads, 0, 0, false, 8),
+            row(Effect::Reads, 0, 0, false, 8),
+            row(Effect::Sends, 86400, 1, false, 9),
+            row(Effect::Reads, 0, 0, false, 10),
+            row(Effect::Changes, 0, 0, false, 8),
+            row(Effect::Changes, 0, 0, false, 10),
+            row(Effect::Open, 0, 0, false, 9),
+            row(Effect::Changes, 0, 0, false, 8),
+            row(Effect::Changes, 0, 0, false, 9),
+            row(Effect::Reads, 0, 0, false, 12),
+            row(Effect::Changes, 0, 0, false, 11),
+            row(Effect::Changes, 0, 0, false, 13),
+            row(Effect::Reads, 0, 0, false, 11),
+            row(Effect::Reads, 0, 0, false, 10),
+            row(Effect::Reads, 0, 0, false, 10),
+            row(Effect::Replaces, 0, 0, false, 12),
+            row(Effect::Reads, 120, 1, false, 14),
+            row(Effect::Sends, 60, 0, false, 13),
+            row(Effect::Sends, 600, 1, false, 12),
+            row(Effect::Listens, 60, 0, false, 15),
+            row(Effect::Changes, 60, 1, false, 13),
+            row(Effect::Replaces, 60, 1, false, 13),
+            row(Effect::Reads, 60, 0, false, 18),
+            row(Effect::Replaces, 10, 1, false, 8),
+            row(Effect::Reads, 1, 0, false, 9),
+            row(Effect::Replaces, 10, 1, false, 8),
+            row(Effect::Reads, 0, 0, false, 7),
+            row(Effect::WritesTag, 120, 0, false, 8),
+            row(Effect::Sends, 600, 1, false, 10),
+            row(Effect::Listens, 60, 0, false, 8),
+            row(Effect::WritesTag, 60, 0, false, 8),
+            row(Effect::Listens, 60, 0, false, 9),
+            row(Effect::WritesTag, 60, 0, false, 10),
+        ];
+        const NUMBERS: &[u16] = &[
+            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 40,
+            41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 130, 131, 140, 141, 142, 143, 160,
+            161, 180, 181, 182, 183, 184, 200, 201, 202, 203, 204, 205, 206, 220, 221, 222, 223, 224, 225, 226, 227,
+            228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 260, 261, 262, 263, 264, 265,
+            266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291,
+            292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322,
+            323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347,
+            348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368,
+            380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429,
+        ];
+        /// All of the names, one after the other.
+        const NAMES: &str = "hellopairstatusjob.getjob.stopevents.followevents.leavehistory.readscreen.lookscreen.imagescreen.choosescreen.presstag.readsignal.sendcard.formatscreen.typefile.findfile.treefile.copyfile.movefile.unpackfile.deletetrash.listtrash.restoretrash.emptyfile.packdisk.lenddisk.makelook.themeslook.checklook.useapp.getapp.installapp.deleteconnection.listconnection.leaveconnection.forgetupdate.listupdate.checkupdate.installupdate.repairupdate.lastsettings.savesettings.restoredevice.recoveryparts.listparts.repairfind.readfind.startfind.stopfind.savelogin.readlogin.openbadusb.checkbadusb.typebadusb.layoutsbadusb.assignbadusb.shufflescript.runscript.tryscript.go_onscript.endscript.listscript.checkscript.outputcomputer.connectcomputer.presscomputer.typecomputer.pointcomputer.clickcomputer.keep_awakemeeting.presscomputer.readcomputer.leavepins.lookpins.setpins.powerpins.watchserial.openchips.findchips.readchips.writesfp.readdoor.readmodules.lookserial.writeserial.readserial.passsettings.listsettings.getsettings.setalarm.listalarm.savealarm.deletealarm.answerdevice.offbattery.readcard.readcard.releasecard.usecard.measuredevice.resetdevice.wipetag.factstag.savetag.edittag.contentstag.usetag.copyibutton.kindsibutton.searchrfid.kindsrfid.unlockrfid.recordrfid.sendrfid.analyzesubghz.listensubghz.factssubghz.savesubghz.editsubghz.recordsubghz.decodesubghz.frequenciessubghz.findsubghz.repeatsubghz.statussubghz.kindssubghz.createsubghz.stepssubghz.regionsubghz.encryptsubghz.keepsubghz.sendregisters.readmemory.readtasks.readlog.readlight.setvibration.setsound.playkeys.followdisplay.testradio.listenradio.sendinfrared.testfield.setusb.lookusb.setcard.followfavorites.listfavorites.addfavorites.movefavorites.removemenu.listmenu.addmenu.movemenu.removemenu.resetarrows.listarrows.setarrows.resethome.openapp.listapp.findapp.startapp.statusapp.exitapp.signallock.readlock.nowlock.opendolphin.readdolphin.setdolphin.go_upnotice.listcrash.listcrash.readcrash.deleteinfrared.factsinfrared.sendinfrared.tryinfrared.listeninfrared.saveinfrared.editinfrared.librariesnfc.undonfc.kindsnfc.editnfc.lognfc.opennfc.listennfc.scannfc.sendpage.readpage.write";
+
+        fn row(self) -> u32 {
+            Self::ROWS.get(self as usize).copied().unwrap_or(0)
+        }
+
         /// By the number of its request, which its answer has too.
         pub fn of(number: u32) -> Option<Self> {
-            const NUMBERS: &[u16] = &[
-                1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
-                40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 130, 131, 140, 141, 142,
-                143, 160, 161, 180, 181, 182, 183, 184, 200, 201, 202, 203, 204, 205, 206, 220, 221, 222, 223, 224,
-                225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 260, 261,
-                262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286,
-                287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316,
-                317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340,
-                341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360,
-                361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 423, 424,
-                425, 426, 427, 428, 429,
-            ];
-            let at = NUMBERS.iter().position(|one| u32::from(*one) == number)?;
+            let at = Self::NUMBERS.iter().position(|one| u32::from(*one) == number)?;
             Self::ALL.get(at).copied()
         }
 
         /// Which field of the request says what it acts on. 0 when none does.
-        pub const fn target(self) -> u32 {
-            match self {
-                Self::SignalSend
-                | Self::FileTree
-                | Self::FileCopy
-                | Self::FileMove
-                | Self::FileUnpack
-                | Self::FileDelete
-                | Self::FilePack
-                | Self::DiskLend
-                | Self::DiskMake
-                | Self::LookCheck
-                | Self::LookUse
-                | Self::UpdateCheck
-                | Self::UpdateInstall
-                | Self::FindSave
-                | Self::BadusbCheck
-                | Self::BadusbAssign
-                | Self::ScriptRun
-                | Self::ScriptTry
-                | Self::ScriptGoOn
-                | Self::ScriptCheck
-                | Self::SettingsSet
-                | Self::TagFacts
-                | Self::TagSave
-                | Self::TagEdit
-                | Self::TagContents
-                | Self::RfidRecord
-                | Self::RfidSend
-                | Self::RfidAnalyze
-                | Self::SubghzFacts
-                | Self::SubghzSave
-                | Self::SubghzEdit
-                | Self::SubghzRecord
-                | Self::SubghzDecode
-                | Self::SubghzCreate
-                | Self::SubghzSteps
-                | Self::SubghzEncrypt
-                | Self::SubghzKeep
-                | Self::AppStart
-                | Self::InfraredFacts
-                | Self::InfraredTry
-                | Self::InfraredSave
-                | Self::InfraredEdit
-                | Self::NfcUndo
-                | Self::NfcEdit
-                | Self::NfcListen => 1,
-                Self::FavoritesAdd | Self::MenuAdd | Self::HomeOpen => 2,
-                Self::BadusbType => 5,
-                _ => 0,
-            }
+        pub fn target(self) -> u32 {
+            self.row() >> 4 & 7
         }
 
         /// Such as "tag.read".
-        pub const fn name(self) -> &'static str {
-            match self {
-                Self::Hello => "hello",
-                Self::Pair => "pair",
-                Self::Status => "status",
-                Self::JobGet => "job.get",
-                Self::JobStop => "job.stop",
-                Self::EventsFollow => "events.follow",
-                Self::EventsLeave => "events.leave",
-                Self::HistoryRead => "history.read",
-                Self::ScreenLook => "screen.look",
-                Self::ScreenImage => "screen.image",
-                Self::ScreenChoose => "screen.choose",
-                Self::ScreenPress => "screen.press",
-                Self::TagRead => "tag.read",
-                Self::SignalSend => "signal.send",
-                Self::CardFormat => "card.format",
-                Self::ScreenType => "screen.type",
-                Self::FileFind => "file.find",
-                Self::FileTree => "file.tree",
-                Self::FileCopy => "file.copy",
-                Self::FileMove => "file.move",
-                Self::FileUnpack => "file.unpack",
-                Self::FileDelete => "file.delete",
-                Self::TrashList => "trash.list",
-                Self::TrashRestore => "trash.restore",
-                Self::TrashEmpty => "trash.empty",
-                Self::FilePack => "file.pack",
-                Self::DiskLend => "disk.lend",
-                Self::DiskMake => "disk.make",
-                Self::LookThemes => "look.themes",
-                Self::LookCheck => "look.check",
-                Self::LookUse => "look.use",
-                Self::AppGet => "app.get",
-                Self::AppInstall => "app.install",
-                Self::AppDelete => "app.delete",
-                Self::ConnectionList => "connection.list",
-                Self::ConnectionLeave => "connection.leave",
-                Self::ConnectionForget => "connection.forget",
-                Self::UpdateList => "update.list",
-                Self::UpdateCheck => "update.check",
-                Self::UpdateInstall => "update.install",
-                Self::UpdateRepair => "update.repair",
-                Self::UpdateLast => "update.last",
-                Self::SettingsSave => "settings.save",
-                Self::SettingsRestore => "settings.restore",
-                Self::DeviceRecovery => "device.recovery",
-                Self::PartsList => "parts.list",
-                Self::PartsRepair => "parts.repair",
-                Self::FindRead => "find.read",
-                Self::FindStart => "find.start",
-                Self::FindStop => "find.stop",
-                Self::FindSave => "find.save",
-                Self::LoginRead => "login.read",
-                Self::LoginOpen => "login.open",
-                Self::BadusbCheck => "badusb.check",
-                Self::BadusbType => "badusb.type",
-                Self::BadusbLayouts => "badusb.layouts",
-                Self::BadusbAssign => "badusb.assign",
-                Self::BadusbShuffle => "badusb.shuffle",
-                Self::ScriptRun => "script.run",
-                Self::ScriptTry => "script.try",
-                Self::ScriptGoOn => "script.go_on",
-                Self::ScriptEnd => "script.end",
-                Self::ScriptList => "script.list",
-                Self::ScriptCheck => "script.check",
-                Self::ScriptOutput => "script.output",
-                Self::ComputerConnect => "computer.connect",
-                Self::ComputerPress => "computer.press",
-                Self::ComputerType => "computer.type",
-                Self::ComputerPoint => "computer.point",
-                Self::ComputerClick => "computer.click",
-                Self::ComputerKeepAwake => "computer.keep_awake",
-                Self::MeetingPress => "meeting.press",
-                Self::ComputerRead => "computer.read",
-                Self::ComputerLeave => "computer.leave",
-                Self::PinsLook => "pins.look",
-                Self::PinsSet => "pins.set",
-                Self::PinsPower => "pins.power",
-                Self::PinsWatch => "pins.watch",
-                Self::SerialOpen => "serial.open",
-                Self::ChipsFind => "chips.find",
-                Self::ChipsRead => "chips.read",
-                Self::ChipsWrite => "chips.write",
-                Self::SfpRead => "sfp.read",
-                Self::DoorRead => "door.read",
-                Self::ModulesLook => "modules.look",
-                Self::SerialWrite => "serial.write",
-                Self::SerialRead => "serial.read",
-                Self::SerialPass => "serial.pass",
-                Self::SettingsList => "settings.list",
-                Self::SettingsGet => "settings.get",
-                Self::SettingsSet => "settings.set",
-                Self::AlarmList => "alarm.list",
-                Self::AlarmSave => "alarm.save",
-                Self::AlarmDelete => "alarm.delete",
-                Self::AlarmAnswer => "alarm.answer",
-                Self::DeviceOff => "device.off",
-                Self::BatteryRead => "battery.read",
-                Self::CardRead => "card.read",
-                Self::CardRelease => "card.release",
-                Self::CardUse => "card.use",
-                Self::CardMeasure => "card.measure",
-                Self::DeviceReset => "device.reset",
-                Self::DeviceWipe => "device.wipe",
-                Self::TagFacts => "tag.facts",
-                Self::TagSave => "tag.save",
-                Self::TagEdit => "tag.edit",
-                Self::TagContents => "tag.contents",
-                Self::TagUse => "tag.use",
-                Self::TagCopy => "tag.copy",
-                Self::IbuttonKinds => "ibutton.kinds",
-                Self::IbuttonSearch => "ibutton.search",
-                Self::RfidKinds => "rfid.kinds",
-                Self::RfidUnlock => "rfid.unlock",
-                Self::RfidRecord => "rfid.record",
-                Self::RfidSend => "rfid.send",
-                Self::RfidAnalyze => "rfid.analyze",
-                Self::SubghzListen => "subghz.listen",
-                Self::SubghzFacts => "subghz.facts",
-                Self::SubghzSave => "subghz.save",
-                Self::SubghzEdit => "subghz.edit",
-                Self::SubghzRecord => "subghz.record",
-                Self::SubghzDecode => "subghz.decode",
-                Self::SubghzFrequencies => "subghz.frequencies",
-                Self::SubghzFind => "subghz.find",
-                Self::SubghzRepeat => "subghz.repeat",
-                Self::SubghzStatus => "subghz.status",
-                Self::SubghzKinds => "subghz.kinds",
-                Self::SubghzCreate => "subghz.create",
-                Self::SubghzSteps => "subghz.steps",
-                Self::SubghzRegion => "subghz.region",
-                Self::SubghzEncrypt => "subghz.encrypt",
-                Self::SubghzKeep => "subghz.keep",
-                Self::SubghzSend => "subghz.send",
-                Self::RegistersRead => "registers.read",
-                Self::MemoryRead => "memory.read",
-                Self::TasksRead => "tasks.read",
-                Self::LogRead => "log.read",
-                Self::LightSet => "light.set",
-                Self::VibrationSet => "vibration.set",
-                Self::SoundPlay => "sound.play",
-                Self::KeysFollow => "keys.follow",
-                Self::DisplayTest => "display.test",
-                Self::RadioListen => "radio.listen",
-                Self::RadioSend => "radio.send",
-                Self::InfraredTest => "infrared.test",
-                Self::FieldSet => "field.set",
-                Self::UsbLook => "usb.look",
-                Self::UsbSet => "usb.set",
-                Self::CardFollow => "card.follow",
-                Self::FavoritesList => "favorites.list",
-                Self::FavoritesAdd => "favorites.add",
-                Self::FavoritesMove => "favorites.move",
-                Self::FavoritesRemove => "favorites.remove",
-                Self::MenuList => "menu.list",
-                Self::MenuAdd => "menu.add",
-                Self::MenuMove => "menu.move",
-                Self::MenuRemove => "menu.remove",
-                Self::MenuReset => "menu.reset",
-                Self::ArrowsList => "arrows.list",
-                Self::ArrowsSet => "arrows.set",
-                Self::ArrowsReset => "arrows.reset",
-                Self::HomeOpen => "home.open",
-                Self::AppList => "app.list",
-                Self::AppFind => "app.find",
-                Self::AppStart => "app.start",
-                Self::AppStatus => "app.status",
-                Self::AppExit => "app.exit",
-                Self::AppSignal => "app.signal",
-                Self::LockRead => "lock.read",
-                Self::LockNow => "lock.now",
-                Self::LockOpen => "lock.open",
-                Self::DolphinRead => "dolphin.read",
-                Self::DolphinSet => "dolphin.set",
-                Self::DolphinGoUp => "dolphin.go_up",
-                Self::NoticeList => "notice.list",
-                Self::CrashList => "crash.list",
-                Self::CrashRead => "crash.read",
-                Self::CrashDelete => "crash.delete",
-                Self::InfraredFacts => "infrared.facts",
-                Self::InfraredSend => "infrared.send",
-                Self::InfraredTry => "infrared.try",
-                Self::InfraredListen => "infrared.listen",
-                Self::InfraredSave => "infrared.save",
-                Self::InfraredEdit => "infrared.edit",
-                Self::InfraredLibraries => "infrared.libraries",
-                Self::NfcUndo => "nfc.undo",
-                Self::NfcKinds => "nfc.kinds",
-                Self::NfcEdit => "nfc.edit",
-                Self::NfcLog => "nfc.log",
-                Self::NfcOpen => "nfc.open",
-                Self::NfcListen => "nfc.listen",
-                Self::NfcScan => "nfc.scan",
-                Self::NfcSend => "nfc.send",
-                Self::PageRead => "page.read",
-                Self::PageWrite => "page.write",
-            }
+        pub fn name(self) -> &'static str {
+            let at = Self::ROWS.iter().take(self as usize).map(|row| length(*row)).sum::<usize>();
+            Self::NAMES.get(at..at + length(self.row())).unwrap_or_default()
         }
 
-        pub const fn effect(self) -> Effect {
-            match self {
-                Self::Hello | Self::Pair | Self::Status | Self::LockRead => Effect::Open,
-                Self::JobGet
-                | Self::EventsFollow
-                | Self::EventsLeave
-                | Self::HistoryRead
-                | Self::ScreenLook
-                | Self::ScreenImage
-                | Self::FileFind
-                | Self::FileTree
-                | Self::TrashList
-                | Self::LookThemes
-                | Self::LookCheck
-                | Self::AppGet
-                | Self::ConnectionList
-                | Self::UpdateList
-                | Self::UpdateCheck
-                | Self::UpdateLast
-                | Self::PartsList
-                | Self::FindRead
-                | Self::LoginRead
-                | Self::BadusbCheck
-                | Self::BadusbLayouts
-                | Self::ScriptList
-                | Self::ScriptCheck
-                | Self::ScriptOutput
-                | Self::ComputerRead
-                | Self::PinsLook
-                | Self::ModulesLook
-                | Self::SettingsList
-                | Self::SettingsGet
-                | Self::AlarmList
-                | Self::BatteryRead
-                | Self::CardRead
-                | Self::TagFacts
-                | Self::TagContents
-                | Self::IbuttonKinds
-                | Self::RfidKinds
-                | Self::RfidAnalyze
-                | Self::SubghzFacts
-                | Self::SubghzDecode
-                | Self::SubghzStatus
-                | Self::SubghzKinds
-                | Self::SubghzSteps
-                | Self::SubghzRegion
-                | Self::RegistersRead
-                | Self::MemoryRead
-                | Self::TasksRead
-                | Self::LogRead
-                | Self::UsbLook
-                | Self::FavoritesList
-                | Self::MenuList
-                | Self::ArrowsList
-                | Self::AppList
-                | Self::AppFind
-                | Self::AppStatus
-                | Self::DolphinRead
-                | Self::NoticeList
-                | Self::CrashList
-                | Self::CrashRead
-                | Self::InfraredFacts
-                | Self::InfraredLibraries
-                | Self::NfcKinds
-                | Self::NfcLog => Effect::Reads,
-                Self::TagRead
-                | Self::LoginOpen
-                | Self::PinsWatch
-                | Self::ChipsFind
-                | Self::ChipsRead
-                | Self::SfpRead
-                | Self::DoorRead
-                | Self::SerialRead
-                | Self::IbuttonSearch
-                | Self::SubghzListen
-                | Self::SubghzFind
-                | Self::KeysFollow
-                | Self::RadioListen
-                | Self::InfraredListen
-                | Self::NfcScan
-                | Self::PageRead => Effect::Listens,
-                Self::JobStop
-                | Self::FileCopy
-                | Self::FileMove
-                | Self::FileUnpack
-                | Self::TrashRestore
-                | Self::FilePack
-                | Self::DiskMake
-                | Self::LookUse
-                | Self::AppInstall
-                | Self::ConnectionLeave
-                | Self::SettingsSave
-                | Self::FindStop
-                | Self::BadusbAssign
-                | Self::BadusbShuffle
-                | Self::ScriptEnd
-                | Self::SettingsSet
-                | Self::AlarmSave
-                | Self::AlarmAnswer
-                | Self::DeviceOff
-                | Self::CardRelease
-                | Self::CardUse
-                | Self::CardMeasure
-                | Self::TagSave
-                | Self::RfidRecord
-                | Self::SubghzSave
-                | Self::SubghzRecord
-                | Self::SubghzFrequencies
-                | Self::SubghzCreate
-                | Self::SubghzEncrypt
-                | Self::SubghzKeep
-                | Self::LightSet
-                | Self::VibrationSet
-                | Self::SoundPlay
-                | Self::DisplayTest
-                | Self::UsbSet
-                | Self::FavoritesAdd
-                | Self::FavoritesMove
-                | Self::FavoritesRemove
-                | Self::MenuAdd
-                | Self::MenuMove
-                | Self::MenuRemove
-                | Self::ArrowsSet
-                | Self::HomeOpen
-                | Self::AppExit
-                | Self::AppSignal
-                | Self::LockNow
-                | Self::LockOpen
-                | Self::DolphinSet
-                | Self::DolphinGoUp
-                | Self::InfraredSave => Effect::Changes,
-                Self::CardFormat
-                | Self::FileDelete
-                | Self::TrashEmpty
-                | Self::DiskLend
-                | Self::AppDelete
-                | Self::ConnectionForget
-                | Self::UpdateRepair
-                | Self::SettingsRestore
-                | Self::FindSave
-                | Self::AlarmDelete
-                | Self::DeviceReset
-                | Self::DeviceWipe
-                | Self::TagEdit
-                | Self::SubghzEdit
-                | Self::MenuReset
-                | Self::ArrowsReset
-                | Self::CrashDelete
-                | Self::InfraredEdit
-                | Self::NfcUndo
-                | Self::NfcEdit => Effect::Replaces,
-                Self::ScreenChoose
-                | Self::ScreenPress
-                | Self::SignalSend
-                | Self::ScreenType
-                | Self::FindStart
-                | Self::BadusbType
-                | Self::ScriptRun
-                | Self::ScriptTry
-                | Self::ScriptGoOn
-                | Self::ComputerConnect
-                | Self::ComputerPress
-                | Self::ComputerType
-                | Self::ComputerPoint
-                | Self::ComputerClick
-                | Self::ComputerKeepAwake
-                | Self::MeetingPress
-                | Self::ComputerLeave
-                | Self::PinsSet
-                | Self::PinsPower
-                | Self::SerialOpen
-                | Self::ChipsWrite
-                | Self::SerialWrite
-                | Self::SerialPass
-                | Self::TagUse
-                | Self::RfidSend
-                | Self::SubghzRepeat
-                | Self::SubghzSend
-                | Self::RadioSend
-                | Self::InfraredTest
-                | Self::FieldSet
-                | Self::CardFollow
-                | Self::AppStart
-                | Self::InfraredSend
-                | Self::InfraredTry
-                | Self::NfcListen => Effect::Sends,
-                Self::TagCopy | Self::RfidUnlock | Self::NfcOpen | Self::NfcSend | Self::PageWrite => Effect::WritesTag,
-                Self::UpdateInstall | Self::DeviceRecovery | Self::PartsRepair => Effect::Critical,
-            }
+        pub fn effect(self) -> Effect {
+            Effect::ALL.get(self.row() as usize & 7).copied().unwrap_or(Effect::Critical)
         }
 
         /// How long the job that it starts may take. None when it starts none.
-        pub const fn longest_ms(self) -> Option<u32> {
-            match self {
-                Self::TagRead => Some(60000),
-                Self::SignalSend => Some(60000),
-                Self::CardFormat => Some(600000),
-                Self::FileFind => Some(120000),
-                Self::FileTree => Some(120000),
-                Self::FileCopy => Some(1800000),
-                Self::FileMove => Some(600000),
-                Self::FileUnpack => Some(1800000),
-                Self::FileDelete => Some(600000),
-                Self::TrashList => Some(60000),
-                Self::TrashRestore => Some(60000),
-                Self::TrashEmpty => Some(1800000),
-                Self::FilePack => Some(1800000),
-                Self::DiskLend => Some(43200000),
-                Self::DiskMake => Some(600000),
-                Self::LookThemes => Some(60000),
-                Self::LookCheck => Some(600000),
-                Self::LookUse => Some(600000),
-                Self::AppGet => Some(10000),
-                Self::AppInstall => Some(600000),
-                Self::AppDelete => Some(600000),
-                Self::ConnectionForget => Some(60000),
-                Self::UpdateList => Some(60000),
-                Self::UpdateCheck => Some(600000),
-                Self::UpdateInstall => Some(600000),
-                Self::UpdateRepair => Some(600000),
-                Self::UpdateLast => Some(10000),
-                Self::SettingsSave => Some(60000),
-                Self::SettingsRestore => Some(60000),
-                Self::DeviceRecovery => Some(10000),
-                Self::PartsList => Some(60000),
-                Self::PartsRepair => Some(60000),
-                Self::BadusbCheck => Some(60000),
-                Self::BadusbType => Some(600000),
-                Self::BadusbLayouts => Some(10000),
-                Self::BadusbAssign => Some(60000),
-                Self::BadusbShuffle => Some(10000),
-                Self::ScriptRun => Some(3600000),
-                Self::ScriptTry => Some(60000),
-                Self::ScriptGoOn => Some(3600000),
-                Self::ScriptEnd => Some(10000),
-                Self::ScriptList => Some(60000),
-                Self::ScriptCheck => Some(60000),
-                Self::ComputerConnect => Some(120000),
-                Self::ComputerPress => Some(600000),
-                Self::ComputerType => Some(600000),
-                Self::ComputerPoint => Some(10000),
-                Self::ComputerClick => Some(3600000),
-                Self::ComputerKeepAwake => Some(43200000),
-                Self::MeetingPress => Some(70000),
-                Self::ComputerRead => Some(5000),
-                Self::ComputerLeave => Some(10000),
-                Self::PinsLook => Some(5000),
-                Self::PinsSet => Some(3600000),
-                Self::PinsPower => Some(5000),
-                Self::PinsWatch => Some(600000),
-                Self::SerialOpen => Some(3600000),
-                Self::ChipsFind => Some(10000),
-                Self::ChipsRead => Some(10000),
-                Self::ChipsWrite => Some(5000),
-                Self::SfpRead => Some(10000),
-                Self::DoorRead => Some(60000),
-                Self::ModulesLook => Some(5000),
-                Self::SerialWrite => Some(600000),
-                Self::SerialRead => Some(600000),
-                Self::BatteryRead => Some(5000),
-                Self::CardRead => Some(5000),
-                Self::CardRelease => Some(10000),
-                Self::CardUse => Some(10000),
-                Self::CardMeasure => Some(120000),
-                Self::DeviceReset => Some(60000),
-                Self::DeviceWipe => Some(600000),
-                Self::TagFacts => Some(10000),
-                Self::TagSave => Some(10000),
-                Self::TagEdit => Some(10000),
-                Self::TagContents => Some(10000),
-                Self::TagUse => Some(600000),
-                Self::TagCopy => Some(300000),
-                Self::IbuttonKinds => Some(1000),
-                Self::IbuttonSearch => Some(60000),
-                Self::RfidKinds => Some(1000),
-                Self::RfidUnlock => Some(300000),
-                Self::RfidRecord => Some(120000),
-                Self::RfidSend => Some(600000),
-                Self::RfidAnalyze => Some(10000),
-                Self::SubghzListen => Some(120000),
-                Self::SubghzFacts => Some(60000),
-                Self::SubghzSave => Some(10000),
-                Self::SubghzEdit => Some(10000),
-                Self::SubghzRecord => Some(660000),
-                Self::SubghzDecode => Some(120000),
-                Self::SubghzFrequencies => Some(10000),
-                Self::SubghzFind => Some(130000),
-                Self::SubghzRepeat => Some(86400000),
-                Self::SubghzStatus => Some(30000),
-                Self::SubghzKinds => Some(60000),
-                Self::SubghzCreate => Some(60000),
-                Self::SubghzSteps => Some(60000),
-                Self::SubghzRegion => Some(10000),
-                Self::SubghzEncrypt => Some(60000),
-                Self::SubghzKeep => Some(120000),
-                Self::SubghzSend => Some(120000),
-                Self::RegistersRead => Some(5000),
-                Self::MemoryRead => Some(5000),
-                Self::TasksRead => Some(6000),
-                Self::LogRead => Some(60000),
-                Self::LightSet => Some(60000),
-                Self::VibrationSet => Some(5000),
-                Self::SoundPlay => Some(300000),
-                Self::KeysFollow => Some(60000),
-                Self::DisplayTest => Some(60000),
-                Self::RadioListen => Some(60000),
-                Self::RadioSend => Some(60000),
-                Self::InfraredTest => Some(5000),
-                Self::FieldSet => Some(300000),
-                Self::UsbLook => Some(5000),
-                Self::UsbSet => Some(600000),
-                Self::CardFollow => Some(600000),
-                Self::AppStart => Some(86400000),
-                Self::InfraredFacts => Some(120000),
-                Self::InfraredSend => Some(60000),
-                Self::InfraredTry => Some(600000),
-                Self::InfraredListen => Some(60000),
-                Self::InfraredSave => Some(60000),
-                Self::InfraredEdit => Some(60000),
-                Self::InfraredLibraries => Some(60000),
-                Self::NfcUndo => Some(10000),
-                Self::NfcKinds => Some(1000),
-                Self::NfcEdit => Some(10000),
-                Self::NfcOpen => Some(120000),
-                Self::NfcListen => Some(600000),
-                Self::NfcScan => Some(60000),
-                Self::NfcSend => Some(60000),
-                Self::PageRead => Some(60000),
-                Self::PageWrite => Some(60000),
-                _ => None,
-            }
+        pub fn longest_ms(self) -> Option<u32> {
+            Some(self.row() >> 12).filter(|seconds| *seconds != 0).map(|seconds| seconds * 1_000)
         }
 
         /// Whether only the person says yes to it, with a key of the device, however much the program may do.
-        pub const fn needs_yes(self) -> bool {
-            matches!(
-                self,
-                Self::CardFormat | Self::ConnectionForget | Self::UpdateInstall | Self::DeviceReset | Self::DeviceWipe
-            )
+        pub fn needs_yes(self) -> bool {
+            self.row() & 8 != 0
         }
+    }
+
+    const fn row(effect: Effect, seconds: u32, target: u32, needs_yes: bool, name: u32) -> u32 {
+        assert!(target < 8 && name < 32 && seconds < 1 << 20);
+        effect as u32 | (needs_yes as u32) << 3 | target << 4 | name << 7 | seconds << 12
+    }
+
+    const fn length(row: u32) -> usize {
+        (row >> 7 & 31) as usize
     }
 
     impl<'a> Request<'a> {

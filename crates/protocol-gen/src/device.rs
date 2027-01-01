@@ -4,7 +4,7 @@
 //! heap and no room of their own to size. What is the same for all of them is in `crates/protocol/src/wire.rs`.
 
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::HashSet,
     error::Error,
     fmt::{self, Write as _},
 };
@@ -123,6 +123,56 @@ struct Kinds {
     /// Of a message that has a type for each side.
     side: Option<Side>,
 }
+
+
+/// What reads the row of an operation.
+const OF_A_ROW: &str = "
+fn row(self) -> u32 {
+    Self::ROWS.get(self as usize).copied().unwrap_or(0)
+}
+
+/// By the number of its request, which its answer has too.
+pub fn of(number: u32) -> Option<Self> {
+    let at = Self::NUMBERS.iter().position(|one| u32::from(*one) == number)?;
+    Self::ALL.get(at).copied()
+}
+
+/// Which field of the request says what it acts on. 0 when none does.
+pub fn target(self) -> u32 {
+    self.row() >> 4 & 7
+}
+
+/// Such as \"tag.read\".
+pub fn name(self) -> &'static str {
+    let at = Self::ROWS.iter().take(self as usize).map(|row| length(*row)).sum::<usize>();
+    Self::NAMES.get(at..at + length(self.row())).unwrap_or_default()
+}
+
+pub fn effect(self) -> Effect {
+    Effect::ALL.get(self.row() as usize & 7).copied().unwrap_or(Effect::Critical)
+}
+
+/// How long the job that it starts may take. None when it starts none.
+pub fn longest_ms(self) -> Option<u32> {
+    Some(self.row() >> 12).filter(|seconds| *seconds != 0).map(|seconds| seconds * 1_000)
+}
+
+/// Whether only the person says yes to it, with a key of the device, however much the program may do.
+pub fn needs_yes(self) -> bool {
+    self.row() & 8 != 0
+}
+}
+
+const fn row(effect: Effect, seconds: u32, target: u32, needs_yes: bool, name: u32) -> u32 {
+    assert!(target < 8 && name < 32 && seconds < 1 << 20);
+    effect as u32 | (needs_yes as u32) << 3 | target << 4 | name << 7 | seconds << 12
+}
+
+const fn length(row: u32) -> usize {
+    (row >> 7 & 31) as usize
+}
+
+";
 
 impl Kinds {
     fn named(self, name: &str) -> String {
@@ -354,7 +404,11 @@ impl Device<'_> {
             out.push_str(&documentation(&comment(&effects.parent_file(), value.path())));
             writeln!(out, "{},", pascal(value.name()))?;
         }
-        out.push_str("}\n\n/// The name of a [`Request`], without what it carries.\n");
+        out.push_str("}\n\nimpl Effect {\nconst ALL: &'static [Self] = &[");
+        for value in effects.values().filter(|value| value.number() != 0) {
+            write!(out, "Self::{},", pascal(value.name()))?;
+        }
+        out.push_str("];\n}\n\n/// The name of a [`Request`], without what it carries.\n");
         out.push_str("#[derive(Clone, Copy, Debug, PartialEq, Eq, Stays)]\npub enum Operation {\n");
         for operation in &operations {
             writeln!(out, "{},", pascal(operation.field.name()))?;
@@ -363,44 +417,29 @@ impl Device<'_> {
         for operation in &operations {
             writeln!(out, "Self::{},", pascal(operation.field.name()))?;
         }
-        out.push_str("];\n\n/// By the number of its request, which its answer has too.\npub fn of(number: u32) -> Option<Self> {\n\
-             const NUMBERS: &[u16] = &[\n");
+        out.push_str("];\n\n/// One row for each, in their order. A row is packed in 32 bits by [`row`].\nconst ROWS: &[u32] = &[\n");
+        for operation in &operations {
+            let longest = if operation.is_job { operation.longest_ms } else { 0 };
+            if longest % 1_000 != 0 {
+                return Err(format!("{} takes {longest} ms, which is not whole seconds", operation.name).into());
+            }
+            writeln!(
+                out,
+                "row(Effect::{}, {}, {}, {}, {}),",
+                pascal(&operation.effect),
+                longest / 1_000,
+                operation.target.as_ref().map_or(0, |target| target.number()),
+                operation.needs_yes,
+                operation.name.len()
+            )?;
+        }
+        out.push_str("];\nconst NUMBERS: &[u16] = &[\n");
         for operation in &operations {
             writeln!(out, "{},", operation.field.number())?;
         }
-        out.push_str("];\nlet at = NUMBERS.iter().position(|one| u32::from(*one) == number)?;\nSelf::ALL.get(at).copied()\n}\n\n/// Which field of the request says what it acts on. 0 when none does.\npub const fn target(self) -> u32 {\nmatch self {\n");
-        let mut targets = BTreeMap::<u32, Vec<String>>::new();
-        for operation in &operations {
-            if let Some(target) = &operation.target {
-                targets.entry(target.number()).or_default().push(format!("Self::{}", pascal(operation.field.name())));
-            }
-        }
-        for (number, same) in targets {
-            writeln!(out, "{} => {number},", same.join(" | "))?;
-        }
-        out.push_str(
-            "_ => 0,\n}\n}\n\n/// Such as \"tag.read\".\npub const fn name(self) -> &'static str {\nmatch self {\n",
-        );
-        for operation in &operations {
-            writeln!(out, "Self::{} => {:?},", pascal(operation.field.name()), operation.name)?;
-        }
-        out.push_str("}\n}\n\npub const fn effect(self) -> Effect {\nmatch self {\n");
-        for effect in effects.values() {
-            let same = operations.iter().filter(|operation| operation.effect == effect.name());
-            let same: Vec<_> = same.map(|operation| format!("Self::{}", pascal(operation.field.name()))).collect();
-            if !same.is_empty() {
-                writeln!(out, "{} => Effect::{},", same.join(" | "), pascal(effect.name()))?;
-            }
-        }
-        out.push_str("}\n}\n\n/// How long the job that it starts may take. None when it starts none.\n");
-        out.push_str("pub const fn longest_ms(self) -> Option<u32> {\nmatch self {\n");
-        for operation in operations.iter().filter(|operation| operation.is_job) {
-            writeln!(out, "Self::{} => Some({}),", pascal(operation.field.name()), operation.longest_ms)?;
-        }
-        out.push_str("_ => None,\n}\n}\n\n/// Whether only the person says yes to it, with a key of the device, however much the program may do.\n");
-        let asks = operations.iter().filter(|operation| operation.needs_yes);
-        let asks: Vec<_> = asks.map(|operation| format!("Self::{}", pascal(operation.field.name()))).collect();
-        writeln!(out, "pub const fn needs_yes(self) -> bool {{\nmatches!(self, {})\n}}\n}}\n", asks.join(" | "))?;
+        let names: String = operations.iter().map(|operation| operation.name.as_str()).collect();
+        writeln!(out, "];\n/// All of the names, one after the other.\nconst NAMES: &str = {names:?};\n")?;
+        out.push_str(OF_A_ROW);
 
         out.push_str(
             "impl<'a> Request<'a> {\npub fn operation(&self) -> Option<Operation> {\n\

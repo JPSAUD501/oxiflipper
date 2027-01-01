@@ -306,7 +306,21 @@ pub(crate) const KINDS_OF_OURS: &[(Operation, u8)] = &[
     (Operation::RadioSend, kinds::RADIO_SEND),
 ];
 
-pub(crate) const fn area_of(operation: Operation) -> Area {
+pub(crate) fn area_of(operation: Operation) -> Area {
+    AREAS.get(operation as usize).copied().unwrap_or(Area::Link)
+}
+
+const AREAS: &[Area] = &{
+    let mut areas = [Area::Link; Operation::ALL.len()];
+    let mut at = 0;
+    while at < areas.len() {
+        areas[at] = written_area(Operation::ALL[at]);
+        at += 1;
+    }
+    areas
+};
+
+const fn written_area(operation: Operation) -> Area {
     match operation {
         Operation::Hello | Operation::Pair | Operation::HistoryRead => Area::Link,
         Operation::ConnectionLeave => Area::Link,
