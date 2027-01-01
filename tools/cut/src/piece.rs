@@ -206,6 +206,10 @@ pub fn past_the_gate(pieces: &[Piece], from: &From<'_>) -> Result<Vec<String>, B
     let calls = found.into_iter().filter_map(|((file, function), first)| {
         let piece = of(&file)?;
         let name = format!("{:#}", demangle(&function));
+        // Steps that many functions have, which the compiler wrote once.
+        if function.starts_with("OUTLINED_FUNCTION") {
+            return None;
+        }
         // One that was made for something in this file, and the firmware has the same for something else. The compiler keeps
         // one of the two. If the firmware had what it was made for, that would be here itself.
         let made_for = name.split_once("::<").map_or("", |(_, made_for)| made_for);

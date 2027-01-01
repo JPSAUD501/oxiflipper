@@ -21,7 +21,7 @@ use crate::{
 
 /// What `update` asks for.
 struct Update;
-piece!(Update, "updating.piece", owns "crates/packages/src/install.rs");
+piece!(Update, "updating.piece", owns "crates/update/src/check.rs");
 
 // SAFETY: what stays is the package that the person is asked about, which has names and numbers of its own, and how it ended,
 // which is `Stays`. Each signal keeps a waker, and that is of the executor.
@@ -49,7 +49,7 @@ pub async fn update(updating: &'static Updating, mut desk: OwnDesk, arena: &'sta
 
 /// The command line, from when a program opens the port until it is gone.
 struct CommandLine;
-piece!(CommandLine, "command-line.piece", owns "crates/console/src/keys.rs" "crates/device/src/bluetooth.rs");
+piece!(CommandLine, "command-line.piece", owns "crates/device/src/bluetooth.rs");
 
 // SAFETY: a shell that is closed keeps the lines that were typed, as bytes. What else it has of before is set anew when it
 // opens, and nobody reads it until then.
@@ -74,25 +74,25 @@ pub async fn command_line(console: &'static Console, arena: &'static Arena, keep
     }
 }
 
-/// What an app has of the pins and of what is on them.
+/// What an app has of the antenna for NFC.
 #[cfg(feature = "apps")]
-struct AppPins;
+struct AppNfc;
 #[cfg(feature = "apps")]
-piece!(AppPins, "app-pins.piece", owns "firmware/src/ports/app_wires.rs");
+piece!(AppNfc, "app-nfc.piece", owns "crates/app-nfc/src/worker.rs" "firmware/src/ports/app_nfc.rs");
 
-// SAFETY: all that it takes goes back when it ends, and with it the name that the header has of whoever has the pins.
+// SAFETY: all that it takes of the bench goes back when it ends, and what its interrupts call is in the firmware.
 #[cfg(feature = "apps")]
-unsafe impl Piece for AppPins {
+unsafe impl Piece for AppNfc {
     type Job<'j> = &'static crate::people::World;
     type Done = ();
 
     async fn perform(world: Self::Job<'_>) {
-        crate::apps::wires(world).await;
+        crate::apps::nfc(world, crate::handed()).await;
     }
 }
 
 #[cfg(feature = "apps")]
-pub async fn app_pins(world: &'static crate::people::World) -> Result<(), Refusal<Error>> {
-    load::<AppPins>(world.arena, world.keeper).await?.perform(world).await;
+pub async fn app_nfc(world: &'static crate::people::World) -> Result<(), Refusal<Error>> {
+    load::<AppNfc>(world.arena, world.keeper).await?.perform(world).await;
     Ok(())
 }

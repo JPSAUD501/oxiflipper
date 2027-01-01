@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::error::Error;
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use gimli::{AttributeValue, DwAt, EndianSlice, LittleEndian};
 use object::elf::SHF_ALLOC;
@@ -323,6 +323,14 @@ fn files(
         for part in [file.directory(header), Some(file.path_name())].into_iter().flatten() {
             path.push(&*dwarf.attr_string(unit, part)?.to_string_lossy());
         }
+        // A module with a `#[path]` can go up and down again.
+        let path = path.components().fold(PathBuf::new(), |mut path, part| {
+            match part {
+                Component::ParentDir => _ = path.pop(),
+                part => path.push(part),
+            }
+            path
+        });
         let path = path.strip_prefix(root).unwrap_or(&path);
         files.insert(index, path.to_string_lossy().into_owned());
     }

@@ -151,10 +151,10 @@ fn memory() -> Result<String, Box<dyn Error>> {
 }
 
 /// Room for anything, where the chip has nothing: a probe refuses to write it, and it could not run. The stack still ends
-/// where the arena starts.
+/// where the arena starts. From 0, where `cargo cut` links a piece first, the flash is as out of reach as it is from memory.
 fn oversized(memory: &str) -> Result<String, Box<dyn Error>> {
     const PLACES: [(&str, &str); 4] = [
-        ("FLASH : ORIGIN = 0x08000000, LENGTH = 784K", "FLASH : ORIGIN = 0x00200000, LENGTH = 64M"),
+        ("FLASH : ORIGIN = 0x08000000, LENGTH = 784K", "FLASH : ORIGIN = 0x04000000, LENGTH = 48M"),
         ("RAM   : ORIGIN = 0x20000000, LENGTH = 56K", "RAM   : ORIGIN = 0x1F00E000, LENGTH = 16M"),
         ("SHARED : ORIGIN = 0x20030000, LENGTH = 18K", "SHARED : ORIGIN = 0x21000000, LENGTH = 16M"),
         ("BEYOND : ORIGIN = 0x20038000, LENGTH = 11K", "BEYOND : ORIGIN = 0x22000000, LENGTH = 16M"),
