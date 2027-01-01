@@ -19,7 +19,7 @@ use crate::{
     leads::{Leads, Resident},
     loading::{Came, Lead, Loading, What},
     memory::{Found, Memory, NotHere, PartId, Typed, Wanted},
-    options::Groups,
+    options::{self, Groups, Listed, Words},
     sdcard::{CardProblem, CardTrouble, Next, SdCard, Stand},
     seat::{Away, Lack, Seat, Whose},
     settings::Settings,
@@ -45,7 +45,7 @@ pub trait Registry: Sized + 'static {
     type Work: Work + Stays;
     type Found: OfAll + Stays;
     /// The settings of all areas.
-    type Options: Groups + Default + Stays;
+    type Options: Groups + Listed + Default + Stays;
     /// What the works of one of the areas keep, for whoever does them.
     type Held<M: Memory>: 'static;
     const CARDS: &'static [&'static Card];
@@ -818,9 +818,29 @@ impl<R: Registry, M: Memory> System<R, M> {
             Err(lack) => lack,
         };
         match (lack, Self::part_of(route)) {
-            (Lack::Waits | Lack::Missing(_), Some(part)) => self.waits_to_open(part, route, lack, device.now),
+            (Lack::Waits | Lack::Missing(_), Some(part)) => self.does_not_open(part, route, lack, device),
             _ => self.unfold(Returned::NotOpened(lack.code()), device),
         }
+    }
+
+    /// The code of this part is on its way, or does not come. Then the area may have something in the part that
+    /// [stays](crate::Area::RESIDENT) for who wanted this, such as the settings that need no card.
+    fn does_not_open(&mut self, part: PartId, route: &Route, lack: Lack, device: &mut Device<'_>) -> Change {
+        if let (Lack::Missing(_), Route::Spot(spot)) = (&lack, route)
+            && let Some(change) = self.open_what_stays(part, spot, device)
+        {
+            return change;
+        }
+        self.waits_to_open(part, route, lack, device.now)
+    }
+
+    #[inline(never)]
+    fn open_what_stays(&mut self, part: PartId, spot: &Spot, device: &mut Device<'_>) -> Option<Change> {
+        let stays = R::AREAS.get(usize::from(part.area))?.stays.filter(|stays| *stays != part.part)?;
+        let (_, entry) = parts(spot.screen.as_str());
+        let to = To::Screen(At { entry, about: spot.about.as_str(), row: None });
+        let open = |here: &mut Seat<R, M>, with: &mut With<'_, '_, R>| here.open(to, with).ok_or(ProblemCode::NotFound);
+        self.open_with(PartId { part: stays, ..part }, Way::Over, open, device).ok()
     }
 
     fn waits_to_open(&mut self, part: PartId, route: &Route, lack: Lack, now: u32) -> Change {
@@ -914,9 +934,7 @@ impl<R: Registry, M: Memory> System<R, M> {
         }
         match (self.go_to(route, Way::Over, device), part) {
             (Ok(change), _) => change,
-            (Err(lack @ (Lack::Waits | Lack::Missing(_))), Some(part)) => {
-                self.waits_to_open(part, route, lack, device.now)
-            }
+            (Err(lack @ (Lack::Waits | Lack::Missing(_))), Some(part)) => self.does_not_open(part, route, lack, device),
             // Nobody there asked for it.
             (Err(_), _) => self.unfold(Returned::Left, device),
         }
@@ -1670,7 +1688,7 @@ impl<R: Registry, M: Memory> App for System<R, M> {
         let change = match (self.go_to_spot(spot, Way::Over, device), Self::part_of_spot(spot)) {
             (Ok(change), _) => change,
             (Err(lack @ (Lack::Waits | Lack::Missing(_))), Some(part)) => {
-                self.waits_to_open(part, &Route::Spot(spot.clone()), lack, device.now)
+                self.does_not_open(part, &Route::Spot(spot.clone()), lack, device)
             }
             (Err(lack), _) => {
                 self.stays(device);
@@ -1695,6 +1713,7 @@ impl<R: Registry, M: Memory> App for System<R, M> {
             // Who asked hears it, and the person did not.
             (What::Asked, Err(_)) => self.unfold(Returned::Left, device),
             (What::GoesBack { .. }, Err(_)) if !self.top().is_unsaved() => self.leave(Returned::Left, device),
+            (What::Opens { route }, Err(code)) => self.does_not_open(part, &route, Lack::Missing(code), device),
             (what, Err(code)) => self.waits_for(part, || what, Lack::Missing(code), device.now),
         };
         // To wait for one more is still the same wait.
@@ -1714,6 +1733,10 @@ impl<R: Registry, M: Memory> App for System<R, M> {
 
     fn options(&self) -> &dyn Groups {
         &self.options
+    }
+
+    fn words_of(name: &str) -> Option<&'static Words> {
+        options::words::<R::Options>(name)
     }
 
     fn options_mut(&mut self) -> Option<&mut dyn Groups> {

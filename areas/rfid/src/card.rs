@@ -8,7 +8,7 @@ use oxiflipper_design::{Icon, Line, Text};
 use oxiflipper_rfid::{Card, Facts, Format, HidProx, Jablotron, Keri, KeriNumbers, Protocol, RadioKey};
 use oxiflipper_rfid_words::{self as words, Style, Value, Words};
 use oxiflipper_tags::{Extra, Facts as Lines, Menu, Sort, Tag};
-use oxiflipper_ui::{Both, Choice, Language, Stays, options::Named};
+use oxiflipper_ui::{Both, Choice, Language, Stays};
 
 /// The words of a card are the same for the screens and the apps, and come from one place.
 const fn both(words: Words) -> Both {
@@ -398,15 +398,24 @@ impl Choice for Kind {
         Self(Protocol::Viking),
     ];
 
-    const NAMES: &'static [Named] = &{
-        let mut names = [("", Both("", "")); Self::ALL.len()];
+    const KEYS: &'static [&'static str] = &{
+        let mut keys = [""; Self::ALL.len()];
         let mut at = 0;
-        while at < names.len() {
-            let name = Self::ALL[at].0.name();
-            names[at] = (name, Both(name, name));
+        while at < keys.len() {
+            keys[at] = Self::ALL[at].0.name();
             at += 1;
         }
-        names
+        keys
+    };
+
+    const WORDS: &'static [Both] = &{
+        let mut words = [Both("", ""); Self::ALL.len()];
+        let mut at = 0;
+        while at < words.len() {
+            words[at] = Both(Self::KEYS[at], Self::KEYS[at]);
+            at += 1;
+        }
+        words
     };
 }
 

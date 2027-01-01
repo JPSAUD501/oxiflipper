@@ -36,6 +36,7 @@ mod settings;
 mod subghz;
 mod taken;
 mod update;
+mod without_card;
 
 /// Cargo looks for no other file, so one that is missing above would never run.
 #[test]

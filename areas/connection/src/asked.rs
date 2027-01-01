@@ -7,7 +7,7 @@ use oxiflipper_ports::{PEER_NAME, Which};
 use oxiflipper_protocol::oxi::{ConnectionForget, JobFound};
 use oxiflipper_ui::{Change, End, Ending, Language, Nature, Says, Shown, Stays, Wrong};
 
-use crate::{Next, Work, links::show_not_forgotten, words::*};
+use crate::{Next, Work, always::name_or, links::show_not_forgotten, words::*};
 
 fn message(icon: Icon, heading: &str) -> Content<'_> {
     Content::Message(Message { picture: Picture::Icon(icon), heading, body: "", progress: None })

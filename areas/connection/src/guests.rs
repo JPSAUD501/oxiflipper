@@ -10,9 +10,9 @@ use oxiflipper_design::{
 };
 use oxiflipper_ports::LinkWay;
 use oxiflipper_protocol::oxi::Operation;
-use oxiflipper_ui::{Arrival, Both, Guest, Language, REFUSED_FOR, Rank, Shown, Spot};
+use oxiflipper_ui::{Arrival, Both, Guest, Language, Note, Now, REFUSED_FOR, Rank, Shown, Sign, Spot};
 
-use crate::words::*;
+use crate::always::*;
 
 /// It counts down, so that whoever stopped a program in fright sees that this is over soon, and that it is not for good.
 fn again_in(seconds: u32, language: Language) -> Text<48> {
@@ -151,6 +151,40 @@ pub(crate) const VISITS: &[&dyn Guest] = &[
     &Visit::Forget,
 ];
 
+type Notice = Note<Always>;
+
+const CHECK: Sign = Sign::Icon(Icon::Check);
+const WARNING: Sign = Sign::Icon(Icon::Warning);
+
+/// Its picture is the digits.
+static CODE: Notice = Note::new("code", Sign::Icon(Icon::Bluetooth), NEW_DEVICE, TYPE_IT, ON_THE_PHONE).back(CANCEL);
+static IS_PAIRED: Notice = Note::new("done", CHECK, NEW_DEVICE, PAIRED, NOTHING_MORE);
+static LET_IN: Notice = Note::new("done.program", CHECK, COMPUTER, PAIRED, HOW_TO_STOP).ok(GOT_IT);
+static IS_ALLOWED: Notice = Note::new("done.cable", CHECK, COMPUTER, ALLOWED, NOTHING_MORE);
+static DID_NOT_PAIR: Notice = Note::new("failed", WARNING, BLUETOOTH, NOT_PAIRED, TRY_AGAIN_THERE).ok(CLOSE);
+static FULL: Notice = Note::new("failed.full", WARNING, BLUETOOTH, NO_ROOM, FORGET_ONE).ok(OPEN);
+static PAIRINGS_LOST: Notice = Note::new("failed.lost", WARNING, BLUETOOTH, LOST, PAIR_AGAIN).ok(CLOSE);
+/// It says when that is over. Whoever wants it gone for good does not have to look for it.
+static IS_STOPPED: Notice =
+    Note::new("stopped", Sign::Icon(Icon::Stop), COMPUTER, STOPPED, NOTHING_MORE).ok(GOT_IT).more(FORGET);
+/// Its picture is the link that ended.
+static LINK_LOST: Notice =
+    Note::new("acting.lost", Sign::Icon(Icon::Usb), COMPUTER, CONNECTION_LOST, NOTHING_MORE).ok(CLOSE);
+
+/// The thing that goes, or how many.
+fn show_forget(arrival: &Arrival, selected: usize, to: &mut Shown<'_>, language: Language) {
+    let say = |words: Always| words.of(language);
+    let all = paired(arrival.number as usize, [ONE_PAIRED, MANY_PAIRED], language);
+    let (title, thing) = match arrival.number {
+        0 => (FORGET_IT, name_or(arrival.thing.as_str(), COMPUTER, language)),
+        _ => (FORGET_THEM, all.as_str()),
+    };
+    let answers = [Action::press(say(KEEP)), Action::press(say(FORGET))];
+    let by = arrival.who.as_str();
+    let question = Question { icon: Icon::Trash, thing: Name(thing), words: "", by, answers: &answers, selected };
+    to.view("forget.asked", &View::new(say(title), Content::Question(question)));
+}
+
 impl Guest for Visit {
     fn area(&self) -> &'static str {
         crate::NAME
@@ -196,80 +230,55 @@ impl Guest for Visit {
     }
 
     fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>, language: Language) {
-        let say = |words: Word| words.of(language);
+        let say = |words: Always| words.of(language);
         let (who, number) = (arrival.who.as_str(), arrival.number);
-        let six = Text::<8>::from_format(format_args!("{:03} {:03}", number / 1000 % 1000, number % 1000));
-        let six = six.as_str();
-        let named = |ours: Word| -> Label<'_> { if who.is_empty() { say(ours).into() } else { Name(who).into() } };
-        let message = |picture, heading, body| {
-            Content::Message(Message { picture, heading: say(heading), body: say(body), progress: None })
+        let digits = match self {
+            Self::Pair | Self::PairAgain => Text::from_format(format_args!("{number:04}")),
+            _ => Text::<8>::from_format(format_args!("{:03} {:03}", number / 1000 % 1000, number % 1000)),
         };
-        let nothing = NOTHING_MORE;
-        let check = |heading, body| message(Picture::Icon(Icon::Check), heading, body);
-        let press = |words| Some(Action::press(say(words)));
-        let warning = |heading, body, does| {
-            let content = message(Picture::Icon(Icon::Warning), heading, body);
-            View { action: press(does), ..View::new(say(BLUETOOTH), content) }
+        let digits = digits.as_str();
+        let mut ask = |screen, who, what, yes| {
+            to.prompt(screen, &Prompt { who, what: say(what), no: say(NO), yes });
         };
-        match self {
-            Self::Code => {
-                let view = View::new(named(NEW_DEVICE), message(Picture::Number(six), TYPE_IT, ON_THE_PHONE));
-                to.view("code", &View { back: Some(say(CANCEL)), ..view });
-            }
+        let program = || Who::Program { name: name_or(who, COMPUTER, language), digits };
+
+        // It has the name of whoever it is about, where that is known.
+        let mut now = Now { title: (!who.is_empty()).then(|| Name(who).into()), ..Now::default() };
+        let again;
+        let note = match self {
             Self::Compare => {
-                let who = Who::Device { name: name_or(who, NEW_DEVICE, language), digits: six };
-                let yes = Action::press(say(PAIR)).commits();
-                to.prompt("compare", &Prompt { who, what: say(SAME_DIGITS), no: say(NO), yes });
+                let who = Who::Device { name: name_or(who, NEW_DEVICE, language), digits };
+                return ask("compare", who, SAME_DIGITS, Action::press(say(PAIR)).commits());
             }
-            Self::Pair | Self::PairAgain => {
-                let digits = Text::<8>::from_format(format_args!("{number:04}"));
-                let (name, what) = match self {
-                    Self::Pair => ("pair", FOR_GOOD),
-                    _ => ("pair.again", IN_ITS_PLACE),
-                };
-                let who = Who::Program { name: name_or(who, COMPUTER, language), digits: digits.as_str() };
-                to.prompt(name, &Prompt { who, what: say(what), no: say(NO), yes: Action::hold(say(ALLOW)) });
-            }
+            Self::Pair => return ask("pair", program(), FOR_GOOD, Action::hold(say(ALLOW))),
+            Self::PairAgain => return ask("pair.again", program(), IN_ITS_PLACE, Action::hold(say(ALLOW))),
             Self::Old => {
                 let yes = Action::press(say(ALLOW)).commits();
-                let what = say(UNTIL_UNPLUGGED);
-                to.prompt("old", &Prompt { who: Who::Cable(say(BY_CABLE)), what, no: say(NO), yes });
+                return ask("old", Who::Cable(say(BY_CABLE)), UNTIL_UNPLUGGED, yes);
             }
-            Self::Paired => to.view("done", &View::new(named(NEW_DEVICE), check(PAIRED, nothing))),
-            Self::LetIn => {
-                let view = View::new(named(COMPUTER), check(PAIRED, HOW_TO_STOP));
-                to.view("done.program", &View { action: press(GOT_IT), ..view });
+            Self::Forget => return show_forget(arrival, selected, to, language),
+            Self::Code => {
+                now.picture = Some(Picture::Number(digits));
+                &CODE
             }
-            Self::Allowed => to.view("done.cable", &View::new(say(COMPUTER), check(ALLOWED, nothing))),
-            Self::NotPaired => to.view("failed", &warning(NOT_PAIRED, TRY_AGAIN_THERE, CLOSE)),
-            Self::NoRoom => to.view("failed.full", &warning(NO_ROOM, FORGET_ONE, OPEN)),
-            Self::PairingsLost => to.view("failed.lost", &warning(LOST, PAIR_AGAIN, CLOSE)),
+            Self::Paired => &IS_PAIRED,
+            Self::LetIn => &LET_IN,
+            Self::Allowed => &IS_ALLOWED,
+            Self::NotPaired => &DID_NOT_PAIR,
+            Self::NoRoom => &FULL,
+            Self::PairingsLost => &PAIRINGS_LOST,
             Self::Stopped => {
-                let (again, left) = (again_in(number, language), number * 100_000 / REFUSED_FOR);
-                let progress = Some(Progress::Paused(left.min(100) as u8));
-                let (picture, heading) = (Picture::Icon(Icon::Stop), say(STOPPED));
-                let content = Content::Message(Message { picture, heading, body: again.as_str(), progress });
-                // Whoever wants it gone for good does not have to look for it.
-                let (action, more) = (press(GOT_IT), Some(say(FORGET)));
-                to.view("stopped", &View { action, more, ..View::new(named(COMPUTER), content) });
+                again = again_in(number, language);
+                now.body = Some(again.as_str());
+                now.progress = Some(Progress::Paused((number * 100_000 / REFUSED_FOR).min(100) as u8));
+                &IS_STOPPED
             }
             Self::ConnectionLost => {
-                let picture = Picture::Icon(icon(number));
-                let view = View::new(named(COMPUTER), message(picture, CONNECTION_LOST, nothing));
-                to.view("acting.lost", &View { action: press(CLOSE), ..view });
+                now.picture = Some(Picture::Icon(icon(number)));
+                &LINK_LOST
             }
-            Self::Forget => {
-                let all = paired(number as usize, language);
-                let (title, thing) = match number {
-                    0 => (FORGET_IT, name_or(arrival.thing.as_str(), COMPUTER, language)),
-                    _ => (FORGET_THEM, all.as_str()),
-                };
-                let answers = [Action::press(say(KEEP)), Action::press(say(FORGET))];
-                let thing = Name(thing);
-                let question = Question { icon: Icon::Trash, thing, words: "", by: who, answers: &answers, selected };
-                to.view("forget.asked", &View::new(say(title), Content::Question(question)));
-            }
-        }
+        };
+        note.show(&now, to, language);
     }
 
     fn more(&self, arrival: &Arrival) -> Option<Spot> {

@@ -713,10 +713,7 @@ impl<'a> Play<'a> {
         let is_more = self.random.below(2) == 0;
         let to = match kind {
             Kind::Switch => Some(if is_more { "on" } else { "off" }.to_owned()),
-            Kind::Choice(names) => {
-                let keys: Vec<_> = names.iter().map(|(key, _)| *key).collect();
-                Some(self.random.one(&keys).to_owned())
-            }
+            Kind::Choice(names) => Some(self.random.one(names).to_owned()),
             Kind::Number { least, most, .. } => Some(if is_more { most } else { least }.to_string()),
             Kind::Text { .. } | Kind::Color => None,
         };

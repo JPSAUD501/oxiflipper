@@ -58,7 +58,15 @@ struct Careful(System);
 
 impl Groups for Careful {
     fn each(&self, give: &mut dyn FnMut(&'static str, &Setting<'_>)) {
-        self.0.options().each(&mut |group, setting| give(group, &Setting { is_only_for_person: true, ..*setting }));
+        self.0.options().each(&mut |group, setting| {
+            let asks = System::words_of(&format!("{group}.{}", setting.key));
+            give(group, &Setting { is_only_for_person: true, asks, ..*setting });
+        });
+    }
+
+    fn find(&self, name: &str, give: &mut dyn FnMut(&Setting<'_>)) {
+        let asks = System::words_of(name);
+        self.0.options().find(name, &mut |setting| give(&Setting { is_only_for_person: true, asks, ..*setting }));
     }
 
     fn set(&mut self, name: &str, to: Option<&str>, by: By) -> Result<(), Unset> {

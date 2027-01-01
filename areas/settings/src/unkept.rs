@@ -3,7 +3,7 @@
 use oxiflipper_design::{Action, Content, Icon, Message, Picture, View};
 use oxiflipper_ui::{Arrival, Guest, Language, Rank, Shown};
 
-use crate::words::*;
+use crate::always::*;
 
 /// The device could not keep something in its own memory: a setting, the passcode or who paired. What it was makes no
 /// difference to what the person can do, so there is one for all.

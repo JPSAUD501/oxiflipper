@@ -3208,6 +3208,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-firmware-connection"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-connection",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
+ "oxiflipper-ui",
+]
+
+[[package]]
 name = "oxiflipper-firmware-diagnostics"
 version = "0.1.0"
 dependencies = [
@@ -3325,6 +3338,7 @@ dependencies = [
  "oxiflipper-archive",
  "oxiflipper-area-badusb",
  "oxiflipper-area-computer",
+ "oxiflipper-area-connection",
  "oxiflipper-area-diagnostics",
  "oxiflipper-area-files",
  "oxiflipper-area-find",
@@ -3337,6 +3351,7 @@ dependencies = [
  "oxiflipper-area-pins",
  "oxiflipper-area-rfid",
  "oxiflipper-area-scripts",
+ "oxiflipper-area-settings",
  "oxiflipper-area-subghz",
  "oxiflipper-area-update",
  "oxiflipper-badusb",
@@ -3428,6 +3443,19 @@ dependencies = [
  "oxiflipper-modules",
  "oxiflipper-ports",
  "oxiflipper-protocol",
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-firmware-settings"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-settings",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
  "oxiflipper-ui",
 ]
 

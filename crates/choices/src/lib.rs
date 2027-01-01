@@ -17,7 +17,8 @@
 //! - All settings of all areas have room there: [`longest`] counts it from the settings themselves.
 //!
 //! [`Choices`] stands between the task that has the shell, which calls [`Choices::turn`], and the one that has the files,
-//! which calls [`Choices::read`].
+//! which calls [`Choices::read`]. Only names and values go from one to the other, so what knows the files of a card is all
+//! behind `read`, in `card`, `old` and `shared`. The firmware has that as a piece that comes from the card itself.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -27,6 +28,7 @@ mod form;
 mod kept;
 mod old;
 mod shared;
+mod which;
 
 use core::{
     cell::{Cell, RefCell},
@@ -36,17 +38,28 @@ use core::{
 };
 
 use oxiflipper_design::Text;
-use oxiflipper_old_settings::{File as OldFile, Old};
+use oxiflipper_old_settings::File as OldFile;
 use oxiflipper_ports::{Chosen, Store, Unkept, WakerSlot};
 use oxiflipper_ui::{App, Arrival, Guest, Reply, Shell};
 
-use form::{About, Named, Piece};
-use kept::{Asks, Kept};
-use shared::Shared;
+use form::{About, Named, Number, Piece, Record, Value};
+use kept::{Asks, Kept, Short};
 
-pub use card::{Said, Why};
+pub use card::Said;
 pub use kept::{AFTER_RESET, NAME, longest};
-pub use shared::Which;
+pub use which::Which;
+
+/// Why the files are read.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Why {
+    /// Something was chosen here that belongs into one of the files of both firmwares.
+    Changed,
+    /// The card is another one, or the device started.
+    Card,
+    /// The person took back what a copy has. So where that is other than what was taken over before, it counts more than
+    /// what was chosen here.
+    Restored,
+}
 
 /// The screens for what a card leaves to say. The area that has them gives them.
 #[derive(Clone, Copy)]
@@ -69,6 +82,8 @@ pub struct Choices {
     /// Why the files are to be read again.
     why: Cell<Option<Why>>,
     is_gone: Cell<bool>,
+    /// What the shell has of each file of both firmwares, in short, when it was kept last.
+    in_files: Cell<[u32; Which::ALL.len()]>,
     /// What is in the store does not count any more, whatever the shell says.
     is_stale: Cell<bool>,
     /// Somebody waits until the store has all that was chosen, and is woken then.
@@ -145,32 +160,31 @@ struct Visits {
 enum Desk {
     Free,
     Offered(Offer),
-    /// With what is to be written to the card.
-    Answered(Option<Shared>),
+    Answered(Piece),
 }
 
 enum Offer {
     /// The files of old settings come next, or our own, with `is_rest` only for what they still ask.
-    Begins {
-        asks: Asks,
-        is_rest: bool,
-    },
-    Old(Old),
+    Begins { asks: Asks, is_rest: bool },
+    /// Some settings that the card has.
+    Some(Piece, Takes),
+    /// That was all of our own.
+    OwnEnds,
     /// The files of old settings were all gone through, and these are they, in short.
     Taken(u32),
-    /// Some of what a copy had of ours.
-    Own(Piece),
-    /// That was all of it.
-    OwnEnds,
-    Shared {
-        which: Which,
-        theirs: Option<Shared>,
-    },
-    /// The card has it now, which is this in short.
-    Written {
-        which: Which,
-        sum: u32,
-    },
+    /// What this setting is here. There is no answer in a build without its area.
+    Show(Number),
+    /// The card and the shell have the same of this now, in short.
+    Same { which: Which, sum: u32 },
+}
+
+/// Which of the settings of a card count.
+#[derive(Clone, Copy)]
+enum Takes {
+    /// As the files say that began, and what only the person may change is asked.
+    AsBegun,
+    /// This file is read for as long as there is a device, so nobody is asked, and what only the person may change stays.
+    Shared { wins: bool },
 }
 
 impl Visits {
@@ -187,6 +201,7 @@ impl Choices {
             card: WakerSlot::new(),
             why: Cell::new(None),
             is_gone: Cell::new(false),
+            in_files: Cell::default(),
             is_stale: Cell::new(false),
             is_awaited: Cell::new(false),
             copier: WakerSlot::new(),
@@ -200,6 +215,28 @@ impl Choices {
     pub fn bring_back<A: App>(shell: &mut Shell<A>, store: &dyn Store) {
         kept::bring_back(shell, store);
         shell.settings_are_kept(shell.settings_in_short());
+    }
+
+    /// Asks whoever has the files to read them again. Whoever changed them calls it, such as a restore.
+    pub fn read_again(&self, why: Why) {
+        self.why.set(self.why.get().max(Some(why)));
+        self.card.wake();
+    }
+
+    /// Waits until somebody asked for it, and says why.
+    pub async fn asked(&self) -> Why {
+        poll_fn(|cx| {
+            self.card.register(cx.waker());
+            self.why.take().map_or(Poll::Pending, Poll::Ready)
+        })
+        .await
+    }
+
+    /// The card is not there any more, so what it asks the person goes with it. Another one begins anew, and so does this one
+    /// when it comes back.
+    pub fn card_is_gone(&self) {
+        self.is_gone.set(true);
+        self.shell.wake();
     }
 
     /// Waits until a card has something for the shell or is gone, which then needs a [`turn`](Self::turn). On a locked device that is
@@ -247,11 +284,8 @@ impl Choices {
             return result;
         }
         shell.settings_are_kept(changed.unwrap_or_else(|| shell.settings_in_short()));
-        let is_news = Which::ALL.into_iter().any(|which| {
-            let last = self.kept.borrow().shared(which).unwrap_or_else(|| Shared::first(which).in_short());
-            Shared::of(shell, which).is_some_and(|ours| ours.in_short() != last)
-        });
-        if is_news {
+        let now = in_files(shell);
+        if self.in_files.replace(now) != now {
             self.read_again(Why::Changed);
         }
         self.all_is_kept();
@@ -273,7 +307,7 @@ impl Choices {
         let answer = match begins {
             Some((asks, is_rest)) => {
                 self.ask_anew(shell, asks, is_rest);
-                None
+                Piece::EMPTY
             }
             None => self.take_from(shell, guests),
         };
@@ -281,52 +315,53 @@ impl Choices {
         self.card.wake();
     }
 
-    /// Takes what the card has on the desk, and gives what it needs.
+    /// Takes what the card has on the desk, and gives what it wants to know.
     #[inline(never)]
-    fn take_from<A: App>(&self, shell: &mut Shell<A>, guests: Option<&Guests>) -> Option<Shared> {
-        let Desk::Offered(offer) = self.desk.replace(Desk::Free) else { return None };
+    fn take_from<A: App>(&self, shell: &mut Shell<A>, guests: Option<&Guests>) -> Piece {
+        let mut answer = Piece::EMPTY;
+        let Desk::Offered(offer) = self.desk.replace(Desk::Free) else { return answer };
         match offer {
             // That is a question of its own.
-            Offer::Begins { .. } => None,
-            Offer::Old(old) => {
-                let mut question = self.question.borrow_mut();
-                old::each_choice(&old, &mut |name, value| self.take(shell, &mut question, name, value, guests));
-                None
-            }
-            Offer::Own(piece) => {
+            Offer::Begins { .. } => {}
+            Offer::Some(piece, takes) => {
                 let mut question = self.question.borrow_mut();
                 piece.each(&mut |record| {
                     let Some(about) = About::find(shell, &record) else { return };
-                    record.say(about.kind, &mut |value| {
-                        question.named.add(about.at);
-                        self.take(shell, &mut question, about.name.as_str(), value, guests);
+                    record.1.say(about.kind, &mut |value| {
+                        if let Takes::AsBegun = takes {
+                            question.named.add(about.at);
+                        }
+                        self.take(shell, &mut question, takes, about.name.as_str(), value, guests);
                     });
                 });
-                None
             }
             Offer::OwnEnds => {
                 let mut question = self.question.borrow_mut();
                 let mut from = 0;
                 while let Some((at, name, first)) = question.named.next_other(shell, from) {
-                    self.take(shell, &mut question, name.as_str(), first.as_str(), guests);
+                    self.take(shell, &mut question, Takes::AsBegun, name.as_str(), first.as_str(), guests);
                     from = at + 1;
                 }
                 drop(question);
                 // The files of Momentum came back too, and are not to be taken over on top of this.
                 let old = self.kept.borrow().old.unwrap_or(0);
                 self.end_question(old);
-                None
             }
-            Offer::Taken(what) => {
-                self.end_question(what);
-                None
-            }
-            Offer::Shared { which, theirs } => self.meet(shell, which, theirs.as_ref()),
-            Offer::Written { which, sum } => {
-                self.note(which, sum);
-                None
+            Offer::Taken(what) => self.end_question(what),
+            Offer::Show(number) => shell.each_setting(&mut |group, setting| {
+                if Number::of_setting(group, setting.key) == number {
+                    answer.put(Record(number, Value::Text(setting.now)));
+                }
+            }),
+            Offer::Same { which, sum } => {
+                let mut kept = self.kept.borrow_mut();
+                if kept.shared(which) != Some(sum) {
+                    kept.set_shared(which, sum);
+                    self.is_stale.set(true);
+                }
             }
         }
+        answer
     }
 
     /// Takes one setting of a card, or puts it into the question.
@@ -334,14 +369,21 @@ impl Choices {
         &self,
         shell: &mut Shell<A>,
         question: &mut Question,
+        takes: Takes,
         name: &str,
         value: &str,
         guests: Option<&Guests>,
     ) {
-        let wanted = Wanted::of(shell, name, value, question.asks.of.wins());
+        let (wins, is_rest) = match takes {
+            Takes::AsBegun => (question.asks.of.wins(), question.is_rest),
+            Takes::Shared { wins } => (wins, false),
+        };
+        let wanted = Wanted::of(shell, name, value, wins);
         if wanted.is_only_for_person {
-            question.meet(name, value, wanted.counts, guests.map(|guests| guests.asks));
-        } else if wanted.counts && !question.is_rest {
+            if let Takes::AsBegun = takes {
+                question.meet(name, value, wanted.counts, guests.map(|guests| guests.asks));
+            }
+        } else if wanted.counts && !is_rest {
             shell.bring_back(name, value);
             self.is_stale.set(true);
         }
@@ -353,49 +395,6 @@ impl Choices {
         question.is_whole = true;
         let is_open = question.arrival.is_some() || question.has_more;
         self.went_through(Some(old), is_open.then_some(question.asks));
-    }
-
-    /// Makes both sides the same, and gives what the card needs for it.
-    fn meet<A: App>(&self, shell: &mut Shell<A>, which: Which, theirs: Option<&Shared>) -> Option<Shared> {
-        // Without the area that has these settings, the file is not ours to write.
-        let ours = Shared::of(shell, which)?;
-        let last = self.kept.borrow().shared(which);
-        let short = ours.in_short();
-        let Some(theirs) = theirs else { return (short != Shared::first(which).in_short()).then_some(ours) };
-        let their_short = theirs.in_short();
-        if short == their_short {
-            self.note(which, short);
-            return None;
-        }
-        if last == Some(their_short) {
-            return Some(ours);
-        }
-        let is_as_it_was = last == Some(short);
-        theirs.each(&mut |name, value| {
-            // This file is read for as long as there is a device, so nobody is asked for one that only they may change.
-            let wanted = Wanted::of(shell, name, value, is_as_it_was);
-            if wanted.counts && !wanted.is_only_for_person {
-                shell.bring_back(name, value);
-                self.is_stale.set(true);
-            }
-        });
-        let now = Shared::of(shell, which)?;
-        let short = now.in_short();
-        if is_as_it_was || short == their_short {
-            // The file can have something that is no choice here. It stays there until something is chosen here.
-            self.note(which, short);
-            return None;
-        }
-        Some(now)
-    }
-
-    /// Both sides are this now, in short.
-    fn note(&self, which: Which, both: u32) {
-        let mut kept = self.kept.borrow_mut();
-        if kept.shared(which) != Some(both) {
-            kept.set_shared(which, both);
-            self.is_stale.set(true);
-        }
     }
 
     /// The files of old settings were gone through until here.
@@ -510,6 +509,17 @@ impl Chosen for Choices {
     }
 }
 
+/// What the shell has of each file of both firmwares, in short.
+fn in_files<A: App>(shell: &Shell<A>) -> [u32; Which::ALL.len()] {
+    let mut shorts = [Short::new(); Which::ALL.len()];
+    shell.each_setting(&mut |group, setting| {
+        if let Some(which) = Which::of(group, setting.key) {
+            shorts[which as usize] = shorts[which as usize].with(setting.key.as_bytes()).with(setting.now.as_bytes());
+        }
+    });
+    shorts.map(Short::sum)
+}
+
 /// What a value of a card is for the setting with this name.
 struct Wanted {
     /// It would change something, and may. `wins` is whether it does so also where something was chosen here.
@@ -520,11 +530,9 @@ struct Wanted {
 impl Wanted {
     fn of<A: App>(shell: &Shell<A>, name: &str, value: &str, wins: bool) -> Self {
         let mut wanted = Self { counts: false, is_only_for_person: false };
-        shell.each_setting(&mut |group, setting| {
-            if name.split_once('.') == Some((group, setting.key)) {
-                let counts = setting.now != value && (wins || setting.now == setting.first);
-                wanted = Self { counts, is_only_for_person: setting.is_only_for_person };
-            }
+        shell.find_setting(name, &mut |setting| {
+            let counts = setting.now != value && (wins || setting.now == setting.first);
+            wanted = Self { counts, is_only_for_person: setting.is_only_for_person };
         });
         wanted
     }

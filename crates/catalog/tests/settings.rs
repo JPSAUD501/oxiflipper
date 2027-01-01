@@ -95,7 +95,7 @@ impl World {
         self.tasks.add(async move {
             let mut tell = |what| told.borrow_mut().push(what);
             let ports = (&clock as _, &machine as _, &mut files);
-            let ending = settings::run(work, order.permit, ports, &stop, &mut tell).await;
+            let ending = settings::run(&work, order.permit.as_ref(), ports, &stop, &mut tell).await;
             told.borrow_mut().push(Told::Over(ending));
         });
         self.going = Some(going);
@@ -629,7 +629,7 @@ fn a_program_changes_all_but_what_only_the_person_may() {
         let other = match setting.kind {
             Kind::Switch => if setting.now == "on" { "off" } else { "on" }.to_owned(),
             Kind::Choice(names) => {
-                let mut keys = names.iter().map(|(key, _)| *key);
+                let mut keys = names.iter().copied();
                 keys.find(|key| *key != setting.now).expect("there are two").to_owned()
             }
             Kind::Number { least, most, .. } => {

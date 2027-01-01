@@ -37,7 +37,7 @@ use oxiflipper_ui::{App, Ending, Order, Programs as Marks, Reply as Said, Shell,
 mod known;
 
 pub use known::Known;
-pub use oxiflipper_area_settings::Ringer;
+pub use oxiflipper_area_settings::{Answers, Ringer};
 
 /// How often the display hears that a program still acts, in milliseconds. It says so for longer than this.
 const SAYS_AGAIN: u64 = 1_000;
@@ -121,7 +121,8 @@ pub enum Taken {
 }
 
 /// What the programs asked for and is not over yet. All that they have is in the link.
-pub struct Programs<A: App> {
+pub struct Programs<A: App + 'static> {
+    answers: Answers<A>,
     led: Led,
     asking: Option<Asking>,
     /// What a program may only do with a yes, until it is there.
@@ -209,15 +210,11 @@ impl Kept {
     }
 }
 
-impl<A: App> Default for Programs<A> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl<A: App> Programs<A> {
-    pub const fn new() -> Self {
+impl<A: App + 'static> Programs<A> {
+    /// `answers` has the code for what is asked about the settings.
+    pub const fn new(answers: Answers<A>) -> Self {
         Self {
+            answers,
             led: Led::new(),
             asking: None,
             wish: None,
@@ -623,12 +620,18 @@ impl<A: App> Programs<A> {
         shell: &mut Shell<A>,
         world: &mut impl World,
     ) -> bool {
+        let code = match link.kept(place) {
+            Some((_, Asked::Ours(request), _)) if settings::is_for_counter(&request) => self.answers.code(),
+            _ => Some(Err(ProblemCode::Unsupported)),
+        };
+        // It is asked again once the code is there, and meanwhile the request stays.
+        let Some(code) = code else { return false };
         let mut leaves = None;
         let was_there = link.answer(place, |who, request, give| {
             if let Request::ConnectionLeave = request {
                 leaves = Some(who.program);
                 give(Reply::ConnectionLeave);
-            } else if let Err(code) = reply(request, shell, world, give) {
+            } else if let Err(code) = reply(request, shell, world, code, give) {
                 give(Reply::Problem(problem(code).with(shell.take_detail().get())));
             }
         });
@@ -719,6 +722,7 @@ fn reply<A: App>(
     request: &Request<'_>,
     shell: &mut Shell<A>,
     world: &mut impl World,
+    about_settings: Result<settings::Answer<A>, ProblemCode>,
     give: &mut dyn FnMut(Reply<'_>),
 ) -> Result<(), ProblemCode> {
     match request {
@@ -771,11 +775,13 @@ fn reply<A: App>(
         | Request::SettingsSet(_)
         | Request::AlarmList
         | Request::AlarmSave(_)
-        | Request::AlarmDelete(_)
-        | Request::AlarmAnswer(_)
-        | Request::DeviceOff => {
+        | Request::AlarmDelete(_) => {
             let now = world.now();
-            settings::answer((shell, world.ringer()), request, now, give)?;
+            about_settings?((shell, world.ringer()), request, now, give)?;
+        }
+        Request::AlarmAnswer(_) | Request::DeviceOff => {
+            let now = world.now();
+            settings::answer_at_once((shell, world.ringer()), request, now, give)?;
         }
         Request::LoginOpen => {
             shell.open("login", None)?;

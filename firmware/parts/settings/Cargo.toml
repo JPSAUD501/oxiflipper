@@ -1,0 +1,29 @@
+[package]
+name = "oxiflipper-firmware-settings"
+description = "The parts of the settings that are loaded from the SD card"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+path = "../../modules/src/lib.rs"
+crate-type = ["staticlib"]
+
+[features]
+default = ["code", "settings"]
+code = []
+settings = []
+
+[dependencies]
+cortex-m = { version = "0.7.10", features = ["critical-section-single-core"] }
+oxiflipper-app.workspace = true
+oxiflipper-area-settings = { path = "../../../areas/settings" }
+oxiflipper-design = { workspace = true, features = ["borrows"] }
+oxiflipper-modules.workspace = true
+oxiflipper-ports.workspace = true
+oxiflipper-ui.workspace = true
+
+[lints]
+workspace = true

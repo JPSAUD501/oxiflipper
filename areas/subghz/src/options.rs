@@ -5,7 +5,7 @@ use oxiflipper_ports::codes::{Group, Hidden, Name, Preset, Selection, Settings, 
 use oxiflipper_ports::{Copies, Limits, SerialPins};
 use oxiflipper_ui::{
     Both, Choice, Stays, options,
-    options::{Kind, Named, Number, Plain, Value},
+    options::{Kind, Number, Plain, Value},
 };
 
 use crate::{Brand, Serial, words};
@@ -195,15 +195,25 @@ impl<const LEFT_OUT: usize> Loud<LEFT_OUT> {
         each
     };
 
-    const NAMED: [Named; LOUD.len() + 1] = {
-        let mut named = [("off", if LEFT_OUT == 0 { words::OFF } else { words::ALL_OF_IT }); LOUD.len() + 1];
+    const KEYS: [&'static str; LOUD.len() + 1] = {
+        let mut keys = ["off"; LOUD.len() + 1];
         let mut at = 1;
-        while at + LEFT_OUT < named.len() {
-            let (key, words) = LOUD[at - 1 + LEFT_OUT];
-            named[at] = (key, Both(words, words));
+        while at + LEFT_OUT < keys.len() {
+            keys[at] = LOUD[at - 1 + LEFT_OUT].0;
             at += 1;
         }
-        named
+        keys
+    };
+
+    const WORDS: [Both; LOUD.len() + 1] = {
+        let mut all = [if LEFT_OUT == 0 { words::OFF } else { words::ALL_OF_IT }; LOUD.len() + 1];
+        let mut at = 1;
+        while at + LEFT_OUT < all.len() {
+            let words = LOUD[at - 1 + LEFT_OUT].1;
+            all[at] = Both(words, words);
+            at += 1;
+        }
+        all
     };
 
     pub fn strength(self) -> Option<Strength> {
@@ -214,7 +224,8 @@ impl<const LEFT_OUT: usize> Loud<LEFT_OUT> {
 
 impl<const LEFT_OUT: usize> Choice for Loud<LEFT_OUT> {
     const ALL: &'static [Self] = Self::EACH.split_at(LOUD.len() + 1 - LEFT_OUT).0;
-    const NAMES: &'static [Named] = Self::NAMED.split_at(LOUD.len() + 1 - LEFT_OUT).0;
+    const KEYS: &'static [&'static str] = Self::KEYS.split_at(LOUD.len() + 1 - LEFT_OUT).0;
+    const WORDS: &'static [Both] = Self::WORDS.split_at(LOUD.len() + 1 - LEFT_OUT).0;
 
     fn place(self) -> usize {
         self.0.into()

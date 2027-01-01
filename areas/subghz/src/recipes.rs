@@ -8,7 +8,7 @@
 use oxiflipper_ports::codes::{Code, Codes, Extra, New, Owner, Pace, Preset, Protocol, Radio, Refused, Remote, Secret};
 use oxiflipper_ports::{NoneLeft, Random};
 use oxiflipper_protocol::oxi::{ProblemCode, SubghzKind, SubghzMaker};
-use oxiflipper_ui::{Both, Choice, Stays, options::Named};
+use oxiflipper_ui::{Both, Choice, Stays};
 
 use crate::Modulation;
 
@@ -478,15 +478,24 @@ impl Brand {
 impl Choice for Brand {
     const ALL: &'static [Self] = &Self::EACH;
 
-    const NAMES: &'static [Named] = &{
-        let mut names = [("", Both("", "")); MAKERS.len()];
+    const KEYS: &'static [&'static str] = &{
+        let mut keys = [""; MAKERS.len()];
         let mut at = 0;
-        while at < names.len() {
-            let name = MAKERS[at].name;
-            names[at] = (name, Both(name, name));
+        while at < keys.len() {
+            keys[at] = MAKERS[at].name;
             at += 1;
         }
-        names
+        keys
+    };
+
+    const WORDS: &'static [Both] = &{
+        let mut words = [Both("", ""); MAKERS.len()];
+        let mut at = 0;
+        while at < words.len() {
+            words[at] = Both(Self::KEYS[at], Self::KEYS[at]);
+            at += 1;
+        }
+        words
     };
 
     fn place(self) -> usize {
@@ -633,7 +642,7 @@ impl Recipe {
         SubghzKind {
             kind: self.kind,
             frequency: self.frequency,
-            modulation: Modulation::NAMES[self.modulation as usize].0,
+            modulation: Modulation::KEYS[self.modulation as usize],
             bits: self.bits as u32,
             is_rolling: self.is_rolling(),
             code_digits: self.digits(Part::Code),
