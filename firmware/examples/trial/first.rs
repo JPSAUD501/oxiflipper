@@ -4,6 +4,7 @@
 //! what is large beside the second core. Made in a task, the shell needs twice the stack that a trial has.
 
 use oxiflipper_choices::Choices;
+use oxiflipper_design::Text;
 use oxiflipper_parts::identity::{Identity, Region};
 use oxiflipper_ui::Shell;
 
@@ -15,7 +16,14 @@ use crate::{
     card::{self, Keeper},
     interface::{self, Around},
     made,
-    platform::{chosen::Keepers, jobs::Foreman, presence, region::Country, rooms::Slot},
+    platform::{
+        chosen::Keepers,
+        jobs::Foreman,
+        presence,
+        region::Country,
+        rooms::Slot,
+        theme::{self, Wardrobe},
+    },
     ports::store::Store,
     rooms::{Rooms, Shelves},
     shared::Shared,
@@ -46,7 +54,7 @@ pub fn make(card: board::Card, shared: &'static Shared) -> First {
     First { keeper, arena, store, shelves, shell }
 }
 
-/// Whom the interface tells what the person does. Nobody does a job, and nothing is written.
+/// Whom the interface tells what the person does. Nobody does a job or gets a theme, and nothing is written.
 #[inline(never)]
 pub fn around(first: First, shared: &'static Shared, identity: &Identity) -> Around {
     let First { keeper, arena, store, shelves, shell } = first;
@@ -58,6 +66,7 @@ pub fn around(first: First, shared: &'static Shared, identity: &Identity) -> Aro
         roles: presence::roles(shared, identity, arena),
         shelves,
         slot: Slot::new(keeper),
+        wardrobe: defmt::unwrap!(cortex_m::singleton!(: Wardrobe = theme::wardrobe(Text::default()))),
     }
 }
 

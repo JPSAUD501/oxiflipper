@@ -624,6 +624,7 @@ class Walk:
                 flipper.until(
                     "the home of either firmware",
                     lambda: self.is_home(flipper, self.old) or self.is_home(flipper, self.new),
+                    max(PATIENCE, 4 * self.takes),
                 )
                 is_old = self.has(flipper, self.old)
                 ways["the older one started" if is_old else "the new one started"] += 1

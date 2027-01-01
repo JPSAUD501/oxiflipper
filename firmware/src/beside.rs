@@ -14,6 +14,7 @@ macro_rules! beside {
         $crate::beside::place!(".beside", $what, $arena)
     };
 }
+#[allow(unused_imports, reason = "a trial can have nothing there")]
 pub(crate) use beside;
 
 /// As [`beside`], in the second half, which has room for less.
