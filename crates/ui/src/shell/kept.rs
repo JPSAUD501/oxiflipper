@@ -8,7 +8,8 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use super::{Digest, Scene, Shell};
 use crate::{
     app::App,
-    options::{Groups as _, Setting, Unset},
+    options::{self, Groups as _, Setting, Unset, Words},
+    settings::Settings,
     work::By,
 };
 
@@ -20,6 +21,17 @@ impl<A: App> Shell<A> {
     pub fn each_setting(&self, give: &mut dyn FnMut(&'static str, &Setting<'_>)) {
         self.settings.each(give);
         self.app.options().each(give);
+    }
+
+    /// Gives the setting with this name, such as "lock.after". Nobody goes over all of them for one.
+    pub fn find_setting(&self, name: &str, give: &mut dyn FnMut(&Setting<'_>)) {
+        self.settings.find(name, give);
+        self.app.options().find(name, give);
+    }
+
+    /// What the person reads for the setting with this name: see [`options::words`].
+    pub fn words_of(name: &str) -> Option<&'static Words> {
+        options::words::<Settings>(name).or_else(|| A::words_of(name))
     }
 
     /// Changes a setting for a program, by its whole name: "lock.after". Without a value it gets its first one back. The

@@ -3,13 +3,10 @@
 //! How the settings lie in the store, in as few bytes as they can: after one byte for the form, a record for each that is
 //! not as on a new device. A record is the number of its name, a byte that says what follows and how long it is, and the
 //! value. So whoever does not know a name or a kind of value goes on with the next record.
-//!
-//! What was there before this form is a text with a line for each, and is still read.
 
 use core::str;
 
 use oxiflipper_design::Text;
-use oxiflipper_files::{Field, Reader};
 use oxiflipper_ports::Store;
 use oxiflipper_ui::{
     App, Arrival, Settings, Shell,
@@ -18,7 +15,7 @@ use oxiflipper_ui::{
 
 use crate::kept::Short;
 
-/// The first byte. A text begins with a letter.
+/// The first byte.
 pub const FORM: u8 = 2;
 /// The number of the name and the byte for the value.
 pub const HEAD: usize = 4;
@@ -42,7 +39,7 @@ impl Number {
         Self::from(Short::new().with(name.as_bytes()))
     }
 
-    const fn of_setting(group: &str, key: &str) -> Self {
+    pub const fn of_setting(group: &str, key: &str) -> Self {
         Self::from(Short::new().with(group.as_bytes()).with(b".").with(key.as_bytes()))
     }
 
@@ -125,14 +122,15 @@ impl<'a> Value<'a> {
     }
 
     /// As a setting of this kind says it.
-    fn say(self, kind: Kind, give: &mut dyn FnMut(&str)) {
+    pub fn say(self, kind: Kind, give: &mut dyn FnMut(&str)) {
         match self {
             Self::Switch(is_on) => give(if is_on { "on" } else { "off" }),
             Self::Number(value) => give(Text::<12>::from_format(format_args!("{value}")).as_str()),
             Self::Choice(number) => {
                 let Kind::Choice(choice) = kind else { return };
-                let mut keys = choice.iter().map(|(key, _)| *key);
-                keys.find(|key| Number::of(key) == number).into_iter().for_each(give);
+                if let Some(key) = choice.iter().find(|key| Number::of(key) == number) {
+                    give(key);
+                }
             }
             Self::Color([red, green, blue]) => {
                 give(Text::<7>::from_format(format_args!("#{red:02X}{green:02X}{blue:02X}")).as_str());
@@ -154,11 +152,13 @@ pub struct Part<'r> {
     /// These were given before.
     skipped: usize,
     pub length: usize,
+    /// There was room for everything so far.
+    pub is_whole: bool,
 }
 
 impl<'r> Part<'r> {
     pub const fn new(room: &'r mut [u8], from: usize) -> Self {
-        Self { room, skipped: from, length: 0 }
+        Self { room, skipped: from, length: 0, is_whole: true }
     }
 
     pub fn put(&mut self, bytes: &[u8]) {
@@ -168,99 +168,63 @@ impl<'r> Part<'r> {
         let count = left.len().min(room.len());
         room[..count].copy_from_slice(&left[..count]);
         self.length += count;
+        self.is_whole &= count == left.len();
     }
 }
 
 /// One thing that is kept.
 #[derive(Clone, Copy)]
-pub enum Record<'a> {
-    Now(Number, Value<'a>),
-    /// A line of the text, by its whole name.
-    Old(&'a str, &'a str),
-}
+pub struct Record<'a>(pub Number, pub Value<'a>);
 
-/// The most bytes that come at once of a value that lies on the card. The longest record has room there.
+/// The most bytes that come at once from a card. The longest record has room there.
 pub const PIECE: usize = 192;
 const _: () = assert!(PIECE >= HEAD + LONGEST_VALUE);
 
 /// Some records, and none of them cut.
 pub struct Piece {
-    /// It is from before the settings had a form of their own.
-    pub is_text: bool,
     pub bytes: [u8; PIECE],
     pub length: usize,
 }
 
 impl Piece {
+    pub const EMPTY: Self = Self { bytes: [0; PIECE], length: 0 };
+
+    /// Says whether there was room for it.
+    pub fn put(&mut self, Record(number, value): Record<'_>) -> bool {
+        let mut part = Part::new(&mut self.bytes[self.length..], 0);
+        value.write(number, &mut part);
+        let (length, is_whole) = (part.length, part.is_whole);
+        self.length += if is_whole { length } else { 0 };
+        is_whole
+    }
+
     /// Leaves away the last one when it is not whole, which begins the next piece then.
     pub fn end_with_a_whole_one(&mut self) {
         let bytes = &self.bytes[..self.length];
-        self.length = if self.is_text {
-            bytes.iter().rposition(|byte| *byte == b'\n').map_or(self.length, |last| last + 1)
-        } else {
-            let mut whole = 0;
-            while let Some(tag) = bytes.get(whole + HEAD - 1)
-                && whole + HEAD + length_in(*tag) <= bytes.len()
-            {
-                whole += HEAD + length_in(*tag);
-            }
-            whole
-        };
+        let mut whole = 0;
+        while let Some(tag) = bytes.get(whole + HEAD - 1)
+            && whole + HEAD + length_in(*tag) <= bytes.len()
+        {
+            whole += HEAD + length_in(*tag);
+        }
+        self.length = whole;
     }
 
     pub fn each(&self, give: &mut dyn FnMut(Record<'_>)) {
-        let mut parts = Parts::new();
-        parts.form = Some(if self.is_text { 0 } else { FORM });
-        parts.take(&self.bytes[..self.length], give);
-        parts.finish(give);
+        Records::new().take(&self.bytes[..self.length], give);
     }
 }
 
 /// Gives each record that makes sense.
 pub fn each(store: &dyn Store, name: &str, give: &mut dyn FnMut(Record<'_>)) {
-    let mut parts = Parts::new();
-    store.show(name, &mut |part| parts.take(part, give));
-    parts.finish(give);
-}
-
-/// Takes all bytes in parts, of either form.
-struct Parts {
-    /// The first byte.
-    form: Option<u8>,
-    text: Reader<256>,
-    records: Records,
-}
-
-impl Parts {
-    const fn new() -> Self {
-        let records = Records { have: [0; HEAD + LONGEST_VALUE], length: 0 };
-        Self { form: None, text: Reader::new(), records }
-    }
-
-    fn take(&mut self, mut part: &[u8], give: &mut dyn FnMut(Record<'_>)) {
-        if self.form.is_none() {
-            self.form = part.first().copied();
-            part = part.strip_prefix(&[FORM]).unwrap_or(part);
+    let (mut records, mut form) = (Records::new(), None);
+    store.show(name, &mut |part| {
+        let Some((first, rest)) = part.split_first() else { return };
+        let part = if form.is_none() { rest } else { part };
+        if *form.get_or_insert(*first) == FORM {
+            records.take(part, give);
         }
-        if self.form == Some(FORM) {
-            return self.records.take(part, give);
-        }
-        while let Some(line) = self.text.next(&mut part) {
-            old(line.field, give);
-        }
-    }
-
-    fn finish(mut self, give: &mut dyn FnMut(Record<'_>)) {
-        old(self.text.finish().and_then(|line| line.field), give);
-    }
-}
-
-fn old(field: Option<Field<'_>>, give: &mut dyn FnMut(Record<'_>)) {
-    if let Some(field) = field
-        && let Ok(value) = field.value.text()
-    {
-        give(Record::Old(field.key, value));
-    }
+    });
 }
 
 /// How many bytes come after this one.
@@ -275,6 +239,10 @@ struct Records {
 }
 
 impl Records {
+    const fn new() -> Self {
+        Self { have: [0; HEAD + LONGEST_VALUE], length: 0 }
+    }
+
     fn take(&mut self, bytes: &[u8], give: &mut dyn FnMut(Record<'_>)) {
         for byte in bytes {
             self.have[self.length] = *byte;
@@ -284,7 +252,7 @@ impl Records {
                 continue;
             }
             if let Some(value) = Value::read(tag, value) {
-                give(Record::Now(Number(u32::from_le_bytes([a, b, c, 0])), value));
+                give(Record(Number(u32::from_le_bytes([a, b, c, 0])), value));
             }
             self.length = 0;
         }
@@ -306,7 +274,7 @@ pub fn write<A: App>(shell: &Shell<A>, to: &mut Part<'_>) {
 /// Gives the shell what a record has for it.
 pub fn bring_back<A: App>(shell: &mut Shell<A>, record: Record<'_>) {
     if let Some(about) = About::find(shell, &record) {
-        record.say(about.kind, &mut |value| shell.bring_back(about.name.as_str(), value));
+        record.1.say(about.kind, &mut |value| shell.bring_back(about.name.as_str(), value));
     }
 }
 
@@ -323,27 +291,13 @@ impl About {
     pub fn find<A: App>(shell: &Shell<A>, record: &Record<'_>) -> Option<Self> {
         let (mut found, mut at) = (None, 0);
         shell.each_setting(&mut |group, setting| {
-            let is_it = match record {
-                Record::Now(number, _) => Number::of_setting(group, setting.key) == *number,
-                Record::Old(name, _) => name.split_once('.') == Some((group, setting.key)),
-            };
-            if is_it {
+            if Number::of_setting(group, setting.key) == record.0 {
                 found = Some((at, group, setting.key, setting.kind));
             }
             at += 1;
         });
         let (at, group, key, kind) = found?;
         Some(Self { at, name: Text::from_format(format_args!("{group}.{key}")), kind })
-    }
-}
-
-impl Record<'_> {
-    /// Its value, as a setting of this kind says it.
-    pub fn say(&self, kind: Kind, give: &mut dyn FnMut(&str)) {
-        match self {
-            Self::Now(_, value) => value.say(kind, give),
-            Self::Old(_, value) => give(value),
-        }
     }
 }
 
@@ -396,10 +350,10 @@ pub const fn longest<O: Listed>(own: &[&str]) -> usize {
             let (name, rows) = (groups[of][group].name, groups[of][group].table.rows);
             let mut at = 0;
             while at < rows.len() {
-                let Row { key, kind: &kind, is_only_for_person, .. } = rows[at];
+                let Row { key, kind: &kind, asks, .. } = rows[at];
                 assert!(name.len() + 1 + key.len() <= NAME, "a name is too long");
                 let line = name.len() + key.len() + longest_value(kind) + ". \n".len();
-                assert!(!is_only_for_person || line <= Arrival::LONGEST, "no question has room for it");
+                assert!(asks.is_none() || line <= Arrival::LONGEST, "no question has room for it");
                 numbers[count] = Number::of_setting(name, key).0;
                 longest += HEAD + longest_value(kind);
                 (count, at) = (count + 1, at + 1);

@@ -52,7 +52,7 @@ So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), a
 
 ## What a card brings
 
-[`crates/choices`](../../crates/choices/src/lib.rs) stands between the shell, the store and the card, and [`settings.rs`](../../firmware/src/platform/settings.rs) reads each card with it.
+[`crates/choices`](../../crates/choices/src/lib.rs) stands between the shell, the store and the card, and [`settings.rs`](../../firmware/src/platform/settings.rs) reads each card with it. Only names and values go between the card and the shell. So all that knows the files is a [piece](pieces.md) that comes from the same card, and the device keeps no memory for it. When that piece does not come, nothing of the card counts: the settings stay as they are, and the country is the one of the factory or of the last card that was read.
 
 - **The settings of Momentum are taken over once.** What a person chose there counts here, and a number that is no choice here becomes the closest one. A setting that is as on a new Momentum was no choice, and neither is one here that is as on a new device. What was chosen here stays. The files stay as they are, for the day when the person goes back.
 - **That it was done is in the same value as the settings,** so a lost battery cannot leave one without the other. After that no card is asked again, whoever had it. After a reset of the settings the mark has to be there too, or the next start would bring the old ones back. The store writes it with the reset.

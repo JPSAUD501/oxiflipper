@@ -94,6 +94,7 @@ mod pieces;
 mod placed;
 #[path = "../src/platform"]
 mod platform {
+    pub mod answers;
     pub mod app;
     pub mod beacon;
     pub mod cable;

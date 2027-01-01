@@ -309,7 +309,7 @@ impl Room {
                         say(told);
                     }
                 };
-                settings::run(work, permit, (clock, machine, &mut Files::new(desk)), stop, &mut tell).await
+                settings::run(&work, permit.as_ref(), (clock, machine, &mut Files::new(desk)), stop, &mut tell).await
             }
             _ => Ending::Failed(ProblemCode::Unsupported),
         }

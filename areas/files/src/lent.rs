@@ -12,7 +12,7 @@ use oxiflipper_protocol::oxi::{DiskLendResult, DiskLendResultState, ProblemCode}
 use oxiflipper_trash::split;
 use oxiflipper_ui::{
     Arrival, Both, Ending, Guest, Language, Lasting, NoOptions, Rank, Says, Shown, Stays, Told,
-    options::{Described, Plain, Table},
+    options::{self, Described, Plain, Table},
     words::{card, common},
 };
 
@@ -53,6 +53,7 @@ impl oxiflipper_ui::Options for Options {
 
 impl Described for Options {
     const TABLE: &'static Table = NoOptions::TABLE;
+    const WORDS: &'static [options::Words] = &[];
 }
 
 #[derive(Clone, Stays)]

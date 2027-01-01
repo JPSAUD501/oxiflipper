@@ -16,9 +16,12 @@ use oxiflipper_ports::{
     serve,
 };
 use oxiflipper_pretend::{Card, Clock, Machine, Tasks};
-use oxiflipper_protocol::oxi::{
-    AlarmAnswer, AlarmAnswerAnswer, AlarmDelete, AlarmSave, CardFormat, JobFound, Operation, ProblemCode, Reply,
-    Request, ScreenContent, SettingsGet, SettingsList, SettingsSet,
+use oxiflipper_protocol::{
+    Written,
+    oxi::{
+        AlarmAnswer, AlarmAnswerAnswer, AlarmDelete, AlarmSave, CardFormat, JobFound, Operation, ProblemCode, Reply,
+        Request, ScreenContent, SettingsGet, SettingsList, SettingsSet,
+    },
 };
 use oxiflipper_storage::{Stamp, Storage};
 use oxiflipper_ui::{
@@ -95,7 +98,7 @@ impl World {
         self.tasks.add(async move {
             let mut tell = |what| told.borrow_mut().push(what);
             let ports = (&clock as _, &machine as _, &mut files);
-            let ending = settings::run(work, order.permit, ports, &stop, &mut tell).await;
+            let ending = settings::run(&work, order.permit.as_ref(), ports, &stop, &mut tell).await;
             told.borrow_mut().push(Told::Over(ending));
         });
         self.going = Some(going);
@@ -240,8 +243,14 @@ impl Port {
     fn answer(&mut self, request: &Request<'_>) -> Result<String, ProblemCode> {
         let mut given = String::new();
         let now = self.world.clock.date();
-        let shell = (&mut self.device.shell, &mut self.ringer);
-        settings::answer(shell, request, now, &mut |reply| given = format!("{reply:?}"))?;
+        let shell = &mut self.device.shell;
+        if request.operation().is_some_and(settings::is_for_counter) {
+            settings::answer(shell, request, now, &mut |reply| given = format!("{reply:?}"))?;
+        } else {
+            settings::answer_at_once((shell, &mut self.ringer), request, now, &mut |reply| {
+                given = format!("{reply:?}")
+            })?;
+        }
         Ok(given)
     }
 }
@@ -629,7 +638,7 @@ fn a_program_changes_all_but_what_only_the_person_may() {
         let other = match setting.kind {
             Kind::Switch => if setting.now == "on" { "off" } else { "on" }.to_owned(),
             Kind::Choice(names) => {
-                let mut keys = names.iter().map(|(key, _)| *key);
+                let mut keys = names.iter().copied();
                 keys.find(|key| *key != setting.now).expect("there are two").to_owned()
             }
             Kind::Number { least, most, .. } => {
@@ -670,13 +679,12 @@ fn a_program_gets_every_setting_once() {
     loop {
         let request = Request::SettingsList(SettingsList { page: "", after });
         let mut next = 0;
-        let give = &mut |reply: Reply<'_>| {
-            let Reply::SettingsList(list) = reply else { panic!("it was asked for a list") };
+        let give = &mut |reply: Written<Reply<'_>>| {
+            let Reply::SettingsList(list) = reply.message else { panic!("it was asked for a list") };
             listed.extend(list.settings.iter().map(|setting| setting.key.to_owned()));
             next = list.next;
         };
-        settings::answer((&mut port.device.shell, &mut port.ringer), &request, NOW, give)
-            .expect("it can always be read");
+        settings::answer(&mut port.device.shell, &request, NOW, give).expect("it can always be read");
         if next == 0 {
             break;
         }

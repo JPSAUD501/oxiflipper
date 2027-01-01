@@ -46,6 +46,7 @@ use oxiflipper_parts::{
     keys::{BOUNCE, Contacts},
 };
 use oxiflipper_ports::{Antenna, Chosen, Desk, Limits, Links, Permit, Pool};
+use oxiflipper_programs::Answers;
 use oxiflipper_second_core::{About, Me, Shelf};
 use oxiflipper_services::log::Level;
 use oxiflipper_storage::Stamp;
@@ -477,8 +478,9 @@ async fn begin(parts: Parts) {
     let jobs: &Jobs = defmt::unwrap!(cortex_m::singleton!(: Jobs = Jobs::new()));
     tasks.spawn(defmt::unwrap!(work(jobs, front, links, arena)));
     tasks.spawn(defmt::unwrap!(hold_the_card(keeper)));
+    let answers = Answers::Here(oxiflipper_area_settings::answer);
     let host: &mut Host<App> = defmt::unwrap!(
-        cortex_m::singleton!(: Host<App> = Host::new(sessions, console, links, &oxiflipper_area_home::ALARM))
+        cortex_m::singleton!(: Host<App> = Host::new(sessions, console, links, &oxiflipper_area_home::ALARM, answers))
     );
     let people = People {
         shell: shell(arena, shelves),

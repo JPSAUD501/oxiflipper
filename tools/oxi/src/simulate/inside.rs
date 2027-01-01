@@ -753,7 +753,10 @@ impl<'r, 'b> Inside<'r, 'b> {
         let files = &mut Files::new(self.room.desk());
         if !tasks.finish(home::read(files, asked, &known, give))? {
             match home::answer(shell, asked, &System::has_screen, give) {
-                Err(ProblemCode::Unsupported) => settings::answer((shell, ringer), asked, when, give)?,
+                Err(ProblemCode::Unsupported) if asked.operation().is_some_and(settings::is_for_counter) => {
+                    settings::answer(shell, asked, when, &mut |reply| give(reply.message))?;
+                }
+                Err(ProblemCode::Unsupported) => settings::answer_at_once((shell, ringer), asked, when, give)?,
                 answered => answered?,
             }
         }

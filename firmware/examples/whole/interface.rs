@@ -415,11 +415,7 @@ impl Rounds {
         let Ok(request) = handed::<Request<'static>>().read_for::<Answers>() else { return };
         let mut give = |reply: Reply<'_>| reply.by::<Answers>().write(&mut Writer::new(handed()));
         let has = |name: &str| oxiflipper_shortcuts::find(name).is_some();
-        let done = [
-            oxiflipper_area_home::answer(shell, &request, &has, &mut give),
-            oxiflipper_area_settings::answer((shell, guests.host.ringer()), &request, calendar::now(), &mut give),
-        ];
-        _ = core::hint::black_box(done);
+        _ = core::hint::black_box(oxiflipper_area_home::answer(shell, &request, &has, &mut give));
         if let Some(arrival) = oxiflipper_area_settings::question(handed::<Operation>(), handed()) {
             come(shell, arrival);
         }

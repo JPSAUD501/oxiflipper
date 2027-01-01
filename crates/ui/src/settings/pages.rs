@@ -10,14 +10,14 @@ use super::same;
 use crate::{
     choice, options,
     options::{Kind, Number, Plain, Value},
-    words::{Both, common},
+    words::{self, Both, common},
 };
 
 options! {
     /// What moves, and when.
     pub struct Vibration on "settings.sound" {
         /// With what is said by a signal.
-        pub on: bool = true => Both("Vibration", "Vibração"),
+        pub on: bool = true => words::VIBRATION,
         /// How long a key does, from 1 to 9. See [`KEYS_VIBRATE`].
         pub keys: Number<0, 9> = Number::near(0) => Both("Keys vibrate", "Teclas vibram"),
         pub when: KeysWhen = KeysWhen::Both => Both("When", "Quando"),

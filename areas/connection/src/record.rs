@@ -11,6 +11,7 @@ use oxiflipper_ui::{Change, Language, Shown, Stays, Window};
 
 use crate::{
     Did, Found, Next, Work,
+    always::name_or,
     deeds::{icon, name_of, verb},
     links::{Links, Origin},
     words::*,
