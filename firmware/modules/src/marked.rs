@@ -44,6 +44,12 @@ impl Seen<'_> {
         is_one
     }
 
+    /// A copy of the value. There is none when it is of something else.
+    pub fn copy<A: Area, S: Sort>(self) -> Option<S::Of<A>> {
+        // SAFETY: it `Stays`, so its bytes are all that it is, and nothing goes wrong when they are there twice.
+        Marked::look::<A, S>(self).map(|value| unsafe { NonNull::from(value).read() })
+    }
+
     /// # Safety
     /// The value that the label is of is there, and nobody changes it for as long as this is there.
     pub unsafe fn new(at: NonNull<u8>, label: Option<Label>) -> Self {

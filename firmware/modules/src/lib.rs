@@ -29,7 +29,7 @@ oxiflipper_modules::borrow_from_the_firmware!();
 #[cfg(feature = "code")]
 use cortex_m as _;
 
-pub use entry::{Begun, Head, Job, Part, Works, ended};
+pub use entry::{Begun, Errand, Head, Job, Line, Part, Told, Works, ended};
 pub use list::Listed;
 pub use marked::{Lent, Marked, Seen};
 

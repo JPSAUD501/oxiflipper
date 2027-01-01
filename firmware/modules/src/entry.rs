@@ -1,24 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Where a part and the firmware meet: the one place in its image that the firmware knows.
+//! Where a part and the firmware meet: the one place in its image that the firmware knows. What is a type of an area has a
+//! [`Label`](oxiflipper_ui::Label) on that way, so the firmware has one way to begin a work, whichever area it is of.
 
 #![allow(unsafe_code)]
 
 use core::alloc::Layout;
 use core::future::Future;
+use core::marker::PhantomData;
 use core::mem;
 use core::pin::Pin;
 use core::ptr::NonNull;
 use core::task::{Context, Poll};
 
-use oxiflipper_app::Tell;
+use oxiflipper_app::{Hears, Progress, Tell};
 use oxiflipper_ports::Stop;
-use oxiflipper_ui::{Area, Ending, Gate, Gated, Permit};
+use oxiflipper_ui::{Area, Cases as _, Ending, Gate, Gated, Permit, sort};
 
 #[cfg(any(not(feature = "code"), feature = "commands"))]
 use crate::commands::{Serves, Visit};
 use crate::{
-    marked::Marked,
+    marked::{Lent, Marked, Seen},
     panic::{PANICS, Panicked, Panics},
 };
 
@@ -51,13 +53,68 @@ pub struct Job<'j, A: Works> {
     pub tell: Tell<'j, A::Found>,
 }
 
+/// A work on its way to the part that does it, as whoever does not know its area has it.
+pub struct Errand<'j> {
+    pub work: Seen<'j>,
+    pub held: Lent<'j>,
+    pub permit: Option<&'j Permit>,
+    pub stop: &'j Stop,
+    pub line: &'j dyn Line,
+}
+
+/// Between a work that goes on and the shell.
+pub trait Line {
+    /// Gives the latest value of the work, once, when the screen has another one by now.
+    fn change(&self, to: &mut dyn FnMut(Seen<'_>));
+    /// Gives a place for something that was found as soon as there is one. It wakes whoever asked when there may be.
+    fn poll_place(&self, cx: &mut Context<'_>, to: &mut dyn FnMut(Lent<'_>)) -> Poll<()>;
+    fn progress(&self, progress: Progress);
+}
+
+/// The same for whoever knows what is found. It is for a [`Tell`].
+pub struct Told<'j, A> {
+    line: &'j dyn Line,
+    _area: PhantomData<fn() -> A>,
+}
+
+impl<'j, A: Area> Told<'j, A> {
+    pub const fn new(line: &'j dyn Line) -> Self {
+        Self { line, _area: PhantomData }
+    }
+}
+
+impl<A: Area> Hears<A::Found> for Told<'_, A> {
+    fn poll_fact(&self, cx: &mut Context<'_>, fact: &mut Option<A::Found>) -> Poll<()> {
+        self.line.poll_place(cx, &mut |place| {
+            if let Some(fact) = fact.take() {
+                place.put::<A, sort::Found>(fact);
+            }
+        })
+    }
+
+    fn progress(&self, progress: Progress) {
+        self.line.progress(progress);
+    }
+}
+
+/// What [`Job::change`] is for a work on this line.
+fn latest<A: Area>(line: &dyn Line) -> impl Fn() -> Option<A::Work> {
+    move || {
+        let mut work = None;
+        line.change(&mut |seen| work = seen.copy::<A, sort::Work>());
+        work
+    }
+}
+
 /// How a work ended, also one that only says what went wrong.
 pub fn ended(done: impl Into<Ending>) -> Ending {
     done.into()
 }
 
 type Doing = dyn Future<Output = Ending>;
-type Begin<J> = unsafe fn(NonNull<u8>, J) -> NonNull<Doing>;
+/// The ports are those of the area of the part.
+type Begin = unsafe fn(NonNull<u8>, Errand<'static>, NonNull<()>) -> Option<NonNull<Doing>>;
+type BeginVisit<V> = unsafe fn(NonNull<u8>, V) -> NonNull<Doing>;
 
 /// The start of a part, which is the start of its image too. It does not say of which area it is: the firmware knows that
 /// from the name of the file.
@@ -69,7 +126,7 @@ pub struct Head {
     align: usize,
     panics: &'static Panics,
     gate: &'static dyn Gate<Marked>,
-    /// It is a `Begin` of a job or of a visit.
+    /// It is a `Begin`, or a `BeginVisit` for a part with commands.
     begin: *const (),
 }
 
@@ -78,13 +135,13 @@ unsafe impl Sync for Head {}
 
 impl Head {
     pub const fn new<A: Part<NUMBER>, const NUMBER: u8>() -> Self {
-        let room = room(<A as Part<NUMBER>>::perform);
+        let room = room_beside(latest::<A>, <A as Part<NUMBER>>::perform);
         Self {
             size: room.size(),
             align: room.align(),
             panics: &PANICS,
             gate: Gated::<A, oxiflipper_ui::Part<NUMBER>>::PART,
-            begin: begin::<A, NUMBER> as Begin<Job<'static, A>> as *const (),
+            begin: begin::<A, NUMBER> as Begin as *const (),
         }
     }
 
@@ -97,7 +154,7 @@ impl Head {
             align: room.align(),
             panics: &PANICS,
             gate: &oxiflipper_ui::NoScreens,
-            begin: visit::<F> as Begin<Visit<'static, F>> as *const (),
+            begin: visit::<F> as BeginVisit<Visit<'static, F>> as *const (),
         }
     }
 
@@ -116,18 +173,20 @@ impl Head {
         self.gate
     }
 
-    /// Puts a work where it can go on. Nothing of it is done until somebody asks for it.
+    /// Puts a work where it can go on. Nothing of it is done until somebody asks for it. There is none when the work is of
+    /// another area.
     ///
     /// # Safety
-    /// This is the head of a part of `A`, and that stays for as long as what this gives. [`room`](Self::room) gave the size
-    /// of the place, which stays as long too and is nobody else's.
-    pub unsafe fn begin<'j, A: Works>(&self, place: NonNull<u8>, job: Job<'j, A>) -> Begun<'j> {
+    /// This is the head of a part of an area, and that stays for as long as what this gives. [`room`](Self::room) gave the
+    /// size of the place, which stays as long too and is nobody else's. The ports are [those](Works::Ports) of that area,
+    /// and they are the part's from here on.
+    pub unsafe fn begin<'j>(&self, place: NonNull<u8>, errand: Errand<'j>, ports: NonNull<()>) -> Option<Begun<'j>> {
         // SAFETY: only the lifetime is another one, and `Begun` has the right one again.
-        let job = unsafe { mem::transmute::<Job<'j, A>, Job<'static, A>>(job) };
+        let errand = unsafe { mem::transmute::<Errand<'j>, Errand<'static>>(errand) };
         // SAFETY: `new` made it from this type, as the caller promises.
-        let begin = unsafe { mem::transmute::<*const (), Begin<Job<'static, A>>>(self.begin) };
+        let begin = unsafe { mem::transmute::<*const (), Begin>(self.begin) };
         // SAFETY: as the caller promises, and nobody else gets it.
-        unsafe { Begun::new(begin(place, job)) }
+        unsafe { begin(place, errand, ports).map(|doing| Begun::new(doing)) }
     }
 
     /// The same for commands.
@@ -139,7 +198,7 @@ impl Head {
         // SAFETY: only the lifetime is another one, and `Begun` has the right one again.
         let visit = unsafe { mem::transmute::<Visit<'v, F>, Visit<'static, F>>(visit) };
         // SAFETY: `commands` made it from this type, as the caller promises.
-        let begin = unsafe { mem::transmute::<*const (), Begin<Visit<'static, F>>>(self.begin) };
+        let begin = unsafe { mem::transmute::<*const (), BeginVisit<Visit<'static, F>>>(self.begin) };
         // SAFETY: as the caller promises, and nobody else gets it.
         unsafe { Begun::new(begin(place, visit)) }
     }
@@ -177,9 +236,48 @@ const fn room<J, F: Future>(_: fn(J) -> F) -> Layout {
     Layout::new::<F>()
 }
 
-unsafe fn begin<A: Part<NUMBER>, const NUMBER: u8>(place: NonNull<u8>, job: Job<'static, A>) -> NonNull<Doing> {
-    // SAFETY: the same promise, and `Head::new` asked for the size of the same function.
-    unsafe { put(place, job, <A as Part<NUMBER>>::perform) }
+/// A work with what leads from it to its [`Line`].
+struct Placed<A, C, F> {
+    told: Told<'static, A>,
+    change: C,
+    doing: F,
+}
+
+const fn room_beside<A: Works, C, F: Future>(_: fn(&'static dyn Line) -> C, _: fn(Job<'static, A>) -> F) -> Layout {
+    Layout::new::<Placed<A, C, F>>()
+}
+
+unsafe fn begin<A: Part<NUMBER>, const NUMBER: u8>(
+    place: NonNull<u8>,
+    errand: Errand<'static>,
+    ports: NonNull<()>,
+) -> Option<NonNull<Doing>> {
+    // SAFETY: the same promise, and `Head::new` asked for the size of the same functions.
+    unsafe { put_beside(place, errand, ports, latest::<A>, <A as Part<NUMBER>>::perform) }
+}
+
+unsafe fn put_beside<A: Works, C: Fn() -> Option<A::Work> + 'static, F: Future<Output = Ending> + 'static>(
+    place: NonNull<u8>,
+    Errand { work, held, permit, stop, line }: Errand<'static>,
+    ports: NonNull<()>,
+    change: fn(&'static dyn Line) -> C,
+    perform: fn(Job<'static, A>) -> F,
+) -> Option<NonNull<Doing>> {
+    const { assert!(align_of::<Job<'static, A>>() >= align_of::<F>(), "it would go over the stack") };
+    // SAFETY: they are of this type, and nobody else reads them.
+    let ports = unsafe { ports.cast::<A::Ports<'static>>().read() };
+    let (work, held) = (Marked::look::<A, sort::Work>(work)?, Marked::open::<A, sort::Held>(held)?);
+    let place = place.cast::<Placed<A, C, F>>().as_ptr();
+    // SAFETY: the place is wide enough and nobody else's. The first two stay there for as long as the work, and have
+    // nothing to drop.
+    unsafe {
+        (&raw mut (*place).told).write(Told::new(line));
+        (&raw mut (*place).change).write(change(line));
+        let (told, change) = (&(*place).told, &(*place).change);
+        let doing = NonNull::new(&raw mut (*place).doing)?;
+        doing.write(perform(Job { work, ports, held, permit, stop, change, tell: Tell::new(told) }));
+        Some(doing)
+    }
 }
 
 #[cfg(any(not(feature = "code"), feature = "commands"))]

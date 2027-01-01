@@ -231,7 +231,7 @@ pub async fn work(
             limits: handed(),
         },
     };
-    let later = later(changes, |work| work.look::<Scripts>().cloned());
+    let later = later::<Scripts>(changes);
     let served = async {
         match disk_of(arena, &slot, &sheet, keeper) {
             Some(disk) => disk.await,

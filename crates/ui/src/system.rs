@@ -14,7 +14,7 @@ use crate::{
     beside::{Beside, Lasted, Lasting},
     cases::{Cases, OfAll, Shapes, sort},
     favorites::Favorites,
-    gate::{About, Gate, Happens, Judge},
+    gate::{About, Gate, Happens},
     guests::{Arrival, Guest},
     leads::{Leads, Resident},
     loading::{Came, Lead, Loading, What},
@@ -56,8 +56,6 @@ pub trait Registry: Sized + 'static {
 
     /// The code of this part, when it is [in the program](Memory::LIBRARY).
     fn gate<M: Memory>(part: PartId) -> Option<&'static dyn Gate<M::Cases>>;
-    /// Of the area on this line.
-    fn judge<C: Cases>(area: u8) -> &'static dyn Judge<C>;
     /// Gives each scene of each area, which is made in the memory that it is then given.
     fn scenes<M: Memory>(give: &mut Scenes<'_, Self, M>);
 
@@ -1809,13 +1807,6 @@ macro_rules! areas {
             fn gate<M: $crate::Memory>(part: $crate::PartId) -> Option<&'static dyn $crate::Gate<M::Cases>> {
                 $crate::areas! { @gate M, part, $First $($Name)* }
                 None
-            }
-
-            fn judge<C: $crate::Cases>(area: u8) -> &'static dyn $crate::Judge<C> {
-                $(if area == AreaLine::$Name as u8 {
-                    return $crate::Judges::<$Name>::ONE;
-                })*
-                $crate::Judges::<$First>::ONE
             }
 
             fn scenes<M: $crate::Memory>(give: &mut $crate::Scenes<'_, Self, M>) {

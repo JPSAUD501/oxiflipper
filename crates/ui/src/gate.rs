@@ -176,6 +176,10 @@ pub trait Gate<C: Cases> {
     fn asks<'a>(&self, room: C::Seen<'a>, what: Asks<'a, '_, C>);
     fn does(&self, room: C::Lent<'_>, what: Happens<'_, '_, C>, with: Within<'_, '_, C>) -> Step;
     fn hears(&self, room: C::Lent<'_>, what: Hears<'_, C>);
+
+    /// What this work of the area is to the one that is wanted now.
+    fn like(&self, before: C::Seen<'_>, now: C::Seen<'_>) -> Like;
+    fn about(&self, work: C::Seen<'_>) -> Option<About>;
 }
 
 /// The [`Gate`] of a part that has no area.
@@ -191,32 +195,13 @@ impl<C: Cases> Gate<C> for NoScreens {
     }
 
     fn hears(&self, _: C::Lent<'_>, _: Hears<'_, C>) {}
-}
 
-/// What the works of one area are, for whoever keeps them and does not know that area. It is always in the program: two
-/// works are compared more often than parts come and go, and then it is there once and not in each part.
-pub trait Judge<C: Cases> {
-    fn like(&self, before: C::Seen<'_>, now: C::Seen<'_>) -> Like;
-    fn about(&self, work: C::Seen<'_>) -> Option<About>;
-}
-
-/// The [`Judge`] of an area.
-pub struct Judges<A>(PhantomData<fn() -> A>);
-
-impl<A: Area> Judges<A> {
-    pub const ONE: &'static Self = &Self(PhantomData);
-}
-
-impl<A: Area, C: Cases> Judge<C> for Judges<A> {
-    fn like(&self, before: C::Seen<'_>, now: C::Seen<'_>) -> Like {
-        match (C::look::<A, sort::Work>(before), C::look::<A, sort::Work>(now)) {
-            (Some(before), Some(now)) => Like::of(before, now),
-            _ => Like::Other,
-        }
+    fn like(&self, _: C::Seen<'_>, _: C::Seen<'_>) -> Like {
+        Like::Other
     }
 
-    fn about(&self, work: C::Seen<'_>) -> Option<About> {
-        C::look::<A, sort::Work>(work).map(About::of)
+    fn about(&self, _: C::Seen<'_>) -> Option<About> {
+        None
     }
 }
 
@@ -369,6 +354,17 @@ impl<A: Area, W: Which<A>, C: Cases> Gate<C> for Gated<A, W> {
             }
             Hears::Takes(request, answer) => *answer = self.which.door().takes(area, request),
         }
+    }
+
+    fn like(&self, before: C::Seen<'_>, now: C::Seen<'_>) -> Like {
+        match (C::look::<A, sort::Work>(before), C::look::<A, sort::Work>(now)) {
+            (Some(before), Some(now)) => Like::of(before, now),
+            _ => Like::Other,
+        }
+    }
+
+    fn about(&self, work: C::Seen<'_>) -> Option<About> {
+        C::look::<A, sort::Work>(work).map(About::of)
     }
 }
 

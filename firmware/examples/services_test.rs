@@ -25,7 +25,7 @@ use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_time::{Instant, Timer};
 use oxiflipper_app::{Job as AppJob, Needs, Runner};
 use oxiflipper_area_badusb::{Badusb, Found, Held, Work};
-use oxiflipper_firmware_modules::{BadusbPorts, Job};
+use oxiflipper_firmware_modules::{BadusbPorts, Errand, Marked};
 use oxiflipper_modules::{Bytes, Ground, read};
 use oxiflipper_ports::{Files, Stop};
 use oxiflipper_protocol::oxi::Effect;
@@ -35,6 +35,7 @@ use oxiflipper_services::{
     alarm::{Alarm, COUNT, Days},
     calendar::{Stamp, at, seconds},
 };
+use oxiflipper_ui::{Cases as _, sort};
 
 #[path = "../src/arena.rs"]
 mod arena;
@@ -70,6 +71,8 @@ mod interrupts;
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "trial/line.rs"]
+mod line;
 #[path = "../src/loader.rs"]
 mod loader;
 #[path = "../src/log.rs"]
@@ -109,6 +112,7 @@ mod watch;
 
 use arena::Arena;
 use board::Board;
+use line::Straight;
 use loader::Loaded;
 use outside::{Always, Computer, NoCard, Time};
 use shared::Shared;
@@ -257,7 +261,7 @@ async fn ask_too_much_of_a_part() {
     let mut block = defmt::unwrap!(arena.block_for(part));
     let (bytes, base) = <&Arena as Ground>::bytes(&mut block);
     defmt::unwrap!(read(&made::MANIFEST, part, &mut InFlash(BADUSB), bytes, base).await.ok());
-    let module = defmt::unwrap!(Loaded::of::<Badusb>(arena.begin(part, block)));
+    let code: Loaded = arena.begin(part, block);
 
     let jobs = Runner::<_, Found, 1>::new();
     let work = Work::Shuffle;
@@ -265,10 +269,11 @@ async fn ask_too_much_of_a_part() {
     let (running, ()) = jobs.next().await;
     let (computer, mut held, stop) = (Computer::default(), Held::default(), Stop::new());
     let ports = BadusbPorts { files: Files::new(&NoCard), keyboard: &mut &computer, clock: &Time, random: &Always(7) };
-    let (tell, held, stop) = (running.tell(), &mut held, &stop);
-    let job = Job { work: &work, ports, held, permit: None, stop, change: &|| None, tell };
-    let place = defmt::unwrap!(module.room().and_then(|room| arena.block(room)));
-    let mut doing = pin!(module.begin(place, job));
+    let (line, stop) = (Straight::<Badusb>(running.tell()), &stop);
+    let (work, held) = (Marked::see::<Badusb, sort::Work>(&work), Marked::lend::<Badusb, sort::Held>(&mut held));
+    let errand = Errand { work, held, permit: None, stop, line: &line };
+    let place = defmt::unwrap!(code.room().and_then(|room| arena.block(room)));
+    let mut doing = pin!(defmt::unwrap!(code.begin::<Badusb>(place, errand, ports)));
     doing.as_mut().await;
     doing.await;
 }
