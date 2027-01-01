@@ -18,7 +18,8 @@ cargo apps                            # makes the packages, in target/apps, and 
 cargo apps counter tetris             # only these
 cargo apps --example app_test         # also a firmware with the packages in it, for the trial
 scripts/app-test/run.py target/thumbv7em-none-eabihf/release/examples/app_test EMULATOR
-cargo apps --example mods_test        # opens them from a card, in the real shell, with the light and the speaker
+# opens them from a card, in the real shell, with the light and the speaker
+OXIFLIPPER_LARGE_EXAMPLE=1 cargo apps --example mods_test
 scripts/mods-test/run.py target/thumbv7em-none-eabihf/release/examples/mods_test EMULATOR
 ```
 
