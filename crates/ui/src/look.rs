@@ -217,10 +217,7 @@ fn say_view(view: &View<'_>, window: Window, each: Each<'_>) {
             say_lines([Name(text).into(), words.taken.into()], each);
             keyboard.action(words).into_iter().for_each(|action| each(Said::Ok(action)));
         }
-        Content::Typewriter { typewriter, words } => {
-            let told = typewriter.told(words);
-            typewriter.action(&told).into_iter().for_each(|action| each(Said::Ok(action)));
-        }
+        Content::Typewriter(typing) => typing.act(&mut |action| each(Said::Ok(action))),
         Content::Drawing(_) => {}
     }
     view.action.into_iter().for_each(|action| each(Said::Ok(action)));
@@ -384,7 +381,7 @@ const fn kind(seen: Seen<'_>) -> oxi::ScreenKind {
             Content::Details(_) => Kind::Details,
             Content::Page(_) => Kind::Page,
             Content::Graph(_) => Kind::Graph,
-            Content::Keyboard { .. } | Content::Typewriter { .. } => Kind::Keyboard,
+            Content::Keyboard { .. } | Content::Typewriter(_) => Kind::Keyboard,
             Content::Drawing(_) => Kind::Drawing,
         },
         Seen::Launcher { .. } => Kind::List,

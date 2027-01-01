@@ -73,6 +73,7 @@ impl Semaphore {
 }
 
 impl Drop for Held {
+    #[inline(never)]
     fn drop(&mut self) {
         HSEM.r(self.0 as usize).write(|w| w.set_coreid(CORE));
         TAKEN.fetch_and(!self.0.bit(), Ordering::Release);

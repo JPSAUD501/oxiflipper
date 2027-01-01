@@ -7,7 +7,7 @@ use oxiflipper_design::{
     About, Action, Alphabet, Area, Axis, Battery, Button, Bytes, Canvas, Commands, Content, Dial, Dialing, Drawing,
     Face, Fixture, Gauge, Graph, Ground, Hold, Icon, Ink, Key, Keyboard, LONGEST, Launch, Launcher, Line, List, Mark,
     Marks, Message, Moment, Motion, Name, Pad, Page, Panel, Past, Picture, Portrait, Progress, Question, Reading, Row,
-    Scroll, Side, Status, Style, Tabs, Text, Touch, Turn, Typewriter, TypewriterWords, View, Weight,
+    Scroll, Side, Status, Style, Tabs, Text, Touch, Turn, Typewriter, TypewriterFace, TypewriterWords, View, Weight,
     brand::MARK,
     system::{Lock, Prompt, Who},
 };
@@ -459,7 +459,7 @@ fn typewriter(canvas: &mut Canvas<'_>, language: Language, typewriter: &Typewrit
         enter: "Enter",
         command: "Cmd",
     };
-    View::new(Name("MacBook"), Content::Typewriter { typewriter, words }).draw(canvas);
+    View::new(Name("MacBook"), Content::Typewriter(TypewriterFace::new(typewriter, words))).draw(canvas);
 }
 
 /// OK is beside the page, after so many pages. `at_shift` puts it on the first of the modifiers.

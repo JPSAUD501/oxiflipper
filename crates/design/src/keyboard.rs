@@ -174,6 +174,7 @@ impl Alphabet {
 impl Keyboard {
     /// `longest` is in characters. What the device itself keeps has at most [`LONGEST`] of them, and what a script asks
     /// for may have as many as a [`Line`] has bytes.
+    #[inline(never)]
     pub fn new(alphabet: Alphabet, longest: usize) -> Self {
         Self {
             text: Line::default(),

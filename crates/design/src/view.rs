@@ -18,7 +18,7 @@ use crate::{
     page::Page,
     pins,
     status::Status,
-    typewriter::{Typewriter, TypewriterWords},
+    typewriter::TypewriterFace,
     value::{Details, Dialing, Graph, Value},
 };
 
@@ -94,10 +94,7 @@ pub enum Content<'a> {
         words: Commands<'a>,
     },
     /// The keys of a computer. All of them go to the thing in the title.
-    Typewriter {
-        typewriter: &'a Typewriter,
-        words: TypewriterWords<'a>,
-    },
+    Typewriter(TypewriterFace<'a>),
     /// Anything else, such as a game. It gets the whole display, and the way it is held.
     Drawing(&'a dyn Fn(&mut Canvas<'_>)),
 }
@@ -112,8 +109,14 @@ pub struct Tabs<'a> {
 impl<'a> View<'a> {
     /// `title` is ours, or the [`Name`](crate::Name) of the thing the screen is about.
     pub fn new(title: impl Into<Label<'a>>, content: Content<'a>) -> Self {
+        Self::bare(title.into(), content)
+    }
+
+    /// There once, whatever the title was made of.
+    #[inline(never)]
+    const fn bare(title: Label<'a>, content: Content<'a>) -> Self {
         Self {
-            title: title.into(),
+            title,
             tabs: None,
             status: None,
             content,
@@ -170,7 +173,7 @@ impl<'a> View<'a> {
         if let Some(tabs) = &self.tabs {
             canvas.hold_tab(tabs.selected, tabs.icons.len());
         }
-        if matches!(content, Content::Question(_) | Content::Keyboard { .. } | Content::Typewriter { .. }) {
+        if matches!(content, Content::Question(_) | Content::Keyboard { .. } | Content::Typewriter(_)) {
             canvas.be_sheet();
         }
         if self.more.is_some() {
@@ -203,7 +206,7 @@ impl<'a> View<'a> {
             Content::Keyboard { keyboard, words } => {
                 keyboard.draw(part, self.title.text, words);
             }
-            Content::Typewriter { typewriter, words } => apart(|| typewriter.draw(part, words)),
+            Content::Typewriter(typing) => typing.draw(part),
             Content::Drawing(_) => {}
         }
         // After the words, because what they look like decides what OK may do.
@@ -256,7 +259,7 @@ impl<'a> View<'a> {
     /// us. In a list that is for each row to say.
     fn is_plain(&self) -> bool {
         let is_sent = match self.content {
-            Content::Question(_) | Content::Found(_) | Content::Pad(_) | Content::Typewriter { .. } => true,
+            Content::Question(_) | Content::Found(_) | Content::Pad(_) | Content::Typewriter(_) => true,
             Content::Value(value) => value.sends,
             _ => false,
         };
@@ -391,7 +394,7 @@ impl<'a> View<'a> {
         // The next screens may have less room for it than the row that opened them. Who read it there does not wait
         // here.
         let is_remote =
-            matches!(content, Content::Pad(_) | Content::Typewriter { .. } | Content::Value(Value { sends: true, .. }));
+            matches!(content, Content::Pad(_) | Content::Typewriter(_) | Content::Value(Value { sends: true, .. }));
         if is_about_title || is_remote || (is_target && list.is_none()) {
             canvas.write_target(self.title, room, align, weight);
         } else {
