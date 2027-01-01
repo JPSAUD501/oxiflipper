@@ -181,11 +181,11 @@ impl<'a> Label<'a> {
     }
 
     fn shape_up_to(&self, most: i32, room: i32, weight: Weight) -> (i32, i32) {
-        let (mut told, mut lines) = (Told::EMPTY, Lines::NEW);
-        let text = told.tell(self);
-        let count = lines.lay(text, 0, room, weight, self.rule.breaks(), most.max(0) as usize);
-        let last = &lines.at[count.saturating_sub(1)];
-        (count as i32, quick::width(part(text, last.from, last.end), weight.hand()))
+        let mut told = Told::EMPTY;
+        let mut lines = Lines::of(told.tell(self), weight);
+        let count = lines.lay(0, room, self.rule.breaks(), most);
+        let last = &lines.at[lines.count.saturating_sub(1)];
+        (count, quick::width(part(lines.text, last.from, last.end), weight.hand()))
     }
 
     /// Bold, unless that is what keeps a name from fitting in this many lines, or a word of it from being whole.
@@ -251,18 +251,25 @@ struct Piece {
 }
 
 /// The lines of a text, for whoever counts them and then writes them.
-struct Lines {
+struct Lines<'t> {
+    text: &'t [u8],
+    weight: Weight,
+    /// How many were laid out last.
+    count: usize,
     at: [Piece; TOO_MANY],
 }
 
-impl Lines {
-    const NEW: Self = Self { at: [Piece { from: 0, end: 0, sign: Sign::None }; TOO_MANY] };
+impl<'t> Lines<'t> {
+    const fn of(text: &'t [u8], weight: Weight) -> Self {
+        Self { text, weight, count: 0, at: [Piece { from: 0, end: 0, sign: Sign::None }; TOO_MANY] }
+    }
 
-    /// Lays out a text from this byte on, up to this many lines of it, and says how many there are.
+    /// Lays out the text from this byte on, up to this many lines of it, and says how many there are.
     #[inline(never)]
-    fn lay(&mut self, text: &[u8], from: usize, room: i32, weight: Weight, way: Break, most: usize) -> usize {
-        let (mut next, mut count, hand) = (past_spaces(text, from), 0, weight.hand());
-        for piece in self.at.iter_mut().take(most) {
+    fn lay(&mut self, from: usize, room: i32, way: Break, most: i32) -> i32 {
+        let (text, hand) = (self.text, self.weight.hand());
+        let (mut next, mut count) = (past_spaces(text, from), 0);
+        for piece in self.at.iter_mut().take(most.max(0) as usize) {
             if next >= text.len() {
                 break;
             }
@@ -282,15 +289,20 @@ impl Lines {
             *piece = Piece { from, end: trimmed(text, from, end), sign };
             (next, count) = (past_spaces(text, end), count + 1);
         }
-        count
+        self.count = count;
+        count as i32
+    }
+
+    /// Where the last line before this one ends, or the text begins.
+    fn end_of(&self, count: i32) -> usize {
+        count.checked_sub(1).and_then(|last| self.at.get(last as usize)).map_or(0, |last| last.end)
     }
 }
 
 /// How many lines it would take, up to this many.
 #[inline(never)]
-fn lay_up_to(text: &[u8], from: usize, room: i32, weight: Weight, way: Break, most: usize) -> usize {
-    let mut lines = Lines::NEW;
-    lines.lay(text, from, room, weight, way, most)
+fn lay_up_to(text: &[u8], from: usize, room: i32, weight: Weight, way: Break, most: i32) -> i32 {
+    Lines::of(text, weight).lay(from, room, way, most)
 }
 
 /// Where the line ends without the space that it ends at.
@@ -319,7 +331,7 @@ pub(crate) fn cut_words(text: &str, from: usize, room: i32, weight: Weight) -> C
 /// How many lines a text takes, up to [`TOO_MANY`].
 #[inline(never)]
 pub(crate) fn count_lines(text: &str, room: i32, weight: Weight) -> i32 {
-    lay_up_to(text.as_bytes(), 0, room, weight, Break::Words, TOO_MANY) as i32
+    lay_up_to(text.as_bytes(), 0, room, weight, Break::Words, TOO_MANY as i32)
 }
 
 /// How many lines a text takes, and how wide the widest of them is.
@@ -334,7 +346,7 @@ pub(crate) fn extent(text: &str, room: i32, weight: Weight) -> (i32, i32) {
 
 /// Whether all of it can be read in this many lines, wherever they break.
 pub(crate) fn fits(text: &str, room: i32, lines: i32, weight: Weight) -> bool {
-    let lines = lines.max(0) as usize;
+    let lines = lines.max(0);
     lay_up_to(text.as_bytes(), 0, room, weight, Break::Letters, lines + 1) <= lines
 }
 
@@ -454,7 +466,7 @@ fn longest_end(text: &[u8], from: usize, room: i32, lines: i32, weight: Weight) 
     let (mut at, hand) = (from, weight.hand());
     let mut left = quick::width(part(text, from, text.len()), hand);
     while let Some((code, next)) = quick::code(text, at)
-        && (left > room * lines || lay_up_to(text, at, room, weight, Break::Words, lines as usize + 1) as i32 > lines)
+        && (left > room * lines || lay_up_to(text, at, room, weight, Break::Words, lines + 1) > lines)
     {
         (at, left) = (next, left - quick::wide(code, hand) - 1);
     }
@@ -509,6 +521,13 @@ pub(crate) fn exact_width(text: &str, weight: Weight) -> i32 {
 /// How long each line of a name that goes by stays, in milliseconds.
 const LINE_TIME: u32 = 1000;
 
+/// Where the lines of a text go, and how.
+struct Written<'a> {
+    area: &'a Area,
+    align: Align,
+    weight: Weight,
+}
+
 impl Canvas<'_> {
     /// Letters from there on, and where the next one would go.
     fn put(&mut self, text: &[u8], mut left: i32, y: i32, weight: Weight) -> i32 {
@@ -548,11 +567,14 @@ impl Canvas<'_> {
     }
 
     /// Up to three parts in one line of an area, with the gap of a letter between them.
-    fn write_row(&mut self, parts: [&[u8]; 3], area: &Area, row: i32, align: Align, weight: Weight) {
+    fn write_row(&mut self, parts: [&[u8]; 3], written: &Written<'_>, row: i32) {
+        let Written { area, align, weight } = *written;
         let mut left = area.x;
         if align != Align::Left {
-            let parts = parts.iter().filter(|part| !part.is_empty());
-            let width = parts.map(|part| quick::width(part, weight.hand()) + 1).sum::<i32>() - 1;
+            let mut width = -1;
+            for part in parts {
+                width += if part.is_empty() { 0 } else { quick::width(part, weight.hand()) + 1 };
+            }
             left = align.left(align.point(*area), width);
         }
         for part in parts {
@@ -560,8 +582,14 @@ impl Canvas<'_> {
         }
     }
 
-    fn write_piece(&mut self, text: &[u8], piece: &Piece, area: &Area, row: i32, align: Align, weight: Weight) {
-        self.write_row([part(text, piece.from, piece.end), piece.sign.text(), b""], area, row, align, weight);
+    /// So many of the lines, from this row on, and what comes before the first of them.
+    #[inline(never)]
+    fn write_pieces(&mut self, lines: &Lines<'_>, count: i32, lead: &'static str, written: &Written<'_>, row: i32) {
+        let mut lead = lead.as_bytes();
+        for (piece, row) in lines.at.iter().zip(row..row + count) {
+            self.write_row([lead, part(lines.text, piece.from, piece.end), piece.sign.text()], written, row);
+            lead = b"";
+        }
     }
 
     /// Writes what OK acts on. A name that is longer than its lines goes by, one line after the other, and stays at its
@@ -581,8 +609,8 @@ impl Canvas<'_> {
         self.frame.said.names = digest(self.frame.said.names, label.text.as_bytes());
         let (name, mut told) = (id_of(label.text), Told::EMPTY);
         let text = told.tell(&label);
-        let (mut lines, letters) = (Lines::NEW, Break::Letters);
-        if most <= 0 || lines.lay(text, 0, area.width, weight, letters, most as usize + 1) as i32 <= most {
+        let (mut lines, letters) = (Lines::of(text, weight), Break::Letters);
+        if most <= 0 || lines.lay(0, area.width, letters, most + 1) <= most {
             self.frame.said.names_read.add(name);
             return self.write_text(text, Rule::Name, &area, align, weight);
         }
@@ -593,8 +621,8 @@ impl Canvas<'_> {
         // It can have more lines than are laid out at once.
         let (mut over, mut from) = (-most, 0);
         while from < text.len() {
-            let count = lines.lay(text, from, room, weight, letters, TOO_MANY);
-            (over, from) = (over + count as i32, past_spaces(text, lines.at[count - 1].end));
+            over += lines.lay(from, room, letters, TOO_MANY as i32);
+            from = past_spaces(text, lines.end_of(lines.count as i32));
         }
         let crate::Moment { age, name_late, .. } = self.frame.moment;
         let (age, over) = (age.saturating_sub(name_late), over as u32);
@@ -612,24 +640,26 @@ impl Canvas<'_> {
         if most == 1 && first == over {
             self.moves(LINE_TIME - age % LINE_TIME);
         }
-        let (mut from, mut row) = (0, -(first.min(over) as i32));
-        while row < most {
-            let count = lines.lay(text, from, room, weight, letters, TOO_MANY);
-            for piece in lines.at.iter().take(count) {
-                if row + 1 == most && first < over {
-                    let line = part(text, piece.from, piece.end);
-                    let start = part(text, piece.from, start_of(text, piece.from, area.width - dots, weight));
-                    let parts =
-                        if most == 1 { [line, piece.sign.text(), MORE.as_bytes()] } else { [start, MORE.as_bytes(), b""] };
-                    self.write_row(parts, &area, row, align, weight);
-                    self.worsen(Fit::Shortened);
-                    // `first` is not there yet, so this is under 100.
-                    self.frame.said.pass_name((age * 100 / (over * LINE_TIME)) as u8);
-                } else if (0..most).contains(&row) {
-                    self.write_piece(text, piece, &area, row, align, weight);
-                }
-                (from, row) = (piece.end, row + 1);
-            }
+        let mut from = 0;
+        for _ in 0..first.min(over) {
+            lines.lay(from, room, letters, 1);
+            from = lines.at[0].end;
+        }
+        let written = &Written { area: &area, align, weight };
+        let whole = most - i32::from(first < over);
+        lines.lay(from, room, letters, most);
+        self.write_pieces(&lines, whole, "", written, 0);
+        if whole < most {
+            let Piece { from, end, sign } = lines.at[whole as usize];
+            let (end, sign) = if most == 1 {
+                (end, sign.text())
+            } else {
+                (start_of(text, from, area.width - dots, weight), &b""[..])
+            };
+            self.write_row([part(text, from, end), sign, MORE.as_bytes()], written, whole);
+            self.worsen(Fit::Shortened);
+            // `first` is not there yet, so this is under 100.
+            self.frame.said.pass_name((age * 100 / (over * LINE_TIME)) as u8);
         }
         most
     }
@@ -652,7 +682,7 @@ impl Canvas<'_> {
     fn write_text(&mut self, text: &[u8], rule: Rule, area: &Area, align: Align, weight: Weight) -> i32 {
         // An area can be taller than the display when what is over it had no room.
         let most = (area.height / LINE).min(TOO_MANY as i32 - 1);
-        let (hand, mut lines) = (weight.hand(), Lines::NEW);
+        let (hand, mut lines) = (weight.hand(), Lines::of(text, weight));
         // Between words, unless that is what keeps a name from fitting.
         let ways: &[Break] = match rule {
             Rule::Ours => &[Break::Words],
@@ -661,7 +691,7 @@ impl Canvas<'_> {
         };
         let mut count = 0;
         for way in ways {
-            count = lines.lay(text, 0, area.width, weight, *way, most.max(0) as usize + 1) as i32;
+            count = lines.lay(0, area.width, *way, most.max(0) + 1);
             if count <= most {
                 break;
             }
@@ -677,19 +707,15 @@ impl Canvas<'_> {
         if !is_whole {
             self.worsen(Fit::Broken);
         }
+        let written = &Written { area, align, weight };
         if count <= most {
-            let pieces = lines.at.get(..count as usize).unwrap_or_default();
-            if is_whole && self.write_pieces_in_theme(text, pieces, area, align, weight) {
-                return count;
-            }
-            for (piece, row) in pieces.iter().zip(0..) {
-                self.write_piece(text, piece, area, row, align, weight);
+            if !(is_whole && self.write_pieces_in_theme(&lines, written)) {
+                self.write_pieces(&lines, count, "", written, 0);
             }
             return count;
         }
         self.worsen(Fit::Shortened);
         let room = area.width - more(weight);
-        let dots = MORE.as_bytes();
         match (rule, most) {
             (_, ..=0) => return 0,
             (Rule::Name, 1) => {
@@ -698,57 +724,47 @@ impl Canvas<'_> {
                 let is_cut = text.get(start).is_none_or(|next| !is_break(*next));
                 let word = part(text, 0, start).iter().rposition(|byte| is_break(*byte));
                 let start = word.filter(|at| is_cut && 2 * at >= start).unwrap_or(start);
-                self.write_row([part(text, 0, start), dots, part(text, end, text.len())], area, 0, align, weight);
+                self.write_row([part(text, 0, start), MORE.as_bytes(), part(text, end, text.len())], written, 0);
             }
             (Rule::Name, _) => {
                 // Its first words whole, and then as much of its end as there is room for.
                 let before = most - most / 2;
-                for (piece, row) in lines.at.iter().take(before as usize).zip(0..) {
-                    self.write_piece(text, piece, area, row, align, weight);
-                }
-                let from = longest_end(text, lines.at[before as usize - 1].end, room, most / 2, weight);
-                let count = lines.lay(text, from, room, weight, Break::Words, most as usize / 2);
-                for (piece, row) in lines.at.iter().take(count).zip(before..) {
-                    let dots = if row == before { dots } else { b"" };
-                    self.write_row([dots, part(text, piece.from, piece.end), b""], area, row, align, weight);
-                }
+                self.write_pieces(&lines, before, "", written, 0);
+                let from = longest_end(text, lines.end_of(before), room, most / 2, weight);
+                let count = lines.lay(from, room, Break::Words, most / 2);
+                self.write_pieces(&lines, count, MORE, written, before);
             }
             _ => {
                 // Our own words lose their end.
-                lines.lay(text, 0, area.width, weight, Break::Words, most as usize);
-                for (piece, row) in lines.at.iter().take(most as usize).zip(1..) {
-                    if row < most {
-                        self.write_piece(text, piece, area, row - 1, align, weight);
-                    } else {
-                        let start = part(text, piece.from, start_of(text, piece.from, room, weight));
-                        self.write_row([start, dots, b""], area, row - 1, align, weight);
-                    }
-                }
+                lines.lay(0, area.width, Break::Words, most);
+                self.write_pieces(&lines, most - 1, "", written, 0);
+                let from = lines.at[most as usize - 1].from;
+                self.write_row(
+                    [part(text, from, start_of(text, from, room, weight)), MORE.as_bytes(), b""],
+                    written,
+                    most - 1,
+                );
             }
         }
         most
     }
 
     /// All of a text in the letters of the theme, when it has all of them and they have room. Says whether it did.
-    fn write_pieces_in_theme(
-        &mut self,
-        text: &[u8],
-        pieces: &[Piece],
-        area: &Area,
-        align: Align,
-        weight: Weight,
-    ) -> bool {
+    fn write_pieces_in_theme(&mut self, lines: &Lines<'_>, written: &Written<'_>) -> bool {
+        let Written { area, align, weight } = *written;
         let Some(face) = weight.face().filter(|_| self.theme().is_some()) else { return false };
+        let (text, pieces) = (lines.text, lines.at.get(..lines.count).unwrap_or_default());
         let parts = |piece: &Piece| [part(text, piece.from, piece.end), piece.sign.text()];
         if !pieces.iter().all(|piece| self.fits_in_theme(parts(piece), face, area.width)) {
             return false;
         }
         for (piece, row) in pieces.iter().zip(0..) {
-            let widths = parts(piece).map(|part| if part.is_empty() { 0 } else { quick::width(part, weight.hand()) + 1 });
+            let widths =
+                parts(piece).map(|part| if part.is_empty() { 0 } else { quick::width(part, weight.hand()) + 1 });
             let own = widths.iter().sum::<i32>().max(1) - 1;
             let room = Room { x: align.point(*area), align, top: area.y + row * LINE, own, most: area.width };
             if !self.write_in_theme(parts(piece), face, room) {
-                self.write_piece(text, piece, area, row, align, weight);
+                self.write_row([part(text, piece.from, piece.end), piece.sign.text(), b""], written, row);
             }
         }
         true

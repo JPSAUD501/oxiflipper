@@ -319,3 +319,42 @@ impl<'a> Laid<'a> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Tall<'a>(&'a [i32]);
+
+    impl Lines for Tall<'_> {
+        fn first(&self) -> Option<Place> {
+            Some((0, 0))
+        }
+
+        fn after(&self, (_, at): Place) -> (i32, Option<Place>) {
+            (self.0[at], (at + 1 < self.0.len()).then_some((0, at + 1)))
+        }
+
+        fn draw(&self, _: &mut Canvas<'_>, _: Place, _: i32) {}
+    }
+
+    /// However tall its lines are.
+    #[test]
+    fn a_page_has_as_much_as_fits_and_a_line_of_the_one_before() {
+        // More of them than anyone knows the places of.
+        let tall = [11, 10, 10, 10, 11, 11, 10, 11, 10, 10, 10, 10, 10, 11].repeat(9);
+        let sum = |from: usize, to: usize| tall[from..=to].iter().sum::<i32>();
+        let lines = Tall(&tall);
+        let (laid, _) = Laid::out(&lines, (0, 0));
+        for (height, line) in (5..70).flat_map(|height| (0..tall.len()).map(move |line| (height, line))) {
+            let spot = laid.around(&|spot| spot.index >= line).1;
+            let next = laid.page(spot, height, 1).index;
+            let is_last = line + 1 == tall.len();
+            assert!(next == line + usize::from(!is_last) || sum(line, next) <= height, "{height} {line}: {next}");
+            assert!(next + 1 >= tall.len() || sum(line, next + 1) > height, "{height} {line}: {next}");
+            let before = laid.page(spot, height, -1).index;
+            assert!(before == line.saturating_sub(1) || sum(before, line) <= height, "{height} {line}: {before}");
+            assert!(before == 0 || sum(before - 1, line) > height, "{height} {line}: {before}");
+        }
+    }
+}

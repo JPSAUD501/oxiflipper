@@ -315,7 +315,8 @@ impl<'a> Foot<'a> {
     /// What each key does, in the order of [`Line`].
     pub fn new(mut acts: [Option<Action<'a>>; 6], state: &'a str, has_rule: bool) -> Self {
         let (back, right) = (acts[Line::Back as usize], &mut acts[Line::Right as usize]);
-        let is_same = |right: &mut Action<'a>| !right.is_guarded() && back.is_some_and(|back| back.label == right.label);
+        let is_same =
+            |right: &mut Action<'a>| !right.is_guarded() && back.is_some_and(|back| back.label == right.label);
         let is_shared = right.take_if(is_same).is_some();
         Self { acts, is_shared, state, has_rule }
     }

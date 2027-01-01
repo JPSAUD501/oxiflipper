@@ -187,7 +187,11 @@ impl Kept {
             // A row may say something else by now, and is still there.
             0 if count <= 1 => Became::Same,
             1 if longer.name(at).is_some() && others(at, 1).0 == 0 => {
-                if self.count > new.count { Became::Lost(at) } else { Became::Got(at) }
+                if self.count > new.count {
+                    Became::Lost(at)
+                } else {
+                    Became::Got(at)
+                }
             }
             _ => Became::Another,
         }

@@ -122,7 +122,13 @@ impl<'a> Pad<'a> {
         let axis = if matches!(key, Key::Up | Key::Down) { self.vertical } else { self.horizontal };
         match axis {
             Axis::Adjust(name) => Some(Side::repeated(name)),
-            Axis::Pair(one, other) => if matches!(key, Key::Up | Key::Left) { one } else { other },
+            Axis::Pair(one, other) => {
+                if matches!(key, Key::Up | Key::Left) {
+                    one
+                } else {
+                    other
+                }
+            }
         }
     }
 
@@ -199,9 +205,8 @@ impl<'a> Pad<'a> {
         // with them.
         let beside_arrow = width - 9 - EDGE;
         let [left, right] = [Key::Left, Key::Right].map(|key| self.side(key).map_or("", Side::shown));
-        let has_rows = portrait
-            && name.is_none()
-            && Weight::Regular.width(left) + Weight::Regular.width(right) + 10 > width;
+        let has_rows =
+            portrait && name.is_none() && Weight::Regular.width(left) + Weight::Regular.width(right) + 10 > width;
         let rows = if has_rows { [left, right].map(|words| tall(words, beside_arrow)) } else { [0; 2] };
         let (left_y, right_y) = if has_rows { (y - 10 - rows[0] / 2, y + 10 + rows[1] / 2) } else { (side_y, side_y) };
         let (left_x, right_x) = if is_bare { (button.x - 8, button.right() + 5) } else { (2, width - 5) };

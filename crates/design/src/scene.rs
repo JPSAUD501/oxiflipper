@@ -279,7 +279,11 @@ pub(crate) fn play(canvas: &mut Canvas<'_>, place: Area, middle: i32, scene: Sce
     let is_paused = matches!(progress, Some(Progress::Paused(_)));
     let time = if is_paused { Time::REST } else { Time::of(canvas) };
     if !is_paused && !(scene.is_for_hands() && time.gesture().is_none()) {
-        canvas.moves(if canvas.frame.moment.motion == Motion::Full { FRAME } else { SLOW - canvas.frame.moment.now % SLOW });
+        canvas.moves(if canvas.frame.moment.motion == Motion::Full {
+            FRAME
+        } else {
+            SLOW - canvas.frame.moment.now % SLOW
+        });
     }
     scene.draw(&mut Stage::new(canvas, place, middle), time, progress);
 }

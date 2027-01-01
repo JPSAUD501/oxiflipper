@@ -186,11 +186,23 @@ impl Picture<'_> {
         let is_huge = scale == Scale::Huge;
         match self {
             // It ends in its water, and that is as wide as its place.
-            Self::Dolphin | Self::Act(_) => if is_huge { 44 } else { 36 },
+            Self::Dolphin | Self::Act(_) => {
+                if is_huge {
+                    44
+                } else {
+                    36
+                }
+            }
             // It has its air in it, and the words stay clear of it.
             Self::Hold(_) | Self::Holding(_) => Hold::WIDTH + 3,
             // What moves needs some room on each side.
-            _ if moves => if is_huge { 44 } else { 32 },
+            _ if moves => {
+                if is_huge {
+                    44
+                } else {
+                    32
+                }
+            }
             _ => (if is_huge { 40 } else { 28 }).max(self.size(scale, (0, 0)).0 + 6),
         }
     }
@@ -362,7 +374,9 @@ impl<'a> Message<'a> {
         let size = |picture: &Picture<'_>, scale| picture.size(scale, (area.width, room - AIR));
         let mut next = Some(self.picture);
         while let Some(picture) = next {
-            if let Some((scale, left)) = Scale::over(room, size(&picture, Scale::Huge).1, size(&picture, Scale::Large).1) {
+            if let Some((scale, left)) =
+                Scale::over(room, size(&picture, Scale::Huge).1, size(&picture, Scale::Large).1)
+            {
                 let size = size(&picture, scale);
                 let place = area.take_top(above(left) + size.1 + AIR);
                 let middle = place.y + above(left) + size.1 / 2;
@@ -554,7 +568,11 @@ impl About<'_> {
         if self.words.is_empty() && self.by.is_empty() && self.note.is_none() {
             let picture = Picture::Icon(self.icon);
             let words = Words { heading: "", body: self.thing.into() };
-            return Message { picture, heading: "", body: "", progress: None }.draw_about(&words, self.is_found, canvas);
+            return Message { picture, heading: "", body: "", progress: None }.draw_about(
+                &words,
+                self.is_found,
+                canvas,
+            );
         }
         canvas.aim_with_words(self.words);
         canvas.frame.said.aim_with(self.by);

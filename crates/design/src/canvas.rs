@@ -219,7 +219,8 @@ fn seen(start: i32, from: i32, end: i32) -> u16 {
 
 /// The first of these dots, with room between them: eight for two times their size, or five for three times.
 const fn apart(dots: u32, times: i32) -> u16 {
-    const WAYS: [[(u32, u32); 3]; 2] = [[(4, 0x0f0f), (2, 0x3333), (1, 0x5555)], [(8, 0x100f), (4, 0x10c3), (2, 0x1249)]];
+    const WAYS: [[(u32, u32); 3]; 2] =
+        [[(4, 0x0f0f), (2, 0x3333), (1, 0x5555)], [(8, 0x100f), (4, 0x10c3), (2, 0x1249)]];
     let (ways, mut dots, mut at) = (&WAYS[(times == 3) as usize], dots & if times == 3 { 0x1f } else { 0xff }, 0);
     while at < ways.len() {
         dots = (dots << ways[at].0 | dots) & ways[at].1;
@@ -352,12 +353,14 @@ impl<'f> Canvas<'f> {
     }
 
     /// The columns of this part that anyone can see.
+    #[inline(never)]
     pub(crate) const fn columns_in_sight(&self) -> Range<i32> {
         let from = self.part.x;
         self.visible.left.saturating_sub(from)..self.visible.right.saturating_sub(from)
     }
 
     /// The same for its rows.
+    #[inline(never)]
     pub(crate) const fn rows_in_sight(&self) -> Range<i32> {
         let from = self.part.y;
         self.visible.top.saturating_sub(from)..self.visible.bottom.saturating_sub(from)
@@ -554,9 +557,15 @@ impl<'f> Canvas<'f> {
         self.frame.is_dark(column as usize, row as usize)
     }
 
-    #[inline(never)]
+    #[inline(always)]
     pub fn fill(&mut self, area: Area, ink: Ink) {
-        if let Some((columns, rows)) = self.in_sight(area) {
+        self.fill_at(area.x, area.y, area.width, area.height, ink);
+    }
+
+    /// Each side by itself, because most of what is filled is put together for this.
+    #[inline(never)]
+    fn fill_at(&mut self, x: i32, y: i32, width: i32, height: i32, ink: Ink) {
+        if let Some((columns, rows)) = self.in_sight(Area::new(x, y, width, height)) {
             self.frame.fill(columns, rows, ink);
         }
     }
@@ -664,7 +673,11 @@ impl<'f> Canvas<'f> {
                 };
                 let line = |cuts: [u32; 2], edge: u32| {
                     let (first, last) = (of(cuts[0], left), of(cuts[1], right));
-                    if times == 3 { first | middle(cuts, [edge << 1, edge >> 1], edge) << 1 | last << 2 } else { first | last << 1 }
+                    if times == 3 {
+                        first | middle(cuts, [edge << 1, edge >> 1], edge) << 1 | last << 2
+                    } else {
+                        first | last << 1
+                    }
                 };
                 let (first, last) = (line(over, up), line(under, down));
                 let (x, y) = (x + times * from, y + times * row);

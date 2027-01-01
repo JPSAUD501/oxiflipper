@@ -344,7 +344,7 @@ impl<'a> Row<'a> {
         let all = (whole.height - 1) / LINE;
         let own = |most| if is_label_last && laid.lines > most { 1 } else { laid.own };
         let least = laid.lines.min((all - i32::from(is_label_last)) / 2).max(1);
-        let values = laid.values.min(all - least - own(least));
+        let values = if is_under { laid.values.min(all - least - own(least)) } else { 0 };
         let most = all - values;
         let own = own(most);
         let needed = name.x + Weight::Regular.width(self.name.text);
@@ -557,9 +557,9 @@ impl<'a> Detail<'a> {
             let bar = Area { y: (area.height - LEVEL_HEIGHT) / 2, height: LEVEL_HEIGHT, ..area };
             draw_level(canvas, bar.inset(ARROWS / 2 + 1, 0), *percent);
         } else {
-            let Some(text) = self.words().filter(|text| {
-                area.height > LINE + 1 || !is_selected && text.is_from_outside()
-            }) else {
+            let Some(text) =
+                self.words().filter(|text| area.height > LINE + 1 || !is_selected && text.is_from_outside())
+            else {
                 return self.draw(canvas, told);
             };
             let mut words = Area { y: 1, height: area.height - 1, ..area }.inset(self.edge_under(is_selected), 0);
@@ -799,7 +799,14 @@ impl List<'_> {
     }
 
     /// The rows on their way, from the first one in sight on and then from it back up.
-    fn draw_moving(&self, canvas: &mut Canvas<'_>, rows: &glide::Rows, room: Room, selected: usize, (first, top): (usize, i32)) {
+    fn draw_moving(
+        &self,
+        canvas: &mut Canvas<'_>,
+        rows: &glide::Rows,
+        room: Room,
+        selected: usize,
+        (first, top): (usize, i32),
+    ) {
         for goes_up in [true, false] {
             let (mut index, mut y) = (first, top);
             loop {

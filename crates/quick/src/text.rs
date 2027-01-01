@@ -3,6 +3,8 @@
 //! Along a text, letter for letter. A text is its bytes here: to take a part of one asks nothing then, and all of what comes in
 //! is text.
 
+use core::num::NonZeroUsize;
+
 use crate::sheet::{self, BOX, COUNT, SPACE, WIDEST};
 
 /// Which letters a text is in.
@@ -78,8 +80,15 @@ impl Accent {
 
     /// Its two rows, with the last column in the lowest bit, and how wide it is. The thin ones have two dots in a bold letter.
     fn rows(self, is_bold: bool) -> (u32, u32, i32) {
-        static ROWS: [[u8; 3]; 7] =
-            [[0; 3], [0b10, 0b01, 2], [0b01, 0b10, 2], [0b010, 0b101, 3], [0b0101, 0b1010, 4], [0b101, 0, 3], [0b01, 0b10, 2]];
+        static ROWS: [[u8; 3]; 7] = [
+            [0; 3],
+            [0b10, 0b01, 2],
+            [0b01, 0b10, 2],
+            [0b010, 0b101, 3],
+            [0b0101, 0b1010, 4],
+            [0b101, 0, 3],
+            [0b01, 0b10, 2],
+        ];
         let [upper, lower, wide] = ROWS[self as usize].map(u32::from);
         if is_bold && wide == 2 { (upper << 1 | upper, lower << 1 | lower, 3) } else { (upper, lower, wide as i32) }
     }
@@ -91,9 +100,9 @@ static ACCENTED: [u8; 32] = {
     use Accent::{Acute, Cedilla, Circumflex, Diaeresis, Grave, None, Tilde};
     const LETTERS: &[u8; 32] = b"AAAAA\0\0CEEEEIIII\0NOOOOO\0\0UUUU\0\0\0";
     const ACCENTS: [Accent; 32] = [
-        Grave, Acute, Circumflex, Tilde, Diaeresis, None, None, Cedilla, Grave, Acute, Circumflex, Diaeresis, Grave, Acute,
-        Circumflex, Diaeresis, None, Tilde, Grave, Acute, Circumflex, Tilde, Diaeresis, None, None, Grave, Acute, Circumflex,
-        Diaeresis, None, None, None,
+        Grave, Acute, Circumflex, Tilde, Diaeresis, None, None, Cedilla, Grave, Acute, Circumflex, Diaeresis, Grave,
+        Acute, Circumflex, Diaeresis, None, Tilde, Grave, Acute, Circumflex, Tilde, Diaeresis, None, None, Grave,
+        Acute, Circumflex, Diaeresis, None, None, None,
     ];
     let (mut all, mut at) = ([0; 32], 0);
     while at < all.len() {
@@ -200,17 +209,24 @@ pub fn draw(code: u32, is_bold: bool) -> Drawn {
 }
 
 /// The code of the letter that starts there, and where the next one does.
+#[inline(always)]
 pub fn code(text: &[u8], at: usize) -> Option<(u32, usize)> {
+    code_at(text, at).map(|(code, next)| (code, next.get()))
+}
+
+/// The same, in no more than two registers: the next one is never at the start.
+#[inline(never)]
+fn code_at(text: &[u8], at: usize) -> Option<(u32, NonZeroUsize)> {
     let first = u32::from(*text.get(at)?);
     let more = match first {
-        ..0xc0 => return Some((first, at + 1)),
+        ..0xc0 => return Some((first, NonZeroUsize::new(at + 1)?)),
         0xc0..0xe0 => 1,
         0xe0..0xf0 => 2,
         _ => 3,
     };
     let rest = text.get(at + 1..=at + more)?;
     let code = rest.iter().fold(first & (0x3f >> more), |code, byte| code << 6 | u32::from(byte & 0x3f));
-    Some((code, at + more + 1))
+    Some((code, NonZeroUsize::new(at + more + 1)?))
 }
 
 /// Goes along a text, letter for letter.
@@ -440,6 +456,7 @@ pub fn past_spaces(text: &[u8], mut at: usize) -> usize {
 }
 
 /// A part of a text, or nothing where it has none.
+#[inline(never)]
 pub fn part(text: &[u8], from: usize, end: usize) -> &[u8] {
     text.get(from..end).unwrap_or_default()
 }
@@ -549,9 +566,7 @@ pub fn cut_exactly(text: &[u8], from: usize, exact: &Exact) -> Cut {
             if walk.width > room {
                 // Between two words it needs no sign. The last space of a line is not between two: nothing would show it.
                 let is_space = |at: usize| {
-                    text.get(at) == Some(&b' ')
-                        && at + 1 < text.len()
-                        && !(has_ends && end_at(text, at + 1).is_some())
+                    text.get(at) == Some(&b' ') && at + 1 < text.len() && !(has_ends && end_at(text, at + 1).is_some())
                 };
                 let is_after_break = text.get(at - 1).is_some_and(|before| is_break(*before));
                 let end = if with_sign == from || is_space(at) && !is_after_break { at } else { with_sign };

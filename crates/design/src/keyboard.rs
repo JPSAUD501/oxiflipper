@@ -1117,8 +1117,12 @@ mod tests {
     #[test]
     fn every_letter_it_offers_can_be_drawn() {
         let letters = [LETTERS, DIGITS, SYMBOLS, HEX].into_iter().flat_map(str::chars);
-        for letter in letters.flat_map(|letter| accents_of(letter).unwrap_or_default().chars().chain([letter])) {
-            assert!(oxiflipper_quick::kind(letter.into()) == 0 && oxiflipper_quick::kind(capital(letter).into()) == 0, "{letter}");
+        let accents = |letter| accents_of(letter).iter().map(|accent| char::from(*accent));
+        for letter in letters.flat_map(|letter| accents(letter).chain([letter])) {
+            assert!(
+                oxiflipper_quick::kind(letter.into()) == 0 && oxiflipper_quick::kind(capital(letter).into()) == 0,
+                "{letter}"
+            );
         }
     }
 
