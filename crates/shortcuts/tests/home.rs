@@ -15,7 +15,7 @@ use oxiflipper_services::{
     calendar::Stamp,
     record::{Cause, DEPTH, Fault, RadioCore, Record, Registers},
 };
-use oxiflipper_shortcuts::{Home, List, Table, Waiting, each, keep_crash, waits};
+use oxiflipper_shortcuts::{Home, List, Often, Seldom, Table, Waiting, each, waits};
 use oxiflipper_storage::{Error, Fault as Broken, Storage};
 use oxiflipper_ui::{Arrow, AtHome, Deed, Dolphin, Favorites, Group, Target};
 
@@ -64,8 +64,10 @@ impl Room {
             .await
         });
         tasks.add(async {
-            let also = async |_: &mut Files<'_>| self.others.set(self.others.get() + 1);
-            self.table.keep(&mut Files::new(&self.desks[0]), async || self.next().await, also).await
+            let often = async |errand: Often<'_>| errand.run(&mut Files::new(&self.desks[0])).await;
+            let seldom = async |errand: Seldom<'_>| errand.run(&mut Files::new(&self.desks[0])).await;
+            let also = async || self.others.set(self.others.get() + 1);
+            self.table.keep(async || self.next().await, often, seldom, also).await
         });
         tasks
     }
@@ -298,7 +300,7 @@ fn the_report_of_a_crash_has_the_lines_that_home_shows() {
     let room = Room::default();
     let when = Stamp { year: 2026, month: 12, day: 25, hour: 14, minute: 2, second: 7 };
     let written = |record: &Record| {
-        room.files(async |files| keep_crash(files, record, when).await).expect("a card");
+        room.files(async |files| Seldom::Crash(record, when).run(files).await).expect("a card");
         assert_eq!(room.device.card.names("oxiflipper/crashes"), ["2026-12-25 14-02-07.txt"]);
         room.text("oxiflipper/crashes/2026-12-25 14-02-07.txt")
     };

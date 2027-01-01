@@ -20,7 +20,7 @@ use oxiflipper_services::{
     calendar::Stamp,
     record::{Cause, DEPTH, Fault, RadioCore, Record, Registers},
 };
-use oxiflipper_shortcuts::{Home, Table, keep_crash};
+use oxiflipper_shortcuts::{Home, Often, Seldom, Table};
 use oxiflipper_storage::{Error, Storage};
 use oxiflipper_ui::{Ending, Language, Order, SdCard, Target, Told, settings::HomeRows};
 
@@ -71,7 +71,9 @@ impl Room {
         });
         tasks.add(async {
             let next = async || self.next().await;
-            self.table.keep(&mut Files::new(&self.desks[0]), next, async |_: &mut Files<'_>| {}).await
+            let often = async |errand: Often<'_>| errand.run(&mut Files::new(&self.desks[0])).await;
+            let seldom = async |errand: Seldom<'_>| errand.run(&mut Files::new(&self.desks[0])).await;
+            self.table.keep(next, often, seldom, async || {}).await
         });
         tasks.add(async {
             loop {
@@ -372,7 +374,7 @@ fn home_knows_each_line_of_the_report_of_a_crash() {
         let mut tasks = room.tasks();
         tasks.add(async {
             Slot::new(&room.desks[1]).mount().await.expect("a card");
-            keep_crash(&mut Files::new(&room.desks[2]), &record, when).await.expect("room");
+            Seldom::Crash(&record, when).run(&mut Files::new(&room.desks[2])).await.expect("room");
         });
         tasks.settle();
     }

@@ -9,7 +9,11 @@ cargo cut --example theme_test      # the program and the files of its pieces, i
 cargo cut --whole                   # the finished firmware, only to count
 ```
 
-The first one is the theme: reading one from the card and writing it into the flash. What is always there only waits for somebody who chooses another.
+There are three. What is always there only waits for somebody who needs one of them:
+
+- **The theme:** reading one from the card and writing it into the flash.
+- **The animations of the first screen:** what plays them. Until it is there, and without a card, the dolphin of the firmware is on the display.
+- **What changes the files of home:** a favorite, the menu, an arrow, the report of a crash. To read them stays in the flash, because they are on the first screen.
 
 **No firmware for a person has one yet.** `cargo firmware`, `cargo bundle` and the package for an update know nothing of pieces. A program with a piece that was built by them has the gate and not the file: it says that the code cannot be used, and goes on.
 
