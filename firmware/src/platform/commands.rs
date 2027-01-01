@@ -80,13 +80,18 @@ macro_rules! dma {
     };
 }
 
+/// What a wait begins with. The wait has the alignment of its largest part, and where what it begins with has less, the
+/// compiler puts all of it together on the stack and copies it from there to its place.
+#[repr(align(8))]
+struct With<T>(T);
+
 /// Waits for this in memory of the arena that is as large as it. Most of the time no command runs, so nobody keeps what the
 /// drivers and the wait for the card take.
 macro_rules! in_room {
-    ($arena:expr, $does:expr, $first:expr, $second:expr) => {{
+    ($arena:expr, $does:expr, $with:expr) => {{
         const ROOM: usize = wait_room::size($does);
         match WaitRoom::<ROOM>::new($arena) {
-            Some(mut room) => room.begin(|| $does($first, $second)).await,
+            Some(mut room) => room.begin(|| $does(With($with), ())).await,
             None => Absent::NoRoom,
         }
     }};
@@ -116,13 +121,16 @@ pub struct Code {
     pub keeper: &'static Keeper,
 }
 
+/// A family that is wanted, and what it gets.
+type Asked<'a> = (Code, &'a mut Drivers, Wanted);
+
 #[embassy_executor::task(name = "commands")]
 pub async fn run(code: Code, mut drivers: Drivers) {
     let brings = async |wanted: Wanted| match wanted.family {
         // Beside the 37 KB for an archive there is no place for what the radios take.
-        Family::Updates => in_room!(code.arena, install, (code, &mut drivers), wanted),
-        Family::Copies => in_room!(code.arena, copies, (code, &mut drivers), wanted),
-        _ => in_room!(code.arena, bring, (code, &mut drivers), wanted),
+        Family::Updates => in_room!(code.arena, install, (code, &mut drivers, wanted)),
+        Family::Copies => in_room!(code.arena, copies, (code, &mut drivers, wanted)),
+        _ => in_room!(code.arena, bring, (code, &mut drivers, wanted)),
     };
     code.calls.keep(brings).await
 }
@@ -140,7 +148,7 @@ pub async fn keep_pins(calls: &'static Calls, shared: &'static Shared) {
         .await;
 }
 
-async fn bring((code, drivers): (Code, &mut Drivers), wanted: Wanted) -> Absent {
+async fn bring(With((code, drivers, wanted)): With<Asked<'_>>, (): ()) -> Absent {
     // Nothing begins once the device ends, and the end waits for what goes on.
     let Some(_working) = ending::begin(Kind::Job) else { return Absent::Ends };
     // The charger is heard on every antenna, and an erase of the flash stops this core for longer than a signal waits.
@@ -182,10 +190,10 @@ async fn bring((code, drivers): (Code, &mut Drivers), wanted: Wanted) -> Absent 
 /// Takes archives apart for the command line and for programs. It is no command, so it goes on beside one.
 #[embassy_executor::task(name = "archives")]
 pub async fn take_apart(code: Code, unpacking: &'static Unpacking, mut desk: OwnDesk) {
-    unpacking.keep(async || in_room!(code.arena, unpack, (code, unpacking), desk.card())).await
+    unpacking.keep(async || in_room!(code.arena, unpack, (code, unpacking, desk.card()))).await
 }
 
-async fn unpack((code, unpacking): (Code, &Unpacking), card: &dyn Card) -> Absent {
+async fn unpack(With((code, unpacking, card)): With<(Code, &Unpacking, &dyn Card)>, (): ()) -> Absent {
     let Some(_working) = ending::begin(Kind::Job) else { return Absent::Ends };
     let Some(mut space) = code.workspace() else { return Absent::NoRoom };
     let serves = code.serve::<modules::Unpacking>(UnpackDrivers { unpacking, card, space: &mut space });
@@ -406,19 +414,18 @@ impl<'d> SubGhzTools<'d> {
 
 /// This one is in the program and not on the card: its code and the 37 KB for an archive are more than the arena has free
 /// while a cable is in use.
-async fn install(with: (Code, &mut Drivers), wanted: Wanted) -> Absent {
-    let calls = with.0.calls;
-    updates(with, wanted, async |drivers| -> Absent { serve_updates(calls, drivers).await }).await
+async fn install(With(asked): With<Asked<'_>>, (): ()) -> Absent {
+    let calls = asked.0.calls;
+    updates(asked, async |drivers| -> Absent { serve_updates(calls, drivers).await }).await
 }
 
-async fn copies(with: (Code, &mut Drivers), wanted: Wanted) -> Absent {
-    let code = with.0;
-    updates(with, wanted, async |drivers| code.serve::<modules::Copies>(drivers).await).await
+async fn copies(With(asked): With<Asked<'_>>, (): ()) -> Absent {
+    let code = asked.0;
+    updates(asked, async |drivers| code.serve::<modules::Copies>(drivers).await).await
 }
 
 async fn updates(
-    (code, drivers): (Code, &mut Drivers),
-    wanted: Wanted,
+    (code, drivers, wanted): Asked<'_>,
     does: impl AsyncFnOnce(Option<UpdateDrivers<'_>>) -> Absent,
 ) -> Absent {
     // Settings that come back would be of two times when they are cut.
