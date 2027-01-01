@@ -165,23 +165,34 @@ impl Piece {
         let of = |file: &str| others.iter().find(|other| other.owns.iter().any(|own| own == file));
         let lines = built::lines(program, &workspace.root, |file| of(file).is_some())?;
         let end = end_of(program)?;
-        let there: BTreeMap<_, _> =
-            lines.into_iter().filter(|(at, _)| *at < end).map(|(at, file)| (file, at)).collect();
-        for file in self.owns.iter().filter(|file| !there.contains_key(*file)) {
+        let (mut there, mut of_others) = (BTreeSet::new(), BTreeMap::new());
+        for (at, file) in lines.into_iter().filter(|(at, _)| *at < end) {
+            if let Some(other) = of(&file).filter(|other| other.name != self.name) {
+                let function = function_at(program, at)?;
+                if !is_outlined(&function) {
+                    of_others.insert(file, (&other.name, function));
+                }
+            } else {
+                there.insert(file);
+            }
+        }
+        for file in self.owns.iter().filter(|file| !there.contains(*file)) {
             wrong.push(format!("{} says that it owns {file}, and has nothing of it.", self.name));
         }
-        for (file, at) in &there {
-            if let Some(other) = of(file).filter(|other| other.name != self.name) {
-                let function = function_at(program, *at)?;
-                wrong.push(format!(
-                    "{} has code of {file}, which {} owns, in {function}. A piece never runs another one: whoever asks \
-                     for both asks for one after the other, or what both need is in a file that none of them owns.",
-                    self.name, other.name
-                ));
-            }
+        for (file, (other, function)) in of_others {
+            wrong.push(format!(
+                "{} has code of {file}, which {other} owns, in {function}. A piece never runs another one: whoever asks \
+                 for both asks for one after the other, or what both need is in a file that none of them owns.",
+                self.name
+            ));
         }
         Ok(())
     }
+}
+
+/// Steps that many functions have, which the compiler wrote once. The line that it notes is that of one of them.
+fn is_outlined(function: &str) -> bool {
+    function.starts_with("OUTLINED_FUNCTION")
 }
 
 /// Where the firmware has code of a piece, by the function that it is in, with who called that.
@@ -199,8 +210,7 @@ pub fn past_the_gate(pieces: &[Piece], from: &From<'_>) -> Result<Vec<String>, B
     let calls = found.into_iter().filter_map(|((file, function), first)| {
         let piece = of(&file)?;
         let name = format!("{:#}", demangle(&function));
-        // Steps that many functions have, which the compiler wrote once.
-        if function.starts_with("OUTLINED_FUNCTION") {
+        if is_outlined(&function) {
             return None;
         }
         // One that was made for something in this file, and the firmware has the same for something else. The compiler keeps

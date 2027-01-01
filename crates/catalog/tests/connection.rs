@@ -229,7 +229,7 @@ fn a_program_forgets_only_with_the_yes_of_the_person() {
     port.wait(100);
     assert_eq!(room.names(), ["claude", ""]);
     assert_eq!(
-        (port.device.screen().as_str(), port.device.shell.found()),
+        (port.device.screen().as_str(), port.device.shell.found().message),
         ("connection.forgotten", JobFound::ConnectionForget)
     );
     port.wait(1500);

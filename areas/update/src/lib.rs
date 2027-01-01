@@ -939,6 +939,7 @@ impl Area for Update {
     };
     const PARTS: u8 = part::COUNT;
     const LEADS: &'static [(Lead, u8)] = part::LEADS;
+    const ENDS_ELSEWHERE: &'static [Operation] = Self::CARD.operations;
     type Options = NoOptions;
     type Work = Work;
     type Found = Found;

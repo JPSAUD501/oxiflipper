@@ -4,7 +4,10 @@
 //! [`areas!`](crate::areas) makes from one line for each.
 
 use oxiflipper_design::{Key, Line, Touch};
-use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
+use oxiflipper_protocol::{
+    Written,
+    oxi::{JobFound, Operation, ProblemCode, Reply, Request},
+};
 use oxiflipper_stays::Stays;
 
 use crate::{
@@ -14,7 +17,7 @@ use crate::{
     beside::{Beside, Lasted, Lasting},
     cases::{Cases, OfAll, Shapes, sort},
     favorites::Favorites,
-    gate::{About, Gate, Happens},
+    gate::{About, Gate, Happens, Of},
     guests::{Arrival, Guest},
     leads::{Leads, Resident},
     loading::{Came, Lead, Loading, What},
@@ -88,7 +91,7 @@ pub trait Registry: Sized + 'static {
         with: &mut With<'_, '_, Self>,
         give: &mut dyn FnMut(C::Lent<'_>),
     ) -> Option<Result<About, ProblemCode>>;
-    fn gave<C: Cases>(found: C::Seen<'_>) -> JobFound<'_>;
+    fn gave<C: Cases>(found: C::Seen<'_>) -> Option<Written<JobFound<'_>>>;
 }
 
 /// Makes the scene in this place, when there is room for it, and sets the options that go with it.
@@ -1581,10 +1584,10 @@ impl<R: Registry, M: Memory> App for System<R, M> {
         self.asked = None;
     }
 
-    fn gave<'a>(&self, found: &'a M::Found<R>) -> JobFound<'a> {
+    fn gave<'a>(&self, found: &'a M::Found<R>) -> Written<JobFound<'a>> {
         match M::see::<R>(found) {
-            Found::Of(found) => R::gave::<M::Cases>(found),
-            Found::Lasts(_) => JobFound::Unknown,
+            Found::Of(found) => R::gave::<M::Cases>(found).unwrap_or_default(),
+            Found::Lasts(_) => Written::default(),
         }
     }
 
@@ -1725,11 +1728,11 @@ impl<R: Registry, M: Memory> App for System<R, M> {
             || self.folded.iter().flatten().any(|left| matches!(left, Left::Away(_)))
     }
 
-    fn found(&self) -> JobFound<'_> {
+    fn found(&self) -> Written<JobFound<'_>> {
         self.top().found()
     }
 
-    fn answer(&self, request: &Request<'_>, now: u32, give: &mut dyn FnMut(Reply<'_>)) -> bool {
+    fn answer(&self, request: &Request<'_>, now: u32, give: &mut dyn FnMut(Written<Reply<'_>>)) -> bool {
         self.all().any(|(_, here)| here.answer(request, now, give))
     }
 }
@@ -1768,7 +1771,13 @@ pub fn does_in<A: Area, C: Cases>(
         C::give::<A, sort::Work>(work, give);
         about
     }
-    Some(A::does(request, around)?.map(|work| gives::<A, C>(work, give)))
+    let Ok(request) = request.read_for::<Of<A>>() else { return Some(Err(ProblemCode::Invalid)) };
+    Some(A::does(&request, around)?.map(|work| gives::<A, C>(work, give)))
+}
+
+#[doc(hidden)]
+pub fn gave_in<A: Area, C: Cases>(found: C::Seen<'_>) -> Option<Written<JobFound<'_>>> {
+    Some(A::gave(C::look::<A, sort::Found>(found)?)?.by::<Of<A>>())
 }
 
 /// The registry of the areas, one line for each: the first screen of the device, and then the others in the order of the
@@ -1926,14 +1935,9 @@ macro_rules! areas {
                 None
             }
 
-            fn gave<C: $crate::Cases>(found: C::Seen<'_>) -> $crate::oxi::JobFound<'_> {
-                if let Some(found) = C::look::<$First, $crate::sort::Found>(found) {
-                    return <$First as $crate::Area>::gave(found);
-                }
-                $(if let Some(found) = C::look::<$Name, $crate::sort::Found>(found) {
-                    return <$Name as $crate::Area>::gave(found);
-                })*
-                $crate::oxi::JobFound::Unknown
+            fn gave<C: $crate::Cases>(found: C::Seen<'_>) -> Option<$crate::Written<$crate::oxi::JobFound<'_>>> {
+                $crate::gave_in::<$First, C>(found)
+                    $(.or_else(|| $crate::gave_in::<$Name, C>(found)))*
             }
         }
     };

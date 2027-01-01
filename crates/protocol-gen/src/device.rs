@@ -4,7 +4,7 @@
 //! heap and no room of their own to size. What is the same for all of them is in `crates/protocol/src/wire.rs`.
 
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     error::Error,
     fmt::{self, Write as _},
 };
@@ -24,7 +24,7 @@ pub fn types(definitions: &Definitions) -> Result<String, Box<dyn Error>> {
          //! Made by `cargo protocol` from `crates/protocol/proto`. Change those files, and not this one.\n\n\
          // A match says each field, also where there is one.\n#![allow(clippy::single_match)]\n\n\
          use oxiflipper_stays::Stays;\n\n\
-         use crate::wire::{Broken, Kept, Nothing, Read, Value, Write, Writer};\n\n",
+         use crate::{Knows, wire::{Broken, Written, Kept, Nothing, Read, Reader, Slot, Value, Write, Writer, fields}};\n\n",
     );
     for (package, files) in definitions.packages() {
         writeln!(out, "pub mod {} {{\nuse super::*;\n", module(&package))?;
@@ -99,6 +99,20 @@ fn collect(message: &MessageDescriptor, side: Side, found: &mut HashSet<String>)
             }
         }
     }
+}
+
+/// What a program asks for.
+const REQUEST: &str = "oxi.Request";
+
+/// One with an answer for each operation, which goes with what writes the answers of whoever gives it.
+fn is_by_someone(message: &MessageDescriptor) -> bool {
+    matches!(message.full_name(), "oxi.Reply" | "oxi.Job.Found")
+}
+
+/// That `K` knows this operation. What it does not know is gone when the code is made. It is one `if` after another and not
+/// a match, which would have a table with a place for each operation that `K` does not know.
+fn known(operation: &str) -> String {
+    format!("const {{ K::KNOWN.has(Operation::{operation}) }}")
 }
 
 /// What is made for a message.
@@ -194,31 +208,25 @@ impl Device<'_> {
             // In the order of their numbers, which is how nanopb writes them.
             numbered.sort();
             writeln!(out, "impl Write for {name}{} {{\nfn write(&self, to: &mut Writer<'_>) {{", anonymous(&life))?;
-            numbered.iter().try_for_each(|(_, line)| writeln!(out, "{line}"))?;
+            // Each call gives the writer back, so that nobody has to keep it from one to the next.
+            for same in numbered.chunk_by(|(_, one), (_, next)| one.starts_with('.') && next.starts_with('.')) {
+                let lines: String = same.iter().map(|(_, line)| line.as_str()).collect();
+                let (start, end) = if lines.starts_with('.') { ("to", ";") } else { ("", "") };
+                writeln!(out, "{start}{lines}{end}")?;
+            }
             out.push_str("}\n}\n\n");
         }
 
         if kinds.is_heard {
-            let unused = if life.is_empty() { "<'_>" } else { "<'a>" };
-            let head =
-                if life.is_empty() { "impl Read<'_> for".to_owned() } else { "impl<'a> Read<'a> for".to_owned() };
-            writeln!(out, "{head} {name}{life} {{")?;
-            writeln!(
-                out,
-                "fn field(&mut self, number: u32, value: Value{unused}) -> Result<(), Broken> {{\nmatch number {{"
-            )?;
+            writeln!(out, "{}", reader(name, &life))?;
             for field in &own {
-                if field.is_list() {
-                    return Err(format!("{}: a device has no room to read a list", field.full_name()).into());
-                }
-                let value = read_value(self.definitions, field);
-                writeln!(out, "{} => self.{} = {value},", field.number(), identifier(field.name()))?;
+                writeln!(out, "{} => {},", field.number(), slot(self.definitions, field)?)?;
             }
             match &choice {
-                Some(choice) => writeln!(out, "_ => self.{}.field(number, value)?,", identifier(choice.name()))?,
-                None => out.push_str("_ => {}\n"),
+                Some(choice) => writeln!(out, "_ => self.{}.slot(number),", identifier(choice.name()))?,
+                None => out.push_str("_ => Slot::Unknown,\n"),
             }
-            out.push_str("}\nOk(())\n}\n}\n\n");
+            out.push_str("}\n}\n}\n\n");
         }
         Ok(())
     }
@@ -242,6 +250,12 @@ impl Device<'_> {
             stays(life)
         )?;
         out.push_str("/// Nothing, or something that this device does not know.\n#[default]\nUnknown,\n");
+        let is_request = message.full_name() == REQUEST;
+        if is_request {
+            out.push_str(
+                "/// One whose fields nobody read yet. See [`Request::read_for`].\nUnread(Operation, &'a [u8], Reader),\n",
+            );
+        }
         for field in &fields {
             let inner = message_of(field)?;
             out.push_str(&documentation(&comment(&message.parent_file(), field.path())));
@@ -249,13 +263,16 @@ impl Device<'_> {
                 true => writeln!(out, "{},", pascal(field.name()))?,
                 false => writeln!(out, "{}({}),", pascal(field.name()), {
                     let own = if is_split(&inner) { kinds.named(&type_name(&inner)) } else { type_name(&inner) };
-                    path(field, &own, &lifetime(&inner))
+                    let path = path(field, &own, &lifetime(&inner));
+                    if is_by_someone(&inner) { format!("Written<{path}>") } else { path }
                 })?,
             }
         }
         out.push_str("}\n\n");
 
-        if kinds.is_said {
+        if kinds.is_said && is_by_someone(message) {
+            self.written_by(out, &fields, name)?;
+        } else if kinds.is_said {
             writeln!(out, "impl Write for {name}{} {{\nfn write(&self, to: &mut Writer<'_>) {{", anonymous(life))?;
             out.push_str("let (number, message): (u32, &dyn Write) = match self {\nSelf::Unknown => return,\n");
             for field in &fields {
@@ -269,26 +286,62 @@ impl Device<'_> {
             out.push_str("};\nto.message(number, message);\n}\n}\n\n");
         }
 
-        if kinds.is_heard {
-            let (head, value) = if life.is_empty() {
-                ("impl Read<'_> for", "Value<'_>")
-            } else {
-                ("impl<'a> Read<'a> for", "Value<'a>")
-            };
-            writeln!(
-                out,
-                "{head} {name}{life} {{\nfn field(&mut self, number: u32, value: {value}) -> Result<(), Broken> {{"
-            )?;
-            out.push_str("*self = match number {\n");
+        if kinds.is_heard && is_request {
+            out.push_str(
+                "impl<'a> Read<'a> for Request<'a> {\nfn slot(&mut self, number: u32) -> Slot<'_, 'a> {\n\
+                 let Some(operation) = Operation::of(number) else { return Slot::Unknown };\n\
+                 *self = Self::Unread(operation, &[], Reader::HERE);\n\
+                 match self {\nSelf::Unread(_, bytes, _) => Slot::Bytes(bytes, usize::MAX),\n_ => Slot::Unknown,\n}\n\
+                 }\n}\n\n",
+            );
+        } else if kinds.is_heard {
+            writeln!(out, "{}", reader(name, life))?;
             for field in &fields {
-                let variant = pascal(field.name());
+                let (number, variant) = (field.number(), pascal(field.name()));
                 match is_empty(&message_of(field)?) {
-                    true => writeln!(out, "{} => {{ value.nothing()?; Self::{variant} }}", field.number())?,
-                    false => writeln!(out, "{} => Self::{variant}(value.message()?),", field.number())?,
+                    true => writeln!(out, "{number} => {{ *self = Self::{variant}; Slot::Nothing }}")?,
+                    false => writeln!(
+                        out,
+                        "{number} => {{ *self = Self::{variant}(Default::default()); \
+                         match self {{ Self::{variant}(message) => Slot::Message(message), _ => Slot::Unknown }} }}"
+                    )?,
                 }
             }
-            out.push_str("_ => return Ok(()),\n};\nOk(())\n}\n}\n\n");
+            out.push_str("_ => Slot::Unknown,\n}\n}\n}\n\n");
         }
+        Ok(())
+    }
+
+    /// What writes only the answers of some operations. What belongs to none can come from anyone.
+    fn written_by(&self, out: &mut String, fields: &[FieldDescriptor], name: &str) -> Result<(), Box<dyn Error>> {
+        let operations: HashSet<_> =
+            self.definitions.operations()?.iter().map(|operation| operation.field.name().to_owned()).collect();
+        writeln!(
+            out,
+            "impl<'a> {name}<'a> {{\n/// With what writes it, if `K` knows its operation. Nothing is written of another one.\n\
+             pub const fn by<K: Knows>(self) -> Written<Self> {{\nWritten::new(self, Self::write_for::<K>)\n}}\n\n\
+             fn write_for<K: Knows>(&self, to: &mut Writer<'_>) {{"
+        )?;
+        for field in fields {
+            let (number, variant) = (field.number(), pascal(field.name()));
+            let (carried, message) =
+                if is_empty(&message_of(field)?) { ("", "&Nothing") } else { ("(message)", "message") };
+            let guard =
+                if operations.contains(field.name()) { format!("{} && ", known(&variant)) } else { String::new() };
+            writeln!(
+                out,
+                "if {guard}let Self::{variant}{carried} = self {{ to.message({number}, {message}); return; }}"
+            )?;
+        }
+        out.push_str(
+            "debug_assert!(matches!(self, Self::Unknown), \"whoever gave it does not say that it knows its operation\");\n}\n\n\
+             /// None for what belongs to no operation.\npub const fn operation(&self) -> Option<Operation> {\nSome(match self {\n",
+        );
+        for field in fields.iter().filter(|field| operations.contains(field.name())) {
+            let (variant, is_empty) = (pascal(field.name()), is_empty(&message_of(field)?));
+            writeln!(out, "Self::{variant}{} => Operation::{variant},", if is_empty { "" } else { "(_)" })?;
+        }
+        out.push_str("_ => return None,\n})\n}\n}\n\n");
         Ok(())
     }
 
@@ -306,7 +359,28 @@ impl Device<'_> {
         for operation in &operations {
             writeln!(out, "{},", pascal(operation.field.name()))?;
         }
-        out.push_str("}\n\nimpl Operation {\n/// Such as \"tag.read\".\npub const fn name(self) -> &'static str {\nmatch self {\n");
+        out.push_str("}\n\nimpl Operation {\npub const ALL: &'static [Self] = &[\n");
+        for operation in &operations {
+            writeln!(out, "Self::{},", pascal(operation.field.name()))?;
+        }
+        out.push_str("];\n\n/// By the number of its request, which its answer has too.\npub fn of(number: u32) -> Option<Self> {\n\
+             const NUMBERS: &[u16] = &[\n");
+        for operation in &operations {
+            writeln!(out, "{},", operation.field.number())?;
+        }
+        out.push_str("];\nlet at = NUMBERS.iter().position(|one| u32::from(*one) == number)?;\nSelf::ALL.get(at).copied()\n}\n\n/// Which field of the request says what it acts on. 0 when none does.\nconst fn target(self) -> u32 {\nmatch self {\n");
+        let mut targets = BTreeMap::<u32, Vec<String>>::new();
+        for operation in &operations {
+            if let Some(target) = &operation.target {
+                targets.entry(target.number()).or_default().push(format!("Self::{}", pascal(operation.field.name())));
+            }
+        }
+        for (number, same) in targets {
+            writeln!(out, "{} => {number},", same.join(" | "))?;
+        }
+        out.push_str(
+            "_ => 0,\n}\n}\n\n/// Such as \"tag.read\".\npub const fn name(self) -> &'static str {\nmatch self {\n",
+        );
         for operation in &operations {
             writeln!(out, "Self::{} => {:?},", pascal(operation.field.name()), operation.name)?;
         }
@@ -328,24 +402,55 @@ impl Device<'_> {
         let asks: Vec<_> = asks.map(|operation| format!("Self::{}", pascal(operation.field.name()))).collect();
         writeln!(out, "pub const fn needs_yes(self) -> bool {{\nmatches!(self, {})\n}}\n}}\n", asks.join(" | "))?;
 
-        out.push_str("impl<'a> Request<'a> {\npub const fn operation(&self) -> Option<Operation> {\nSome(match self {\nSelf::Unknown => return None,\n");
+        out.push_str(
+            "impl<'a> Request<'a> {\npub fn operation(&self) -> Option<Operation> {\n\
+             if let Self::Unread(operation, ..) = self { Some(*operation) } else { self.operation_read() }\n}\n\n\
+             /// The same of one whose fields were read. Apart, so that it is a table in the flash and no code.\n\
+             #[inline(never)]\nconst fn operation_read(&self) -> Option<Operation> {\n\
+             Some(match self {\nSelf::Unknown | Self::Unread(..) => return None,\n",
+        );
         for operation in &operations {
             let name = pascal(operation.field.name());
             let carried = if is_empty(&operation.request) { "" } else { "(_)" };
             writeln!(out, "Self::{name}{carried} => Operation::{name},")?;
         }
-        out.push_str("})\n}\n\n/// What it acts on, for the record of what was done.\npub const fn target(&self) -> &'a str {\nmatch self {\n");
+        out.push_str(
+            "})\n}\n\n/// What it acts on, for the record of what was done. It also says whether all of the message is sound.\n\
+             pub fn target(&self) -> Result<&'a str, Broken> {\n\
+             let (operation, bytes) = match self {\nSelf::Unread(operation, bytes, _) => (operation, bytes),\n",
+        );
         for operation in &operations {
             if let Some(target) = &operation.target {
-                writeln!(
-                    out,
-                    "Self::{}(request) => request.{},",
-                    pascal(operation.field.name()),
-                    identifier(target.name())
-                )?;
+                let (name, target) = (pascal(operation.field.name()), identifier(target.name()));
+                writeln!(out, "Self::{name}(request) => return Ok(request.{target}),")?;
             }
         }
-        out.push_str("_ => \"\",\n}\n}\n}\n\n");
+        out.push_str(
+            "_ => return Ok(\"\"),\n};\n\
+             let mut target = \"\";\n\
+             for field in fields(bytes) {\nlet (number, value) = field?;\n\
+             if number == operation.target() { target = value.text(usize::MAX)?; }\n}\nOk(target)\n}\n\n\
+             /// Reads the fields of one that `K` knows. Another one stays as it is, and so does one that was read.\n\
+             pub fn read_for<K: Knows>(self) -> Result<Self, Broken> {\n\
+             let Self::Unread(operation, bytes, reader) = self else { return Ok(self) };\n\
+             let mut request = self;\n\
+             if let Some(message) = request.begin::<K>(operation) { reader.read(bytes, message)?; }\n\
+             Ok(request)\n}\n\n\
+             /// An empty one of this operation, and its message when it has one.\n\
+             fn begin<K: Knows>(&mut self, operation: Operation) -> Option<&mut dyn Read<'a>> {\n",
+        );
+        for operation in &operations {
+            let name = pascal(operation.field.name());
+            writeln!(out, "if {} && matches!(operation, Operation::{name}) {{", known(&name))?;
+            match is_empty(&operation.request) {
+                true => writeln!(out, "*self = Self::{name};\n}}")?,
+                false => writeln!(
+                    out,
+                    "*self = Self::{name}(Default::default());\nif let Self::{name}(message) = self {{ return Some(message); }}\n}}"
+                )?,
+            }
+        }
+        out.push_str("None\n}\n}\n\n");
         Ok(())
     }
 }
@@ -406,34 +511,45 @@ fn most(definitions: &Definitions, field: &FieldDescriptor) -> String {
     }
 }
 
-fn read_value(definitions: &Definitions, field: &FieldDescriptor) -> String {
-    let most = most(definitions, field);
-    match field.kind() {
-        Kind::Bool => "value.number()? != 0".into(),
-        Kind::Int32 => "value.int32()?".into(),
-        Kind::Uint64 => "value.number()?".into(),
-        Kind::String => format!("value.text({most})?"),
-        Kind::Bytes => format!("value.bytes({most})?"),
-        Kind::Enum(_) => "value.try_into()?".into(),
-        Kind::Message(message) if is_only_choice(&message) => "value.message()?".into(),
-        Kind::Message(_) => "Some(value.message()?)".into(),
-        _ if is_optional(field) => "Some(value.uint32()?)".into(),
-        _ => "value.uint32()?".into(),
-    }
+/// The start of what says where each field goes.
+fn reader(name: &str, life: &str) -> String {
+    format!(
+        "impl<'a> Read<'a> for {name}{life} {{\nfn slot(&mut self, number: u32) -> Slot<'_, 'a> {{\nmatch number {{"
+    )
 }
 
+fn slot(definitions: &Definitions, field: &FieldDescriptor) -> Result<String, String> {
+    let (to, most) = (format!("self.{}", identifier(field.name())), most(definitions, field));
+    Ok(match field.kind() {
+        _ if field.is_list() => return Err(format!("{}: a device has no room to read a list", field.full_name())),
+        Kind::Bool => format!("Slot::Bool(&mut {to})"),
+        Kind::Int32 => format!("Slot::Int32(&mut {to})"),
+        Kind::String => format!("Slot::Text(&mut {to}, {most})"),
+        Kind::Bytes => format!("Slot::Bytes(&mut {to}, {most})"),
+        Kind::Enum(_) => format!("Slot::Choice(&mut {to})"),
+        Kind::Message(message) if is_only_choice(&message) => {
+            format!("{{ {to} = Default::default(); Slot::Message(&mut {to}) }}")
+        }
+        Kind::Message(_) => format!("Slot::Message({to}.insert(Default::default()))"),
+        Kind::Uint32 if is_optional(field) => format!("Slot::Uint32({to}.insert(0))"),
+        Kind::Uint32 => format!("Slot::Uint32(&mut {to})"),
+        kind => return Err(format!("{}: a device does not read a {kind:?}", field.full_name())),
+    })
+}
+
+/// Writes a field. One that starts with a dot is called on the writer, and the others are whole statements.
 fn write_field(definitions: &Definitions, field: &FieldDescriptor) -> String {
     let (number, name) = (field.number(), identifier(field.name()));
     if definitions.size(field).is_kept {
         return format!("if !self.{name}.0.is_empty() {{ to.message({number}, &self.{name}); }}");
     }
     match field.kind() {
-        Kind::Bool => format!("to.number({number}, u64::from(self.{name}));"),
-        Kind::Int32 => format!("to.int32({number}, self.{name});"),
-        Kind::Uint64 => format!("to.number({number}, self.{name});"),
-        Kind::String => format!("to.text({number}, self.{name}, {});", most(definitions, field)),
-        Kind::Bytes => format!("to.bytes({number}, self.{name});"),
-        Kind::Enum(_) => format!("to.number({number}, self.{name} as u64);"),
+        Kind::Bool => format!(".uint32({number}, u32::from(self.{name}))"),
+        Kind::Int32 => format!(".int32({number}, self.{name})"),
+        Kind::Uint64 => format!(".number({number}, self.{name})"),
+        Kind::String => format!(".text({number}, self.{name}, {})", most(definitions, field)),
+        Kind::Bytes => format!(".bytes({number}, self.{name})"),
+        Kind::Enum(_) => format!(".uint32({number}, self.{name} as u32)"),
         Kind::Message(_) if field.is_list() => {
             // The old definitions do not say how many.
             let most = match definitions.size(field).items {
@@ -447,8 +563,8 @@ fn write_field(definitions: &Definitions, field: &FieldDescriptor) -> String {
             format!("if !matches!(self.{name}, {unknown}::Unknown) {{ to.message({number}, &self.{name}); }}")
         }
         Kind::Message(_) => format!("if let Some(message) = &self.{name} {{ to.message({number}, message); }}"),
-        _ if is_optional(field) => format!("to.optional({number}, self.{name});"),
-        _ => format!("to.number({number}, u64::from(self.{name}));"),
+        _ if is_optional(field) => format!(".optional({number}, self.{name})"),
+        _ => format!(".uint32({number}, self.{name})"),
     }
 }
 

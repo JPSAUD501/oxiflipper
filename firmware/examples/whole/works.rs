@@ -5,7 +5,6 @@
 
 use core::{
     array,
-    cell::Cell,
     future::pending,
     mem::MaybeUninit,
     pin::{Pin, pin},
@@ -15,7 +14,7 @@ use core::{
 use embassy_futures::select::{Either, select};
 use oxiflipper_app::{Changes, Tell};
 use oxiflipper_area_ibutton::Shelf as KeyShelf;
-use oxiflipper_area_infrared::{Light, Out};
+use oxiflipper_area_infrared::Out;
 use oxiflipper_firmware_modules::{
     BadusbPorts, ComputerPorts, Errand, FilesPorts, FindPorts, IbuttonPorts, InfraredPorts, LoginChip, LoginPorts,
     LookPorts, Marked, ModsPorts, NfcPorts, PinsPorts, RfidPorts, SubghzPorts, UpdatePorts, Works,
@@ -38,29 +37,26 @@ use crate::{
     card::{Keeper, Socket},
     handed,
     header::owner::{Ask, Brings},
+    loader::Doing as Begun,
     people::World,
     placed::Placed,
-    platform::ending,
+    platform::{
+        ending,
+        sets::{self, Lacks},
+    },
     ports::{
-        antenna::Antenna,
         backlight::Backlight,
         bridge::Wired,
         clock::Ticking,
         codes::Codes,
-        coil::{self, RfidCoil},
-        contact::IButton,
         curve::Curve,
-        ear::InfraredEar,
         ears::Ears,
-        emitter::{InfraredLight, Lamp, ModulePin},
         files::{OwnDesk, turn},
         given::Given,
         gps::Receiver,
         key_cable::{KeyCable, packets},
-        key_pins::KeyPins,
         makers::{BlockByBlock, MakersKey},
         modules::Plugged,
-        near,
         pins::Kept,
         power,
         radio::{
@@ -81,7 +77,7 @@ use crate::{
         subghz,
     },
     shared::Shared,
-    signals::{self, Comparator, Dma, Lane, Rings, ibutton::Wire},
+    signals::{Comparator, Dma, Lane, Rings},
     slips::{OnLine, Work},
 };
 
@@ -122,18 +118,25 @@ impl<'o> Doing<'o> {
         Marked::look::<A, sort::Work>(self.errand.work)
     }
 
-    /// Does it with these, which are the ports of its area.
-    fn go<'j, A: Works>(self, ports: A::Ports<'j>) -> Going<'j>
+    /// Begins it with these, which are the ports of its area. None when there is no memory for what it has while it goes on.
+    fn begin<'j, A: Works>(self, ports: A::Ports<'j>) -> Option<Begun<'j>>
     where
         'o: 'j,
     {
         let Self { part, errand, world } = self;
-        Going(world.shelves.begin::<A>(part, errand, ports))
+        world.shelves.begin::<A>(part, errand, ports)
+    }
+
+    fn go<'j, A: Works>(self, ports: A::Ports<'j>) -> Going<'j>
+    where
+        'o: 'j,
+    {
+        Going(self.begin::<A>(ports))
     }
 }
 
 /// A work of a part, or none when that had no room for it.
-pub struct Going<'j>(pub Option<crate::loader::Doing<'j>>);
+pub struct Going<'j>(pub Option<Begun<'j>>);
 
 impl Future for Going<'_> {
     type Output = Ending;
@@ -201,14 +204,14 @@ pub async fn work(running: &Running<'_>, order: &Order<Work>, held: Option<&mut 
 }
 
 /// A work in its place, or how it ended before it began.
-type Begun<'j> = Result<Placed<'j, Ending>, Ending>;
+type Put<'j> = Result<Placed<'j, Ending>, Ending>;
 
-fn placed<'j, F: Future<Output = Ending> + 'j>(arena: &'static Arena, make: impl FnOnce() -> F) -> Begun<'j> {
+fn placed<'j, F: Future<Output = Ending> + 'j>(arena: &'static Arena, make: impl FnOnce() -> F) -> Put<'j> {
     Placed::new(arena, make).ok_or(NO_ROOM)
 }
 
 /// What goes on beside the screen for as long as the person wants it.
-fn lasting_work<'j>(running: &'j Running<'_>, order: &'j Order<Work>, world: &'static World) -> Begun<'j> {
+fn lasting_work<'j>(running: &'j Running<'_>, order: &'j Order<Work>, world: &'static World) -> Put<'j> {
     let Work::Lasts(lasting) = &order.work else { return Err(Ending::Failed(ProblemCode::Unsupported)) };
     let (arena, permit, stop) = (world.arena, order.permit.as_ref(), running.stop());
     match order.beside {
@@ -234,7 +237,7 @@ fn in_flash<'j>(
     order: &'j Order<Work>,
     world: &'static World,
     card: &'j dyn Card,
-) -> Option<Begun<'j>> {
+) -> Option<Put<'j>> {
     let (permit, stop, changes) = (order.permit.as_ref(), running.stop(), running.changes());
     macro_rules! areas {
         ($($(#[$when:meta])* $Area:ident => |$work:ident, $tell:ident| $does:expr;)*) => {
@@ -259,7 +262,7 @@ fn in_flash<'j>(
 }
 
 /// Every work whose code is on the card, with the ports of its area.
-fn on_card<'j>(doing: Doing<'j>, order: &Order<Work>, card: &'j dyn Card) -> Begun<'j> {
+fn on_card<'j>(doing: Doing<'j>, order: &Order<Work>, card: &'j dyn Card) -> Put<'j> {
     let arena = doing.world.arena;
     macro_rules! areas {
         ($($Area:ident => $does:expr;)*) => {
@@ -317,34 +320,31 @@ pub fn later<A: Area>(changes: &Changes<'_, Order<Work>>) -> impl Fn() -> Option
     move || changes.take()?.work.copy::<A>()
 }
 
+/// How a work ends that had a set of drivers.
+fn over(done: Result<Ending, Lacks>) -> Ending {
+    done.unwrap_or_else(|lacks| match lacks {
+        Lacks::Room => NO_ROOM,
+        Lacks::Turn | Lacks::Pin => Ending::Stopped,
+    })
+}
+
 async fn infrared(doing: Doing<'_>, card: &dyn Card) -> Ending {
-    let (shared, stop) = (doing.world.shared, doing.errand.stop);
-    let Some(mut rings) = rings::<EDGES>(doing.world.arena) else { return NO_ROOM };
-    let Ok(mut bench) = stop.race(|| shared.bench.take()).await else { return Ending::Stopped };
-    let bench = &mut *bench;
-    let light = Cell::new(Light::Inside);
-    let lamp = || match light.get() {
-        Light::Inside => Lamp::Inside,
-        Light::Module => Lamp::Module,
-    };
-    let kept = Kept::new("Infrared", None);
-    let mut power = power::Given::to_person(shared);
-    let lane = Lane::new(dma!(bench, rings));
-    let mut ear = InfraredEar::new(bench.timer_2.reborrow(), bench.infrared_in.reborrow(), &lane);
-    let pin = ModulePin::Kept(&kept);
-    let mut emitter = InfraredLight::new(bench.timer_1.reborrow(), &mut bench.infrared_out, pin, &lane, &lamp);
-    let permit = doing.errand.permit.filter(|permit| permit.effect() == Effect::Sends);
-    let out = permit.map(|permit| Out {
-        sender: Sender::new(&mut emitter, permit, stop),
-        light: &light,
-        power: &mut power,
-        permit,
-    });
-    let ports = InfraredPorts { files: Files::new(card), ear: Some(&mut ear), out, pins: &mut &kept, clock: &Ticking };
-    match select(doing.go::<area::Infrared>(ports), kept.keep()).await {
-        Either::First(ending) => ending,
-        Either::Second(()) => Ending::Stopped,
-    }
+    let (sets, permit, stop) = (doing.world.sets(), doing.errand.permit, doing.errand.stop);
+    let permit = permit.filter(|permit| permit.effect() == Effect::Sends);
+    let mut doing = Some(doing);
+    let done = sets
+        .infrared(stop, &mut |sets::Infrared { ear, emitter, light, power, pins, .. }| {
+            let out = permit.map(|permit| Out { sender: Sender::new(emitter, permit, stop), light, power, permit });
+            doing.take()?.begin::<area::Infrared>(InfraredPorts {
+                files: Files::new(card),
+                ear: Some(ear),
+                out,
+                pins,
+                clock: &Ticking,
+            })
+        })
+        .await;
+    over(done)
 }
 
 /// The keys of the makers, for the lists of the card and for those that somebody makes here.
@@ -429,59 +429,47 @@ async fn with_module(world: &World, work: impl AsyncFnOnce(&mut dyn oxiflipper_p
 }
 
 async fn nfc(doing: Doing<'_>, card: &dyn Card) -> Ending {
-    let World { shared, arena, random, .. } = *doing.world;
-    let Some(rings) = rings::<EDGES>(arena) else { return NO_ROOM };
-    let Ok(mut bench) = doing.errand.stop.race(|| shared.bench.take()).await else { return Ending::Stopped };
-    let Some(mut antenna) = Antenna::new(near::Parts::new(&mut bench, rings, random), arena) else { return NO_ROOM };
-    let files = Files::new(card);
-    doing.go::<area::Nfc>(NfcPorts { files, antenna: &mut antenna, clock: &Ticking, ticks: &Ticking, random }).await
+    let (sets, stop) = (doing.world.sets(), doing.errand.stop);
+    let (files, random) = (Files::new(card), sets.random);
+    let mut doing = Some((doing, files));
+    let done = sets
+        .nfc(stop, &mut |sets::Nfc { antenna, .. }| {
+            let (doing, files) = doing.take()?;
+            doing.begin::<area::Nfc>(NfcPorts { files, antenna, clock: &Ticking, ticks: &Ticking, random })
+        })
+        .await;
+    over(done)
 }
 
 async fn rfid(doing: Doing<'_>, card: &dyn Card) -> Ending {
-    let World { shared, arena, random, .. } = *doing.world;
-    let Some(mut rings) = rings::<EDGES_OF_RFID>(arena) else { return NO_ROOM };
-    let Ok(mut bench) = doing.errand.stop.race(|| shared.bench.take()).await else { return Ending::Stopped };
-    let bench = &mut *bench;
-    let lane = Lane::new(dma!(bench, rings));
-    let parts = coil::Parts {
-        timer_1: bench.timer_1.reborrow(),
-        timer_2: bench.timer_2.reborrow(),
-        out: &mut bench.rfid_out,
-        pull: bench.nfc_or_rfid.reborrow(),
-        contact: bench.ibutton.reborrow(),
-        clock: bench.rfid_carrier.reborrow(),
-        comparator: bench.rfid_comparator.reborrow(),
-        input: bench.rfid_in.reborrow(),
-    };
-    let mut coil = RfidCoil::new(parts, &lane);
-    doing.go::<area::Rfid>(RfidPorts { files: Files::new(card), coil: &mut coil, clock: &Ticking, random }).await
+    let (sets, stop) = (doing.world.sets(), doing.errand.stop);
+    let random = sets.random;
+    let mut doing = Some(doing);
+    let done = sets
+        .rfid(stop, &mut |sets::Rfid { coil, .. }| {
+            doing.take()?.begin::<area::Rfid>(RfidPorts { files: Files::new(card), coil, clock: &Ticking, random })
+        })
+        .await;
+    over(done)
 }
 
 async fn ibutton(doing: Doing<'_>, card: &dyn Card, opening: u32) -> Ending {
-    let World { shared, arena, .. } = *doing.world;
-    let Some(mut rings) = rings::<EDGES>(arena) else { return NO_ROOM };
-    let Some(mut shelf) = crate::kept::Kept::new(arena, KeyShelf::new) else { return NO_ROOM };
-    let Ok(mut bench) = doing.errand.stop.race(|| shared.bench.take()).await else { return Ending::Stopped };
-    let bench = &mut *bench;
-    let wire = Wire {
-        contact: bench.ibutton.reborrow(),
-        line: bench.line_14.reborrow(),
-        edge: &mut bench.line_14_interrupt,
-        timer: bench.timer_1.reborrow(),
-        alarm: &mut bench.timer_1_round,
-        pull: bench.nfc_or_rfid.reborrow(),
-    };
-    let ear = signals::Ear {
-        timer: bench.timer_2.reborrow(),
-        dma: dma!(bench, rings),
-        comparator: bench.rfid_comparator.reborrow(),
-        pin: bench.rfid_in.reborrow(),
-    };
-    let Some(mut pins) = KeyPins::new(IButton::new(wire, ear), arena) else { return NO_ROOM };
-    let files = Files::new(card);
-    doing
-        .go::<area::Ibutton>(IbuttonPorts { pins: &mut pins, files, clock: &Ticking, shelf: &mut shelf, opening })
-        .await
+    let (sets, stop) = (doing.world.sets(), doing.errand.stop);
+    let Some(mut shelf) = crate::kept::Kept::new(sets.arena, KeyShelf::new) else { return NO_ROOM };
+    let mut doing = Some((doing, &mut *shelf));
+    let done = sets
+        .ibutton(stop, &mut |sets::Ibutton { contact: pins, .. }| {
+            let (doing, shelf) = doing.take()?;
+            doing.begin::<area::Ibutton>(IbuttonPorts {
+                pins,
+                files: Files::new(card),
+                clock: &Ticking,
+                shelf,
+                opening,
+            })
+        })
+        .await;
+    over(done)
 }
 
 /// Answers for the disk image that a job has open.

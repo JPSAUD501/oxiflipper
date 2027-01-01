@@ -10,7 +10,7 @@ use crate::{
     Effect, Operation,
     console::{Console, EVERY, RED, RESET},
     heard::Heard,
-    table::{Around, Command, Commands, Ends, Hears, List, Next, Wrong},
+    table::{Around, Command, Commands, Ends, Hears, List, Next, Wrong, sooner},
 };
 
 /// Nothing is said before this. qFlipper opens the port and closes it at once, and then opens it again.
@@ -446,6 +446,7 @@ impl<C: Commands> Shell<C> {
                 }
             }
             Now::Opens => {
+                commands.release().await;
                 self.now = Now::Talks;
                 return Work::OpenSession;
             }
@@ -476,7 +477,8 @@ impl<C: Commands> Shell<C> {
                     Some(key) => Some(key),
                     None => {
                         let is_quiet = self.console.is_quiet();
-                        return if is_quiet { Work::Wait(self.keys.wakes_at()) } else { Work::Again };
+                        let wakes_at = sooner(self.keys.wakes_at(), commands.rest(now));
+                        return if is_quiet { Work::Wait(wakes_at) } else { Work::Again };
                     }
                 },
             };

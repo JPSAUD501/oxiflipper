@@ -123,6 +123,7 @@ mod platform {
     pub mod region;
     pub mod roles;
     pub mod rooms;
+    pub mod sets;
     pub mod settings;
     pub mod theme;
     pub mod trash;

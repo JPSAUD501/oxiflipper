@@ -20,6 +20,7 @@
 use oxiflipper_design::{Icon, Key, Line, Scroll, Signal, Touch};
 use oxiflipper_ports::Limits;
 use oxiflipper_ports::codes::{Name, Step as CounterMoves, Strength};
+use oxiflipper_protocol::oxi::Operation;
 use oxiflipper_ui::{Area, Around, Card, Change, Choice, Door, Ending, Entry, Lead, Shown, Sight, Stays, Step, To};
 
 mod asked;
@@ -771,6 +772,8 @@ impl Area for Subghz {
     };
     const PARTS: u8 = part::COUNT;
     const LEADS: &'static [(Lead, u8)] = part::LEADS;
+    /// When a name is taken, whatever is open says which one is free.
+    const ENDS_ELSEWHERE: &'static [Operation] = &[Operation::SubghzCreate, Operation::SubghzEncrypt];
     type Options = Options;
     type Work = Work;
     type Found = Found;

@@ -38,6 +38,8 @@ pub mod region;
 #[expect(dead_code, reason = "no area that is open takes the radio")]
 pub mod roles;
 pub mod rooms;
+#[expect(dead_code, reason = "nobody does the works of the areas and no command yet")]
+pub mod sets;
 pub mod settings;
 pub mod theme;
 pub mod trash;

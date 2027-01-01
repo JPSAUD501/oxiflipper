@@ -7,7 +7,7 @@ use core::ops::DerefMut;
 use oxiflipper_app::Needs;
 use oxiflipper_design::{Cue, Pattern, Signal, Touch, system::ASKING};
 use oxiflipper_protocol::{
-    Detail, KeptDetail,
+    Detail, KeptDetail, Written,
     oxi::{JobFound, Operation, ProblemCode, Reply, Request},
 };
 
@@ -214,8 +214,8 @@ pub trait App {
     fn is_done(&mut self) {}
 
     /// What such a work gave, for the program.
-    fn gave<'a>(&self, _: &'a Self::Found) -> JobFound<'a> {
-        JobFound::Unknown
+    fn gave<'a>(&self, _: &'a Self::Found) -> Written<JobFound<'a>> {
+        Written::default()
     }
 
     /// Does what a program asks for by the name of the operation, on the screen that shows it. That screen wants the work
@@ -302,12 +302,12 @@ pub trait App {
 
     /// What the last work gave, for the program that asked for it. Whoever answers it asks as soon as the work is over,
     /// because the screen may be gone after that.
-    fn found(&self) -> JobFound<'_> {
-        JobFound::Unknown
+    fn found(&self) -> Written<JobFound<'_>> {
+        Written::default()
     }
 
     /// Answers an operation that only reads what an area that is open knows. It says whether there was anything to say.
-    fn answer(&self, _: &Request<'_>, _: u32, _: &mut dyn FnMut(Reply<'_>)) -> bool {
+    fn answer(&self, _: &Request<'_>, _: u32, _: &mut dyn FnMut(Written<Reply<'_>>)) -> bool {
         false
     }
 }

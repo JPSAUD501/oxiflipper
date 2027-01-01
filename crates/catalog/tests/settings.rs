@@ -513,7 +513,7 @@ fn a_program_gets_what_it_asked_for() {
     let mut ask = |request: &Request<'_>| {
         port.ask(request, None).expect("nothing is in its way");
         port.wait(500);
-        let found = format!("{:?}", port.device.shell.found());
+        let found = format!("{:?}", port.device.shell.found().message);
         port.wait(3_000);
         found
     };
@@ -534,7 +534,7 @@ fn a_program_reads_how_much_is_in_the_trash() {
     let mut port = Port::with(&[(".trash/12/gate.sub", "a gate"), (".trash/12-6.txt", "")]);
     port.ask(&Request::CardRead, None).expect("nothing is in its way");
     port.wait(500);
-    let JobFound::CardRead(found) = port.device.shell.found() else { panic!("there is a card") };
+    let JobFound::CardRead(found) = port.device.shell.found().message else { panic!("there is a card") };
     assert_eq!((found.trash_count, found.trash_kilobytes, found.is_blocked), (1, 1, false));
 }
 
@@ -568,7 +568,7 @@ fn a_program_erases_only_with_the_yes_to_that() {
     assert_eq!(port.ask(&format, Some(yes)), Ok(()));
     port.wait(500);
     assert_eq!(port.world.machine.deeds(), [Deed::Erase(Erase::Card { serial: Some(Machine::card().serial) })]);
-    let JobFound::CardFormat(found) = port.device.shell.found() else { panic!("it was formatted") };
+    let JobFound::CardFormat(found) = port.device.shell.found().message else { panic!("it was formatted") };
     assert_eq!((found.free_kilobytes_before, found.free_kilobytes_after), (12_400_000, 31_900_000));
 }
 

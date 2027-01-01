@@ -9,7 +9,10 @@
 
 use oxiflipper_stays::Stays;
 
-use crate::wire::{Broken, Kept, Nothing, Read, Value, Write, Writer};
+use crate::{
+    Knows,
+    wire::{Broken, Kept, Nothing, Read, Reader, Slot, Value, Write, Writer, Written, fields},
+};
 
 pub mod pb {
     use super::*;
@@ -75,121 +78,324 @@ pub mod pb {
     }
 
     impl<'a> Read<'a> for HeardMainContent<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
-            *self = match number {
-                5 => Self::SystemPingRequest(value.message()?),
-                7 => Self::StorageListRequest(value.message()?),
-                9 => Self::StorageReadRequest(value.message()?),
-                11 => Self::StorageWriteRequest(value.message()?),
-                12 => Self::StorageDeleteRequest(value.message()?),
-                13 => Self::StorageMkdirRequest(value.message()?),
-                14 => Self::StorageMd5sumRequest(value.message()?),
-                16 => Self::AppStartRequest(value.message()?),
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
+            match number {
+                5 => {
+                    *self = Self::SystemPingRequest(Default::default());
+                    match self {
+                        Self::SystemPingRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                7 => {
+                    *self = Self::StorageListRequest(Default::default());
+                    match self {
+                        Self::StorageListRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                9 => {
+                    *self = Self::StorageReadRequest(Default::default());
+                    match self {
+                        Self::StorageReadRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                11 => {
+                    *self = Self::StorageWriteRequest(Default::default());
+                    match self {
+                        Self::StorageWriteRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                12 => {
+                    *self = Self::StorageDeleteRequest(Default::default());
+                    match self {
+                        Self::StorageDeleteRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                13 => {
+                    *self = Self::StorageMkdirRequest(Default::default());
+                    match self {
+                        Self::StorageMkdirRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                14 => {
+                    *self = Self::StorageMd5sumRequest(Default::default());
+                    match self {
+                        Self::StorageMd5sumRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                16 => {
+                    *self = Self::AppStartRequest(Default::default());
+                    match self {
+                        Self::AppStartRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 17 => {
-                    value.nothing()?;
-                    Self::AppLockStatusRequest
+                    *self = Self::AppLockStatusRequest;
+                    Slot::Nothing
                 }
                 19 => {
-                    value.nothing()?;
-                    Self::StopSession
+                    *self = Self::StopSession;
+                    Slot::Nothing
                 }
                 20 => {
-                    value.nothing()?;
-                    Self::GuiStartScreenStreamRequest
+                    *self = Self::GuiStartScreenStreamRequest;
+                    Slot::Nothing
                 }
                 21 => {
-                    value.nothing()?;
-                    Self::GuiStopScreenStreamRequest
+                    *self = Self::GuiStopScreenStreamRequest;
+                    Slot::Nothing
                 }
-                22 => Self::GuiScreenFrame(value.message()?),
-                23 => Self::GuiSendInputEventRequest(value.message()?),
-                24 => Self::StorageStatRequest(value.message()?),
-                26 => Self::GuiStartVirtualDisplayRequest(value.message()?),
+                22 => {
+                    *self = Self::GuiScreenFrame(Default::default());
+                    match self {
+                        Self::GuiScreenFrame(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                23 => {
+                    *self = Self::GuiSendInputEventRequest(Default::default());
+                    match self {
+                        Self::GuiSendInputEventRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                24 => {
+                    *self = Self::StorageStatRequest(Default::default());
+                    match self {
+                        Self::StorageStatRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                26 => {
+                    *self = Self::GuiStartVirtualDisplayRequest(Default::default());
+                    match self {
+                        Self::GuiStartVirtualDisplayRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 27 => {
-                    value.nothing()?;
-                    Self::GuiStopVirtualDisplayRequest
+                    *self = Self::GuiStopVirtualDisplayRequest;
+                    Slot::Nothing
                 }
-                28 => Self::StorageInfoRequest(value.message()?),
-                30 => Self::StorageRenameRequest(value.message()?),
-                31 => Self::SystemRebootRequest(value.message()?),
+                28 => {
+                    *self = Self::StorageInfoRequest(Default::default());
+                    match self {
+                        Self::StorageInfoRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                30 => {
+                    *self = Self::StorageRenameRequest(Default::default());
+                    match self {
+                        Self::StorageRenameRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                31 => {
+                    *self = Self::SystemRebootRequest(Default::default());
+                    match self {
+                        Self::SystemRebootRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 32 => {
-                    value.nothing()?;
-                    Self::SystemDeviceInfoRequest
+                    *self = Self::SystemDeviceInfoRequest;
+                    Slot::Nothing
                 }
                 34 => {
-                    value.nothing()?;
-                    Self::SystemFactoryResetRequest
+                    *self = Self::SystemFactoryResetRequest;
+                    Slot::Nothing
                 }
                 35 => {
-                    value.nothing()?;
-                    Self::SystemGetDatetimeRequest
+                    *self = Self::SystemGetDatetimeRequest;
+                    Slot::Nothing
                 }
-                37 => Self::SystemSetDatetimeRequest(value.message()?),
+                37 => {
+                    *self = Self::SystemSetDatetimeRequest(Default::default());
+                    match self {
+                        Self::SystemSetDatetimeRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 38 => {
-                    value.nothing()?;
-                    Self::SystemPlayAudiovisualAlertRequest
+                    *self = Self::SystemPlayAudiovisualAlertRequest;
+                    Slot::Nothing
                 }
                 39 => {
-                    value.nothing()?;
-                    Self::SystemProtobufVersionRequest
+                    *self = Self::SystemProtobufVersionRequest;
+                    Slot::Nothing
                 }
-                41 => Self::SystemUpdateRequest(value.message()?),
-                42 => Self::StorageBackupCreateRequest(value.message()?),
-                43 => Self::StorageBackupRestoreRequest(value.message()?),
+                41 => {
+                    *self = Self::SystemUpdateRequest(Default::default());
+                    match self {
+                        Self::SystemUpdateRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                42 => {
+                    *self = Self::StorageBackupCreateRequest(Default::default());
+                    match self {
+                        Self::StorageBackupCreateRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                43 => {
+                    *self = Self::StorageBackupRestoreRequest(Default::default());
+                    match self {
+                        Self::StorageBackupRestoreRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 44 => {
-                    value.nothing()?;
-                    Self::SystemPowerInfoRequest
+                    *self = Self::SystemPowerInfoRequest;
+                    Slot::Nothing
                 }
                 47 => {
-                    value.nothing()?;
-                    Self::AppExitRequest
+                    *self = Self::AppExitRequest;
+                    Slot::Nothing
                 }
-                48 => Self::AppLoadFileRequest(value.message()?),
-                49 => Self::AppButtonPressRequest(value.message()?),
+                48 => {
+                    *self = Self::AppLoadFileRequest(Default::default());
+                    match self {
+                        Self::AppLoadFileRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                49 => {
+                    *self = Self::AppButtonPressRequest(Default::default());
+                    match self {
+                        Self::AppButtonPressRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 50 => {
-                    value.nothing()?;
-                    Self::AppButtonReleaseRequest
+                    *self = Self::AppButtonReleaseRequest;
+                    Slot::Nothing
                 }
-                51 => Self::GpioSetPinMode(value.message()?),
-                52 => Self::GpioSetInputPull(value.message()?),
-                53 => Self::GpioGetPinMode(value.message()?),
-                55 => Self::GpioReadPin(value.message()?),
-                57 => Self::GpioWritePin(value.message()?),
-                59 => Self::StorageTimestampRequest(value.message()?),
-                61 => Self::PropertyGetRequest(value.message()?),
+                51 => {
+                    *self = Self::GpioSetPinMode(Default::default());
+                    match self {
+                        Self::GpioSetPinMode(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                52 => {
+                    *self = Self::GpioSetInputPull(Default::default());
+                    match self {
+                        Self::GpioSetInputPull(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                53 => {
+                    *self = Self::GpioGetPinMode(Default::default());
+                    match self {
+                        Self::GpioGetPinMode(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                55 => {
+                    *self = Self::GpioReadPin(Default::default());
+                    match self {
+                        Self::GpioReadPin(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                57 => {
+                    *self = Self::GpioWritePin(Default::default());
+                    match self {
+                        Self::GpioWritePin(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                59 => {
+                    *self = Self::StorageTimestampRequest(Default::default());
+                    match self {
+                        Self::StorageTimestampRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                61 => {
+                    *self = Self::PropertyGetRequest(Default::default());
+                    match self {
+                        Self::PropertyGetRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 63 => {
-                    value.nothing()?;
-                    Self::AppGetErrorRequest
+                    *self = Self::AppGetErrorRequest;
+                    Slot::Nothing
                 }
-                65 => Self::AppDataExchangeRequest(value.message()?),
+                65 => {
+                    *self = Self::AppDataExchangeRequest(Default::default());
+                    match self {
+                        Self::AppDataExchangeRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 66 => {
-                    value.nothing()?;
-                    Self::DesktopIsLockedRequest
+                    *self = Self::DesktopIsLockedRequest;
+                    Slot::Nothing
                 }
                 67 => {
-                    value.nothing()?;
-                    Self::DesktopUnlockRequest
+                    *self = Self::DesktopUnlockRequest;
+                    Slot::Nothing
                 }
                 68 => {
-                    value.nothing()?;
-                    Self::DesktopStatusSubscribeRequest
+                    *self = Self::DesktopStatusSubscribeRequest;
+                    Slot::Nothing
                 }
                 69 => {
-                    value.nothing()?;
-                    Self::DesktopStatusUnsubscribeRequest
+                    *self = Self::DesktopStatusUnsubscribeRequest;
+                    Slot::Nothing
                 }
-                71 => Self::StorageTarExtractRequest(value.message()?),
+                71 => {
+                    *self = Self::StorageTarExtractRequest(Default::default());
+                    match self {
+                        Self::StorageTarExtractRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 72 => {
-                    value.nothing()?;
-                    Self::GpioGetOtgMode
+                    *self = Self::GpioGetOtgMode;
+                    Slot::Nothing
                 }
-                74 => Self::GpioSetOtgMode(value.message()?),
-                75 => Self::AppButtonPressReleaseRequest(value.message()?),
-                100 => Self::GuiSendAsciiEventRequest(value.message()?),
-                300 => Self::Oxi(value.message()?),
-                _ => return Ok(()),
-            };
-            Ok(())
+                74 => {
+                    *self = Self::GpioSetOtgMode(Default::default());
+                    match self {
+                        Self::GpioSetOtgMode(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                75 => {
+                    *self = Self::AppButtonPressReleaseRequest(Default::default());
+                    match self {
+                        Self::AppButtonPressReleaseRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                100 => {
+                    *self = Self::GuiSendAsciiEventRequest(Default::default());
+                    match self {
+                        Self::GuiSendAsciiEventRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                300 => {
+                    *self = Self::Oxi(Default::default());
+                    match self {
+                        Self::Oxi(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                _ => Slot::Unknown,
+            }
         }
     }
 
@@ -202,14 +408,13 @@ pub mod pb {
     }
 
     impl<'a> Read<'a> for HeardMain<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.command_id = value.uint32()?,
-                2 => self.command_status = value.try_into()?,
-                3 => self.has_next = value.number()? != 0,
-                _ => self.content.field(number, value)?,
+                1 => Slot::Uint32(&mut self.command_id),
+                2 => Slot::Choice(&mut self.command_status),
+                3 => Slot::Bool(&mut self.has_next),
+                _ => self.content.slot(number),
             }
-            Ok(())
         }
     }
 
@@ -289,9 +494,7 @@ pub mod pb {
 
     impl Write for SaidMain<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.command_id));
-            to.number(2, self.command_status as u64);
-            to.number(3, u64::from(self.has_next));
+            to.uint32(1, self.command_id).uint32(2, self.command_status as u32).uint32(3, u32::from(self.has_next));
             self.content.write(to);
         }
     }
@@ -378,13 +581,12 @@ pub mod app {
     }
 
     impl<'a> Read<'a> for StartRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.name = value.text(usize::MAX)?,
-                2 => self.args = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.name, usize::MAX),
+                2 => Slot::Text(&mut self.args, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -395,7 +597,7 @@ pub mod app {
 
     impl Write for LockStatusResponse {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.locked));
+            to.uint32(1, u32::from(self.locked));
         }
     }
 
@@ -405,12 +607,11 @@ pub mod app {
     }
 
     impl<'a> Read<'a> for AppLoadFileRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -421,13 +622,12 @@ pub mod app {
     }
 
     impl<'a> Read<'a> for AppButtonPressRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.args = value.text(usize::MAX)?,
-                2 => self.index = value.int32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.args, usize::MAX),
+                2 => Slot::Int32(&mut self.index),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -438,13 +638,12 @@ pub mod app {
     }
 
     impl<'a> Read<'a> for AppButtonPressReleaseRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.args = value.text(usize::MAX)?,
-                2 => self.index = value.int32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.args, usize::MAX),
+                2 => Slot::Int32(&mut self.index),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -455,7 +654,7 @@ pub mod app {
 
     impl Write for AppStateResponse {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.state as u64);
+            to.uint32(1, self.state as u32);
         }
     }
 
@@ -467,8 +666,7 @@ pub mod app {
 
     impl Write for GetErrorResponse<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.code));
-            to.text(2, self.text, usize::MAX);
+            to.uint32(1, self.code).text(2, self.text, usize::MAX);
         }
     }
 
@@ -484,12 +682,11 @@ pub mod app {
     }
 
     impl<'a> Read<'a> for DataExchangeRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.data = value.bytes(usize::MAX)?,
-                _ => {}
+                1 => Slot::Bytes(&mut self.data, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -523,7 +720,7 @@ pub mod desktop {
 
     impl Write for Status {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.locked));
+            to.uint32(1, u32::from(self.locked));
         }
     }
 }
@@ -537,14 +734,13 @@ pub mod gpio {
         pub mode: GpioPinMode,
     }
 
-    impl Read<'_> for SetPinMode {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for SetPinMode {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.pin = value.try_into()?,
-                2 => self.mode = value.try_into()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.pin),
+                2 => Slot::Choice(&mut self.mode),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -554,14 +750,13 @@ pub mod gpio {
         pub pull_mode: GpioInputPull,
     }
 
-    impl Read<'_> for SetInputPull {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for SetInputPull {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.pin = value.try_into()?,
-                2 => self.pull_mode = value.try_into()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.pin),
+                2 => Slot::Choice(&mut self.pull_mode),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -570,13 +765,12 @@ pub mod gpio {
         pub pin: GpioPin,
     }
 
-    impl Read<'_> for GetPinMode {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for GetPinMode {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.pin = value.try_into()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.pin),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -587,7 +781,7 @@ pub mod gpio {
 
     impl Write for GetPinModeResponse {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.mode as u64);
+            to.uint32(1, self.mode as u32);
         }
     }
 
@@ -596,13 +790,12 @@ pub mod gpio {
         pub pin: GpioPin,
     }
 
-    impl Read<'_> for ReadPin {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for ReadPin {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.pin = value.try_into()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.pin),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -613,7 +806,7 @@ pub mod gpio {
 
     impl Write for ReadPinResponse {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(2, u64::from(self.value));
+            to.uint32(2, self.value);
         }
     }
 
@@ -623,14 +816,13 @@ pub mod gpio {
         pub value: u32,
     }
 
-    impl Read<'_> for WritePin {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for WritePin {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.pin = value.try_into()?,
-                2 => self.value = value.uint32()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.pin),
+                2 => Slot::Uint32(&mut self.value),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -641,7 +833,7 @@ pub mod gpio {
 
     impl Write for GetOtgModeResponse {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.mode as u64);
+            to.uint32(1, self.mode as u32);
         }
     }
 
@@ -650,13 +842,12 @@ pub mod gpio {
         pub mode: GpioOtgMode,
     }
 
-    impl Read<'_> for SetOtgMode {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for SetOtgMode {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.mode = value.try_into()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.mode),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -764,23 +955,19 @@ pub mod gui {
 
     impl Write for ScreenFrame<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.bytes(1, self.data);
-            to.number(2, self.orientation as u64);
-            to.number(3, u64::from(self.bg_color));
-            to.number(4, u64::from(self.fg_color));
+            to.bytes(1, self.data).uint32(2, self.orientation as u32).uint32(3, self.bg_color).uint32(4, self.fg_color);
         }
     }
 
     impl<'a> Read<'a> for ScreenFrame<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.data = value.bytes(usize::MAX)?,
-                2 => self.orientation = value.try_into()?,
-                3 => self.bg_color = value.uint32()?,
-                4 => self.fg_color = value.uint32()?,
-                _ => {}
+                1 => Slot::Bytes(&mut self.data, usize::MAX),
+                2 => Slot::Choice(&mut self.orientation),
+                3 => Slot::Uint32(&mut self.bg_color),
+                4 => Slot::Uint32(&mut self.fg_color),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -792,19 +979,17 @@ pub mod gui {
 
     impl Write for SendInputEventRequest {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.key as u64);
-            to.number(2, self.r#type as u64);
+            to.uint32(1, self.key as u32).uint32(2, self.r#type as u32);
         }
     }
 
-    impl Read<'_> for SendInputEventRequest {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for SendInputEventRequest {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.key = value.try_into()?,
-                2 => self.r#type = value.try_into()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.key),
+                2 => Slot::Choice(&mut self.r#type),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -813,13 +998,12 @@ pub mod gui {
         pub value: u32,
     }
 
-    impl Read<'_> for SendAsciiEventRequest {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for SendAsciiEventRequest {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.value = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.value),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -830,13 +1014,12 @@ pub mod gui {
     }
 
     impl<'a> Read<'a> for StartVirtualDisplayRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.first_frame = Some(value.message()?),
-                2 => self.send_input = value.number()? != 0,
-                _ => {}
+                1 => Slot::Message(self.first_frame.insert(Default::default())),
+                2 => Slot::Bool(&mut self.send_input),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -925,12 +1108,11 @@ pub mod property {
     }
 
     impl<'a> Read<'a> for GetRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.key = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.key, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -942,8 +1124,7 @@ pub mod property {
 
     impl Write for GetResponse<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.key, usize::MAX);
-            to.text(2, self.value, usize::MAX);
+            to.text(1, self.key, usize::MAX).text(2, self.value, usize::MAX);
         }
     }
 }
@@ -962,25 +1143,24 @@ pub mod storage {
 
     impl Write for File<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.r#type as u64);
-            to.text(2, self.name, usize::MAX);
-            to.number(3, u64::from(self.size));
-            to.bytes(4, self.data);
-            to.text(5, self.md5sum, usize::MAX);
+            to.uint32(1, self.r#type as u32)
+                .text(2, self.name, usize::MAX)
+                .uint32(3, self.size)
+                .bytes(4, self.data)
+                .text(5, self.md5sum, usize::MAX);
         }
     }
 
     impl<'a> Read<'a> for File<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.r#type = value.try_into()?,
-                2 => self.name = value.text(usize::MAX)?,
-                3 => self.size = value.uint32()?,
-                4 => self.data = value.bytes(usize::MAX)?,
-                5 => self.md5sum = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Choice(&mut self.r#type),
+                2 => Slot::Text(&mut self.name, usize::MAX),
+                3 => Slot::Uint32(&mut self.size),
+                4 => Slot::Bytes(&mut self.data, usize::MAX),
+                5 => Slot::Text(&mut self.md5sum, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1009,12 +1189,11 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for InfoRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1026,8 +1205,7 @@ pub mod storage {
 
     impl Write for InfoResponse {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.total_space);
-            to.number(2, self.free_space);
+            to.number(1, self.total_space).number(2, self.free_space);
         }
     }
 
@@ -1037,12 +1215,11 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for TimestampRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1053,7 +1230,7 @@ pub mod storage {
 
     impl Write for TimestampResponse {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.timestamp));
+            to.uint32(1, self.timestamp);
         }
     }
 
@@ -1063,12 +1240,11 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for StatRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1093,14 +1269,13 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for ListRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(usize::MAX)?,
-                2 => self.include_md5 = value.number()? != 0,
-                3 => self.filter_max_size = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, usize::MAX),
+                2 => Slot::Bool(&mut self.include_md5),
+                3 => Slot::Uint32(&mut self.filter_max_size),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1123,12 +1298,11 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for ReadRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1152,13 +1326,12 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for WriteRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(usize::MAX)?,
-                2 => self.file = Some(value.message()?),
-                _ => {}
+                1 => Slot::Text(&mut self.path, usize::MAX),
+                2 => Slot::Message(self.file.insert(Default::default())),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1169,13 +1342,12 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for DeleteRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(usize::MAX)?,
-                2 => self.recursive = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.path, usize::MAX),
+                2 => Slot::Bool(&mut self.recursive),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1185,12 +1357,11 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for MkdirRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1200,12 +1371,11 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for Md5sumRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1227,13 +1397,12 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for RenameRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.old_path = value.text(usize::MAX)?,
-                2 => self.new_path = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.old_path, usize::MAX),
+                2 => Slot::Text(&mut self.new_path, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1243,12 +1412,11 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for BackupCreateRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.archive_path = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.archive_path, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1258,12 +1426,11 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for BackupRestoreRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.archive_path = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.archive_path, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1274,13 +1441,12 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for TarExtractRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.tar_path = value.text(usize::MAX)?,
-                2 => self.out_path = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.tar_path, usize::MAX),
+                2 => Slot::Text(&mut self.out_path, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 }
@@ -1294,12 +1460,11 @@ pub mod system {
     }
 
     impl<'a> Read<'a> for PingRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.data = value.bytes(usize::MAX)?,
-                _ => {}
+                1 => Slot::Bytes(&mut self.data, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1319,13 +1484,12 @@ pub mod system {
         pub mode: RebootRequestRebootMode,
     }
 
-    impl Read<'_> for RebootRequest {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for RebootRequest {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.mode = value.try_into()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.mode),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1358,8 +1522,7 @@ pub mod system {
 
     impl Write for DeviceInfoResponse<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.key, usize::MAX);
-            to.text(2, self.value, usize::MAX);
+            to.text(1, self.key, usize::MAX).text(2, self.value, usize::MAX);
         }
     }
 
@@ -1381,13 +1544,12 @@ pub mod system {
         pub datetime: Option<DateTime>,
     }
 
-    impl Read<'_> for SetDateTimeRequest {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for SetDateTimeRequest {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.datetime = Some(value.message()?),
-                _ => {}
+                1 => Slot::Message(self.datetime.insert(Default::default())),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1404,29 +1566,28 @@ pub mod system {
 
     impl Write for DateTime {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.hour));
-            to.number(2, u64::from(self.minute));
-            to.number(3, u64::from(self.second));
-            to.number(4, u64::from(self.day));
-            to.number(5, u64::from(self.month));
-            to.number(6, u64::from(self.year));
-            to.number(7, u64::from(self.weekday));
+            to.uint32(1, self.hour)
+                .uint32(2, self.minute)
+                .uint32(3, self.second)
+                .uint32(4, self.day)
+                .uint32(5, self.month)
+                .uint32(6, self.year)
+                .uint32(7, self.weekday);
         }
     }
 
-    impl Read<'_> for DateTime {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for DateTime {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.hour = value.uint32()?,
-                2 => self.minute = value.uint32()?,
-                3 => self.second = value.uint32()?,
-                4 => self.day = value.uint32()?,
-                5 => self.month = value.uint32()?,
-                6 => self.year = value.uint32()?,
-                7 => self.weekday = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.hour),
+                2 => Slot::Uint32(&mut self.minute),
+                3 => Slot::Uint32(&mut self.second),
+                4 => Slot::Uint32(&mut self.day),
+                5 => Slot::Uint32(&mut self.month),
+                6 => Slot::Uint32(&mut self.year),
+                7 => Slot::Uint32(&mut self.weekday),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1438,8 +1599,7 @@ pub mod system {
 
     impl Write for ProtobufVersionResponse {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.major));
-            to.number(2, u64::from(self.minor));
+            to.uint32(1, self.major).uint32(2, self.minor);
         }
     }
 
@@ -1449,12 +1609,11 @@ pub mod system {
     }
 
     impl<'a> Read<'a> for UpdateRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.update_manifest = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.update_manifest, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1465,7 +1624,7 @@ pub mod system {
 
     impl Write for UpdateResponse {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.code as u64);
+            to.uint32(1, self.code as u32);
         }
     }
 
@@ -1514,8 +1673,7 @@ pub mod system {
 
     impl Write for PowerInfoResponse<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.key, usize::MAX);
-            to.text(2, self.value, usize::MAX);
+            to.text(1, self.key, usize::MAX).text(2, self.value, usize::MAX);
         }
     }
 }
@@ -1531,12 +1689,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for AppGet<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.id = value.text(32)?,
-                _ => {}
+                1 => Slot::Text(&mut self.id, 32),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1566,23 +1723,21 @@ pub mod oxi {
 
     impl Write for AppGetResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.id, 32);
-            to.text(2, self.name, 40);
-            to.text(3, self.purpose, 96);
-            to.text(4, self.version, 16);
-            to.text(5, self.maker, 32);
-            to.number(6, self.trust as u64);
-            to.text(7, self.license, 24);
-            to.text(8, self.made_for, 16);
-            to.text(9, self.path, 128);
-            to.number(10, u64::from(self.bytes));
-            to.number(11, u64::from(self.file_bytes));
+            to.text(1, self.id, 32)
+                .text(2, self.name, 40)
+                .text(3, self.purpose, 96)
+                .text(4, self.version, 16)
+                .text(5, self.maker, 32)
+                .uint32(6, self.trust as u32)
+                .text(7, self.license, 24)
+                .text(8, self.made_for, 16)
+                .text(9, self.path, 128)
+                .uint32(10, self.bytes)
+                .uint32(11, self.file_bytes);
             for item in self.rights.iter().take(7) {
                 to.message(12, item);
             }
-            to.text(13, self.pins, 24);
-            to.number(14, self.refusal as u64);
-            to.number(15, u64::from(self.transmits));
+            to.text(13, self.pins, 24).uint32(14, self.refusal as u32).uint32(15, u32::from(self.transmits));
         }
     }
 
@@ -1620,14 +1775,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for AppInstall<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.group = value.text(32)?,
-                3 => self.may_be_unsigned = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.group, 32),
+                3 => Slot::Bool(&mut self.may_be_unsigned),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1641,9 +1795,7 @@ pub mod oxi {
 
     impl Write for AppInstallResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.id, 32);
-            to.text(2, self.version, 16);
-            to.text(3, self.replaced_version, 16);
+            to.text(1, self.id, 32).text(2, self.version, 16).text(3, self.replaced_version, 16);
         }
     }
 
@@ -1657,14 +1809,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for AppDelete<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.id = value.text(32)?,
-                2 => self.for_good = value.number()? != 0,
-                3 => self.keep_files = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.id, 32),
+                2 => Slot::Bool(&mut self.for_good),
+                3 => Slot::Bool(&mut self.keep_files),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1676,7 +1827,7 @@ pub mod oxi {
 
     impl Write for AppDeleteResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.trash));
+            to.uint32(1, self.trash);
         }
     }
 
@@ -1689,8 +1840,7 @@ pub mod oxi {
 
     impl Write for AppGetResultRight {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.name as u64);
-            to.number(2, u64::from(self.is_allowed));
+            to.uint32(1, self.name as u32).uint32(2, u32::from(self.is_allowed));
         }
     }
 
@@ -1797,14 +1947,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for BadusbCheck<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.text = value.text(255)?,
-                3 => self.layout = value.text(48)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.text, 255),
+                3 => Slot::Text(&mut self.layout, 48),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1831,17 +1980,15 @@ pub mod oxi {
 
     impl Write for BadusbCheckResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.lines));
-            to.number(2, u64::from(self.seconds));
-            to.number(3, u64::from(self.can_finish));
+            to.uint32(1, self.lines).uint32(2, self.seconds).uint32(3, u32::from(self.can_finish));
             for item in self.troubles.iter().take(16) {
                 to.message(4, item);
             }
-            to.number(5, u64::from(self.count));
-            to.text(6, self.missing, 24);
-            to.text(7, self.never_typed, 24);
-            to.text(8, self.shown_as, 31);
-            to.number(9, u64::from(self.stops_at));
+            to.uint32(5, self.count)
+                .text(6, self.missing, 24)
+                .text(7, self.never_typed, 24)
+                .text(8, self.shown_as, 31)
+                .uint32(9, self.stops_at);
         }
     }
 
@@ -1859,10 +2006,7 @@ pub mod oxi {
 
     impl Write for BadusbTrouble {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.line));
-            to.number(2, u64::from(self.offset));
-            to.number(3, self.kind as u64);
-            to.number(4, u64::from(self.letter));
+            to.uint32(1, self.line).uint32(2, self.offset).uint32(3, self.kind as u32).uint32(4, self.letter);
         }
     }
 
@@ -1933,16 +2077,15 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for BadusbType<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.text = value.text(255)?,
-                2 => self.layout = value.text(48)?,
-                3 => self.by = value.try_into()?,
-                4 => self.anyway = value.number()? != 0,
-                5 => self.path = value.text(255)?,
-                _ => {}
+                1 => Slot::Text(&mut self.text, 255),
+                2 => Slot::Text(&mut self.layout, 48),
+                3 => Slot::Choice(&mut self.by),
+                4 => Slot::Bool(&mut self.anyway),
+                5 => Slot::Text(&mut self.path, 255),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1977,8 +2120,7 @@ pub mod oxi {
 
     impl Write for BadusbTypeResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.line));
-            to.number(2, u64::from(self.seconds));
+            to.uint32(1, self.line).uint32(2, self.seconds);
         }
     }
 
@@ -1992,8 +2134,7 @@ pub mod oxi {
 
     impl Write for BadusbLayoutsResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.on_card, 256);
-            to.text(2, self.damaged, 96);
+            to.text(1, self.on_card, 256).text(2, self.damaged, 96);
         }
     }
 
@@ -2007,13 +2148,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for BadusbAssign<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.layout = value.text(48)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.layout, 48),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2068,21 +2208,21 @@ pub mod oxi {
 
     impl Write for CardReadResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.state as u64);
-            to.text(2, self.name, 32);
-            to.text(3, self.format, 8);
-            to.number(4, u64::from(self.kilobytes));
-            to.number(5, u64::from(self.free_kilobytes));
-            to.text(6, self.maker, 16);
-            to.text(7, self.product, 8);
-            to.text(8, self.revision, 8);
-            to.number(9, u64::from(self.serial));
-            to.number(10, u64::from(self.made_in_month));
-            to.number(11, u64::from(self.made_in_year));
-            to.number(12, u64::from(self.trash_count));
-            to.number(13, u64::from(self.trash_kilobytes));
-            to.number(14, u64::from(self.is_locked));
-            to.number(15, u64::from(self.is_blocked));
+            to.uint32(1, self.state as u32)
+                .text(2, self.name, 32)
+                .text(3, self.format, 8)
+                .uint32(4, self.kilobytes)
+                .uint32(5, self.free_kilobytes)
+                .text(6, self.maker, 16)
+                .text(7, self.product, 8)
+                .text(8, self.revision, 8)
+                .uint32(9, self.serial)
+                .uint32(10, self.made_in_month)
+                .uint32(11, self.made_in_year)
+                .uint32(12, self.trash_count)
+                .uint32(13, self.trash_kilobytes)
+                .uint32(14, u32::from(self.is_locked))
+                .uint32(15, u32::from(self.is_blocked));
         }
     }
 
@@ -2119,7 +2259,7 @@ pub mod oxi {
 
     impl Write for CardReleaseResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.state as u64);
+            to.uint32(1, self.state as u32);
         }
     }
 
@@ -2130,7 +2270,7 @@ pub mod oxi {
 
     impl Write for CardUseResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.state as u64);
+            to.uint32(1, self.state as u32);
         }
     }
 
@@ -2154,13 +2294,12 @@ pub mod oxi {
         pub serial: u32,
     }
 
-    impl Read<'_> for CardFormat {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for CardFormat {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.serial = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.serial),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2172,8 +2311,7 @@ pub mod oxi {
 
     impl Write for CardFormatResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.free_kilobytes_before));
-            to.number(2, u64::from(self.free_kilobytes_after));
+            to.uint32(1, self.free_kilobytes_before).uint32(2, self.free_kilobytes_after);
         }
     }
 
@@ -2188,9 +2326,7 @@ pub mod oxi {
 
     impl Write for CardMeasureResultSpeed {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.block));
-            to.number(2, u64::from(self.written));
-            to.number(3, u64::from(self.read));
+            to.uint32(1, self.block).uint32(2, self.written).uint32(3, self.read);
         }
     }
 
@@ -2200,13 +2336,12 @@ pub mod oxi {
         pub way: ComputerConnectWay,
     }
 
-    impl Read<'_> for ComputerConnect {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for ComputerConnect {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.way = value.try_into()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.way),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2242,8 +2377,7 @@ pub mod oxi {
 
     impl Write for ComputerConnectResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.way as u64);
-            to.text(2, self.name, 32);
+            to.uint32(1, self.way as u32).text(2, self.name, 32);
         }
     }
 
@@ -2259,14 +2393,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for ComputerPress<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.keys = value.text(64)?,
-                2 => self.hold_ms = value.uint32()?,
-                3 => self.times = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.keys, 64),
+                2 => Slot::Uint32(&mut self.hold_ms),
+                3 => Slot::Uint32(&mut self.times),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2277,7 +2410,7 @@ pub mod oxi {
 
     impl Write for ComputerPressResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.pressed));
+            to.uint32(1, self.pressed);
         }
     }
 
@@ -2294,15 +2427,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for ComputerType<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.text = value.text(255)?,
-                2 => self.gap_ms = value.uint32()?,
-                3 => self.layout = value.text(48)?,
-                4 => self.text_file = value.text(64)?,
-                _ => {}
+                1 => Slot::Text(&mut self.text, 255),
+                2 => Slot::Uint32(&mut self.gap_ms),
+                3 => Slot::Text(&mut self.layout, 48),
+                4 => Slot::Text(&mut self.text_file, 64),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2314,7 +2446,7 @@ pub mod oxi {
 
     impl Write for ComputerTypeResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.typed));
+            to.uint32(1, self.typed);
         }
     }
 
@@ -2330,17 +2462,16 @@ pub mod oxi {
         pub then: ComputerPointThen,
     }
 
-    impl Read<'_> for ComputerPoint {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for ComputerPoint {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.x = value.int32()?,
-                2 => self.y = value.int32()?,
-                3 => self.wheel = value.int32()?,
-                4 => self.button = value.try_into()?,
-                5 => self.then = value.try_into()?,
-                _ => {}
+                1 => Slot::Int32(&mut self.x),
+                2 => Slot::Int32(&mut self.y),
+                3 => Slot::Int32(&mut self.wheel),
+                4 => Slot::Choice(&mut self.button),
+                5 => Slot::Choice(&mut self.then),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2401,16 +2532,15 @@ pub mod oxi {
         pub for_ms: u32,
     }
 
-    impl Read<'_> for ComputerClick {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for ComputerClick {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.button = value.try_into()?,
-                2 => self.rate = value.uint32()?,
-                3 => self.times = value.uint32()?,
-                4 => self.for_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.button),
+                2 => Slot::Uint32(&mut self.rate),
+                3 => Slot::Uint32(&mut self.times),
+                4 => Slot::Uint32(&mut self.for_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2421,7 +2551,7 @@ pub mod oxi {
 
     impl Write for ComputerClickResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.clicked));
+            to.uint32(1, self.clicked);
         }
     }
 
@@ -2437,16 +2567,15 @@ pub mod oxi {
         pub at_most_ms: u32,
     }
 
-    impl Read<'_> for ComputerKeepAwake {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for ComputerKeepAwake {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.every_ms = value.uint32()?,
-                2 => self.for_ms = value.uint32()?,
-                3 => self.at_least_ms = value.uint32()?,
-                4 => self.at_most_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.every_ms),
+                2 => Slot::Uint32(&mut self.for_ms),
+                3 => Slot::Uint32(&mut self.at_least_ms),
+                4 => Slot::Uint32(&mut self.at_most_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2457,7 +2586,7 @@ pub mod oxi {
 
     impl Write for ComputerKeepAwakeResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.moved));
+            to.uint32(1, self.moved);
         }
     }
 
@@ -2473,15 +2602,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for MeetingPress<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.program = value.text(32)?,
-                2 => self.system = value.try_into()?,
-                3 => self.what = value.try_into()?,
-                4 => self.hold_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.program, 32),
+                2 => Slot::Choice(&mut self.system),
+                3 => Slot::Choice(&mut self.what),
+                4 => Slot::Uint32(&mut self.hold_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2549,13 +2677,13 @@ pub mod oxi {
 
     impl Write for ComputerReadResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.state as u64);
-            to.number(2, self.way as u64);
-            to.text(3, self.name, 32);
-            to.number(4, u64::from(self.num_lock));
-            to.number(5, u64::from(self.caps_lock));
-            to.text(6, self.program, 32);
-            to.number(7, self.system as u64);
+            to.uint32(1, self.state as u32)
+                .uint32(2, self.way as u32)
+                .text(3, self.name, 32)
+                .uint32(4, u32::from(self.num_lock))
+                .uint32(5, u32::from(self.caps_lock))
+                .text(6, self.program, 32)
+                .uint32(7, self.system as u32);
         }
     }
 
@@ -2597,13 +2725,12 @@ pub mod oxi {
         pub first: u32,
     }
 
-    impl Read<'_> for ConnectionList {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for ConnectionList {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.first = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.first),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2621,13 +2748,11 @@ pub mod oxi {
 
     impl Write for ConnectionListResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.bluetooth as u64);
-            to.text(2, self.found, 24);
-            to.text(3, self.needed, 24);
+            to.uint32(1, self.bluetooth as u32).text(2, self.found, 24).text(3, self.needed, 24);
             for item in self.things.iter().take(6) {
                 to.message(4, item);
             }
-            to.number(5, u64::from(self.count));
+            to.uint32(5, self.count);
         }
     }
 
@@ -2667,14 +2792,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for ConnectionForget<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.thing = value.uint32()?,
-                2 => self.name = value.text(32)?,
-                3 => self.all = value.number()? != 0,
-                _ => {}
+                1 => Slot::Uint32(&mut self.thing),
+                2 => Slot::Text(&mut self.name, 32),
+                3 => Slot::Bool(&mut self.all),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2693,11 +2817,11 @@ pub mod oxi {
 
     impl Write for ConnectionListResultThing<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.thing));
-            to.text(2, self.name, 32);
-            to.number(3, self.kind as u64);
-            to.number(4, u64::from(self.is_by_bluetooth));
-            to.number(5, u64::from(self.is_here));
+            to.uint32(1, self.thing)
+                .text(2, self.name, 32)
+                .uint32(3, self.kind as u32)
+                .uint32(4, u32::from(self.is_by_bluetooth))
+                .uint32(5, u32::from(self.is_here));
         }
     }
 
@@ -2732,13 +2856,12 @@ pub mod oxi {
         pub first: u32,
     }
 
-    impl Read<'_> for RegistersRead {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for RegistersRead {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.first = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.first),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2754,7 +2877,7 @@ pub mod oxi {
             for item in self.registers.iter().take(20) {
                 to.message(1, item);
             }
-            to.number(2, u64::from(self.count));
+            to.uint32(2, self.count);
         }
     }
 
@@ -2774,11 +2897,11 @@ pub mod oxi {
 
     impl Write for MemoryReadResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.free));
-            to.number(2, u64::from(self.total));
-            to.number(3, u64::from(self.least));
-            to.number(4, u64::from(self.largest));
-            to.number(5, u64::from(self.apps));
+            to.uint32(1, self.free)
+                .uint32(2, self.total)
+                .uint32(3, self.least)
+                .uint32(4, self.largest)
+                .uint32(5, self.apps);
             for item in self.pieces.iter().take(32) {
                 to.message(6, item);
             }
@@ -2794,14 +2917,13 @@ pub mod oxi {
         pub first: u32,
     }
 
-    impl Read<'_> for TasksRead {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for TasksRead {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.over_ms = value.uint32()?,
-                2 => self.first = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.over_ms),
+                2 => Slot::Uint32(&mut self.first),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2819,8 +2941,7 @@ pub mod oxi {
             for item in self.tasks.iter().take(12) {
                 to.message(1, item);
             }
-            to.number(2, u64::from(self.idle));
-            to.number(3, u64::from(self.count));
+            to.uint32(2, self.idle).uint32(3, self.count);
         }
     }
 
@@ -2835,15 +2956,14 @@ pub mod oxi {
         pub wait_ms: u32,
     }
 
-    impl Read<'_> for LogRead {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for LogRead {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.after = value.uint32()?,
-                2 => self.level = value.try_into()?,
-                3 => self.wait_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.after),
+                2 => Slot::Choice(&mut self.level),
+                3 => Slot::Uint32(&mut self.wait_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2887,9 +3007,7 @@ pub mod oxi {
 
     impl Write for LogReadResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.lines, 896);
-            to.number(2, u64::from(self.last));
-            to.number(3, u64::from(self.lost));
+            to.text(1, self.lines, 896).uint32(2, self.last).uint32(3, self.lost);
         }
     }
 
@@ -2907,18 +3025,17 @@ pub mod oxi {
         pub lasts_ms: u32,
     }
 
-    impl Read<'_> for LightSet {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for LightSet {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.red = value.uint32()?,
-                2 => self.green = value.uint32()?,
-                3 => self.blue = value.uint32()?,
-                4 => self.display = value.uint32()?,
-                5 => self.blinks = value.number()? != 0,
-                6 => self.lasts_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.red),
+                2 => Slot::Uint32(&mut self.green),
+                3 => Slot::Uint32(&mut self.blue),
+                4 => Slot::Uint32(&mut self.display),
+                5 => Slot::Bool(&mut self.blinks),
+                6 => Slot::Uint32(&mut self.lasts_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2929,13 +3046,12 @@ pub mod oxi {
         pub lasts_ms: u32,
     }
 
-    impl Read<'_> for VibrationSet {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for VibrationSet {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.lasts_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.lasts_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2952,15 +3068,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SoundPlay<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.tune = value.text(256)?,
-                2 => self.hertz = value.uint32()?,
-                3 => self.lasts_ms = value.uint32()?,
-                4 => self.volume = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.tune, 256),
+                2 => Slot::Uint32(&mut self.hertz),
+                3 => Slot::Uint32(&mut self.lasts_ms),
+                4 => Slot::Uint32(&mut self.volume),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2974,9 +3089,7 @@ pub mod oxi {
 
     impl Write for SoundPlayResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.lasts_ms));
-            to.number(2, u64::from(self.wrong_at));
-            to.text(3, self.wrong, 16);
+            to.uint32(1, self.lasts_ms).uint32(2, self.wrong_at).text(3, self.wrong, 16);
         }
     }
 
@@ -2986,13 +3099,12 @@ pub mod oxi {
         pub longest_ms: u32,
     }
 
-    impl Read<'_> for KeysFollow {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for KeysFollow {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.longest_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.longest_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -3010,11 +3122,7 @@ pub mod oxi {
 
     impl Write for KeysFollowResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.up));
-            to.number(2, u64::from(self.down));
-            to.number(3, u64::from(self.left));
-            to.number(4, u64::from(self.right));
-            to.number(5, u64::from(self.ok));
+            to.uint32(1, self.up).uint32(2, self.down).uint32(3, self.left).uint32(4, self.right).uint32(5, self.ok);
             for item in self.pressed.iter().take(32) {
                 to.message(6, item);
             }
@@ -3066,19 +3174,18 @@ pub mod oxi {
         pub bias: DisplayTestBias,
     }
 
-    impl Read<'_> for DisplayTest {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for DisplayTest {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.pattern = value.try_into()?,
-                2 => self.size = value.uint32()?,
-                3 => self.is_swapped = value.number()? != 0,
-                4 => self.contrast = value.uint32()?,
-                5 => self.lasts_ms = value.uint32()?,
-                6 => self.ratio = value.uint32()?,
-                7 => self.bias = value.try_into()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.pattern),
+                2 => Slot::Uint32(&mut self.size),
+                3 => Slot::Bool(&mut self.is_swapped),
+                4 => Slot::Uint32(&mut self.contrast),
+                5 => Slot::Uint32(&mut self.lasts_ms),
+                6 => Slot::Uint32(&mut self.ratio),
+                7 => Slot::Choice(&mut self.bias),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -3139,7 +3246,7 @@ pub mod oxi {
 
     impl Write for DisplayTestResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.pictures));
+            to.uint32(1, self.pictures);
         }
     }
 
@@ -3158,19 +3265,18 @@ pub mod oxi {
         pub longest_ms: u32,
     }
 
-    impl Read<'_> for RadioListen {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for RadioListen {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.radio = value.try_into()?,
-                2 => self.kilohertz = value.uint32()?,
-                3 => self.antenna = value.try_into()?,
-                4 => self.channel = value.uint32()?,
-                5 => self.counts_packets = value.number()? != 0,
-                6 => self.is_fast = value.number()? != 0,
-                7 => self.longest_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.radio),
+                2 => Slot::Uint32(&mut self.kilohertz),
+                3 => Slot::Choice(&mut self.antenna),
+                4 => Slot::Uint32(&mut self.channel),
+                5 => Slot::Bool(&mut self.counts_packets),
+                6 => Slot::Bool(&mut self.is_fast),
+                7 => Slot::Uint32(&mut self.longest_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -3186,10 +3292,10 @@ pub mod oxi {
 
     impl Write for RadioListenResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.kilohertz));
-            to.number(2, u64::from(self.under_zero));
-            to.number(3, u64::from(self.strongest_under_zero));
-            to.number(4, u64::from(self.packets));
+            to.uint32(1, self.kilohertz)
+                .uint32(2, self.under_zero)
+                .uint32(3, self.strongest_under_zero)
+                .uint32(4, self.packets);
         }
     }
 
@@ -3210,22 +3316,21 @@ pub mod oxi {
         pub longest_ms: u32,
     }
 
-    impl Read<'_> for RadioSend {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for RadioSend {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.radio = value.try_into()?,
-                2 => self.kilohertz = value.uint32()?,
-                3 => self.antenna = value.try_into()?,
-                4 => self.channel = value.uint32()?,
-                5 => self.says = value.try_into()?,
-                6 => self.code = value.uint32()?,
-                7 => self.power = value.uint32()?,
-                8 => self.pattern = value.try_into()?,
-                9 => self.is_fast = value.number()? != 0,
-                10 => self.longest_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.radio),
+                2 => Slot::Uint32(&mut self.kilohertz),
+                3 => Slot::Choice(&mut self.antenna),
+                4 => Slot::Uint32(&mut self.channel),
+                5 => Slot::Choice(&mut self.says),
+                6 => Slot::Uint32(&mut self.code),
+                7 => Slot::Uint32(&mut self.power),
+                8 => Slot::Choice(&mut self.pattern),
+                9 => Slot::Bool(&mut self.is_fast),
+                10 => Slot::Uint32(&mut self.longest_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -3289,8 +3394,7 @@ pub mod oxi {
 
     impl Write for RadioSendResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.kilohertz));
-            to.number(2, u64::from(self.packets));
+            to.uint32(1, self.kilohertz).uint32(2, self.packets);
         }
     }
 
@@ -3303,8 +3407,7 @@ pub mod oxi {
 
     impl Write for InfraredTestResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.expected_us));
-            to.number(2, u64::from(self.measured_us));
+            to.uint32(1, self.expected_us).uint32(2, self.measured_us);
         }
     }
 
@@ -3321,16 +3424,15 @@ pub mod oxi {
         pub longest_ms: u32,
     }
 
-    impl Read<'_> for FieldSet {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for FieldSet {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.is_nfc = value.number()? != 0,
-                2 => self.period = value.uint32()?,
-                3 => self.pulse = value.uint32()?,
-                4 => self.longest_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Bool(&mut self.is_nfc),
+                2 => Slot::Uint32(&mut self.period),
+                3 => Slot::Uint32(&mut self.pulse),
+                4 => Slot::Uint32(&mut self.longest_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -3343,8 +3445,7 @@ pub mod oxi {
 
     impl Write for FieldSetResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.hertz));
-            to.number(2, u64::from(self.duty));
+            to.uint32(1, self.hertz).uint32(2, self.duty);
         }
     }
 
@@ -3361,11 +3462,11 @@ pub mod oxi {
 
     impl Write for UsbLookResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.role as u64);
-            to.number(2, u64::from(self.has_cable));
-            to.number(3, u64::from(self.is_connected));
-            to.number(4, u64::from(self.is_seen));
-            to.text(5, self.user, 32);
+            to.uint32(1, self.role as u32)
+                .uint32(2, u32::from(self.has_cable))
+                .uint32(3, u32::from(self.is_connected))
+                .uint32(4, u32::from(self.is_seen))
+                .text(5, self.user, 32);
         }
     }
 
@@ -3379,15 +3480,14 @@ pub mod oxi {
         pub lasts_ms: u32,
     }
 
-    impl Read<'_> for UsbSet {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for UsbSet {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.role = value.try_into()?,
-                2 => self.is_disconnected = value.number()? != 0,
-                3 => self.lasts_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.role),
+                2 => Slot::Bool(&mut self.is_disconnected),
+                3 => Slot::Uint32(&mut self.lasts_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -3401,10 +3501,10 @@ pub mod oxi {
 
     impl Write for UsbSetResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.role as u64);
-            to.number(2, u64::from(self.has_cable));
-            to.number(3, u64::from(self.is_connected));
-            to.number(4, u64::from(self.is_seen));
+            to.uint32(1, self.role as u32)
+                .uint32(2, u32::from(self.has_cable))
+                .uint32(3, u32::from(self.is_connected))
+                .uint32(4, u32::from(self.is_seen));
         }
     }
 
@@ -3414,13 +3514,12 @@ pub mod oxi {
         pub longest_ms: u32,
     }
 
-    impl Read<'_> for CardFollow {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for CardFollow {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.longest_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.longest_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -3434,8 +3533,7 @@ pub mod oxi {
 
     impl Write for CardFollowResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.count));
-            to.text(2, self.exchanges, 896);
+            to.uint32(1, self.count).text(2, self.exchanges, 896);
         }
     }
 
@@ -3449,10 +3547,7 @@ pub mod oxi {
 
     impl Write for RegistersReadResultRegister<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.chip, 8);
-            to.text(2, self.name, 16);
-            to.number(3, u64::from(self.address));
-            to.number(4, u64::from(self.value));
+            to.text(1, self.chip, 8).text(2, self.name, 16).uint32(3, self.address).uint32(4, self.value);
         }
     }
 
@@ -3464,8 +3559,7 @@ pub mod oxi {
 
     impl Write for MemoryReadResultPiece {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.address));
-            to.number(2, u64::from(self.bytes));
+            to.uint32(1, self.address).uint32(2, self.bytes);
         }
     }
 
@@ -3486,13 +3580,13 @@ pub mod oxi {
 
     impl Write for TasksReadResultTask<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.name, 16);
-            to.text(2, self.waits_for, 16);
-            to.number(3, u64::from(self.priority));
-            to.number(4, u64::from(self.stack_used));
-            to.number(5, u64::from(self.stack));
-            to.number(6, u64::from(self.memory));
-            to.number(7, u64::from(self.processor));
+            to.text(1, self.name, 16)
+                .text(2, self.waits_for, 16)
+                .uint32(3, self.priority)
+                .uint32(4, self.stack_used)
+                .uint32(5, self.stack)
+                .uint32(6, self.memory)
+                .uint32(7, self.processor);
         }
     }
 
@@ -3507,9 +3601,7 @@ pub mod oxi {
 
     impl Write for KeysFollowResultPressed {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.key as u64);
-            to.number(2, u64::from(self.is_held));
-            to.number(3, u64::from(self.at_ms));
+            to.uint32(1, self.key as u32).uint32(2, u32::from(self.is_held)).uint32(3, self.at_ms);
         }
     }
 
@@ -3602,13 +3694,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SettingsList<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.page = value.text(32)?,
-                2 => self.after = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.page, 32),
+                2 => Slot::Uint32(&mut self.after),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -3624,7 +3715,7 @@ pub mod oxi {
             for item in self.settings.iter().take(6) {
                 to.message(1, item);
             }
-            to.number(2, u64::from(self.next));
+            to.uint32(2, self.next);
         }
     }
 
@@ -3636,12 +3727,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SettingsGet<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.key = value.text(48)?,
-                _ => {}
+                1 => Slot::Text(&mut self.key, 48),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -3668,19 +3758,19 @@ pub mod oxi {
 
     impl Write for SettingsGetResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.key, 48);
-            to.text(2, self.page, 32);
-            to.text(3, self.english, 40);
-            to.text(4, self.portuguese, 40);
-            to.number(5, self.kind as u64);
-            to.text(6, self.value, 96);
-            to.text(7, self.first, 96);
-            to.text(8, self.choices, 256);
-            to.text(9, self.least, 8);
-            to.text(10, self.most, 8);
-            to.number(11, u64::from(self.step));
-            to.number(12, self.counts as u64);
-            to.number(13, u64::from(self.is_only_for_person));
+            to.text(1, self.key, 48)
+                .text(2, self.page, 32)
+                .text(3, self.english, 40)
+                .text(4, self.portuguese, 40)
+                .uint32(5, self.kind as u32)
+                .text(6, self.value, 96)
+                .text(7, self.first, 96)
+                .text(8, self.choices, 256)
+                .text(9, self.least, 8)
+                .text(10, self.most, 8)
+                .uint32(11, self.step)
+                .uint32(12, self.counts as u32)
+                .uint32(13, u32::from(self.is_only_for_person));
         }
     }
 
@@ -3725,15 +3815,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SettingsSet<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.key = value.text(48)?,
-                2 => self.value = value.text(96)?,
-                3 => self.is_first = value.number()? != 0,
-                4 => self.was = value.text(96)?,
-                _ => {}
+                1 => Slot::Text(&mut self.key, 48),
+                2 => Slot::Text(&mut self.value, 96),
+                3 => Slot::Bool(&mut self.is_first),
+                4 => Slot::Text(&mut self.was, 96),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -3746,9 +3835,7 @@ pub mod oxi {
 
     impl Write for SettingsSetResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.before, 96);
-            to.text(2, self.after, 96);
-            to.number(3, self.counts as u64);
+            to.text(1, self.before, 96).text(2, self.after, 96).uint32(3, self.counts as u32);
         }
     }
 
@@ -3768,12 +3855,12 @@ pub mod oxi {
 
     impl Write for Alarm<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.number));
-            to.number(2, u64::from(self.hour));
-            to.number(3, u64::from(self.minute));
-            to.text(4, self.days, 32);
-            to.number(5, u64::from(self.is_off));
-            to.number(6, u64::from(self.rings_in));
+            to.uint32(1, self.number)
+                .uint32(2, self.hour)
+                .uint32(3, self.minute)
+                .text(4, self.days, 32)
+                .uint32(5, u32::from(self.is_off))
+                .uint32(6, self.rings_in);
         }
     }
 
@@ -3803,16 +3890,15 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for AlarmSave<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.number = value.uint32()?,
-                2 => self.hour = value.uint32()?,
-                3 => self.minute = value.uint32()?,
-                4 => self.days = value.text(32)?,
-                5 => self.is_off = value.number()? != 0,
-                _ => {}
+                1 => Slot::Uint32(&mut self.number),
+                2 => Slot::Uint32(&mut self.hour),
+                3 => Slot::Uint32(&mut self.minute),
+                4 => Slot::Text(&mut self.days, 32),
+                5 => Slot::Bool(&mut self.is_off),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -3822,13 +3908,12 @@ pub mod oxi {
         pub number: u32,
     }
 
-    impl Read<'_> for AlarmDelete {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for AlarmDelete {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.number = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.number),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -3838,13 +3923,12 @@ pub mod oxi {
         pub answer: AlarmAnswerAnswer,
     }
 
-    impl Read<'_> for AlarmAnswer {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for AlarmAnswer {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.answer = value.try_into()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.answer),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -3876,7 +3960,7 @@ pub mod oxi {
 
     impl Write for AlarmAnswerResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.rings_in));
+            to.uint32(1, self.rings_in);
         }
     }
 
@@ -3901,16 +3985,16 @@ pub mod oxi {
 
     impl Write for BatteryReadResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.percent));
-            to.number(2, self.state as u64);
-            to.number(3, u64::from(self.millivolts));
-            to.number(4, u64::from(self.milliamps_in));
-            to.number(5, u64::from(self.milliamps_out));
-            to.number(6, u64::from(self.tenths_of_a_degree));
-            to.number(7, u64::from(self.is_below_zero));
-            to.number(8, u64::from(self.health_percent));
-            to.number(9, u64::from(self.charge_up_to));
-            to.number(10, u64::from(self.on_for_seconds));
+            to.uint32(1, self.percent)
+                .uint32(2, self.state as u32)
+                .uint32(3, self.millivolts)
+                .uint32(4, self.milliamps_in)
+                .uint32(5, self.milliamps_out)
+                .uint32(6, self.tenths_of_a_degree)
+                .uint32(7, u32::from(self.is_below_zero))
+                .uint32(8, self.health_percent)
+                .uint32(9, self.charge_up_to)
+                .uint32(10, self.on_for_seconds);
         }
     }
 
@@ -3952,9 +4036,7 @@ pub mod oxi {
 
     impl Write for SettingsListResultListed<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.key, 48);
-            to.text(2, self.words, 32);
-            to.text(3, self.value, 48);
+            to.text(1, self.key, 48).text(2, self.words, 32).text(3, self.value, 48);
         }
     }
 
@@ -3992,8 +4074,7 @@ pub mod oxi {
 
     impl Write for FileRows<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.rows, 400);
-            to.number(2, u64::from(self.next));
+            to.text(1, self.rows, 400).uint32(2, self.next);
         }
     }
 
@@ -4007,14 +4088,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for FileFind<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.text = value.text(64)?,
-                2 => self.folder = value.text(255)?,
-                3 => self.from = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.text, 64),
+                2 => Slot::Text(&mut self.folder, 255),
+                3 => Slot::Uint32(&mut self.from),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4028,14 +4108,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for FileTree<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.folder = value.text(255)?,
-                2 => self.depth = value.uint32()?,
-                3 => self.from = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.folder, 255),
+                2 => Slot::Uint32(&mut self.depth),
+                3 => Slot::Uint32(&mut self.from),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4049,14 +4128,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for FileCopy<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.to = value.text(255)?,
-                3 => self.on_taken = value.try_into()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.to, 255),
+                3 => Slot::Choice(&mut self.on_taken),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4084,15 +4162,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for FileMove<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.to = value.text(255)?,
-                3 => self.on_taken = value.try_into()?,
-                4 => self.merge = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.to, 255),
+                3 => Slot::Choice(&mut self.on_taken),
+                4 => Slot::Bool(&mut self.merge),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4106,8 +4183,7 @@ pub mod oxi {
 
     impl Write for FileMoveResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.path, 255);
-            to.number(2, u64::from(self.renamed));
+            to.text(1, self.path, 255).uint32(2, self.renamed);
         }
     }
 
@@ -4120,13 +4196,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for FileUnpack<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.to = value.text(255)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.to, 255),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4137,7 +4212,7 @@ pub mod oxi {
 
     impl Write for FileUnpackResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.files));
+            to.uint32(1, self.files);
         }
     }
 
@@ -4150,13 +4225,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for FileDelete<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.for_good = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Bool(&mut self.for_good),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4168,7 +4242,7 @@ pub mod oxi {
 
     impl Write for FileDeleteResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.number));
+            to.uint32(1, self.number);
         }
     }
 
@@ -4178,13 +4252,12 @@ pub mod oxi {
         pub from: u32,
     }
 
-    impl Read<'_> for TrashList {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for TrashList {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.from = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.from),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4194,13 +4267,12 @@ pub mod oxi {
         pub number: u32,
     }
 
-    impl Read<'_> for TrashRestore {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for TrashRestore {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.number = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.number),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4223,13 +4295,12 @@ pub mod oxi {
         pub number: u32,
     }
 
-    impl Read<'_> for TrashEmpty {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for TrashEmpty {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.number = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.number),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4242,8 +4313,7 @@ pub mod oxi {
 
     impl Write for TrashEmptyResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.freed_kilobytes));
-            to.number(2, u64::from(self.left));
+            to.uint32(1, self.freed_kilobytes).uint32(2, self.left);
         }
     }
 
@@ -4256,13 +4326,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for FilePack<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.to = value.text(255)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.to, 255),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4273,7 +4342,7 @@ pub mod oxi {
 
     impl Write for FilePackResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.files));
+            to.uint32(1, self.files);
         }
     }
 
@@ -4288,13 +4357,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for DiskLend<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.read_only = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Bool(&mut self.read_only),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4309,10 +4377,10 @@ pub mod oxi {
 
     impl Write for DiskLendResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.state as u64);
-            to.number(2, u64::from(self.read_kilobytes));
-            to.number(3, u64::from(self.written_kilobytes));
-            to.text(4, self.user, 48);
+            to.uint32(1, self.state as u32)
+                .uint32(2, self.read_kilobytes)
+                .uint32(3, self.written_kilobytes)
+                .text(4, self.user, 48);
         }
     }
 
@@ -4364,13 +4432,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for DiskMake<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.megabytes = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Uint32(&mut self.megabytes),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4427,16 +4494,15 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for FindSave<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.address = value.bytes(6)?,
-                3 => self.data = value.bytes(31)?,
-                4 => self.network = value.try_into()?,
-                5 => self.key = value.text(40)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Bytes(&mut self.address, 6),
+                3 => Slot::Bytes(&mut self.data, 31),
+                4 => Slot::Choice(&mut self.network),
+                5 => Slot::Text(&mut self.key, 40),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4460,15 +4526,15 @@ pub mod oxi {
 
     impl Write for FindState<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.has_tag));
-            to.number(2, self.owner as u64);
-            to.text(3, self.program, 32);
-            to.number(4, self.silence as u64);
-            to.number(5, self.network as u64);
-            to.bytes(6, self.address);
-            to.number(7, self.battery as u64);
-            to.number(8, u64::from(self.keys));
-            to.text(9, self.old, 255);
+            to.uint32(1, u32::from(self.has_tag))
+                .uint32(2, self.owner as u32)
+                .text(3, self.program, 32)
+                .uint32(4, self.silence as u32)
+                .uint32(5, self.network as u32)
+                .bytes(6, self.address)
+                .uint32(7, self.battery as u32)
+                .uint32(8, self.keys)
+                .text(9, self.old, 255);
         }
     }
 
@@ -4587,12 +4653,12 @@ pub mod oxi {
 
     impl Write for Shortcut<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.id));
-            to.number(2, self.kind as u64);
-            to.text(3, self.to, 255);
-            to.text(4, self.name, 48);
-            to.number(5, u64::from(self.is_gone));
-            to.number(6, u64::from(self.can_send));
+            to.uint32(1, self.id)
+                .uint32(2, self.kind as u32)
+                .text(3, self.to, 255)
+                .text(4, self.name, 48)
+                .uint32(5, u32::from(self.is_gone))
+                .uint32(6, u32::from(self.can_send));
         }
     }
 
@@ -4639,13 +4705,12 @@ pub mod oxi {
         pub after: u32,
     }
 
-    impl Read<'_> for FavoritesList {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for FavoritesList {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.after = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.after),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4660,11 +4725,11 @@ pub mod oxi {
 
     impl Write for ShortcutList<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.revision));
+            to.uint32(1, self.revision);
             for item in self.entries.iter().take(3) {
                 to.message(2, item);
             }
-            to.number(3, u64::from(self.next));
+            to.uint32(3, self.next);
         }
     }
 
@@ -4678,14 +4743,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for FavoritesAdd<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.kind = value.try_into()?,
-                2 => self.to = value.text(255)?,
-                3 => self.at = value.uint32()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.kind),
+                2 => Slot::Text(&mut self.to, 255),
+                3 => Slot::Uint32(&mut self.at),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4697,15 +4761,14 @@ pub mod oxi {
         pub revision: u32,
     }
 
-    impl Read<'_> for FavoritesMove {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for FavoritesMove {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.id = value.uint32()?,
-                2 => self.to_id = value.uint32()?,
-                3 => self.revision = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.id),
+                2 => Slot::Uint32(&mut self.to_id),
+                3 => Slot::Uint32(&mut self.revision),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4718,8 +4781,7 @@ pub mod oxi {
 
     impl Write for ShortcutChanged {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.revision));
-            to.number(2, u64::from(self.id));
+            to.uint32(1, self.revision).uint32(2, self.id);
         }
     }
 
@@ -4730,14 +4792,13 @@ pub mod oxi {
         pub revision: u32,
     }
 
-    impl Read<'_> for FavoritesRemove {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for FavoritesRemove {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.id = value.uint32()?,
-                2 => self.revision = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.id),
+                2 => Slot::Uint32(&mut self.revision),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4748,13 +4809,12 @@ pub mod oxi {
         pub after: u32,
     }
 
-    impl Read<'_> for MenuList {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for MenuList {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.after = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.after),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4768,14 +4828,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for MenuAdd<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.kind = value.try_into()?,
-                2 => self.to = value.text(255)?,
-                3 => self.at = value.uint32()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.kind),
+                2 => Slot::Text(&mut self.to, 255),
+                3 => Slot::Uint32(&mut self.at),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4787,15 +4846,14 @@ pub mod oxi {
         pub revision: u32,
     }
 
-    impl Read<'_> for MenuMove {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for MenuMove {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.id = value.uint32()?,
-                2 => self.to_id = value.uint32()?,
-                3 => self.revision = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.id),
+                2 => Slot::Uint32(&mut self.to_id),
+                3 => Slot::Uint32(&mut self.revision),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4806,14 +4864,13 @@ pub mod oxi {
         pub revision: u32,
     }
 
-    impl Read<'_> for MenuRemove {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for MenuRemove {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.id = value.uint32()?,
-                2 => self.revision = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.id),
+                2 => Slot::Uint32(&mut self.revision),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4823,13 +4880,12 @@ pub mod oxi {
         pub revision: u32,
     }
 
-    impl Read<'_> for MenuReset {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for MenuReset {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.revision = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.revision),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4842,8 +4898,7 @@ pub mod oxi {
 
     impl Write for MenuResetResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.revision));
-            to.text(2, self.path, 64);
+            to.uint32(1, self.revision).text(2, self.path, 64);
         }
     }
 
@@ -4860,11 +4915,11 @@ pub mod oxi {
 
     impl Write for Arrow<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.key as u64);
-            to.number(2, u64::from(self.is_held));
-            to.number(3, self.kind as u64);
-            to.text(4, self.to, 112);
-            to.number(5, u64::from(self.is_cut));
+            to.uint32(1, self.key as u32)
+                .uint32(2, u32::from(self.is_held))
+                .uint32(3, self.kind as u32)
+                .text(4, self.to, 112)
+                .uint32(5, u32::from(self.is_cut));
         }
     }
 
@@ -4915,15 +4970,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for ArrowsSet<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.key = value.try_into()?,
-                2 => self.is_held = value.number()? != 0,
-                3 => self.kind = value.try_into()?,
-                4 => self.to = value.text(255)?,
-                _ => {}
+                1 => Slot::Choice(&mut self.key),
+                2 => Slot::Bool(&mut self.is_held),
+                3 => Slot::Choice(&mut self.kind),
+                4 => Slot::Text(&mut self.to, 255),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4935,13 +4989,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for HomeOpen<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.kind = value.try_into()?,
-                2 => self.to = value.text(255)?,
-                _ => {}
+                1 => Slot::Choice(&mut self.kind),
+                2 => Slot::Text(&mut self.to, 255),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4971,12 +5024,12 @@ pub mod oxi {
 
     impl Write for App<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.id, 32);
-            to.text(2, self.name, 40);
-            to.text(3, self.version, 16);
-            to.text(4, self.path, 128);
-            to.number(5, self.kind as u64);
-            to.text(6, self.refusal, 16);
+            to.text(1, self.id, 32)
+                .text(2, self.name, 40)
+                .text(3, self.version, 16)
+                .text(4, self.path, 128)
+                .uint32(5, self.kind as u32)
+                .text(6, self.refusal, 16);
         }
     }
 
@@ -5021,14 +5074,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for AppList<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.query = value.text(32)?,
-                2 => self.of = value.try_into()?,
-                3 => self.after = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.query, 32),
+                2 => Slot::Choice(&mut self.of),
+                3 => Slot::Uint32(&mut self.after),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5044,7 +5096,7 @@ pub mod oxi {
             for item in self.apps.iter().take(4) {
                 to.message(1, item);
             }
-            to.number(2, u64::from(self.next));
+            to.uint32(2, self.next);
         }
     }
 
@@ -5055,12 +5107,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for AppFind<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.name = value.text(40)?,
-                _ => {}
+                1 => Slot::Text(&mut self.name, 40),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5078,15 +5129,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for AppStart<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.name = value.text(40)?,
-                2 => self.text = value.text(255)?,
-                3 => self.replace = value.number()? != 0,
-                4 => self.may_be_unsigned = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.name, 40),
+                2 => Slot::Text(&mut self.text, 255),
+                3 => Slot::Bool(&mut self.replace),
+                4 => Slot::Bool(&mut self.may_be_unsigned),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5114,11 +5164,11 @@ pub mod oxi {
 
     impl Write for AppStatusResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.state as u64);
-            to.text(2, self.id, 32);
-            to.text(3, self.name, 40);
-            to.number(4, u64::from(self.since_ms));
-            to.text(5, self.asks_for, 16);
+            to.uint32(1, self.state as u32).text(2, self.id, 32).text(3, self.name, 40).uint32(4, self.since_ms).text(
+                5,
+                self.asks_for,
+                16,
+            );
         }
     }
 
@@ -5158,7 +5208,7 @@ pub mod oxi {
 
     impl Write for AppExitResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.is_ended));
+            to.uint32(1, u32::from(self.is_ended));
         }
     }
 
@@ -5169,14 +5219,13 @@ pub mod oxi {
         pub value: u32,
     }
 
-    impl Read<'_> for AppSignal {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for AppSignal {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.signal = value.uint32()?,
-                2 => self.value = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.signal),
+                2 => Slot::Uint32(&mut self.value),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5187,7 +5236,7 @@ pub mod oxi {
 
     impl Write for AppSignalResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.answer));
+            to.uint32(1, self.answer);
         }
     }
 
@@ -5201,9 +5250,9 @@ pub mod oxi {
 
     impl Write for LockState {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.is_locked));
-            to.number(2, u64::from(self.has_passcode));
-            to.number(3, u64::from(self.wait_seconds));
+            to.uint32(1, u32::from(self.is_locked))
+                .uint32(2, u32::from(self.has_passcode))
+                .uint32(3, self.wait_seconds);
         }
     }
 
@@ -5215,14 +5264,13 @@ pub mod oxi {
         pub turn_off: bool,
     }
 
-    impl Read<'_> for LockNow {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for LockNow {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.keys_only = value.number()? != 0,
-                2 => self.turn_off = value.number()? != 0,
-                _ => {}
+                1 => Slot::Bool(&mut self.keys_only),
+                2 => Slot::Bool(&mut self.turn_off),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5243,13 +5291,13 @@ pub mod oxi {
 
     impl Write for Dolphin {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.level));
-            to.number(2, u64::from(self.points));
-            to.number(3, u64::from(self.points_of_level));
-            to.number(4, u64::from(self.level_takes));
-            to.number(5, u64::from(self.anger));
-            to.number(6, self.mood as u64);
-            to.number(7, u64::from(self.is_ready));
+            to.uint32(1, self.level)
+                .uint32(2, self.points)
+                .uint32(3, self.points_of_level)
+                .uint32(4, self.level_takes)
+                .uint32(5, self.anger)
+                .uint32(6, self.mood as u32)
+                .uint32(7, u32::from(self.is_ready));
             if let Some(message) = &self.today {
                 to.message(8, message);
             }
@@ -5284,14 +5332,13 @@ pub mod oxi {
         pub number: u32,
     }
 
-    impl Read<'_> for DolphinSet {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for DolphinSet {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.what = value.try_into()?,
-                2 => self.number = value.uint32()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.what),
+                2 => Slot::Uint32(&mut self.number),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5340,9 +5387,7 @@ pub mod oxi {
 
     impl Write for Crash<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.number));
-            to.text(2, self.date, 20);
-            to.text(3, self.path, 64);
+            to.uint32(1, self.number).text(2, self.date, 20).text(3, self.path, 64);
         }
     }
 
@@ -5353,13 +5398,12 @@ pub mod oxi {
         pub after: u32,
     }
 
-    impl Read<'_> for CrashList {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for CrashList {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.after = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.after),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5375,7 +5419,7 @@ pub mod oxi {
             for item in self.crashes.iter().take(6) {
                 to.message(1, item);
             }
-            to.number(2, u64::from(self.next));
+            to.uint32(2, self.next);
         }
     }
 
@@ -5385,13 +5429,12 @@ pub mod oxi {
         pub number: u32,
     }
 
-    impl Read<'_> for CrashRead {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for CrashRead {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.number = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.number),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5419,13 +5462,12 @@ pub mod oxi {
         pub number: u32,
     }
 
-    impl Read<'_> for CrashDelete {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for CrashDelete {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.number = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.number),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5437,7 +5479,7 @@ pub mod oxi {
 
     impl Write for CrashDeleteResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.trash));
+            to.uint32(1, self.trash);
         }
     }
 
@@ -5455,13 +5497,13 @@ pub mod oxi {
 
     impl Write for DolphinToday {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.radio));
-            to.number(2, u64::from(self.rfid));
-            to.number(3, u64::from(self.nfc));
-            to.number(4, u64::from(self.infrared));
-            to.number(5, u64::from(self.contact_key));
-            to.number(6, u64::from(self.script));
-            to.number(7, u64::from(self.other));
+            to.uint32(1, self.radio)
+                .uint32(2, self.rfid)
+                .uint32(3, self.nfc)
+                .uint32(4, self.infrared)
+                .uint32(5, self.contact_key)
+                .uint32(6, self.script)
+                .uint32(7, self.other);
         }
     }
 
@@ -5474,8 +5516,7 @@ pub mod oxi {
 
     impl Write for NoticeListResultWaiting<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.name, 32);
-            to.number(2, u64::from(self.since_ms));
+            to.text(1, self.name, 32).uint32(2, self.since_ms);
         }
     }
 
@@ -5488,8 +5529,7 @@ pub mod oxi {
 
     impl Write for CrashReadResultFact<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.name, 24);
-            to.text(2, self.value, 64);
+            to.text(1, self.name, 24).text(2, self.value, 64);
         }
     }
 
@@ -5508,9 +5548,7 @@ pub mod oxi {
 
     impl Write for InfraredSignals<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.rows, 400);
-            to.number(2, u64::from(self.next));
-            to.number(3, u64::from(self.revision));
+            to.text(1, self.rows, 400).uint32(2, self.next).uint32(3, self.revision);
         }
     }
 
@@ -5521,13 +5559,12 @@ pub mod oxi {
         pub from: u32,
     }
 
-    impl Read<'_> for InfraredLibraries {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for InfraredLibraries {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.from = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.from),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5541,8 +5578,7 @@ pub mod oxi {
 
     impl Write for InfraredLibrariesResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.rows, 400);
-            to.number(2, u64::from(self.next));
+            to.text(1, self.rows, 400).uint32(2, self.next);
         }
     }
 
@@ -5556,14 +5592,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for InfraredFacts<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.button = value.text(32)?,
-                3 => self.from = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.button, 32),
+                3 => Slot::Uint32(&mut self.from),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5590,20 +5625,19 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for InfraredSend<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.protocol = value.text(32)?,
-                2 => self.address = value.uint32()?,
-                3 => self.command = value.uint32()?,
-                4 => self.times = value.uint32()?,
-                5 => self.hold = value.uint32()?,
-                6 => self.timings = value.text(900)?,
-                7 => self.carrier = value.uint32()?,
-                8 => self.duty = value.uint32()?,
-                9 => self.timings_file = value.text(64)?,
-                _ => {}
+                1 => Slot::Text(&mut self.protocol, 32),
+                2 => Slot::Uint32(&mut self.address),
+                3 => Slot::Uint32(&mut self.command),
+                4 => Slot::Uint32(&mut self.times),
+                5 => Slot::Uint32(&mut self.hold),
+                6 => Slot::Text(&mut self.timings, 900),
+                7 => Slot::Uint32(&mut self.carrier),
+                8 => Slot::Uint32(&mut self.duty),
+                9 => Slot::Text(&mut self.timings_file, 64),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5614,7 +5648,7 @@ pub mod oxi {
 
     impl Write for InfraredSendResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.sent));
+            to.uint32(1, self.sent);
         }
     }
 
@@ -5630,15 +5664,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for InfraredTry<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.button = value.text(32)?,
-                3 => self.from = value.uint32()?,
-                4 => self.to = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.button, 32),
+                3 => Slot::Uint32(&mut self.from),
+                4 => Slot::Uint32(&mut self.to),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5650,7 +5683,7 @@ pub mod oxi {
 
     impl Write for InfraredTryResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.last));
+            to.uint32(1, self.last);
         }
     }
 
@@ -5662,14 +5695,13 @@ pub mod oxi {
         pub hear_as: InfraredListenHearAs,
     }
 
-    impl Read<'_> for InfraredListen {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for InfraredListen {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.count = value.uint32()?,
-                2 => self.hear_as = value.try_into()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.count),
+                2 => Slot::Choice(&mut self.hear_as),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5721,22 +5753,21 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for InfraredSave<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.button = value.text(64)?,
-                3 => self.protocol = value.text(32)?,
-                4 => self.address = value.uint32()?,
-                5 => self.command = value.uint32()?,
-                6 => self.timings = value.text(600)?,
-                7 => self.carrier = value.uint32()?,
-                8 => self.duty = value.uint32()?,
-                9 => self.position = value.uint32()?,
-                10 => self.is_numbered = value.number()? != 0,
-                11 => self.timings_file = value.text(64)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.button, 64),
+                3 => Slot::Text(&mut self.protocol, 32),
+                4 => Slot::Uint32(&mut self.address),
+                5 => Slot::Uint32(&mut self.command),
+                6 => Slot::Text(&mut self.timings, 600),
+                7 => Slot::Uint32(&mut self.carrier),
+                8 => Slot::Uint32(&mut self.duty),
+                9 => Slot::Uint32(&mut self.position),
+                10 => Slot::Bool(&mut self.is_numbered),
+                11 => Slot::Text(&mut self.timings_file, 64),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5750,8 +5781,7 @@ pub mod oxi {
 
     impl Write for InfraredSaveResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.button, 80);
-            to.number(2, u64::from(self.position));
+            to.text(1, self.button, 80).uint32(2, self.position);
         }
     }
 
@@ -5780,24 +5810,23 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for InfraredEdit<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.button = value.text(32)?,
-                3 => self.change = value.try_into()?,
-                4 => self.name = value.text(64)?,
-                5 => self.position = value.uint32()?,
-                6 => self.carrier = value.uint32()?,
-                7 => self.revision = value.uint32()?,
-                8 => self.new_protocol = value.text(32)?,
-                9 => self.new_address = value.uint32()?,
-                10 => self.new_command = value.uint32()?,
-                11 => self.new_timings = value.text(600)?,
-                12 => self.duty = value.uint32()?,
-                13 => self.new_timings_file = value.text(64)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.button, 32),
+                3 => Slot::Choice(&mut self.change),
+                4 => Slot::Text(&mut self.name, 64),
+                5 => Slot::Uint32(&mut self.position),
+                6 => Slot::Uint32(&mut self.carrier),
+                7 => Slot::Uint32(&mut self.revision),
+                8 => Slot::Text(&mut self.new_protocol, 32),
+                9 => Slot::Uint32(&mut self.new_address),
+                10 => Slot::Uint32(&mut self.new_command),
+                11 => Slot::Text(&mut self.new_timings, 600),
+                12 => Slot::Uint32(&mut self.duty),
+                13 => Slot::Text(&mut self.new_timings_file, 64),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5854,14 +5883,14 @@ pub mod oxi {
 
     impl Write for LoginResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.state as u64);
-            to.number(2, self.trouble as u64);
-            to.number(3, self.wants as u64);
-            to.text(4, self.site, 32);
-            to.number(5, u64::from(self.asked_ago_ms));
-            to.number(6, u64::from(self.logins));
-            to.number(7, self.certificate as u64);
-            to.text(8, self.certificate_until, 10);
+            to.uint32(1, self.state as u32)
+                .uint32(2, self.trouble as u32)
+                .uint32(3, self.wants as u32)
+                .text(4, self.site, 32)
+                .uint32(5, self.asked_ago_ms)
+                .uint32(6, self.logins)
+                .uint32(7, self.certificate as u32)
+                .text(8, self.certificate_until, 10);
         }
     }
 
@@ -6000,12 +6029,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for LookThemes<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.after = value.text(64)?,
-                _ => {}
+                1 => Slot::Text(&mut self.after, 64),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6025,7 +6053,7 @@ pub mod oxi {
             for item in self.themes.iter().take(8) {
                 to.message(2, item);
             }
-            to.number(3, u64::from(self.has_more));
+            to.uint32(3, u32::from(self.has_more));
         }
     }
 
@@ -6037,12 +6065,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for LookCheck<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.name = value.text(64)?,
-                _ => {}
+                1 => Slot::Text(&mut self.name, 64),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6068,11 +6095,11 @@ pub mod oxi {
             for item in self.left.iter().take(8) {
                 to.message(2, item);
             }
-            to.number(3, u64::from(self.left_out));
-            to.number(4, u64::from(self.unused));
-            to.number(5, u64::from(self.letters));
-            to.number(6, u64::from(self.icons));
-            to.number(7, u64::from(self.animations));
+            to.uint32(3, self.left_out)
+                .uint32(4, self.unused)
+                .uint32(5, self.letters)
+                .uint32(6, self.icons)
+                .uint32(7, self.animations);
         }
     }
 
@@ -6116,12 +6143,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for LookUse<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.name = value.text(64)?,
-                _ => {}
+                1 => Slot::Text(&mut self.name, 64),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6155,11 +6181,11 @@ pub mod oxi {
 
     impl Write for LookThemesResultTheme {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.is_in_use));
-            to.number(2, u64::from(self.is_prepared));
-            to.number(3, u64::from(self.letters));
-            to.number(4, u64::from(self.icons));
-            to.number(5, u64::from(self.animations));
+            to.uint32(1, u32::from(self.is_in_use))
+                .uint32(2, u32::from(self.is_prepared))
+                .uint32(3, self.letters)
+                .uint32(4, self.icons)
+                .uint32(5, self.animations);
         }
     }
 
@@ -6170,7 +6196,7 @@ pub mod oxi {
 
     impl Write for LookCheckResultLeft {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.why as u64);
+            to.uint32(1, self.why as u32);
         }
     }
 
@@ -6183,13 +6209,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for NfcUndo<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.revision = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Uint32(&mut self.revision),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6219,15 +6244,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for NfcEdit<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.revision = value.uint32()?,
-                3 => self.answers = value.bytes(3)?,
-                4 => self.any_password = value.try_into()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Uint32(&mut self.revision),
+                3 => Slot::Bytes(&mut self.answers, 3),
+                4 => Slot::Choice(&mut self.any_password),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6262,8 +6286,7 @@ pub mod oxi {
 
     impl Write for NfcLogResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.frames));
-            to.text(2, self.log, 640);
+            to.uint32(1, self.frames).text(2, self.log, 640);
         }
     }
 
@@ -6280,15 +6303,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for NfcOpen<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.method = value.try_into()?,
-                3 => self.password = value.bytes(16)?,
-                4 => self.may_lock = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Choice(&mut self.method),
+                3 => Slot::Bytes(&mut self.password, 16),
+                4 => Slot::Bool(&mut self.may_lock),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6331,12 +6353,12 @@ pub mod oxi {
 
     impl Write for NfcOpenResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.end as u64);
-            to.bytes(2, self.uid);
-            to.number(3, u64::from(self.read));
-            to.number(4, u64::from(self.total));
-            to.bytes(5, self.password);
-            to.number(6, u64::from(self.tries));
+            to.uint32(1, self.end as u32)
+                .bytes(2, self.uid)
+                .uint32(3, self.read)
+                .uint32(4, self.total)
+                .bytes(5, self.password)
+                .uint32(6, self.tries);
         }
     }
 
@@ -6388,13 +6410,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for NfcListen<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.seconds = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Uint32(&mut self.seconds),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6416,13 +6437,12 @@ pub mod oxi {
         pub seconds: u32,
     }
 
-    impl Read<'_> for NfcScan {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for NfcScan {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.seconds = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.seconds),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6435,8 +6455,7 @@ pub mod oxi {
 
     impl Write for NfcScanResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.speaks, 320);
-            to.number(2, self.end as u64);
+            to.text(1, self.speaks, 320).uint32(2, self.end as u32);
         }
     }
 
@@ -6477,15 +6496,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for NfcSend<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.commands = value.text(540)?,
-                2 => self.how = value.try_into()?,
-                3 => self.wait_ms = value.uint32()?,
-                4 => self.has_no_checksum = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.commands, 540),
+                2 => Slot::Choice(&mut self.how),
+                3 => Slot::Uint32(&mut self.wait_ms),
+                4 => Slot::Bool(&mut self.has_no_checksum),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6535,11 +6553,11 @@ pub mod oxi {
 
     impl Write for NfcSendResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.stop as u64);
-            to.bytes(2, self.uid);
-            to.text(3, self.answers, 640);
-            to.number(4, u64::from(self.answered));
-            to.number(5, u64::from(self.total));
+            to.uint32(1, self.stop as u32)
+                .bytes(2, self.uid)
+                .text(3, self.answers, 640)
+                .uint32(4, self.answered)
+                .uint32(5, self.total);
         }
     }
 
@@ -6582,13 +6600,12 @@ pub mod oxi {
         pub page: u32,
     }
 
-    impl Read<'_> for PageRead {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for PageRead {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.page = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.page),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6606,16 +6623,15 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for PageWrite<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.page = value.uint32()?,
-                2 => self.contents = value.bytes(4)?,
-                3 => self.password = value.bytes(4)?,
-                4 => self.for_good = value.number()? != 0,
-                5 => self.over = value.bytes(16)?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.page),
+                2 => Slot::Bytes(&mut self.contents, 4),
+                3 => Slot::Bytes(&mut self.password, 4),
+                4 => Slot::Bool(&mut self.for_good),
+                5 => Slot::Bytes(&mut self.over, 16),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6630,10 +6646,7 @@ pub mod oxi {
 
     impl Write for PageResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.end as u64);
-            to.number(2, self.why as u64);
-            to.bytes(3, self.uid);
-            to.bytes(4, self.contents);
+            to.uint32(1, self.end as u32).uint32(2, self.why as u32).bytes(3, self.uid).bytes(4, self.contents);
         }
     }
 
@@ -6720,10 +6733,10 @@ pub mod oxi {
 
     impl Write for NfcKindsResultKind<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.name, 32);
-            to.number(2, u64::from(self.number));
-            to.number(3, u64::from(self.memory));
-            to.number(4, u64::from(self.can_be_copied));
+            to.text(1, self.name, 32)
+                .uint32(2, self.number)
+                .uint32(3, self.memory)
+                .uint32(4, u32::from(self.can_be_copied));
         }
     }
 
@@ -6742,9 +6755,7 @@ pub mod oxi {
             for item in self.holes.iter().take(20) {
                 to.message(1, item);
             }
-            to.number(2, self.last_fault as u64);
-            to.text(3, self.used_by, 32);
-            to.text(4, self.names, 224);
+            to.uint32(2, self.last_fault as u32).text(3, self.used_by, 32).text(4, self.names, 224);
         }
     }
 
@@ -6801,17 +6812,16 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for PinsSet<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.high = value.text(40)?,
-                2 => self.low = value.text(40)?,
-                3 => self.wave = value.uint32()?,
-                4 => self.hertz = value.uint32()?,
-                5 => self.pulse = value.uint32()?,
-                6 => self.for_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.high, 40),
+                2 => Slot::Text(&mut self.low, 40),
+                3 => Slot::Uint32(&mut self.wave),
+                4 => Slot::Uint32(&mut self.hertz),
+                5 => Slot::Uint32(&mut self.pulse),
+                6 => Slot::Uint32(&mut self.for_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6823,7 +6833,7 @@ pub mod oxi {
 
     impl Write for PinsSetResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.shorted));
+            to.uint32(1, self.shorted);
         }
     }
 
@@ -6834,14 +6844,13 @@ pub mod oxi {
         pub rail: PinsPowerRail,
     }
 
-    impl Read<'_> for PinsPower {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for PinsPower {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.is_on = value.number()? != 0,
-                2 => self.rail = value.try_into()?,
-                _ => {}
+                1 => Slot::Bool(&mut self.is_on),
+                2 => Slot::Choice(&mut self.rail),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6876,9 +6885,7 @@ pub mod oxi {
 
     impl Write for PinsPowerResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.is_on));
-            to.number(2, self.fault as u64);
-            to.number(3, u64::from(self.millivolts));
+            to.uint32(1, u32::from(self.is_on)).uint32(2, self.fault as u32).uint32(3, self.millivolts);
         }
     }
 
@@ -6917,15 +6924,14 @@ pub mod oxi {
         pub for_ms: u32,
     }
 
-    impl Read<'_> for PinsWatch {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for PinsWatch {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.pin = value.uint32()?,
-                2 => self.pull = value.try_into()?,
-                3 => self.for_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.pin),
+                2 => Slot::Choice(&mut self.pull),
+                3 => Slot::Uint32(&mut self.for_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6962,9 +6968,7 @@ pub mod oxi {
 
     impl Write for PinsWatchResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.is_high));
-            to.number(2, u64::from(self.changes));
-            to.number(3, u64::from(self.millivolts));
+            to.uint32(1, u32::from(self.is_high)).uint32(2, self.changes).uint32(3, self.millivolts);
             for item in self.stays.iter().take(64) {
                 to.message(4, item);
             }
@@ -6983,17 +6987,16 @@ pub mod oxi {
         pub for_ms: u32,
     }
 
-    impl Read<'_> for SerialOpen {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for SerialOpen {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.port = value.try_into()?,
-                2 => self.speed = value.uint32()?,
-                3 => self.format = value.try_into()?,
-                4 => self.lines = value.try_into()?,
-                5 => self.for_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.port),
+                2 => Slot::Uint32(&mut self.speed),
+                3 => Slot::Choice(&mut self.format),
+                4 => Slot::Choice(&mut self.lines),
+                5 => Slot::Uint32(&mut self.for_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -7085,10 +7088,7 @@ pub mod oxi {
 
     impl Write for SerialOpenResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.to_pin));
-            to.number(2, u64::from(self.from_pin));
-            to.number(3, u64::from(self.lost));
-            to.number(4, u64::from(self.is_open));
+            to.uint32(1, self.to_pin).uint32(2, self.from_pin).uint32(3, self.lost).uint32(4, u32::from(self.is_open));
         }
     }
 
@@ -7117,21 +7117,20 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SerialWrite<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.data = value.bytes(512)?,
-                2 => self.port = value.try_into()?,
-                3 => self.speed = value.uint32()?,
-                4 => self.format = value.try_into()?,
-                5 => self.for_ms = value.uint32()?,
-                6 => self.quiet_ms = value.uint32()?,
-                7 => self.direction = value.try_into()?,
-                8 => self.lines = value.try_into()?,
-                9 => self.steps = value.text(64)?,
-                10 => self.is_inverted = value.number()? != 0,
-                _ => {}
+                1 => Slot::Bytes(&mut self.data, 512),
+                2 => Slot::Choice(&mut self.port),
+                3 => Slot::Uint32(&mut self.speed),
+                4 => Slot::Choice(&mut self.format),
+                5 => Slot::Uint32(&mut self.for_ms),
+                6 => Slot::Uint32(&mut self.quiet_ms),
+                7 => Slot::Choice(&mut self.direction),
+                8 => Slot::Choice(&mut self.lines),
+                9 => Slot::Text(&mut self.steps, 64),
+                10 => Slot::Bool(&mut self.is_inverted),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -7171,10 +7170,7 @@ pub mod oxi {
 
     impl Write for SerialWriteResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.written));
-            to.bytes(2, self.data);
-            to.number(3, u64::from(self.broken));
-            to.number(4, u64::from(self.lost));
+            to.uint32(1, self.written).bytes(2, self.data).uint32(3, self.broken).uint32(4, self.lost);
         }
     }
 
@@ -7192,17 +7188,16 @@ pub mod oxi {
         pub quiet_ms: u32,
     }
 
-    impl Read<'_> for SerialRead {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for SerialRead {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.port = value.try_into()?,
-                2 => self.speed = value.uint32()?,
-                3 => self.format = value.try_into()?,
-                4 => self.for_ms = value.uint32()?,
-                5 => self.quiet_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.port),
+                2 => Slot::Uint32(&mut self.speed),
+                3 => Slot::Choice(&mut self.format),
+                4 => Slot::Uint32(&mut self.for_ms),
+                5 => Slot::Uint32(&mut self.quiet_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -7218,9 +7213,7 @@ pub mod oxi {
 
     impl Write for SerialReadResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.bytes(1, self.data);
-            to.number(2, u64::from(self.broken));
-            to.number(3, u64::from(self.lost));
+            to.bytes(1, self.data).uint32(2, self.broken).uint32(3, self.lost);
         }
     }
 
@@ -7231,12 +7224,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SerialPass<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.data = value.bytes(64)?,
-                _ => {}
+                1 => Slot::Bytes(&mut self.data, 64),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -7248,7 +7240,7 @@ pub mod oxi {
 
     impl Write for SerialPassResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.job));
+            to.uint32(1, self.job);
         }
     }
 
@@ -7264,9 +7256,7 @@ pub mod oxi {
 
     impl Write for ChipsFindResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.count));
-            to.text(2, self.addresses, 192);
-            to.number(3, u64::from(self.lines_are_low));
+            to.uint32(1, self.count).text(2, self.addresses, 192).uint32(3, u32::from(self.lines_are_low));
         }
     }
 
@@ -7283,16 +7273,15 @@ pub mod oxi {
         pub count: u32,
     }
 
-    impl Read<'_> for ChipsRead {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for ChipsRead {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.address = value.uint32()?,
-                2 => self.register = value.uint32()?,
-                3 => self.register_bytes = value.uint32()?,
-                4 => self.count = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.address),
+                2 => Slot::Uint32(&mut self.register),
+                3 => Slot::Uint32(&mut self.register_bytes),
+                4 => Slot::Uint32(&mut self.count),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -7305,8 +7294,7 @@ pub mod oxi {
 
     impl Write for ChipsReadResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.bytes(1, self.data);
-            to.text(2, self.maybe, 32);
+            to.bytes(1, self.data).text(2, self.maybe, 32);
         }
     }
 
@@ -7322,15 +7310,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for ChipsWrite<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.address = value.uint32()?,
-                2 => self.register = value.uint32()?,
-                3 => self.register_bytes = value.uint32()?,
-                4 => self.data = value.bytes(256)?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.address),
+                2 => Slot::Uint32(&mut self.register),
+                3 => Slot::Uint32(&mut self.register_bytes),
+                4 => Slot::Bytes(&mut self.data, 256),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -7341,7 +7328,7 @@ pub mod oxi {
 
     impl Write for ChipsWriteResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.written));
+            to.uint32(1, self.written);
         }
     }
 
@@ -7365,15 +7352,15 @@ pub mod oxi {
 
     impl Write for SfpReadResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.maker, 16);
-            to.text(2, self.part, 16);
-            to.text(3, self.serial_number, 16);
-            to.text(4, self.made_on, 6);
-            to.text(5, self.connector, 24);
-            to.number(6, u64::from(self.is_right));
-            to.text(7, self.measured, 64);
-            to.bytes(8, self.raw);
-            to.text(9, self.facts, 512);
+            to.text(1, self.maker, 16)
+                .text(2, self.part, 16)
+                .text(3, self.serial_number, 16)
+                .text(4, self.made_on, 6)
+                .text(5, self.connector, 24)
+                .uint32(6, u32::from(self.is_right))
+                .text(7, self.measured, 64)
+                .bytes(8, self.raw)
+                .text(9, self.facts, 512);
         }
     }
 
@@ -7384,13 +7371,12 @@ pub mod oxi {
         pub count: u32,
     }
 
-    impl Read<'_> for DoorRead {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for DoorRead {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.count = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.count),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -7410,13 +7396,13 @@ pub mod oxi {
 
     impl Write for DoorReadResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.code, 16);
-            to.number(2, u64::from(self.bits));
-            to.number(3, self.way as u64);
-            to.number(4, self.check as u64);
-            to.number(5, u64::from(self.facility));
-            to.number(6, u64::from(self.card));
-            to.text(7, self.all, 336);
+            to.text(1, self.code, 16)
+                .uint32(2, self.bits)
+                .uint32(3, self.way as u32)
+                .uint32(4, self.check as u32)
+                .uint32(5, self.facility)
+                .uint32(6, self.card)
+                .text(7, self.all, 336);
         }
     }
 
@@ -7476,12 +7462,12 @@ pub mod oxi {
 
     impl Write for ModulesLookResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.is_connected));
-            to.number(2, self.listens as u64);
-            to.number(3, u64::from(self.speed));
-            to.number(4, u64::from(self.connected_for_s));
-            to.number(5, self.last_end as u64);
-            to.number(6, self.last_fault as u64);
+            to.uint32(1, u32::from(self.is_connected))
+                .uint32(2, self.listens as u32)
+                .uint32(3, self.speed)
+                .uint32(4, self.connected_for_s)
+                .uint32(5, self.last_end as u32)
+                .uint32(6, self.last_fault as u32);
         }
     }
 
@@ -7548,11 +7534,11 @@ pub mod oxi {
 
     impl Write for PinsLookResultHole {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.number));
-            to.number(2, self.does as u64);
-            to.number(3, u64::from(self.can_control));
-            to.number(4, u64::from(self.can_measure));
-            to.number(5, u64::from(self.can_make_a_wave));
+            to.uint32(1, self.number)
+                .uint32(2, self.does as u32)
+                .uint32(3, u32::from(self.can_control))
+                .uint32(4, u32::from(self.can_measure))
+                .uint32(5, u32::from(self.can_make_a_wave));
         }
     }
 
@@ -7564,7 +7550,7 @@ pub mod oxi {
 
     impl Write for PinsWatchResultStay {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.us));
+            to.uint32(1, self.us);
         }
     }
 
@@ -7578,8 +7564,7 @@ pub mod oxi {
 
     impl Write for Text<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.text, 64);
-            to.number(2, u64::from(self.is_from_outside));
+            to.text(1, self.text, 64).uint32(2, u32::from(self.is_from_outside));
         }
     }
 
@@ -7625,11 +7610,11 @@ pub mod oxi {
 
     impl Write for Screen<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.revision));
-            to.text(2, self.name, 32);
-            to.number(3, self.kind as u64);
-            to.number(4, self.says as u64);
-            to.number(5, u64::from(self.is_locked));
+            to.uint32(1, self.revision)
+                .text(2, self.name, 32)
+                .uint32(3, self.kind as u32)
+                .uint32(4, self.says as u32)
+                .uint32(5, u32::from(self.is_locked));
             if let Some(message) = &self.title {
                 to.message(6, message);
             }
@@ -7723,13 +7708,12 @@ pub mod oxi {
         pub first: u32,
     }
 
-    impl Read<'_> for ScreenLook {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for ScreenLook {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.first = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.first),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -7743,9 +7727,7 @@ pub mod oxi {
 
     impl Write for ScreenImageResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.revision));
-            to.number(2, self.turn as u64);
-            to.bytes(3, self.picture);
+            to.uint32(1, self.revision).uint32(2, self.turn as u32).bytes(3, self.picture);
         }
     }
 
@@ -7780,14 +7762,13 @@ pub mod oxi {
         pub node: u32,
     }
 
-    impl Read<'_> for ScreenChoose {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for ScreenChoose {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.revision = value.uint32()?,
-                2 => self.node = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.revision),
+                2 => Slot::Uint32(&mut self.node),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -7800,15 +7781,14 @@ pub mod oxi {
         pub is_held: bool,
     }
 
-    impl Read<'_> for ScreenPress {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for ScreenPress {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.revision = value.uint32()?,
-                2 => self.key = value.try_into()?,
-                3 => self.is_held = value.number()? != 0,
-                _ => {}
+                1 => Slot::Uint32(&mut self.revision),
+                2 => Slot::Choice(&mut self.key),
+                3 => Slot::Bool(&mut self.is_held),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -7850,14 +7830,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for ScreenType<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.revision = value.uint32()?,
-                2 => self.text = value.text(255)?,
-                3 => self.is_instead = value.number()? != 0,
-                _ => {}
+                1 => Slot::Uint32(&mut self.revision),
+                2 => Slot::Text(&mut self.text, 255),
+                3 => Slot::Bool(&mut self.is_instead),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -7871,9 +7850,7 @@ pub mod oxi {
 
     impl Write for ScreenAction<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.label, 32);
-            to.number(2, u64::from(self.is_held));
-            to.number(3, u64::from(self.sends));
+            to.text(1, self.label, 32).uint32(2, u32::from(self.is_held)).uint32(3, u32::from(self.sends));
         }
     }
 
@@ -7891,16 +7868,15 @@ pub mod oxi {
 
     impl Write for ScreenRow<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.node));
+            to.uint32(1, self.node);
             if let Some(message) = &self.text {
                 to.message(2, message);
             }
-            to.text(3, self.value, 32);
-            to.number(4, u64::from(self.is_selected));
+            to.text(3, self.value, 32).uint32(4, u32::from(self.is_selected));
             if let Some(message) = &self.ok {
                 to.message(5, message);
             }
-            to.number(6, u64::from(self.is_coming));
+            to.uint32(6, u32::from(self.is_coming));
         }
     }
 
@@ -7914,8 +7890,7 @@ pub mod oxi {
 
     impl Write for ScreenRows<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.count));
-            to.number(2, u64::from(self.first));
+            to.uint32(1, self.count).uint32(2, self.first);
             for item in self.rows.iter().take(5) {
                 to.message(3, item);
             }
@@ -7938,10 +7913,7 @@ pub mod oxi {
             for item in self.lines.iter().take(10) {
                 to.message(1, item);
             }
-            to.number(2, u64::from(self.count));
-            to.number(3, u64::from(self.first));
-            to.number(4, u64::from(self.bytes_before));
-            to.number(5, u64::from(self.bytes_after));
+            to.uint32(2, self.count).uint32(3, self.first).uint32(4, self.bytes_before).uint32(5, self.bytes_after);
         }
     }
 
@@ -7954,13 +7926,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for ScriptRun<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.anyway = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Bool(&mut self.anyway),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -7975,9 +7946,7 @@ pub mod oxi {
 
     impl Write for ScriptRunResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.end as u64);
-            to.number(2, u64::from(self.line));
-            to.text(3, self.about, 64);
+            to.uint32(1, self.end as u32).uint32(2, self.line).text(3, self.about, 64);
         }
     }
 
@@ -8021,12 +7990,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for ScriptGoOn<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8040,13 +8008,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for ScriptList<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.folder = value.text(96)?,
-                2 => self.after = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.folder, 96),
+                2 => Slot::Uint32(&mut self.after),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8062,9 +8029,7 @@ pub mod oxi {
 
     impl Write for ScriptListResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.paths, 400);
-            to.number(2, u64::from(self.next));
-            to.text(3, self.paused, 96);
+            to.text(1, self.paths, 400).uint32(2, self.next).text(3, self.paused, 96);
         }
     }
 
@@ -8075,12 +8040,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for ScriptCheck<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8106,18 +8070,18 @@ pub mod oxi {
 
     impl Write for ScriptCheckResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.types));
-            to.number(2, u64::from(self.transmits));
-            to.number(3, u64::from(self.sends_bluetooth));
-            to.number(4, u64::from(self.gives_power));
-            to.number(5, u64::from(self.changes_files));
-            to.number(6, u64::from(self.shows_drive));
-            to.number(7, u64::from(self.uses_pins));
-            to.number(8, u64::from(self.has_more));
-            to.number(9, u64::from(self.is_paused));
-            to.number(10, u64::from(self.is_checked));
-            to.number(11, u64::from(self.line));
-            to.text(12, self.about, 64);
+            to.uint32(1, u32::from(self.types))
+                .uint32(2, u32::from(self.transmits))
+                .uint32(3, u32::from(self.sends_bluetooth))
+                .uint32(4, u32::from(self.gives_power))
+                .uint32(5, u32::from(self.changes_files))
+                .uint32(6, u32::from(self.shows_drive))
+                .uint32(7, u32::from(self.uses_pins))
+                .uint32(8, u32::from(self.has_more))
+                .uint32(9, u32::from(self.is_paused))
+                .uint32(10, u32::from(self.is_checked))
+                .uint32(11, self.line)
+                .text(12, self.about, 64);
         }
     }
 
@@ -8134,12 +8098,12 @@ pub mod oxi {
 
     impl Write for ScriptOutputResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.path, 255);
-            to.number(2, self.end as u64);
-            to.number(3, u64::from(self.line));
-            to.text(4, self.about, 64);
-            to.text(5, self.printed, 512);
-            to.number(6, u64::from(self.from));
+            to.text(1, self.path, 255)
+                .uint32(2, self.end as u32)
+                .uint32(3, self.line)
+                .text(4, self.about, 64)
+                .text(5, self.printed, 512)
+                .uint32(6, self.from);
         }
     }
 
@@ -8150,12 +8114,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for ScriptTry<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.line = value.text(64)?,
-                _ => {}
+                1 => Slot::Text(&mut self.line, 64),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8169,9 +8132,7 @@ pub mod oxi {
 
     impl Write for ScriptTryResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.end as u64);
-            to.text(2, self.about, 64);
-            to.text(3, self.printed, 512);
+            to.uint32(1, self.end as u32).text(2, self.about, 64).text(3, self.printed, 512);
         }
     }
 
@@ -8188,15 +8149,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SignalSend<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.button = value.text(32)?,
-                3 => self.times = value.uint32()?,
-                4 => self.is_held = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.button, 32),
+                3 => Slot::Uint32(&mut self.times),
+                4 => Slot::Bool(&mut self.is_held),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8207,7 +8167,7 @@ pub mod oxi {
 
     impl Write for SignalSendResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.sent));
+            to.uint32(1, self.sent);
         }
     }
 
@@ -8247,25 +8207,24 @@ pub mod oxi {
 
     impl Write for SubghzSignal<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.protocol, 32);
-            to.number(2, u64::from(self.bits));
-            to.bytes(3, self.key);
-            to.number(4, u64::from(self.frequency));
-            to.text(5, self.modulation, 16);
-            to.number(6, u64::from(self.pulse));
-            to.text(7, self.maker, 31);
-            to.number(8, u64::from(self.serial));
-            to.number(9, u64::from(self.button));
-            to.number(10, u64::from(self.is_rolling));
-            to.number(11, u64::from(self.has_counter));
-            to.number(12, u64::from(self.counter));
-            to.number(13, u64::from(self.milliseconds));
-            to.number(14, u64::from(self.pulses));
+            to.text(1, self.protocol, 32)
+                .uint32(2, self.bits)
+                .bytes(3, self.key)
+                .uint32(4, self.frequency)
+                .text(5, self.modulation, 16)
+                .uint32(6, self.pulse)
+                .text(7, self.maker, 31)
+                .uint32(8, self.serial)
+                .uint32(9, self.button)
+                .uint32(10, u32::from(self.is_rolling))
+                .uint32(11, u32::from(self.has_counter))
+                .uint32(12, self.counter)
+                .uint32(13, self.milliseconds)
+                .uint32(14, self.pulses);
             if let Some(message) = &self.place {
                 to.message(15, message);
             }
-            to.number(16, u64::from(self.mode));
-            to.optional(17, self.seed);
+            to.uint32(16, self.mode).optional(17, self.seed);
         }
     }
 
@@ -8319,14 +8278,14 @@ pub mod oxi {
             if let Some(message) = &self.temperature {
                 to.message(1, message);
             }
-            to.optional(2, self.humidity);
-            to.optional(3, self.channel);
-            to.number(4, u64::from(self.has_low_battery));
-            to.number(5, u64::from(self.is_pressed));
-            to.number(6, u64::from(self.id));
-            to.optional(7, self.wind);
-            to.optional(8, self.wind_from);
-            to.number(9, u64::from(self.is_wrong));
+            to.optional(2, self.humidity)
+                .optional(3, self.channel)
+                .uint32(4, u32::from(self.has_low_battery))
+                .uint32(5, u32::from(self.is_pressed))
+                .uint32(6, self.id)
+                .optional(7, self.wind)
+                .optional(8, self.wind_from)
+                .uint32(9, u32::from(self.is_wrong));
         }
     }
 
@@ -8353,11 +8312,11 @@ pub mod oxi {
 
     impl Write for SubghzTire {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.pressure));
+            to.uint32(1, self.pressure);
             if let Some(message) = &self.temperature {
                 to.message(2, message);
             }
-            to.number(3, u64::from(self.id));
+            to.uint32(3, self.id);
         }
     }
 
@@ -8379,12 +8338,12 @@ pub mod oxi {
 
     impl Write for SubghzPage<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.address));
-            to.number(2, u64::from(self.speed));
-            to.text(3, self.function, 1);
-            to.text(4, self.text, 256);
-            to.number(5, u64::from(self.is_cut));
-            to.number(6, u64::from(self.is_damaged));
+            to.uint32(1, self.address)
+                .uint32(2, self.speed)
+                .text(3, self.function, 1)
+                .text(4, self.text, 256)
+                .uint32(5, u32::from(self.is_cut))
+                .uint32(6, u32::from(self.is_damaged));
         }
     }
 
@@ -8401,10 +8360,10 @@ pub mod oxi {
 
     impl Write for SubghzPlace {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.latitude));
-            to.number(2, u64::from(self.is_south));
-            to.number(3, u64::from(self.longitude));
-            to.number(4, u64::from(self.is_west));
+            to.uint32(1, self.latitude)
+                .uint32(2, u32::from(self.is_south))
+                .uint32(3, self.longitude)
+                .uint32(4, u32::from(self.is_west));
         }
     }
 
@@ -8420,14 +8379,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SubghzListen<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.frequency = value.uint32()?,
-                2 => self.modulation = value.text(31)?,
-                3 => self.takes_sensors = value.number()? != 0,
-                _ => {}
+                1 => Slot::Uint32(&mut self.frequency),
+                2 => Slot::Text(&mut self.modulation, 31),
+                3 => Slot::Bool(&mut self.takes_sensors),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8455,12 +8413,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SubghzFacts<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8490,13 +8447,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SubghzDecode<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.which = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Uint32(&mut self.which),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8510,7 +8466,7 @@ pub mod oxi {
 
     impl Write for SubghzDecodeResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.count));
+            to.uint32(1, self.count);
             if let Some(message) = &self.signal {
                 to.message(2, message);
             }
@@ -8536,18 +8492,17 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SubghzSave<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.protocol = value.text(32)?,
-                3 => self.bits = value.uint32()?,
-                4 => self.key = value.bytes(8)?,
-                5 => self.frequency = value.uint32()?,
-                6 => self.modulation = value.text(16)?,
-                7 => self.pulse = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.protocol, 32),
+                3 => Slot::Uint32(&mut self.bits),
+                4 => Slot::Bytes(&mut self.key, 8),
+                5 => Slot::Uint32(&mut self.frequency),
+                6 => Slot::Text(&mut self.modulation, 16),
+                7 => Slot::Uint32(&mut self.pulse),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8570,18 +8525,17 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SubghzKeep<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.from = value.text(255)?,
-                3 => self.which = value.uint32()?,
-                4 => self.frequency = value.uint32()?,
-                5 => self.modulation = value.text(31)?,
-                6 => self.takes_unknown = value.number()? != 0,
-                7 => self.takes_sensors = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.from, 255),
+                3 => Slot::Uint32(&mut self.which),
+                4 => Slot::Uint32(&mut self.frequency),
+                5 => Slot::Text(&mut self.modulation, 31),
+                6 => Slot::Bool(&mut self.takes_unknown),
+                7 => Slot::Bool(&mut self.takes_sensors),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8617,18 +8571,17 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SubghzSend<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.protocol = value.text(32)?,
-                2 => self.bits = value.uint32()?,
-                3 => self.key = value.bytes(8)?,
-                4 => self.frequency = value.uint32()?,
-                5 => self.modulation = value.text(16)?,
-                6 => self.pulse = value.uint32()?,
-                7 => self.times = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.protocol, 32),
+                2 => Slot::Uint32(&mut self.bits),
+                3 => Slot::Bytes(&mut self.key, 8),
+                4 => Slot::Uint32(&mut self.frequency),
+                5 => Slot::Text(&mut self.modulation, 16),
+                6 => Slot::Uint32(&mut self.pulse),
+                7 => Slot::Uint32(&mut self.times),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8640,7 +8593,7 @@ pub mod oxi {
 
     impl Write for SubghzSendResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.sent));
+            to.uint32(1, self.sent);
         }
     }
 
@@ -8656,15 +8609,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SubghzRecord<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.seconds = value.uint32()?,
-                3 => self.frequency = value.uint32()?,
-                4 => self.modulation = value.text(31)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Uint32(&mut self.seconds),
+                3 => Slot::Uint32(&mut self.frequency),
+                4 => Slot::Text(&mut self.modulation, 31),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8678,8 +8630,7 @@ pub mod oxi {
 
     impl Write for SubghzRecordResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.milliseconds));
-            to.number(2, u64::from(self.is_cut));
+            to.uint32(1, self.milliseconds).uint32(2, u32::from(self.is_cut));
         }
     }
 
@@ -8702,19 +8653,18 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SubghzEdit<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.counter = Some(value.uint32()?),
-                3 => self.mode = Some(value.uint32()?),
-                4 => self.button_code = Some(value.uint32()?),
-                5 => self.serial = Some(value.uint32()?),
-                6 => self.seed = Some(value.uint32()?),
-                7 => self.maker = value.text(31)?,
-                8 => self.frequency = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Uint32(self.counter.insert(0)),
+                3 => Slot::Uint32(self.mode.insert(0)),
+                4 => Slot::Uint32(self.button_code.insert(0)),
+                5 => Slot::Uint32(self.serial.insert(0)),
+                6 => Slot::Uint32(self.seed.insert(0)),
+                7 => Slot::Text(&mut self.maker, 31),
+                8 => Slot::Uint32(&mut self.frequency),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8745,17 +8695,16 @@ pub mod oxi {
         pub remove_ours: bool,
     }
 
-    impl Read<'_> for SubghzFrequencies {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for SubghzFrequencies {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.add = value.uint32()?,
-                2 => self.remove = value.uint32()?,
-                3 => self.is_for_hopping = value.number()? != 0,
-                4 => self.add_ours = value.number()? != 0,
-                5 => self.remove_ours = value.number()? != 0,
-                _ => {}
+                1 => Slot::Uint32(&mut self.add),
+                2 => Slot::Uint32(&mut self.remove),
+                3 => Slot::Bool(&mut self.is_for_hopping),
+                4 => Slot::Bool(&mut self.add_ours),
+                5 => Slot::Bool(&mut self.remove_ours),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8766,7 +8715,7 @@ pub mod oxi {
 
     impl Write for SubghzFrequency {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.hertz));
+            to.uint32(1, self.hertz);
         }
     }
 
@@ -8786,7 +8735,7 @@ pub mod oxi {
             for item in self.hopping.iter().take(16) {
                 to.message(2, item);
             }
-            to.number(3, u64::from(self.has_ours));
+            to.uint32(3, u32::from(self.has_ours));
         }
     }
 
@@ -8801,15 +8750,14 @@ pub mod oxi {
         pub presses: u32,
     }
 
-    impl Read<'_> for SubghzFind {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for SubghzFind {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.seconds = value.uint32()?,
-                2 => self.weakest = value.uint32()?,
-                3 => self.presses = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.seconds),
+                2 => Slot::Uint32(&mut self.weakest),
+                3 => Slot::Uint32(&mut self.presses),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8825,8 +8773,7 @@ pub mod oxi {
 
     impl Write for SubghzFindResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.frequency));
-            to.number(2, u64::from(self.strength));
+            to.uint32(1, self.frequency).uint32(2, self.strength);
             for item in self.found.iter().take(4) {
                 to.message(3, item);
             }
@@ -8845,9 +8792,7 @@ pub mod oxi {
 
     impl Write for SubghzFound {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.frequency));
-            to.number(2, u64::from(self.strength));
-            to.number(3, u64::from(self.times));
+            to.uint32(1, self.frequency).uint32(2, self.strength).uint32(3, self.times);
         }
     }
 
@@ -8864,15 +8809,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SubghzRepeat<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.frequency = value.uint32()?,
-                2 => self.modulation = value.text(31)?,
-                3 => self.times = value.uint32()?,
-                4 => self.seconds = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.frequency),
+                2 => Slot::Text(&mut self.modulation, 31),
+                3 => Slot::Uint32(&mut self.times),
+                4 => Slot::Uint32(&mut self.seconds),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8884,7 +8828,7 @@ pub mod oxi {
 
     impl Write for SubghzRepeatResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.sent));
+            to.uint32(1, self.sent);
         }
     }
 
@@ -8921,23 +8865,23 @@ pub mod oxi {
 
     impl Write for SubghzStatusResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.module, 16);
-            to.number(2, u64::from(self.has_module));
-            to.text(3, self.gps, 16);
-            to.number(4, u64::from(self.gps_answers));
-            to.number(5, u64::from(self.satellites));
+            to.text(1, self.module, 16)
+                .uint32(2, u32::from(self.has_module))
+                .text(3, self.gps, 16)
+                .uint32(4, u32::from(self.gps_answers))
+                .uint32(5, self.satellites);
             if let Some(message) = &self.place {
                 to.message(6, message);
             }
-            to.number(7, u64::from(self.has_time));
-            to.number(8, u64::from(self.time));
-            to.text(9, self.country, 2);
-            to.text(10, self.limits, 8);
-            to.number(11, u64::from(self.uses_module));
-            to.number(12, u64::from(self.gps_speed));
-            to.number(13, u64::from(self.has_maker_keys));
-            to.number(14, u64::from(self.has_nice_table));
-            to.number(15, u64::from(self.has_alutech_table));
+            to.uint32(7, u32::from(self.has_time))
+                .uint32(8, self.time)
+                .text(9, self.country, 2)
+                .text(10, self.limits, 8)
+                .uint32(11, u32::from(self.uses_module))
+                .uint32(12, self.gps_speed)
+                .uint32(13, u32::from(self.has_maker_keys))
+                .uint32(14, u32::from(self.has_nice_table))
+                .uint32(15, u32::from(self.has_alutech_table));
         }
     }
 
@@ -8949,12 +8893,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SubghzKinds<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.maker = value.text(12)?,
-                _ => {}
+                1 => Slot::Text(&mut self.maker, 12),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9028,7 +8971,7 @@ pub mod oxi {
 
     impl Write for SubghzMissing {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.row));
+            to.uint32(1, self.row);
         }
     }
 
@@ -9053,16 +8996,16 @@ pub mod oxi {
 
     impl Write for SubghzKind<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.kind, 12);
-            to.number(2, u64::from(self.frequency));
-            to.text(3, self.modulation, 8);
-            to.number(4, u64::from(self.bits));
-            to.number(5, u64::from(self.is_rolling));
-            to.number(6, u64::from(self.code_digits));
-            to.number(7, u64::from(self.serial_digits));
-            to.number(8, u64::from(self.button_digits));
-            to.number(9, u64::from(self.counter_digits));
-            to.number(10, u64::from(self.seed_digits));
+            to.text(1, self.kind, 12)
+                .uint32(2, self.frequency)
+                .text(3, self.modulation, 8)
+                .uint32(4, self.bits)
+                .uint32(5, u32::from(self.is_rolling))
+                .uint32(6, self.code_digits)
+                .uint32(7, self.serial_digits)
+                .uint32(8, self.button_digits)
+                .uint32(9, self.counter_digits)
+                .uint32(10, self.seed_digits);
         }
     }
 
@@ -9088,21 +9031,20 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SubghzCreate<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.maker = value.text(12)?,
-                3 => self.kind = value.text(12)?,
-                4 => self.frequency = value.uint32()?,
-                5 => self.is_numbered = value.number()? != 0,
-                6 => self.serial = Some(value.uint32()?),
-                7 => self.button_code = Some(value.uint32()?),
-                8 => self.counter = Some(value.uint32()?),
-                9 => self.seed = Some(value.uint32()?),
-                10 => self.code = value.bytes(8)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.maker, 12),
+                3 => Slot::Text(&mut self.kind, 12),
+                4 => Slot::Uint32(&mut self.frequency),
+                5 => Slot::Bool(&mut self.is_numbered),
+                6 => Slot::Uint32(self.serial.insert(0)),
+                7 => Slot::Uint32(self.button_code.insert(0)),
+                8 => Slot::Uint32(self.counter.insert(0)),
+                9 => Slot::Uint32(self.seed.insert(0)),
+                10 => Slot::Bytes(&mut self.code, 8),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9136,13 +9078,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SubghzSteps<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.way = value.text(8)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.way, 8),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9189,8 +9130,7 @@ pub mod oxi {
 
     impl Write for SubghzWay<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.name, 8);
-            to.number(2, u64::from(self.risks_the_old));
+            to.text(1, self.name, 8).uint32(2, u32::from(self.risks_the_old));
         }
     }
 
@@ -9213,13 +9153,13 @@ pub mod oxi {
 
     impl Write for SubghzStep<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.name, 16);
-            to.number(2, self.does as u64);
-            to.number(3, u64::from(self.is_old));
-            to.text(4, self.button, 2);
-            to.number(5, u64::from(self.seconds));
-            to.number(6, u64::from(self.times));
-            to.text(7, self.maker, 12);
+            to.text(1, self.name, 16)
+                .uint32(2, self.does as u32)
+                .uint32(3, u32::from(self.is_old))
+                .text(4, self.button, 2)
+                .uint32(5, self.seconds)
+                .uint32(6, self.times)
+                .text(7, self.maker, 12);
         }
     }
 
@@ -9263,8 +9203,7 @@ pub mod oxi {
 
     impl Write for SubghzRegionResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.country, 2);
-            to.text(2, self.limits, 8);
+            to.text(1, self.country, 2).text(2, self.limits, 8);
             for item in self.bands.iter().take(6) {
                 to.message(3, item);
             }
@@ -9286,11 +9225,11 @@ pub mod oxi {
 
     impl Write for SubghzBand {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.from));
-            to.number(2, u64::from(self.to));
-            to.int32(3, self.power);
-            to.number(4, u64::from(self.duty));
-            to.number(5, u64::from(self.minutes));
+            to.uint32(1, self.from)
+                .uint32(2, self.to)
+                .int32(3, self.power)
+                .uint32(4, self.duty)
+                .uint32(5, self.minutes);
         }
     }
 
@@ -9308,15 +9247,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SubghzEncrypt<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.from = value.text(255)?,
-                3 => self.is_numbered = value.number()? != 0,
-                4 => self.iv = value.bytes(16)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.from, 255),
+                3 => Slot::Bool(&mut self.is_numbered),
+                4 => Slot::Bytes(&mut self.iv, 16),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9339,14 +9277,13 @@ pub mod oxi {
         pub way: TagReadWay,
     }
 
-    impl Read<'_> for TagRead {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for TagRead {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.technology = value.try_into()?,
-                2 => self.way = value.try_into()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.technology),
+                2 => Slot::Choice(&mut self.way),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9419,16 +9356,15 @@ pub mod oxi {
 
     impl Write for TagReadResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.technology as u64);
-            to.text(2, self.kind, 32);
-            to.text(3, self.id, 24);
-            to.number(4, u64::from(self.read));
-            to.number(5, u64::from(self.total));
+            to.uint32(1, self.technology as u32)
+                .text(2, self.kind, 32)
+                .text(3, self.id, 24)
+                .uint32(4, self.read)
+                .uint32(5, self.total);
             for item in self.missing.iter().take(8) {
                 to.message(6, item);
             }
-            to.number(7, u64::from(self.is_wrong));
-            to.number(8, u64::from(self.count));
+            to.uint32(7, u32::from(self.is_wrong)).uint32(8, self.count);
         }
     }
 
@@ -9441,13 +9377,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for TagFacts<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.from = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Uint32(&mut self.from),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9482,20 +9417,20 @@ pub mod oxi {
 
     impl Write for TagFactsResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.path, 255);
-            to.number(2, self.technology as u64);
-            to.text(3, self.kind, 32);
-            to.text(4, self.maker, 32);
-            to.bytes(5, self.uid);
-            to.number(6, u64::from(self.is_wrong));
-            to.number(7, u64::from(self.check));
-            to.number(8, u64::from(self.right_check));
-            to.number(9, u64::from(self.memory));
-            to.number(10, u64::from(self.revision));
-            to.text(11, self.name, 48);
-            to.text(12, self.facts, 320);
-            to.number(13, u64::from(self.next));
-            to.text(14, self.missing_lists, 128);
+            to.text(1, self.path, 255)
+                .uint32(2, self.technology as u32)
+                .text(3, self.kind, 32)
+                .text(4, self.maker, 32)
+                .bytes(5, self.uid)
+                .uint32(6, u32::from(self.is_wrong))
+                .uint32(7, self.check)
+                .uint32(8, self.right_check)
+                .uint32(9, self.memory)
+                .uint32(10, self.revision)
+                .text(11, self.name, 48)
+                .text(12, self.facts, 320)
+                .uint32(13, self.next)
+                .text(14, self.missing_lists, 128);
         }
     }
 
@@ -9514,16 +9449,15 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for TagSave<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.kind = value.text(32)?,
-                3 => self.uid = value.bytes(16)?,
-                4 => self.as_typed = value.number()? != 0,
-                5 => self.is_numbered = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.kind, 32),
+                3 => Slot::Bytes(&mut self.uid, 16),
+                4 => Slot::Bool(&mut self.as_typed),
+                5 => Slot::Bool(&mut self.is_numbered),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9541,17 +9475,16 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for TagEdit<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.revision = value.uint32()?,
-                3 => self.uid = value.bytes(16)?,
-                4 => self.as_typed = value.number()? != 0,
-                5 => self.from = value.uint32()?,
-                6 => self.contents = value.bytes(32)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Uint32(&mut self.revision),
+                3 => Slot::Bytes(&mut self.uid, 16),
+                4 => Slot::Bool(&mut self.as_typed),
+                5 => Slot::Uint32(&mut self.from),
+                6 => Slot::Bytes(&mut self.contents, 32),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9566,14 +9499,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for TagContents<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.from = value.uint32()?,
-                3 => self.part = value.text(16)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Uint32(&mut self.from),
+                3 => Slot::Text(&mut self.part, 16),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9592,11 +9524,11 @@ pub mod oxi {
 
     impl Write for TagContentsResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.from));
-            to.bytes(2, self.contents);
-            to.number(3, u64::from(self.total));
-            to.text(4, self.parts, 320);
-            to.number(5, u64::from(self.next));
+            to.uint32(1, self.from)
+                .bytes(2, self.contents)
+                .uint32(3, self.total)
+                .text(4, self.parts, 320)
+                .uint32(5, self.next);
         }
     }
 
@@ -9612,15 +9544,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for TagUse<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.kind = value.text(32)?,
-                3 => self.uid = value.bytes(16)?,
-                4 => self.seconds = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.kind, 32),
+                3 => Slot::Bytes(&mut self.uid, 16),
+                4 => Slot::Uint32(&mut self.seconds),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9634,8 +9565,7 @@ pub mod oxi {
 
     impl Write for TagUseResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.asked));
-            to.number(2, u64::from(self.is_crowded));
+            to.uint32(1, self.asked).uint32(2, u32::from(self.is_crowded));
         }
     }
 
@@ -9656,18 +9586,17 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for TagCopy<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.kind = value.text(32)?,
-                3 => self.uid = value.bytes(16)?,
-                4 => self.part = value.try_into()?,
-                5 => self.over = value.bytes(16)?,
-                6 => self.password = value.bytes(4)?,
-                7 => self.lock = value.bytes(4)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.kind, 32),
+                3 => Slot::Bytes(&mut self.uid, 16),
+                4 => Slot::Choice(&mut self.part),
+                5 => Slot::Bytes(&mut self.over, 16),
+                6 => Slot::Bytes(&mut self.password, 4),
+                7 => Slot::Bytes(&mut self.lock, 4),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9709,13 +9638,13 @@ pub mod oxi {
 
     impl Write for TagCopyResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.end as u64);
-            to.bytes(2, self.had);
-            to.text(3, self.blank, 16);
-            to.number(4, u64::from(self.written));
-            to.number(5, u64::from(self.total));
-            to.number(6, u64::from(self.is_locked));
-            to.number(7, self.why as u64);
+            to.uint32(1, self.end as u32)
+                .bytes(2, self.had)
+                .text(3, self.blank, 16)
+                .uint32(4, self.written)
+                .uint32(5, self.total)
+                .uint32(6, u32::from(self.is_locked))
+                .uint32(7, self.why as u32);
         }
     }
 
@@ -9801,13 +9730,12 @@ pub mod oxi {
         pub seconds: u32,
     }
 
-    impl Read<'_> for IbuttonSearch {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for IbuttonSearch {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.seconds = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.seconds),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9821,8 +9749,7 @@ pub mod oxi {
 
     impl Write for IbuttonSearchResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.bytes(1, self.numbers);
-            to.number(2, u64::from(self.wrong));
+            to.bytes(1, self.numbers).uint32(2, self.wrong);
         }
     }
 
@@ -9833,13 +9760,12 @@ pub mod oxi {
         pub from: u32,
     }
 
-    impl Read<'_> for RfidKinds {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for RfidKinds {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.from = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.from),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9853,11 +9779,11 @@ pub mod oxi {
 
     impl Write for RfidKindsResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.from));
+            to.uint32(1, self.from);
             for item in self.kinds.iter().take(4) {
                 to.message(2, item);
             }
-            to.number(3, u64::from(self.total));
+            to.uint32(3, self.total);
             for item in self.numbers.iter().take(16) {
                 to.message(4, item);
             }
@@ -9876,14 +9802,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for RfidUnlock<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.passwords = value.bytes(32)?,
-                2 => self.and_known = value.number()? != 0,
-                3 => self.over = value.bytes(16)?,
-                _ => {}
+                1 => Slot::Bytes(&mut self.passwords, 32),
+                2 => Slot::Bool(&mut self.and_known),
+                3 => Slot::Bytes(&mut self.over, 16),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9901,10 +9826,10 @@ pub mod oxi {
 
     impl Write for RfidUnlockResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.end as u64);
-            to.bytes(2, self.password);
-            to.number(3, u64::from(self.kept_number));
-            to.number(4, u64::from(self.skipped));
+            to.uint32(1, self.end as u32)
+                .bytes(2, self.password)
+                .uint32(3, u32::from(self.kept_number))
+                .uint32(4, self.skipped);
         }
     }
 
@@ -9920,14 +9845,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for RfidRecord<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.seconds = value.uint32()?,
-                3 => self.way = value.try_into()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Uint32(&mut self.seconds),
+                3 => Slot::Choice(&mut self.way),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9941,8 +9865,7 @@ pub mod oxi {
 
     impl Write for RfidRecordResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.path, 255);
-            to.number(2, u64::from(self.pulses));
+            to.text(1, self.path, 255).uint32(2, self.pulses);
         }
     }
 
@@ -9956,13 +9879,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for RfidSend<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.seconds = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Uint32(&mut self.seconds),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9976,8 +9898,7 @@ pub mod oxi {
 
     impl Write for RfidSendResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.played));
-            to.number(2, u64::from(self.holes));
+            to.uint32(1, self.played).uint32(2, self.holes);
         }
     }
 
@@ -9989,12 +9910,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for RfidAnalyze<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -10020,16 +9940,16 @@ pub mod oxi {
 
     impl Write for RfidAnalyzeResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.frequency));
-            to.number(2, u64::from(self.duty));
-            to.number(3, u64::from(self.warnings));
-            to.number(4, u64::from(self.high_sum));
-            to.number(5, u64::from(self.period_sum));
-            to.text(6, self.kind, 16);
-            to.bytes(7, self.number);
-            to.number(8, u64::from(self.at));
-            to.number(9, u64::from(self.waves));
-            to.number(10, u64::from(self.is_cut));
+            to.uint32(1, self.frequency)
+                .uint32(2, self.duty)
+                .uint32(3, self.warnings)
+                .uint32(4, self.high_sum)
+                .uint32(5, self.period_sum)
+                .text(6, self.kind, 16)
+                .bytes(7, self.number)
+                .uint32(8, self.at)
+                .uint32(9, self.waves)
+                .uint32(10, u32::from(self.is_cut));
         }
     }
 
@@ -10041,8 +9961,7 @@ pub mod oxi {
 
     impl Write for TagReadResultMissing {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.part));
-            to.number(2, self.why as u64);
+            to.uint32(1, self.part).uint32(2, self.why as u32);
         }
     }
 
@@ -10086,11 +10005,11 @@ pub mod oxi {
 
     impl Write for IbuttonKindsResultKind<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.name, 32);
-            to.number(2, u64::from(self.family));
-            to.number(3, u64::from(self.number));
-            to.number(4, u64::from(self.memory));
-            to.number(5, u64::from(self.can_be_copied));
+            to.text(1, self.name, 32)
+                .uint32(2, self.family)
+                .uint32(3, self.number)
+                .uint32(4, self.memory)
+                .uint32(5, u32::from(self.can_be_copied));
         }
     }
 
@@ -10107,10 +10026,7 @@ pub mod oxi {
 
     impl Write for RfidKindsResultKind<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.name, 16);
-            to.text(2, self.maker, 16);
-            to.number(3, u64::from(self.bytes));
-            to.number(4, u64::from(self.numbers));
+            to.text(1, self.name, 16).text(2, self.maker, 16).uint32(3, self.bytes).uint32(4, self.numbers);
         }
     }
 
@@ -10126,9 +10042,7 @@ pub mod oxi {
 
     impl Write for RfidKindsResultNumber<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.name, 16);
-            to.number(2, u64::from(self.most));
-            to.number(3, u64::from(self.most_high));
+            to.text(1, self.name, 16).uint32(2, self.most).uint32(3, self.most_high);
         }
     }
 
@@ -10140,12 +10054,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for UpdateList<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.newest = value.text(16)?,
-                _ => {}
+                1 => Slot::Text(&mut self.newest, 16),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -10161,9 +10074,7 @@ pub mod oxi {
 
     impl Write for UpdateListResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.version, 16);
-            to.text(2, self.packages, 480);
-            to.number(3, u64::from(self.has_more));
+            to.text(1, self.version, 16).text(2, self.packages, 480).uint32(3, u32::from(self.has_more));
         }
     }
 
@@ -10182,10 +10093,7 @@ pub mod oxi {
 
     impl Write for UpdateProblem<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.step, 16);
-            to.text(2, self.reason, 16);
-            to.text(3, self.file, 20);
-            to.text(4, self.code, 8);
+            to.text(1, self.step, 16).text(2, self.reason, 16).text(3, self.file, 20).text(4, self.code, 8);
         }
     }
 
@@ -10197,12 +10105,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for UpdateCheck<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(100)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 100),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -10225,15 +10132,15 @@ pub mod oxi {
 
     impl Write for UpdateCheckResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.fits));
+            to.uint32(1, u32::from(self.fits));
             if let Some(message) = &self.problem {
                 to.message(2, message);
             }
-            to.text(3, self.name, 40);
-            to.number(4, u64::from(self.kilobytes));
-            to.number(5, u64::from(self.has_other_radio));
-            to.number(6, u64::from(self.has_other_options));
-            to.text(7, self.news, 112);
+            to.text(3, self.name, 40)
+                .uint32(4, self.kilobytes)
+                .uint32(5, u32::from(self.has_other_radio))
+                .uint32(6, u32::from(self.has_other_options))
+                .text(7, self.news, 112);
         }
     }
 
@@ -10246,13 +10153,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for UpdateInstall<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(100)?,
-                2 => self.may_be_unsigned = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 100),
+                2 => Slot::Bool(&mut self.may_be_unsigned),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -10271,8 +10177,7 @@ pub mod oxi {
             if let Some(message) = &self.problem {
                 to.message(1, message);
             }
-            to.number(2, u64::from(self.is_battery_low));
-            to.number(3, u64::from(self.keeps_radio));
+            to.uint32(2, u32::from(self.is_battery_low)).uint32(3, u32::from(self.keeps_radio));
         }
     }
 
@@ -10283,13 +10188,12 @@ pub mod oxi {
         pub replaces_changed: bool,
     }
 
-    impl Read<'_> for UpdateRepair {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for UpdateRepair {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.replaces_changed = value.number()? != 0,
-                _ => {}
+                1 => Slot::Bool(&mut self.replaces_changed),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -10309,11 +10213,11 @@ pub mod oxi {
 
     impl Write for UpdateRepairResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.back));
-            to.number(2, u64::from(self.changed));
-            to.text(3, self.names, 480);
-            to.number(4, u64::from(self.parts));
-            to.number(5, u64::from(self.parts_missing));
+            to.uint32(1, self.back)
+                .uint32(2, self.changed)
+                .text(3, self.names, 480)
+                .uint32(4, self.parts)
+                .uint32(5, self.parts_missing);
         }
     }
 
@@ -10336,15 +10240,15 @@ pub mod oxi {
 
     impl Write for UpdateLastResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.result, 20);
-            to.text(2, self.to, 40);
-            to.text(3, self.from, 16);
-            to.text(4, self.date, 16);
-            to.number(5, u64::from(self.by_program));
+            to.text(1, self.result, 20)
+                .text(2, self.to, 40)
+                .text(3, self.from, 16)
+                .text(4, self.date, 16)
+                .uint32(5, u32::from(self.by_program));
             if let Some(message) = &self.problem {
                 to.message(6, message);
             }
-            to.number(7, u64::from(self.in_trash));
+            to.uint32(7, self.in_trash);
         }
     }
 
@@ -10356,12 +10260,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SettingsSave<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(100)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 100),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -10373,8 +10276,7 @@ pub mod oxi {
 
     impl Write for SettingsSaveResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.path, 100);
-            to.number(2, u64::from(self.bytes));
+            to.text(1, self.path, 100).uint32(2, self.bytes);
         }
     }
 
@@ -10385,12 +10287,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SettingsRestore<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(100)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 100),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -10404,8 +10305,7 @@ pub mod oxi {
 
     impl Write for SettingsRestoreResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.files));
-            to.text(2, self.saved, 100);
+            to.uint32(1, self.files).text(2, self.saved, 100);
         }
     }
 
@@ -10416,13 +10316,12 @@ pub mod oxi {
         pub ours: bool,
     }
 
-    impl Read<'_> for DeviceRecovery {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for DeviceRecovery {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.ours = value.number()? != 0,
-                _ => {}
+                1 => Slot::Bool(&mut self.ours),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -10445,12 +10344,12 @@ pub mod oxi {
 
     impl Write for PartsListResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.version, 16);
-            to.number(2, u64::from(self.parts));
-            to.number(3, u64::from(self.here));
-            to.text(4, self.not_here, 480);
-            to.text(5, self.card_version, 16);
-            to.text(6, self.package, 100);
+            to.text(1, self.version, 16)
+                .uint32(2, self.parts)
+                .uint32(3, self.here)
+                .text(4, self.not_here, 480)
+                .text(5, self.card_version, 16)
+                .text(6, self.package, 100);
             if let Some(message) = &self.problem {
                 to.message(7, message);
             }
@@ -10464,13 +10363,12 @@ pub mod oxi {
         pub may_be_unsigned: bool,
     }
 
-    impl Read<'_> for PartsRepair {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for PartsRepair {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.may_be_unsigned = value.number()? != 0,
-                _ => {}
+                1 => Slot::Bool(&mut self.may_be_unsigned),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -10486,8 +10384,7 @@ pub mod oxi {
 
     impl Write for PartsRepairResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.is_all_here));
-            to.number(2, u64::from(self.is_battery_low));
+            to.uint32(1, u32::from(self.is_all_here)).uint32(2, u32::from(self.is_battery_low));
             if let Some(message) = &self.problem {
                 to.message(3, message);
             }
@@ -10503,12 +10400,17 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for HeardMessage<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
-            *self = match number {
-                1 => Self::Request(value.message()?),
-                _ => return Ok(()),
-            };
-            Ok(())
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
+            match number {
+                1 => {
+                    *self = Self::Request(Default::default());
+                    match self {
+                        Self::Request(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                _ => Slot::Unknown,
+            }
         }
     }
 
@@ -10517,7 +10419,7 @@ pub mod oxi {
         /// Nothing, or something that this device does not know.
         #[default]
         Unknown,
-        Reply(Reply<'a>),
+        Reply(Written<Reply<'a>>),
         Event(Event<'a>),
     }
 
@@ -10540,6 +10442,8 @@ pub mod oxi {
         /// Nothing, or something that this device does not know.
         #[default]
         Unknown,
+        /// One whose fields nobody read yet. See [`Request::read_for`].
+        Unread(Operation, &'a [u8], Reader),
         Hello(Hello<'a>),
         Pair(Pair<'a>),
         Status,
@@ -10738,347 +10642,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for Request<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
-            *self = match number {
-                1 => Self::Hello(value.message()?),
-                2 => Self::Pair(value.message()?),
-                3 => {
-                    value.nothing()?;
-                    Self::Status
-                }
-                4 => Self::JobGet(value.message()?),
-                5 => Self::JobStop(value.message()?),
-                6 => Self::EventsFollow(value.message()?),
-                7 => {
-                    value.nothing()?;
-                    Self::EventsLeave
-                }
-                8 => Self::HistoryRead(value.message()?),
-                9 => Self::ScreenLook(value.message()?),
-                10 => {
-                    value.nothing()?;
-                    Self::ScreenImage
-                }
-                11 => Self::ScreenChoose(value.message()?),
-                12 => Self::ScreenPress(value.message()?),
-                13 => Self::TagRead(value.message()?),
-                14 => Self::SignalSend(value.message()?),
-                15 => Self::CardFormat(value.message()?),
-                16 => Self::ScreenType(value.message()?),
-                20 => Self::FileFind(value.message()?),
-                21 => Self::FileTree(value.message()?),
-                22 => Self::FileCopy(value.message()?),
-                23 => Self::FileMove(value.message()?),
-                24 => Self::FileUnpack(value.message()?),
-                25 => Self::FileDelete(value.message()?),
-                26 => Self::TrashList(value.message()?),
-                27 => Self::TrashRestore(value.message()?),
-                28 => Self::TrashEmpty(value.message()?),
-                29 => Self::FilePack(value.message()?),
-                30 => Self::DiskLend(value.message()?),
-                31 => Self::DiskMake(value.message()?),
-                40 => Self::LookThemes(value.message()?),
-                41 => Self::LookCheck(value.message()?),
-                42 => Self::LookUse(value.message()?),
-                60 => Self::AppGet(value.message()?),
-                61 => Self::AppInstall(value.message()?),
-                62 => Self::AppDelete(value.message()?),
-                80 => Self::ConnectionList(value.message()?),
-                81 => {
-                    value.nothing()?;
-                    Self::ConnectionLeave
-                }
-                82 => Self::ConnectionForget(value.message()?),
-                120 => Self::UpdateList(value.message()?),
-                121 => Self::UpdateCheck(value.message()?),
-                122 => Self::UpdateInstall(value.message()?),
-                123 => Self::UpdateRepair(value.message()?),
-                124 => {
-                    value.nothing()?;
-                    Self::UpdateLast
-                }
-                125 => Self::SettingsSave(value.message()?),
-                126 => Self::SettingsRestore(value.message()?),
-                127 => Self::DeviceRecovery(value.message()?),
-                130 => {
-                    value.nothing()?;
-                    Self::PartsList
-                }
-                131 => Self::PartsRepair(value.message()?),
-                140 => {
-                    value.nothing()?;
-                    Self::FindRead
-                }
-                141 => {
-                    value.nothing()?;
-                    Self::FindStart
-                }
-                142 => {
-                    value.nothing()?;
-                    Self::FindStop
-                }
-                143 => Self::FindSave(value.message()?),
-                160 => {
-                    value.nothing()?;
-                    Self::LoginRead
-                }
-                161 => {
-                    value.nothing()?;
-                    Self::LoginOpen
-                }
-                180 => Self::BadusbCheck(value.message()?),
-                181 => Self::BadusbType(value.message()?),
-                182 => {
-                    value.nothing()?;
-                    Self::BadusbLayouts
-                }
-                183 => Self::BadusbAssign(value.message()?),
-                184 => {
-                    value.nothing()?;
-                    Self::BadusbShuffle
-                }
-                200 => Self::ScriptRun(value.message()?),
-                201 => Self::ScriptTry(value.message()?),
-                202 => Self::ScriptGoOn(value.message()?),
-                203 => {
-                    value.nothing()?;
-                    Self::ScriptEnd
-                }
-                204 => Self::ScriptList(value.message()?),
-                205 => Self::ScriptCheck(value.message()?),
-                206 => {
-                    value.nothing()?;
-                    Self::ScriptOutput
-                }
-                220 => Self::ComputerConnect(value.message()?),
-                221 => Self::ComputerPress(value.message()?),
-                222 => Self::ComputerType(value.message()?),
-                223 => Self::ComputerPoint(value.message()?),
-                224 => Self::ComputerClick(value.message()?),
-                225 => Self::ComputerKeepAwake(value.message()?),
-                226 => Self::MeetingPress(value.message()?),
-                227 => {
-                    value.nothing()?;
-                    Self::ComputerRead
-                }
-                228 => {
-                    value.nothing()?;
-                    Self::ComputerLeave
-                }
-                240 => {
-                    value.nothing()?;
-                    Self::PinsLook
-                }
-                241 => Self::PinsSet(value.message()?),
-                242 => Self::PinsPower(value.message()?),
-                243 => Self::PinsWatch(value.message()?),
-                244 => Self::SerialOpen(value.message()?),
-                245 => {
-                    value.nothing()?;
-                    Self::ChipsFind
-                }
-                246 => Self::ChipsRead(value.message()?),
-                247 => Self::ChipsWrite(value.message()?),
-                248 => {
-                    value.nothing()?;
-                    Self::SfpRead
-                }
-                249 => Self::DoorRead(value.message()?),
-                250 => {
-                    value.nothing()?;
-                    Self::ModulesLook
-                }
-                251 => Self::SerialWrite(value.message()?),
-                252 => Self::SerialRead(value.message()?),
-                253 => Self::SerialPass(value.message()?),
-                260 => Self::SettingsList(value.message()?),
-                261 => Self::SettingsGet(value.message()?),
-                262 => Self::SettingsSet(value.message()?),
-                263 => {
-                    value.nothing()?;
-                    Self::AlarmList
-                }
-                264 => Self::AlarmSave(value.message()?),
-                265 => Self::AlarmDelete(value.message()?),
-                266 => Self::AlarmAnswer(value.message()?),
-                267 => {
-                    value.nothing()?;
-                    Self::DeviceOff
-                }
-                268 => {
-                    value.nothing()?;
-                    Self::BatteryRead
-                }
-                269 => {
-                    value.nothing()?;
-                    Self::CardRead
-                }
-                270 => {
-                    value.nothing()?;
-                    Self::CardRelease
-                }
-                271 => {
-                    value.nothing()?;
-                    Self::CardUse
-                }
-                272 => {
-                    value.nothing()?;
-                    Self::CardMeasure
-                }
-                273 => {
-                    value.nothing()?;
-                    Self::DeviceReset
-                }
-                274 => {
-                    value.nothing()?;
-                    Self::DeviceWipe
-                }
-                280 => Self::TagFacts(value.message()?),
-                281 => Self::TagSave(value.message()?),
-                282 => Self::TagEdit(value.message()?),
-                283 => Self::TagContents(value.message()?),
-                284 => Self::TagUse(value.message()?),
-                285 => Self::TagCopy(value.message()?),
-                286 => {
-                    value.nothing()?;
-                    Self::IbuttonKinds
-                }
-                287 => Self::IbuttonSearch(value.message()?),
-                288 => Self::RfidKinds(value.message()?),
-                289 => Self::RfidUnlock(value.message()?),
-                290 => Self::RfidRecord(value.message()?),
-                291 => Self::RfidSend(value.message()?),
-                292 => Self::RfidAnalyze(value.message()?),
-                300 => Self::SubghzListen(value.message()?),
-                301 => Self::SubghzFacts(value.message()?),
-                302 => Self::SubghzSave(value.message()?),
-                303 => Self::SubghzEdit(value.message()?),
-                304 => Self::SubghzRecord(value.message()?),
-                305 => Self::SubghzDecode(value.message()?),
-                306 => Self::SubghzFrequencies(value.message()?),
-                310 => Self::SubghzFind(value.message()?),
-                311 => Self::SubghzRepeat(value.message()?),
-                312 => {
-                    value.nothing()?;
-                    Self::SubghzStatus
-                }
-                313 => Self::SubghzKinds(value.message()?),
-                314 => Self::SubghzCreate(value.message()?),
-                315 => Self::SubghzSteps(value.message()?),
-                316 => {
-                    value.nothing()?;
-                    Self::SubghzRegion
-                }
-                317 => Self::SubghzEncrypt(value.message()?),
-                318 => Self::SubghzKeep(value.message()?),
-                319 => Self::SubghzSend(value.message()?),
-                320 => Self::RegistersRead(value.message()?),
-                321 => {
-                    value.nothing()?;
-                    Self::MemoryRead
-                }
-                322 => Self::TasksRead(value.message()?),
-                323 => Self::LogRead(value.message()?),
-                324 => Self::LightSet(value.message()?),
-                325 => Self::VibrationSet(value.message()?),
-                326 => Self::SoundPlay(value.message()?),
-                327 => Self::KeysFollow(value.message()?),
-                328 => Self::DisplayTest(value.message()?),
-                329 => Self::RadioListen(value.message()?),
-                330 => Self::RadioSend(value.message()?),
-                331 => {
-                    value.nothing()?;
-                    Self::InfraredTest
-                }
-                332 => Self::FieldSet(value.message()?),
-                333 => {
-                    value.nothing()?;
-                    Self::UsbLook
-                }
-                334 => Self::UsbSet(value.message()?),
-                335 => Self::CardFollow(value.message()?),
-                340 => Self::FavoritesList(value.message()?),
-                341 => Self::FavoritesAdd(value.message()?),
-                342 => Self::FavoritesMove(value.message()?),
-                343 => Self::FavoritesRemove(value.message()?),
-                344 => Self::MenuList(value.message()?),
-                345 => Self::MenuAdd(value.message()?),
-                346 => Self::MenuMove(value.message()?),
-                347 => Self::MenuRemove(value.message()?),
-                348 => Self::MenuReset(value.message()?),
-                349 => {
-                    value.nothing()?;
-                    Self::ArrowsList
-                }
-                350 => Self::ArrowsSet(value.message()?),
-                351 => {
-                    value.nothing()?;
-                    Self::ArrowsReset
-                }
-                352 => Self::HomeOpen(value.message()?),
-                353 => Self::AppList(value.message()?),
-                354 => Self::AppFind(value.message()?),
-                355 => Self::AppStart(value.message()?),
-                356 => {
-                    value.nothing()?;
-                    Self::AppStatus
-                }
-                357 => {
-                    value.nothing()?;
-                    Self::AppExit
-                }
-                358 => Self::AppSignal(value.message()?),
-                359 => {
-                    value.nothing()?;
-                    Self::LockRead
-                }
-                360 => Self::LockNow(value.message()?),
-                361 => {
-                    value.nothing()?;
-                    Self::LockOpen
-                }
-                362 => {
-                    value.nothing()?;
-                    Self::DolphinRead
-                }
-                363 => Self::DolphinSet(value.message()?),
-                364 => {
-                    value.nothing()?;
-                    Self::DolphinGoUp
-                }
-                365 => {
-                    value.nothing()?;
-                    Self::NoticeList
-                }
-                366 => Self::CrashList(value.message()?),
-                367 => Self::CrashRead(value.message()?),
-                368 => Self::CrashDelete(value.message()?),
-                380 => Self::InfraredFacts(value.message()?),
-                381 => Self::InfraredSend(value.message()?),
-                382 => Self::InfraredTry(value.message()?),
-                383 => Self::InfraredListen(value.message()?),
-                384 => Self::InfraredSave(value.message()?),
-                385 => Self::InfraredEdit(value.message()?),
-                386 => Self::InfraredLibraries(value.message()?),
-                420 => Self::NfcUndo(value.message()?),
-                421 => {
-                    value.nothing()?;
-                    Self::NfcKinds
-                }
-                422 => Self::NfcEdit(value.message()?),
-                423 => {
-                    value.nothing()?;
-                    Self::NfcLog
-                }
-                424 => Self::NfcOpen(value.message()?),
-                425 => Self::NfcListen(value.message()?),
-                426 => Self::NfcScan(value.message()?),
-                427 => Self::NfcSend(value.message()?),
-                428 => Self::PageRead(value.message()?),
-                429 => Self::PageWrite(value.message()?),
-                _ => return Ok(()),
-            };
-            Ok(())
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
+            let Some(operation) = Operation::of(number) else { return Slot::Unknown };
+            *self = Self::Unread(operation, &[], Reader::HERE);
+            match self {
+                Self::Unread(_, bytes, _) => Slot::Bytes(bytes, usize::MAX),
+                _ => Slot::Unknown,
+            }
         }
     }
 
@@ -11152,74 +10722,449 @@ pub mod oxi {
         NfcLog(NfcLogResult<'a>),
     }
 
-    impl Write for Reply<'_> {
-        fn write(&self, to: &mut Writer<'_>) {
-            let (number, message): (u32, &dyn Write) = match self {
-                Self::Unknown => return,
-                Self::Hello(message) => (1, message),
-                Self::Pair(message) => (2, message),
-                Self::Status(message) => (3, message),
-                Self::JobGet(message) => (4, message),
-                Self::JobStop(message) => (5, message),
-                Self::EventsFollow(message) => (6, message),
-                Self::EventsLeave => (7, &Nothing),
-                Self::HistoryRead(message) => (8, message),
-                Self::ScreenLook(message) => (9, message),
-                Self::ScreenImage(message) => (10, message),
-                Self::ScreenChoose(message) => (11, message),
-                Self::ScreenPress(message) => (12, message),
-                Self::ScreenType(message) => (16, message),
-                Self::ConnectionList(message) => (80, message),
-                Self::ConnectionLeave => (81, &Nothing),
-                Self::Problem(message) => (100, message),
-                Self::Job(message) => (101, message),
-                Self::FindRead(message) => (140, message),
-                Self::FindStart(message) => (141, message),
-                Self::FindStop(message) => (142, message),
-                Self::FindSave(message) => (143, message),
-                Self::LoginRead(message) => (160, message),
-                Self::LoginOpen(message) => (161, message),
-                Self::ScriptOutput(message) => (206, message),
-                Self::SerialPass(message) => (253, message),
-                Self::SettingsList(message) => (260, message),
-                Self::SettingsGet(message) => (261, message),
-                Self::SettingsSet(message) => (262, message),
-                Self::AlarmList(message) => (263, message),
-                Self::AlarmSave(message) => (264, message),
-                Self::AlarmDelete(message) => (265, message),
-                Self::AlarmAnswer(message) => (266, message),
-                Self::DeviceOff => (267, &Nothing),
-                Self::FavoritesList(message) => (340, message),
-                Self::FavoritesAdd(message) => (341, message),
-                Self::FavoritesMove(message) => (342, message),
-                Self::FavoritesRemove(message) => (343, message),
-                Self::MenuList(message) => (344, message),
-                Self::MenuAdd(message) => (345, message),
-                Self::MenuMove(message) => (346, message),
-                Self::MenuRemove(message) => (347, message),
-                Self::MenuReset(message) => (348, message),
-                Self::ArrowsList(message) => (349, message),
-                Self::ArrowsSet(message) => (350, message),
-                Self::ArrowsReset(message) => (351, message),
-                Self::HomeOpen(message) => (352, message),
-                Self::AppList(message) => (353, message),
-                Self::AppFind(message) => (354, message),
-                Self::AppStatus(message) => (356, message),
-                Self::AppExit(message) => (357, message),
-                Self::AppSignal(message) => (358, message),
-                Self::LockRead(message) => (359, message),
-                Self::LockNow(message) => (360, message),
-                Self::LockOpen(message) => (361, message),
-                Self::DolphinRead(message) => (362, message),
-                Self::DolphinSet(message) => (363, message),
-                Self::DolphinGoUp(message) => (364, message),
-                Self::NoticeList(message) => (365, message),
-                Self::CrashList(message) => (366, message),
-                Self::CrashRead(message) => (367, message),
-                Self::CrashDelete(message) => (368, message),
-                Self::NfcLog(message) => (423, message),
-            };
-            to.message(number, message);
+    impl<'a> Reply<'a> {
+        /// With what writes it, if `K` knows its operation. Nothing is written of another one.
+        pub const fn by<K: Knows>(self) -> Written<Self> {
+            Written::new(self, Self::write_for::<K>)
+        }
+
+        fn write_for<K: Knows>(&self, to: &mut Writer<'_>) {
+            if const { K::KNOWN.has(Operation::Hello) }
+                && let Self::Hello(message) = self
+            {
+                to.message(1, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::Pair) }
+                && let Self::Pair(message) = self
+            {
+                to.message(2, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::Status) }
+                && let Self::Status(message) = self
+            {
+                to.message(3, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::JobGet) }
+                && let Self::JobGet(message) = self
+            {
+                to.message(4, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::JobStop) }
+                && let Self::JobStop(message) = self
+            {
+                to.message(5, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::EventsFollow) }
+                && let Self::EventsFollow(message) = self
+            {
+                to.message(6, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::EventsLeave) }
+                && let Self::EventsLeave = self
+            {
+                to.message(7, &Nothing);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::HistoryRead) }
+                && let Self::HistoryRead(message) = self
+            {
+                to.message(8, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ScreenLook) }
+                && let Self::ScreenLook(message) = self
+            {
+                to.message(9, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ScreenImage) }
+                && let Self::ScreenImage(message) = self
+            {
+                to.message(10, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ScreenChoose) }
+                && let Self::ScreenChoose(message) = self
+            {
+                to.message(11, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ScreenPress) }
+                && let Self::ScreenPress(message) = self
+            {
+                to.message(12, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ScreenType) }
+                && let Self::ScreenType(message) = self
+            {
+                to.message(16, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ConnectionList) }
+                && let Self::ConnectionList(message) = self
+            {
+                to.message(80, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ConnectionLeave) }
+                && let Self::ConnectionLeave = self
+            {
+                to.message(81, &Nothing);
+                return;
+            }
+            if let Self::Problem(message) = self {
+                to.message(100, message);
+                return;
+            }
+            if let Self::Job(message) = self {
+                to.message(101, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::FindRead) }
+                && let Self::FindRead(message) = self
+            {
+                to.message(140, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::FindStart) }
+                && let Self::FindStart(message) = self
+            {
+                to.message(141, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::FindStop) }
+                && let Self::FindStop(message) = self
+            {
+                to.message(142, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::FindSave) }
+                && let Self::FindSave(message) = self
+            {
+                to.message(143, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::LoginRead) }
+                && let Self::LoginRead(message) = self
+            {
+                to.message(160, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::LoginOpen) }
+                && let Self::LoginOpen(message) = self
+            {
+                to.message(161, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ScriptOutput) }
+                && let Self::ScriptOutput(message) = self
+            {
+                to.message(206, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SerialPass) }
+                && let Self::SerialPass(message) = self
+            {
+                to.message(253, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SettingsList) }
+                && let Self::SettingsList(message) = self
+            {
+                to.message(260, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SettingsGet) }
+                && let Self::SettingsGet(message) = self
+            {
+                to.message(261, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SettingsSet) }
+                && let Self::SettingsSet(message) = self
+            {
+                to.message(262, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::AlarmList) }
+                && let Self::AlarmList(message) = self
+            {
+                to.message(263, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::AlarmSave) }
+                && let Self::AlarmSave(message) = self
+            {
+                to.message(264, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::AlarmDelete) }
+                && let Self::AlarmDelete(message) = self
+            {
+                to.message(265, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::AlarmAnswer) }
+                && let Self::AlarmAnswer(message) = self
+            {
+                to.message(266, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::DeviceOff) }
+                && let Self::DeviceOff = self
+            {
+                to.message(267, &Nothing);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::FavoritesList) }
+                && let Self::FavoritesList(message) = self
+            {
+                to.message(340, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::FavoritesAdd) }
+                && let Self::FavoritesAdd(message) = self
+            {
+                to.message(341, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::FavoritesMove) }
+                && let Self::FavoritesMove(message) = self
+            {
+                to.message(342, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::FavoritesRemove) }
+                && let Self::FavoritesRemove(message) = self
+            {
+                to.message(343, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::MenuList) }
+                && let Self::MenuList(message) = self
+            {
+                to.message(344, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::MenuAdd) }
+                && let Self::MenuAdd(message) = self
+            {
+                to.message(345, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::MenuMove) }
+                && let Self::MenuMove(message) = self
+            {
+                to.message(346, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::MenuRemove) }
+                && let Self::MenuRemove(message) = self
+            {
+                to.message(347, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::MenuReset) }
+                && let Self::MenuReset(message) = self
+            {
+                to.message(348, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ArrowsList) }
+                && let Self::ArrowsList(message) = self
+            {
+                to.message(349, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ArrowsSet) }
+                && let Self::ArrowsSet(message) = self
+            {
+                to.message(350, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ArrowsReset) }
+                && let Self::ArrowsReset(message) = self
+            {
+                to.message(351, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::HomeOpen) }
+                && let Self::HomeOpen(message) = self
+            {
+                to.message(352, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::AppList) }
+                && let Self::AppList(message) = self
+            {
+                to.message(353, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::AppFind) }
+                && let Self::AppFind(message) = self
+            {
+                to.message(354, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::AppStatus) }
+                && let Self::AppStatus(message) = self
+            {
+                to.message(356, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::AppExit) }
+                && let Self::AppExit(message) = self
+            {
+                to.message(357, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::AppSignal) }
+                && let Self::AppSignal(message) = self
+            {
+                to.message(358, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::LockRead) }
+                && let Self::LockRead(message) = self
+            {
+                to.message(359, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::LockNow) }
+                && let Self::LockNow(message) = self
+            {
+                to.message(360, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::LockOpen) }
+                && let Self::LockOpen(message) = self
+            {
+                to.message(361, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::DolphinRead) }
+                && let Self::DolphinRead(message) = self
+            {
+                to.message(362, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::DolphinSet) }
+                && let Self::DolphinSet(message) = self
+            {
+                to.message(363, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::DolphinGoUp) }
+                && let Self::DolphinGoUp(message) = self
+            {
+                to.message(364, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::NoticeList) }
+                && let Self::NoticeList(message) = self
+            {
+                to.message(365, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::CrashList) }
+                && let Self::CrashList(message) = self
+            {
+                to.message(366, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::CrashRead) }
+                && let Self::CrashRead(message) = self
+            {
+                to.message(367, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::CrashDelete) }
+                && let Self::CrashDelete(message) = self
+            {
+                to.message(368, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::NfcLog) }
+                && let Self::NfcLog(message) = self
+            {
+                to.message(423, message);
+                return;
+            }
+            debug_assert!(matches!(self, Self::Unknown), "whoever gave it does not say that it knows its operation");
+        }
+
+        /// None for what belongs to no operation.
+        pub const fn operation(&self) -> Option<Operation> {
+            Some(match self {
+                Self::Hello(_) => Operation::Hello,
+                Self::Pair(_) => Operation::Pair,
+                Self::Status(_) => Operation::Status,
+                Self::JobGet(_) => Operation::JobGet,
+                Self::JobStop(_) => Operation::JobStop,
+                Self::EventsFollow(_) => Operation::EventsFollow,
+                Self::EventsLeave => Operation::EventsLeave,
+                Self::HistoryRead(_) => Operation::HistoryRead,
+                Self::ScreenLook(_) => Operation::ScreenLook,
+                Self::ScreenImage(_) => Operation::ScreenImage,
+                Self::ScreenChoose(_) => Operation::ScreenChoose,
+                Self::ScreenPress(_) => Operation::ScreenPress,
+                Self::ScreenType(_) => Operation::ScreenType,
+                Self::ConnectionList(_) => Operation::ConnectionList,
+                Self::ConnectionLeave => Operation::ConnectionLeave,
+                Self::FindRead(_) => Operation::FindRead,
+                Self::FindStart(_) => Operation::FindStart,
+                Self::FindStop(_) => Operation::FindStop,
+                Self::FindSave(_) => Operation::FindSave,
+                Self::LoginRead(_) => Operation::LoginRead,
+                Self::LoginOpen(_) => Operation::LoginOpen,
+                Self::ScriptOutput(_) => Operation::ScriptOutput,
+                Self::SerialPass(_) => Operation::SerialPass,
+                Self::SettingsList(_) => Operation::SettingsList,
+                Self::SettingsGet(_) => Operation::SettingsGet,
+                Self::SettingsSet(_) => Operation::SettingsSet,
+                Self::AlarmList(_) => Operation::AlarmList,
+                Self::AlarmSave(_) => Operation::AlarmSave,
+                Self::AlarmDelete(_) => Operation::AlarmDelete,
+                Self::AlarmAnswer(_) => Operation::AlarmAnswer,
+                Self::DeviceOff => Operation::DeviceOff,
+                Self::FavoritesList(_) => Operation::FavoritesList,
+                Self::FavoritesAdd(_) => Operation::FavoritesAdd,
+                Self::FavoritesMove(_) => Operation::FavoritesMove,
+                Self::FavoritesRemove(_) => Operation::FavoritesRemove,
+                Self::MenuList(_) => Operation::MenuList,
+                Self::MenuAdd(_) => Operation::MenuAdd,
+                Self::MenuMove(_) => Operation::MenuMove,
+                Self::MenuRemove(_) => Operation::MenuRemove,
+                Self::MenuReset(_) => Operation::MenuReset,
+                Self::ArrowsList(_) => Operation::ArrowsList,
+                Self::ArrowsSet(_) => Operation::ArrowsSet,
+                Self::ArrowsReset(_) => Operation::ArrowsReset,
+                Self::HomeOpen(_) => Operation::HomeOpen,
+                Self::AppList(_) => Operation::AppList,
+                Self::AppFind(_) => Operation::AppFind,
+                Self::AppStatus(_) => Operation::AppStatus,
+                Self::AppExit(_) => Operation::AppExit,
+                Self::AppSignal(_) => Operation::AppSignal,
+                Self::LockRead(_) => Operation::LockRead,
+                Self::LockNow(_) => Operation::LockNow,
+                Self::LockOpen(_) => Operation::LockOpen,
+                Self::DolphinRead(_) => Operation::DolphinRead,
+                Self::DolphinSet(_) => Operation::DolphinSet,
+                Self::DolphinGoUp(_) => Operation::DolphinGoUp,
+                Self::NoticeList(_) => Operation::NoticeList,
+                Self::CrashList(_) => Operation::CrashList,
+                Self::CrashRead(_) => Operation::CrashRead,
+                Self::CrashDelete(_) => Operation::CrashDelete,
+                Self::NfcLog(_) => Operation::NfcLog,
+                _ => return None,
+            })
         }
     }
 
@@ -11241,13 +11186,13 @@ pub mod oxi {
 
     impl Write for Problem<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.code as u64);
-            to.number(2, self.retry as u64);
-            to.number(3, u64::from(self.job));
-            to.number(4, u64::from(self.again_after_ms));
-            to.number(5, u64::from(self.missing_kb));
-            to.number(100, self.about as u64);
-            to.text(101, self.subject, 64);
+            to.uint32(1, self.code as u32)
+                .uint32(2, self.retry as u32)
+                .uint32(3, self.job)
+                .uint32(4, self.again_after_ms)
+                .uint32(5, self.missing_kb)
+                .uint32(100, self.about as u32)
+                .text(101, self.subject, 64);
         }
     }
 
@@ -11426,8 +11371,7 @@ pub mod oxi {
 
     impl Write for Actor<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.way as u64);
-            to.text(2, self.program, 32);
+            to.uint32(1, self.way as u32).text(2, self.program, 32);
         }
     }
 
@@ -11469,13 +11413,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for Hello<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.program = value.text(32)?,
-                2 => self.token = value.bytes(16)?,
-                _ => {}
+                1 => Slot::Text(&mut self.program, 32),
+                2 => Slot::Bytes(&mut self.token, 16),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -11491,10 +11434,10 @@ pub mod oxi {
 
     impl Write for HelloResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.version));
-            to.number(2, u64::from(self.is_paired));
-            to.number(3, u64::from(self.is_locked));
-            to.number(4, u64::from(self.boot));
+            to.uint32(1, self.version)
+                .uint32(2, u32::from(self.is_paired))
+                .uint32(3, u32::from(self.is_locked))
+                .uint32(4, self.boot);
         }
     }
 
@@ -11510,13 +11453,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for Pair<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.program = value.text(32)?,
-                2 => self.code = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.program, 32),
+                2 => Slot::Uint32(&mut self.code),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -11549,14 +11491,14 @@ pub mod oxi {
 
     impl Write for StatusResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.firmware, 16);
-            to.text(2, self.version, 32);
-            to.number(3, u64::from(self.is_simulated));
-            to.number(4, u64::from(self.battery_percent));
-            to.number(5, u64::from(self.is_charging));
-            to.number(6, u64::from(self.has_card));
-            to.number(7, u64::from(self.is_locked));
-            to.number(8, u64::from(self.job));
+            to.text(1, self.firmware, 16)
+                .text(2, self.version, 32)
+                .uint32(3, u32::from(self.is_simulated))
+                .uint32(4, self.battery_percent)
+                .uint32(5, u32::from(self.is_charging))
+                .uint32(6, u32::from(self.has_card))
+                .uint32(7, u32::from(self.is_locked))
+                .uint32(8, self.job);
         }
     }
 
@@ -11580,14 +11522,11 @@ pub mod oxi {
 
     impl Write for Job<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.job));
-            to.text(2, self.operation, 32);
+            to.uint32(1, self.job).text(2, self.operation, 32);
             if let Some(message) = &self.by {
                 to.message(3, message);
             }
-            to.number(4, self.state as u64);
-            to.number(5, u64::from(self.done));
-            to.number(6, u64::from(self.total));
+            to.uint32(4, self.state as u32).uint32(5, self.done).uint32(6, self.total);
             if let Some(message) = &self.problem {
                 to.message(7, message);
             }
@@ -11629,13 +11568,12 @@ pub mod oxi {
         pub job: u32,
     }
 
-    impl Read<'_> for JobGet {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for JobGet {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.job = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.job),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -11645,13 +11583,12 @@ pub mod oxi {
         pub job: u32,
     }
 
-    impl Read<'_> for JobStop {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for JobStop {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.job = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.job),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -11708,9 +11645,7 @@ pub mod oxi {
 
     impl Write for Event<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.number));
-            to.number(2, u64::from(self.ago_ms));
-            to.number(3, u64::from(self.is_after_loss));
+            to.uint32(1, self.number).uint32(2, self.ago_ms).uint32(3, u32::from(self.is_after_loss));
             self.what.write(to);
         }
     }
@@ -11722,13 +11657,12 @@ pub mod oxi {
         pub after: u32,
     }
 
-    impl Read<'_> for EventsFollow {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for EventsFollow {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.after = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.after),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -11740,7 +11674,7 @@ pub mod oxi {
 
     impl Write for EventsFollowResult {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.newest));
+            to.uint32(1, self.newest);
         }
     }
 
@@ -11751,13 +11685,12 @@ pub mod oxi {
         pub before: u32,
     }
 
-    impl Read<'_> for HistoryRead {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for HistoryRead {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.before = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.before),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -11773,7 +11706,7 @@ pub mod oxi {
             for item in self.entries.iter().take(6) {
                 to.message(1, item);
             }
-            to.number(2, u64::from(self.has_more));
+            to.uint32(2, u32::from(self.has_more));
         }
     }
 
@@ -11919,147 +11852,966 @@ pub mod oxi {
         PageWrite(PageResult<'a>),
     }
 
-    impl Write for JobFound<'_> {
-        fn write(&self, to: &mut Writer<'_>) {
-            let (number, message): (u32, &dyn Write) = match self {
-                Self::Unknown => return,
-                Self::TagRead(message) => (13, message),
-                Self::SignalSend(message) => (14, message),
-                Self::CardFormat(message) => (15, message),
-                Self::FileFind(message) => (20, message),
-                Self::FileTree(message) => (21, message),
-                Self::FileCopy(message) => (22, message),
-                Self::FileMove(message) => (23, message),
-                Self::FileUnpack(message) => (24, message),
-                Self::FileDelete(message) => (25, message),
-                Self::TrashList(message) => (26, message),
-                Self::TrashRestore(message) => (27, message),
-                Self::TrashEmpty(message) => (28, message),
-                Self::FilePack(message) => (29, message),
-                Self::DiskLend(message) => (30, message),
-                Self::DiskMake(message) => (31, message),
-                Self::LookThemes(message) => (40, message),
-                Self::LookCheck(message) => (41, message),
-                Self::LookUse(message) => (42, message),
-                Self::AppGet(message) => (60, message),
-                Self::AppInstall(message) => (61, message),
-                Self::AppDelete(message) => (62, message),
-                Self::ConnectionForget => (82, &Nothing),
-                Self::UpdateList(message) => (120, message),
-                Self::UpdateCheck(message) => (121, message),
-                Self::UpdateInstall(message) => (122, message),
-                Self::UpdateRepair(message) => (123, message),
-                Self::UpdateLast(message) => (124, message),
-                Self::SettingsSave(message) => (125, message),
-                Self::SettingsRestore(message) => (126, message),
-                Self::DeviceRecovery => (127, &Nothing),
-                Self::PartsList(message) => (130, message),
-                Self::PartsRepair(message) => (131, message),
-                Self::BadusbCheck(message) => (180, message),
-                Self::BadusbType(message) => (181, message),
-                Self::BadusbLayouts(message) => (182, message),
-                Self::BadusbAssign(message) => (183, message),
-                Self::BadusbShuffle(message) => (184, message),
-                Self::ScriptRun(message) => (200, message),
-                Self::ScriptTry(message) => (201, message),
-                Self::ScriptGoOn(message) => (202, message),
-                Self::ScriptEnd(message) => (203, message),
-                Self::ScriptList(message) => (204, message),
-                Self::ScriptCheck(message) => (205, message),
-                Self::ComputerConnect(message) => (220, message),
-                Self::ComputerPress(message) => (221, message),
-                Self::ComputerType(message) => (222, message),
-                Self::ComputerPoint => (223, &Nothing),
-                Self::ComputerClick(message) => (224, message),
-                Self::ComputerKeepAwake(message) => (225, message),
-                Self::MeetingPress => (226, &Nothing),
-                Self::ComputerRead(message) => (227, message),
-                Self::ComputerLeave => (228, &Nothing),
-                Self::PinsLook(message) => (240, message),
-                Self::PinsSet(message) => (241, message),
-                Self::PinsPower(message) => (242, message),
-                Self::PinsWatch(message) => (243, message),
-                Self::SerialOpen(message) => (244, message),
-                Self::ChipsFind(message) => (245, message),
-                Self::ChipsRead(message) => (246, message),
-                Self::ChipsWrite(message) => (247, message),
-                Self::SfpRead(message) => (248, message),
-                Self::DoorRead(message) => (249, message),
-                Self::ModulesLook(message) => (250, message),
-                Self::SerialWrite(message) => (251, message),
-                Self::SerialRead(message) => (252, message),
-                Self::BatteryRead(message) => (268, message),
-                Self::CardRead(message) => (269, message),
-                Self::CardRelease(message) => (270, message),
-                Self::CardUse(message) => (271, message),
-                Self::CardMeasure(message) => (272, message),
-                Self::DeviceReset => (273, &Nothing),
-                Self::DeviceWipe => (274, &Nothing),
-                Self::TagFacts(message) => (280, message),
-                Self::TagSave(message) => (281, message),
-                Self::TagEdit(message) => (282, message),
-                Self::TagContents(message) => (283, message),
-                Self::TagUse(message) => (284, message),
-                Self::TagCopy(message) => (285, message),
-                Self::IbuttonKinds(message) => (286, message),
-                Self::IbuttonSearch(message) => (287, message),
-                Self::RfidKinds(message) => (288, message),
-                Self::RfidUnlock(message) => (289, message),
-                Self::RfidRecord(message) => (290, message),
-                Self::RfidSend(message) => (291, message),
-                Self::RfidAnalyze(message) => (292, message),
-                Self::SubghzListen(message) => (300, message),
-                Self::SubghzFacts(message) => (301, message),
-                Self::SubghzSave => (302, &Nothing),
-                Self::SubghzEdit(message) => (303, message),
-                Self::SubghzRecord(message) => (304, message),
-                Self::SubghzDecode(message) => (305, message),
-                Self::SubghzFrequencies(message) => (306, message),
-                Self::SubghzFind(message) => (310, message),
-                Self::SubghzRepeat(message) => (311, message),
-                Self::SubghzStatus(message) => (312, message),
-                Self::SubghzKinds(message) => (313, message),
-                Self::SubghzCreate(message) => (314, message),
-                Self::SubghzSteps(message) => (315, message),
-                Self::SubghzRegion(message) => (316, message),
-                Self::SubghzEncrypt(message) => (317, message),
-                Self::SubghzKeep(message) => (318, message),
-                Self::SubghzSend(message) => (319, message),
-                Self::RegistersRead(message) => (320, message),
-                Self::MemoryRead(message) => (321, message),
-                Self::TasksRead(message) => (322, message),
-                Self::LogRead(message) => (323, message),
-                Self::LightSet => (324, &Nothing),
-                Self::VibrationSet => (325, &Nothing),
-                Self::SoundPlay(message) => (326, message),
-                Self::KeysFollow(message) => (327, message),
-                Self::DisplayTest(message) => (328, message),
-                Self::RadioListen(message) => (329, message),
-                Self::RadioSend(message) => (330, message),
-                Self::InfraredTest(message) => (331, message),
-                Self::FieldSet(message) => (332, message),
-                Self::UsbLook(message) => (333, message),
-                Self::UsbSet(message) => (334, message),
-                Self::CardFollow(message) => (335, message),
-                Self::AppStart(message) => (355, message),
-                Self::InfraredFacts(message) => (380, message),
-                Self::InfraredSend(message) => (381, message),
-                Self::InfraredTry(message) => (382, message),
-                Self::InfraredListen(message) => (383, message),
-                Self::InfraredSave(message) => (384, message),
-                Self::InfraredEdit(message) => (385, message),
-                Self::InfraredLibraries(message) => (386, message),
-                Self::NfcUndo(message) => (420, message),
-                Self::NfcKinds(message) => (421, message),
-                Self::NfcEdit(message) => (422, message),
-                Self::NfcOpen(message) => (424, message),
-                Self::NfcListen(message) => (425, message),
-                Self::NfcScan(message) => (426, message),
-                Self::NfcSend(message) => (427, message),
-                Self::PageRead(message) => (428, message),
-                Self::PageWrite(message) => (429, message),
-            };
-            to.message(number, message);
+    impl<'a> JobFound<'a> {
+        /// With what writes it, if `K` knows its operation. Nothing is written of another one.
+        pub const fn by<K: Knows>(self) -> Written<Self> {
+            Written::new(self, Self::write_for::<K>)
+        }
+
+        fn write_for<K: Knows>(&self, to: &mut Writer<'_>) {
+            if const { K::KNOWN.has(Operation::TagRead) }
+                && let Self::TagRead(message) = self
+            {
+                to.message(13, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SignalSend) }
+                && let Self::SignalSend(message) = self
+            {
+                to.message(14, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::CardFormat) }
+                && let Self::CardFormat(message) = self
+            {
+                to.message(15, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::FileFind) }
+                && let Self::FileFind(message) = self
+            {
+                to.message(20, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::FileTree) }
+                && let Self::FileTree(message) = self
+            {
+                to.message(21, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::FileCopy) }
+                && let Self::FileCopy(message) = self
+            {
+                to.message(22, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::FileMove) }
+                && let Self::FileMove(message) = self
+            {
+                to.message(23, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::FileUnpack) }
+                && let Self::FileUnpack(message) = self
+            {
+                to.message(24, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::FileDelete) }
+                && let Self::FileDelete(message) = self
+            {
+                to.message(25, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::TrashList) }
+                && let Self::TrashList(message) = self
+            {
+                to.message(26, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::TrashRestore) }
+                && let Self::TrashRestore(message) = self
+            {
+                to.message(27, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::TrashEmpty) }
+                && let Self::TrashEmpty(message) = self
+            {
+                to.message(28, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::FilePack) }
+                && let Self::FilePack(message) = self
+            {
+                to.message(29, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::DiskLend) }
+                && let Self::DiskLend(message) = self
+            {
+                to.message(30, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::DiskMake) }
+                && let Self::DiskMake(message) = self
+            {
+                to.message(31, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::LookThemes) }
+                && let Self::LookThemes(message) = self
+            {
+                to.message(40, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::LookCheck) }
+                && let Self::LookCheck(message) = self
+            {
+                to.message(41, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::LookUse) }
+                && let Self::LookUse(message) = self
+            {
+                to.message(42, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::AppGet) }
+                && let Self::AppGet(message) = self
+            {
+                to.message(60, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::AppInstall) }
+                && let Self::AppInstall(message) = self
+            {
+                to.message(61, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::AppDelete) }
+                && let Self::AppDelete(message) = self
+            {
+                to.message(62, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ConnectionForget) }
+                && let Self::ConnectionForget = self
+            {
+                to.message(82, &Nothing);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::UpdateList) }
+                && let Self::UpdateList(message) = self
+            {
+                to.message(120, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::UpdateCheck) }
+                && let Self::UpdateCheck(message) = self
+            {
+                to.message(121, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::UpdateInstall) }
+                && let Self::UpdateInstall(message) = self
+            {
+                to.message(122, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::UpdateRepair) }
+                && let Self::UpdateRepair(message) = self
+            {
+                to.message(123, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::UpdateLast) }
+                && let Self::UpdateLast(message) = self
+            {
+                to.message(124, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SettingsSave) }
+                && let Self::SettingsSave(message) = self
+            {
+                to.message(125, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SettingsRestore) }
+                && let Self::SettingsRestore(message) = self
+            {
+                to.message(126, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::DeviceRecovery) }
+                && let Self::DeviceRecovery = self
+            {
+                to.message(127, &Nothing);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::PartsList) }
+                && let Self::PartsList(message) = self
+            {
+                to.message(130, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::PartsRepair) }
+                && let Self::PartsRepair(message) = self
+            {
+                to.message(131, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::BadusbCheck) }
+                && let Self::BadusbCheck(message) = self
+            {
+                to.message(180, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::BadusbType) }
+                && let Self::BadusbType(message) = self
+            {
+                to.message(181, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::BadusbLayouts) }
+                && let Self::BadusbLayouts(message) = self
+            {
+                to.message(182, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::BadusbAssign) }
+                && let Self::BadusbAssign(message) = self
+            {
+                to.message(183, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::BadusbShuffle) }
+                && let Self::BadusbShuffle(message) = self
+            {
+                to.message(184, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ScriptRun) }
+                && let Self::ScriptRun(message) = self
+            {
+                to.message(200, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ScriptTry) }
+                && let Self::ScriptTry(message) = self
+            {
+                to.message(201, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ScriptGoOn) }
+                && let Self::ScriptGoOn(message) = self
+            {
+                to.message(202, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ScriptEnd) }
+                && let Self::ScriptEnd(message) = self
+            {
+                to.message(203, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ScriptList) }
+                && let Self::ScriptList(message) = self
+            {
+                to.message(204, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ScriptCheck) }
+                && let Self::ScriptCheck(message) = self
+            {
+                to.message(205, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ComputerConnect) }
+                && let Self::ComputerConnect(message) = self
+            {
+                to.message(220, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ComputerPress) }
+                && let Self::ComputerPress(message) = self
+            {
+                to.message(221, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ComputerType) }
+                && let Self::ComputerType(message) = self
+            {
+                to.message(222, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ComputerPoint) }
+                && let Self::ComputerPoint = self
+            {
+                to.message(223, &Nothing);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ComputerClick) }
+                && let Self::ComputerClick(message) = self
+            {
+                to.message(224, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ComputerKeepAwake) }
+                && let Self::ComputerKeepAwake(message) = self
+            {
+                to.message(225, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::MeetingPress) }
+                && let Self::MeetingPress = self
+            {
+                to.message(226, &Nothing);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ComputerRead) }
+                && let Self::ComputerRead(message) = self
+            {
+                to.message(227, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ComputerLeave) }
+                && let Self::ComputerLeave = self
+            {
+                to.message(228, &Nothing);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::PinsLook) }
+                && let Self::PinsLook(message) = self
+            {
+                to.message(240, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::PinsSet) }
+                && let Self::PinsSet(message) = self
+            {
+                to.message(241, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::PinsPower) }
+                && let Self::PinsPower(message) = self
+            {
+                to.message(242, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::PinsWatch) }
+                && let Self::PinsWatch(message) = self
+            {
+                to.message(243, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SerialOpen) }
+                && let Self::SerialOpen(message) = self
+            {
+                to.message(244, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ChipsFind) }
+                && let Self::ChipsFind(message) = self
+            {
+                to.message(245, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ChipsRead) }
+                && let Self::ChipsRead(message) = self
+            {
+                to.message(246, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ChipsWrite) }
+                && let Self::ChipsWrite(message) = self
+            {
+                to.message(247, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SfpRead) }
+                && let Self::SfpRead(message) = self
+            {
+                to.message(248, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::DoorRead) }
+                && let Self::DoorRead(message) = self
+            {
+                to.message(249, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::ModulesLook) }
+                && let Self::ModulesLook(message) = self
+            {
+                to.message(250, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SerialWrite) }
+                && let Self::SerialWrite(message) = self
+            {
+                to.message(251, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SerialRead) }
+                && let Self::SerialRead(message) = self
+            {
+                to.message(252, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::BatteryRead) }
+                && let Self::BatteryRead(message) = self
+            {
+                to.message(268, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::CardRead) }
+                && let Self::CardRead(message) = self
+            {
+                to.message(269, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::CardRelease) }
+                && let Self::CardRelease(message) = self
+            {
+                to.message(270, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::CardUse) }
+                && let Self::CardUse(message) = self
+            {
+                to.message(271, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::CardMeasure) }
+                && let Self::CardMeasure(message) = self
+            {
+                to.message(272, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::DeviceReset) }
+                && let Self::DeviceReset = self
+            {
+                to.message(273, &Nothing);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::DeviceWipe) }
+                && let Self::DeviceWipe = self
+            {
+                to.message(274, &Nothing);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::TagFacts) }
+                && let Self::TagFacts(message) = self
+            {
+                to.message(280, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::TagSave) }
+                && let Self::TagSave(message) = self
+            {
+                to.message(281, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::TagEdit) }
+                && let Self::TagEdit(message) = self
+            {
+                to.message(282, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::TagContents) }
+                && let Self::TagContents(message) = self
+            {
+                to.message(283, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::TagUse) }
+                && let Self::TagUse(message) = self
+            {
+                to.message(284, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::TagCopy) }
+                && let Self::TagCopy(message) = self
+            {
+                to.message(285, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::IbuttonKinds) }
+                && let Self::IbuttonKinds(message) = self
+            {
+                to.message(286, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::IbuttonSearch) }
+                && let Self::IbuttonSearch(message) = self
+            {
+                to.message(287, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::RfidKinds) }
+                && let Self::RfidKinds(message) = self
+            {
+                to.message(288, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::RfidUnlock) }
+                && let Self::RfidUnlock(message) = self
+            {
+                to.message(289, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::RfidRecord) }
+                && let Self::RfidRecord(message) = self
+            {
+                to.message(290, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::RfidSend) }
+                && let Self::RfidSend(message) = self
+            {
+                to.message(291, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::RfidAnalyze) }
+                && let Self::RfidAnalyze(message) = self
+            {
+                to.message(292, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SubghzListen) }
+                && let Self::SubghzListen(message) = self
+            {
+                to.message(300, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SubghzFacts) }
+                && let Self::SubghzFacts(message) = self
+            {
+                to.message(301, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SubghzSave) }
+                && let Self::SubghzSave = self
+            {
+                to.message(302, &Nothing);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SubghzEdit) }
+                && let Self::SubghzEdit(message) = self
+            {
+                to.message(303, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SubghzRecord) }
+                && let Self::SubghzRecord(message) = self
+            {
+                to.message(304, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SubghzDecode) }
+                && let Self::SubghzDecode(message) = self
+            {
+                to.message(305, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SubghzFrequencies) }
+                && let Self::SubghzFrequencies(message) = self
+            {
+                to.message(306, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SubghzFind) }
+                && let Self::SubghzFind(message) = self
+            {
+                to.message(310, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SubghzRepeat) }
+                && let Self::SubghzRepeat(message) = self
+            {
+                to.message(311, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SubghzStatus) }
+                && let Self::SubghzStatus(message) = self
+            {
+                to.message(312, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SubghzKinds) }
+                && let Self::SubghzKinds(message) = self
+            {
+                to.message(313, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SubghzCreate) }
+                && let Self::SubghzCreate(message) = self
+            {
+                to.message(314, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SubghzSteps) }
+                && let Self::SubghzSteps(message) = self
+            {
+                to.message(315, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SubghzRegion) }
+                && let Self::SubghzRegion(message) = self
+            {
+                to.message(316, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SubghzEncrypt) }
+                && let Self::SubghzEncrypt(message) = self
+            {
+                to.message(317, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SubghzKeep) }
+                && let Self::SubghzKeep(message) = self
+            {
+                to.message(318, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SubghzSend) }
+                && let Self::SubghzSend(message) = self
+            {
+                to.message(319, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::RegistersRead) }
+                && let Self::RegistersRead(message) = self
+            {
+                to.message(320, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::MemoryRead) }
+                && let Self::MemoryRead(message) = self
+            {
+                to.message(321, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::TasksRead) }
+                && let Self::TasksRead(message) = self
+            {
+                to.message(322, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::LogRead) }
+                && let Self::LogRead(message) = self
+            {
+                to.message(323, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::LightSet) }
+                && let Self::LightSet = self
+            {
+                to.message(324, &Nothing);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::VibrationSet) }
+                && let Self::VibrationSet = self
+            {
+                to.message(325, &Nothing);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::SoundPlay) }
+                && let Self::SoundPlay(message) = self
+            {
+                to.message(326, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::KeysFollow) }
+                && let Self::KeysFollow(message) = self
+            {
+                to.message(327, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::DisplayTest) }
+                && let Self::DisplayTest(message) = self
+            {
+                to.message(328, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::RadioListen) }
+                && let Self::RadioListen(message) = self
+            {
+                to.message(329, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::RadioSend) }
+                && let Self::RadioSend(message) = self
+            {
+                to.message(330, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::InfraredTest) }
+                && let Self::InfraredTest(message) = self
+            {
+                to.message(331, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::FieldSet) }
+                && let Self::FieldSet(message) = self
+            {
+                to.message(332, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::UsbLook) }
+                && let Self::UsbLook(message) = self
+            {
+                to.message(333, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::UsbSet) }
+                && let Self::UsbSet(message) = self
+            {
+                to.message(334, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::CardFollow) }
+                && let Self::CardFollow(message) = self
+            {
+                to.message(335, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::AppStart) }
+                && let Self::AppStart(message) = self
+            {
+                to.message(355, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::InfraredFacts) }
+                && let Self::InfraredFacts(message) = self
+            {
+                to.message(380, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::InfraredSend) }
+                && let Self::InfraredSend(message) = self
+            {
+                to.message(381, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::InfraredTry) }
+                && let Self::InfraredTry(message) = self
+            {
+                to.message(382, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::InfraredListen) }
+                && let Self::InfraredListen(message) = self
+            {
+                to.message(383, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::InfraredSave) }
+                && let Self::InfraredSave(message) = self
+            {
+                to.message(384, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::InfraredEdit) }
+                && let Self::InfraredEdit(message) = self
+            {
+                to.message(385, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::InfraredLibraries) }
+                && let Self::InfraredLibraries(message) = self
+            {
+                to.message(386, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::NfcUndo) }
+                && let Self::NfcUndo(message) = self
+            {
+                to.message(420, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::NfcKinds) }
+                && let Self::NfcKinds(message) = self
+            {
+                to.message(421, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::NfcEdit) }
+                && let Self::NfcEdit(message) = self
+            {
+                to.message(422, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::NfcOpen) }
+                && let Self::NfcOpen(message) = self
+            {
+                to.message(424, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::NfcListen) }
+                && let Self::NfcListen(message) = self
+            {
+                to.message(425, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::NfcScan) }
+                && let Self::NfcScan(message) = self
+            {
+                to.message(426, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::NfcSend) }
+                && let Self::NfcSend(message) = self
+            {
+                to.message(427, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::PageRead) }
+                && let Self::PageRead(message) = self
+            {
+                to.message(428, message);
+                return;
+            }
+            if const { K::KNOWN.has(Operation::PageWrite) }
+                && let Self::PageWrite(message) = self
+            {
+                to.message(429, message);
+                return;
+            }
+            debug_assert!(matches!(self, Self::Unknown), "whoever gave it does not say that it knows its operation");
+        }
+
+        /// None for what belongs to no operation.
+        pub const fn operation(&self) -> Option<Operation> {
+            Some(match self {
+                Self::TagRead(_) => Operation::TagRead,
+                Self::SignalSend(_) => Operation::SignalSend,
+                Self::CardFormat(_) => Operation::CardFormat,
+                Self::FileFind(_) => Operation::FileFind,
+                Self::FileTree(_) => Operation::FileTree,
+                Self::FileCopy(_) => Operation::FileCopy,
+                Self::FileMove(_) => Operation::FileMove,
+                Self::FileUnpack(_) => Operation::FileUnpack,
+                Self::FileDelete(_) => Operation::FileDelete,
+                Self::TrashList(_) => Operation::TrashList,
+                Self::TrashRestore(_) => Operation::TrashRestore,
+                Self::TrashEmpty(_) => Operation::TrashEmpty,
+                Self::FilePack(_) => Operation::FilePack,
+                Self::DiskLend(_) => Operation::DiskLend,
+                Self::DiskMake(_) => Operation::DiskMake,
+                Self::LookThemes(_) => Operation::LookThemes,
+                Self::LookCheck(_) => Operation::LookCheck,
+                Self::LookUse(_) => Operation::LookUse,
+                Self::AppGet(_) => Operation::AppGet,
+                Self::AppInstall(_) => Operation::AppInstall,
+                Self::AppDelete(_) => Operation::AppDelete,
+                Self::ConnectionForget => Operation::ConnectionForget,
+                Self::UpdateList(_) => Operation::UpdateList,
+                Self::UpdateCheck(_) => Operation::UpdateCheck,
+                Self::UpdateInstall(_) => Operation::UpdateInstall,
+                Self::UpdateRepair(_) => Operation::UpdateRepair,
+                Self::UpdateLast(_) => Operation::UpdateLast,
+                Self::SettingsSave(_) => Operation::SettingsSave,
+                Self::SettingsRestore(_) => Operation::SettingsRestore,
+                Self::DeviceRecovery => Operation::DeviceRecovery,
+                Self::PartsList(_) => Operation::PartsList,
+                Self::PartsRepair(_) => Operation::PartsRepair,
+                Self::BadusbCheck(_) => Operation::BadusbCheck,
+                Self::BadusbType(_) => Operation::BadusbType,
+                Self::BadusbLayouts(_) => Operation::BadusbLayouts,
+                Self::BadusbAssign(_) => Operation::BadusbAssign,
+                Self::BadusbShuffle(_) => Operation::BadusbShuffle,
+                Self::ScriptRun(_) => Operation::ScriptRun,
+                Self::ScriptTry(_) => Operation::ScriptTry,
+                Self::ScriptGoOn(_) => Operation::ScriptGoOn,
+                Self::ScriptEnd(_) => Operation::ScriptEnd,
+                Self::ScriptList(_) => Operation::ScriptList,
+                Self::ScriptCheck(_) => Operation::ScriptCheck,
+                Self::ComputerConnect(_) => Operation::ComputerConnect,
+                Self::ComputerPress(_) => Operation::ComputerPress,
+                Self::ComputerType(_) => Operation::ComputerType,
+                Self::ComputerPoint => Operation::ComputerPoint,
+                Self::ComputerClick(_) => Operation::ComputerClick,
+                Self::ComputerKeepAwake(_) => Operation::ComputerKeepAwake,
+                Self::MeetingPress => Operation::MeetingPress,
+                Self::ComputerRead(_) => Operation::ComputerRead,
+                Self::ComputerLeave => Operation::ComputerLeave,
+                Self::PinsLook(_) => Operation::PinsLook,
+                Self::PinsSet(_) => Operation::PinsSet,
+                Self::PinsPower(_) => Operation::PinsPower,
+                Self::PinsWatch(_) => Operation::PinsWatch,
+                Self::SerialOpen(_) => Operation::SerialOpen,
+                Self::ChipsFind(_) => Operation::ChipsFind,
+                Self::ChipsRead(_) => Operation::ChipsRead,
+                Self::ChipsWrite(_) => Operation::ChipsWrite,
+                Self::SfpRead(_) => Operation::SfpRead,
+                Self::DoorRead(_) => Operation::DoorRead,
+                Self::ModulesLook(_) => Operation::ModulesLook,
+                Self::SerialWrite(_) => Operation::SerialWrite,
+                Self::SerialRead(_) => Operation::SerialRead,
+                Self::BatteryRead(_) => Operation::BatteryRead,
+                Self::CardRead(_) => Operation::CardRead,
+                Self::CardRelease(_) => Operation::CardRelease,
+                Self::CardUse(_) => Operation::CardUse,
+                Self::CardMeasure(_) => Operation::CardMeasure,
+                Self::DeviceReset => Operation::DeviceReset,
+                Self::DeviceWipe => Operation::DeviceWipe,
+                Self::TagFacts(_) => Operation::TagFacts,
+                Self::TagSave(_) => Operation::TagSave,
+                Self::TagEdit(_) => Operation::TagEdit,
+                Self::TagContents(_) => Operation::TagContents,
+                Self::TagUse(_) => Operation::TagUse,
+                Self::TagCopy(_) => Operation::TagCopy,
+                Self::IbuttonKinds(_) => Operation::IbuttonKinds,
+                Self::IbuttonSearch(_) => Operation::IbuttonSearch,
+                Self::RfidKinds(_) => Operation::RfidKinds,
+                Self::RfidUnlock(_) => Operation::RfidUnlock,
+                Self::RfidRecord(_) => Operation::RfidRecord,
+                Self::RfidSend(_) => Operation::RfidSend,
+                Self::RfidAnalyze(_) => Operation::RfidAnalyze,
+                Self::SubghzListen(_) => Operation::SubghzListen,
+                Self::SubghzFacts(_) => Operation::SubghzFacts,
+                Self::SubghzSave => Operation::SubghzSave,
+                Self::SubghzEdit(_) => Operation::SubghzEdit,
+                Self::SubghzRecord(_) => Operation::SubghzRecord,
+                Self::SubghzDecode(_) => Operation::SubghzDecode,
+                Self::SubghzFrequencies(_) => Operation::SubghzFrequencies,
+                Self::SubghzFind(_) => Operation::SubghzFind,
+                Self::SubghzRepeat(_) => Operation::SubghzRepeat,
+                Self::SubghzStatus(_) => Operation::SubghzStatus,
+                Self::SubghzKinds(_) => Operation::SubghzKinds,
+                Self::SubghzCreate(_) => Operation::SubghzCreate,
+                Self::SubghzSteps(_) => Operation::SubghzSteps,
+                Self::SubghzRegion(_) => Operation::SubghzRegion,
+                Self::SubghzEncrypt(_) => Operation::SubghzEncrypt,
+                Self::SubghzKeep(_) => Operation::SubghzKeep,
+                Self::SubghzSend(_) => Operation::SubghzSend,
+                Self::RegistersRead(_) => Operation::RegistersRead,
+                Self::MemoryRead(_) => Operation::MemoryRead,
+                Self::TasksRead(_) => Operation::TasksRead,
+                Self::LogRead(_) => Operation::LogRead,
+                Self::LightSet => Operation::LightSet,
+                Self::VibrationSet => Operation::VibrationSet,
+                Self::SoundPlay(_) => Operation::SoundPlay,
+                Self::KeysFollow(_) => Operation::KeysFollow,
+                Self::DisplayTest(_) => Operation::DisplayTest,
+                Self::RadioListen(_) => Operation::RadioListen,
+                Self::RadioSend(_) => Operation::RadioSend,
+                Self::InfraredTest(_) => Operation::InfraredTest,
+                Self::FieldSet(_) => Operation::FieldSet,
+                Self::UsbLook(_) => Operation::UsbLook,
+                Self::UsbSet(_) => Operation::UsbSet,
+                Self::CardFollow(_) => Operation::CardFollow,
+                Self::AppStart(_) => Operation::AppStart,
+                Self::InfraredFacts(_) => Operation::InfraredFacts,
+                Self::InfraredSend(_) => Operation::InfraredSend,
+                Self::InfraredTry(_) => Operation::InfraredTry,
+                Self::InfraredListen(_) => Operation::InfraredListen,
+                Self::InfraredSave(_) => Operation::InfraredSave,
+                Self::InfraredEdit(_) => Operation::InfraredEdit,
+                Self::InfraredLibraries(_) => Operation::InfraredLibraries,
+                Self::NfcUndo(_) => Operation::NfcUndo,
+                Self::NfcKinds(_) => Operation::NfcKinds,
+                Self::NfcEdit(_) => Operation::NfcEdit,
+                Self::NfcOpen(_) => Operation::NfcOpen,
+                Self::NfcListen(_) => Operation::NfcListen,
+                Self::NfcScan(_) => Operation::NfcScan,
+                Self::NfcSend(_) => Operation::NfcSend,
+                Self::PageRead(_) => Operation::PageRead,
+                Self::PageWrite(_) => Operation::PageWrite,
+                _ => return None,
+            })
         }
     }
 
@@ -12070,7 +12822,7 @@ pub mod oxi {
 
     impl Write for EventScreenChanged {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.revision));
+            to.uint32(1, self.revision);
         }
     }
 
@@ -12081,7 +12833,7 @@ pub mod oxi {
 
     impl Write for EventLockChanged {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.is_locked));
+            to.uint32(1, u32::from(self.is_locked));
         }
     }
 
@@ -12092,7 +12844,7 @@ pub mod oxi {
 
     impl Write for EventCardChanged {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.has_card));
+            to.uint32(1, u32::from(self.has_card));
         }
     }
 
@@ -12104,8 +12856,7 @@ pub mod oxi {
 
     impl Write for EventAppChanged<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.id, 32);
-            to.number(2, self.state as u64);
+            to.text(1, self.id, 32).uint32(2, self.state as u32);
         }
     }
 
@@ -12118,8 +12869,7 @@ pub mod oxi {
 
     impl Write for EventNoticeChanged<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.name, 32);
-            to.number(2, u64::from(self.is_there));
+            to.text(1, self.name, 32).uint32(2, u32::from(self.is_there));
         }
     }
 
@@ -12131,8 +12881,7 @@ pub mod oxi {
 
     impl Write for EventBatteryChanged {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.percent));
-            to.number(2, u64::from(self.is_charging));
+            to.uint32(1, self.percent).uint32(2, u32::from(self.is_charging));
         }
     }
 
@@ -12145,8 +12894,7 @@ pub mod oxi {
 
     impl Write for EventHomeChanged {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, self.list as u64);
-            to.number(2, u64::from(self.revision));
+            to.uint32(1, self.list as u32).uint32(2, self.revision);
         }
     }
 
@@ -12179,8 +12927,7 @@ pub mod oxi {
 
     impl Write for EventDolphinChanged {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.level));
-            to.number(2, u64::from(self.is_ready));
+            to.uint32(1, self.level).uint32(2, u32::from(self.is_ready));
         }
     }
 
@@ -12192,7 +12939,7 @@ pub mod oxi {
 
     impl Write for EventStopped {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.again_after_ms));
+            to.uint32(1, self.again_after_ms);
         }
     }
 
@@ -12206,8 +12953,7 @@ pub mod oxi {
 
     impl Write for EventSettingChanged<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.key, 48);
-            to.text(2, self.value, 96);
+            to.text(1, self.key, 48).text(2, self.value, 96);
         }
     }
 
@@ -12222,9 +12968,7 @@ pub mod oxi {
 
     impl Write for EventAlarmsChanged {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.is_ringing));
-            to.number(2, u64::from(self.hour));
-            to.number(3, u64::from(self.minute));
+            to.uint32(1, u32::from(self.is_ringing)).uint32(2, self.hour).uint32(3, self.minute);
         }
     }
 
@@ -12245,15 +12989,14 @@ pub mod oxi {
 
     impl Write for HistoryReadResultEntry<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.number(1, u64::from(self.number));
-            to.number(2, u64::from(self.ago_ms));
+            to.uint32(1, self.number).uint32(2, self.ago_ms);
             if let Some(message) = &self.by {
                 to.message(3, message);
             }
-            to.text(4, self.operation, 48);
-            to.text(5, self.target, 48);
-            to.number(6, u64::from(self.times));
-            to.number(7, self.problem as u64);
+            to.text(4, self.operation, 48)
+                .text(5, self.target, 48)
+                .uint32(6, self.times)
+                .uint32(7, self.problem as u32);
         }
     }
 
@@ -12479,6 +13222,276 @@ pub mod oxi {
     }
 
     impl Operation {
+        pub const ALL: &'static [Self] = &[
+            Self::Hello,
+            Self::Pair,
+            Self::Status,
+            Self::JobGet,
+            Self::JobStop,
+            Self::EventsFollow,
+            Self::EventsLeave,
+            Self::HistoryRead,
+            Self::ScreenLook,
+            Self::ScreenImage,
+            Self::ScreenChoose,
+            Self::ScreenPress,
+            Self::TagRead,
+            Self::SignalSend,
+            Self::CardFormat,
+            Self::ScreenType,
+            Self::FileFind,
+            Self::FileTree,
+            Self::FileCopy,
+            Self::FileMove,
+            Self::FileUnpack,
+            Self::FileDelete,
+            Self::TrashList,
+            Self::TrashRestore,
+            Self::TrashEmpty,
+            Self::FilePack,
+            Self::DiskLend,
+            Self::DiskMake,
+            Self::LookThemes,
+            Self::LookCheck,
+            Self::LookUse,
+            Self::AppGet,
+            Self::AppInstall,
+            Self::AppDelete,
+            Self::ConnectionList,
+            Self::ConnectionLeave,
+            Self::ConnectionForget,
+            Self::UpdateList,
+            Self::UpdateCheck,
+            Self::UpdateInstall,
+            Self::UpdateRepair,
+            Self::UpdateLast,
+            Self::SettingsSave,
+            Self::SettingsRestore,
+            Self::DeviceRecovery,
+            Self::PartsList,
+            Self::PartsRepair,
+            Self::FindRead,
+            Self::FindStart,
+            Self::FindStop,
+            Self::FindSave,
+            Self::LoginRead,
+            Self::LoginOpen,
+            Self::BadusbCheck,
+            Self::BadusbType,
+            Self::BadusbLayouts,
+            Self::BadusbAssign,
+            Self::BadusbShuffle,
+            Self::ScriptRun,
+            Self::ScriptTry,
+            Self::ScriptGoOn,
+            Self::ScriptEnd,
+            Self::ScriptList,
+            Self::ScriptCheck,
+            Self::ScriptOutput,
+            Self::ComputerConnect,
+            Self::ComputerPress,
+            Self::ComputerType,
+            Self::ComputerPoint,
+            Self::ComputerClick,
+            Self::ComputerKeepAwake,
+            Self::MeetingPress,
+            Self::ComputerRead,
+            Self::ComputerLeave,
+            Self::PinsLook,
+            Self::PinsSet,
+            Self::PinsPower,
+            Self::PinsWatch,
+            Self::SerialOpen,
+            Self::ChipsFind,
+            Self::ChipsRead,
+            Self::ChipsWrite,
+            Self::SfpRead,
+            Self::DoorRead,
+            Self::ModulesLook,
+            Self::SerialWrite,
+            Self::SerialRead,
+            Self::SerialPass,
+            Self::SettingsList,
+            Self::SettingsGet,
+            Self::SettingsSet,
+            Self::AlarmList,
+            Self::AlarmSave,
+            Self::AlarmDelete,
+            Self::AlarmAnswer,
+            Self::DeviceOff,
+            Self::BatteryRead,
+            Self::CardRead,
+            Self::CardRelease,
+            Self::CardUse,
+            Self::CardMeasure,
+            Self::DeviceReset,
+            Self::DeviceWipe,
+            Self::TagFacts,
+            Self::TagSave,
+            Self::TagEdit,
+            Self::TagContents,
+            Self::TagUse,
+            Self::TagCopy,
+            Self::IbuttonKinds,
+            Self::IbuttonSearch,
+            Self::RfidKinds,
+            Self::RfidUnlock,
+            Self::RfidRecord,
+            Self::RfidSend,
+            Self::RfidAnalyze,
+            Self::SubghzListen,
+            Self::SubghzFacts,
+            Self::SubghzSave,
+            Self::SubghzEdit,
+            Self::SubghzRecord,
+            Self::SubghzDecode,
+            Self::SubghzFrequencies,
+            Self::SubghzFind,
+            Self::SubghzRepeat,
+            Self::SubghzStatus,
+            Self::SubghzKinds,
+            Self::SubghzCreate,
+            Self::SubghzSteps,
+            Self::SubghzRegion,
+            Self::SubghzEncrypt,
+            Self::SubghzKeep,
+            Self::SubghzSend,
+            Self::RegistersRead,
+            Self::MemoryRead,
+            Self::TasksRead,
+            Self::LogRead,
+            Self::LightSet,
+            Self::VibrationSet,
+            Self::SoundPlay,
+            Self::KeysFollow,
+            Self::DisplayTest,
+            Self::RadioListen,
+            Self::RadioSend,
+            Self::InfraredTest,
+            Self::FieldSet,
+            Self::UsbLook,
+            Self::UsbSet,
+            Self::CardFollow,
+            Self::FavoritesList,
+            Self::FavoritesAdd,
+            Self::FavoritesMove,
+            Self::FavoritesRemove,
+            Self::MenuList,
+            Self::MenuAdd,
+            Self::MenuMove,
+            Self::MenuRemove,
+            Self::MenuReset,
+            Self::ArrowsList,
+            Self::ArrowsSet,
+            Self::ArrowsReset,
+            Self::HomeOpen,
+            Self::AppList,
+            Self::AppFind,
+            Self::AppStart,
+            Self::AppStatus,
+            Self::AppExit,
+            Self::AppSignal,
+            Self::LockRead,
+            Self::LockNow,
+            Self::LockOpen,
+            Self::DolphinRead,
+            Self::DolphinSet,
+            Self::DolphinGoUp,
+            Self::NoticeList,
+            Self::CrashList,
+            Self::CrashRead,
+            Self::CrashDelete,
+            Self::InfraredFacts,
+            Self::InfraredSend,
+            Self::InfraredTry,
+            Self::InfraredListen,
+            Self::InfraredSave,
+            Self::InfraredEdit,
+            Self::InfraredLibraries,
+            Self::NfcUndo,
+            Self::NfcKinds,
+            Self::NfcEdit,
+            Self::NfcLog,
+            Self::NfcOpen,
+            Self::NfcListen,
+            Self::NfcScan,
+            Self::NfcSend,
+            Self::PageRead,
+            Self::PageWrite,
+        ];
+
+        /// By the number of its request, which its answer has too.
+        pub fn of(number: u32) -> Option<Self> {
+            const NUMBERS: &[u16] = &[
+                1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
+                40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 130, 131, 140, 141, 142,
+                143, 160, 161, 180, 181, 182, 183, 184, 200, 201, 202, 203, 204, 205, 206, 220, 221, 222, 223, 224,
+                225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 260, 261,
+                262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286,
+                287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316,
+                317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340,
+                341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360,
+                361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 423, 424,
+                425, 426, 427, 428, 429,
+            ];
+            let at = NUMBERS.iter().position(|one| u32::from(*one) == number)?;
+            Self::ALL.get(at).copied()
+        }
+
+        /// Which field of the request says what it acts on. 0 when none does.
+        const fn target(self) -> u32 {
+            match self {
+                Self::SignalSend
+                | Self::FileTree
+                | Self::FileCopy
+                | Self::FileMove
+                | Self::FileUnpack
+                | Self::FileDelete
+                | Self::FilePack
+                | Self::DiskLend
+                | Self::DiskMake
+                | Self::LookCheck
+                | Self::LookUse
+                | Self::UpdateCheck
+                | Self::UpdateInstall
+                | Self::FindSave
+                | Self::BadusbCheck
+                | Self::BadusbAssign
+                | Self::ScriptRun
+                | Self::ScriptTry
+                | Self::ScriptGoOn
+                | Self::ScriptCheck
+                | Self::SettingsSet
+                | Self::TagFacts
+                | Self::TagSave
+                | Self::TagEdit
+                | Self::TagContents
+                | Self::RfidRecord
+                | Self::RfidSend
+                | Self::RfidAnalyze
+                | Self::SubghzFacts
+                | Self::SubghzSave
+                | Self::SubghzEdit
+                | Self::SubghzRecord
+                | Self::SubghzDecode
+                | Self::SubghzCreate
+                | Self::SubghzSteps
+                | Self::SubghzEncrypt
+                | Self::SubghzKeep
+                | Self::AppStart
+                | Self::InfraredFacts
+                | Self::InfraredTry
+                | Self::InfraredSave
+                | Self::InfraredEdit
+                | Self::NfcUndo
+                | Self::NfcEdit
+                | Self::NfcListen => 1,
+                Self::FavoritesAdd | Self::MenuAdd | Self::HomeOpen => 2,
+                Self::BadusbType => 5,
+                _ => 0,
+            }
+        }
+
         /// Such as "tag.read".
         pub const fn name(self) -> &'static str {
             match self {
@@ -13023,9 +14036,15 @@ pub mod oxi {
     }
 
     impl<'a> Request<'a> {
-        pub const fn operation(&self) -> Option<Operation> {
+        pub fn operation(&self) -> Option<Operation> {
+            if let Self::Unread(operation, ..) = self { Some(*operation) } else { self.operation_read() }
+        }
+
+        /// The same of one whose fields were read. Apart, so that it is a table in the flash and no code.
+        #[inline(never)]
+        const fn operation_read(&self) -> Option<Operation> {
             Some(match self {
-                Self::Unknown => return None,
+                Self::Unknown | Self::Unread(..) => return None,
                 Self::Hello(_) => Operation::Hello,
                 Self::Pair(_) => Operation::Pair,
                 Self::Status => Operation::Status,
@@ -13224,60 +14243,1116 @@ pub mod oxi {
             })
         }
 
-        /// What it acts on, for the record of what was done.
-        pub const fn target(&self) -> &'a str {
-            match self {
-                Self::SignalSend(request) => request.path,
-                Self::FileTree(request) => request.folder,
-                Self::FileCopy(request) => request.path,
-                Self::FileMove(request) => request.path,
-                Self::FileUnpack(request) => request.path,
-                Self::FileDelete(request) => request.path,
-                Self::FilePack(request) => request.path,
-                Self::DiskLend(request) => request.path,
-                Self::DiskMake(request) => request.path,
-                Self::LookCheck(request) => request.name,
-                Self::LookUse(request) => request.name,
-                Self::UpdateCheck(request) => request.path,
-                Self::UpdateInstall(request) => request.path,
-                Self::FindSave(request) => request.path,
-                Self::BadusbCheck(request) => request.path,
-                Self::BadusbType(request) => request.path,
-                Self::BadusbAssign(request) => request.path,
-                Self::ScriptRun(request) => request.path,
-                Self::ScriptTry(request) => request.line,
-                Self::ScriptGoOn(request) => request.path,
-                Self::ScriptCheck(request) => request.path,
-                Self::SettingsSet(request) => request.key,
-                Self::TagFacts(request) => request.path,
-                Self::TagSave(request) => request.path,
-                Self::TagEdit(request) => request.path,
-                Self::TagContents(request) => request.path,
-                Self::RfidRecord(request) => request.path,
-                Self::RfidSend(request) => request.path,
-                Self::RfidAnalyze(request) => request.path,
-                Self::SubghzFacts(request) => request.path,
-                Self::SubghzSave(request) => request.path,
-                Self::SubghzEdit(request) => request.path,
-                Self::SubghzRecord(request) => request.path,
-                Self::SubghzDecode(request) => request.path,
-                Self::SubghzCreate(request) => request.path,
-                Self::SubghzSteps(request) => request.path,
-                Self::SubghzEncrypt(request) => request.path,
-                Self::SubghzKeep(request) => request.path,
-                Self::FavoritesAdd(request) => request.to,
-                Self::MenuAdd(request) => request.to,
-                Self::HomeOpen(request) => request.to,
-                Self::AppStart(request) => request.name,
-                Self::InfraredFacts(request) => request.path,
-                Self::InfraredTry(request) => request.path,
-                Self::InfraredSave(request) => request.path,
-                Self::InfraredEdit(request) => request.path,
-                Self::NfcUndo(request) => request.path,
-                Self::NfcEdit(request) => request.path,
-                Self::NfcListen(request) => request.path,
-                _ => "",
+        /// What it acts on, for the record of what was done. It also says whether all of the message is sound.
+        pub fn target(&self) -> Result<&'a str, Broken> {
+            let (operation, bytes) = match self {
+                Self::Unread(operation, bytes, _) => (operation, bytes),
+                Self::SignalSend(request) => return Ok(request.path),
+                Self::FileTree(request) => return Ok(request.folder),
+                Self::FileCopy(request) => return Ok(request.path),
+                Self::FileMove(request) => return Ok(request.path),
+                Self::FileUnpack(request) => return Ok(request.path),
+                Self::FileDelete(request) => return Ok(request.path),
+                Self::FilePack(request) => return Ok(request.path),
+                Self::DiskLend(request) => return Ok(request.path),
+                Self::DiskMake(request) => return Ok(request.path),
+                Self::LookCheck(request) => return Ok(request.name),
+                Self::LookUse(request) => return Ok(request.name),
+                Self::UpdateCheck(request) => return Ok(request.path),
+                Self::UpdateInstall(request) => return Ok(request.path),
+                Self::FindSave(request) => return Ok(request.path),
+                Self::BadusbCheck(request) => return Ok(request.path),
+                Self::BadusbType(request) => return Ok(request.path),
+                Self::BadusbAssign(request) => return Ok(request.path),
+                Self::ScriptRun(request) => return Ok(request.path),
+                Self::ScriptTry(request) => return Ok(request.line),
+                Self::ScriptGoOn(request) => return Ok(request.path),
+                Self::ScriptCheck(request) => return Ok(request.path),
+                Self::SettingsSet(request) => return Ok(request.key),
+                Self::TagFacts(request) => return Ok(request.path),
+                Self::TagSave(request) => return Ok(request.path),
+                Self::TagEdit(request) => return Ok(request.path),
+                Self::TagContents(request) => return Ok(request.path),
+                Self::RfidRecord(request) => return Ok(request.path),
+                Self::RfidSend(request) => return Ok(request.path),
+                Self::RfidAnalyze(request) => return Ok(request.path),
+                Self::SubghzFacts(request) => return Ok(request.path),
+                Self::SubghzSave(request) => return Ok(request.path),
+                Self::SubghzEdit(request) => return Ok(request.path),
+                Self::SubghzRecord(request) => return Ok(request.path),
+                Self::SubghzDecode(request) => return Ok(request.path),
+                Self::SubghzCreate(request) => return Ok(request.path),
+                Self::SubghzSteps(request) => return Ok(request.path),
+                Self::SubghzEncrypt(request) => return Ok(request.path),
+                Self::SubghzKeep(request) => return Ok(request.path),
+                Self::FavoritesAdd(request) => return Ok(request.to),
+                Self::MenuAdd(request) => return Ok(request.to),
+                Self::HomeOpen(request) => return Ok(request.to),
+                Self::AppStart(request) => return Ok(request.name),
+                Self::InfraredFacts(request) => return Ok(request.path),
+                Self::InfraredTry(request) => return Ok(request.path),
+                Self::InfraredSave(request) => return Ok(request.path),
+                Self::InfraredEdit(request) => return Ok(request.path),
+                Self::NfcUndo(request) => return Ok(request.path),
+                Self::NfcEdit(request) => return Ok(request.path),
+                Self::NfcListen(request) => return Ok(request.path),
+                _ => return Ok(""),
+            };
+            let mut target = "";
+            for field in fields(bytes) {
+                let (number, value) = field?;
+                if number == operation.target() {
+                    target = value.text(usize::MAX)?;
+                }
             }
+            Ok(target)
+        }
+
+        /// Reads the fields of one that `K` knows. Another one stays as it is, and so does one that was read.
+        pub fn read_for<K: Knows>(self) -> Result<Self, Broken> {
+            let Self::Unread(operation, bytes, reader) = self else { return Ok(self) };
+            let mut request = self;
+            if let Some(message) = request.begin::<K>(operation) {
+                reader.read(bytes, message)?;
+            }
+            Ok(request)
+        }
+
+        /// An empty one of this operation, and its message when it has one.
+        fn begin<K: Knows>(&mut self, operation: Operation) -> Option<&mut dyn Read<'a>> {
+            if const { K::KNOWN.has(Operation::Hello) } && matches!(operation, Operation::Hello) {
+                *self = Self::Hello(Default::default());
+                if let Self::Hello(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::Pair) } && matches!(operation, Operation::Pair) {
+                *self = Self::Pair(Default::default());
+                if let Self::Pair(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::Status) } && matches!(operation, Operation::Status) {
+                *self = Self::Status;
+            }
+            if const { K::KNOWN.has(Operation::JobGet) } && matches!(operation, Operation::JobGet) {
+                *self = Self::JobGet(Default::default());
+                if let Self::JobGet(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::JobStop) } && matches!(operation, Operation::JobStop) {
+                *self = Self::JobStop(Default::default());
+                if let Self::JobStop(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::EventsFollow) } && matches!(operation, Operation::EventsFollow) {
+                *self = Self::EventsFollow(Default::default());
+                if let Self::EventsFollow(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::EventsLeave) } && matches!(operation, Operation::EventsLeave) {
+                *self = Self::EventsLeave;
+            }
+            if const { K::KNOWN.has(Operation::HistoryRead) } && matches!(operation, Operation::HistoryRead) {
+                *self = Self::HistoryRead(Default::default());
+                if let Self::HistoryRead(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::ScreenLook) } && matches!(operation, Operation::ScreenLook) {
+                *self = Self::ScreenLook(Default::default());
+                if let Self::ScreenLook(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::ScreenImage) } && matches!(operation, Operation::ScreenImage) {
+                *self = Self::ScreenImage;
+            }
+            if const { K::KNOWN.has(Operation::ScreenChoose) } && matches!(operation, Operation::ScreenChoose) {
+                *self = Self::ScreenChoose(Default::default());
+                if let Self::ScreenChoose(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::ScreenPress) } && matches!(operation, Operation::ScreenPress) {
+                *self = Self::ScreenPress(Default::default());
+                if let Self::ScreenPress(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::TagRead) } && matches!(operation, Operation::TagRead) {
+                *self = Self::TagRead(Default::default());
+                if let Self::TagRead(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::SignalSend) } && matches!(operation, Operation::SignalSend) {
+                *self = Self::SignalSend(Default::default());
+                if let Self::SignalSend(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::CardFormat) } && matches!(operation, Operation::CardFormat) {
+                *self = Self::CardFormat(Default::default());
+                if let Self::CardFormat(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::ScreenType) } && matches!(operation, Operation::ScreenType) {
+                *self = Self::ScreenType(Default::default());
+                if let Self::ScreenType(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::FileFind) } && matches!(operation, Operation::FileFind) {
+                *self = Self::FileFind(Default::default());
+                if let Self::FileFind(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::FileTree) } && matches!(operation, Operation::FileTree) {
+                *self = Self::FileTree(Default::default());
+                if let Self::FileTree(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::FileCopy) } && matches!(operation, Operation::FileCopy) {
+                *self = Self::FileCopy(Default::default());
+                if let Self::FileCopy(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::FileMove) } && matches!(operation, Operation::FileMove) {
+                *self = Self::FileMove(Default::default());
+                if let Self::FileMove(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::FileUnpack) } && matches!(operation, Operation::FileUnpack) {
+                *self = Self::FileUnpack(Default::default());
+                if let Self::FileUnpack(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::FileDelete) } && matches!(operation, Operation::FileDelete) {
+                *self = Self::FileDelete(Default::default());
+                if let Self::FileDelete(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::TrashList) } && matches!(operation, Operation::TrashList) {
+                *self = Self::TrashList(Default::default());
+                if let Self::TrashList(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::TrashRestore) } && matches!(operation, Operation::TrashRestore) {
+                *self = Self::TrashRestore(Default::default());
+                if let Self::TrashRestore(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::TrashEmpty) } && matches!(operation, Operation::TrashEmpty) {
+                *self = Self::TrashEmpty(Default::default());
+                if let Self::TrashEmpty(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::FilePack) } && matches!(operation, Operation::FilePack) {
+                *self = Self::FilePack(Default::default());
+                if let Self::FilePack(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::DiskLend) } && matches!(operation, Operation::DiskLend) {
+                *self = Self::DiskLend(Default::default());
+                if let Self::DiskLend(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::DiskMake) } && matches!(operation, Operation::DiskMake) {
+                *self = Self::DiskMake(Default::default());
+                if let Self::DiskMake(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::LookThemes) } && matches!(operation, Operation::LookThemes) {
+                *self = Self::LookThemes(Default::default());
+                if let Self::LookThemes(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::LookCheck) } && matches!(operation, Operation::LookCheck) {
+                *self = Self::LookCheck(Default::default());
+                if let Self::LookCheck(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::LookUse) } && matches!(operation, Operation::LookUse) {
+                *self = Self::LookUse(Default::default());
+                if let Self::LookUse(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::AppGet) } && matches!(operation, Operation::AppGet) {
+                *self = Self::AppGet(Default::default());
+                if let Self::AppGet(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::AppInstall) } && matches!(operation, Operation::AppInstall) {
+                *self = Self::AppInstall(Default::default());
+                if let Self::AppInstall(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::AppDelete) } && matches!(operation, Operation::AppDelete) {
+                *self = Self::AppDelete(Default::default());
+                if let Self::AppDelete(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::ConnectionList) } && matches!(operation, Operation::ConnectionList) {
+                *self = Self::ConnectionList(Default::default());
+                if let Self::ConnectionList(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::ConnectionLeave) } && matches!(operation, Operation::ConnectionLeave) {
+                *self = Self::ConnectionLeave;
+            }
+            if const { K::KNOWN.has(Operation::ConnectionForget) } && matches!(operation, Operation::ConnectionForget) {
+                *self = Self::ConnectionForget(Default::default());
+                if let Self::ConnectionForget(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::UpdateList) } && matches!(operation, Operation::UpdateList) {
+                *self = Self::UpdateList(Default::default());
+                if let Self::UpdateList(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::UpdateCheck) } && matches!(operation, Operation::UpdateCheck) {
+                *self = Self::UpdateCheck(Default::default());
+                if let Self::UpdateCheck(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::UpdateInstall) } && matches!(operation, Operation::UpdateInstall) {
+                *self = Self::UpdateInstall(Default::default());
+                if let Self::UpdateInstall(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::UpdateRepair) } && matches!(operation, Operation::UpdateRepair) {
+                *self = Self::UpdateRepair(Default::default());
+                if let Self::UpdateRepair(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::UpdateLast) } && matches!(operation, Operation::UpdateLast) {
+                *self = Self::UpdateLast;
+            }
+            if const { K::KNOWN.has(Operation::SettingsSave) } && matches!(operation, Operation::SettingsSave) {
+                *self = Self::SettingsSave(Default::default());
+                if let Self::SettingsSave(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::SettingsRestore) } && matches!(operation, Operation::SettingsRestore) {
+                *self = Self::SettingsRestore(Default::default());
+                if let Self::SettingsRestore(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::DeviceRecovery) } && matches!(operation, Operation::DeviceRecovery) {
+                *self = Self::DeviceRecovery(Default::default());
+                if let Self::DeviceRecovery(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::PartsList) } && matches!(operation, Operation::PartsList) {
+                *self = Self::PartsList;
+            }
+            if const { K::KNOWN.has(Operation::PartsRepair) } && matches!(operation, Operation::PartsRepair) {
+                *self = Self::PartsRepair(Default::default());
+                if let Self::PartsRepair(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::FindRead) } && matches!(operation, Operation::FindRead) {
+                *self = Self::FindRead;
+            }
+            if const { K::KNOWN.has(Operation::FindStart) } && matches!(operation, Operation::FindStart) {
+                *self = Self::FindStart;
+            }
+            if const { K::KNOWN.has(Operation::FindStop) } && matches!(operation, Operation::FindStop) {
+                *self = Self::FindStop;
+            }
+            if const { K::KNOWN.has(Operation::FindSave) } && matches!(operation, Operation::FindSave) {
+                *self = Self::FindSave(Default::default());
+                if let Self::FindSave(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::LoginRead) } && matches!(operation, Operation::LoginRead) {
+                *self = Self::LoginRead;
+            }
+            if const { K::KNOWN.has(Operation::LoginOpen) } && matches!(operation, Operation::LoginOpen) {
+                *self = Self::LoginOpen;
+            }
+            if const { K::KNOWN.has(Operation::BadusbCheck) } && matches!(operation, Operation::BadusbCheck) {
+                *self = Self::BadusbCheck(Default::default());
+                if let Self::BadusbCheck(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::BadusbType) } && matches!(operation, Operation::BadusbType) {
+                *self = Self::BadusbType(Default::default());
+                if let Self::BadusbType(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::BadusbLayouts) } && matches!(operation, Operation::BadusbLayouts) {
+                *self = Self::BadusbLayouts;
+            }
+            if const { K::KNOWN.has(Operation::BadusbAssign) } && matches!(operation, Operation::BadusbAssign) {
+                *self = Self::BadusbAssign(Default::default());
+                if let Self::BadusbAssign(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::BadusbShuffle) } && matches!(operation, Operation::BadusbShuffle) {
+                *self = Self::BadusbShuffle;
+            }
+            if const { K::KNOWN.has(Operation::ScriptRun) } && matches!(operation, Operation::ScriptRun) {
+                *self = Self::ScriptRun(Default::default());
+                if let Self::ScriptRun(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::ScriptTry) } && matches!(operation, Operation::ScriptTry) {
+                *self = Self::ScriptTry(Default::default());
+                if let Self::ScriptTry(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::ScriptGoOn) } && matches!(operation, Operation::ScriptGoOn) {
+                *self = Self::ScriptGoOn(Default::default());
+                if let Self::ScriptGoOn(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::ScriptEnd) } && matches!(operation, Operation::ScriptEnd) {
+                *self = Self::ScriptEnd;
+            }
+            if const { K::KNOWN.has(Operation::ScriptList) } && matches!(operation, Operation::ScriptList) {
+                *self = Self::ScriptList(Default::default());
+                if let Self::ScriptList(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::ScriptCheck) } && matches!(operation, Operation::ScriptCheck) {
+                *self = Self::ScriptCheck(Default::default());
+                if let Self::ScriptCheck(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::ScriptOutput) } && matches!(operation, Operation::ScriptOutput) {
+                *self = Self::ScriptOutput;
+            }
+            if const { K::KNOWN.has(Operation::ComputerConnect) } && matches!(operation, Operation::ComputerConnect) {
+                *self = Self::ComputerConnect(Default::default());
+                if let Self::ComputerConnect(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::ComputerPress) } && matches!(operation, Operation::ComputerPress) {
+                *self = Self::ComputerPress(Default::default());
+                if let Self::ComputerPress(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::ComputerType) } && matches!(operation, Operation::ComputerType) {
+                *self = Self::ComputerType(Default::default());
+                if let Self::ComputerType(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::ComputerPoint) } && matches!(operation, Operation::ComputerPoint) {
+                *self = Self::ComputerPoint(Default::default());
+                if let Self::ComputerPoint(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::ComputerClick) } && matches!(operation, Operation::ComputerClick) {
+                *self = Self::ComputerClick(Default::default());
+                if let Self::ComputerClick(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::ComputerKeepAwake) } && matches!(operation, Operation::ComputerKeepAwake)
+            {
+                *self = Self::ComputerKeepAwake(Default::default());
+                if let Self::ComputerKeepAwake(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::MeetingPress) } && matches!(operation, Operation::MeetingPress) {
+                *self = Self::MeetingPress(Default::default());
+                if let Self::MeetingPress(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::ComputerRead) } && matches!(operation, Operation::ComputerRead) {
+                *self = Self::ComputerRead;
+            }
+            if const { K::KNOWN.has(Operation::ComputerLeave) } && matches!(operation, Operation::ComputerLeave) {
+                *self = Self::ComputerLeave;
+            }
+            if const { K::KNOWN.has(Operation::PinsLook) } && matches!(operation, Operation::PinsLook) {
+                *self = Self::PinsLook;
+            }
+            if const { K::KNOWN.has(Operation::PinsSet) } && matches!(operation, Operation::PinsSet) {
+                *self = Self::PinsSet(Default::default());
+                if let Self::PinsSet(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::PinsPower) } && matches!(operation, Operation::PinsPower) {
+                *self = Self::PinsPower(Default::default());
+                if let Self::PinsPower(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::PinsWatch) } && matches!(operation, Operation::PinsWatch) {
+                *self = Self::PinsWatch(Default::default());
+                if let Self::PinsWatch(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::SerialOpen) } && matches!(operation, Operation::SerialOpen) {
+                *self = Self::SerialOpen(Default::default());
+                if let Self::SerialOpen(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::ChipsFind) } && matches!(operation, Operation::ChipsFind) {
+                *self = Self::ChipsFind;
+            }
+            if const { K::KNOWN.has(Operation::ChipsRead) } && matches!(operation, Operation::ChipsRead) {
+                *self = Self::ChipsRead(Default::default());
+                if let Self::ChipsRead(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::ChipsWrite) } && matches!(operation, Operation::ChipsWrite) {
+                *self = Self::ChipsWrite(Default::default());
+                if let Self::ChipsWrite(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::SfpRead) } && matches!(operation, Operation::SfpRead) {
+                *self = Self::SfpRead;
+            }
+            if const { K::KNOWN.has(Operation::DoorRead) } && matches!(operation, Operation::DoorRead) {
+                *self = Self::DoorRead(Default::default());
+                if let Self::DoorRead(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::ModulesLook) } && matches!(operation, Operation::ModulesLook) {
+                *self = Self::ModulesLook;
+            }
+            if const { K::KNOWN.has(Operation::SerialWrite) } && matches!(operation, Operation::SerialWrite) {
+                *self = Self::SerialWrite(Default::default());
+                if let Self::SerialWrite(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::SerialRead) } && matches!(operation, Operation::SerialRead) {
+                *self = Self::SerialRead(Default::default());
+                if let Self::SerialRead(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::SerialPass) } && matches!(operation, Operation::SerialPass) {
+                *self = Self::SerialPass(Default::default());
+                if let Self::SerialPass(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::SettingsList) } && matches!(operation, Operation::SettingsList) {
+                *self = Self::SettingsList(Default::default());
+                if let Self::SettingsList(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::SettingsGet) } && matches!(operation, Operation::SettingsGet) {
+                *self = Self::SettingsGet(Default::default());
+                if let Self::SettingsGet(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::SettingsSet) } && matches!(operation, Operation::SettingsSet) {
+                *self = Self::SettingsSet(Default::default());
+                if let Self::SettingsSet(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::AlarmList) } && matches!(operation, Operation::AlarmList) {
+                *self = Self::AlarmList;
+            }
+            if const { K::KNOWN.has(Operation::AlarmSave) } && matches!(operation, Operation::AlarmSave) {
+                *self = Self::AlarmSave(Default::default());
+                if let Self::AlarmSave(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::AlarmDelete) } && matches!(operation, Operation::AlarmDelete) {
+                *self = Self::AlarmDelete(Default::default());
+                if let Self::AlarmDelete(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::AlarmAnswer) } && matches!(operation, Operation::AlarmAnswer) {
+                *self = Self::AlarmAnswer(Default::default());
+                if let Self::AlarmAnswer(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::DeviceOff) } && matches!(operation, Operation::DeviceOff) {
+                *self = Self::DeviceOff;
+            }
+            if const { K::KNOWN.has(Operation::BatteryRead) } && matches!(operation, Operation::BatteryRead) {
+                *self = Self::BatteryRead;
+            }
+            if const { K::KNOWN.has(Operation::CardRead) } && matches!(operation, Operation::CardRead) {
+                *self = Self::CardRead;
+            }
+            if const { K::KNOWN.has(Operation::CardRelease) } && matches!(operation, Operation::CardRelease) {
+                *self = Self::CardRelease;
+            }
+            if const { K::KNOWN.has(Operation::CardUse) } && matches!(operation, Operation::CardUse) {
+                *self = Self::CardUse;
+            }
+            if const { K::KNOWN.has(Operation::CardMeasure) } && matches!(operation, Operation::CardMeasure) {
+                *self = Self::CardMeasure;
+            }
+            if const { K::KNOWN.has(Operation::DeviceReset) } && matches!(operation, Operation::DeviceReset) {
+                *self = Self::DeviceReset;
+            }
+            if const { K::KNOWN.has(Operation::DeviceWipe) } && matches!(operation, Operation::DeviceWipe) {
+                *self = Self::DeviceWipe;
+            }
+            if const { K::KNOWN.has(Operation::TagFacts) } && matches!(operation, Operation::TagFacts) {
+                *self = Self::TagFacts(Default::default());
+                if let Self::TagFacts(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::TagSave) } && matches!(operation, Operation::TagSave) {
+                *self = Self::TagSave(Default::default());
+                if let Self::TagSave(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::TagEdit) } && matches!(operation, Operation::TagEdit) {
+                *self = Self::TagEdit(Default::default());
+                if let Self::TagEdit(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::TagContents) } && matches!(operation, Operation::TagContents) {
+                *self = Self::TagContents(Default::default());
+                if let Self::TagContents(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::TagUse) } && matches!(operation, Operation::TagUse) {
+                *self = Self::TagUse(Default::default());
+                if let Self::TagUse(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::TagCopy) } && matches!(operation, Operation::TagCopy) {
+                *self = Self::TagCopy(Default::default());
+                if let Self::TagCopy(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::IbuttonKinds) } && matches!(operation, Operation::IbuttonKinds) {
+                *self = Self::IbuttonKinds;
+            }
+            if const { K::KNOWN.has(Operation::IbuttonSearch) } && matches!(operation, Operation::IbuttonSearch) {
+                *self = Self::IbuttonSearch(Default::default());
+                if let Self::IbuttonSearch(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::RfidKinds) } && matches!(operation, Operation::RfidKinds) {
+                *self = Self::RfidKinds(Default::default());
+                if let Self::RfidKinds(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::RfidUnlock) } && matches!(operation, Operation::RfidUnlock) {
+                *self = Self::RfidUnlock(Default::default());
+                if let Self::RfidUnlock(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::RfidRecord) } && matches!(operation, Operation::RfidRecord) {
+                *self = Self::RfidRecord(Default::default());
+                if let Self::RfidRecord(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::RfidSend) } && matches!(operation, Operation::RfidSend) {
+                *self = Self::RfidSend(Default::default());
+                if let Self::RfidSend(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::RfidAnalyze) } && matches!(operation, Operation::RfidAnalyze) {
+                *self = Self::RfidAnalyze(Default::default());
+                if let Self::RfidAnalyze(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::SubghzListen) } && matches!(operation, Operation::SubghzListen) {
+                *self = Self::SubghzListen(Default::default());
+                if let Self::SubghzListen(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::SubghzFacts) } && matches!(operation, Operation::SubghzFacts) {
+                *self = Self::SubghzFacts(Default::default());
+                if let Self::SubghzFacts(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::SubghzSave) } && matches!(operation, Operation::SubghzSave) {
+                *self = Self::SubghzSave(Default::default());
+                if let Self::SubghzSave(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::SubghzEdit) } && matches!(operation, Operation::SubghzEdit) {
+                *self = Self::SubghzEdit(Default::default());
+                if let Self::SubghzEdit(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::SubghzRecord) } && matches!(operation, Operation::SubghzRecord) {
+                *self = Self::SubghzRecord(Default::default());
+                if let Self::SubghzRecord(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::SubghzDecode) } && matches!(operation, Operation::SubghzDecode) {
+                *self = Self::SubghzDecode(Default::default());
+                if let Self::SubghzDecode(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::SubghzFrequencies) } && matches!(operation, Operation::SubghzFrequencies)
+            {
+                *self = Self::SubghzFrequencies(Default::default());
+                if let Self::SubghzFrequencies(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::SubghzFind) } && matches!(operation, Operation::SubghzFind) {
+                *self = Self::SubghzFind(Default::default());
+                if let Self::SubghzFind(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::SubghzRepeat) } && matches!(operation, Operation::SubghzRepeat) {
+                *self = Self::SubghzRepeat(Default::default());
+                if let Self::SubghzRepeat(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::SubghzStatus) } && matches!(operation, Operation::SubghzStatus) {
+                *self = Self::SubghzStatus;
+            }
+            if const { K::KNOWN.has(Operation::SubghzKinds) } && matches!(operation, Operation::SubghzKinds) {
+                *self = Self::SubghzKinds(Default::default());
+                if let Self::SubghzKinds(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::SubghzCreate) } && matches!(operation, Operation::SubghzCreate) {
+                *self = Self::SubghzCreate(Default::default());
+                if let Self::SubghzCreate(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::SubghzSteps) } && matches!(operation, Operation::SubghzSteps) {
+                *self = Self::SubghzSteps(Default::default());
+                if let Self::SubghzSteps(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::SubghzRegion) } && matches!(operation, Operation::SubghzRegion) {
+                *self = Self::SubghzRegion;
+            }
+            if const { K::KNOWN.has(Operation::SubghzEncrypt) } && matches!(operation, Operation::SubghzEncrypt) {
+                *self = Self::SubghzEncrypt(Default::default());
+                if let Self::SubghzEncrypt(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::SubghzKeep) } && matches!(operation, Operation::SubghzKeep) {
+                *self = Self::SubghzKeep(Default::default());
+                if let Self::SubghzKeep(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::SubghzSend) } && matches!(operation, Operation::SubghzSend) {
+                *self = Self::SubghzSend(Default::default());
+                if let Self::SubghzSend(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::RegistersRead) } && matches!(operation, Operation::RegistersRead) {
+                *self = Self::RegistersRead(Default::default());
+                if let Self::RegistersRead(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::MemoryRead) } && matches!(operation, Operation::MemoryRead) {
+                *self = Self::MemoryRead;
+            }
+            if const { K::KNOWN.has(Operation::TasksRead) } && matches!(operation, Operation::TasksRead) {
+                *self = Self::TasksRead(Default::default());
+                if let Self::TasksRead(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::LogRead) } && matches!(operation, Operation::LogRead) {
+                *self = Self::LogRead(Default::default());
+                if let Self::LogRead(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::LightSet) } && matches!(operation, Operation::LightSet) {
+                *self = Self::LightSet(Default::default());
+                if let Self::LightSet(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::VibrationSet) } && matches!(operation, Operation::VibrationSet) {
+                *self = Self::VibrationSet(Default::default());
+                if let Self::VibrationSet(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::SoundPlay) } && matches!(operation, Operation::SoundPlay) {
+                *self = Self::SoundPlay(Default::default());
+                if let Self::SoundPlay(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::KeysFollow) } && matches!(operation, Operation::KeysFollow) {
+                *self = Self::KeysFollow(Default::default());
+                if let Self::KeysFollow(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::DisplayTest) } && matches!(operation, Operation::DisplayTest) {
+                *self = Self::DisplayTest(Default::default());
+                if let Self::DisplayTest(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::RadioListen) } && matches!(operation, Operation::RadioListen) {
+                *self = Self::RadioListen(Default::default());
+                if let Self::RadioListen(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::RadioSend) } && matches!(operation, Operation::RadioSend) {
+                *self = Self::RadioSend(Default::default());
+                if let Self::RadioSend(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::InfraredTest) } && matches!(operation, Operation::InfraredTest) {
+                *self = Self::InfraredTest;
+            }
+            if const { K::KNOWN.has(Operation::FieldSet) } && matches!(operation, Operation::FieldSet) {
+                *self = Self::FieldSet(Default::default());
+                if let Self::FieldSet(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::UsbLook) } && matches!(operation, Operation::UsbLook) {
+                *self = Self::UsbLook;
+            }
+            if const { K::KNOWN.has(Operation::UsbSet) } && matches!(operation, Operation::UsbSet) {
+                *self = Self::UsbSet(Default::default());
+                if let Self::UsbSet(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::CardFollow) } && matches!(operation, Operation::CardFollow) {
+                *self = Self::CardFollow(Default::default());
+                if let Self::CardFollow(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::FavoritesList) } && matches!(operation, Operation::FavoritesList) {
+                *self = Self::FavoritesList(Default::default());
+                if let Self::FavoritesList(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::FavoritesAdd) } && matches!(operation, Operation::FavoritesAdd) {
+                *self = Self::FavoritesAdd(Default::default());
+                if let Self::FavoritesAdd(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::FavoritesMove) } && matches!(operation, Operation::FavoritesMove) {
+                *self = Self::FavoritesMove(Default::default());
+                if let Self::FavoritesMove(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::FavoritesRemove) } && matches!(operation, Operation::FavoritesRemove) {
+                *self = Self::FavoritesRemove(Default::default());
+                if let Self::FavoritesRemove(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::MenuList) } && matches!(operation, Operation::MenuList) {
+                *self = Self::MenuList(Default::default());
+                if let Self::MenuList(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::MenuAdd) } && matches!(operation, Operation::MenuAdd) {
+                *self = Self::MenuAdd(Default::default());
+                if let Self::MenuAdd(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::MenuMove) } && matches!(operation, Operation::MenuMove) {
+                *self = Self::MenuMove(Default::default());
+                if let Self::MenuMove(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::MenuRemove) } && matches!(operation, Operation::MenuRemove) {
+                *self = Self::MenuRemove(Default::default());
+                if let Self::MenuRemove(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::MenuReset) } && matches!(operation, Operation::MenuReset) {
+                *self = Self::MenuReset(Default::default());
+                if let Self::MenuReset(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::ArrowsList) } && matches!(operation, Operation::ArrowsList) {
+                *self = Self::ArrowsList;
+            }
+            if const { K::KNOWN.has(Operation::ArrowsSet) } && matches!(operation, Operation::ArrowsSet) {
+                *self = Self::ArrowsSet(Default::default());
+                if let Self::ArrowsSet(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::ArrowsReset) } && matches!(operation, Operation::ArrowsReset) {
+                *self = Self::ArrowsReset;
+            }
+            if const { K::KNOWN.has(Operation::HomeOpen) } && matches!(operation, Operation::HomeOpen) {
+                *self = Self::HomeOpen(Default::default());
+                if let Self::HomeOpen(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::AppList) } && matches!(operation, Operation::AppList) {
+                *self = Self::AppList(Default::default());
+                if let Self::AppList(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::AppFind) } && matches!(operation, Operation::AppFind) {
+                *self = Self::AppFind(Default::default());
+                if let Self::AppFind(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::AppStart) } && matches!(operation, Operation::AppStart) {
+                *self = Self::AppStart(Default::default());
+                if let Self::AppStart(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::AppStatus) } && matches!(operation, Operation::AppStatus) {
+                *self = Self::AppStatus;
+            }
+            if const { K::KNOWN.has(Operation::AppExit) } && matches!(operation, Operation::AppExit) {
+                *self = Self::AppExit;
+            }
+            if const { K::KNOWN.has(Operation::AppSignal) } && matches!(operation, Operation::AppSignal) {
+                *self = Self::AppSignal(Default::default());
+                if let Self::AppSignal(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::LockRead) } && matches!(operation, Operation::LockRead) {
+                *self = Self::LockRead;
+            }
+            if const { K::KNOWN.has(Operation::LockNow) } && matches!(operation, Operation::LockNow) {
+                *self = Self::LockNow(Default::default());
+                if let Self::LockNow(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::LockOpen) } && matches!(operation, Operation::LockOpen) {
+                *self = Self::LockOpen;
+            }
+            if const { K::KNOWN.has(Operation::DolphinRead) } && matches!(operation, Operation::DolphinRead) {
+                *self = Self::DolphinRead;
+            }
+            if const { K::KNOWN.has(Operation::DolphinSet) } && matches!(operation, Operation::DolphinSet) {
+                *self = Self::DolphinSet(Default::default());
+                if let Self::DolphinSet(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::DolphinGoUp) } && matches!(operation, Operation::DolphinGoUp) {
+                *self = Self::DolphinGoUp;
+            }
+            if const { K::KNOWN.has(Operation::NoticeList) } && matches!(operation, Operation::NoticeList) {
+                *self = Self::NoticeList;
+            }
+            if const { K::KNOWN.has(Operation::CrashList) } && matches!(operation, Operation::CrashList) {
+                *self = Self::CrashList(Default::default());
+                if let Self::CrashList(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::CrashRead) } && matches!(operation, Operation::CrashRead) {
+                *self = Self::CrashRead(Default::default());
+                if let Self::CrashRead(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::CrashDelete) } && matches!(operation, Operation::CrashDelete) {
+                *self = Self::CrashDelete(Default::default());
+                if let Self::CrashDelete(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::InfraredFacts) } && matches!(operation, Operation::InfraredFacts) {
+                *self = Self::InfraredFacts(Default::default());
+                if let Self::InfraredFacts(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::InfraredSend) } && matches!(operation, Operation::InfraredSend) {
+                *self = Self::InfraredSend(Default::default());
+                if let Self::InfraredSend(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::InfraredTry) } && matches!(operation, Operation::InfraredTry) {
+                *self = Self::InfraredTry(Default::default());
+                if let Self::InfraredTry(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::InfraredListen) } && matches!(operation, Operation::InfraredListen) {
+                *self = Self::InfraredListen(Default::default());
+                if let Self::InfraredListen(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::InfraredSave) } && matches!(operation, Operation::InfraredSave) {
+                *self = Self::InfraredSave(Default::default());
+                if let Self::InfraredSave(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::InfraredEdit) } && matches!(operation, Operation::InfraredEdit) {
+                *self = Self::InfraredEdit(Default::default());
+                if let Self::InfraredEdit(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::InfraredLibraries) } && matches!(operation, Operation::InfraredLibraries)
+            {
+                *self = Self::InfraredLibraries(Default::default());
+                if let Self::InfraredLibraries(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::NfcUndo) } && matches!(operation, Operation::NfcUndo) {
+                *self = Self::NfcUndo(Default::default());
+                if let Self::NfcUndo(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::NfcKinds) } && matches!(operation, Operation::NfcKinds) {
+                *self = Self::NfcKinds;
+            }
+            if const { K::KNOWN.has(Operation::NfcEdit) } && matches!(operation, Operation::NfcEdit) {
+                *self = Self::NfcEdit(Default::default());
+                if let Self::NfcEdit(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::NfcLog) } && matches!(operation, Operation::NfcLog) {
+                *self = Self::NfcLog;
+            }
+            if const { K::KNOWN.has(Operation::NfcOpen) } && matches!(operation, Operation::NfcOpen) {
+                *self = Self::NfcOpen(Default::default());
+                if let Self::NfcOpen(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::NfcListen) } && matches!(operation, Operation::NfcListen) {
+                *self = Self::NfcListen(Default::default());
+                if let Self::NfcListen(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::NfcScan) } && matches!(operation, Operation::NfcScan) {
+                *self = Self::NfcScan(Default::default());
+                if let Self::NfcScan(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::NfcSend) } && matches!(operation, Operation::NfcSend) {
+                *self = Self::NfcSend(Default::default());
+                if let Self::NfcSend(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::PageRead) } && matches!(operation, Operation::PageRead) {
+                *self = Self::PageRead(Default::default());
+                if let Self::PageRead(message) = self {
+                    return Some(message);
+                }
+            }
+            if const { K::KNOWN.has(Operation::PageWrite) } && matches!(operation, Operation::PageWrite) {
+                *self = Self::PageWrite(Default::default());
+                if let Self::PageWrite(message) = self {
+                    return Some(message);
+                }
+            }
+            None
         }
     }
 

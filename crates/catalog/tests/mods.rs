@@ -108,7 +108,7 @@ impl Port {
                 self.going = Some(order);
                 return;
             };
-            self.found = match (ending, self.device.shell.app().found()) {
+            self.found = match (ending, self.device.shell.app().found().message) {
                 (Ending::Failed(code), _) => Some(format!("{code:?}")),
                 (_, JobFound::Unknown) => None,
                 (_, found) => Some(format!("{found:?}")),
