@@ -11,7 +11,7 @@ cargo cut --whole                   # the finished firmware, only to count
 
 The first one is the theme: reading one from the card and writing it into the flash. What is always there only waits for somebody who chooses another. The settings of a card are one too, and so are [the answers about the settings](../../firmware/src/platform/answers.rs): that one lends a function for as long as it is there, because whoever has the shell calls it and waits for nothing.
 
-**No firmware for a person has one yet.** `cargo firmware`, `cargo bundle` and the package for an update know nothing of pieces. A program with a piece that was built by them has the gate and not the file: it says that the code cannot be used, and goes on.
+**They do not get to a person yet.** `cargo firmware`, `cargo bundle` and the package for an update know nothing of pieces. What they build has the gate and not the file. The firmware asks for one already, for the settings of a card: until the package brings it, the log says that the code cannot be used, and the settings are those that the device kept.
 
 ## To make one
 
@@ -81,6 +81,6 @@ An emulator has no caches and no wait for the flash as the chip has, so how fast
 
 ## What is not done
 
-- The update does not bring the files, so `cargo bundle` and the updater have to learn of them before a firmware for a person has a piece.
+- The update does not bring the files, so `cargo bundle` and the updater have to learn of them before a person gets this firmware.
 - `cargo crash` names a function in the flash. An address in the arena is of a part or of a piece, and the record of a crash says which one and where it was. The piece with its names is in `target/cut/NAME/made`, and nobody looks there yet.
 - A probe sees no messages of a piece that the firmware does not have too. Such a piece fails to link.
