@@ -74,6 +74,8 @@ pub struct Update {
     said: Text<480>,
     /// The files did not open over this screen, and the person has to know why nothing happened.
     not_opened: Option<ProblemCode>,
+    /// The person went to the trash from a package that had no room, so there may be room when they come back.
+    makes_room: bool,
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the texts in")]
@@ -429,6 +431,7 @@ impl Update {
             asked: None,
             said: Text::default(),
             not_opened: None,
+            makes_room: false,
         }
     }
 
@@ -1034,6 +1037,7 @@ impl Area for Update {
         }
         let trash = self.trash_key(around.has(TRASH), around.card());
         if trash == Some(Key::Ok) && is_ok || trash.is_some_and(|key| key != Key::Ok && touch == Touch::Press(key)) {
+            self.makes_room = matches!(self.screen, Screen::Refused(_));
             return Step::Go(Route::to(TRASH));
         }
         if is_ok && let Some(file) = self.changed_file().filter(|_| around.has("files")) {
@@ -1097,10 +1101,10 @@ impl Area for Update {
     }
 
     fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, NoOptions>) -> Step {
-        match (with, &self.screen) {
-            (Returned::NotOpened(code), _) => self.not_opened = Some(code),
-            // There may be room now.
-            (Returned::Left, Screen::Refused(_)) => return self.back_to_package(),
+        let makes_room = core::mem::take(&mut self.makes_room);
+        match with {
+            Returned::NotOpened(code) => self.not_opened = Some(code),
+            Returned::Left if makes_room => return self.back_to_package(),
             _ => {}
         }
         Change::Returned.into()
