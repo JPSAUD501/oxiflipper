@@ -31,7 +31,9 @@ pub fn look(has_hosts: bool, since: Option<&Path>, keep: Option<&Path>) -> Resul
         println!("\n{}", table::hosts(&all));
     }
 
-    let now: Kept = whole.regions.iter().map(|region| (region.name.to_owned(), region.takes)).collect();
+    let mut now: Kept = whole.regions.iter().map(|region| (region.name.to_owned(), region.takes)).collect();
+    // The guard starts at a whole kilobyte, so what is less than that shows only here.
+    now.insert("Memory, only what is always there".to_owned(), whole.always_there);
     let mut is_larger = false;
     if let Some(file) = since {
         let before: Kept = serde_json::from_slice(&fs::read(file)?)?;

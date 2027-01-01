@@ -26,6 +26,8 @@ const LARGEST_IN_MEMORY: usize = 15;
 
 pub struct Oversized {
     pub regions: Vec<Region>,
+    /// The first memory without its guard and the stack.
+    pub always_there: u64,
     /// What each crate has in the flash under a name of its own.
     pub crates: Crates,
     /// Constants without a name, such as texts and tables of a `match`. Nobody can say whose they are.
@@ -117,6 +119,7 @@ impl Oversized {
         };
         let start = program.sections.iter().find(|section| section.name == ".data").ok_or("there is no .data")?.address;
         let end = program.free.as_ref().ok_or("the firmware does not say where its stack is")?.start;
+        let always_there = end - start;
         let memory = u64::from(guard(end.try_into()?).end) - start + STACK;
         let regions = vec![
             Region { name: "Flash", takes: program.flash, most: limits.of("FLASH")? },
@@ -146,6 +149,7 @@ impl Oversized {
         let nameless = program.flash.saturating_sub(crates.values().sum());
         Ok(Self {
             regions,
+            always_there,
             crates,
             nameless,
             largest: largest(flash, LARGEST),
