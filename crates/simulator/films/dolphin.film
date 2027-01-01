@@ -14,5 +14,5 @@ wait 2000
 time 23:30
 wait 3000
 screen home.dolphin
-open home.passport
+open mine.passport
 wait 3500

@@ -15,7 +15,7 @@ use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_archive::WINDOW;
 use oxiflipper_area_badusb as badusb;
 use oxiflipper_area_files as files;
-use oxiflipper_area_home as home;
+use oxiflipper_area_home::{self as home, mine};
 use oxiflipper_area_ibutton::{self as ibutton, Shelf};
 use oxiflipper_area_infrared as infrared;
 use oxiflipper_area_look::{self as look, Bench};
@@ -213,6 +213,11 @@ impl Room {
                 let mut tell = |found| say(Told::Found(Found::Home(found)));
                 let (files, mods) = (&mut Files::new(desk), &mut Mods::new(&NoMods));
                 ended(home::run(files, mods, &work, &System::has_screen, &mut tell).await)
+            }
+            (Work::Mine(work), _) => {
+                let mut tell = |found| say(Told::Found(Found::Mine(found)));
+                let (files, mods) = (&mut Files::new(desk), &mut Mods::new(&NoMods));
+                ended(mine::run(files, mods, &work, &System::has_screen, &mut tell).await)
             }
             (Work::Files(work), Some(Held::Files(held))) => {
                 let tell = running.tell();
@@ -559,6 +564,7 @@ impl<'r> World<'r> {
         if !matches!(
             order.work,
             Work::Home(_)
+                | Work::Mine(_)
                 | Work::Files(_)
                 | Work::Subghz(_)
                 | Work::Infrared(_)

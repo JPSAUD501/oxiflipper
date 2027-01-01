@@ -169,7 +169,7 @@ def try_themes(person: Person) -> None:
 
     device.type("Right")
     report = device.report()
-    check("the passport", report.screen == "home.passport" and report.is_themed, report)
+    check("the passport", report.screen == "mine.passport" and report.is_themed, report)
     device.type("Back")
 
     person.pulls_card()

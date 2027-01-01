@@ -29,7 +29,7 @@ use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals::IPCC};
 use embassy_time::{Instant, Timer};
 use oxiflipper_app::{Job, Needs, News, Runner, Running, Tell, Why};
-use oxiflipper_area_home as home;
+use oxiflipper_area_home::{self as home, mine};
 use oxiflipper_area_update as update;
 use oxiflipper_card::{Seen, Step};
 use oxiflipper_design::Key;
@@ -53,6 +53,7 @@ use panic_probe as _;
 mod areas {
     oxiflipper_ui::areas! {
         first home: Home = oxiflipper_area_home::Home;
+        mine: Mine = oxiflipper_area_home::Mine;
         update: Update = oxiflipper_area_update::Update;
     }
 }
@@ -406,20 +407,25 @@ async fn job(
     updates: &Updates,
     card: &dyn Card,
 ) -> Option<Ending> {
-    match (order.work.look::<home::Home>(), order.work.look::<update::Update>()) {
-        (Some(work), _) => {
-            let mut found = heapless::Vec::<home::Found, 24>::new();
+    macro_rules! of_the_lists {
+        ($area:ident, $of:ident, $work:ident) => {{
+            let mut found = heapless::Vec::<$of::Found, 24>::new();
             let (files, mods) = (&mut Files::new(card), &mut Mods::new(&NoMods));
             let give = &mut |new| _ = found.push(new);
-            let done = running.run(&Ticking, || home::run(files, mods, work, &has_screen, give)).await?;
-            let telling = order.work.telling::<home::Home>(running.tell());
+            let done = running.run(&Ticking, || $of::run(files, mods, $work, &has_screen, give)).await?;
+            let telling = order.work.telling::<home::$area>(running.tell());
             let tell = Tell::new(&telling);
             for found in found {
                 tell.fact(found).await;
             }
             Some(done.map_or_else(Ending::Failed, |()| Ending::Done))
-        }
-        (_, Some(work)) => {
+        }};
+    }
+    let work = &order.work;
+    match (work.look::<home::Home>(), work.look::<home::Mine>(), work.look::<update::Update>()) {
+        (Some(work), ..) => of_the_lists!(Home, home, work),
+        (_, Some(work), _) => of_the_lists!(Mine, mine, work),
+        (.., Some(work)) => {
             let permit = order.permit.as_ref().map(|permit| permit as &dyn Permit);
             let telling = order.work.telling::<update::Update>(running.tell());
             let (asker, tell) = (Asker { permit, program: None }, Tell::new(&telling));
@@ -594,7 +600,7 @@ fn at_once<T>(future: impl Future<Output = T>) -> Option<T> {
 
 /// Whatever tab is on.
 fn is_first(screen: &str) -> bool {
-    screen.starts_with("home") && !screen.starts_with("home.news")
+    screen.starts_with("home")
 }
 
 fn bit(key: Key) -> u8 {

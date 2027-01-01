@@ -11,7 +11,7 @@ use oxiflipper_area_ibutton::Shelf as KeyShelf;
 use oxiflipper_area_infrared::{Light, Out};
 use oxiflipper_firmware_modules::{
     BadusbPorts, ComputerPorts, FilesPorts, FindPorts, IbuttonPorts, InfraredPorts, Job, LoginChip, LoginPorts,
-    LookPorts, ModsPorts, NfcPorts, PinsPorts, RfidPorts, SubghzPorts, UpdatePorts, Works,
+    LookPorts, MinePorts, ModsPorts, NfcPorts, PinsPorts, RfidPorts, SubghzPorts, UpdatePorts, Works,
 };
 use oxiflipper_packages::Asker;
 use oxiflipper_ports::{
@@ -216,6 +216,7 @@ pub async fn work(running: &Running<'_>, order: &Order<Work>, held: Option<&mut 
     on_card!(Computer, |doing| computer(doing, card, order.by));
     on_card!(Login, |doing| login(doing, card));
     on_card!(Pins, |doing| pins(doing, card));
+    on_card!(Mine, |doing| mine(doing, card));
     on_card!(Mods, |doing| mods(doing));
     on_card!(Find, |doing| find(doing, card));
     on_card!(Look, |doing| look(doing, card));
@@ -237,7 +238,7 @@ mod area {
     pub use oxiflipper_area_diagnostics::Diagnostics;
     pub use oxiflipper_area_files::Files;
     pub use oxiflipper_area_find::Find;
-    pub use oxiflipper_area_home::Home;
+    pub use oxiflipper_area_home::{Home, Mine};
     pub use oxiflipper_area_ibutton::Ibutton;
     pub use oxiflipper_area_infrared::Infrared;
     pub use oxiflipper_area_login::Login;
@@ -573,6 +574,11 @@ async fn update(mut doing: Doing<'_, area::Update>, card: &dyn Card) -> Ending {
 /// How many things at once the first screen, the settings and the connections find.
 const AT_ONCE: usize = 8;
 
+async fn mine(doing: Doing<'_, area::Mine>, card: &dyn Card) -> Ending {
+    let shelf = doing.world.mods;
+    doing.go(MinePorts { files: Files::new(card), shelf, has: &catalog_has }).await
+}
+
 async fn home(
     work: &oxiflipper_area_home::Work,
     changes: &Changes<'_, Order<Work>>,
@@ -594,8 +600,8 @@ async fn home(
     let has = |name: &str| catalog_has(name);
     let outbox = oxiflipper_app::Outbox::<Found, AT_ONCE>::new();
     let mut put = |found| outbox.put(found);
-    let does = outbox.empty_into(&tell, run(&mut files, &mut mods, work, &has, &mut put));
-    match stop.race(|| does).await {
+    let does = pin!(run(&mut files, &mut mods, work, &has, &mut put));
+    match stop.race(|| outbox.empty_into(&tell, does)).await {
         Ok(done) => done.into(),
         Err(_) => Ending::Stopped,
     }
@@ -622,7 +628,7 @@ async fn settings(
     // It wants the permit itself, and an order only lends it.
     let tools: (&dyn oxiflipper_ports::Clock, &dyn oxiflipper_ports::machine::Machine, _) =
         (&Ticking, world.machine, &mut Files::new(card));
-    let does = oxiflipper_area_settings::run(work.clone(), handed(), tools, stop, &mut put);
+    let does = pin!(oxiflipper_area_settings::run(work.clone(), handed(), tools, stop, &mut put));
     outbox.empty_into(&tell, does).await
 }
 

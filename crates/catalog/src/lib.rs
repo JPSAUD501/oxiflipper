@@ -10,6 +10,7 @@ oxiflipper_ui::areas! {
     // A line that says `begun` shows only where the feature of that name is on, which is never on the device. The menu
     // has them in this order.
     first home: Home = oxiflipper_area_home::Home;
+    mine: Mine = oxiflipper_area_home::Mine;
     infrared: Infrared = oxiflipper_area_infrared::Infrared, begun;
     subghz: Subghz = oxiflipper_area_subghz::Subghz, begun;
     nfc: Nfc = oxiflipper_area_nfc::Nfc, begun;
@@ -59,6 +60,7 @@ mod told {
 
     told! {
         Home: oxiflipper_area_home::Found,
+        Mine: oxiflipper_area_home::mine::Found,
         Infrared: oxiflipper_area_infrared::Found,
         Subghz: oxiflipper_area_subghz::Found,
         Nfc: oxiflipper_area_nfc::Found,

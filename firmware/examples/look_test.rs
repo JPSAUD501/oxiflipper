@@ -207,10 +207,11 @@ mod strip {
     }
 }
 
-/// The two areas as crates/catalog has them. There the second is only begun, and not on the device yet.
+/// The areas as crates/catalog has them. There the last one is only begun, and not on the device yet.
 mod system {
     oxiflipper_ui::areas! {
         first home: Home = oxiflipper_area_home::Home;
+        mine: Mine = oxiflipper_area_home::Mine;
         look: Look = oxiflipper_area_look::Look;
     }
 }

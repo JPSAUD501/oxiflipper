@@ -178,7 +178,10 @@ struct Report {
 const ORIGINAL_ROW: usize = 0;
 const BEFORE_THEMES: usize = 1;
 /// The main menu, in the style of the settings, for whoever wants to see one: Back comes from there to the list of them.
-const TRY_MENU: &str = "home.more";
+const TRY_MENU: &str = "mine.menu";
+const ITS_AREA: &str = "mine";
+/// It in no style at all: one of the tabs of the first screen.
+const TRY_TAB: &str = "home.more";
 /// Two pages of the settings, which say how the device looks and are kept there.
 const DOLPHIN_PAGE: &str = "settings.dolphin";
 const TOP_BAR_PAGE: &str = "settings.line";
@@ -1065,9 +1068,11 @@ impl Look {
                 if let Some(menu) = Menu::ALL.get(*selected) {
                     around.change_device().look.menu = *menu;
                 }
+                let has_style = around.settings().look.menu.style().is_some();
+                let tries = if has_style && around.has(ITS_AREA) { TRY_MENU } else { TRY_TAB };
                 // Its name says little to who never had one of these, so it is seen at once.
-                if around.has(TRY_MENU) {
-                    Step::Go(Route::Spot(Spot::new(TRY_MENU).about(oxiflipper_design::Line::of("look"))))
+                if tries == TRY_MENU || around.has(TRY_TAB) {
+                    Step::Go(Route::Spot(Spot::new(tries).about(oxiflipper_design::Line::of("look"))))
                 } else {
                     Change::Moved.into()
                 }

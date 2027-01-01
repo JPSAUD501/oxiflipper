@@ -5,17 +5,19 @@
 
 use core::ops::Range;
 
-use oxiflipper_design::{About, Icon, Key, Launch, Launcher, Style, Text, Touch, Turn, within};
+use oxiflipper_design::{About, Icon, Key, Launch, Launcher, Line, Style, Text, Touch, Turn, within};
 use oxiflipper_ports::mods::{Dots, picture};
 use oxiflipper_shortcuts::{Action as Does, List, TABS, icon};
-use oxiflipper_ui::{Around, Change, Language, MenuFacts, NoOptions, Shown, Sight, Step, Target};
+use oxiflipper_ui::{Around, Change, Language, MenuFacts, NoOptions, Route, Shown, Sight, Spot, Step, Target};
 
 use crate::{
-    Home, Screen, TURN_OFF_PAGE, Under,
+    home::{FROM_MENU, TRIED_FOR},
+    leads::{TURN_OFF_PAGE, held_wish},
     rows::{Entry, Its},
-    tabs::{Tab, held_wish},
-    words::*,
+    tabs::Tab,
 };
+
+use super::{Mine, Screen, Tried, from_menu, words::*};
 
 /// Four of its stones, for the pictures of the documentation.
 const TETRIS: Dots = [0xE0, 0, 0xA0, 0, 0xFC, 0x01, 0x24, 0x01, 0xFC, 0x01, 0, 0, 0xFF, 0x01, 0x49, 0x01, 0xFF, 0x01];
@@ -80,34 +82,28 @@ const fn short_of(tab: Tab) -> Option<Word> {
     }
 }
 
-impl Home {
-    /// Opens the menu on the place where the person left it.
-    pub(crate) fn open_menu(&mut self, style: Style) {
-        self.hold_rows(Tab::More);
-        self.screen = Screen::Menu { style };
-    }
-
+impl Mine {
     /// The row of the list that is selected in the menu. A tab is none.
-    pub(crate) fn row_on_menu(&self, has: &dyn Fn(&str) -> bool) -> Option<usize> {
-        match place(within(self.on_menu, self.menu_count(has)), self.count_menu(has)) {
+    pub(super) fn row_on_menu(&self, has: &dyn Fn(&str) -> bool) -> Option<usize> {
+        match place(within(self.on_menu, self.menu_count(has)), self.memory.count_menu(has)) {
             Place::Tab(_) => None,
             Place::Row(row) => Some(row),
         }
     }
 
     /// The row of the list where the person is, or the nearest one to a tab.
-    pub(crate) fn row_near(&self) -> usize {
+    pub(super) fn row_near(&self) -> usize {
         self.on_menu.saturating_sub(PLACES.len())
     }
 
     fn menu_count(&self, has: &dyn Fn(&str) -> bool) -> usize {
-        self.count_menu(has) + PLACES.len()
+        self.memory.count_menu(has) + PLACES.len()
     }
 
-    pub(crate) fn show_menu(&self, style: Style, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    pub(super) fn show_menu(&self, style: Style, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let language = sight.language();
         let has = |screen: &str| sight.has(screen);
-        let rows = self.count_menu(&has);
+        let rows = self.memory.count_menu(&has);
         let launch = |at: usize, show: &mut dyn FnMut(Launch<'_>)| match place(at, rows) {
             Place::Tab(tab) => {
                 let known = TABS[tab as usize];
@@ -117,7 +113,7 @@ impl Home {
                     None => launch,
                 });
             }
-            Place::Row(row) => match self.of_menu(row, &has) {
+            Place::Row(row) => match self.memory.of_menu(row, &has) {
                 Some(entry) => {
                     let icon = if entry.is_there { icon(&entry.target) } else { Icon::Warning };
                     let launch = Launch::new(entry.name(language), icon);
@@ -143,15 +139,21 @@ impl Home {
         to.launcher("menu", sight.say(MENU), &launcher, sight.settings.turn);
     }
 
-    pub(crate) fn touch_menu(
+    pub(super) fn touch_menu(
         &mut self,
         style: Style,
         touch: Touch,
         is_ok: bool,
         around: &mut Around<'_, '_, NoOptions>,
     ) -> Step {
+        let is_trying = matches!(self.tried, Tried::Since(since) if around.now.wrapping_sub(since) < TRIED_FOR);
+        if self.tried != Tried::No {
+            // Who opened something from it, or left it for a while, is not choosing any more.
+            self.tried = if is_trying && !is_ok { Tried::Since(around.now) } else { Tried::Stayed };
+        }
         if touch == Touch::Press(Key::Back) {
-            return self.back_to(Under::Dolphin);
+            self.keeps_place(around);
+            return if self.tried == Tried::Stayed { Step::Go(Route::to("home.dolphin")) } else { Step::Leave };
         }
         let count = self.menu_count(&|screen| around.has(screen));
         if is_ok {
@@ -174,56 +176,52 @@ impl Home {
 
     fn use_place(&mut self, at: usize, around: &mut Around<'_, '_, NoOptions>) -> Step {
         let has = |screen: &str| around.has(screen);
-        let row = match place(at, self.count_menu(&has)) {
+        let row = match place(at, self.memory.count_menu(&has)) {
             Place::Tab(tab) => {
-                self.tabs_from = Some(self.under());
-                self.go_to(tab);
-                return Change::Opened.into();
+                self.keeps_place(around);
+                return Step::Go(from_menu(TABS[tab as usize].screen));
             }
             Place::Row(row) => row,
         };
-        let Some(Entry { target, is_there, .. }) = self.of_menu(row, &has) else { return Change::Stay.into() };
+        let Some(Entry { target, is_there, .. }) = self.memory.of_menu(row, &has) else { return Change::Stay.into() };
         if !is_there {
+            self.keeps_place(around);
             return self.goes_about(target, Screen::Gone { list: List::Menu });
         }
         let takes_a_hold = matches!(&target, Target::Action(name)
             if Does::find(name.as_str()).is_some_and(|does| held_wish(does, around.has(TURN_OFF_PAGE)).is_some()));
         if takes_a_hold {
             // Here OK only opens. In the list it says what a held key does.
-            self.tabs_from = Some(self.under());
-            self.selected[Tab::More as usize] = row;
-            self.go_to(Tab::More);
-            return Change::Opened.into();
+            self.keeps_place(around);
+            let more = TABS[Tab::More as usize].screen;
+            return Step::Go(Route::Spot(Spot::new(more).about(Line::of(FROM_MENU)).on_row(row)));
         }
         self.lead(&target, around)
     }
 
     /// Each style, on the first place and further on.
-    pub(crate) fn menu_scenes(give: &mut dyn FnMut(&'static str, Self)) {
+    pub(super) fn menu_scenes(give: &mut dyn FnMut(&'static str, Self)) {
         const NAMES: [&str; 9] = ["list", "wii", "dsi", "ps4", "vertical", "c64", "compact", "mntm", "coverflow"];
+        let on = |style, on_menu| Self { on_menu, ..Self::on(Screen::Menu { style }) };
         for (words, style) in NAMES.into_iter().zip(Style::ALL) {
-            let mut home = Self::at(Tab::More, 0);
-            home.open_menu(style);
-            home.on_menu = 3;
-            give(words, home);
+            give(words, on(style, 3));
         }
         // The first one brought a picture, and the second one did not.
         for (words, style) in [("mods-in-list", Style::List), ("mods-in-dsi", Style::Dsi), ("mods-in-ps4", Style::Ps4)]
         {
-            let mut home = Self::at(Tab::More, 0);
-            home.open_menu(style);
+            let mut menu = on(style, PLACES.len() + 1);
+            let memory = &mut menu.memory;
             let mods = [("tetris", "Tetris"), ("counter", "Counter")].into_iter().zip([Some(TETRIS), None]);
-            home.put_row(0, &Target::Place(Text::of("files")), true);
+            memory.put(0, &Target::Place(Text::of("files")), true, 0);
             for (index, ((id, name), icon)) in (1..).zip(mods) {
-                home.put_row(index, &Target::Mod(Text::of(id)), true);
-                if let Some(rows) = home.shared.rows_mut() {
+                memory.put(index, &Target::Mod(Text::of(id)), true, 0);
+                if let Some(rows) = memory.window_mut() {
                     rows.put_its(index, &Its { name: Text::of(name), icon });
                 }
             }
-            home.put_row(3, &Target::Place(Text::of("mods")), true);
-            home.has_rows(4);
-            home.on_menu = PLACES.len() + 1;
-            give(words, home);
+            memory.put(3, &Target::Place(Text::of("mods")), true, 0);
+            memory.has_rows(4);
+            give(words, menu);
         }
     }
 }

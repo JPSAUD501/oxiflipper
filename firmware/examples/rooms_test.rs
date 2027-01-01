@@ -403,7 +403,7 @@ impl Person {
         let found = if let Some(of_home) = work.look::<home::Home>() {
             work.found::<home::Home>(match of_home {
                 home::Work::Things => home::Found::Things(false),
-                _ => home::Found::Count(0),
+                _ => home::Found::Row(home::Seen::Count(0)),
             })
         } else if let Some(ibutton::Work::Read(_)) = work.look::<ibutton::Ibutton>() {
             let key = Dallas::of(Rom([0x01, 0x2F, 0x3A, 0x4B, 0x5C, 0x00, 0x00, 0x22]));

@@ -3,12 +3,10 @@
 //! The dolphin of the home screen: the animations of the card, what it has to say, and how it goes up a level.
 
 use oxiflipper_animations::{Act, Does, Hour, Ours, Picture, Piece, Play, Says, Thing, World};
-use oxiflipper_design::{Canvas, Content, Key, LevelUp, Name, Text, Turn, View, brand::MARK};
+use oxiflipper_design::{Canvas, Content, Key, Name, Text, Turn, View, brand::MARK};
 use oxiflipper_files::Place;
 use oxiflipper_packs::{Bubble, Conditions, Form, Pace, Size, Stay, Stood, Tail};
-use oxiflipper_ui::{
-    Around, Backdrop, Condition, Mood, NoOptions, SdCard, Shown, Sight, Stays, say_level, settings::NextOne,
-};
+use oxiflipper_ui::{Around, Backdrop, Condition, Mood, NoOptions, SdCard, Shown, Sight, Stays, settings::NextOne};
 
 use crate::{CARD_PAGE, words::*};
 
@@ -314,17 +312,4 @@ impl Backdrop for Stage {
     fn draw(&self, canvas: &mut Canvas<'_>) {
         self.act.draw(canvas);
     }
-}
-
-/// The level is the one that it has by now.
-pub fn show_level(to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-    let level = sight.home().dolphin.level();
-    let words = say_level(sight.language(), level);
-    let more = sight.say(match level {
-        11 => GREW_UP,
-        21 => OLD_AND_WISE,
-        _ => IT_GREW,
-    });
-    let draw = |canvas: &mut Canvas<'_>| LevelUp { level, words: words.as_str(), more }.draw(canvas);
-    to.view("level", &View::new(words.as_str(), Content::Drawing(&draw)));
 }

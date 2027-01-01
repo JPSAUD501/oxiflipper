@@ -529,7 +529,7 @@ impl Interface<'_> {
             if let Some(of_home) = work.look::<Home>() {
                 let found = work.found::<Home>(match of_home {
                     home::Work::Things => home::Found::Things(false),
-                    _ => home::Found::Count(0),
+                    _ => home::Found::Row(home::Seen::Count(0)),
                 });
                 if let Some(found) = found {
                     self.shell.tell(number, Told::Found(found));

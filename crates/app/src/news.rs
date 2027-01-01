@@ -3,7 +3,7 @@
 use core::array;
 use core::cell::{Cell, RefCell};
 use core::future::poll_fn;
-use core::pin::pin;
+use core::pin::Pin;
 use core::task::{Context, Poll, ready};
 
 use oxiflipper_ports::WakerSlot;
@@ -182,8 +182,9 @@ impl<F, const FACTS: usize> Outbox<F, FACTS> {
     }
 
     /// Does the work, and tells all that it puts in here. The work goes on once somebody had room for the last of it.
-    pub async fn empty_into<J: Future>(&self, tell: &Tell<'_, F>, work: J) -> J::Output {
-        let (mut work, mut fact, mut done) = (pin!(work), None, None);
+    /// Whoever asks has the work in its place, because a future that is handed over has its room twice.
+    pub async fn empty_into<O>(&self, tell: &Tell<'_, F>, mut work: Pin<&mut dyn Future<Output = O>>) -> O {
+        let (mut fact, mut done) = (None, None);
         poll_fn(|cx| {
             loop {
                 if fact.is_none() {

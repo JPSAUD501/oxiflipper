@@ -2,6 +2,8 @@
 
 #![cfg(any(not(feature = "code"), feature = "computer"))]
 
+use core::pin::pin;
+
 use oxiflipper_app::Outbox;
 pub use oxiflipper_area_computer::Computer;
 use oxiflipper_area_computer::{self as computer, Found, Tools};
@@ -31,5 +33,5 @@ pub(crate) async fn work(job: Job<'_, Computer>) -> Ending {
     let tools = Tools { computer, clock, random, layout, card, by, stop: job.stop };
     let outbox = Outbox::<Found, AT_ONCE>::new();
     let tell = |told: Told<Found>| pass_on(told, &outbox, &job.tell);
-    outbox.empty_into(&job.tell, computer::work(job.work, job.permit, tools, &tell)).await
+    outbox.empty_into(&job.tell, pin!(computer::work(job.work, job.permit, tools, &tell))).await
 }

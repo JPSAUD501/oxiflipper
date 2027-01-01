@@ -656,7 +656,7 @@ impl Device {
         let Ok(order) = self.shell.whole(order) else { return };
         if order.work.look::<home::Home>().is_some() {
             // The first screen has nothing here.
-            if let Some(found) = order.work.found::<home::Home>(home::Found::Count(0)) {
+            if let Some(found) = order.work.found::<home::Home>(home::Found::Row(home::Seen::Count(0))) {
                 self.shell.tell(order.number, Told::Found(found));
             }
             self.shell.tell(order.number, Told::Over(Ending::Done));

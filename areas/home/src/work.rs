@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What the screens want done, and what does it with the files of the card.
+//! What the screens want done, and what does it with the files of the card. The rows of the lists are for both areas.
 
 use core::{cmp::Ordering, ops::ControlFlow};
 
 use oxiflipper_animations::{Piece, Play};
 use oxiflipper_design::{Line, Text};
-use oxiflipper_packs::Slides;
 use oxiflipper_ports::{
     Files, Folder, Listed,
     mods::{self, Among, Key, Mods},
@@ -14,13 +13,11 @@ use oxiflipper_ports::{
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_shortcuts::{KINDS, List, Reading, Waiting, find, waits};
 use oxiflipper_storage::{Error, Place};
-use oxiflipper_ui::{Language, Needs, Stays, Target, card_code};
+use oxiflipper_ui::{Needs, Stays, Target, card_code};
 
 use crate::{
-    crashes,
-    fresh::{self, Outcome, PART},
-    record::Fact,
     rows::{Its, WINDOW},
+    untold,
 };
 
 /// What a path on the card begins with.
@@ -28,28 +25,37 @@ pub(crate) const CARD: &str = "/ext/";
 /// In bytes, for a [`Line`].
 const LONGEST: usize = 256;
 
+/// What the first screen wants done.
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the path in")]
 pub enum Work {
-    /// The rows of a list of the person from this one on, and how many there are.
-    Rows { list: List, from: usize },
-    /// The same for what is saved, in the order of the names.
-    Files(Part),
+    Rows(Look),
     /// What was read or heard and waits to be saved.
     Waits,
     /// Whether anything is saved, for the first start.
     Things,
-    /// What is in the last record of a problem.
-    Record,
     /// The animations of the dolphin, for as long as it is on the screen. It is not for [`run`], but for
     /// [`play`](oxiflipper_animations::play), which waits for the clock and takes each new value.
     Play(Play),
-    /// What the last update brought, while nobody told the person.
-    Fresh(Language),
-    /// One of the pictures that came with it.
-    Slide(u8),
-    /// Takes away what was shown of that.
+    /// Whether the last update left something to tell, and nobody told it. Right after the first start, which says enough
+    /// of one that went well, `is_first` is set.
+    Untold {
+        is_first: bool,
+    },
+    /// Takes away what was told.
     Sweep,
+}
+
+/// The rows of a list from this one on, and how many there are.
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the path in")]
+pub enum Look {
+    List {
+        list: List,
+        from: usize,
+    },
+    /// What is saved, in the order of the names.
+    Files(Part),
 }
 
 /// What was read or heard and waits to be saved, as far as anyone knows.
@@ -113,6 +119,18 @@ pub enum Edge {
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the path in")]
 pub enum Found {
+    Row(Seen),
+    /// Which of them wait, in the order of [`Waiting::ALL`].
+    Waits([bool; Waiting::ALL.len()]),
+    Things(bool),
+    Piece(Piece),
+    Untold(bool),
+}
+
+/// What a [`Look`] finds.
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the path in")]
+pub enum Seen {
     Row {
         /// Among those that are shown.
         index: usize,
@@ -121,33 +139,8 @@ pub enum Found {
     },
     /// It comes after the rows, because only the end of the list says it.
     Count(usize),
-    /// Which of them wait, in the order of [`Waiting::ALL`].
-    Waits([bool; Waiting::ALL.len()]),
     /// Of the mod in this row. It comes last, and only of one that is there.
-    Its {
-        index: usize,
-        its: Its,
-    },
-    Things(bool),
-    Fact(Fact, Text<{ Fact::LONGEST }>),
-    Piece(Piece),
-    /// A part of a text or of a picture. What it is comes after all of them.
-    Part {
-        at: usize,
-        bytes: [u8; PART],
-    },
-    Update {
-        outcome: Outcome,
-        /// Of the package: "Oxiflipper 1.3.0".
-        name: Text<40>,
-        /// How many bytes its words have.
-        length: usize,
-    },
-    Slide {
-        at: u8,
-        slides: Slides,
-    },
-    BrokenSlide,
+    Its { index: usize, its: Its },
 }
 
 impl From<Piece> for Found {
@@ -164,28 +157,20 @@ impl oxiflipper_ui::Work for Work {
 
     fn needs(&self) -> Needs {
         match self {
-            Self::Rows { .. }
-            | Self::Files(_)
-            | Self::Waits
-            | Self::Things
-            | Self::Record
-            | Self::Play(_)
-            | Self::Fresh(_)
-            | Self::Slide(_)
-            | Self::Sweep => Needs::NOTHING,
+            Self::Rows(_) | Self::Waits | Self::Things | Self::Play(_) | Self::Untold { .. } | Self::Sweep => {
+                Needs::NOTHING
+            }
         }
     }
 
     fn name(&self) -> &'static str {
         match self {
-            Self::Rows { .. } => "home.rows",
-            Self::Files(_) => "home.files",
+            Self::Rows(Look::List { .. }) => "home.rows",
+            Self::Rows(Look::Files(_)) => "home.files",
             Self::Waits => "home.waits",
             Self::Things => "home.things",
-            Self::Record => "home.record",
             Self::Play(_) => "home.dolphin",
-            Self::Fresh(_) => "home.fresh",
-            Self::Slide(_) => "home.slide",
+            Self::Untold { .. } => "home.untold",
             Self::Sweep => "home.sweep",
         }
     }
@@ -249,15 +234,27 @@ pub async fn run(
     tell: &mut dyn FnMut(Found),
 ) -> Result<(), ProblemCode> {
     match work {
-        Work::Rows { list, from } => rows(files, mods, *list, *from, has, tell).await,
-        Work::Files(part) => saved(files, part, has, tell).await,
+        Work::Rows(look) => return rows(files, mods, look, has, &mut |seen| tell(Found::Row(seen))).await,
         Work::Waits => waits(files).await.map(|all| tell(Found::Waits(all))),
         Work::Things => things(files, tell).await,
-        Work::Record => record(files, tell).await,
         Work::Play(_) => return Err(ProblemCode::Unsupported),
-        Work::Fresh(language) => fresh::look(files, *language, tell).await,
-        Work::Slide(at) => fresh::slide(files, *at, tell).await,
-        Work::Sweep => fresh::sweep(files).await,
+        Work::Untold { is_first } => untold::look(files, *is_first).await.map(|has_some| tell(Found::Untold(has_some))),
+        Work::Sweep => untold::sweep(files).await,
+    }
+    .map_err(card_code)
+}
+
+/// What both areas want of the lists.
+pub(crate) async fn rows(
+    files: &mut Files<'_>,
+    mods: &mut Mods<'_>,
+    look: &Look,
+    has: &dyn Fn(&str) -> bool,
+    tell: &mut dyn FnMut(Seen),
+) -> Result<(), ProblemCode> {
+    match look {
+        Look::List { list, from } => listed(files, mods, *list, *from, has, tell).await,
+        Look::Files(part) => saved(files, part, has, tell).await,
     }
     .map_err(card_code)
 }
@@ -270,13 +267,13 @@ pub fn is_shown(target: &Target, has: &dyn Fn(&str) -> bool) -> bool {
     }
 }
 
-async fn rows(
+async fn listed(
     files: &mut Files<'_>,
     mods: &mut Mods<'_>,
     list: List,
     from: usize,
     has: &dyn Fn(&str) -> bool,
-    tell: &mut dyn FnMut(Found),
+    tell: &mut dyn FnMut(Seen),
 ) -> Result<(), Error> {
     let mut reading = Reading::new(files, list).await?;
     let mut count = 0;
@@ -292,16 +289,16 @@ async fn rows(
                 (keys[mods_here], places[mods_here]) = (Key::Mod(id.clone()), count);
                 mods_here += 1;
             }
-            tell(Found::Row { index: count, target, is_there });
+            tell(Seen::Row { index: count, target, is_there });
         }
         count += 1;
     }
-    tell(Found::Count(count));
+    tell(Seen::Count(count));
     let keys = &keys[..mods_here];
     if !keys.is_empty() {
         let each = &mut |listed: mods::Listed| {
             for (_, index) in keys.iter().zip(places).filter(|(key, _)| **key == listed.key) {
-                tell(Found::Its { index, its: Its { name: listed.name.clone(), icon: listed.icon } });
+                tell(Seen::Its { index, its: Its { name: listed.name.clone(), icon: listed.icon } });
             }
             ControlFlow::Continue(())
         };
@@ -395,7 +392,7 @@ async fn saved(
     files: &mut Files<'_>,
     Part { shelf, edge, .. }: &Part,
     has: &dyn Fn(&str) -> bool,
-    tell: &mut dyn FnMut(Found),
+    tell: &mut dyn FnMut(Seen),
 ) -> Result<(), Error> {
     let is_first = !matches!(edge, Edge::Before(_) | Edge::Last);
     let mark = match edge {
@@ -431,9 +428,9 @@ async fn saved(
     }
     let first = if is_first { before } else { before.saturating_sub(nearest.count) };
     for (index, entry) in (first..).zip(nearest.entries.iter().flatten()) {
-        tell(Found::Row { index, target: entry.target(*shelf), is_there: true });
+        tell(Seen::Row { index, target: entry.target(*shelf), is_there: true });
     }
-    tell(Found::Count(count));
+    tell(Seen::Count(count));
     Ok(())
 }
 
@@ -466,13 +463,4 @@ async fn things(files: &mut Files<'_>, tell: &mut dyn FnMut(Found)) -> Result<()
     }
     tell(Found::Things(has_some));
     Ok(())
-}
-
-/// The last one is the one of now.
-async fn record(files: &mut Files<'_>, tell: &mut dyn FnMut(Found)) -> Result<(), Error> {
-    let mut last = [crashes::Name::default()];
-    if crashes::before(files, None, &mut last).await? == 0 {
-        return Err(Error::NotFound);
-    }
-    crashes::read(files, last[0].as_str(), &mut |fact, value| tell(Found::Fact(fact, Text::of(value)))).await
 }
