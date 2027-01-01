@@ -14,22 +14,18 @@ use embassy_futures::{
 };
 use oxiflipper_app::Needs;
 use oxiflipper_app_air::Parts;
-use oxiflipper_area_nfc::{self as nfc, parts::typed::Typed};
+use oxiflipper_area_nfc as nfc;
 use oxiflipper_cc1101::Law;
 use oxiflipper_console::Effect;
-use oxiflipper_firmware_modules::{
-    Begun,
-    commands::{self as modules, CardJob, CardWorks, Kit, LentAntenna, LentTests, LentWorks, Serves, Visit},
-};
+use oxiflipper_firmware_modules::commands::{self as modules, CardJob, Kit, LentAntenna, LentTests, Serves, Visit};
 use oxiflipper_modules::Refusal;
 use oxiflipper_operations::{
-    Absent, BuzzerDrivers, Calls, CardWork, ContactsDrivers, Family, InfraredDrivers, InfraredLight, NfcDrivers,
-    NfcFileDrivers, PinsDrivers, RfidDrivers, SubGhzDrivers, UnpackDrivers, Unpacking, UpdateDrivers, Wanted,
-    serve_device, serve_files, serve_updates,
+    Absent, BuzzerDrivers, Calls, CardDesk, CardWork, ContactsDrivers, Family, InfraredDrivers, InfraredLight,
+    NfcDrivers, NfcFileDrivers, PinsDrivers, RfidDrivers, SubGhzDrivers, UnpackDrivers, Unpacking, UpdateDrivers,
+    Wanted, serve_device, serve_files, serve_updates,
 };
 use oxiflipper_parts::identity::Identity;
 use oxiflipper_ports::{Antenna as From, Card, Pool, Stop};
-use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Error;
 use oxiflipper_ui::Ending;
 use oxiflipper_update::Workspace;
@@ -155,6 +151,9 @@ async fn bring(With((code, drivers, wanted)): With<Asked<'_>>, (): ()) -> Absent
     let has_bench = wanted.needs.is_some_and(|needs| needs.has_bench());
     let _quiet = has_bench.then(|| (power::pause_charging(), drivers.store.hold_still()));
     let serves = async {
+        if wanted.family == Family::NfcFiles {
+            return nfc_files(code, drivers).await;
+        }
         let (file, kind) = part(wanted.family).ok_or(Absent::NoRoom)?;
         let mut ready = code.ready(file).await?;
         if wanted.begins.is_none() {
@@ -165,7 +164,6 @@ async fn bring(With((code, drivers, wanted)): With<Asked<'_>>, (): ()) -> Absent
             Of::Rfid => rfid(ready, drivers).await,
             Of::Ibutton => ibutton(ready, drivers).await,
             Of::Nfc => nfc(ready, drivers).await,
-            Of::NfcFiles => nfc_files(ready, drivers).await,
             Of::Buzzer => buzzer(ready, drivers).await,
             Of::Pins => pins(ready, wanted).await,
             Of::Bluetooth => bluetooth(ready, drivers).await,
@@ -182,14 +180,14 @@ enum Of {
     Rfid,
     Ibutton,
     Nfc,
-    NfcFiles,
     Buzzer,
     Pins,
     Bluetooth,
     Subghz,
 }
 
-/// The part with the commands of a family. None for those that are in the program, and for the one that [`copies`] brings.
+/// The part with the commands of a family. None for those that are in the program, and for those that
+/// [`copies`] and [`nfc_files`] bring.
 const fn part(family: Family) -> Option<(&'static str, Of)> {
     Some(match family {
         Family::Infrared => (modules::Infrared::FILE, Of::Infrared),
@@ -203,7 +201,6 @@ const fn part(family: Family) -> Option<(&'static str, Of)> {
         Family::Nfc => (modules::Nfc::FILE, Of::Nfc),
         Family::NfcScan => (modules::NfcScan::FILE, Of::Nfc),
         Family::NfcPages => (modules::NfcPages::FILE, Of::Nfc),
-        Family::NfcFiles => (modules::NfcFiles::FILE, Of::NfcFiles),
         Family::Buzzer => (modules::Buzzer::FILE, Of::Buzzer),
         Family::Pins => (modules::Pins::FILE, Of::Pins),
         Family::Bluetooth => (modules::Bluetooth::FILE, Of::Bluetooth),
@@ -212,7 +209,7 @@ const fn part(family: Family) -> Option<(&'static str, Of)> {
         Family::SubghzFiles => (modules::SubghzFiles::FILE, Of::Subghz),
         Family::SubghzChat => (modules::SubghzChat::FILE, Of::Subghz),
         Family::SubghzKeys => (modules::SubghzKeys::FILE, Of::Subghz),
-        Family::Files | Family::Device | Family::Updates | Family::Copies => return None,
+        Family::Files | Family::Device | Family::Updates | Family::Copies | Family::NfcFiles => return None,
     })
 }
 
@@ -271,7 +268,6 @@ impl Ready {
             Of::Rfid => self.begin::<modules::RfidKit>(None),
             Of::Ibutton => self.begin::<modules::IbuttonKit>(None),
             Of::Nfc => self.begin::<modules::NfcKit>(None),
-            Of::NfcFiles => self.begin::<modules::NfcFilesKit>(None),
             Of::Buzzer => self.begin::<modules::BuzzerKit>(None),
             Of::Pins => self.begin::<modules::PinsKit>(None),
             Of::Subghz => self.begin::<modules::SubghzKit>(None),
@@ -322,14 +318,17 @@ pub const fn why(refusal: Refusal<Error>) -> Absent {
     }
 }
 
-/// What a command says that had a set of drivers. It never leaves by itself.
-const fn said(done: &Result<Ending, Lacks>) -> Served {
-    Err(match done {
-        Ok(_) => Absent::Unread,
-        Err(Lacks::Room) => Absent::NoRoom,
+const fn why_not(lacks: Lacks) -> Absent {
+    match lacks {
+        Lacks::Room => Absent::NoRoom,
         // Who needs a pin or the bench more gets it, and then this is over.
-        Err(Lacks::Turn | Lacks::Pin) => Absent::Busy,
-    })
+        Lacks::Turn | Lacks::Pin => Absent::Busy,
+    }
+}
+
+/// What a command says that had a set of drivers. It never leaves by itself.
+fn said(done: Result<Ending, Lacks>) -> Served {
+    Err(done.map_or_else(why_not, |_| Absent::Unread))
 }
 
 async fn infrared(ready: Ready, drivers: &mut Drivers, wanted: Wanted) -> Served {
@@ -348,7 +347,7 @@ async fn infrared(ready: Ready, drivers: &mut Drivers, wanted: Wanted) -> Served
             Some(ready.take()?.begin::<modules::InfraredKit>(Some(drivers)))
         })
         .await;
-    said(&done)
+    said(done)
 }
 
 async fn rfid(ready: Ready, drivers: &mut Drivers) -> Served {
@@ -361,7 +360,7 @@ async fn rfid(ready: Ready, drivers: &mut Drivers) -> Served {
             Some(ready.take()?.begin::<modules::RfidKit>(Some(drivers)))
         })
         .await;
-    said(&done)
+    said(done)
 }
 
 async fn ibutton(ready: Ready, drivers: &mut Drivers) -> Served {
@@ -374,7 +373,7 @@ async fn ibutton(ready: Ready, drivers: &mut Drivers) -> Served {
             Some(ready.take()?.begin::<modules::IbuttonKit>(Some(drivers)))
         })
         .await;
-    said(&done)
+    said(done)
 }
 
 async fn nfc(ready: Ready, drivers: &mut Drivers) -> Served {
@@ -387,64 +386,33 @@ async fn nfc(ready: Ready, drivers: &mut Drivers) -> Served {
             Some(ready.take()?.begin::<modules::NfcKit>(Some(drivers)))
         })
         .await;
-    said(&done)
+    said(done)
 }
 
-/// The card that they read or open is in their memory. What they do with it is in a part for each work, and the largest of
-/// those has to find room beside them.
-async fn nfc_files(ready: Ready, drivers: &mut Drivers) -> Served {
-    let code = ready.code;
+/// These leave while a part does what they want with a card, because the largest of those parts has no room beside them.
+/// The card itself stays, so its memory comes first.
+async fn nfc_files(code: Code, drivers: &mut Drivers) -> Served {
     let sets = drivers.sets(code);
     let (card, random) = (drivers.desk.card(), drivers.random);
-    let room = WaitRoom::new(code.arena).ok_or(Absent::NoRoom)?;
-    let mut works = Works { code, card, random, room };
-    let mut ready = Some((ready, &mut works));
-    let done = sets
-        .nfc(&Stop::new(), &mut |sets::Nfc { antenna, .. }| {
-            let (ready, works) = ready.take()?;
-            let drivers = NfcFileDrivers { card, clock: &Ticking, works: LentWorks { works, antenna } };
-            Some(ready.begin::<modules::NfcFilesKit>(Some(drivers)))
+    let place = code.shelves.0.block_now(Layout::new::<CardDesk>()).ok_or(Absent::NoRoom)?;
+    let mut desk = Kept::inside(place, CardDesk::default).ok_or(Absent::NoRoom)?;
+    loop {
+        let commands = NfcFileDrivers { card, clock: &Ticking, desk: &mut desk };
+        code.ready(modules::NfcFiles::FILE).await?.begin::<modules::NfcFilesKit>(commands).await;
+        let ready = code.ready(modules::file_of(desk.wants().ok_or(Absent::Unread)?)).await?;
+        desk.work(code.calls, &Ticking, async |one: CardWork<'_>| {
+            let stop = one.stop;
+            let mut job = Some((ready, one));
+            sets.nfc(stop, &mut |sets::Nfc { antenna, .. }| {
+                let (ready, one) = job.take()?;
+                let (files, near) = (oxiflipper_ports::Files::new(card), LentAntenna(antenna));
+                let ports = nfc::Ports { files, near, clock: &Ticking, ticks: &Ticking, random };
+                Some(ready.begin::<modules::CardWorksKit>(CardJob { one, ports }))
+            })
+            .await
+            .map_err(why_not)
         })
-        .await;
-    said(&done)
-}
-
-/// Brings the code for one work with a card after the other.
-struct Works<'b> {
-    code: Code,
-    card: &'b dyn Card,
-    random: &'b Pool,
-    room: WaitRoom<'b, { wait_room::size(card_work) }>,
-}
-
-impl CardWorks for Works<'_> {
-    fn perform<'w>(&'w mut self, antenna: &'w mut dyn modules::Antenna, one: CardWork<'w>) -> Begun<'w> {
-        let Self { code, card, random, room } = self;
-        room.begin(|| card_work((*code, *card, *random, antenna), one))
-    }
-}
-
-type WorksWith<'w> = (Code, &'w dyn Card, &'w Pool, &'w mut dyn modules::Antenna);
-
-async fn card_work((code, card, random, antenna): WorksWith<'_>, one: CardWork<'_>) -> Ending {
-    let Some(typed) = Typed::of(one.work, one.held) else { return Ending::Failed(ProblemCode::Unsupported) };
-    let Ok(ready) = one.stop.race(|| code.ready(modules::file_of(typed))).await else { return Ending::Stopped };
-    let ready = match ready {
-        Ok(ready) => ready,
-        Err(absent) => return Ending::Failed(code_of(absent)),
-    };
-    let files = oxiflipper_ports::Files::new(card);
-    let ports = nfc::Ports { files, near: LentAntenna(antenna), clock: &Ticking, ticks: &Ticking, random };
-    ready.begin::<modules::CardWorksKit>(CardJob { one, ports }).await
-}
-
-/// Why the code for a part of a command is not there, as the command says it.
-const fn code_of(absent: Absent) -> ProblemCode {
-    match absent {
-        Absent::NoCard => ProblemCode::NoCard,
-        Absent::NoFile | Absent::NotYet | Absent::NoKey => ProblemCode::NotFound,
-        Absent::NoRoom | Absent::Busy => ProblemCode::Busy,
-        Absent::Unread | Absent::Ends => ProblemCode::Failed,
+        .await?;
     }
 }
 

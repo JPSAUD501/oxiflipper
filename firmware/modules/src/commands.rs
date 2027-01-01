@@ -21,7 +21,7 @@ use oxiflipper_ui::Ending;
 use crate::entry::Head;
 pub use crate::{
     antenna::{Antenna, LentAntenna},
-    card_works::{CardJob, CardWorks, LentWorks, file_of},
+    card_works::{CardJob, file_of},
     key_pins::KeyPins,
     ports::bluetooth::{LentTests, Tests},
 };
@@ -39,7 +39,7 @@ pub trait Kit: 'static {
 pub trait Serves: 'static {
     const FILE: &'static str;
     type Kit: Kit;
-    /// It goes on until it is dropped.
+    /// It goes on until it is dropped, unless the kit says more.
     fn serve(visit: Visit<'_, Self::Kit>) -> impl Future<Output = Ending>;
 }
 
@@ -92,7 +92,7 @@ macro_rules! kits {
 macro_rules! typed {
     ($name:ident) => {
         async |_: &Calls, CardJob { one, ports }: CardJob<'_>| {
-            typed::$name(one.work, one.permit, ports, one.held, one.stop, one.tell).await
+            typed::$name(one.work, one.permit, ports, one.held, one.stop, &one.found.tell()).await
         }
     };
 }
@@ -124,10 +124,14 @@ kits! {
         NfcScan, "nfc-scan-commands.mod", serve_nfc_scan;
         NfcPages, "nfc-pages-commands.mod", serve_nfc_pages;
     }
-    NfcFilesKit, for<'d> Option<NfcFileDrivers<'d, LentWorks<'d>>> {
-        NfcFiles, "nfc-file-commands.mod", serve_nfc_files;
+    /// Its command leaves when a part below has to do something, and comes again after that.
+    NfcFilesKit, for<'d> NfcFileDrivers<'d> {
+        NfcFiles, "nfc-file-commands.mod", async |calls: &Calls, drivers: NfcFileDrivers<'_>| {
+            serve_nfc_files(calls, drivers).await;
+            Ending::Done
+        };
     }
-    /// These have no line either. Each does what the command before asks of its [`CardWorks`].
+    /// These have no line. Each does what the command before left on its [`CardDesk`](oxiflipper_operations::CardDesk).
     CardWorksKit, for<'d> CardJob<'d> {
         CardScans, "nfc-scan-work.mod", typed!(scans);
         ReadsTags, "nfc-read-tag-work.mod", typed!(reads_tags);

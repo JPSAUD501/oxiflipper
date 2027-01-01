@@ -3,34 +3,11 @@
 #![cfg(any(not(feature = "code"), feature = "commands"))]
 
 use oxiflipper_area_nfc::{self as nfc, parts::typed::Typed};
-use oxiflipper_operations::{CardWork, CardWorks as Works};
-use oxiflipper_ui::Ending;
+use oxiflipper_operations::CardWork;
 
-use crate::{
-    Begun,
-    antenna::{Antenna, LentAntenna},
-    commands,
-};
+use crate::{antenna::LentAntenna, commands};
 
-/// Does what the commands with a card and its file ask. The firmware brings the part with the code of each work, in memory
-/// of its own, and the part of those commands only waits for its end.
-pub trait CardWorks {
-    fn perform<'w>(&'w mut self, antenna: &'w mut dyn Antenna, one: CardWork<'w>) -> Begun<'w>;
-}
-
-/// What the part of the commands has of it.
-pub struct LentWorks<'p> {
-    pub works: &'p mut dyn CardWorks,
-    pub antenna: &'p mut dyn Antenna,
-}
-
-impl Works for LentWorks<'_> {
-    async fn perform(&mut self, one: CardWork<'_>) -> Ending {
-        self.works.perform(&mut *self.antenna, one).await
-    }
-}
-
-/// What a part with the code of such works gets.
+/// What a part with the code of a work for the commands with a card and its file gets.
 pub struct CardJob<'d> {
     pub one: CardWork<'d>,
     pub ports: nfc::Ports<'d, LentAntenna<'d>>,

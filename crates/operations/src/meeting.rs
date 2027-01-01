@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use core::cell::{Cell, RefCell};
+use core::future::{Future, pending};
 use core::str;
 
+use embassy_futures::select::{Either, select};
 use oxiflipper_app::Needs;
 use oxiflipper_console::{
     Arguments, Around, Command, Effect, Ends, Heard, Hears, LONGEST_LINE, Next, Operation, Page, Wrong,
 };
 
+use oxiflipper_ports::Stop;
+
 use crate::{Errands, Takes};
+
+/// How often the command line looks whether a work of a command that is not there is over, in milliseconds.
+const LOOK_EVERY: u64 = 50;
 
 /// What the command line has to know of a command whose arguments were read elsewhere.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -81,6 +88,8 @@ pub(crate) struct Meeting {
     command: Cell<Option<Command>>,
     paper: RefCell<Paper>,
     heard: RefCell<Heard>,
+    /// How the command was after its last piece.
+    called: Cell<Called>,
     is_over: Cell<bool>,
 }
 
@@ -113,6 +122,7 @@ impl Meeting {
             command: Cell::new(None),
             paper: RefCell::new(Paper { bytes: [0; LONGEST_LINE], length: 0 }),
             heard: RefCell::new(Heard::new()),
+            called: Cell::new(Called::NOTHING),
             is_over: Cell::new(true),
         }
     }
@@ -177,18 +187,22 @@ impl Meeting {
     }
 
     /// Does what the command line asks for, with these commands, for as long as this is there.
-    #[expect(clippy::await_holding_refcell_ref, reason = "whoever asked looks at them only once it has the answer")]
     pub async fn serve<C: Takes>(&self, commands: &mut C) -> ! {
-        let mut read = Err(Wrong::Unknown);
+        self.go_on(commands, &mut Err(Wrong::Unknown)).await
+    }
+
+    /// The same, where a command may have been read before.
+    #[expect(clippy::await_holding_refcell_ref, reason = "whoever asked looks at them only once it has the answer")]
+    pub async fn go_on<C: Takes>(&self, commands: &mut C, read: &mut Result<C::Run, Wrong>) -> ! {
         self.errands
             .run(async |ask| match ask {
                 Ask::Read => {
-                    read = self.start(commands).await;
+                    *read = self.start(commands).await;
                     read.as_ref().map_or(Said::Wrong, |run| Said::Called(Called::of::<C>(run)))
                 }
                 Ask::Next(now) => {
                     let (paper, heard) = (&mut *self.paper.borrow_mut(), &mut *self.heard.borrow_mut());
-                    let run = match &mut read {
+                    let run = match read {
                         Ok(run) => run,
                         Err(Wrong::Say(text)) => {
                             let mut page = paper.page();
@@ -203,10 +217,12 @@ impl Meeting {
                     let mut page = paper.page();
                     let next = commands.next(run, Around { now, heard, page: &mut page }).await;
                     paper.length = page.len();
-                    Said::Next(next, Called::of::<C>(run))
+                    let called = Called::of::<C>(run);
+                    self.called.set(called);
+                    Said::Next(next, called)
                 }
                 Ask::Stop => {
-                    if let Ok(run) = &mut read {
+                    if let Ok(run) = read {
                         commands.stop(run).await;
                     }
                     Said::Done
@@ -217,6 +233,35 @@ impl Meeting {
                 }
             })
             .await
+    }
+
+    /// Answers for a command that is not there while `work` goes on for it: it has nothing new to say. From `until` on, and
+    /// when the command is to stop, `stop` is told, and the end of a command waits for that of the work.
+    pub async fn hold<T>(&self, until: Option<u64>, stop: &Stop, work: impl Future<Output = T>) -> T {
+        let is_asked = Cell::new(false);
+        let answers = self.errands.run(async |ask| match ask {
+            Ask::Read => Said::Nobody,
+            Ask::Next(now) => {
+                if until.is_some_and(|until| until <= now) {
+                    stop.stop();
+                }
+                self.paper.borrow_mut().length = 0;
+                Said::Next(Next::At(now + LOOK_EVERY), self.called.get())
+            }
+            Ask::Stop | Ask::Release => {
+                is_asked.set(true);
+                stop.stop();
+                pending().await
+            }
+        });
+        let done = match select(work, answers).await {
+            Either::First(done) => done,
+            Either::Second(never) => never,
+        };
+        if is_asked.get() {
+            self.errands.say(Said::Done);
+        }
+        done
     }
 
     #[expect(clippy::await_holding_refcell_ref, reason = "whoever asked looks at them only once it has the answer")]

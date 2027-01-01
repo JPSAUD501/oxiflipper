@@ -64,7 +64,7 @@ pub use contacts::{ContactsDrivers, serve_contacts};
 pub use errands::Errands;
 pub use infrared::{InfraredDrivers, InfraredLight, serve_infrared, serve_infrared_files, serve_infrared_universal};
 pub use nfc::{
-    CardWork, CardWorks, NfcDrivers, NfcFileDrivers, serve_nfc, serve_nfc_files, serve_nfc_pages, serve_nfc_scan,
+    CardDesk, CardWork, NfcDrivers, NfcFileDrivers, serve_nfc, serve_nfc_files, serve_nfc_pages, serve_nfc_scan,
 };
 pub use own::{serve_device, serve_files};
 pub use pins::{HeldPins, PinsDoor, PinsDrivers, serve_pins};

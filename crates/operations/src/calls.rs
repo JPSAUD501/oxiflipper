@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use core::cell::Cell;
-use core::future::poll_fn;
+use core::convert::Infallible;
+use core::future::{Future, poll_fn};
 use core::task::Poll;
 
 use embassy_futures::select::{Either, select};
@@ -10,7 +11,7 @@ use oxiflipper_console::{
     Arguments, Around, Command, Commands, Effect, Ends, Hears, List, Next, Operation, Page, Wrong,
 };
 use oxiflipper_device::{self as device, pins::Pins as _};
-use oxiflipper_ports::WakerSlot;
+use oxiflipper_ports::{Stop, WakerSlot};
 use oxiflipper_protocol::oxi::ProblemCode;
 
 use crate::{
@@ -233,6 +234,20 @@ impl Calls {
         })
         .await;
         self.meeting.end();
+    }
+
+    /// Answers for a command whose code is not there while `work` goes on for it. Back stops that at once.
+    pub(crate) async fn hold<T>(&self, until: Option<u64>, stop: &Stop, work: impl Future<Output = T>) -> T {
+        let back = poll_fn(|cx| {
+            if self.turns.poll_stopped(cx).is_ready() {
+                stop.stop();
+            }
+            Poll::<Infallible>::Pending
+        });
+        match select(back, self.meeting.hold(until, stop, work)).await {
+            Either::First(never) => match never {},
+            Either::Second(done) => done,
+        }
     }
 
     /// Has the commands there that are wanted, one family after the other, and drops them once they are not wanted any

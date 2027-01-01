@@ -18,7 +18,8 @@ const LONGEST_FRAME: usize = 254;
 const PAYLOADS: usize = 512;
 const PAGE: usize = 4;
 
-/// The antenna for cards of 13.56 MHz, and the files with them.
+/// The antenna for cards of 13.56 MHz, and the files with them. What is only asked for by commands that an antenna is not
+/// there for, it does not have to answer.
 #[allow(async_fn_in_trait, reason = "the device has one core and one executor, so no future is ever sent")]
 pub trait Nfc {
     /// Whether an app has the antenna.
@@ -26,7 +27,8 @@ pub trait Nfc {
     /// Ends what it did, and starts this. [`Work::Exchange`] and [`Work::Send`] go on with the card that the last one of
     /// the same kind left there.
     async fn start(&mut self, work: Work<'_>);
-    /// How the work ended, when it did. [`Work::Field`] and [`Work::Emulate`] never do.
+    /// How the work ended, when it did. [`Work::Field`] and [`Work::Emulate`] never do. Of [`Work::Save`] and
+    /// [`Work::Open`] nobody asks for the trouble, only whether there was any.
     fn ended(&mut self) -> Option<Result<(), CardTrouble>>;
     /// Why the work did not end yet, for a command that waits no longer.
     fn why_late(&self) -> CardTrouble;
@@ -36,20 +38,30 @@ pub trait Nfc {
     /// By number, what [`Work::Scan`] found, the one that says the most first. It is known until other work starts, or
     /// [`Nfc::stop`].
     fn found(&self, number: usize) -> Option<Kind>;
-    fn answer(&self) -> Answer<'_>;
+    fn answer(&self) -> Answer<'_> {
+        Answer { card: None, check: None, bytes: &[] }
+    }
     /// What [`Work::ReadPage`] read.
-    fn page(&self) -> [u8; PAGE];
+    fn page(&self) -> [u8; PAGE] {
+        [0; PAGE]
+    }
     /// What [`Work::ReadUltralight`] read.
-    fn ultralight(&self) -> Option<Ultralight<'_>>;
+    fn ultralight(&self) -> Option<Ultralight<'_>> {
+        None
+    }
     /// Who makes the chips with this number, by the list on the card. Says how long the name is.
-    async fn maker(&mut self, number: u8, into: &mut [u8]) -> Option<usize>;
+    async fn maker(&mut self, _: u8, _: &mut [u8]) -> Option<usize> {
+        None
+    }
 
     fn time(&self) -> Moment;
-    async fn place(&mut self, path: &str) -> Place;
-    /// Writes what [`Work::Dump`] read, and says if it did.
-    async fn save(&mut self, path: &str) -> bool;
-    /// Gets a file ready for [`Work::Emulate`].
-    async fn load(&mut self, path: &str) -> Result<Kind, NotLoaded>;
+    async fn place(&mut self, _: &str) -> Place {
+        Place::NoFolder
+    }
+    /// What [`Work::Open`] found.
+    fn opened(&self) -> Result<Kind, NotLoaded> {
+        Err(NotLoaded::NoFile)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,7 +79,11 @@ pub enum Work<'a> {
     WritePage(u16, [u8; PAGE]),
     ReadUltralight,
     Dump(Kind, Option<CardKey>),
-    Emulate,
+    /// Writes what [`Work::Dump`] read to this file.
+    Save(&'a str),
+    /// Gets the card of this file ready for [`Work::Emulate`].
+    Open(&'a str),
+    Emulate(&'a str),
 }
 
 /// Bytes as they are, for a card that nobody spoke to yet.
@@ -662,7 +678,7 @@ pub enum Run {
     },
     Emulate {
         path: Name,
-        is_on: bool,
+        step: Acting,
     },
     Page {
         number: u16,
@@ -714,6 +730,24 @@ pub enum Dumping {
     Scans { until: u64 },
     Found,
     Reads { until: u64 },
+    Saves,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Acting {
+    Begins,
+    Opens,
+    Acts,
+}
+
+impl Run {
+    /// When it gives up with a card that did not come, or is not done yet.
+    pub const fn until(&self) -> Option<u64> {
+        match self {
+            Self::Dump { step: Dumping::Scans { until } | Dumping::Reads { until }, .. } => Some(*until),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -931,10 +965,21 @@ impl<N: Nfc, H: Has> NfcCommands<N, H> {
         }
     }
 
-    async fn emulate(&mut self, path: &str, page: &mut Page<'_>) -> Next {
-        match self.nfc.load(path).await {
+    async fn emulate(&mut self, path: &str, step: &mut Acting, now: u64, page: &mut Page<'_>) -> Next {
+        match step {
+            Acting::Begins => {
+                self.nfc.start(Work::Open(path)).await;
+                *step = Acting::Opens;
+                return Next::At(now + LOOK_EVERY);
+            }
+            Acting::Opens if self.nfc.ended().is_none() => return Next::At(now + LOOK_EVERY),
+            Acting::Opens => {}
+            Acting::Acts => return Next::Listen,
+        }
+        match self.nfc.opened() {
             Ok(kind) if kind.can_emulate() => {
-                self.nfc.start(Work::Emulate).await;
+                self.nfc.start(Work::Emulate(path)).await;
+                *step = Acting::Acts;
                 page.text("\r\nEmulating. Press Ctrl+C to abort\r\n");
                 return Next::Listen;
             }
@@ -1103,6 +1148,14 @@ impl<N: Nfc, H: Has> NfcCommands<N, H> {
                 None => Err(self.nfc.why_late()),
                 Some(ended) => ended,
             },
+            Dumping::Saves => {
+                match self.nfc.ended() {
+                    None => return Next::At(now + LOOK_EVERY),
+                    Some(Ok(())) => _ = page.text("Dump saved to '").text(path.text()).text("'\r\n"),
+                    Some(Err(_)) => say_red("Error: failed to save '", path.text(), "'\r\n", page),
+                }
+                return self.end().await;
+            }
         };
         match ended {
             Err(trouble) => say_red("Error: ", trouble_of_dump(trouble), "\r\n", page),
@@ -1115,10 +1168,11 @@ impl<N: Nfc, H: Has> NfcCommands<N, H> {
                 }
                 say_red("Error: ", "this kind of card cannot be read here", "\r\n", page);
             }
-            Ok(()) if self.nfc.save(path.text()).await => {
-                page.text("Dump saved to '").text(path.text()).text("'\r\n");
+            Ok(()) => {
+                self.nfc.start(Work::Save(path.text())).await;
+                *step = Dumping::Saves;
+                return Next::At(now + LOOK_EVERY);
             }
-            Ok(()) => say_red("Error: failed to save '", path.text(), "'\r\n", page),
         }
         self.end().await
     }
@@ -1334,11 +1388,7 @@ impl<N: Nfc, H: Has> Commands for NfcCommands<N, H> {
             }
             Run::Field { is_on } => only!(H::TALKS, self.field(is_on, around.page)),
             Run::Scan { as_tree, is_on } => only!(H::SCANS, self.scan(*as_tree, is_on, now, around.page)),
-            Run::Emulate { is_on: true, .. } => return Next::Listen,
-            Run::Emulate { path, is_on } => {
-                *is_on = true;
-                only!(H::FILES, self.emulate(path.text(), around.page))
-            }
+            Run::Emulate { path, step } => only!(H::FILES, self.emulate(path.text(), step, now, around.page)),
             Run::Dump { path, kind, key, timeout, step } => {
                 only!(H::FILES, self.dump(path, kind, *key, *timeout, step, around))
             }
@@ -1389,7 +1439,7 @@ fn run(action: &'static Action, found: [Option<&str>; MOST_KEYS]) -> Run {
             timeout: timeout.and_then(number).unwrap_or(5_000),
             step: Dumping::Begins,
         }),
-        ("emulate", [Some(path), ..]) => Some(Run::Emulate { path: cut(path), is_on: false }),
+        ("emulate", [Some(path), ..]) => Some(Run::Emulate { path: cut(path), step: Acting::Begins }),
         ("raw", [waits, keeps, adds_check, selects, Some(technology), Some(text)]) => {
             one_of(&TECHNOLOGIES, technology).zip(frame(text)).map(|(technology, bytes)| Run::Raw {
                 technology,
