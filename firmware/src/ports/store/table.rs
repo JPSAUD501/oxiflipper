@@ -59,8 +59,10 @@ table! {
     CARD: Shelf::SUMS, version 1, up to Shelf::LONGEST;
     /// The devices that know an app, as a device of its own, for each app by its folder.
     APPS: Shelf::APPS, version 1, up to Shelf::LONGEST_APPS;
-    /// The beacon that the person left on, as it goes out.
-    BEACON: LeftOn::NAME, version 1, up to LeftOn::LONGEST;
+    /// The beacon by which the person finds the device: its finder tag, and whether they left it on.
+    BEACON: LeftOn::NAME, version 2, up to LeftOn::LONGEST;
+    /// The first keys of the file of that tag, when it has several.
+    BEACON_KEYS: LeftOn::KEYS_NAME, version 1, up to LeftOn::KEYS_LONGEST;
     /// How often the security key signed. A site refuses a number that it saw before.
     LOGINS: "logins", version 1, up to 16;
     /// What each app gets a key of its own from, and what seals the list of what the person let them do. When it changes, no

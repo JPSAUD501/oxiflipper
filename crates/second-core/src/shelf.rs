@@ -7,6 +7,8 @@ use oxiflipper_files::SAVED_HEADER;
 use oxiflipper_ports::{Card, Files, Folder, Path, Store, Unkept};
 use oxiflipper_storage::Error;
 
+use crate::kept::{keep, read};
+
 /// The pairings of one of the devices that others take the Flipper for. Each has its own, as in Momentum, so a computer
 /// can know the remote and not the scripts.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -67,8 +69,6 @@ enum Found {
         path: Path<'static>,
         sum: u32,
     },
-    /// Longer than any file of pairings.
-    TooLong(Path<'static>),
 }
 
 /// How much of a file is in memory at once, when it is not the sheet.
@@ -80,8 +80,14 @@ const SCRIPTS: Folder = Folder::new("apps_data/bad_kb");
 const OLD_CONFIG: Folder = Folder::new(".config");
 const OLD_TOOLS: Folder = Folder::new("apps/Tools");
 
-/// The pairings of other apps of Momentum, which go with the rest when the person forgets all.
-const OF_APPS: [Path<'static>; 4] = [
+/// Every file of pairings that Momentum has: the books, where an older version had them, and other apps. All of them go when
+/// the person forgets all.
+const OF_MOMENTUM: [Path<'static>; 9] = [
+    Book::Phones.path(),
+    Book::Remote.path(),
+    Book::Scripts.path(),
+    at(OLD_CONFIG, "bt.keys"),
+    at(OLD_TOOLS, ".bt_hid.keys"),
     at(Folder::new("apps_data/air_mouse"), ".bt_hid.keys"),
     at(Folder::new("apps_data/vgm_air_mouse"), ".bt_hid.keys"),
     at(Folder::new("apps_data/pc_monitor"), ".bt_serial.keys"),
@@ -136,11 +142,7 @@ impl<'p> Shelf<'p> {
 
     pub fn new(store: &'p dyn Store, card: &'p dyn Card) -> Self {
         let mut bytes = [0; Self::LONGEST];
-        let mut length = 0;
-        store.show(Self::SUMS, &mut |piece| {
-            let room = bytes.get_mut(length..).unwrap_or_default();
-            length += room.iter_mut().zip(piece).map(|(to, from)| *to = *from).count();
-        });
+        read(store, Self::SUMS, 0, &mut bytes);
         let mut written = [None; Book::ALL.len()];
         // Nothing was written when both are 0.
         for (written, bytes) in written.iter_mut().zip(bytes.as_chunks::<8>().0).filter(|(_, bytes)| **bytes != [0; 8])
@@ -164,11 +166,7 @@ impl<'p> Shelf<'p> {
         if keys.is_some() {
             return (keys, trouble);
         }
-        let mut length = 0;
-        self.store.show(book.name(), &mut |piece| {
-            let room = sheet.get_mut(length..).unwrap_or_default();
-            length += room.iter_mut().zip(piece).map(|(to, from)| *to = *from).count();
-        });
+        let length = read(self.store, book.name(), 0, sheet);
         let keys = settle(sheet, length).ok();
         if keys.is_none() {
             sheet.fill(0);
@@ -178,31 +176,30 @@ impl<'p> Shelf<'p> {
 
     /// Whether the card has a book of another firmware, for [`Shelf::open`] to take.
     pub async fn has_another(&mut self, book: Book) -> bool {
-        matches!(self.find(book).await, Ok(Found::Others { .. } | Found::TooLong(_)))
+        matches!(self.find(book).await, Ok(Found::Others { .. }))
     }
 
     async fn open_file(&mut self, book: Book, sheet: &mut Sheet) -> Result<(Option<RootKeys>, Option<Trouble>), Error> {
-        let path = match self.find(book).await? {
-            Found::Nothing | Found::Ours(_) => return Ok((None, None)),
-            Found::TooLong(path) => path,
-            Found::Others { path, sum } => {
-                let mut file = self.files.open(path).await?;
-                let length = self.files.read(&mut file, 0, sheet).await?;
-                if let Ok(keys) = settle(sheet, length) {
-                    let trouble = match self.keep(book, sheet) {
-                        Ok(_) => {
-                            self.written[book as usize] = Some(Written { file: sum, here: sum_of(sheet) });
-                            self.keep_written().err()
-                        }
-                        Err(why) => Some(why),
-                    };
-                    return Ok((Some(keys), trouble.map(|_| Trouble::Unkept(book))));
-                }
-                path
-            }
+        let Found::Others { path, sum } = self.find(book).await? else { return Ok((None, None)) };
+        let Some(keys) = self.read_file(path, sheet).await? else {
+            self.files.replace(path, book.bad_path()).await?;
+            return Ok((None, Some(Trouble::Unreadable(book))));
         };
-        self.files.replace(path, book.bad_path()).await?;
-        Ok((None, Some(Trouble::Unreadable(book))))
+        let kept = self.keep(book, sheet).and_then(|_| {
+            self.written[book as usize] = Some(Written { file: sum, here: sum_of(sheet) });
+            self.keep_written()
+        });
+        Ok((Some(keys), kept.err().map(|_| Trouble::Unkept(book))))
+    }
+
+    /// Puts a file on the sheet, and gives its keys. None when it is no file of pairings.
+    async fn read_file(&mut self, path: Path<'_>, sheet: &mut Sheet) -> Result<Option<RootKeys>, Error> {
+        let mut file = self.files.open(path).await?;
+        if file.size() > Pairings::LONGEST as u64 {
+            return Ok(None);
+        }
+        let length = self.files.read(&mut file, 0, sheet).await?;
+        Ok(settle(sheet, length).ok())
     }
 
     /// Starts a book with nobody in it.
@@ -220,13 +217,7 @@ impl<'p> Shelf<'p> {
         if self.sum(book) == Some(sum_of(sheet)) {
             return Ok(false);
         }
-        let mut left = &sheet[..];
-        self.store.keep(book.name(), &mut |room| {
-            let (now, later) = left.split_at(room.len().min(left.len()));
-            room.iter_mut().zip(now).for_each(|(to, from)| *to = *from);
-            left = later;
-            now.len()
-        })?;
+        keep(self.store, book.name(), &[sheet])?;
         Ok(true)
     }
 
@@ -235,7 +226,7 @@ impl<'p> Shelf<'p> {
         let Some(here) = self.sum(book) else { return Ok(()) };
         let path = book.path();
         let old = match self.find(book).await? {
-            Found::Others { .. } | Found::TooLong(_) => return Ok(()),
+            Found::Others { .. } => return Ok(()),
             Found::Nothing => None,
             Found::Ours(there) => {
                 if there == path && self.written[book as usize].is_some_and(|written| written.here == here) {
@@ -247,15 +238,12 @@ impl<'p> Shelf<'p> {
         let store = self.store;
         let mut saving = self.files.save(path).await?;
         let mut from = 0;
-        loop {
-            let mut piece = [0; PIECE];
-            let length = read(store, book.name(), from, &mut piece);
-            if length == 0 {
-                break;
-            }
-            saving.write(piece.get(..length).unwrap_or_default()).await?;
+        let mut next = |room: &mut [u8]| {
+            let length = read(store, book.name(), from, room);
             from += length;
-        }
+            length
+        };
+        saving.write_with(&mut next).await?;
         saving.finish().await?;
         if let Some(old) = old {
             self.files.delete(old).await?;
@@ -269,13 +257,11 @@ impl<'p> Shelf<'p> {
     /// Takes every book from the device and from the card, the pairings of apps, and the files that those of Momentum have. Each begins again
     /// when it is opened.
     pub async fn clear(&mut self, has_card: bool) -> Result<(), Unkept> {
-        for book in Book::ALL {
-            self.store.keep(book.name(), &mut |_| 0)?;
+        for name in Book::ALL.map(Book::name).into_iter().chain([Self::APPS]) {
+            keep(self.store, name, &[])?;
         }
-        self.store.keep(Self::APPS, &mut |_| 0)?;
         if has_card {
-            let books = Book::ALL.into_iter().flat_map(|book| [Some(book.path()), book.old_path()]).flatten();
-            for path in books.chain(OF_APPS) {
+            for path in OF_MOMENTUM {
                 // One that is not there is fine, and without the card there is nothing to do.
                 _ = self.files.delete(path).await;
             }
@@ -290,7 +276,8 @@ impl<'p> Shelf<'p> {
                 file => file?,
             };
             if file.size() > Pairings::LONGEST as u64 {
-                return Ok(Found::TooLong(path));
+                // Longer than any file of pairings, so nobody needs to know it again.
+                return Ok(Found::Others { path, sum: 0 });
             }
             let (mut sum, mut from) = (Sum::new(), 0);
             loop {
@@ -322,10 +309,11 @@ impl<'p> Shelf<'p> {
     }
 
     fn keep_written(&self) -> Result<(), Unkept> {
-        let words =
-            self.written.iter().flat_map(|written| written.map_or([0; 2], |Written { file, here }| [file, here]));
-        let mut bytes = words.flat_map(u32::to_le_bytes);
-        self.store.keep(Self::SUMS, &mut |room| room.iter_mut().zip(&mut bytes).map(|(to, from)| *to = from).count())
+        let bytes = self.written.map(|written| {
+            let Written { file, here } = written.unwrap_or(Written { file: 0, here: 0 });
+            [file.to_le_bytes(), here.to_le_bytes()]
+        });
+        keep(self.store, Self::SUMS, &[bytes.as_flattened().as_flattened()])
     }
 }
 
@@ -351,18 +339,6 @@ fn keys_of(sheet: &Sheet) -> RootKeys {
     let words = keys.encryption.iter_mut().chain(&mut keys.identity);
     words.zip(&sheet[SAVED_HEADER..]).for_each(|(to, from)| *to = *from);
     keys
-}
-
-/// Copies what the store has from this place on, and says how much.
-fn read(store: &dyn Store, name: &str, from: usize, into: &mut [u8]) -> usize {
-    let (mut at, mut length) = (0, 0);
-    store.show(name, &mut |piece| {
-        let new = piece.get((from + length).saturating_sub(at)..).unwrap_or_default();
-        let room = into.get_mut(length..).unwrap_or_default();
-        length += room.iter_mut().zip(new).map(|(to, from)| *to = *from).count();
-        at += piece.len();
-    });
-    length
 }
 
 /// CRC-32, by which a file is known again.

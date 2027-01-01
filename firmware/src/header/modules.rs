@@ -121,6 +121,7 @@ static PLUGGED: CriticalSectionMutex<Plugged> = CriticalSectionMutex::new(Plugge
 fn gone(port: Which, why: ModuleEnd) {
     PLUGGED.lock(|now| {
         if now.module.is_some_and(|(place, _)| place == port) {
+            defmt::info!("the module is gone");
             *now = Plugged { module: None, last_end: Some(why) };
         }
     });
@@ -166,23 +167,16 @@ pub async fn run(port: Which, shared: &'static Shared) {
 
 /// What the port is for now.
 enum Now<'h> {
-    Rests,
-    Listens(Listens<'h>),
+    /// It is off. A module may call, unless it only changes to something else.
+    Waits(Option<Listens<'h>>),
     Speaks(Port<'h>),
 }
 
-/// A module may call. The port is off, and so it is there for the log.
+/// The line that a module pulls down when it calls.
 struct Listens<'h> {
     _edge: edges::Line<'h>,
     /// Its pull holds the line up.
     _wire: Loose<'h>,
-}
-
-enum Event {
-    Called,
-    Came(Came),
-    Time,
-    Log,
 }
 
 /// The line fell while the port waited for a module.
@@ -221,27 +215,30 @@ async fn work(
     log: Option<Line>,
     reader: &mut Reader,
 ) -> Result<(), Closed> {
-    if !listens {
-        let Some(line) = log else { return Ok(()) };
-        loop {
-            send_log(header, port, line, reader).await?;
-            log::more(reader).await;
-        }
-    }
-
     let mut was_told = false;
     loop {
-        let line = listen_on(header, port).await?;
+        let line = if listens { Some(listen_on(header, port).await?) } else { None };
         loop {
             if let Some(line) = log {
                 send_log(header, port, line, reader).await?;
             }
-            if let Either::First(()) = select(CALLED.wait(), more(log, reader)).await {
+            let called = async {
+                match &line {
+                    Some(_) => CALLED.wait().await,
+                    None => pending().await,
+                }
+            };
+            let more = async {
+                match log {
+                    Some(_) => log::more(reader).await,
+                    None => pending().await,
+                }
+            };
+            if let Either::First(()) = select(called, more).await {
                 break;
             }
         }
-        let session = Arena::shared()
-            .and_then(|arena| Placed::new(arena, || serve_module(header, supply, port, line, log, &mut *reader)));
+        let session = Arena::shared().and_then(|arena| Placed::new(arena, || serve_module(header, supply, port, line)));
         match session {
             Some(session) => session.await?,
             // It calls again and again, and nobody has to read that each time.
@@ -254,22 +251,15 @@ async fn work(
     }
 }
 
-/// Waits for a line of the log, if it goes out here.
-async fn more(log: Option<Line>, reader: &Reader) {
-    if log.is_none() {
-        pending::<()>().await;
-    }
-    log::more(reader).await;
-}
-
-/// From the call of a module until it is gone, with all that it had.
+/// From the call of a module until it is gone, with all that it had. The log waits until then.
+///
+/// Nobody answers the messages that a module can send in a session yet, so it hears that none opens. Who does answer them
+/// begins with a [`Host`] that has sessions.
 async fn serve_module(
     header: &Loan,
     supply: &'static Turns<Supply>,
     port: Which,
-    line: Listens<'_>,
-    log: Option<Line>,
-    reader: &mut Reader,
+    line: Option<Listens<'_>>,
 ) -> Result<(), Closed> {
     let mut served = Served { port, feed: None, supply: None };
     let mut speed = 0;
@@ -277,37 +267,38 @@ async fn serve_module(
         Which::Usart => ModulePort::Usart,
         Which::Lpuart => ModulePort::Lpuart,
     };
-    let mut host = Host::new(Some(place));
+    let mut host = Host::without_sessions(Some(place));
     // It says to listen, which the port did until now.
     host.next(millis());
     host.called(millis());
-    let mut now = Now::Listens(line);
+    let mut now = Now::Waits(line);
     let mut bytes = [0; 64];
     // The ones that came and that the host did not take yet: it says when it has to do something first.
     let mut waiting = 0..0;
     loop {
         while let Some(order) = host.next(millis()) {
             match order {
-                Order::Port(PortUse::Free) => now = Now::Rests,
-                Order::Port(PortUse::Listen(_)) => {
-                    // What had the pins goes before others have them.
-                    drop(mem::replace(&mut now, Now::Rests));
-                    now = Now::Listens(listen_on(header, port).await?);
-                }
                 // All that was sent is out, because `say` waits for that.
-                Order::Port(PortUse::Speak { speed: wanted, .. }) => {
-                    speed = wanted;
-                    if let Now::Speaks(open) = &mut now {
+                Order::Port(wanted) => {
+                    if let (Now::Speaks(open), PortUse::Speak { speed, .. }) = (&mut now, wanted) {
                         open.change(Line::at(speed)).map_err(Closed::Unfit)?;
                     } else {
-                        drop(mem::replace(&mut now, Now::Rests));
-                        now = Now::Speaks(Port::new(header, port, Line::at(speed))?);
+                        // What had the pins goes before others have them.
+                        drop(mem::replace(&mut now, Now::Waits(None)));
+                        now = match wanted {
+                            PortUse::Free => Now::Waits(None),
+                            PortUse::Listen(_) => Now::Waits(Some(listen_on(header, port).await?)),
+                            PortUse::Speak { speed, .. } => Now::Speaks(Port::new(header, port, Line::at(speed))?),
+                        };
                     }
-                    PLUGGED.lock(|now| {
-                        if let Some((_, module)) = &mut now.module {
-                            module.speed = speed;
-                        }
-                    });
+                    if let PortUse::Speak { speed: wanted, .. } = wanted {
+                        speed = wanted;
+                        PLUGGED.lock(|now| {
+                            if let Some((_, module)) = &mut now.module {
+                                module.speed = speed;
+                            }
+                        });
+                    }
                 }
                 Order::Send(packet) => {
                     if let Now::Speaks(open) = &mut now {
@@ -324,11 +315,8 @@ async fn serve_module(
                     // The card may have them off right now, and the module does not wait for it.
                     served.supply = supply.try_take();
                 }
-                // Nobody answers the messages that go through it yet, and the module hears that.
-                Order::OpenSession => host.opened(false, millis()),
-                Order::CloseSession => {}
+                Order::OpenSession | Order::CloseSession => {}
                 Order::Gone(why) => {
-                    defmt::info!("the module is gone: {}", defmt::Debug2Format(&why));
                     gone(port, seen(why));
                     header.stay_behind(true);
                     served.supply = None;
@@ -341,48 +329,32 @@ async fn serve_module(
         }
 
         let wakes_at = host.wakes_at();
-        if wakes_at.is_none() && matches!(now, Now::Listens(_)) {
+        if wakes_at.is_none() && matches!(now, Now::Waits(_)) {
             return Ok(());
         }
-        let time = until(wakes_at);
-        let next = async {
-            Ok::<_, Closed>(match &mut now {
-                Now::Rests => {
-                    time.await;
-                    Event::Time
-                }
-                Now::Speaks(open) => match select(open.hears.hear(&mut bytes), time).await {
-                    Either::First(came) => Event::Came(came),
-                    Either::Second(()) => Event::Time,
-                },
-                Now::Listens(_) => {
-                    if let Some(line) = log {
-                        send_log(header, port, line, reader).await?;
-                    }
-                    match select3(CALLED.wait(), time, more(log, reader)).await {
-                        Either3::First(()) => Event::Called,
-                        Either3::Second(()) => Event::Time,
-                        Either3::Third(()) => Event::Log,
-                    }
-                }
-            })
-        };
-        let event = match select(served.starves(), next).await {
+        // Bytes that came are not late, so the time is the last to look at.
+        match select3(served.starves(), hear(&mut now, &mut bytes), until(wakes_at)).await {
             // It lives from them, so whatever it says after this is of a new start. It calls again when it has some.
-            Either::First(why) => {
-                defmt::info!("the module is gone: {}", defmt::Debug2Format(&why));
+            Either3::First(why) => {
                 gone(port, why);
                 return Ok(());
             }
-            Either::Second(event) => event?,
-        };
-        match event {
-            Event::Called => host.called(millis()),
-            Event::Came(Came::Bytes(count)) => waiting = 0..count,
-            Event::Came(Came::Quiet) => {}
-            Event::Came(Came::Late(_) | Came::Wrong(_)) => host.line_error(millis()),
-            Event::Time => host.tick(millis()),
-            Event::Log => {}
+            Either3::Second(None) => host.called(millis()),
+            Either3::Second(Some(Came::Bytes(count))) => waiting = 0..count,
+            Either3::Second(Some(Came::Quiet)) => {}
+            Either3::Second(Some(Came::Late(_) | Came::Wrong(_))) => host.line_error(millis()),
+            Either3::Third(()) => host.tick(millis()),
+        }
+    }
+}
+
+/// What comes from the module. None is that it calls.
+async fn hear(now: &mut Now<'_>, bytes: &mut [u8]) -> Option<Came> {
+    match now {
+        Now::Speaks(open) => Some(open.hears.hear(bytes).await),
+        Now::Waits(_) => {
+            CALLED.wait().await;
+            None
         }
     }
 }

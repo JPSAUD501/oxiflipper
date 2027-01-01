@@ -6,7 +6,7 @@ use core::ops::RangeInclusive;
 use crate::frame::{Control, Fault, Frame, Packet, Reader, Status};
 use crate::port::Port;
 use crate::steps::Steps;
-use crate::talk::Talk;
+use crate::talk::{NoSession, Sessions, Talk};
 use crate::{FIRST_SPEED, SILENCE};
 
 /// What a module may ask for, in baud. A Flipper has said yes to these so far, so a module counts on it.
@@ -23,7 +23,10 @@ const POWER_LINGERS: u64 = 2_000;
 ///
 /// The time is in milliseconds, of a clock that never goes back. Bytes that waited in the port are not late, so give them
 /// before [`tick`](Self::tick).
-pub struct Host {
+///
+/// With a [`Talk`] a module can open sessions. That is more than half of what a host is, so who cannot answer in one has
+/// [`NoSession`].
+pub struct Host<S = Talk> {
     /// What the person chose. None is to look nowhere.
     listens: Option<Port>,
     /// Something else on the device has the port.
@@ -35,7 +38,7 @@ pub struct Host {
     /// The heartbeat that answers a call did not go out yet.
     is_called: bool,
     reader: Reader,
-    talk: Talk,
+    talk: S,
     /// When the last byte came, or when it was the turn of the module again.
     since: u64,
     steps: Steps<Step>,
@@ -135,6 +138,63 @@ pub enum End {
 
 impl Host {
     pub const fn new(listens: Option<Port>) -> Self {
+        Self::with(listens, Talk::new())
+    }
+
+    /// The session that [`Order::OpenSession`] asked for is open, or there is no place for it. Then the module is told, and
+    /// can ask again.
+    pub fn opened(&mut self, is_open: bool, now: u64) {
+        if self.state != State::Opening {
+            if is_open {
+                // The module was gone by then.
+                self.steps.push(Step::CloseSession);
+            }
+            return;
+        }
+        self.since = now;
+        self.talk.clear();
+        self.state = if is_open { State::Open } else { State::Connected };
+        self.reply(if is_open { Status::Done } else { Status::Failed });
+    }
+
+    /// The session ended by itself.
+    pub fn session_over(&mut self, now: u64) {
+        if self.state == State::Open {
+            self.state = State::Connected;
+            self.end(End::SessionOver, now);
+        }
+    }
+
+    /// What the module said in the session and nobody took yet. Offer it to the session before more bytes go in, and tell
+    /// with [`took`](Self::took) how much of it was taken. The module is told to go on for as long as there is room for more,
+    /// and it does not wait for longer than a quarter of a second.
+    pub fn heard(&self) -> &[u8] {
+        self.talk.heard()
+    }
+
+    pub fn took(&mut self, length: usize, now: u64) {
+        if self.talk.took(length) {
+            self.since = now;
+            self.reply(Status::Done);
+        }
+    }
+
+    /// Asks for what the session has to say, when there is room for it. `fill` puts it in the room and gives its length.
+    pub fn say(&mut self, now: u64, fill: impl FnOnce(&mut [u8]) -> usize) {
+        if self.state == State::Open {
+            self.talk.say(now, fill);
+        }
+    }
+}
+
+impl Host<NoSession> {
+    pub const fn without_sessions(listens: Option<Port>) -> Self {
+        Self::with(listens, NoSession)
+    }
+}
+
+impl<S: Sessions> Host<S> {
+    const fn with(listens: Option<Port>, talk: S) -> Self {
         Self {
             listens,
             is_lent: false,
@@ -143,7 +203,7 @@ impl Host {
             speed: FIRST_SPEED,
             is_called: false,
             reader: Reader::new(),
-            talk: Talk::new(),
+            talk,
             since: 0,
             steps: Steps::new(),
             power: Supply::NotAsked,
@@ -232,51 +292,6 @@ impl Host {
         self.talk.next(now).map(|data| Order::Send(Frame::Data(data).packet()))
     }
 
-    /// The session that [`Order::OpenSession`] asked for is open, or there is no place for it. Then the module is told, and
-    /// can ask again.
-    pub fn opened(&mut self, is_open: bool, now: u64) {
-        if self.state != State::Opening {
-            if is_open {
-                // The module was gone by then.
-                self.steps.push(Step::CloseSession);
-            }
-            return;
-        }
-        self.since = now;
-        self.talk.clear();
-        self.state = if is_open { State::Open } else { State::Connected };
-        self.reply(if is_open { Status::Done } else { Status::Failed });
-    }
-
-    /// The session ended by itself.
-    pub fn session_over(&mut self, now: u64) {
-        if self.state == State::Open {
-            self.state = State::Connected;
-            self.end(End::SessionOver, now);
-        }
-    }
-
-    /// What the module said in the session and nobody took yet. Offer it to the session before more bytes go in, and tell
-    /// with [`took`](Self::took) how much of it was taken. The module is told to go on for as long as there is room for more,
-    /// and it does not wait for longer than a quarter of a second.
-    pub fn heard(&self) -> &[u8] {
-        self.talk.heard()
-    }
-
-    pub fn took(&mut self, length: usize, now: u64) {
-        if self.talk.took(length) {
-            self.since = now;
-            self.reply(Status::Done);
-        }
-    }
-
-    /// Asks for what the session has to say, when there is room for it. `fill` puts it in the room and gives its length.
-    pub fn say(&mut self, now: u64, fill: impl FnOnce(&mut [u8]) -> usize) {
-        if self.state == State::Open {
-            self.talk.say(now, fill);
-        }
-    }
-
     /// When to call [`tick`](Self::tick), if nothing comes before.
     pub fn wakes_at(&self) -> Option<u64> {
         let state = match self.state {
@@ -335,6 +350,9 @@ impl Host {
     }
 
     fn hear(&mut self, frame: Frame, now: u64) {
+        if S::ARE_POSSIBLE && self.state == State::Open {
+            return self.hear_in_session(frame, now);
+        }
         match (self.state, frame) {
             (State::Answered, Frame::Speed(speed)) => {
                 // It leaves at the old speed: the port changes after it.
@@ -350,10 +368,14 @@ impl Host {
                     self.reply(Status::WrongSpeed);
                 }
             }
-            (State::Connected | State::Open, Frame::Heartbeat) => self.steps.push(Step::Heartbeat),
+            (State::Connected, Frame::Heartbeat) => self.steps.push(Step::Heartbeat),
             (State::Connected, Frame::Control(Control::OpenSession)) => {
-                self.state = State::Opening;
-                self.steps.push(Step::OpenSession);
+                if S::ARE_POSSIBLE {
+                    self.state = State::Opening;
+                    self.steps.push(Step::OpenSession);
+                } else {
+                    self.reply(Status::Failed);
+                }
             }
             (State::Connected, Frame::Control(Control::PowerOn)) => {
                 self.power = Supply::Asked;
@@ -365,21 +387,28 @@ impl Host {
                 self.steps.push(Step::Power(Power::Off));
                 self.reply(Status::Done);
             }
-            (State::Open, Frame::Control(Control::CloseSession)) => {
+            (State::Connected, Frame::Status(Status::Done)) if !self.talk.is_confirmed() => self.talk.confirm(),
+            _ => self.end(End::OutOfTurn, now),
+        }
+    }
+
+    fn hear_in_session(&mut self, frame: Frame, now: u64) {
+        match frame {
+            Frame::Heartbeat => self.steps.push(Step::Heartbeat),
+            Frame::Control(Control::CloseSession) => {
                 self.state = State::Connected;
                 self.talk.close();
                 self.steps.push(Step::CloseSession);
                 self.reply(Status::Done);
             }
-            (State::Open, Frame::Data(data)) if !self.talk.is_owed() => {
+            Frame::Data(data) if !self.talk.is_owed() => {
                 if self.talk.hear(&data) {
                     self.reply(Status::Done);
                 }
             }
-            (State::Open, Frame::Status(Status::Done)) => self.talk.confirm(),
-            (State::Connected, Frame::Status(Status::Done)) if !self.talk.is_confirmed() => self.talk.confirm(),
-            (State::Open, Frame::Status(_)) => self.end(End::Refused, now),
-            _ => self.end(End::OutOfTurn, now),
+            Frame::Status(Status::Done) => self.talk.confirm(),
+            Frame::Status(_) => self.end(End::Refused, now),
+            Frame::Control(_) | Frame::Speed(_) | Frame::Data(_) => self.end(End::OutOfTurn, now),
         }
     }
 

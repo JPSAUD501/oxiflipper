@@ -33,6 +33,7 @@ pub mod disk;
 mod ear;
 pub mod ears;
 mod emitter;
+pub mod finding;
 mod gps;
 mod header;
 mod key_cable;

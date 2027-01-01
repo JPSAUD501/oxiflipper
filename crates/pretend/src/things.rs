@@ -7,8 +7,14 @@ use std::task::{Context, Poll};
 
 use oxiflipper_bluetooth::{Address, Beacon, Name};
 use oxiflipper_design::Signal;
-use oxiflipper_ports::{self as ports, Charge, LastingYes, Sign, Silent, Tone, Unkept};
+use oxiflipper_findmy::{PublicKey, Tag};
+use oxiflipper_ports::{
+    self as ports, Charge, Folder, LastingYes, Sign, Silent, Tone, Unkept,
+    finding::{Finding, Finds, How, KeyRecord, Owner},
+};
 use oxiflipper_second_core::{BeaconOf, LeftOn, Me, Table};
+
+use crate::Clock;
 
 /// The settings, for as long as the program runs.
 #[derive(Clone, Default)]
@@ -224,12 +230,15 @@ impl ports::Battery for Battery {
     }
 }
 
-/// The beacon of Bluetooth, and what of it the device keeps by itself in its settings. An app that wants it has it first.
+/// The beacons of Bluetooth: the one by which the person finds the device, which goes on by itself as on the device, and the
+/// one of an app or a script, which goes first.
 #[derive(Clone)]
 pub struct Beacons(Rc<Air>);
 
 struct Air {
     store: Store,
+    clock: Clock,
+    battery: Battery,
     table: RefCell<Table>,
     left_on: RefCell<LeftOn>,
     /// Why the radio has none for anybody.
@@ -237,31 +246,41 @@ struct Air {
 }
 
 impl Beacons {
-    pub(crate) fn new(store: Store) -> Self {
+    pub(crate) fn new(store: Store, clock: Clock, battery: Battery) -> Self {
         let me = Me { address: Address([0x80, 0xE1, 0x26, 1, 2, 3]), name: Name::new("Flipper"), case: None };
         let left_on = RefCell::new(LeftOn::read(&store));
-        Self(Rc::new(Air { store, table: RefCell::new(Table::new(me)), left_on, broken: Cell::default() }))
+        Self(Rc::new(Air {
+            store,
+            clock,
+            battery,
+            table: RefCell::new(Table::new(me)),
+            left_on,
+            broken: Cell::default(),
+        }))
     }
 
     /// The device starts again, and goes on with what the person left on. No app is there any more.
     pub fn restart(&self) {
-        let left_on = LeftOn::read(&self.0.store);
-        let mut table = self.0.table.borrow_mut();
-        table.set_beacon(BeaconOf::App, None);
-        table.set_beacon(BeaconOf::Find, left_on.beacon());
-        drop(table);
-        self.0.left_on.replace(left_on);
+        self.0.table.borrow_mut().set_beacon(BeaconOf::App, None);
+        self.0.left_on.replace(LeftOn::read(&self.0.store));
+        self.look();
     }
 
-    /// Whether it comes back after a restart, which right after one says that it did.
-    pub fn is_left_on(&self) -> bool {
-        self.0.left_on.borrow().comes_back()
-    }
-
-    /// For the switch of the person, each time after whoever keeps the beacon did something.
-    pub fn keep(&self, is_left_on: bool) {
-        // As on the device, it is tried again the next time.
-        let _ = self.0.left_on.borrow_mut().keep(&self.0.store, is_left_on);
+    /// Another minute began: it can be the turn of the next key, and the battery can be at another level.
+    pub async fn round(&self, files: &mut ports::Files<'_>) {
+        let on_card = self.0.left_on.borrow_mut().go_on(&self.0.store, ports::Clock::date(&self.0.clock));
+        if let Some(place) = on_card {
+            let mut record = [0; KeyRecord::LENGTH];
+            let path = Folder::new("apps_data/findmy").path(KeyRecord::FILE).expect("it is a name");
+            let read = async {
+                let mut file = files.open(path).await?;
+                files.read(&mut file, place.at, &mut record).await
+            };
+            if read.await.is_ok() {
+                self.0.left_on.borrow_mut().take(place, &record);
+            }
+        }
+        self.look();
     }
 
     /// An app takes it, or lets go.
@@ -279,19 +298,38 @@ impl Beacons {
         self.0.table.borrow().beacon().filter(|_| self.0.broken.get().is_none())
     }
 
-    fn set(&self, beacon: Option<Beacon>) {
-        self.0.left_on.borrow_mut().set(beacon);
-        self.0.table.borrow_mut().set_beacon(BeaconOf::Find, beacon);
+    fn change(&self, change: impl FnOnce(&mut LeftOn)) {
+        change(&mut self.0.left_on.borrow_mut());
+        self.look();
+    }
+
+    fn look(&self) {
+        let mut left_on = self.0.left_on.borrow_mut();
+        let level = oxiflipper_findmy::Battery::of_percent(self.0.battery.0.get().percent.unwrap_or(100));
+        self.0.table.borrow_mut().set_beacon(BeaconOf::Find, left_on.beacon(level));
+        // As on the device, it is tried again the next time.
+        let _ = left_on.keep(&self.0.store);
     }
 }
 
+/// For an app or a script.
 impl ports::Beacons for Beacons {
     fn send(&self, beacon: &Beacon, _: &LastingYes) {
-        self.set(Some(*beacon));
+        self.set_app(Some(*beacon));
     }
 
     fn rest(&self) {
-        self.set(None);
+        self.set_app(None);
+    }
+
+    fn silent(&self) -> Option<Silent> {
+        self.0.broken.get()
+    }
+}
+
+impl Finding for Beacons {
+    fn finds(&self) -> Finds {
+        self.0.left_on.borrow().finds().clone()
     }
 
     fn silent(&self) -> Option<Silent> {
@@ -299,5 +337,29 @@ impl ports::Beacons for Beacons {
             None | Some(Silent::CannotDoIt) if self.0.table.borrow().has_app_beacon() => Some(Silent::InUse),
             broken => broken,
         }
+    }
+
+    fn set(&self, how: How) {
+        self.change(|left_on| left_on.set(how));
+    }
+
+    fn begin(&self, owner: Owner, _: &LastingYes) {
+        self.change(|left_on| left_on.begin(owner));
+    }
+
+    fn end(&self, comes_back: bool) {
+        self.change(|left_on| left_on.end(comes_back));
+    }
+
+    fn keep_keys(&self, keys: &[PublicKey]) -> Result<(), Unkept> {
+        LeftOn::keep_keys(&self.0.store, keys)
+    }
+
+    fn replace(&self, tag: Tag, keys: u32, card: u32) {
+        self.change(|left_on| left_on.replace(tag, keys, card));
+    }
+
+    fn agrees(&self, card: u32) {
+        self.change(|left_on| left_on.agrees(card));
     }
 }

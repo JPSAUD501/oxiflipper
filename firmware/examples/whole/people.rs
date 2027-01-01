@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Who is there besides the jobs, for as long as the device is on: what a program on a computer or a phone talks to, the
-//! updater, the theme, the lock, the keyboard and the beacon. `src/start.rs` starts none of them yet.
+//! updater, the theme, the lock and the keyboard. `src/start.rs` starts none of them yet.
 
 use core::cell::RefCell;
 
 use embassy_executor::Spawner;
-use embassy_futures::select::{Either3, select3};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
 use embassy_time::Instant;
-use oxiflipper_area_find as find;
 use oxiflipper_area_home as home;
 use oxiflipper_packages::Own as Chosens;
 use oxiflipper_parts::identity::Identity;
@@ -22,7 +20,7 @@ use crate::{
     handed,
     platform::{
         self,
-        beacon::{Finder, Rounds},
+        beacon::Finder,
         cable::{Guest, Role, Users},
         console::{Console, Doors, Memory},
         home::{Home, Why},
@@ -34,11 +32,9 @@ use crate::{
         theme::{self, Tools, Wardrobe},
     },
     ports::{
-        battery,
         bench::cable::PlugRole,
         bridge::{Adapter, CommandLine},
         card_reader::CardRole,
-        clock::Ticking,
         device::{Files, Own},
         disk::DiskRole,
         files::OwnDesk,
@@ -105,7 +101,7 @@ pub struct World {
     updating: &'static Updating,
     sessions: &'static Sessions,
     pub console: &'static Console,
-    finder: &'static Finder<'static>,
+    pub finder: &'static Finder<'static>,
 }
 
 impl World {
@@ -223,7 +219,6 @@ pub fn start(tasks: Spawner, lent: &crate::works::Lent) {
     let desk = lasting!(Mutex<NoopRawMutex, OwnDesk>, Mutex::new(handed()));
     let tools = Tools { flash: &shared.flash, core: &shared.second_core, store, desk };
     tasks.spawn(defmt::unwrap!(theme::run(world.wardrobe, keeper, tools)));
-    tasks.spawn(defmt::unwrap!(beacon(world.finder, keeper, handed())));
 
     let crash = |why, is_kept| {
         let why = match why {
@@ -266,30 +261,4 @@ async fn run_sessions(sessions: &'static Sessions) {
 #[embassy_executor::task]
 async fn run_console(console: &'static Console) {
     console.run().await
-}
-
-/// The owner of the beacon. It does each work of the area that a job of the screen or a program asks for.
-#[embassy_executor::task]
-async fn beacon(finder: &'static Finder<'static>, keeper: &'static Keeper, mut desk: OwnDesk) {
-    let parts = find::Parts { card: desk.card(), clock: &Ticking, battery: &battery::Kept, beacons: finder };
-    let mut owner = find::Keeper::new(parts, finder.is_left_on());
-    let mut rounds = Rounds::new(keeper.listen());
-    loop {
-        if let Some(options) = owner.tend().await {
-            core::hint::black_box(options);
-        }
-        let (mut tell, silent) = (|found: find::Found| _ = core::hint::black_box(found), finder.silent());
-        let asked = async { handed::<(find::Work, Option<oxiflipper_ui::Permit>)>() };
-        match select3(rounds.next(), finder.silence(silent), asked).await {
-            Either3::First(()) => {}
-            Either3::Second(silent) => _ = core::hint::black_box(silent),
-            Either3::Third((work, permit)) => {
-                let ending = owner.work(&work, permit.as_ref(), handed(), &mut tell).await;
-                core::hint::black_box(ending);
-                owner.ends(handed());
-            }
-        }
-        owner.set(&handed());
-        finder.keep(owner.was_on());
-    }
 }

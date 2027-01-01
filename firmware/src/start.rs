@@ -160,6 +160,7 @@ async fn begin(parts: Parts, first: First) {
     let country = country(identity.region, arena);
     let choices = choices(store);
     platform::settings::start(tasks, keeper, desks.settings, choices, country);
+    tasks.spawn(defmt::unwrap!(platform::minutes::run(finder, desks.beacon)));
     let given = Given {
         shared,
         clock: &ports::clock::Ticking,

@@ -18,10 +18,11 @@ use oxiflipper_parts::{
     identity::Panel,
     keys::{BOUNCE, Contacts},
 };
+use oxiflipper_ports::{Battery as _, finding::Finding as _};
 use oxiflipper_protocol::oxi::{ConnectionForget, Operation, Reply, Request};
 use oxiflipper_rescue::Mode;
 use oxiflipper_services::battery::Notice;
-use oxiflipper_ui::{Begun, Order, Permit, Shell, Told};
+use oxiflipper_ui::{Begun, Beside, Order, Permit, Shell, Told};
 
 use crate::{
     areas::{App, Areas, waits_for_modules_on},
@@ -359,13 +360,13 @@ impl Rounds {
         self.news.look(shell, &mut |changed| _ = core::hint::black_box(core::ptr::from_ref(&changed).addr()));
         self.news_of_settings
             .look(shell, &mut |changed| _ = core::hint::black_box(core::ptr::from_ref(&changed).addr()));
-        // The task of the beacon has its owner, which the screens need here.
-        let beacon = handed::<&'static oxiflipper_area_find::Keeper<'static>>();
-        let mut watching = handed::<oxiflipper_area_find::Watching>();
+        let (finder, battery) = (guests.finder, ports::battery::Kept.charge().percent);
+        oxiflipper_area_find::set(finder, &shell.app().options.find);
+        finder.end(shell.goes_on(Beside::Beacon));
         _ = core::hint::black_box((
-            oxiflipper_area_find::turn(shell, beacon, handed(), handed()),
-            beacon.answer(&request, &mut give),
-            watching.look(beacon),
+            oxiflipper_area_find::turn(shell, finder, handed(), handed()),
+            oxiflipper_area_find::answer(finder, battery, handed(), &request, &mut give),
+            oxiflipper_area_find::wants_card(finder),
         ));
     }
 }

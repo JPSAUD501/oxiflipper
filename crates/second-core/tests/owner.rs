@@ -5,13 +5,19 @@
 use std::cell::{Cell, RefCell};
 
 use oxiflipper_bluetooth::{Address, AddressKind, Beacon, Name, Pace, Pairings, Power, RootKeys};
+use oxiflipper_design::Text;
+use oxiflipper_findmy::{Battery, PublicKey, Tag};
 use oxiflipper_hid::BluetoothIdentity;
-use oxiflipper_ports::{Desk, Slot, Unkept, serve};
+use oxiflipper_ports::{
+    Desk, Slot, Unkept,
+    finding::{self, Finds, How, KeyRecord, Owner},
+    serve,
+};
 use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_second_core::{
     AppFolder, AppRole, AppUse, BeaconOf, Book, LeftOn, Me, START, Sheet, Shelf, Table, Taken, Trouble, Use, Wish,
 };
-use oxiflipper_storage::Storage;
+use oxiflipper_storage::{Stamp, Storage};
 
 const FLIPPER: Address = Address([0x80, 0xE1, 0x26, 1, 2, 3]);
 const HERE: &str = ".int/.bt.keys";
@@ -85,36 +91,94 @@ fn the_beacon_for_finding_goes_on_after_that_of_an_app() {
     assert_eq!(table.beacon(), None);
 }
 
+fn tag(number: u8) -> Tag {
+    Tag::of_key(&PublicKey([number; 28]))
+}
+
 #[test]
 fn only_the_beacon_that_the_person_left_on_comes_back() {
     let store = Device::new().store;
-    let (first, second) = (beacon(1), beacon(2));
+    let agent = || Owner::Agent(Text::of("claude"));
+    let full = Battery::Full;
     let mut left_on = LeftOn::read(&store);
-    assert_eq!((left_on.beacon(), left_on.comes_back()), (None, false));
+    assert_eq!((left_on.beacon(full), left_on.finds()), (None, &Finds::default()));
 
-    // A program has it.
-    left_on.set(first);
-    left_on.keep(&store, false).expect("room");
-    assert_eq!(LeftOn::read(&store).beacon(), None);
+    // A program has it, so only the tag stays.
+    left_on.replace(tag(1), 1, 7);
+    left_on.begin(agent());
+    assert!(left_on.beacon(full).is_some());
+    left_on.keep(&store).expect("room");
+    let mut left_on = LeftOn::read(&store);
+    assert_eq!((left_on.beacon(full), left_on.finds().tag), (None, Some(tag(1))));
 
-    // The person keeps it, and later it is another one.
-    left_on.keep(&store, true).expect("room");
-    assert_eq!(LeftOn::read(&store).beacon(), first);
-    left_on.set(second);
-    left_on.keep(&store, true).expect("room");
+    // The person has it on, and a program that comes later does not take it. Later it is another tag.
+    left_on.begin(Owner::Person);
+    left_on.begin(agent());
+    let how = How { shows_address: true, ..How::default() };
+    left_on.set(how);
+    left_on.replace(tag(2), 1, 8);
+    left_on.keep(&store).expect("room");
     // The device turns off. The switch of the person stays as it is.
-    left_on.set(None);
-    left_on.keep(&store, true).expect("room");
+    left_on.end(true);
+    assert_eq!(left_on.beacon(full), None);
+    left_on.keep(&store).expect("room");
     let mut left_on = LeftOn::read(&store);
-    assert_eq!((left_on.beacon(), left_on.comes_back()), (second, true));
+    let finds = Finds {
+        tag: Some(tag(2)),
+        keys: 1,
+        how,
+        owner: Some(Owner::Person),
+        is_on: true,
+        card: Some(8),
+        is_ahead: false,
+    };
+    assert_eq!(left_on.finds(), &finds);
+    assert_ne!(left_on.beacon(full), left_on.beacon(Battery::Low));
 
     // It is off, and that is tried again until there is room to write it.
-    left_on.set(None);
+    left_on.end(false);
     store.set_busy(true);
-    assert!(left_on.keep(&store, false).is_err() && left_on.comes_back());
+    assert!(left_on.keep(&store).is_err());
     store.set_busy(false);
-    left_on.keep(&store, false).expect("room");
-    assert_eq!(LeftOn::read(&store).beacon(), None);
+    left_on.keep(&store).expect("room");
+    assert_eq!(LeftOn::read(&store).finds(), &Finds { owner: None, is_on: false, is_ahead: true, ..finds });
+}
+
+#[test]
+fn a_tag_goes_through_more_keys_than_the_device_keeps() {
+    let store = Device::new().store;
+    let key = |number: u32| {
+        let mut key = PublicKey([0xC0; 28]);
+        key.0[1..5].copy_from_slice(&number.to_le_bytes());
+        key
+    };
+    let all = (0..1000).map(key).collect::<Vec<_>>();
+    LeftOn::keep_keys(&store, &all[..finding::KEYS]).expect("room");
+    let mut left_on = LeftOn::read(&store);
+    left_on.replace(Tag::of_key(&all[0]), 1000, 7);
+    let mut heard = Vec::new();
+    for quarter in 0..7 * 96 {
+        let (day, hour, minute) = (quarter / 96 + 1, quarter / 4 % 24, quarter % 4 * 15);
+        let [day, hour, minute] = [day, hour, minute].map(|number| u8::try_from(number).expect("it is small"));
+        let date = Stamp { year: 2026, month: 12, day, hour, minute, second: 0 };
+        let place = left_on.go_on(&store, date);
+        // Without a card it is one of those that are kept.
+        let on_device = left_on.finds().tag.expect("it has one");
+        assert!(all[..finding::KEYS].iter().any(|key| Tag::of_key(key) == on_device));
+        if let Some(place) = place {
+            let wanted = &all[usize::try_from(place.at).expect("it is small") / KeyRecord::LENGTH];
+            left_on.take(place, &KeyRecord::of(wanted, &all[1]));
+            assert_eq!(left_on.finds().tag, Some(on_device), "the card has it for another file");
+            left_on.take(place, &KeyRecord::of(wanted, &all[0]));
+            assert_eq!(left_on.finds().tag, Some(Tag::of_key(wanted)));
+        }
+        assert_eq!(left_on.go_on(&store, date), None, "until the next quarter it stays");
+        heard.push(left_on.finds().tag.expect("it has one").address());
+    }
+    let turns = heard.len();
+    heard.sort_by_key(|address| address.0);
+    heard.dedup();
+    assert_eq!(heard.len(), turns, "nobody hears one twice in a week");
 }
 
 /// Does something with the shelf of a device that has its card.
@@ -311,7 +375,7 @@ fn each_app_has_its_own_pairings_and_forgets_no_others() {
             assert_eq!(pair(shelf, folder, sheet, id, 300), Ok(false));
         }
         assert_eq!(pair(shelf, "sensor", sheet, 4, 310), Ok(true));
-        shelf.forget_app(&app("mouse"), true).await.expect("room");
+        shelf.forget_app(&app("mouse")).expect("room");
         assert_eq!(open_app(shelf, "mouse", sheet).await, None);
         assert_eq!(open_app(shelf, "sensor", sheet).await, Some(4));
         assert_eq!((sheet[START + 309], sheet[START + 310]), (4, 0));
@@ -349,9 +413,9 @@ fn an_app_takes_the_pairings_of_momentum_once() {
         device.card.put(there, &file(KEYS, &[8; 200]));
         assert_eq!(open_app(shelf, "totp", sheet).await, Some(7), "what is here counts");
         // It is forgotten while the card is away, and does not come back with it.
-        shelf.forget_app(&app("totp"), false).await.expect("room");
+        shelf.forget_app(&app("totp")).expect("room");
         assert_eq!(open_app(shelf, "totp", sheet).await, None);
-        shelf.forget_app(&app("totp"), true).await.expect("room");
+        shelf.delete_files_of_app(&app("totp")).await;
     });
     assert_eq!(device.card.file(there), None);
 }

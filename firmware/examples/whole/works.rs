@@ -3,14 +3,14 @@
 //! What the works of each area get from the drivers. The code of most of them is on the card, so here are only its ports
 //! and what goes on beside it. The areas whose works are in the flash are called at the end.
 
-use core::{array, cell::Cell, mem::MaybeUninit, pin::pin};
+use core::{array, cell::Cell, future::pending, mem::MaybeUninit, pin::pin};
 
 use embassy_futures::select::{Either, select};
 use oxiflipper_app::{Changes, Hears, Tell};
 use oxiflipper_area_ibutton::Shelf as KeyShelf;
 use oxiflipper_area_infrared::{Light, Out};
 use oxiflipper_firmware_modules::{
-    BadusbPorts, ComputerPorts, FilesPorts, FindPorts, IbuttonPorts, InfraredPorts, Job, Keeps, LoginChip, LoginPorts,
+    BadusbPorts, ComputerPorts, FilesPorts, FindPorts, IbuttonPorts, InfraredPorts, Job, LoginChip, LoginPorts,
     LookPorts, ModsPorts, NfcPorts, PinsPorts, RfidPorts, SubghzPorts, UpdatePorts, Works,
 };
 use oxiflipper_packages::Asker;
@@ -20,7 +20,7 @@ use oxiflipper_ports::{
 };
 use oxiflipper_storage::sd;
 use oxiflipper_ui::{
-    Area as _, Beside, Ending, NewNames, Order, Permit,
+    Area as _, Beside, Ending, Lasting, NewNames, Order, Permit,
     oxi::{Effect, ProblemCode},
 };
 
@@ -178,7 +178,7 @@ pub async fn work(running: &Running<'_>, order: &Order<Work>, held: Option<&mut 
                 let Some(work) = area::Files::work_of(lasting) else { return Ending::Failed(ProblemCode::Refused) };
                 placed(arena, || lend(&work, stop, Tell::new(&telling), permit, world)).await
             }
-            // The owner of the beacon does that one: see `people.rs`.
+            Some(Beside::Beacon) => beacon(lasting, permit, stop, world).await,
             _ => Ending::Failed(ProblemCode::Unsupported),
         };
     }
@@ -217,7 +217,7 @@ pub async fn work(running: &Running<'_>, order: &Order<Work>, held: Option<&mut 
     on_card!(Login, |doing| login(doing, card));
     on_card!(Pins, |doing| pins(doing, card));
     on_card!(Mods, |doing| mods(doing));
-    on_card!(Find, |doing| find(doing));
+    on_card!(Find, |doing| find(doing, card));
     on_card!(Look, |doing| look(doing, card));
     on_card!(Update, |doing| update(doing, card));
     on_card!(Diagnostics, |doing| crate::diagnostics::work(doing, card));
@@ -539,9 +539,20 @@ async fn mods(mut doing: Doing<'_, area::Mods>) -> Ending {
     doing.go(ModsPorts { shelf }).await
 }
 
-async fn find(mut doing: Doing<'_, area::Find>) -> Ending {
-    // Nobody gives a job what the owner of the beacon does yet: that one is in `people.rs`.
-    doing.go(FindPorts { keeper: handed::<&'static mut dyn Keeps>() }).await
+/// The device sends by itself, and whoever has the shell ends it.
+async fn beacon(lasting: &Lasting, permit: Option<&Permit>, stop: &Stop, world: &World) -> Ending {
+    let (Lasting::Beacon { every, strength }, Some(permit)) = (lasting, permit) else {
+        return Ending::Failed(ProblemCode::Refused);
+    };
+    match oxiflipper_area_find::begin(world.finder, *every, *strength, permit, handed()) {
+        Err(code) => Ending::Failed(code),
+        Ok(()) => stop.race(pending::<Ending>).await.unwrap_or(Ending::Stopped),
+    }
+}
+
+async fn find(mut doing: Doing<'_, area::Find>, card: &dyn Card) -> Ending {
+    let finding = doing.world.finder;
+    doing.go(FindPorts { card, clock: &Ticking, finding, who: handed() }).await
 }
 
 async fn look(mut doing: Doing<'_, area::Look>, card: &dyn Card) -> Ending {

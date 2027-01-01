@@ -104,7 +104,7 @@ pub fn look_back() {
     RCC.csr().modify(|w| w.set_rmvf(true));
     RCC.csr().modify(|w| w.set_rmvf(false));
     let last = with_record(|words| {
-        let last = Last::from_flags(flags.0, matches!(Record::find(words), Some(Found::New(_))));
+        let last = Last::from_flags(flags.0, Record::is_new(words));
         match last {
             // Whatever it seems to say.
             Last::Off => Record::is_written(words),
@@ -117,7 +117,7 @@ pub fn look_back() {
 }
 
 fn version() -> Text<16> {
-    Text::from_format(format_args!("{}", env!("CARGO_PKG_VERSION")))
+    Text::start_of(env!("CARGO_PKG_VERSION"))
 }
 
 /// The first bytes of what the linker made of all that is in this program.
@@ -133,7 +133,7 @@ pub fn tell() {
     let Some(last) = BEFORE.lock(|before| *before) else { return };
     let level = if matches!(last, Last::Crash | Last::Hang) { Level::Error } else { Level::Info };
     log::say!(level, "start", "{} {}, after {:?}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"), last);
-    if let Some(Found::New(record)) = with_record(|words| Record::find(words)) {
+    if let Some(Found { record, told: None }) = with_record(|words| Record::find(words)) {
         for line in record.lines() {
             log::say!(Level::Error, "crash", "{line}");
         }
@@ -151,10 +151,8 @@ pub fn last() -> Option<Last> {
 /// The record that no file has yet, of this start or of one before it, and when it was told.
 #[allow(dead_code, reason = "nobody opens home yet")]
 pub fn waiting() -> Option<(Record, Stamp)> {
-    match with_record(|words| Record::find(words))? {
-        Found::New(record) => Some((record, calendar::now())),
-        Found::Waiting(record, when) => Some((record, when)),
-    }
+    let Found { record, told } = with_record(|words| Record::find(words))?;
+    Some((record, told.unwrap_or_else(calendar::now)))
 }
 
 /// A file has it.
@@ -290,7 +288,7 @@ fn keep(cause: Cause, registers: Registers) -> ! {
         build: build(),
         place,
         message: Text::EMPTY,
-        doing: Text::from_format(format_args!("{}", DOING.lock(|doing| *doing))),
+        doing: Text::start_of(DOING.lock(|doing| *doing)),
         memory_left: arena::free_at_last(),
         radio_core: radio_core(),
     };

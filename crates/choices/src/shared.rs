@@ -6,6 +6,8 @@ use oxiflipper_badusb::{Settings, SettingsReading};
 use oxiflipper_design::Text;
 use oxiflipper_files::{Fault, Writer};
 use oxiflipper_hid::{Address, Name, Pairing, RemoteSettings, RemoteSettingsReading};
+use oxiflipper_ports::{Folder, Path};
+use oxiflipper_storage::Error;
 use oxiflipper_ui::{App, Shell};
 
 use crate::kept::Short;
@@ -43,6 +45,14 @@ impl Which {
         match self {
             Self::BadUsb => "badusb/.badkb.settings",
             Self::Remote => "apps_data/hid_ble/.bt_hid.cfg",
+        }
+    }
+
+    /// The same, in the folder that is made when it is missing.
+    pub(crate) const fn place(self) -> Result<Path<'static>, Error> {
+        match self {
+            Self::BadUsb => const { Folder::new("badusb") }.path(".badkb.settings"),
+            Self::Remote => const { Folder::new("apps_data/hid_ble") }.path(".bt_hid.cfg"),
         }
     }
 
@@ -153,18 +163,17 @@ impl Shared {
         }
     }
 
-    /// The file, as Momentum writes it, and how long it is.
-    pub fn text(&self) -> ([u8; ROOM], usize) {
-        let mut text = [0; ROOM];
-        let length = match self {
-            Self::BadUsb(settings) => settings.with_lines(|lines| Writer::new(lines.iter().copied()).fill(&mut text)),
-            Self::Remote(settings) => Writer::new(settings.lines()).fill(&mut text),
-        };
-        (text, length)
+    /// Writes the file as Momentum does into a room of [`ROOM`] bytes, and says how long it is.
+    pub fn write(&self, room: &mut [u8]) -> usize {
+        match self {
+            Self::BadUsb(settings) => settings.with_lines(|lines| Writer::new(lines.iter().copied()).fill(room)),
+            Self::Remote(settings) => Writer::new(settings.lines().iter().copied()).fill(room),
+        }
     }
 
     pub fn in_short(&self) -> u32 {
-        let (text, length) = self.text();
+        let mut text = [0; ROOM];
+        let length = self.write(&mut text);
         let mut short = Short::new();
         short.add(&text[..length]);
         short.sum()

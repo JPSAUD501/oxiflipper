@@ -109,6 +109,7 @@ mod platform {
     pub mod jobs;
     pub mod link;
     pub mod lock;
+    pub mod minutes;
     pub mod notices;
     pub mod plug;
     pub mod presence;
