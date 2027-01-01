@@ -20,7 +20,7 @@ use crate::{
     gate::{About, Gate, Happens, Of},
     guests::{Arrival, Guest},
     leads::{Leads, Resident},
-    loading::{Came, Lead, Loading, What},
+    loading::{Came, Lead, Loading, What, without_code},
     memory::{Found, Memory, NotHere, PartId, Typed, Wanted},
     options::Groups,
     sdcard::{CardProblem, CardTrouble, Next, SdCard, Stand},
@@ -1314,7 +1314,10 @@ impl<R: Registry, M: Memory> System<R, M> {
         } else {
             self.stays(device);
         }
-        Err(lack.code())
+        Err(match lack {
+            Lack::Missing(why) => without_code(why),
+            lack => lack.code(),
+        })
     }
 }
 

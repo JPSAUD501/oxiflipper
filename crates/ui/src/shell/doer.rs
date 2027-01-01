@@ -10,7 +10,7 @@ use crate::{
     app::{App, Change},
     guards::SETTLE,
     guests::Yes,
-    loading::Loading,
+    loading::{Loading, without_code},
     memory::{Memory, PartId},
     system::{Registry, System},
     ticket::Ticket,
@@ -94,7 +94,7 @@ impl<A: App> Shell<A> {
         if self.app.loading().is_some_and(Loading::is_asked)
             && let Some(asked) = &mut self.asked_for
         {
-            asked.how = how.map_or_else(Waited::Not, |()| Waited::There);
+            asked.how = how.map_or_else(|why| Waited::Not(without_code(why)), |()| Waited::There);
         }
         let before = self.before();
         let awaited = self.awaited.take();
