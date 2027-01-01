@@ -139,19 +139,27 @@ class Device:
             return until(trial, is_over), trial.off()
 
 
-def until(trial: Trial, is_over) -> Report:
+def until(trial: Trial, is_over, at_once=None) -> Report:
+    """Looks until that is true for what it says. `at_once` is done then, before the chip does anything else."""
     end, report = time.monotonic() + PATIENCE, None
     while True:
         if time.monotonic() > end:
             raise Wrong(f"it does not get there: {report} {trial.fault()}")
-        time.sleep(0.02)
+        if at_once:
+            trial.ask("stop")
+        else:
+            time.sleep(0.02)
         memory = trial.after(MARK)
-        if memory is None:
-            continue
-        report = Report(*struct.unpack_from(f"<{len(Report._fields)}I", memory))
-        if report.wrong:
-            raise Wrong(f"line {report.wrong} of the program does not hold: {report}")
-        if report.first and is_over(report):
+        if memory is not None:
+            report = Report(*struct.unpack_from(f"<{len(Report._fields)}I", memory))
+            if report.wrong:
+                raise Wrong(f"line {report.wrong} of the program does not hold: {report}")
+        is_now = report is not None and report.first != 0 and is_over(report)
+        if is_now and at_once:
+            at_once()
+        if at_once:
+            trial.ask("cont")
+        if is_now:
             return report
 
 
@@ -160,7 +168,7 @@ def main() -> int:
     parser.add_argument("firmware", type=Path)
     parser.add_argument("emulator", type=Path)
     parser.add_argument("--cuts", type=int, default=12, help="how often the power goes (12)")
-    parser.add_argument("--pulls", type=int, default=24, help="how often the card goes (24)")
+    parser.add_argument("--pulls", type=int, default=12, help="how often the card goes (12)")
     parser.add_argument("--seed", type=int, default=1, help="chooses the moments (1)")
     given = parser.parse_args()
     random.seed(given.seed)
@@ -203,32 +211,40 @@ def try_other_files(device: Device, card: Path, flash: bytes, code: bytes) -> No
 
 
 def try_pulls(device: Device, looks: dict[int, int], flash: bytes, count: int) -> None:
-    """Pulls the card out at any moment, and puts it in again when nothing goes on any more."""
-    when = {"before its code was read": 0, "while its code was read": 0, "while its code ran": 0}
+    """Pulls the card out at each of three moments in turn, and puts it in again when nothing goes on any more."""
+    moments = ("before its code was read", "while its code was read", "while its code ran")
+    when = [0] * len(moments)
     with device.start(flash, device.card) as trial:
         report = until(trial, lambda report: report.taken >= 1)
-        for _ in range(count):
-            # Its two seconds without a key pass at once here, and it is right behind them or in the middle of it.
-            until(trial, lambda now: now.choice > report.choice and now.now == now.ours)
-            time.sleep(random.uniform(0, 0.5))
-            trial.card(False)
-            # It chooses one more, when the theme was whole already. Nothing comes without a card.
-            calm = [0]
+        for turn in range(count):
+            moment, chosen = turn % len(moments), report.choice
+            # Each is there for some milliseconds only, so the chip stands still between a look and the pull.
+            until(
+                trial,
+                lambda now: now.choice > chosen and now.now == now.ours and how_far(now) == moment,
+                lambda: trial.card(False),
+            )
+            calm = 0
 
             def rests(now: Report) -> bool:
-                is_calm = now.now == now.ours and now.taken_room in (0, OTHER)
-                calm[0] = calm[0] + 1 if is_calm else 0
-                return calm[0] >= 10
+                nonlocal calm
+                calm = calm + 1 if now.now == now.ours and now.taken_room in (0, OTHER) else 0
+                return calm >= 10
 
             report = until(trial, rests)
-            began, ran = report.loads > report.loads_then, report.runs > report.runs_then
-            when[list(when)[began + ran]] += 1
+            # When the last of the code was there already, it ran.
+            when[how_far(report)] += 1
             trial.card(True)
             report = until(trial, lambda now: now.choice == report.choice and now.now == looks[now.choice % 2])
-    for what, often in when.items():
+    for what, often in zip(moments, when):
         print(f"ok  the card was pulled out {what}, {often} times: ours until it came back, and then the chosen one")
-    if count > 20 and not all(when.values()):
+    if count >= 12 and not all(when):
         raise Wrong("one of these never was, so this says nothing of it")
+
+
+def how_far(report: Report) -> int:
+    """Since the last choice: 0 before its code had memory, 1 before it ran, and 2 after that."""
+    return (report.loads > report.loads_then) + (report.runs > report.runs_then)
 
 
 def try_all(given: argparse.Namespace, device: Device) -> tuple[dict[int, int], bytes]:
