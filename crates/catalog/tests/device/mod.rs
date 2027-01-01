@@ -62,7 +62,6 @@ impl Device {
             let order = self.next(&mut begin)?;
             let Work::Home(work) = &order.work else { return Some(order) };
             let found = match work {
-                home::Work::Things => home::Found::Things(false),
                 home::Work::Waits => home::Found::Waits(Default::default()),
                 _ => home::Found::Row(home::Seen::Count(0)),
             };

@@ -195,7 +195,7 @@ const LEAVES: [&str; 12] = [
 const FROM_INSIDE: &str = "inside";
 /// Screens of other areas that keys lead to from here.
 const REPAIR: &str = "update.repair";
-const INTRO: &str = "home.start.greeting";
+const INTRO: &str = "mine.start.greeting";
 
 /// The longest name that phones and USB take.
 const NAME_LENGTH: usize = 8;

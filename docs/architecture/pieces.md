@@ -15,7 +15,7 @@ What is always there only waits for somebody who needs one of them:
 
 - **The theme:** reading one from the card and writing it into the flash.
 - **The animations of the first screen:** what plays them. Until it is there, and without a card, the dolphin of the firmware is on the display.
-- **What changes the files of home:** a favorite, the menu, an arrow, the report of a crash. To read them stays in the flash, because they are on the first screen.
+- **The files of home:** one piece reads and changes the favorites, the menu, the arrows and the dolphin, and keeps the report of a crash. Another one reads what the first screen shows: the rows of a tab, what waits to be saved, and whether an update left something to tell. Without a card there is nothing for either.
 - **The settings of a card:** reading and writing those of both firmwares.
 - **[The answers about the settings](../../firmware/src/platform/answers.rs):** this one lends a function for as long as it is there, because whoever has the shell calls it and waits for nothing.
 

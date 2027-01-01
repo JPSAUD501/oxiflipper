@@ -265,10 +265,6 @@ impl Room {
                                 jobs.start(Job { number, effect: Effect::Reads, needs: Needs::NOTHING, work: play });
                         }
                         // There are no files of a person on this card.
-                        home::Work::Things => {
-                            shell.tell(number, Told::Found(Found::Home(home::Found::Things(false))));
-                            shell.tell(number, Told::Over(Ending::Done));
-                        }
                         _ => {
                             shell.tell(number, Told::Found(Found::Home(home::Found::Row(home::Seen::Count(0)))));
                             shell.tell(number, Told::Over(Ending::Done));

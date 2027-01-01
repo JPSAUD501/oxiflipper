@@ -84,6 +84,8 @@ parts! {
     }
     "mine", mine::Mine, for<'p> MinePorts<'p> {
         0, "mine.mod", |job| ports::mine::work(job);
+        1, "mine-once.mod", |job| ports::mine::work_once(job);
+        2, "mine-edit.mod", |job| ports::mine::work(job);
     }
     "mods", mods::Mods, for<'p> ModsPorts<'p> {
         0, "mods.mod", |job| ports::mods::work(job);

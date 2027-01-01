@@ -231,9 +231,6 @@ impl Flipper {
         let Self { shell, .. } = self;
         let mut tell = |found| _ = shell.tell(order.number, Told::Found(found));
         match &order.work {
-            Work::Home(oxiflipper_area_home::Work::Things) => {
-                tell(Found::Home(oxiflipper_area_home::Found::Things(false)));
-            }
             Work::Home(_) => tell(Found::Home(oxiflipper_area_home::Found::Row(oxiflipper_area_home::Seen::Count(0)))),
             Work::Infrared(infrared::Work::Open { path }) => {
                 if path.as_str() != TV {

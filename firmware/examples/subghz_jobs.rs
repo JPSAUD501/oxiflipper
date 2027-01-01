@@ -529,11 +529,8 @@ impl Interface<'_> {
             // It is of an area that closed meanwhile, or there is no room for it.
             let Ok(Order { number, work, permit, place, .. }) = self.shell.whole(order) else { return };
             // The first screens have nothing to do with this test, and find nothing.
-            if let Some(of_home) = work.look::<Home>() {
-                let found = work.found::<Home>(match of_home {
-                    home::Work::Things => home::Found::Things(false),
-                    _ => home::Found::Row(home::Seen::Count(0)),
-                });
+            if work.look::<Home>().is_some() {
+                let found = work.found::<Home>(home::Found::Row(home::Seen::Count(0)));
                 if let Some(found) = found {
                     self.shell.tell(number, Told::Found(found));
                 }

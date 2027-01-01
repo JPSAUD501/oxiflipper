@@ -629,12 +629,9 @@ async fn work(jobs: &'static Jobs, mut desk: OwnDesk, links: &'static dyn Links,
                     oxiflipper_area_connection::work(work, permit, links, &Ticking, found).await
                 }
                 // There is nothing of the person here that the first screen could show.
-                (_, _, Some(work)) => {
+                (_, _, Some(_)) => {
                     let telling = order.work.telling::<oxiflipper_area_home::Home>(running.tell());
-                    let found = match work {
-                        oxiflipper_area_home::Work::Things => oxiflipper_area_home::Found::Things(true),
-                        _ => oxiflipper_area_home::Found::Row(oxiflipper_area_home::Seen::Count(0)),
-                    };
+                    let found = oxiflipper_area_home::Found::Row(oxiflipper_area_home::Seen::Count(0));
                     Tell::new(&telling).fact(found).await;
                     Ending::Done
                 }

@@ -670,11 +670,8 @@ impl Jobs {
             return;
         };
         // It looks for its rows each time that it is on, and has none here.
-        if let Some(work) = order.work.look::<home::Home>() {
-            let is_first_start = matches!(work, home::Work::Things);
-            let found =
-                if is_first_start { home::Found::Things(false) } else { home::Found::Row(home::Seen::Count(0)) };
-            if let Some(found) = order.work.found::<home::Home>(found) {
+        if order.work.look::<home::Home>().is_some() {
+            if let Some(found) = order.work.found::<home::Home>(home::Found::Row(home::Seen::Count(0))) {
                 shell.tell(number, Told::Found(found));
             }
             shell.tell(number, Told::Over(Ending::Done));

@@ -8,19 +8,22 @@ use core::{
     convert::Infallible,
     future::{pending, poll_fn},
     mem::swap,
-    ops::ControlFlow,
     task::Poll,
 };
 
 use embassy_futures::select::{Either, select};
-use oxiflipper_ports::{Files, WakerSlot};
+use oxiflipper_ports::WakerSlot;
+use oxiflipper_services::{calendar::Stamp, record::Record};
+use oxiflipper_stays::Stays;
 use oxiflipper_storage::Error;
 use oxiflipper_ui::{Arrow, Arrows, AtHome, Dolphin, Edit, Favorites, Target};
 
-use crate::{
-    Seldom,
-    keep::{List, bring_each, each, has_old, keep_dolphin},
-};
+/// One of the two lists that are kept row by row.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+pub enum List {
+    Favorites,
+    Menu,
+}
 
 /// Where the one who has the files and the one who has the screens leave things for each other. Both are tasks of one
 /// executor. What is large is put together here and stays here: each other place for it would take its RAM too.
@@ -75,70 +78,41 @@ enum Task {
     Dolphin,
 }
 
-/// What is done with each card and after each thing that the dolphin did, so its code is always there.
+/// Something to do with the files. None of it is needed without a card, so where the flash is small the code for it is on
+/// the card too: whoever does one says where that comes from, and nothing that is always there leads to
+/// [`Errand::run`].
 #[derive(Clone, Copy)]
-pub enum Often<'s> {
-    /// Whether the card has something where an older version of the other firmware had it.
-    HasOld,
-    /// The arrows and the dolphin of the card come to the table.
-    Brings(&'s Table),
-    /// This list does. It gives whether the files have more rows than there is room for.
-    Lists(&'s Table, List),
-    /// The dolphin that is on the table goes to the card.
-    Dolphin(&'s Table),
-}
-
-impl Often<'_> {
-    pub async fn run(self, files: &mut Files<'_>) -> Result<bool, Error> {
-        match self {
-            Self::HasOld => has_old(files).await,
-            Self::Brings(table) => {
-                let brought = bring_each(files, |arrow, target| {
-                    if let Thing::Came { arrows, .. } = &mut *table.thing.borrow_mut() {
-                        arrows.bring(arrow, target);
-                    }
-                })
-                .await?;
-                if let Thing::Came { dolphin, .. } = &mut *table.thing.borrow_mut() {
-                    *dolphin = Ok(brought);
-                }
-                Ok(false)
-            }
-            Self::Lists(table, list) => {
-                each(files, list, |_, target| {
-                    if let Thing::List { rows, .. } = &mut *table.thing.borrow_mut() {
-                        rows.bring(&target);
-                    }
-                    ControlFlow::Continue(())
-                })
-                .await
-            }
-            Self::Dolphin(table) => {
-                let Some(state) = table.dolphin() else { return Ok(false) };
-                keep_dolphin(files, &state).await.map(|()| false)
-            }
-        }
-    }
+pub enum Errand<'e> {
+    /// What the other firmware left is where it is looked for now, and the arrows and the dolphin come to the table.
+    Brings(&'e Table),
+    /// This list does.
+    Lists(&'e Table, List),
+    /// The change to this list that is on the table goes to the card.
+    Edits(&'e Table, List),
+    /// The arrows that are on the table do.
+    Arrows(&'e Table),
+    /// And the dolphin that is there.
+    Dolphin(&'e Table),
+    /// The report of a crash, under the date of the start that told it.
+    Crash(&'e Record, Stamp),
 }
 
 impl Table {
     /// Does all that has to do with files, for as long as the device is on.
     ///
     /// `next` waits until another card can be read, or none any more, and gives its serial number. A card that comes back
-    /// counts as another one. It may be dropped while it waits. `often` and `seldom` do what they are given, as its `run`
-    /// does: whoever has them says where that takes its memory and its code from. `also` is what else is to be done with
-    /// each card, once the screens have theirs.
+    /// counts as another one. It may be dropped while it waits. `does` does one [`Errand`], and `also` what else is to be
+    /// done with each card, once the screens have theirs.
     pub async fn keep(
         &self,
         mut next: impl AsyncFnMut() -> Option<u32>,
-        often: impl AsyncFn(Often<'_>) -> Result<bool, Error>,
-        seldom: impl AsyncFn(Seldom<'_>) -> Result<(), Error>,
+        does: impl AsyncFn(Errand<'_>) -> Result<(), Error>,
         also: impl AsyncFn(),
     ) -> Infallible {
         let mut card = None;
         loop {
             // The card is asked for first, so nothing that was begun with one goes on with another.
-            match select(next(), self.with(card, &often, &seldom, &also)).await {
+            match select(next(), self.with(card, &does, &also)).await {
                 Either::First(other) => card = other,
                 Either::Second(never) => match never {},
             }
@@ -149,43 +123,40 @@ impl Table {
     async fn with(
         &self,
         card: Option<u32>,
-        often: &impl AsyncFn(Often<'_>) -> Result<bool, Error>,
-        seldom: &impl AsyncFn(Seldom<'_>) -> Result<(), Error>,
+        does: &impl AsyncFn(Errand<'_>) -> Result<(), Error>,
         also: &impl AsyncFn(),
     ) -> Infallible {
         let Some(card) = card else { pending().await };
         self.is_taken().await;
         self.begin(card);
-        let mut done = match often(Often::HasOld).await {
-            Ok(true) => seldom(Seldom::MovesOld).await,
-            looked => looked.map(drop),
-        };
-        if done.is_ok() {
-            done = often(Often::Brings(self)).await.map(drop);
-        }
-        self.is_brought(done);
+        self.is_brought(does(Errand::Brings(self)).await);
         for list in [List::Favorites, List::Menu] {
             self.is_taken().await;
-            self.begin_list(list);
-            self.is_listed(often(Often::Lists(self, list)).await, None);
+            self.lists(list, None, does).await;
         }
         also().await;
         loop {
             let task = self.order().await;
-            let done = match task {
-                Task::Edit { list, .. } => seldom(Seldom::Edits(self, list)).await,
-                Task::Arrows => seldom(Seldom::Arrows(self)).await,
-                Task::Dolphin => often(Often::Dolphin(self)).await.map(drop),
-            };
+            let done = does(match task {
+                Task::Edit { list, .. } => Errand::Edits(self, list),
+                Task::Arrows => Errand::Arrows(self),
+                Task::Dolphin => Errand::Dolphin(self),
+            })
+            .await;
             match task {
-                Task::Edit { list, is_moved } if is_moved || done.is_err() => {
-                    self.begin_list(list);
-                    self.is_listed(often(Often::Lists(self, list)).await, done.err());
-                }
+                Task::Edit { list, is_moved } if is_moved || done.is_err() => self.lists(list, done.err(), does).await,
                 _ => self.is_over(task, done),
             }
         }
     }
+
+    /// `lost` is why the card did not take a change to the list.
+    async fn lists(&self, list: List, lost: Option<Error>, does: &impl AsyncFn(Errand<'_>) -> Result<(), Error>) {
+        self.begin_list(list);
+        self.is_listed(does(Errand::Lists(self, list)).await, lost);
+    }
+
+    // What an errand has from here, and what it leaves.
 
     pub(crate) fn edit(&self) -> Option<Edit> {
         match &*self.thing.borrow() {
@@ -201,10 +172,35 @@ impl Table {
         }
     }
 
-    fn dolphin(&self) -> Option<[u8; Dolphin::SIZE]> {
+    pub(crate) fn dolphin(&self) -> Option<[u8; Dolphin::SIZE]> {
         match &*self.thing.borrow() {
             Thing::ToDo(Work::Dolphin(state)) => Some(*state),
             _ => None,
+        }
+    }
+
+    pub(crate) fn bring_arrow(&self, arrow: Arrow, target: Option<Target>) {
+        if let Thing::Came { arrows, .. } = &mut *self.thing.borrow_mut() {
+            arrows.bring(arrow, target);
+        }
+    }
+
+    pub(crate) fn bring_dolphin(&self, brought: Option<Dolphin>) {
+        if let Thing::Came { dolphin, .. } = &mut *self.thing.borrow_mut() {
+            *dolphin = Ok(brought);
+        }
+    }
+
+    pub(crate) fn bring_row(&self, target: &Target) {
+        if let Thing::List { rows, .. } = &mut *self.thing.borrow_mut() {
+            rows.bring(target);
+        }
+    }
+
+    /// The files have more rows than there is room for.
+    pub(crate) fn is_cut(&self) {
+        if let Thing::List { rows, .. } = &mut *self.thing.borrow_mut() {
+            rows.is_longer();
         }
     }
 
@@ -228,16 +224,10 @@ impl Table {
         self.is_busy.set(false);
     }
 
-    /// `lost` is why the card did not take a change to it.
-    fn is_listed(&self, read: Result<bool, Error>, lost: Option<Error>) {
+    fn is_listed(&self, read: Result<(), Error>, lost: Option<Error>) {
         if let Thing::List { rows, trouble, .. } = &mut *self.thing.borrow_mut() {
             match read {
-                Ok(is_cut) => {
-                    if is_cut {
-                        rows.is_longer();
-                    }
-                    rows.is_read();
-                }
+                Ok(()) => rows.is_read(),
                 Err(_) => rows.read_again(),
             }
             *trouble = lost.or(read.err());

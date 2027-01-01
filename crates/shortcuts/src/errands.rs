@@ -1,22 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What is done to the files now and then: when the person changes something, once in the life of a card, and after a crash.
-//! Where the flash is small its code is somewhere else. So [`Table::keep`](crate::Table::keep) asks for it by [`Seldom`], and
-//! nothing that is always there leads here.
+//! What does an [`Errand`] with the files.
+
+use core::ops::ControlFlow;
 
 use oxiflipper_design::Text;
 use oxiflipper_files::{Data, Line, SAVED_HEADER, header};
 use oxiflipper_ports::{Files, Saving};
-use oxiflipper_services::{calendar::Stamp, record::Record};
 use oxiflipper_storage::{Error, File};
 use oxiflipper_ui::{Arrow, Arrows, Edit, Target};
 
 use crate::{
-    Table,
+    Errand, List,
     crashes::keep_crash,
     keep::{
-        ARROWS, INT, Lines, List, Loaded, MOVED, OLD_ARROWS, OURS, OWN_MENU, Reads, Section, arrow_of, is_there, open,
-        path, section,
+        ARROWS, INT, Lines, Loaded, MOVED, OLD_ARROWS, OURS, OWN_MENU, Reads, Section, arrow_of, bring_each, each,
+        is_there, keep_dolphin, open, path, section,
     },
     momentum::{self, OldArrows},
     rows::At,
@@ -25,30 +24,36 @@ use crate::{
 /// What the menu was before it was reset, with each of its rows in our words.
 pub const OLD_MENU: &str = "oxiflipper/menu.old.txt";
 
-/// One of these errands.
-#[derive(Clone, Copy)]
-pub enum Seldom<'s> {
-    /// What older versions of the other firmware had elsewhere goes to where it is looked for now.
-    MovesOld,
-    /// The change to this list that is on the table goes to the card.
-    Edits(&'s Table, List),
-    /// The arrows that are on the table do.
-    Arrows(&'s Table),
-    /// The report of a crash, under the date of the start that told it.
-    Crash(&'s Record, Stamp),
-}
-
-impl Seldom<'_> {
+impl Errand<'_> {
     pub async fn run(self, files: &mut Files<'_>) -> Result<(), Error> {
         match self {
-            Self::MovesOld => move_old(files).await,
-            Self::Edits(table, list) => match table.edit() {
-                Some(change) => edit(files, list, &change).await,
-                None => Ok(()),
-            },
-            Self::Arrows(table) => keep_each_arrow(files, |arrow| table.arrow(arrow)).await,
-            Self::Crash(record, when) => keep_crash(files, record, when).await,
+            Self::Brings(table) => {
+                let dolphin = bring_each(files, |arrow, target| table.bring_arrow(arrow, target)).await?;
+                table.bring_dolphin(dolphin);
+            }
+            Self::Lists(table, list) => {
+                let bring = |_, target: Target| {
+                    table.bring_row(&target);
+                    ControlFlow::Continue(())
+                };
+                if each(files, list, bring).await? {
+                    table.is_cut();
+                }
+            }
+            Self::Edits(table, list) => {
+                if let Some(change) = table.edit() {
+                    edit(files, list, &change).await?;
+                }
+            }
+            Self::Arrows(table) => keep_each_arrow(files, |arrow| table.arrow(arrow)).await?,
+            Self::Dolphin(table) => {
+                if let Some(state) = table.dolphin() {
+                    keep_dolphin(files, &state).await?;
+                }
+            }
+            Self::Crash(record, when) => keep_crash(files, record, when).await?,
         }
+        Ok(())
     }
 }
 

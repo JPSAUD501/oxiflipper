@@ -188,8 +188,9 @@ const LARGE: &str = "rfid";
 /// Another one, where the person has something that is not saved.
 const UNSAVED: &str = "ibutton";
 
-/// What an update left to be read, which run.py put on the card.
+/// What an update left to be read, which run.py put on the card, and what it opens from.
 const NEWS: &str = "mine.news";
+const OPENS_NEWS: &str = "mine.news.opening";
 
 /// Whole copies of the parts. The ones that the firmware reads are made from these, and spoiled.
 const SPARE: &str = "spare";
@@ -477,11 +478,8 @@ impl Person {
         if work.look::<home::Mine>().is_some() {
             return Some((number, work));
         }
-        let found = if let Some(of_home) = work.look::<home::Home>() {
-            work.found::<home::Home>(match of_home {
-                home::Work::Things => home::Found::Things(false),
-                _ => home::Found::Row(home::Seen::Count(0)),
-            })
+        let found = if work.look::<home::Home>().is_some() {
+            work.found::<home::Home>(home::Found::Row(home::Seen::Count(0)))
         } else if let Some(ibutton::Work::Read(_)) = work.look::<ibutton::Ibutton>() {
             let key = Dallas::of(Rom([0x01, 0x2F, 0x3A, 0x4B, 0x5C, 0x00, 0x00, 0x22]));
             let key = ibutton::Found::Key { key: oxiflipper_ibutton::Key::Dallas(key), at: 1, of: 1 };
@@ -594,7 +592,7 @@ impl Person {
 
     /// The words come from the card by the code of a part that came from there too.
     async fn reads_the_news(&mut self, found: &mut Findings) {
-        let went = self.goes(NEWS).await;
+        let went = self.goes(OPENS_NEWS).await;
         found.note("the news, from OK to their picture, ms", went.took);
         found.is("the news are there", went.sees.screen.as_str() == NEWS && went.sees.title.as_str().ends_with(" 0.2"));
         found.keep(&self.shell.draw());

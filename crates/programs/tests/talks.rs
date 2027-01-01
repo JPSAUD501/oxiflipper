@@ -287,10 +287,6 @@ impl Flipper {
         {
             let order = self.shell.whole(order).expect("a computer has room for all of its screens");
             match &order.work {
-                Work::Home(oxiflipper_area_home::Work::Things) => {
-                    let found = Found::Home(oxiflipper_area_home::Found::Things(true));
-                    self.tell(order.number, Told::Found(found));
-                }
                 Work::Files(oxiflipper_area_files::Work::Copy { .. }) => {
                     self.did.push("copies");
                     self.going = Some(order);
