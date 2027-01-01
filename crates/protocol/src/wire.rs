@@ -25,6 +25,22 @@ pub enum Value<'a> {
     Fixed64(u64),
 }
 
+/// What a field of a message has to be, for what reads many messages by a table and not by their types.
+#[derive(Clone, Copy)]
+pub enum Shape {
+    /// No such number, or one that only the type of the message reads.
+    Unknown,
+    /// With the most bytes that it takes.
+    Text(usize),
+    Bytes(usize),
+    Uint32,
+    Int32,
+    Bool,
+    /// One of the numbers from 0 to this one.
+    Choice(i32),
+    Message(&'static [Shape]),
+}
+
 impl<'a> Value<'a> {
     pub fn number(self) -> Result<u64, Broken> {
         match self {

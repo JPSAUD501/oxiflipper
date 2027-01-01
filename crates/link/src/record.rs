@@ -5,7 +5,10 @@
 
 use oxiflipper_protocol::{
     Detail, KeptDetail, REFUSED_FOR, Write, Writer,
-    oxi::{ActorWay, Effect, JobState, LARGEST_FOUND, Problem, ProblemCode},
+    oxi::{
+        self, ActorWay, Effect, Event, EventNoticeChanged, EventSettingChanged, EventStopped, HistoryReadResult,
+        HistoryReadResultEntry as Row, JobState, LARGEST_FOUND, Problem, ProblemCode,
+    },
 };
 
 use crate::{Actor, MOST_PAIRINGS, SessionId, WAYS, Who, Words, problem};
@@ -129,7 +132,28 @@ pub(crate) enum Thing {
 
 const THINGS: usize = 11;
 /// The number of each in `Event.what`.
-const FIELDS: [u16; THINGS] = [4, 6, 7, 260, 261, 341, 342, 343, 343, 343, 344];
+const FIELDS: [u16; THINGS] = {
+    const WHAT: [u32; THINGS] = [
+        Event::SCREEN,
+        Event::LOCK,
+        Event::CARD,
+        Event::SETTING,
+        Event::ALARMS,
+        Event::NOTICE,
+        Event::BATTERY,
+        Event::HOME,
+        Event::HOME,
+        Event::HOME,
+        Event::DOLPHIN,
+    ];
+    let mut fields = [0; THINGS];
+    let mut at = 0;
+    while at < THINGS {
+        fields[at] = WHAT[at] as u16;
+        at += 1;
+    }
+    fields
+};
 
 /// Something that was done from outside.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -414,14 +438,14 @@ impl Record {
                 return;
             }
             if count == PAGE {
-                to.uint32(2, 1);
+                to.uint32(HistoryReadResult::HAS_MORE, 1);
                 return;
             }
-            let part = to.open(1);
-            to.uint32(1, entry.number).uint32(2, self.ago(entry.at));
-            write_who(to, &entry.who);
-            to.text(4, entry.operation(), 48).text(5, entry.target.as_str(), 48);
-            to.uint32(6, entry.times).uint32(7, entry.problem as u32);
+            let part = to.open(HistoryReadResult::ENTRIES);
+            to.uint32(Row::NUMBER, entry.number).uint32(Row::AGO_MS, self.ago(entry.at));
+            write_who(to, Row::BY, &entry.who);
+            to.text(Row::OPERATION, entry.operation(), 48).text(Row::TARGET, entry.target.as_str(), 48);
+            to.uint32(Row::TIMES, entry.times).uint32(Row::PROBLEM, entry.problem as u32);
             to.close(part);
             (number, count) = (number - 1, count + 1);
         }
@@ -434,12 +458,14 @@ impl Record {
     /// Without what it found, as an event has it, or with it. Why it ended can be about its program alone, so the reader
     /// counts.
     pub fn write_job(&self, to: &mut Writer<'_>, job: &Job, reader: usize, has_found: bool) {
-        to.uint32(1, job.number).text(2, job.operation.as_str(), 32);
+        to.uint32(oxi::Job::JOB, job.number).text(oxi::Job::OPERATION, job.operation.as_str(), 32);
         let is_of_program = job.by.session != SessionId::NONE;
         if is_of_program {
-            write_who(to, &job.by.who);
+            write_who(to, oxi::Job::BY, &job.by.who);
         }
-        to.uint32(4, job.state as u32).uint32(5, job.done).uint32(6, job.total);
+        to.uint32(oxi::Job::STATE, job.state as u32)
+            .uint32(oxi::Job::DONE, job.done)
+            .uint32(oxi::Job::TOTAL, job.total);
         if job.code != ProblemCode::None {
             let why = match job.code {
                 code if is_of_program && job.by.place() == reader => self.explain(code, reader),
@@ -447,10 +473,10 @@ impl Record {
                 ProblemCode::NotPaired => problem(ProblemCode::OtherNotPaired),
                 code => problem(code),
             };
-            write_problem(to, 7, &Problem { missing_kb: job.missing_kb, ..why }.with(job.detail.get()));
+            write_problem(to, oxi::Job::PROBLEM, &Problem { missing_kb: job.missing_kb, ..why }.with(job.detail.get()));
         }
         if has_found {
-            to.bytes(8, &job.found[..job.found_length]);
+            to.bytes(oxi::Job::FOUND, &job.found[..job.found_length]);
         }
     }
 
@@ -476,17 +502,18 @@ impl Record {
     }
 
     pub fn write_event(&self, to: &mut Writer<'_>, number: u32, after: u32, place: usize) {
-        to.uint32(1, number);
-        let begin = |to: &mut Writer<'_>, at: u64, field: u16| {
-            to.uint32(2, self.ago(at)).uint32(3, u32::from(self.lost > after));
-            to.open(field.into())
+        to.uint32(Event::NUMBER, number);
+        let begin = |to: &mut Writer<'_>, at: u64, field: u32| {
+            to.uint32(Event::AGO_MS, self.ago(at)).uint32(Event::IS_AFTER_LOSS, u32::from(self.lost > after));
+            to.open(field)
         };
         if let Some((at, change)) = self.changes.iter().enumerate().find(|(_, change)| change.number == number) {
-            let part = begin(to, change.at, FIELDS[at]);
+            let part = begin(to, change.at, FIELDS[at].into());
             if at == Thing::Notice as usize {
-                to.text(1, self.notice.as_str(), 32);
+                to.text(EventNoticeChanged::NAME, self.notice.as_str(), 32);
             } else if at == Thing::Setting as usize {
-                to.text(1, self.setting.as_str(), 48).text(2, self.value.as_str(), 96);
+                to.text(EventSettingChanged::KEY, self.setting.as_str(), 48);
+                to.text(EventSettingChanged::VALUE, self.value.as_str(), 96);
             }
             for (field, value) in (1..).zip(change.values) {
                 to.uint32(field, value);
@@ -495,14 +522,14 @@ impl Record {
             return;
         }
         if let Some(job) = self.jobs.iter().find(|job| job.event == number) {
-            let part = begin(to, job.changed_at, 5);
+            let part = begin(to, job.changed_at, Event::JOB);
             self.write_job(to, job, place, false);
             to.close(part);
             return;
         }
         let stop = &self.stops[place];
-        let part = begin(to, stop.until.saturating_sub(REFUSED_FOR.into()), 8);
-        to.uint32(1, self.left(place));
+        let part = begin(to, stop.until.saturating_sub(REFUSED_FOR.into()), Event::STOPPED);
+        to.uint32(EventStopped::AGAIN_AFTER_MS, self.left(place));
         to.close(part);
     }
 
@@ -606,10 +633,9 @@ pub(crate) fn places() -> core::ops::Range<usize> {
     0..PLACES
 }
 
-/// An `Actor`, which is field 3 wherever one is.
-fn write_who(to: &mut Writer<'_>, who: &Who) {
-    let part = to.open(3);
-    to.uint32(1, who.way as u32).text(2, who.program.as_str(), 32);
+fn write_who(to: &mut Writer<'_>, field: u32, who: &Who) {
+    let part = to.open(field);
+    to.uint32(oxi::Actor::WAY, who.way as u32).text(oxi::Actor::PROGRAM, who.program.as_str(), 32);
     to.close(part);
 }
 

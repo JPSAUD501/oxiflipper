@@ -27,8 +27,9 @@ use oxiflipper_protocol::{
     Knows, Operations, Written,
     gui::{InputKey, ScreenFrame, ScreenOrientation},
     oxi::{
-        ActorWay, AlarmAnswer, AlarmAnswerAnswer, CardFormat, ConnectionForget, JobFound, LoginResult, Operation,
-        ProblemCode, Request, ScreenImageResult, ScreenImageResultTurn, StatusResult,
+        ActorWay, AlarmAnswer, AlarmAnswerAnswer, CardFormat, ConnectionForget, ConnectionList, JobFound, LoginResult,
+        Operation, ProblemCode, Request, ScreenChoose, ScreenImageResult, ScreenImageResultTurn, ScreenLook,
+        ScreenPress, ScreenType, StatusResult,
     },
     pb::CommandStatus,
 };
@@ -406,7 +407,7 @@ impl<A: App + 'static> Programs<A> {
                     let status = match heard.number() {
                         say::DISPLAY_START => match shell.lends(link.who().program.as_str(), link.who().way) {
                             Ok(()) => {
-                                draw(heard.bytes(INSIDE + 1), shell);
+                                draw(heard.bytes(INSIDE + ScreenFrame::DATA), shell);
                                 CommandStatus::Ok
                             }
                             Err(_) => CommandStatus::ErrorBusy,
@@ -467,7 +468,7 @@ impl<A: App + 'static> Programs<A> {
                 Todo::Release(key) => world.release(key),
                 Todo::LeaveApp => self.led.leave(link, shell),
                 Todo::Draw => {
-                    draw(link.heard().bytes(1), shell);
+                    draw(link.heard().bytes(ScreenFrame::DATA), shell);
                     link.done();
                 }
                 Todo::EndDisplay => shell.lent_is_over(),
@@ -485,8 +486,8 @@ impl<A: App + 'static> Programs<A> {
         world: &impl World,
     ) -> Result<(), ProblemCode> {
         let heard = link.heard();
-        let name = if operation == Operation::ConnectionForget { heard.text(2) } else { "" };
-        let (thing, is_all) = (heard.value(1), heard.value(3) != 0);
+        let name = if operation == Operation::ConnectionForget { heard.text(ConnectionForget::NAME) } else { "" };
+        let (thing, is_all) = (heard.value(ConnectionForget::THING), heard.value(ConnectionForget::ALL) != 0);
         let name = Text::whole(name).ok_or(ProblemCode::Unsupported)?;
         let mut wish = Wish { shown: 0, job, ticket, operation, thing, name, is_all };
         let who = link.who().program.as_str();
@@ -722,17 +723,22 @@ fn reply<A: App, const N: usize>(
             return result;
         }
         Operation::ConnectionList => {
-            list(world.links(), heard.value(1), |found| answer.give(found));
+            list(world.links(), heard.value(ConnectionList::FIRST), |found| answer.give(found));
             return Ok(());
         }
-        Operation::ScreenLook => first = heard.value(1) as usize,
-        Operation::ScreenChoose => shell.choose(heard.value(1), heard.value(2))?,
+        Operation::ScreenLook => first = heard.value(ScreenLook::FIRST) as usize,
+        Operation::ScreenChoose => {
+            shell.choose(heard.value(ScreenChoose::REVISION), heard.value(ScreenChoose::NODE))?
+        }
         Operation::ScreenPress => {
             const KEYS: [Key; 6] = [Key::Up, Key::Down, Key::Right, Key::Left, Key::Ok, Key::Back];
-            let key = KEYS.get(heard.value(2) as usize).ok_or(ProblemCode::Invalid)?;
-            shell.press_key(heard.value(1), *key, heard.value(3) != 0)?;
+            let key = KEYS.get(heard.value(ScreenPress::KEY) as usize).ok_or(ProblemCode::Invalid)?;
+            shell.press_key(heard.value(ScreenPress::REVISION), *key, heard.value(ScreenPress::IS_HELD) != 0)?;
         }
-        Operation::ScreenType => shell.type_text(heard.value(1), heard.text(2), heard.value(3) != 0)?,
+        Operation::ScreenType => {
+            let is_instead = heard.value(ScreenType::IS_INSTEAD) != 0;
+            shell.type_text(heard.value(ScreenType::REVISION), heard.text(ScreenType::TEXT), is_instead)?;
+        }
         Operation::LoginOpen | Operation::LoginRead => {
             let is_opened = operation == Operation::LoginOpen;
             let request = if is_opened { Request::LoginOpen } else { Request::LoginRead };
@@ -752,7 +758,9 @@ fn reply<A: App, const N: usize>(
         Operation::AlarmAnswer | Operation::DeviceOff => {
             let request = match operation {
                 Operation::DeviceOff => Request::DeviceOff,
-                _ if heard.value(1) == 0 => Request::AlarmAnswer(AlarmAnswer { answer: AlarmAnswerAnswer::Stop }),
+                _ if heard.value(AlarmAnswer::ANSWER) == AlarmAnswerAnswer::Stop as u32 => {
+                    Request::AlarmAnswer(AlarmAnswer { answer: AlarmAnswerAnswer::Stop })
+                }
                 _ => Request::AlarmAnswer(AlarmAnswer { answer: AlarmAnswerAnswer::Later }),
             };
             let now = world.now();

@@ -24,7 +24,7 @@ pub fn types(definitions: &Definitions) -> Result<String, Box<dyn Error>> {
          //! Made by `cargo protocol` from `crates/protocol/proto`. Change those files, and not this one.\n\n\
          // A match says each field, also where there is one.\n#![allow(clippy::single_match)]\n\n\
          use oxiflipper_stays::Stays;\n\n\
-         use crate::{Knows, wire::{Broken, Written, Kept, Nothing, Read, Reader, Slot, Value, Write, Writer, fields}};\n\n",
+         use crate::{Knows, wire::{Broken, Shape, Written, Kept, Nothing, Read, Reader, Slot, Value, Write, Writer, fields}};\n\n",
     );
     for (package, files) in definitions.packages() {
         writeln!(out, "pub mod {} {{\nuse super::*;\n", module(&package))?;
@@ -130,7 +130,12 @@ fn row(self) -> u32 {
     Self::ROWS.get(self as usize).copied().unwrap_or(0)
 }
 
-/// By the number of its request, which its answer has too.
+/// The number of its request, which its answer has too.
+pub const fn number(self) -> u32 {
+    Self::NUMBERS[self as usize] as u32
+}
+
+/// By that number.
 pub fn of(number: u32) -> Option<Self> {
     let at = Self::NUMBERS.iter().position(|one| u32::from(*one) == number)?;
     Self::ALL.get(at).copied()
@@ -211,9 +216,74 @@ impl Device<'_> {
         let doc = documentation(&comment(&message.parent_file(), message.path()));
         let own: Vec<_> = message.fields().filter(|field| choice_of(field).is_none()).collect();
         match choice_in(message) {
-            Some(choice) if own.is_empty() => self.choice(out, &choice, &name, &doc, kinds),
-            _ => self.structure(out, message, &name, &doc, own, kinds),
+            Some(choice) if own.is_empty() => self.choice(out, &choice, &name, &doc, kinds)?,
+            _ => self.structure(out, message, &name, &doc, own, kinds)?,
         }
+        self.numbers(out, message, &name, kinds)
+    }
+
+    /// The number of each field by its name, and what each has to be, for what reads and writes a message without its type.
+    fn numbers(
+        &self,
+        out: &mut String,
+        message: &MessageDescriptor,
+        name: &str,
+        kinds: Kinds,
+    ) -> Result<(), Box<dyn Error>> {
+        let operations = self.definitions.operations()?;
+        // Those have the number of their operation.
+        let is_of_one = |field: &FieldDescriptor| {
+            (message.full_name() == REQUEST || is_by_someone(message))
+                && operations.iter().any(|operation| operation.field.name() == field.name())
+        };
+        let mut fields: Vec<_> = message
+            .fields()
+            .filter(|field| kinds.side.is_none_or(|side| is_on(side, field)) && !is_of_one(field))
+            .collect();
+        if fields.is_empty() {
+            return Ok(());
+        }
+        fields.sort_by_key(FieldDescriptor::number);
+        writeln!(out, "impl {name}{} {{", anonymous(&lifetime(message)))?;
+        for field in &fields {
+            writeln!(out, "pub const {}: u32 = {};", field.name().to_uppercase(), field.number())?;
+        }
+        let is_flat = choice_in(message).is_none() && !fields.iter().any(FieldDescriptor::is_list);
+        if kinds.is_heard && is_flat {
+            out.push_str(
+                "/// What they have to be, from that of number 1 on.\npub const FIELDS: &'static [Shape] = &[\n",
+            );
+            let mut next = 1;
+            for field in &fields {
+                out.push_str(&"Shape::Unknown,\n".repeat((field.number() - next) as usize));
+                writeln!(out, "{},", self.flat(field)?)?;
+                next = field.number() + 1;
+            }
+            out.push_str("];\n");
+        }
+        out.push_str("}\n\n");
+        Ok(())
+    }
+
+    fn flat(&self, field: &FieldDescriptor) -> Result<String, Box<dyn Error>> {
+        let most = most(self.definitions, field);
+        Ok(match field.kind() {
+            Kind::Bool => "Shape::Bool".into(),
+            Kind::Int32 => "Shape::Int32".into(),
+            Kind::Uint32 => "Shape::Uint32".into(),
+            Kind::String => format!("Shape::Text({most})"),
+            Kind::Bytes => format!("Shape::Bytes({most})"),
+            Kind::Enum(kind) => {
+                let largest = kind.values().map(|value| value.number()).max().unwrap_or(0);
+                let has_all = (0..=largest).all(|number| kind.get_value(number).is_some());
+                if has_all { format!("Shape::Choice({largest})") } else { "Shape::Unknown".into() }
+            }
+            Kind::Message(message) if is_empty(&message) || choice_in(&message).is_some() => "Shape::Unknown".into(),
+            Kind::Message(message) => {
+                format!("Shape::Message({}{}::FIELDS)", prefix(field, message.package_name()), type_name(&message))
+            }
+            _ => "Shape::Unknown".into(),
+        })
     }
 
     fn structure(
@@ -291,15 +361,18 @@ impl Device<'_> {
         let message = choice.parent_message();
         let side = kinds.side.unwrap_or(Side::Heard);
         let mut fields: Vec<_> = choice.fields().filter(|field| is_on(side, field)).collect();
-        fields.sort_by_key(|field| field.number());
-        let life = if fields.iter().any(has_lifetime) { "<'a>" } else { "" };
+        // Requests stay in the order of `Operation`, so that which one it is takes a subtraction and no table.
+        let is_request = message.full_name() == REQUEST;
+        if !is_request {
+            fields.sort_by_key(|field| field.number());
+        }
+        let life = lifetime_of(&fields);
         writeln!(
             out,
             "{doc}#[derive(Clone, Copy, Debug, Default, PartialEq, Eq{})]\npub enum {name}{life} {{",
-            stays(life)
+            stays(&life)
         )?;
         out.push_str("/// Nothing, or something that this device does not know.\n#[default]\nUnknown,\n");
-        let is_request = message.full_name() == REQUEST;
         if is_request {
             out.push_str(
                 "/// One whose fields nobody read yet. See [`Request::read_for`].\nUnread(Operation, &'a [u8], Reader),\n",
@@ -322,7 +395,7 @@ impl Device<'_> {
         if kinds.is_said && is_by_someone(message) {
             self.written_by(out, &fields, name)?;
         } else if kinds.is_said {
-            writeln!(out, "impl Write for {name}{} {{\nfn write(&self, to: &mut Writer<'_>) {{", anonymous(life))?;
+            writeln!(out, "impl Write for {name}{} {{\nfn write(&self, to: &mut Writer<'_>) {{", anonymous(&life))?;
             out.push_str("let (number, message): (u32, &dyn Write) = match self {\nSelf::Unknown => return,\n");
             for field in &fields {
                 match is_empty(&message_of(field)?) {
@@ -344,7 +417,7 @@ impl Device<'_> {
                  }\n}\n\n",
             );
         } else if kinds.is_heard {
-            writeln!(out, "{}", reader(name, life))?;
+            writeln!(out, "{}", reader(name, &life))?;
             for field in &fields {
                 let (number, variant) = (field.number(), pascal(field.name()));
                 match is_empty(&message_of(field)?) {
@@ -443,7 +516,7 @@ impl Device<'_> {
         out.push_str(
             "impl<'a> Request<'a> {\npub fn operation(&self) -> Option<Operation> {\n\
              if let Self::Unread(operation, ..) = self { Some(*operation) } else { self.operation_read() }\n}\n\n\
-             /// The same of one whose fields were read. Apart, so that it is a table in the flash and no code.\n\
+             /// The same of one whose fields were read.\n\
              #[inline(never)]\nconst fn operation_read(&self) -> Option<Operation> {\n\
              Some(match self {\nSelf::Unknown | Self::Unread(..) => return None,\n",
         );
@@ -636,7 +709,11 @@ fn has_lifetime(field: &FieldDescriptor) -> bool {
 }
 
 fn lifetime(message: &MessageDescriptor) -> String {
-    if message.fields().any(|field| has_lifetime(&field)) { "<'a>".into() } else { String::new() }
+    lifetime_of(&message.fields().collect::<Vec<_>>())
+}
+
+fn lifetime_of(fields: &[FieldDescriptor]) -> String {
+    if fields.iter().any(has_lifetime) { "<'a>".into() } else { String::new() }
 }
 
 fn anonymous(life: &str) -> &str {

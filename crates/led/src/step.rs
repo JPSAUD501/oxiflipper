@@ -4,6 +4,7 @@
 
 use oxiflipper_design::{Line, Text};
 use oxiflipper_link::{Heard, say};
+use oxiflipper_protocol::app::{AppButtonPressRequest, AppLoadFileRequest, StartRequest};
 
 use crate::names::App;
 
@@ -47,19 +48,20 @@ pub(crate) enum Opens {
 impl Step {
     /// None for what is about something else.
     pub fn of(heard: &Heard<'_>) -> Option<Self> {
-        let button = || button(heard.text(1), heard.value(2).cast_signed());
+        let button =
+            || button(heard.text(AppButtonPressRequest::ARGS), heard.value(AppButtonPressRequest::INDEX).cast_signed());
         Some(Self(match heard.number() {
             say::APP_START => {
-                let opens = match heard.text(2) {
+                let opens = match heard.text(StartRequest::ARGS) {
                     LED => Opens::Led,
                     "" => Opens::Itself,
                     path => Opens::File(Line::whole(path)),
                 };
-                Asked::Start(App::named(heard.text(1)), opens)
+                Asked::Start(App::named(heard.text(StartRequest::NAME)), opens)
             }
             say::APP_STATUS => Asked::Status,
             say::APP_ERROR => Asked::Error,
-            say::APP_LOAD => Asked::Load(Line::whole(heard.text(1))),
+            say::APP_LOAD => Asked::Load(Line::whole(heard.text(AppLoadFileRequest::PATH))),
             say::APP_PRESS => Asked::Press(button()),
             say::APP_TAP => Asked::Tap(button()),
             say::APP_RELEASE => Asked::Release,

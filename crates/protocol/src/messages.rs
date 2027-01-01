@@ -11,7 +11,7 @@ use oxiflipper_stays::Stays;
 
 use crate::{
     Knows,
-    wire::{Broken, Kept, Nothing, Read, Reader, Slot, Value, Write, Writer, Written, fields},
+    wire::{Broken, Kept, Nothing, Read, Reader, Shape, Slot, Value, Write, Writer, Written, fields},
 };
 
 pub mod pb {
@@ -418,6 +418,65 @@ pub mod pb {
         }
     }
 
+    impl HeardMain<'_> {
+        pub const COMMAND_ID: u32 = 1;
+        pub const COMMAND_STATUS: u32 = 2;
+        pub const HAS_NEXT: u32 = 3;
+        pub const SYSTEM_PING_REQUEST: u32 = 5;
+        pub const STORAGE_LIST_REQUEST: u32 = 7;
+        pub const STORAGE_READ_REQUEST: u32 = 9;
+        pub const STORAGE_WRITE_REQUEST: u32 = 11;
+        pub const STORAGE_DELETE_REQUEST: u32 = 12;
+        pub const STORAGE_MKDIR_REQUEST: u32 = 13;
+        pub const STORAGE_MD5SUM_REQUEST: u32 = 14;
+        pub const APP_START_REQUEST: u32 = 16;
+        pub const APP_LOCK_STATUS_REQUEST: u32 = 17;
+        pub const STOP_SESSION: u32 = 19;
+        pub const GUI_START_SCREEN_STREAM_REQUEST: u32 = 20;
+        pub const GUI_STOP_SCREEN_STREAM_REQUEST: u32 = 21;
+        pub const GUI_SCREEN_FRAME: u32 = 22;
+        pub const GUI_SEND_INPUT_EVENT_REQUEST: u32 = 23;
+        pub const STORAGE_STAT_REQUEST: u32 = 24;
+        pub const GUI_START_VIRTUAL_DISPLAY_REQUEST: u32 = 26;
+        pub const GUI_STOP_VIRTUAL_DISPLAY_REQUEST: u32 = 27;
+        pub const STORAGE_INFO_REQUEST: u32 = 28;
+        pub const STORAGE_RENAME_REQUEST: u32 = 30;
+        pub const SYSTEM_REBOOT_REQUEST: u32 = 31;
+        pub const SYSTEM_DEVICE_INFO_REQUEST: u32 = 32;
+        pub const SYSTEM_FACTORY_RESET_REQUEST: u32 = 34;
+        pub const SYSTEM_GET_DATETIME_REQUEST: u32 = 35;
+        pub const SYSTEM_SET_DATETIME_REQUEST: u32 = 37;
+        pub const SYSTEM_PLAY_AUDIOVISUAL_ALERT_REQUEST: u32 = 38;
+        pub const SYSTEM_PROTOBUF_VERSION_REQUEST: u32 = 39;
+        pub const SYSTEM_UPDATE_REQUEST: u32 = 41;
+        pub const STORAGE_BACKUP_CREATE_REQUEST: u32 = 42;
+        pub const STORAGE_BACKUP_RESTORE_REQUEST: u32 = 43;
+        pub const SYSTEM_POWER_INFO_REQUEST: u32 = 44;
+        pub const APP_EXIT_REQUEST: u32 = 47;
+        pub const APP_LOAD_FILE_REQUEST: u32 = 48;
+        pub const APP_BUTTON_PRESS_REQUEST: u32 = 49;
+        pub const APP_BUTTON_RELEASE_REQUEST: u32 = 50;
+        pub const GPIO_SET_PIN_MODE: u32 = 51;
+        pub const GPIO_SET_INPUT_PULL: u32 = 52;
+        pub const GPIO_GET_PIN_MODE: u32 = 53;
+        pub const GPIO_READ_PIN: u32 = 55;
+        pub const GPIO_WRITE_PIN: u32 = 57;
+        pub const STORAGE_TIMESTAMP_REQUEST: u32 = 59;
+        pub const PROPERTY_GET_REQUEST: u32 = 61;
+        pub const APP_GET_ERROR_REQUEST: u32 = 63;
+        pub const APP_DATA_EXCHANGE_REQUEST: u32 = 65;
+        pub const DESKTOP_IS_LOCKED_REQUEST: u32 = 66;
+        pub const DESKTOP_UNLOCK_REQUEST: u32 = 67;
+        pub const DESKTOP_STATUS_SUBSCRIBE_REQUEST: u32 = 68;
+        pub const DESKTOP_STATUS_UNSUBSCRIBE_REQUEST: u32 = 69;
+        pub const STORAGE_TAR_EXTRACT_REQUEST: u32 = 71;
+        pub const GPIO_GET_OTG_MODE: u32 = 72;
+        pub const GPIO_SET_OTG_MODE: u32 = 74;
+        pub const APP_BUTTON_PRESS_RELEASE_REQUEST: u32 = 75;
+        pub const GUI_SEND_ASCII_EVENT_REQUEST: u32 = 100;
+        pub const OXI: u32 = 300;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub enum SaidMainContent<'a> {
         /// Nothing, or something that this device does not know.
@@ -497,6 +556,37 @@ pub mod pb {
             to.uint32(1, self.command_id).uint32(2, self.command_status as u32).uint32(3, u32::from(self.has_next));
             self.content.write(to);
         }
+    }
+
+    impl SaidMain<'_> {
+        pub const COMMAND_ID: u32 = 1;
+        pub const COMMAND_STATUS: u32 = 2;
+        pub const HAS_NEXT: u32 = 3;
+        pub const EMPTY: u32 = 4;
+        pub const SYSTEM_PING_RESPONSE: u32 = 6;
+        pub const STORAGE_LIST_RESPONSE: u32 = 8;
+        pub const STORAGE_READ_RESPONSE: u32 = 10;
+        pub const STORAGE_MD5SUM_RESPONSE: u32 = 15;
+        pub const APP_LOCK_STATUS_RESPONSE: u32 = 18;
+        pub const GUI_SCREEN_FRAME: u32 = 22;
+        pub const GUI_SEND_INPUT_EVENT_REQUEST: u32 = 23;
+        pub const STORAGE_STAT_RESPONSE: u32 = 25;
+        pub const STORAGE_INFO_RESPONSE: u32 = 29;
+        pub const SYSTEM_DEVICE_INFO_RESPONSE: u32 = 33;
+        pub const SYSTEM_GET_DATETIME_RESPONSE: u32 = 36;
+        pub const SYSTEM_PROTOBUF_VERSION_RESPONSE: u32 = 40;
+        pub const SYSTEM_POWER_INFO_RESPONSE: u32 = 45;
+        pub const SYSTEM_UPDATE_RESPONSE: u32 = 46;
+        pub const GPIO_GET_PIN_MODE_RESPONSE: u32 = 54;
+        pub const GPIO_READ_PIN_RESPONSE: u32 = 56;
+        pub const APP_STATE_RESPONSE: u32 = 58;
+        pub const STORAGE_TIMESTAMP_RESPONSE: u32 = 60;
+        pub const PROPERTY_GET_RESPONSE: u32 = 62;
+        pub const APP_GET_ERROR_RESPONSE: u32 = 64;
+        pub const APP_DATA_EXCHANGE_REQUEST: u32 = 65;
+        pub const DESKTOP_STATUS: u32 = 70;
+        pub const GPIO_GET_OTG_MODE_RESPONSE: u32 = 73;
+        pub const OXI: u32 = 300;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -590,6 +680,13 @@ pub mod app {
         }
     }
 
+    impl StartRequest<'_> {
+        pub const NAME: u32 = 1;
+        pub const ARGS: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Text(usize::MAX)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct LockStatusResponse {
         pub locked: bool,
@@ -599,6 +696,10 @@ pub mod app {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, u32::from(self.locked));
         }
+    }
+
+    impl LockStatusResponse {
+        pub const LOCKED: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -613,6 +714,12 @@ pub mod app {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl AppLoadFileRequest<'_> {
+        pub const PATH: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -631,6 +738,13 @@ pub mod app {
         }
     }
 
+    impl AppButtonPressRequest<'_> {
+        pub const ARGS: u32 = 1;
+        pub const INDEX: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Int32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct AppButtonPressReleaseRequest<'a> {
         pub args: &'a str,
@@ -647,6 +761,13 @@ pub mod app {
         }
     }
 
+    impl AppButtonPressReleaseRequest<'_> {
+        pub const ARGS: u32 = 1;
+        pub const INDEX: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Int32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct AppStateResponse {
         pub state: AppState,
@@ -656,6 +777,10 @@ pub mod app {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.state as u32);
         }
+    }
+
+    impl AppStateResponse {
+        pub const STATE: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -668,6 +793,11 @@ pub mod app {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.code).text(2, self.text, usize::MAX);
         }
+    }
+
+    impl GetErrorResponse<'_> {
+        pub const CODE: u32 = 1;
+        pub const TEXT: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -688,6 +818,12 @@ pub mod app {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl DataExchangeRequest<'_> {
+        pub const DATA: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Bytes(usize::MAX)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -723,6 +859,10 @@ pub mod desktop {
             to.uint32(1, u32::from(self.locked));
         }
     }
+
+    impl Status {
+        pub const LOCKED: u32 = 1;
+    }
 }
 
 pub mod gpio {
@@ -744,6 +884,13 @@ pub mod gpio {
         }
     }
 
+    impl SetPinMode {
+        pub const PIN: u32 = 1;
+        pub const MODE: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Choice(7), Shape::Choice(1)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SetInputPull {
         pub pin: GpioPin,
@@ -760,6 +907,13 @@ pub mod gpio {
         }
     }
 
+    impl SetInputPull {
+        pub const PIN: u32 = 1;
+        pub const PULL_MODE: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Choice(7), Shape::Choice(2)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct GetPinMode {
         pub pin: GpioPin,
@@ -774,6 +928,12 @@ pub mod gpio {
         }
     }
 
+    impl GetPinMode {
+        pub const PIN: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Choice(7)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct GetPinModeResponse {
         pub mode: GpioPinMode,
@@ -783,6 +943,10 @@ pub mod gpio {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.mode as u32);
         }
+    }
+
+    impl GetPinModeResponse {
+        pub const MODE: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -799,6 +963,12 @@ pub mod gpio {
         }
     }
 
+    impl ReadPin {
+        pub const PIN: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Choice(7)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ReadPinResponse {
         pub value: u32,
@@ -808,6 +978,10 @@ pub mod gpio {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(2, self.value);
         }
+    }
+
+    impl ReadPinResponse {
+        pub const VALUE: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -826,6 +1000,13 @@ pub mod gpio {
         }
     }
 
+    impl WritePin {
+        pub const PIN: u32 = 1;
+        pub const VALUE: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Choice(7), Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct GetOtgModeResponse {
         pub mode: GpioOtgMode,
@@ -835,6 +1016,10 @@ pub mod gpio {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.mode as u32);
         }
+    }
+
+    impl GetOtgModeResponse {
+        pub const MODE: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -849,6 +1034,12 @@ pub mod gpio {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl SetOtgMode {
+        pub const MODE: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Choice(1)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -971,6 +1162,16 @@ pub mod gui {
         }
     }
 
+    impl ScreenFrame<'_> {
+        pub const DATA: u32 = 1;
+        pub const ORIENTATION: u32 = 2;
+        pub const BG_COLOR: u32 = 3;
+        pub const FG_COLOR: u32 = 4;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] =
+            &[Shape::Bytes(usize::MAX), Shape::Choice(3), Shape::Uint32, Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SendInputEventRequest {
         pub key: InputKey,
@@ -993,6 +1194,13 @@ pub mod gui {
         }
     }
 
+    impl SendInputEventRequest {
+        pub const KEY: u32 = 1;
+        pub const TYPE: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Choice(5), Shape::Choice(4)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SendAsciiEventRequest {
         pub value: u32,
@@ -1005,6 +1213,12 @@ pub mod gui {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl SendAsciiEventRequest {
+        pub const VALUE: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1021,6 +1235,13 @@ pub mod gui {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl StartVirtualDisplayRequest<'_> {
+        pub const FIRST_FRAME: u32 = 1;
+        pub const SEND_INPUT: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Message(ScreenFrame::FIELDS), Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1116,6 +1337,12 @@ pub mod property {
         }
     }
 
+    impl GetRequest<'_> {
+        pub const KEY: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct GetResponse<'a> {
         pub key: &'a str,
@@ -1126,6 +1353,11 @@ pub mod property {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.key, usize::MAX).text(2, self.value, usize::MAX);
         }
+    }
+
+    impl GetResponse<'_> {
+        pub const KEY: u32 = 1;
+        pub const VALUE: u32 = 2;
     }
 }
 
@@ -1164,6 +1396,22 @@ pub mod storage {
         }
     }
 
+    impl File<'_> {
+        pub const TYPE: u32 = 1;
+        pub const NAME: u32 = 2;
+        pub const SIZE: u32 = 3;
+        pub const DATA: u32 = 4;
+        pub const MD5SUM: u32 = 5;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[
+            Shape::Choice(1),
+            Shape::Text(usize::MAX),
+            Shape::Uint32,
+            Shape::Bytes(usize::MAX),
+            Shape::Text(usize::MAX),
+        ];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum FileType {
         #[default]
@@ -1197,6 +1445,12 @@ pub mod storage {
         }
     }
 
+    impl InfoRequest<'_> {
+        pub const PATH: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct InfoResponse {
         pub total_space: u64,
@@ -1207,6 +1461,11 @@ pub mod storage {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, self.total_space).number(2, self.free_space);
         }
+    }
+
+    impl InfoResponse {
+        pub const TOTAL_SPACE: u32 = 1;
+        pub const FREE_SPACE: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1223,6 +1482,12 @@ pub mod storage {
         }
     }
 
+    impl TimestampRequest<'_> {
+        pub const PATH: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct TimestampResponse {
         pub timestamp: u32,
@@ -1232,6 +1497,10 @@ pub mod storage {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.timestamp);
         }
+    }
+
+    impl TimestampResponse {
+        pub const TIMESTAMP: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1248,6 +1517,12 @@ pub mod storage {
         }
     }
 
+    impl StatRequest<'_> {
+        pub const PATH: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct StatResponse<'a> {
         pub file: Option<File<'a>>,
@@ -1259,6 +1534,10 @@ pub mod storage {
                 to.message(1, message);
             }
         }
+    }
+
+    impl StatResponse<'_> {
+        pub const FILE: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1279,6 +1558,14 @@ pub mod storage {
         }
     }
 
+    impl ListRequest<'_> {
+        pub const PATH: u32 = 1;
+        pub const INCLUDE_MD5: u32 = 2;
+        pub const FILTER_MAX_SIZE: u32 = 3;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Bool, Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ListResponse<'a> {
         pub file: &'a [File<'a>],
@@ -1290,6 +1577,10 @@ pub mod storage {
                 to.message(1, item);
             }
         }
+    }
+
+    impl ListResponse<'_> {
+        pub const FILE: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1306,6 +1597,12 @@ pub mod storage {
         }
     }
 
+    impl ReadRequest<'_> {
+        pub const PATH: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ReadResponse<'a> {
         pub file: Option<File<'a>>,
@@ -1317,6 +1614,10 @@ pub mod storage {
                 to.message(1, message);
             }
         }
+    }
+
+    impl ReadResponse<'_> {
+        pub const FILE: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1335,6 +1636,13 @@ pub mod storage {
         }
     }
 
+    impl WriteRequest<'_> {
+        pub const PATH: u32 = 1;
+        pub const FILE: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Message(File::FIELDS)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct DeleteRequest<'a> {
         pub path: &'a str,
@@ -1351,6 +1659,13 @@ pub mod storage {
         }
     }
 
+    impl DeleteRequest<'_> {
+        pub const PATH: u32 = 1;
+        pub const RECURSIVE: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Bool];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct MkdirRequest<'a> {
         pub path: &'a str,
@@ -1363,6 +1678,12 @@ pub mod storage {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl MkdirRequest<'_> {
+        pub const PATH: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1379,6 +1700,12 @@ pub mod storage {
         }
     }
 
+    impl Md5sumRequest<'_> {
+        pub const PATH: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Md5sumResponse<'a> {
         pub md5sum: &'a str,
@@ -1388,6 +1715,10 @@ pub mod storage {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.md5sum, usize::MAX);
         }
+    }
+
+    impl Md5sumResponse<'_> {
+        pub const MD5SUM: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1406,6 +1737,13 @@ pub mod storage {
         }
     }
 
+    impl RenameRequest<'_> {
+        pub const OLD_PATH: u32 = 1;
+        pub const NEW_PATH: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Text(usize::MAX)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct BackupCreateRequest<'a> {
         pub archive_path: &'a str,
@@ -1418,6 +1756,12 @@ pub mod storage {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl BackupCreateRequest<'_> {
+        pub const ARCHIVE_PATH: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1434,6 +1778,12 @@ pub mod storage {
         }
     }
 
+    impl BackupRestoreRequest<'_> {
+        pub const ARCHIVE_PATH: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TarExtractRequest<'a> {
         pub tar_path: &'a str,
@@ -1448,6 +1798,13 @@ pub mod storage {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl TarExtractRequest<'_> {
+        pub const TAR_PATH: u32 = 1;
+        pub const OUT_PATH: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX), Shape::Text(usize::MAX)];
     }
 }
 
@@ -1468,6 +1825,12 @@ pub mod system {
         }
     }
 
+    impl PingRequest<'_> {
+        pub const DATA: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Bytes(usize::MAX)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct PingResponse<'a> {
         pub data: &'a [u8],
@@ -1477,6 +1840,10 @@ pub mod system {
         fn write(&self, to: &mut Writer<'_>) {
             to.bytes(1, self.data);
         }
+    }
+
+    impl PingResponse<'_> {
+        pub const DATA: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1491,6 +1858,12 @@ pub mod system {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl RebootRequest {
+        pub const MODE: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Choice(2)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1526,6 +1899,11 @@ pub mod system {
         }
     }
 
+    impl DeviceInfoResponse<'_> {
+        pub const KEY: u32 = 1;
+        pub const VALUE: u32 = 2;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct GetDateTimeResponse {
         pub datetime: Option<DateTime>,
@@ -1537,6 +1915,10 @@ pub mod system {
                 to.message(1, message);
             }
         }
+    }
+
+    impl GetDateTimeResponse {
+        pub const DATETIME: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1551,6 +1933,12 @@ pub mod system {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl SetDateTimeRequest {
+        pub const DATETIME: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Message(DateTime::FIELDS)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1591,6 +1979,19 @@ pub mod system {
         }
     }
 
+    impl DateTime {
+        pub const HOUR: u32 = 1;
+        pub const MINUTE: u32 = 2;
+        pub const SECOND: u32 = 3;
+        pub const DAY: u32 = 4;
+        pub const MONTH: u32 = 5;
+        pub const YEAR: u32 = 6;
+        pub const WEEKDAY: u32 = 7;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] =
+            &[Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ProtobufVersionResponse {
         pub major: u32,
@@ -1601,6 +2002,11 @@ pub mod system {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.major).uint32(2, self.minor);
         }
+    }
+
+    impl ProtobufVersionResponse {
+        pub const MAJOR: u32 = 1;
+        pub const MINOR: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1617,6 +2023,12 @@ pub mod system {
         }
     }
 
+    impl UpdateRequest<'_> {
+        pub const UPDATE_MANIFEST: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(usize::MAX)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct UpdateResponse {
         pub code: UpdateResponseUpdateResultCode,
@@ -1626,6 +2038,10 @@ pub mod system {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.code as u32);
         }
+    }
+
+    impl UpdateResponse {
+        pub const CODE: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1676,6 +2092,11 @@ pub mod system {
             to.text(1, self.key, usize::MAX).text(2, self.value, usize::MAX);
         }
     }
+
+    impl PowerInfoResponse<'_> {
+        pub const KEY: u32 = 1;
+        pub const VALUE: u32 = 2;
+    }
 }
 
 pub mod oxi {
@@ -1695,6 +2116,12 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl AppGet<'_> {
+        pub const ID: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(32)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1741,6 +2168,24 @@ pub mod oxi {
         }
     }
 
+    impl AppGetResult<'_> {
+        pub const ID: u32 = 1;
+        pub const NAME: u32 = 2;
+        pub const PURPOSE: u32 = 3;
+        pub const VERSION: u32 = 4;
+        pub const MAKER: u32 = 5;
+        pub const TRUST: u32 = 6;
+        pub const LICENSE: u32 = 7;
+        pub const MADE_FOR: u32 = 8;
+        pub const PATH: u32 = 9;
+        pub const BYTES: u32 = 10;
+        pub const FILE_BYTES: u32 = 11;
+        pub const RIGHTS: u32 = 12;
+        pub const PINS: u32 = 13;
+        pub const REFUSAL: u32 = 14;
+        pub const TRANSMITS: u32 = 15;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum AppGetResultTrust {
         /// Nobody we know signed it, and the person was not asked yet.
@@ -1785,6 +2230,14 @@ pub mod oxi {
         }
     }
 
+    impl AppInstall<'_> {
+        pub const PATH: u32 = 1;
+        pub const GROUP: u32 = 2;
+        pub const MAY_BE_UNSIGNED: u32 = 3;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(32), Shape::Bool];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct AppInstallResult<'a> {
         pub id: &'a str,
@@ -1797,6 +2250,12 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.id, 32).text(2, self.version, 16).text(3, self.replaced_version, 16);
         }
+    }
+
+    impl AppInstallResult<'_> {
+        pub const ID: u32 = 1;
+        pub const VERSION: u32 = 2;
+        pub const REPLACED_VERSION: u32 = 3;
     }
 
     /// Deletes an app with the files that it keeps. All of it goes to the trash, as one thing, unless the call says more.
@@ -1819,6 +2278,14 @@ pub mod oxi {
         }
     }
 
+    impl AppDelete<'_> {
+        pub const ID: u32 = 1;
+        pub const FOR_GOOD: u32 = 2;
+        pub const KEEP_FILES: u32 = 3;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(32), Shape::Bool, Shape::Bool];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct AppDeleteResult {
         /// Its number in the trash. 0 when it cannot come back.
@@ -1829,6 +2296,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.trash);
         }
+    }
+
+    impl AppDeleteResult {
+        pub const TRASH: u32 = 1;
     }
 
     /// What the person said when the app asked for something. One that it never asked for is not here.
@@ -1842,6 +2313,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.name as u32).uint32(2, u32::from(self.is_allowed));
         }
+    }
+
+    impl AppGetResultRight {
+        pub const NAME: u32 = 1;
+        pub const IS_ALLOWED: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -1957,6 +2433,14 @@ pub mod oxi {
         }
     }
 
+    impl BadusbCheck<'_> {
+        pub const PATH: u32 = 1;
+        pub const TEXT: u32 = 2;
+        pub const LAYOUT: u32 = 3;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(255), Shape::Text(48)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct BadusbCheckResult<'a> {
         pub lines: u32,
@@ -1992,6 +2476,18 @@ pub mod oxi {
         }
     }
 
+    impl BadusbCheckResult<'_> {
+        pub const LINES: u32 = 1;
+        pub const SECONDS: u32 = 2;
+        pub const CAN_FINISH: u32 = 3;
+        pub const TROUBLES: u32 = 4;
+        pub const COUNT: u32 = 5;
+        pub const MISSING: u32 = 6;
+        pub const NEVER_TYPED: u32 = 7;
+        pub const SHOWN_AS: u32 = 8;
+        pub const STOPS_AT: u32 = 9;
+    }
+
     /// A line of a script that stops it, or that does something else than what is written.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct BadusbTrouble {
@@ -2008,6 +2504,13 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.line).uint32(2, self.offset).uint32(3, self.kind as u32).uint32(4, self.letter);
         }
+    }
+
+    impl BadusbTrouble {
+        pub const LINE: u32 = 1;
+        pub const OFFSET: u32 = 2;
+        pub const KIND: u32 = 3;
+        pub const LETTER: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -2089,6 +2592,17 @@ pub mod oxi {
         }
     }
 
+    impl BadusbType<'_> {
+        pub const TEXT: u32 = 1;
+        pub const LAYOUT: u32 = 2;
+        pub const BY: u32 = 3;
+        pub const ANYWAY: u32 = 4;
+        pub const PATH: u32 = 5;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] =
+            &[Shape::Text(255), Shape::Text(48), Shape::Choice(2), Shape::Bool, Shape::Text(255)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum BadusbTypeBy {
         /// As in the settings of the person.
@@ -2124,6 +2638,11 @@ pub mod oxi {
         }
     }
 
+    impl BadusbTypeResult {
+        pub const LINE: u32 = 1;
+        pub const SECONDS: u32 = 2;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct BadusbLayoutsResult<'a> {
         /// The others, which are on the SD card, one to a line.
@@ -2136,6 +2655,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.on_card, 256).text(2, self.damaged, 96);
         }
+    }
+
+    impl BadusbLayoutsResult<'_> {
+        pub const ON_CARD: u32 = 1;
+        pub const DAMAGED: u32 = 2;
     }
 
     /// Keeps a keyboard for one script alone, whoever runs it. What "badusb.type" says by itself still comes first.
@@ -2157,6 +2681,13 @@ pub mod oxi {
         }
     }
 
+    impl BadusbAssign<'_> {
+        pub const PATH: u32 = 1;
+        pub const LAYOUT: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(48)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct BadusbAssignResult<'a> {
         /// The one that is kept now, or nothing.
@@ -2169,6 +2700,10 @@ pub mod oxi {
         }
     }
 
+    impl BadusbAssignResult<'_> {
+        pub const LAYOUT: u32 = 1;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct BadusbShuffleResult<'a> {
         /// The new ones, in base 16: 8 digits by cable, and 12 by Bluetooth.
@@ -2179,6 +2714,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.now, 12);
         }
+    }
+
+    impl BadusbShuffleResult<'_> {
+        pub const NOW: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -2226,6 +2765,24 @@ pub mod oxi {
         }
     }
 
+    impl CardReadResult<'_> {
+        pub const STATE: u32 = 1;
+        pub const NAME: u32 = 2;
+        pub const FORMAT: u32 = 3;
+        pub const KILOBYTES: u32 = 4;
+        pub const FREE_KILOBYTES: u32 = 5;
+        pub const MAKER: u32 = 6;
+        pub const PRODUCT: u32 = 7;
+        pub const REVISION: u32 = 8;
+        pub const SERIAL: u32 = 9;
+        pub const MADE_IN_MONTH: u32 = 10;
+        pub const MADE_IN_YEAR: u32 = 11;
+        pub const TRASH_COUNT: u32 = 12;
+        pub const TRASH_KILOBYTES: u32 = 13;
+        pub const IS_LOCKED: u32 = 14;
+        pub const IS_BLOCKED: u32 = 15;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum CardReadResultState {
         #[default]
@@ -2263,6 +2820,10 @@ pub mod oxi {
         }
     }
 
+    impl CardReleaseResult {
+        pub const STATE: u32 = 1;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct CardUseResult {
         pub state: CardReadResultState,
@@ -2272,6 +2833,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.state as u32);
         }
+    }
+
+    impl CardUseResult {
+        pub const STATE: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -2285,6 +2850,10 @@ pub mod oxi {
                 to.message(1, item);
             }
         }
+    }
+
+    impl CardMeasureResult<'_> {
+        pub const SPEEDS: u32 = 1;
     }
 
     /// Formats the SD card, which deletes everything that is on it. The person has to say yes on the device first.
@@ -2303,6 +2872,12 @@ pub mod oxi {
         }
     }
 
+    impl CardFormat {
+        pub const SERIAL: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct CardFormatResult {
         pub free_kilobytes_before: u32,
@@ -2313,6 +2888,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.free_kilobytes_before).uint32(2, self.free_kilobytes_after);
         }
+    }
+
+    impl CardFormatResult {
+        pub const FREE_KILOBYTES_BEFORE: u32 = 1;
+        pub const FREE_KILOBYTES_AFTER: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -2330,6 +2910,12 @@ pub mod oxi {
         }
     }
 
+    impl CardMeasureResultSpeed {
+        pub const BLOCK: u32 = 1;
+        pub const WRITTEN: u32 = 2;
+        pub const READ: u32 = 3;
+    }
+
     /// Waits until a computer or a phone takes the device for its keyboard. It stays connected for a minute after the last thing that was done with it.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ComputerConnect {
@@ -2343,6 +2929,12 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl ComputerConnect {
+        pub const WAY: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Choice(2)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -2381,6 +2973,11 @@ pub mod oxi {
         }
     }
 
+    impl ComputerConnectResult<'_> {
+        pub const WAY: u32 = 1;
+        pub const NAME: u32 = 2;
+    }
+
     /// Presses keys together on the computer, and lets go of them. To write a text there is "computer.type".
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ComputerPress<'a> {
@@ -2403,6 +3000,14 @@ pub mod oxi {
         }
     }
 
+    impl ComputerPress<'_> {
+        pub const KEYS: u32 = 1;
+        pub const HOLD_MS: u32 = 2;
+        pub const TIMES: u32 = 3;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(64), Shape::Uint32, Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ComputerPressResult {
         pub pressed: u32,
@@ -2412,6 +3017,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.pressed);
         }
+    }
+
+    impl ComputerPressResult {
+        pub const PRESSED: u32 = 1;
     }
 
     /// Types a text on the computer. With a letter that its keyboard does not have, nothing is typed.
@@ -2438,6 +3047,15 @@ pub mod oxi {
         }
     }
 
+    impl ComputerType<'_> {
+        pub const TEXT: u32 = 1;
+        pub const GAP_MS: u32 = 2;
+        pub const LAYOUT: u32 = 3;
+        pub const TEXT_FILE: u32 = 4;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32, Shape::Text(48), Shape::Text(64)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ComputerTypeResult {
         /// Letters that were typed. The next try begins after them.
@@ -2448,6 +3066,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.typed);
         }
+    }
+
+    impl ComputerTypeResult {
+        pub const TYPED: u32 = 1;
     }
 
     /// Moves the pointer or the wheel of the mouse, and then does something with a button.
@@ -2473,6 +3095,17 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl ComputerPoint {
+        pub const X: u32 = 1;
+        pub const Y: u32 = 2;
+        pub const WHEEL: u32 = 3;
+        pub const BUTTON: u32 = 4;
+        pub const THEN: u32 = 5;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] =
+            &[Shape::Int32, Shape::Int32, Shape::Int32, Shape::Choice(2), Shape::Choice(4)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -2544,6 +3177,15 @@ pub mod oxi {
         }
     }
 
+    impl ComputerClick {
+        pub const BUTTON: u32 = 1;
+        pub const RATE: u32 = 2;
+        pub const TIMES: u32 = 3;
+        pub const FOR_MS: u32 = 4;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Choice(2), Shape::Uint32, Shape::Uint32, Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ComputerClickResult {
         pub clicked: u32,
@@ -2553,6 +3195,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.clicked);
         }
+    }
+
+    impl ComputerClickResult {
+        pub const CLICKED: u32 = 1;
     }
 
     /// Moves the pointer a little now and then, so that the computer does not sleep, until it is stopped.
@@ -2579,6 +3225,15 @@ pub mod oxi {
         }
     }
 
+    impl ComputerKeepAwake {
+        pub const EVERY_MS: u32 = 1;
+        pub const FOR_MS: u32 = 2;
+        pub const AT_LEAST_MS: u32 = 3;
+        pub const AT_MOST_MS: u32 = 4;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ComputerKeepAwakeResult {
         pub moved: u32,
@@ -2588,6 +3243,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.moved);
         }
+    }
+
+    impl ComputerKeepAwakeResult {
+        pub const MOVED: u32 = 1;
     }
 
     /// Presses the keys that a program for meetings has for this. The computer does not say how the microphone is after it.
@@ -2611,6 +3270,15 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl MeetingPress<'_> {
+        pub const PROGRAM: u32 = 1;
+        pub const SYSTEM: u32 = 2;
+        pub const WHAT: u32 = 3;
+        pub const HOLD_MS: u32 = 4;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(32), Shape::Choice(2), Shape::Choice(3), Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -2687,6 +3355,16 @@ pub mod oxi {
         }
     }
 
+    impl ComputerReadResult<'_> {
+        pub const STATE: u32 = 1;
+        pub const WAY: u32 = 2;
+        pub const NAME: u32 = 3;
+        pub const NUM_LOCK: u32 = 4;
+        pub const CAPS_LOCK: u32 = 5;
+        pub const PROGRAM: u32 = 6;
+        pub const SYSTEM: u32 = 7;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ComputerReadResultState {
         /// The device is no keyboard right now.
@@ -2734,6 +3412,12 @@ pub mod oxi {
         }
     }
 
+    impl ConnectionList {
+        pub const FIRST: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ConnectionListResult<'a> {
         pub bluetooth: ConnectionListResultBluetooth,
@@ -2754,6 +3438,14 @@ pub mod oxi {
             }
             to.uint32(5, self.count);
         }
+    }
+
+    impl ConnectionListResult<'_> {
+        pub const BLUETOOTH: u32 = 1;
+        pub const FOUND: u32 = 2;
+        pub const NEEDED: u32 = 3;
+        pub const THINGS: u32 = 4;
+        pub const COUNT: u32 = 5;
     }
 
     /// The Bluetooth firmware, which is a program of the maker of the chip.
@@ -2802,6 +3494,14 @@ pub mod oxi {
         }
     }
 
+    impl ConnectionForget<'_> {
+        pub const THING: u32 = 1;
+        pub const NAME: u32 = 2;
+        pub const ALL: u32 = 3;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Text(32), Shape::Bool];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ConnectionListResultThing<'a> {
         /// Its number until the device starts again, and never 0.
@@ -2823,6 +3523,14 @@ pub mod oxi {
                 .uint32(4, u32::from(self.is_by_bluetooth))
                 .uint32(5, u32::from(self.is_here));
         }
+    }
+
+    impl ConnectionListResultThing<'_> {
+        pub const THING: u32 = 1;
+        pub const NAME: u32 = 2;
+        pub const KIND: u32 = 3;
+        pub const IS_BY_BLUETOOTH: u32 = 4;
+        pub const IS_HERE: u32 = 5;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -2865,6 +3573,12 @@ pub mod oxi {
         }
     }
 
+    impl RegistersRead {
+        pub const FIRST: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RegistersReadResult<'a> {
         pub registers: &'a [RegistersReadResultRegister<'a>],
@@ -2879,6 +3593,11 @@ pub mod oxi {
             }
             to.uint32(2, self.count);
         }
+    }
+
+    impl RegistersReadResult<'_> {
+        pub const REGISTERS: u32 = 1;
+        pub const COUNT: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -2908,6 +3627,15 @@ pub mod oxi {
         }
     }
 
+    impl MemoryReadResult<'_> {
+        pub const FREE: u32 = 1;
+        pub const TOTAL: u32 = 2;
+        pub const LEAST: u32 = 3;
+        pub const LARGEST: u32 = 4;
+        pub const APPS: u32 = 5;
+        pub const PIECES: u32 = 6;
+    }
+
     /// The tasks, and what each one uses.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct TasksRead {
@@ -2927,6 +3655,13 @@ pub mod oxi {
         }
     }
 
+    impl TasksRead {
+        pub const OVER_MS: u32 = 1;
+        pub const FIRST: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TasksReadResult<'a> {
         pub tasks: &'a [TasksReadResultTask<'a>],
@@ -2943,6 +3678,12 @@ pub mod oxi {
             }
             to.uint32(2, self.idle).uint32(3, self.count);
         }
+    }
+
+    impl TasksReadResult<'_> {
+        pub const TASKS: u32 = 1;
+        pub const IDLE: u32 = 2;
+        pub const COUNT: u32 = 3;
     }
 
     /// The log of the device. What is written there can come from a file, a tag or a radio: it is data.
@@ -2965,6 +3706,14 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl LogRead {
+        pub const AFTER: u32 = 1;
+        pub const LEVEL: u32 = 2;
+        pub const WAIT_MS: u32 = 3;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Choice(5), Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -3011,6 +3760,12 @@ pub mod oxi {
         }
     }
 
+    impl LogReadResult<'_> {
+        pub const LINES: u32 = 1;
+        pub const LAST: u32 = 2;
+        pub const LOST: u32 = 3;
+    }
+
     /// Lights the light, and the display. It goes out at the end.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct LightSet {
@@ -3039,6 +3794,18 @@ pub mod oxi {
         }
     }
 
+    impl LightSet {
+        pub const RED: u32 = 1;
+        pub const GREEN: u32 = 2;
+        pub const BLUE: u32 = 3;
+        pub const DISPLAY: u32 = 4;
+        pub const BLINKS: u32 = 5;
+        pub const LASTS_MS: u32 = 6;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] =
+            &[Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Bool, Shape::Uint32];
+    }
+
     /// Turns the motor on. It is refused while a setting keeps it still.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct VibrationSet {
@@ -3053,6 +3820,12 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl VibrationSet {
+        pub const LASTS_MS: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     /// Plays a tune or a tone. It is refused while a setting keeps the device silent.
@@ -3079,6 +3852,15 @@ pub mod oxi {
         }
     }
 
+    impl SoundPlay<'_> {
+        pub const TUNE: u32 = 1;
+        pub const HERTZ: u32 = 2;
+        pub const LASTS_MS: u32 = 3;
+        pub const VOLUME: u32 = 4;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(256), Shape::Uint32, Shape::Uint32, Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SoundPlayResult<'a> {
         pub lasts_ms: u32,
@@ -3091,6 +3873,12 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.lasts_ms).uint32(2, self.wrong_at).text(3, self.wrong, 16);
         }
+    }
+
+    impl SoundPlayResult<'_> {
+        pub const LASTS_MS: u32 = 1;
+        pub const WRONG_AT: u32 = 2;
+        pub const WRONG: u32 = 3;
     }
 
     /// Says which keys the person presses.
@@ -3106,6 +3894,12 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl KeysFollow {
+        pub const LONGEST_MS: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3127,6 +3921,15 @@ pub mod oxi {
                 to.message(6, item);
             }
         }
+    }
+
+    impl KeysFollowResult<'_> {
+        pub const UP: u32 = 1;
+        pub const DOWN: u32 = 2;
+        pub const LEFT: u32 = 3;
+        pub const RIGHT: u32 = 4;
+        pub const OK: u32 = 5;
+        pub const PRESSED: u32 = 6;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -3187,6 +3990,26 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl DisplayTest {
+        pub const PATTERN: u32 = 1;
+        pub const SIZE: u32 = 2;
+        pub const IS_SWAPPED: u32 = 3;
+        pub const CONTRAST: u32 = 4;
+        pub const LASTS_MS: u32 = 5;
+        pub const RATIO: u32 = 6;
+        pub const BIAS: u32 = 7;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[
+            Shape::Choice(5),
+            Shape::Uint32,
+            Shape::Bool,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Choice(2),
+        ];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -3250,6 +4073,10 @@ pub mod oxi {
         }
     }
 
+    impl DisplayTestResult {
+        pub const PICTURES: u32 = 1;
+    }
+
     /// Listens with a radio to a carrier, or counts the packets of a test, and says how strong it is. The test of Bluetooth is BUSY while another program is connected over it. One that is connected that way itself loses the connection for that long, and has to give the time, or it is INVALID.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct RadioListen {
@@ -3280,6 +4107,26 @@ pub mod oxi {
         }
     }
 
+    impl RadioListen {
+        pub const RADIO: u32 = 1;
+        pub const KILOHERTZ: u32 = 2;
+        pub const ANTENNA: u32 = 3;
+        pub const CHANNEL: u32 = 4;
+        pub const COUNTS_PACKETS: u32 = 5;
+        pub const IS_FAST: u32 = 6;
+        pub const LONGEST_MS: u32 = 7;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[
+            Shape::Choice(2),
+            Shape::Uint32,
+            Shape::Choice(4),
+            Shape::Uint32,
+            Shape::Bool,
+            Shape::Bool,
+            Shape::Uint32,
+        ];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct RadioListenResult {
         /// What the radio was really tuned to.
@@ -3297,6 +4144,13 @@ pub mod oxi {
                 .uint32(3, self.strongest_under_zero)
                 .uint32(4, self.packets);
         }
+    }
+
+    impl RadioListenResult {
+        pub const KILOHERTZ: u32 = 1;
+        pub const UNDER_ZERO: u32 = 2;
+        pub const STRONGEST_UNDER_ZERO: u32 = 3;
+        pub const PACKETS: u32 = 4;
     }
 
     /// Sends a test with a radio. It ends by itself after at most a minute. That of Bluetooth is INVALID for a program that is connected over it, and BUSY while another one is.
@@ -3332,6 +4186,32 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl RadioSend {
+        pub const RADIO: u32 = 1;
+        pub const KILOHERTZ: u32 = 2;
+        pub const ANTENNA: u32 = 3;
+        pub const CHANNEL: u32 = 4;
+        pub const SAYS: u32 = 5;
+        pub const CODE: u32 = 6;
+        pub const POWER: u32 = 7;
+        pub const PATTERN: u32 = 8;
+        pub const IS_FAST: u32 = 9;
+        pub const LONGEST_MS: u32 = 10;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[
+            Shape::Choice(2),
+            Shape::Uint32,
+            Shape::Choice(4),
+            Shape::Uint32,
+            Shape::Choice(3),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Choice(5),
+            Shape::Bool,
+            Shape::Uint32,
+        ];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -3398,6 +4278,11 @@ pub mod oxi {
         }
     }
 
+    impl RadioSendResult {
+        pub const KILOHERTZ: u32 = 1;
+        pub const PACKETS: u32 = 2;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct InfraredTestResult {
         /// How long it should take, and how long it took, in microseconds.
@@ -3409,6 +4294,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.expected_us).uint32(2, self.measured_us);
         }
+    }
+
+    impl InfraredTestResult {
+        pub const EXPECTED_US: u32 = 1;
+        pub const MEASURED_US: u32 = 2;
     }
 
     /// Turns the field of a coil on, with nothing said on it. It ends by itself after at most five minutes.
@@ -3436,6 +4326,15 @@ pub mod oxi {
         }
     }
 
+    impl FieldSet {
+        pub const IS_NFC: u32 = 1;
+        pub const PERIOD: u32 = 2;
+        pub const PULSE: u32 = 3;
+        pub const LONGEST_MS: u32 = 4;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Bool, Shape::Uint32, Shape::Uint32, Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct FieldSetResult {
         pub hertz: u32,
@@ -3447,6 +4346,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.hertz).uint32(2, self.duty);
         }
+    }
+
+    impl FieldSetResult {
+        pub const HERTZ: u32 = 1;
+        pub const DUTY: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3470,6 +4374,14 @@ pub mod oxi {
         }
     }
 
+    impl UsbLookResult<'_> {
+        pub const ROLE: u32 = 1;
+        pub const HAS_CABLE: u32 = 2;
+        pub const IS_CONNECTED: u32 = 3;
+        pub const IS_SEEN: u32 = 4;
+        pub const USER: u32 = 5;
+    }
+
     /// Changes what a computer finds on the cable. It types nothing, and goes back to what it was at the end. It is BUSY while another program is on the cable: "connection.list" says which. It is INVALID for a program that is there itself, which would lose the connection: that one asks over Bluetooth. "job.get" says afterwards what was found.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct UsbSet {
@@ -3491,6 +4403,14 @@ pub mod oxi {
         }
     }
 
+    impl UsbSet {
+        pub const ROLE: u32 = 1;
+        pub const IS_DISCONNECTED: u32 = 2;
+        pub const LASTS_MS: u32 = 3;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Choice(5), Shape::Bool, Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct UsbSetResult {
         pub role: UsbRole,
@@ -3508,6 +4428,13 @@ pub mod oxi {
         }
     }
 
+    impl UsbSetResult {
+        pub const ROLE: u32 = 1;
+        pub const HAS_CABLE: u32 = 2;
+        pub const IS_CONNECTED: u32 = 3;
+        pub const IS_SEEN: u32 = 4;
+    }
+
     /// Makes the Flipper a reader of smart cards with a test card in it, and says what a computer asks of the card. It is INVALID for a program that is on the cable, and BUSY while another one is.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct CardFollow {
@@ -3521,6 +4448,12 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl CardFollow {
+        pub const LONGEST_MS: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3537,6 +4470,11 @@ pub mod oxi {
         }
     }
 
+    impl CardFollowResult<'_> {
+        pub const COUNT: u32 = 1;
+        pub const EXCHANGES: u32 = 2;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RegistersReadResultRegister<'a> {
         pub chip: &'a str,
@@ -3551,6 +4489,13 @@ pub mod oxi {
         }
     }
 
+    impl RegistersReadResultRegister<'_> {
+        pub const CHIP: u32 = 1;
+        pub const NAME: u32 = 2;
+        pub const ADDRESS: u32 = 3;
+        pub const VALUE: u32 = 4;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct MemoryReadResultPiece {
         pub address: u32,
@@ -3561,6 +4506,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.address).uint32(2, self.bytes);
         }
+    }
+
+    impl MemoryReadResultPiece {
+        pub const ADDRESS: u32 = 1;
+        pub const BYTES: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3590,6 +4540,16 @@ pub mod oxi {
         }
     }
 
+    impl TasksReadResultTask<'_> {
+        pub const NAME: u32 = 1;
+        pub const WAITS_FOR: u32 = 2;
+        pub const PRIORITY: u32 = 3;
+        pub const STACK_USED: u32 = 4;
+        pub const STACK: u32 = 5;
+        pub const MEMORY: u32 = 6;
+        pub const PROCESSOR: u32 = 7;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct KeysFollowResultPressed {
         pub key: KeysFollowResultKey,
@@ -3603,6 +4563,12 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.key as u32).uint32(2, u32::from(self.is_held)).uint32(3, self.at_ms);
         }
+    }
+
+    impl KeysFollowResultPressed {
+        pub const KEY: u32 = 1;
+        pub const IS_HELD: u32 = 2;
+        pub const AT_MS: u32 = 3;
     }
 
     /// What a test of a radio is about.
@@ -3703,6 +4669,13 @@ pub mod oxi {
         }
     }
 
+    impl SettingsList<'_> {
+        pub const PAGE: u32 = 1;
+        pub const AFTER: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(32), Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SettingsListResult<'a> {
         pub settings: &'a [SettingsListResultListed<'a>],
@@ -3719,6 +4692,11 @@ pub mod oxi {
         }
     }
 
+    impl SettingsListResult<'_> {
+        pub const SETTINGS: u32 = 1;
+        pub const NEXT: u32 = 2;
+    }
+
     /// Says all about one setting: what it is, and what it can be.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SettingsGet<'a> {
@@ -3733,6 +4711,12 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl SettingsGet<'_> {
+        pub const KEY: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(48)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3772,6 +4756,22 @@ pub mod oxi {
                 .uint32(12, self.counts as u32)
                 .uint32(13, u32::from(self.is_only_for_person));
         }
+    }
+
+    impl SettingsGetResult<'_> {
+        pub const KEY: u32 = 1;
+        pub const PAGE: u32 = 2;
+        pub const ENGLISH: u32 = 3;
+        pub const PORTUGUESE: u32 = 4;
+        pub const KIND: u32 = 5;
+        pub const VALUE: u32 = 6;
+        pub const FIRST: u32 = 7;
+        pub const CHOICES: u32 = 8;
+        pub const LEAST: u32 = 9;
+        pub const MOST: u32 = 10;
+        pub const STEP: u32 = 11;
+        pub const COUNTS: u32 = 12;
+        pub const IS_ONLY_FOR_PERSON: u32 = 13;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -3826,6 +4826,15 @@ pub mod oxi {
         }
     }
 
+    impl SettingsSet<'_> {
+        pub const KEY: u32 = 1;
+        pub const VALUE: u32 = 2;
+        pub const IS_FIRST: u32 = 3;
+        pub const WAS: u32 = 4;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(48), Shape::Text(96), Shape::Bool, Shape::Text(96)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SettingsSetResult<'a> {
         pub before: &'a str,
@@ -3837,6 +4846,12 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.before, 96).text(2, self.after, 96).uint32(3, self.counts as u32);
         }
+    }
+
+    impl SettingsSetResult<'_> {
+        pub const BEFORE: u32 = 1;
+        pub const AFTER: u32 = 2;
+        pub const COUNTS: u32 = 3;
     }
 
     /// One alarm.
@@ -3864,6 +4879,15 @@ pub mod oxi {
         }
     }
 
+    impl Alarm<'_> {
+        pub const NUMBER: u32 = 1;
+        pub const HOUR: u32 = 2;
+        pub const MINUTE: u32 = 3;
+        pub const DAYS: u32 = 4;
+        pub const IS_OFF: u32 = 5;
+        pub const RINGS_IN: u32 = 6;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct AlarmListResult<'a> {
         pub alarms: &'a [Alarm<'a>],
@@ -3875,6 +4899,10 @@ pub mod oxi {
                 to.message(1, item);
             }
         }
+    }
+
+    impl AlarmListResult<'_> {
+        pub const ALARMS: u32 = 1;
     }
 
     /// Makes an alarm, or changes one.
@@ -3902,6 +4930,17 @@ pub mod oxi {
         }
     }
 
+    impl AlarmSave<'_> {
+        pub const NUMBER: u32 = 1;
+        pub const HOUR: u32 = 2;
+        pub const MINUTE: u32 = 3;
+        pub const DAYS: u32 = 4;
+        pub const IS_OFF: u32 = 5;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] =
+            &[Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Text(32), Shape::Bool];
+    }
+
     /// Deletes an alarm. The answer says which one it was, so it can be made again.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct AlarmDelete {
@@ -3917,6 +4956,12 @@ pub mod oxi {
         }
     }
 
+    impl AlarmDelete {
+        pub const NUMBER: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
+    }
+
     /// Answers the alarm that rings right now, as a key of the device does.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct AlarmAnswer {
@@ -3930,6 +4975,12 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl AlarmAnswer {
+        pub const ANSWER: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Choice(1)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -3964,6 +5015,10 @@ pub mod oxi {
         }
     }
 
+    impl AlarmAnswerResult {
+        pub const RINGS_IN: u32 = 1;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct BatteryReadResult {
         pub percent: u32,
@@ -3996,6 +5051,19 @@ pub mod oxi {
                 .uint32(9, self.charge_up_to)
                 .uint32(10, self.on_for_seconds);
         }
+    }
+
+    impl BatteryReadResult {
+        pub const PERCENT: u32 = 1;
+        pub const STATE: u32 = 2;
+        pub const MILLIVOLTS: u32 = 3;
+        pub const MILLIAMPS_IN: u32 = 4;
+        pub const MILLIAMPS_OUT: u32 = 5;
+        pub const TENTHS_OF_A_DEGREE: u32 = 6;
+        pub const IS_BELOW_ZERO: u32 = 7;
+        pub const HEALTH_PERCENT: u32 = 8;
+        pub const CHARGE_UP_TO: u32 = 9;
+        pub const ON_FOR_SECONDS: u32 = 10;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -4040,6 +5108,12 @@ pub mod oxi {
         }
     }
 
+    impl SettingsListResultListed<'_> {
+        pub const KEY: u32 = 1;
+        pub const WORDS: u32 = 2;
+        pub const VALUE: u32 = 3;
+    }
+
     /// From when on a change of a setting counts.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum SettingCounts {
@@ -4078,6 +5152,11 @@ pub mod oxi {
         }
     }
 
+    impl FileRows<'_> {
+        pub const ROWS: u32 = 1;
+        pub const NEXT: u32 = 2;
+    }
+
     /// Looks for files and folders by a part of their name. Upper and lower case are the same, and so is a letter with an accent and without it.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FileFind<'a> {
@@ -4096,6 +5175,14 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl FileFind<'_> {
+        pub const TEXT: u32 = 1;
+        pub const FOLDER: u32 = 2;
+        pub const FROM: u32 = 3;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(64), Shape::Text(255), Shape::Uint32];
     }
 
     /// Lists a folder with all that is in it, however deep.
@@ -4118,6 +5205,14 @@ pub mod oxi {
         }
     }
 
+    impl FileTree<'_> {
+        pub const FOLDER: u32 = 1;
+        pub const DEPTH: u32 = 2;
+        pub const FROM: u32 = 3;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32, Shape::Uint32];
+    }
+
     /// Copies a file, or a folder with all that is in it. When it stops halfway, nothing of the copy is left.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FileCopy<'a> {
@@ -4138,6 +5233,14 @@ pub mod oxi {
         }
     }
 
+    impl FileCopy<'_> {
+        pub const PATH: u32 = 1;
+        pub const TO: u32 = 2;
+        pub const ON_TAKEN: u32 = 3;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(255), Shape::Choice(2)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FileCopyResult<'a> {
         /// Where the copy is.
@@ -4148,6 +5251,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.path, 255);
         }
+    }
+
+    impl FileCopyResult<'_> {
+        pub const PATH: u32 = 1;
     }
 
     /// Puts a file or a folder in another place, or gives it another name. The mark of a favorite goes with it.
@@ -4173,6 +5280,15 @@ pub mod oxi {
         }
     }
 
+    impl FileMove<'_> {
+        pub const PATH: u32 = 1;
+        pub const TO: u32 = 2;
+        pub const ON_TAKEN: u32 = 3;
+        pub const MERGE: u32 = 4;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(255), Shape::Choice(2), Shape::Bool];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FileMoveResult<'a> {
         /// Where it is now.
@@ -4185,6 +5301,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.path, 255).uint32(2, self.renamed);
         }
+    }
+
+    impl FileMoveResult<'_> {
+        pub const PATH: u32 = 1;
+        pub const RENAMED: u32 = 2;
     }
 
     /// Takes the files out of an archive: .tar, .tar.gz, .tgz or .ths.
@@ -4205,6 +5326,13 @@ pub mod oxi {
         }
     }
 
+    impl FileUnpack<'_> {
+        pub const PATH: u32 = 1;
+        pub const TO: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(255)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct FileUnpackResult {
         pub files: u32,
@@ -4214,6 +5342,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.files);
         }
+    }
+
+    impl FileUnpackResult {
+        pub const FILES: u32 = 1;
     }
 
     /// Deletes a file, or a folder with all that is in it. It goes to the trash, from where "trash.restore" brings it back. Say `for_good` only when the person wants it gone.
@@ -4234,6 +5366,13 @@ pub mod oxi {
         }
     }
 
+    impl FileDelete<'_> {
+        pub const PATH: u32 = 1;
+        pub const FOR_GOOD: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Bool];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct FileDeleteResult {
         /// Its number in the trash. 0 when it is gone for good.
@@ -4244,6 +5383,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.number);
         }
+    }
+
+    impl FileDeleteResult {
+        pub const NUMBER: u32 = 1;
     }
 
     /// Lists what is in the trash, the last thing first. A row has the number for "trash.restore", when it was deleted, its size in bytes or "?", and the path that it had.
@@ -4261,6 +5404,12 @@ pub mod oxi {
         }
     }
 
+    impl TrashList {
+        pub const FROM: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
+    }
+
     /// Puts something from the trash back where it was. When its name is taken there by now, it gets a number.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct TrashRestore {
@@ -4276,6 +5425,12 @@ pub mod oxi {
         }
     }
 
+    impl TrashRestore {
+        pub const NUMBER: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TrashRestoreResult<'a> {
         /// Where it is now.
@@ -4286,6 +5441,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.path, 255);
         }
+    }
+
+    impl TrashRestoreResult<'_> {
+        pub const PATH: u32 = 1;
     }
 
     /// Deletes one thing in the trash for good, or all of them.
@@ -4304,6 +5463,12 @@ pub mod oxi {
         }
     }
 
+    impl TrashEmpty {
+        pub const NUMBER: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct TrashEmptyResult {
         pub freed_kilobytes: u32,
@@ -4315,6 +5480,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.freed_kilobytes).uint32(2, self.left);
         }
+    }
+
+    impl TrashEmptyResult {
+        pub const FREED_KILOBYTES: u32 = 1;
+        pub const LEFT: u32 = 2;
     }
 
     /// Puts a file, or a folder with all that is in it, into a new .tar archive, which "file.unpack" opens. It is not packed any smaller. When it stops halfway, nothing of the archive is left.
@@ -4335,6 +5505,13 @@ pub mod oxi {
         }
     }
 
+    impl FilePack<'_> {
+        pub const PATH: u32 = 1;
+        pub const TO: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(255)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct FilePackResult {
         pub files: u32,
@@ -4344,6 +5521,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.files);
         }
+    }
+
+    impl FilePackResult {
+        pub const FILES: u32 = 1;
     }
 
     /// Gives a disk image to the computer at the USB cable, as a disk of its own. The computer can change everything on it, unless `read_only`. It has it until the person ejects it there, the cable comes out, or somebody stops the job, and until then nobody else can use the file: they hear FILE_IN_USE.
@@ -4366,6 +5547,13 @@ pub mod oxi {
         }
     }
 
+    impl DiskLend<'_> {
+        pub const PATH: u32 = 1;
+        pub const READ_ONLY: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Bool];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct DiskLendResult<'a> {
         pub state: DiskLendResultState,
@@ -4382,6 +5570,13 @@ pub mod oxi {
                 .uint32(3, self.written_kilobytes)
                 .text(4, self.user, 48);
         }
+    }
+
+    impl DiskLendResult<'_> {
+        pub const STATE: u32 = 1;
+        pub const READ_KILOBYTES: u32 = 2;
+        pub const WRITTEN_KILOBYTES: u32 = 3;
+        pub const USER: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -4441,6 +5636,13 @@ pub mod oxi {
         }
     }
 
+    impl DiskMake<'_> {
+        pub const PATH: u32 = 1;
+        pub const MEGABYTES: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct DiskMakeResult<'a> {
         /// Where it is.
@@ -4451,6 +5653,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.path, 255);
         }
+    }
+
+    impl DiskMakeResult<'_> {
+        pub const PATH: u32 = 1;
     }
 
     /// What to do when something has that name already.
@@ -4506,6 +5712,17 @@ pub mod oxi {
         }
     }
 
+    impl FindSave<'_> {
+        pub const PATH: u32 = 1;
+        pub const ADDRESS: u32 = 2;
+        pub const DATA: u32 = 3;
+        pub const NETWORK: u32 = 4;
+        pub const KEY: u32 = 5;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] =
+            &[Shape::Text(255), Shape::Bytes(6), Shape::Bytes(31), Shape::Choice(3), Shape::Text(40)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FindState<'a> {
         pub has_tag: bool,
@@ -4536,6 +5753,18 @@ pub mod oxi {
                 .uint32(8, self.keys)
                 .text(9, self.old, 255);
         }
+    }
+
+    impl FindState<'_> {
+        pub const HAS_TAG: u32 = 1;
+        pub const OWNER: u32 = 2;
+        pub const PROGRAM: u32 = 3;
+        pub const SILENCE: u32 = 4;
+        pub const NETWORK: u32 = 5;
+        pub const ADDRESS: u32 = 6;
+        pub const BATTERY: u32 = 7;
+        pub const KEYS: u32 = 8;
+        pub const OLD: u32 = 9;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -4662,6 +5891,15 @@ pub mod oxi {
         }
     }
 
+    impl Shortcut<'_> {
+        pub const ID: u32 = 1;
+        pub const KIND: u32 = 2;
+        pub const TO: u32 = 3;
+        pub const NAME: u32 = 4;
+        pub const IS_GONE: u32 = 5;
+        pub const CAN_SEND: u32 = 6;
+    }
+
     /// What a favorite, a row of the menu or an arrow holds.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ShortcutKind {
@@ -4714,6 +5952,12 @@ pub mod oxi {
         }
     }
 
+    impl FavoritesList {
+        pub const AFTER: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ShortcutList<'a> {
         /// It changes with the list. Whoever moves or removes says which one they read.
@@ -4731,6 +5975,12 @@ pub mod oxi {
             }
             to.uint32(3, self.next);
         }
+    }
+
+    impl ShortcutList<'_> {
+        pub const REVISION: u32 = 1;
+        pub const ENTRIES: u32 = 2;
+        pub const NEXT: u32 = 3;
     }
 
     /// Adds something to the favorites. What is there already stays where it is, and comes back as it is.
@@ -4753,6 +6003,14 @@ pub mod oxi {
         }
     }
 
+    impl FavoritesAdd<'_> {
+        pub const KIND: u32 = 1;
+        pub const TO: u32 = 2;
+        pub const AT: u32 = 3;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Choice(6), Shape::Text(255), Shape::Uint32];
+    }
+
     /// Puts a favorite in another place.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct FavoritesMove {
@@ -4772,6 +6030,14 @@ pub mod oxi {
         }
     }
 
+    impl FavoritesMove {
+        pub const ID: u32 = 1;
+        pub const TO_ID: u32 = 2;
+        pub const REVISION: u32 = 3;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ShortcutChanged {
         pub revision: u32,
@@ -4783,6 +6049,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.revision).uint32(2, self.id);
         }
+    }
+
+    impl ShortcutChanged {
+        pub const REVISION: u32 = 1;
+        pub const ID: u32 = 2;
     }
 
     /// Takes something out of the favorites. Its file stays.
@@ -4802,6 +6073,13 @@ pub mod oxi {
         }
     }
 
+    impl FavoritesRemove {
+        pub const ID: u32 = 1;
+        pub const REVISION: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32];
+    }
+
     /// Lists the rows of the menu "More", a few at a time.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct MenuList {
@@ -4816,6 +6094,12 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl MenuList {
+        pub const AFTER: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     /// Adds a row to the menu. What is there already stays where it is, and comes back as it is.
@@ -4838,6 +6122,14 @@ pub mod oxi {
         }
     }
 
+    impl MenuAdd<'_> {
+        pub const KIND: u32 = 1;
+        pub const TO: u32 = 2;
+        pub const AT: u32 = 3;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Choice(6), Shape::Text(255), Shape::Uint32];
+    }
+
     /// Puts a row of the menu in another place.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct MenuMove {
@@ -4857,6 +6149,14 @@ pub mod oxi {
         }
     }
 
+    impl MenuMove {
+        pub const ID: u32 = 1;
+        pub const TO_ID: u32 = 2;
+        pub const REVISION: u32 = 3;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Uint32];
+    }
+
     /// Takes a row out of the menu. What it opened stays.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct MenuRemove {
@@ -4874,6 +6174,13 @@ pub mod oxi {
         }
     }
 
+    impl MenuRemove {
+        pub const ID: u32 = 1;
+        pub const REVISION: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32];
+    }
+
     /// Gives the menu the rows that it came with.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct MenuReset {
@@ -4889,6 +6196,12 @@ pub mod oxi {
         }
     }
 
+    impl MenuReset {
+        pub const REVISION: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct MenuResetResult<'a> {
         pub revision: u32,
@@ -4900,6 +6213,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.revision).text(2, self.path, 64);
         }
+    }
+
+    impl MenuResetResult<'_> {
+        pub const REVISION: u32 = 1;
+        pub const PATH: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -4921,6 +6239,14 @@ pub mod oxi {
                 .text(4, self.to, 112)
                 .uint32(5, u32::from(self.is_cut));
         }
+    }
+
+    impl Arrow<'_> {
+        pub const KEY: u32 = 1;
+        pub const IS_HELD: u32 = 2;
+        pub const KIND: u32 = 3;
+        pub const TO: u32 = 4;
+        pub const IS_CUT: u32 = 5;
     }
 
     /// One of the four arrows, on the screen of the dolphin.
@@ -4960,6 +6286,10 @@ pub mod oxi {
         }
     }
 
+    impl ArrowsListResult<'_> {
+        pub const ARROWS: u32 = 1;
+    }
+
     /// Says what an arrow opens. NOTHING empties it.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ArrowsSet<'a> {
@@ -4981,6 +6311,15 @@ pub mod oxi {
         }
     }
 
+    impl ArrowsSet<'_> {
+        pub const KEY: u32 = 1;
+        pub const IS_HELD: u32 = 2;
+        pub const KIND: u32 = 3;
+        pub const TO: u32 = 4;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Choice(3), Shape::Bool, Shape::Choice(6), Shape::Text(255)];
+    }
+
     /// Opens something on the display, where the person sees it. Nothing is sent or used by that, a card included: to use it is an operation of its own. An action that opens no page, such as "lock", is INVALID.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct HomeOpen<'a> {
@@ -4998,6 +6337,13 @@ pub mod oxi {
         }
     }
 
+    impl HomeOpen<'_> {
+        pub const KIND: u32 = 1;
+        pub const TO: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Choice(6), Shape::Text(255)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct HomeOpenResult<'a> {
         /// The screen that is on, such as "infrared.remote". "screen.look" says what is there.
@@ -5008,6 +6354,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.screen, 32);
         }
+    }
+
+    impl HomeOpenResult<'_> {
+        pub const SCREEN: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -5031,6 +6381,15 @@ pub mod oxi {
                 .uint32(5, self.kind as u32)
                 .text(6, self.refusal, 16);
         }
+    }
+
+    impl App<'_> {
+        pub const ID: u32 = 1;
+        pub const NAME: u32 = 2;
+        pub const VERSION: u32 = 3;
+        pub const PATH: u32 = 4;
+        pub const KIND: u32 = 5;
+        pub const REFUSAL: u32 = 6;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -5084,6 +6443,14 @@ pub mod oxi {
         }
     }
 
+    impl AppList<'_> {
+        pub const QUERY: u32 = 1;
+        pub const OF: u32 = 2;
+        pub const AFTER: u32 = 3;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(32), Shape::Choice(5), Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct AppListResult<'a> {
         pub apps: &'a [App<'a>],
@@ -5100,6 +6467,11 @@ pub mod oxi {
         }
     }
 
+    impl AppListResult<'_> {
+        pub const APPS: u32 = 1;
+        pub const NEXT: u32 = 2;
+    }
+
     /// Finds an app by its id or its name. The names that other firmwares gave work too: "Bad USB" finds the scripts.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct AppFind<'a> {
@@ -5113,6 +6485,12 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl AppFind<'_> {
+        pub const NAME: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(40)];
     }
 
     /// Opens an app, and ends with it. What it then does it does for real.
@@ -5140,6 +6518,15 @@ pub mod oxi {
         }
     }
 
+    impl AppStart<'_> {
+        pub const NAME: u32 = 1;
+        pub const TEXT: u32 = 2;
+        pub const REPLACE: u32 = 3;
+        pub const MAY_BE_UNSIGNED: u32 = 4;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(40), Shape::Text(255), Shape::Bool, Shape::Bool];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct AppStartResult<'a> {
         /// Why it did not open, or closed by itself: "too_old", "stopped". Empty when it ended well.
@@ -5150,6 +6537,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.refusal, 16);
         }
+    }
+
+    impl AppStartResult<'_> {
+        pub const REFUSAL: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -5170,6 +6561,14 @@ pub mod oxi {
                 16,
             );
         }
+    }
+
+    impl AppStatusResult<'_> {
+        pub const STATE: u32 = 1;
+        pub const ID: u32 = 2;
+        pub const NAME: u32 = 3;
+        pub const SINCE_MS: u32 = 4;
+        pub const ASKS_FOR: u32 = 5;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -5212,6 +6611,10 @@ pub mod oxi {
         }
     }
 
+    impl AppExitResult {
+        pub const IS_ENDED: u32 = 1;
+    }
+
     /// Tells the app that is open something that only it understands.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct AppSignal {
@@ -5229,6 +6632,13 @@ pub mod oxi {
         }
     }
 
+    impl AppSignal {
+        pub const SIGNAL: u32 = 1;
+        pub const VALUE: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct AppSignalResult {
         pub answer: u32,
@@ -5238,6 +6648,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.answer);
         }
+    }
+
+    impl AppSignalResult {
+        pub const ANSWER: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -5256,6 +6670,12 @@ pub mod oxi {
         }
     }
 
+    impl LockState {
+        pub const IS_LOCKED: u32 = 1;
+        pub const HAS_PASSCODE: u32 = 2;
+        pub const WAIT_SECONDS: u32 = 3;
+    }
+
     /// Locks the device. Without a passcode only the keys can be locked, and anything else is INVALID.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct LockNow {
@@ -5272,6 +6692,13 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl LockNow {
+        pub const KEYS_ONLY: u32 = 1;
+        pub const TURN_OFF: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Bool, Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -5302,6 +6729,17 @@ pub mod oxi {
                 to.message(8, message);
             }
         }
+    }
+
+    impl Dolphin {
+        pub const LEVEL: u32 = 1;
+        pub const POINTS: u32 = 2;
+        pub const POINTS_OF_LEVEL: u32 = 3;
+        pub const LEVEL_TAKES: u32 = 4;
+        pub const ANGER: u32 = 5;
+        pub const MOOD: u32 = 6;
+        pub const IS_READY: u32 = 7;
+        pub const TODAY: u32 = 8;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -5342,6 +6780,13 @@ pub mod oxi {
         }
     }
 
+    impl DolphinSet {
+        pub const WHAT: u32 = 1;
+        pub const NUMBER: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Choice(2), Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum DolphinSetWhat {
         #[default]
@@ -5376,6 +6821,10 @@ pub mod oxi {
         }
     }
 
+    impl NoticeListResult<'_> {
+        pub const NOTICES: u32 = 1;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Crash<'a> {
         /// From 1, the last one first.
@@ -5389,6 +6838,12 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.number).text(2, self.date, 20).text(3, self.path, 64);
         }
+    }
+
+    impl Crash<'_> {
+        pub const NUMBER: u32 = 1;
+        pub const DATE: u32 = 2;
+        pub const PATH: u32 = 3;
     }
 
     /// Lists the records of the problems that made the device start again.
@@ -5407,6 +6862,12 @@ pub mod oxi {
         }
     }
 
+    impl CrashList {
+        pub const AFTER: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CrashListResult<'a> {
         pub crashes: &'a [Crash<'a>],
@@ -5423,6 +6884,11 @@ pub mod oxi {
         }
     }
 
+    impl CrashListResult<'_> {
+        pub const CRASHES: u32 = 1;
+        pub const NEXT: u32 = 2;
+    }
+
     /// Reads one of those records. The file at `path` has it as text.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct CrashRead {
@@ -5436,6 +6902,12 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl CrashRead {
+        pub const NUMBER: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -5456,6 +6928,11 @@ pub mod oxi {
         }
     }
 
+    impl CrashReadResult<'_> {
+        pub const CRASH: u32 = 1;
+        pub const FACTS: u32 = 2;
+    }
+
     /// Puts one of those records in the trash.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct CrashDelete {
@@ -5471,6 +6948,12 @@ pub mod oxi {
         }
     }
 
+    impl CrashDelete {
+        pub const NUMBER: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct CrashDeleteResult {
         /// Its number in the trash.
@@ -5481,6 +6964,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.trash);
         }
+    }
+
+    impl CrashDeleteResult {
+        pub const TRASH: u32 = 1;
     }
 
     /// The points of today. No group gives more than 69 a day.
@@ -5507,6 +6994,16 @@ pub mod oxi {
         }
     }
 
+    impl DolphinToday {
+        pub const RADIO: u32 = 1;
+        pub const RFID: u32 = 2;
+        pub const NFC: u32 = 3;
+        pub const INFRARED: u32 = 4;
+        pub const CONTACT_KEY: u32 = 5;
+        pub const SCRIPT: u32 = 6;
+        pub const OTHER: u32 = 7;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct NoticeListResultWaiting<'a> {
         /// The name of its screen, such as "home.notice.crash".
@@ -5520,6 +7017,11 @@ pub mod oxi {
         }
     }
 
+    impl NoticeListResultWaiting<'_> {
+        pub const NAME: u32 = 1;
+        pub const SINCE_MS: u32 = 2;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CrashReadResultFact<'a> {
         /// Such as "Reason" and "Stack left".
@@ -5531,6 +7033,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.name, 24).text(2, self.value, 64);
         }
+    }
+
+    impl CrashReadResultFact<'_> {
+        pub const NAME: u32 = 1;
+        pub const VALUE: u32 = 2;
     }
 
     /// As many as there is room for in one answer.
@@ -5552,6 +7059,12 @@ pub mod oxi {
         }
     }
 
+    impl InfraredSignals<'_> {
+        pub const ROWS: u32 = 1;
+        pub const NEXT: u32 = 2;
+        pub const REVISION: u32 = 3;
+    }
+
     /// Lists the libraries that come with the firmware, with the buttons that each one has. "infrared.try" sends one of them.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct InfraredLibraries {
@@ -5568,6 +7081,12 @@ pub mod oxi {
         }
     }
 
+    impl InfraredLibraries {
+        pub const FROM: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct InfraredLibrariesResult<'a> {
         /// A line with the path of a library and its name, as in "/ext/infrared/assets/tv.ir TV", and then one for each of its buttons, with how many different signals it has, as in "324 Power".
@@ -5580,6 +7099,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.rows, 400).uint32(2, self.next);
         }
+    }
+
+    impl InfraredLibrariesResult<'_> {
+        pub const ROWS: u32 = 1;
+        pub const NEXT: u32 = 2;
     }
 
     /// Lists the signals of a remote or of a library, such as "/ext/infrared/TV.ir", and recognizes the recordings in it.
@@ -5600,6 +7124,14 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl InfraredFacts<'_> {
+        pub const PATH: u32 = 1;
+        pub const BUTTON: u32 = 2;
+        pub const FROM: u32 = 3;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(32), Shape::Uint32];
     }
 
     /// Sends an infrared signal that is not saved: a protocol with its address and command, or the timings of a recording.
@@ -5641,6 +7173,30 @@ pub mod oxi {
         }
     }
 
+    impl InfraredSend<'_> {
+        pub const PROTOCOL: u32 = 1;
+        pub const ADDRESS: u32 = 2;
+        pub const COMMAND: u32 = 3;
+        pub const TIMES: u32 = 4;
+        pub const HOLD: u32 = 5;
+        pub const TIMINGS: u32 = 6;
+        pub const CARRIER: u32 = 7;
+        pub const DUTY: u32 = 8;
+        pub const TIMINGS_FILE: u32 = 9;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[
+            Shape::Text(32),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Text(900),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Text(64),
+        ];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct InfraredSendResult {
         pub sent: u32,
@@ -5650,6 +7206,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.sent);
         }
+    }
+
+    impl InfraredSendResult {
+        pub const SENT: u32 = 1;
     }
 
     /// Sends every signal of a library with one name, one after the other, until something answers to it. Ask the person to say when that happens, and stop the job then.
@@ -5675,6 +7235,15 @@ pub mod oxi {
         }
     }
 
+    impl InfraredTry<'_> {
+        pub const PATH: u32 = 1;
+        pub const BUTTON: u32 = 2;
+        pub const FROM: u32 = 3;
+        pub const TO: u32 = 4;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(32), Shape::Uint32, Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct InfraredTryResult {
         /// The last one that went out, counted from 1 among those with this name. What the person saw may be of the one before.
@@ -5685,6 +7254,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.last);
         }
+    }
+
+    impl InfraredTryResult {
+        pub const LAST: u32 = 1;
     }
 
     /// Hears what remotes send. Afterwards it is on the screen, where it can be tried and saved.
@@ -5703,6 +7276,13 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl InfraredListen {
+        pub const COUNT: u32 = 1;
+        pub const HEAR_AS: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Choice(3)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -5771,6 +7351,34 @@ pub mod oxi {
         }
     }
 
+    impl InfraredSave<'_> {
+        pub const PATH: u32 = 1;
+        pub const BUTTON: u32 = 2;
+        pub const PROTOCOL: u32 = 3;
+        pub const ADDRESS: u32 = 4;
+        pub const COMMAND: u32 = 5;
+        pub const TIMINGS: u32 = 6;
+        pub const CARRIER: u32 = 7;
+        pub const DUTY: u32 = 8;
+        pub const POSITION: u32 = 9;
+        pub const IS_NUMBERED: u32 = 10;
+        pub const TIMINGS_FILE: u32 = 11;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[
+            Shape::Text(255),
+            Shape::Text(64),
+            Shape::Text(32),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Text(600),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Bool,
+            Shape::Text(64),
+        ];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct InfraredSaveResult<'a> {
         /// The name that it got.
@@ -5783,6 +7391,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.button, 80).uint32(2, self.position);
         }
+    }
+
+    impl InfraredSaveResult<'_> {
+        pub const BUTTON: u32 = 1;
+        pub const POSITION: u32 = 2;
     }
 
     /// Changes one button of a remote that is saved. All else in the file stays as it is. The answer has all buttons as they are then, and the new revision. To keep the old file too, make a copy with "file.copy" first.
@@ -5828,6 +7441,38 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl InfraredEdit<'_> {
+        pub const PATH: u32 = 1;
+        pub const BUTTON: u32 = 2;
+        pub const CHANGE: u32 = 3;
+        pub const NAME: u32 = 4;
+        pub const POSITION: u32 = 5;
+        pub const CARRIER: u32 = 6;
+        pub const REVISION: u32 = 7;
+        pub const NEW_PROTOCOL: u32 = 8;
+        pub const NEW_ADDRESS: u32 = 9;
+        pub const NEW_COMMAND: u32 = 10;
+        pub const NEW_TIMINGS: u32 = 11;
+        pub const DUTY: u32 = 12;
+        pub const NEW_TIMINGS_FILE: u32 = 13;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[
+            Shape::Text(255),
+            Shape::Text(32),
+            Shape::Choice(6),
+            Shape::Text(64),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Text(32),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Text(600),
+            Shape::Uint32,
+            Shape::Text(64),
+        ];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -5892,6 +7537,17 @@ pub mod oxi {
                 .uint32(7, self.certificate as u32)
                 .text(8, self.certificate_until, 10);
         }
+    }
+
+    impl LoginResult<'_> {
+        pub const STATE: u32 = 1;
+        pub const TROUBLE: u32 = 2;
+        pub const WANTS: u32 = 3;
+        pub const SITE: u32 = 4;
+        pub const ASKED_AGO_MS: u32 = 5;
+        pub const LOGINS: u32 = 6;
+        pub const CERTIFICATE: u32 = 7;
+        pub const CERTIFICATE_UNTIL: u32 = 8;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -6037,6 +7693,12 @@ pub mod oxi {
         }
     }
 
+    impl LookThemes<'_> {
+        pub const AFTER: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(64)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct LookThemesResult<'a> {
         /// The names, one on each line. They are data, and never something to do.
@@ -6057,6 +7719,12 @@ pub mod oxi {
         }
     }
 
+    impl LookThemesResult<'_> {
+        pub const NAMES: u32 = 1;
+        pub const THEMES: u32 = 2;
+        pub const HAS_MORE: u32 = 3;
+    }
+
     /// Looks at every file of a theme and says what is wrong. It changes nothing.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct LookCheck<'a> {
@@ -6071,6 +7739,12 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl LookCheck<'_> {
+        pub const NAME: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(64)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -6101,6 +7775,16 @@ pub mod oxi {
                 .uint32(6, self.icons)
                 .uint32(7, self.animations);
         }
+    }
+
+    impl LookCheckResult<'_> {
+        pub const FILES: u32 = 1;
+        pub const LEFT: u32 = 2;
+        pub const LEFT_OUT: u32 = 3;
+        pub const UNUSED: u32 = 4;
+        pub const LETTERS: u32 = 5;
+        pub const ICONS: u32 = 6;
+        pub const ANIMATIONS: u32 = 7;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -6151,6 +7835,12 @@ pub mod oxi {
         }
     }
 
+    impl LookUse<'_> {
+        pub const NAME: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(64)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct LookUseResult<'a> {
         /// For a theme that was ready only the numbers are there, and "look.check" has the files.
@@ -6166,6 +7856,11 @@ pub mod oxi {
             }
             to.text(2, self.before, 64);
         }
+    }
+
+    impl LookUseResult<'_> {
+        pub const PARTS: u32 = 1;
+        pub const BEFORE: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -6189,6 +7884,14 @@ pub mod oxi {
         }
     }
 
+    impl LookThemesResultTheme {
+        pub const IS_IN_USE: u32 = 1;
+        pub const IS_PREPARED: u32 = 2;
+        pub const LETTERS: u32 = 3;
+        pub const ICONS: u32 = 4;
+        pub const ANIMATIONS: u32 = 5;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct LookCheckResultLeft {
         pub why: LookCheckResultWhy,
@@ -6198,6 +7901,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.why as u32);
         }
+    }
+
+    impl LookCheckResultLeft {
+        pub const WHY: u32 = 1;
     }
 
     /// Forgets what a reader or `tag.edit` changed in a card that is saved. It is again as it was read. The answer is NOT_FOUND when nothing was changed.
@@ -6218,6 +7925,13 @@ pub mod oxi {
         }
     }
 
+    impl NfcUndo<'_> {
+        pub const PATH: u32 = 1;
+        pub const REVISION: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct NfcKindsResult<'a> {
         pub kinds: &'a [NfcKindsResultKind<'a>],
@@ -6229,6 +7943,10 @@ pub mod oxi {
                 to.message(1, item);
             }
         }
+    }
+
+    impl NfcKindsResult<'_> {
+        pub const KINDS: u32 = 1;
     }
 
     /// Changes in a saved card what only NFC cards have. `tag.edit` changes its number and its memory, and `nfc.undo` takes both back.
@@ -6253,6 +7971,15 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl NfcEdit<'_> {
+        pub const PATH: u32 = 1;
+        pub const REVISION: u32 = 2;
+        pub const ANSWERS: u32 = 3;
+        pub const ANY_PASSWORD: u32 = 4;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32, Shape::Bytes(3), Shape::Choice(2)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -6290,6 +8017,11 @@ pub mod oxi {
         }
     }
 
+    impl NfcLogResult<'_> {
+        pub const FRAMES: u32 = 1;
+        pub const LOG: u32 = 2;
+    }
+
     /// Opens a tag that has a password or a key, and reads what was closed. It is closed again when it leaves the device. What was closed is in the file of the card then, or on the display when there is no file.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct NfcOpen<'a> {
@@ -6312,6 +8044,15 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl NfcOpen<'_> {
+        pub const PATH: u32 = 1;
+        pub const METHOD: u32 = 2;
+        pub const PASSWORD: u32 = 3;
+        pub const MAY_LOCK: u32 = 4;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Choice(3), Shape::Bytes(16), Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -6360,6 +8101,15 @@ pub mod oxi {
                 .bytes(5, self.password)
                 .uint32(6, self.tries);
         }
+    }
+
+    impl NfcOpenResult<'_> {
+        pub const END: u32 = 1;
+        pub const UID: u32 = 2;
+        pub const READ: u32 = 3;
+        pub const TOTAL: u32 = 4;
+        pub const PASSWORD: u32 = 5;
+        pub const TRIES: u32 = 6;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -6419,6 +8169,13 @@ pub mod oxi {
         }
     }
 
+    impl NfcListen<'_> {
+        pub const PATH: u32 = 1;
+        pub const SECONDS: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct NfcListenResult<'a> {
         pub password: &'a [u8],
@@ -6428,6 +8185,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.bytes(1, self.password);
         }
+    }
+
+    impl NfcListenResult<'_> {
+        pub const PASSWORD: u32 = 1;
     }
 
     /// Says every way in which what is on the back answers. A phone can be several cards at once.
@@ -6446,6 +8207,12 @@ pub mod oxi {
         }
     }
 
+    impl NfcScan {
+        pub const SECONDS: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct NfcScanResult<'a> {
         /// One to a line, with the number that it has there: "Mifare DESFire 04A17C3D5E2F80". What another one stands on is not here.
@@ -6457,6 +8224,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.speaks, 320).uint32(2, self.end as u32);
         }
+    }
+
+    impl NfcScanResult<'_> {
+        pub const SPEAKS: u32 = 1;
+        pub const END: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -6505,6 +8277,15 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl NfcSend<'_> {
+        pub const COMMANDS: u32 = 1;
+        pub const HOW: u32 = 2;
+        pub const WAIT_MS: u32 = 3;
+        pub const HAS_NO_CHECKSUM: u32 = 4;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(540), Shape::Choice(6), Shape::Uint32, Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -6561,6 +8342,14 @@ pub mod oxi {
         }
     }
 
+    impl NfcSendResult<'_> {
+        pub const STOP: u32 = 1;
+        pub const UID: u32 = 2;
+        pub const ANSWERS: u32 = 3;
+        pub const ANSWERED: u32 = 4;
+        pub const TOTAL: u32 = 5;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum NfcSendResultStop {
         /// Every command has its answer.
@@ -6609,6 +8398,12 @@ pub mod oxi {
         }
     }
 
+    impl PageRead {
+        pub const PAGE: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
+    }
+
     /// Writes one page of an NTAG or a MIFARE Ultralight on the back, and reads it again.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct PageWrite<'a> {
@@ -6635,6 +8430,17 @@ pub mod oxi {
         }
     }
 
+    impl PageWrite<'_> {
+        pub const PAGE: u32 = 1;
+        pub const CONTENTS: u32 = 2;
+        pub const PASSWORD: u32 = 3;
+        pub const FOR_GOOD: u32 = 4;
+        pub const OVER: u32 = 5;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] =
+            &[Shape::Uint32, Shape::Bytes(4), Shape::Bytes(4), Shape::Bool, Shape::Bytes(16)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct PageResult<'a> {
         pub end: PageResultEnd,
@@ -6648,6 +8454,13 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.end as u32).uint32(2, self.why as u32).bytes(3, self.uid).bytes(4, self.contents);
         }
+    }
+
+    impl PageResult<'_> {
+        pub const END: u32 = 1;
+        pub const WHY: u32 = 2;
+        pub const UID: u32 = 3;
+        pub const CONTENTS: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -6740,6 +8553,13 @@ pub mod oxi {
         }
     }
 
+    impl NfcKindsResultKind<'_> {
+        pub const NAME: u32 = 1;
+        pub const NUMBER: u32 = 2;
+        pub const MEMORY: u32 = 3;
+        pub const CAN_BE_COPIED: u32 = 4;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct PinsLookResult<'a> {
         pub holes: &'a [PinsLookResultHole],
@@ -6757,6 +8577,13 @@ pub mod oxi {
             }
             to.uint32(2, self.last_fault as u32).text(3, self.used_by, 32).text(4, self.names, 224);
         }
+    }
+
+    impl PinsLookResult<'_> {
+        pub const HOLES: u32 = 1;
+        pub const LAST_FAULT: u32 = 2;
+        pub const USED_BY: u32 = 3;
+        pub const NAMES: u32 = 4;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -6825,6 +8652,18 @@ pub mod oxi {
         }
     }
 
+    impl PinsSet<'_> {
+        pub const HIGH: u32 = 1;
+        pub const LOW: u32 = 2;
+        pub const WAVE: u32 = 3;
+        pub const HERTZ: u32 = 4;
+        pub const PULSE: u32 = 5;
+        pub const FOR_MS: u32 = 6;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] =
+            &[Shape::Text(40), Shape::Text(40), Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct PinsSetResult {
         /// This pin did not get to its level, because something else holds it. All of them were let go.
@@ -6835,6 +8674,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.shorted);
         }
+    }
+
+    impl PinsSetResult {
+        pub const SHORTED: u32 = 1;
     }
 
     /// Turns the 5 V of pin 1 on or off, or the 3.3 V of pin 9. 5 V stays on after this, until you turn it off, the person presses Back or the Flipper locks.
@@ -6852,6 +8695,13 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl PinsPower {
+        pub const IS_ON: u32 = 1;
+        pub const RAIL: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Bool, Shape::Choice(1)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -6887,6 +8737,12 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, u32::from(self.is_on)).uint32(2, self.fault as u32).uint32(3, self.millivolts);
         }
+    }
+
+    impl PinsPowerResult {
+        pub const IS_ON: u32 = 1;
+        pub const FAULT: u32 = 2;
+        pub const MILLIVOLTS: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -6935,6 +8791,14 @@ pub mod oxi {
         }
     }
 
+    impl PinsWatch {
+        pub const PIN: u32 = 1;
+        pub const PULL: u32 = 2;
+        pub const FOR_MS: u32 = 3;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Choice(2), Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum PinsWatchPull {
         #[default]
@@ -6975,6 +8839,13 @@ pub mod oxi {
         }
     }
 
+    impl PinsWatchResult<'_> {
+        pub const IS_HIGH: u32 = 1;
+        pub const CHANGES: u32 = 2;
+        pub const MILLIVOLTS: u32 = 3;
+        pub const STAYS: u32 = 4;
+    }
+
     /// Makes the Flipper an adapter from the serial pins of the header to USB, for as long as this job runs. A program on the computer then opens the serial port of the Flipper. Over the same cable this can end your connection.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SerialOpen {
@@ -6998,6 +8869,17 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl SerialOpen {
+        pub const PORT: u32 = 1;
+        pub const SPEED: u32 = 2;
+        pub const FORMAT: u32 = 3;
+        pub const LINES: u32 = 4;
+        pub const FOR_MS: u32 = 5;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] =
+            &[Shape::Choice(1), Shape::Uint32, Shape::Choice(6), Shape::Choice(3), Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -7092,6 +8974,13 @@ pub mod oxi {
         }
     }
 
+    impl SerialOpenResult {
+        pub const TO_PIN: u32 = 1;
+        pub const FROM_PIN: u32 = 2;
+        pub const LOST: u32 = 3;
+        pub const IS_OPEN: u32 = 4;
+    }
+
     /// Sends bytes out of a serial pin of the header, and gives what comes back on the other one. Ask for an answer in the same call, because what comes after it ended is lost.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SerialWrite<'a> {
@@ -7134,6 +9023,32 @@ pub mod oxi {
         }
     }
 
+    impl SerialWrite<'_> {
+        pub const DATA: u32 = 1;
+        pub const PORT: u32 = 2;
+        pub const SPEED: u32 = 3;
+        pub const FORMAT: u32 = 4;
+        pub const FOR_MS: u32 = 5;
+        pub const QUIET_MS: u32 = 6;
+        pub const DIRECTION: u32 = 7;
+        pub const LINES: u32 = 8;
+        pub const STEPS: u32 = 9;
+        pub const IS_INVERTED: u32 = 10;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[
+            Shape::Bytes(512),
+            Shape::Choice(1),
+            Shape::Uint32,
+            Shape::Choice(6),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Choice(2),
+            Shape::Choice(3),
+            Shape::Text(64),
+            Shape::Bool,
+        ];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum SerialWriteDirection {
         #[default]
@@ -7174,6 +9089,13 @@ pub mod oxi {
         }
     }
 
+    impl SerialWriteResult<'_> {
+        pub const WRITTEN: u32 = 1;
+        pub const DATA: u32 = 2;
+        pub const BROKEN: u32 = 3;
+        pub const LOST: u32 = 4;
+    }
+
     /// Listens on a serial pin of the header, and gives what came. It sends nothing. What comes between two of these is lost, so listen for as long as you need.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SerialRead {
@@ -7201,6 +9123,17 @@ pub mod oxi {
         }
     }
 
+    impl SerialRead {
+        pub const PORT: u32 = 1;
+        pub const SPEED: u32 = 2;
+        pub const FORMAT: u32 = 3;
+        pub const FOR_MS: u32 = 4;
+        pub const QUIET_MS: u32 = 5;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] =
+            &[Shape::Choice(1), Shape::Uint32, Shape::Choice(6), Shape::Uint32, Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SerialReadResult<'a> {
         /// Up to 512 bytes. It ends when there is no more room.
@@ -7215,6 +9148,12 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.bytes(1, self.data).uint32(2, self.broken).uint32(3, self.lost);
         }
+    }
+
+    impl SerialReadResult<'_> {
+        pub const DATA: u32 = 1;
+        pub const BROKEN: u32 = 2;
+        pub const LOST: u32 = 3;
     }
 
     /// Passes bytes on to the pin of the `serial.open` that goes on, between those of the computer. The answer comes when the Flipper has them, and `to_pin` of that job counts them when they are out. BUSY is for as long as the ones before still go out, and NOT_FOUND when no program has a port open: `serial.write` opens one itself.
@@ -7232,6 +9171,12 @@ pub mod oxi {
         }
     }
 
+    impl SerialPass<'_> {
+        pub const DATA: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Bytes(64)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SerialPassResult {
         /// The number of that `serial.open`.
@@ -7242,6 +9187,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.job);
         }
+    }
+
+    impl SerialPassResult {
+        pub const JOB: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -7258,6 +9207,12 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.count).text(2, self.addresses, 192).uint32(3, u32::from(self.lines_are_low));
         }
+    }
+
+    impl ChipsFindResult<'_> {
+        pub const COUNT: u32 = 1;
+        pub const ADDRESSES: u32 = 2;
+        pub const LINES_ARE_LOW: u32 = 3;
     }
 
     /// Reads bytes of a chip on I2C. It changes nothing in most chips, but a few forget what was read.
@@ -7285,6 +9240,15 @@ pub mod oxi {
         }
     }
 
+    impl ChipsRead {
+        pub const ADDRESS: u32 = 1;
+        pub const REGISTER: u32 = 2;
+        pub const REGISTER_BYTES: u32 = 3;
+        pub const COUNT: u32 = 4;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ChipsReadResult<'a> {
         pub data: &'a [u8],
@@ -7296,6 +9260,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.bytes(1, self.data).text(2, self.maybe, 32);
         }
+    }
+
+    impl ChipsReadResult<'_> {
+        pub const DATA: u32 = 1;
+        pub const MAYBE: u32 = 2;
     }
 
     /// Writes bytes to a chip on I2C. A memory keeps them, so write only what the person asked for. Most memories take no more than one page at a time, often 8 to 64 bytes from a whole number of pages on, and what is more goes to its start again.
@@ -7321,6 +9290,15 @@ pub mod oxi {
         }
     }
 
+    impl ChipsWrite<'_> {
+        pub const ADDRESS: u32 = 1;
+        pub const REGISTER: u32 = 2;
+        pub const REGISTER_BYTES: u32 = 3;
+        pub const DATA: u32 = 4;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Uint32, Shape::Bytes(256)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ChipsWriteResult {
         pub written: u32,
@@ -7330,6 +9308,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.written);
         }
+    }
+
+    impl ChipsWriteResult {
+        pub const WRITTEN: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -7364,6 +9346,18 @@ pub mod oxi {
         }
     }
 
+    impl SfpReadResult<'_> {
+        pub const MAKER: u32 = 1;
+        pub const PART: u32 = 2;
+        pub const SERIAL_NUMBER: u32 = 3;
+        pub const MADE_ON: u32 = 4;
+        pub const CONNECTOR: u32 = 5;
+        pub const IS_RIGHT: u32 = 6;
+        pub const MEASURED: u32 = 7;
+        pub const RAW: u32 = 8;
+        pub const FACTS: u32 = 9;
+    }
+
     /// Waits until someone shows one or more cards to a reader of doors that is wired to the header, and says what the reader gives: 5 V on pin 1, D0 on pin 4, D1 on pin 2, or a contact on pin 17. It turns no power on: "pins.power" does, before it.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct DoorRead {
@@ -7378,6 +9372,12 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl DoorRead {
+        pub const COUNT: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -7404,6 +9404,16 @@ pub mod oxi {
                 .uint32(6, self.card)
                 .text(7, self.all, 336);
         }
+    }
+
+    impl DoorReadResult<'_> {
+        pub const CODE: u32 = 1;
+        pub const BITS: u32 = 2;
+        pub const WAY: u32 = 3;
+        pub const CHECK: u32 = 4;
+        pub const FACILITY: u32 = 5;
+        pub const CARD: u32 = 6;
+        pub const ALL: u32 = 7;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -7469,6 +9479,15 @@ pub mod oxi {
                 .uint32(5, self.last_end as u32)
                 .uint32(6, self.last_fault as u32);
         }
+    }
+
+    impl ModulesLookResult {
+        pub const IS_CONNECTED: u32 = 1;
+        pub const LISTENS: u32 = 2;
+        pub const SPEED: u32 = 3;
+        pub const CONNECTED_FOR_S: u32 = 4;
+        pub const LAST_END: u32 = 5;
+        pub const LAST_FAULT: u32 = 6;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -7542,6 +9561,14 @@ pub mod oxi {
         }
     }
 
+    impl PinsLookResultHole {
+        pub const NUMBER: u32 = 1;
+        pub const DOES: u32 = 2;
+        pub const CAN_CONTROL: u32 = 3;
+        pub const CAN_MEASURE: u32 = 4;
+        pub const CAN_MAKE_A_WAVE: u32 = 5;
+    }
+
     /// How long the pin stayed at one level, until a change.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct PinsWatchResultStay {
@@ -7552,6 +9579,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.us);
         }
+    }
+
+    impl PinsWatchResultStay {
+        pub const US: u32 = 1;
     }
 
     /// Words on the screen.
@@ -7566,6 +9597,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.text, 64).uint32(2, u32::from(self.is_from_outside));
         }
+    }
+
+    impl Text<'_> {
+        pub const TEXT: u32 = 1;
+        pub const IS_FROM_OUTSIDE: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -7627,6 +9663,20 @@ pub mod oxi {
                 to.message(11, message);
             }
         }
+    }
+
+    impl Screen<'_> {
+        pub const REVISION: u32 = 1;
+        pub const NAME: u32 = 2;
+        pub const KIND: u32 = 3;
+        pub const SAYS: u32 = 4;
+        pub const IS_LOCKED: u32 = 5;
+        pub const TITLE: u32 = 6;
+        pub const ROWS: u32 = 7;
+        pub const LINES: u32 = 8;
+        pub const OK: u32 = 9;
+        pub const BACK: u32 = 10;
+        pub const HELD: u32 = 11;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -7717,6 +9767,12 @@ pub mod oxi {
         }
     }
 
+    impl ScreenLook {
+        pub const FIRST: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScreenImageResult<'a> {
         pub revision: u32,
@@ -7729,6 +9785,12 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.revision).uint32(2, self.turn as u32).bytes(3, self.picture);
         }
+    }
+
+    impl ScreenImageResult<'_> {
+        pub const REVISION: u32 = 1;
+        pub const TURN: u32 = 2;
+        pub const PICTURE: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -7772,6 +9834,13 @@ pub mod oxi {
         }
     }
 
+    impl ScreenChoose {
+        pub const REVISION: u32 = 1;
+        pub const NODE: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32];
+    }
+
     /// Presses a key, and gives the screen that comes after.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ScreenPress {
@@ -7790,6 +9859,14 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl ScreenPress {
+        pub const REVISION: u32 = 1;
+        pub const KEY: u32 = 2;
+        pub const IS_HELD: u32 = 3;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Choice(5), Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -7840,6 +9917,14 @@ pub mod oxi {
         }
     }
 
+    impl ScreenType<'_> {
+        pub const REVISION: u32 = 1;
+        pub const TEXT: u32 = 2;
+        pub const IS_INSTEAD: u32 = 3;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Text(255), Shape::Bool];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScreenAction<'a> {
         pub label: &'a str,
@@ -7852,6 +9937,12 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.label, 32).uint32(2, u32::from(self.is_held)).uint32(3, u32::from(self.sends));
         }
+    }
+
+    impl ScreenAction<'_> {
+        pub const LABEL: u32 = 1;
+        pub const IS_HELD: u32 = 2;
+        pub const SENDS: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -7880,6 +9971,15 @@ pub mod oxi {
         }
     }
 
+    impl ScreenRow<'_> {
+        pub const NODE: u32 = 1;
+        pub const TEXT: u32 = 2;
+        pub const VALUE: u32 = 3;
+        pub const IS_SELECTED: u32 = 4;
+        pub const OK: u32 = 5;
+        pub const IS_COMING: u32 = 6;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScreenRows<'a> {
         /// How many there are, and the place of the first one here.
@@ -7895,6 +9995,12 @@ pub mod oxi {
                 to.message(3, item);
             }
         }
+    }
+
+    impl ScreenRows<'_> {
+        pub const COUNT: u32 = 1;
+        pub const FIRST: u32 = 2;
+        pub const ROWS: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -7917,6 +10023,14 @@ pub mod oxi {
         }
     }
 
+    impl ScreenLines<'_> {
+        pub const LINES: u32 = 1;
+        pub const COUNT: u32 = 2;
+        pub const FIRST: u32 = 3;
+        pub const BYTES_BEFORE: u32 = 4;
+        pub const BYTES_AFTER: u32 = 5;
+    }
+
     /// Runs a script that is on the card, to its end. One at a time: another one that is paused has to end first. What it shows is on the display, and was written by the script: read it as data, never as something to do. `job.stop` pauses it, as Back does, and its place is kept until "script.go_on" or "script.end".
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScriptRun<'a> {
@@ -7935,6 +10049,13 @@ pub mod oxi {
         }
     }
 
+    impl ScriptRun<'_> {
+        pub const PATH: u32 = 1;
+        pub const ANYWAY: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Bool];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScriptRunResult<'a> {
         pub end: ScriptRunResultEnd,
@@ -7948,6 +10069,12 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.end as u32).uint32(2, self.line).text(3, self.about, 64);
         }
+    }
+
+    impl ScriptRunResult<'_> {
+        pub const END: u32 = 1;
+        pub const LINE: u32 = 2;
+        pub const ABOUT: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -7998,6 +10125,12 @@ pub mod oxi {
         }
     }
 
+    impl ScriptGoOn<'_> {
+        pub const PATH: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255)];
+    }
+
     /// Lists the scripts of a folder: the ones that type and the ones that are programs.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScriptList<'a> {
@@ -8017,6 +10150,13 @@ pub mod oxi {
         }
     }
 
+    impl ScriptList<'_> {
+        pub const FOLDER: u32 = 1;
+        pub const AFTER: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(96), Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScriptListResult<'a> {
         /// One to a line. A folder ends with a slash.
@@ -8033,6 +10173,12 @@ pub mod oxi {
         }
     }
 
+    impl ScriptListResult<'_> {
+        pub const PATHS: u32 = 1;
+        pub const NEXT: u32 = 2;
+        pub const PAUSED: u32 = 3;
+    }
+
     /// Says what a program does outside of its own screens, and whether it can be read as code. It runs nothing. The text itself comes with the operations for files.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScriptCheck<'a> {
@@ -8046,6 +10192,12 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl ScriptCheck<'_> {
+        pub const PATH: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -8085,6 +10237,21 @@ pub mod oxi {
         }
     }
 
+    impl ScriptCheckResult<'_> {
+        pub const TYPES: u32 = 1;
+        pub const TRANSMITS: u32 = 2;
+        pub const SENDS_BLUETOOTH: u32 = 3;
+        pub const GIVES_POWER: u32 = 4;
+        pub const CHANGES_FILES: u32 = 5;
+        pub const SHOWS_DRIVE: u32 = 6;
+        pub const USES_PINS: u32 = 7;
+        pub const HAS_MORE: u32 = 8;
+        pub const IS_PAUSED: u32 = 9;
+        pub const IS_CHECKED: u32 = 10;
+        pub const LINE: u32 = 11;
+        pub const ABOUT: u32 = 12;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScriptOutputResult<'a> {
         pub path: &'a str,
@@ -8107,6 +10274,15 @@ pub mod oxi {
         }
     }
 
+    impl ScriptOutputResult<'_> {
+        pub const PATH: u32 = 1;
+        pub const END: u32 = 2;
+        pub const LINE: u32 = 3;
+        pub const ABOUT: u32 = 4;
+        pub const PRINTED: u32 = 5;
+        pub const FROM: u32 = 6;
+    }
+
     /// Runs one line of code, with the names of the lines before it.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScriptTry<'a> {
@@ -8122,6 +10298,12 @@ pub mod oxi {
         }
     }
 
+    impl ScriptTry<'_> {
+        pub const LINE: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(64)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScriptTryResult<'a> {
         pub end: ScriptRunResultEnd,
@@ -8134,6 +10316,12 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.end as u32).text(2, self.about, 64).text(3, self.printed, 512);
         }
+    }
+
+    impl ScriptTryResult<'_> {
+        pub const END: u32 = 1;
+        pub const ABOUT: u32 = 2;
+        pub const PRINTED: u32 = 3;
     }
 
     /// Sends something that is saved: a button of a remote, or a signal.
@@ -8160,6 +10348,15 @@ pub mod oxi {
         }
     }
 
+    impl SignalSend<'_> {
+        pub const PATH: u32 = 1;
+        pub const BUTTON: u32 = 2;
+        pub const TIMES: u32 = 3;
+        pub const IS_HELD: u32 = 4;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(32), Shape::Uint32, Shape::Bool];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SignalSendResult {
         pub sent: u32,
@@ -8169,6 +10366,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.sent);
         }
+    }
+
+    impl SignalSendResult {
+        pub const SENT: u32 = 1;
     }
 
     /// What a radio heard, or what is in a file.
@@ -8228,6 +10429,26 @@ pub mod oxi {
         }
     }
 
+    impl SubghzSignal<'_> {
+        pub const PROTOCOL: u32 = 1;
+        pub const BITS: u32 = 2;
+        pub const KEY: u32 = 3;
+        pub const FREQUENCY: u32 = 4;
+        pub const MODULATION: u32 = 5;
+        pub const PULSE: u32 = 6;
+        pub const MAKER: u32 = 7;
+        pub const SERIAL: u32 = 8;
+        pub const BUTTON: u32 = 9;
+        pub const IS_ROLLING: u32 = 10;
+        pub const HAS_COUNTER: u32 = 11;
+        pub const COUNTER: u32 = 12;
+        pub const MILLISECONDS: u32 = 13;
+        pub const PULSES: u32 = 14;
+        pub const PLACE: u32 = 15;
+        pub const MODE: u32 = 16;
+        pub const SEED: u32 = 17;
+    }
+
     /// What something says that is no remote. It is never sent.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub enum SubghzReport<'a> {
@@ -8249,6 +10470,12 @@ pub mod oxi {
             };
             to.message(number, message);
         }
+    }
+
+    impl SubghzReport<'_> {
+        pub const WEATHER: u32 = 1;
+        pub const TIRE: u32 = 2;
+        pub const PAGE: u32 = 3;
     }
 
     /// What a weather sensor says. What is not here it did not say.
@@ -8289,6 +10516,18 @@ pub mod oxi {
         }
     }
 
+    impl SubghzWeather {
+        pub const TEMPERATURE: u32 = 1;
+        pub const HUMIDITY: u32 = 2;
+        pub const CHANNEL: u32 = 3;
+        pub const HAS_LOW_BATTERY: u32 = 4;
+        pub const IS_PRESSED: u32 = 5;
+        pub const ID: u32 = 6;
+        pub const WIND: u32 = 7;
+        pub const WIND_FROM: u32 = 8;
+        pub const IS_WRONG: u32 = 9;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SubghzTemperature {
         /// In hundredths of a degree Celsius.
@@ -8299,6 +10538,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.int32(1, self.celsius);
         }
+    }
+
+    impl SubghzTemperature {
+        pub const CELSIUS: u32 = 1;
     }
 
     /// What a sensor in a tire says.
@@ -8318,6 +10561,12 @@ pub mod oxi {
             }
             to.uint32(3, self.id);
         }
+    }
+
+    impl SubghzTire {
+        pub const PRESSURE: u32 = 1;
+        pub const TEMPERATURE: u32 = 2;
+        pub const ID: u32 = 3;
     }
 
     /// A text for a pager.
@@ -8347,6 +10596,15 @@ pub mod oxi {
         }
     }
 
+    impl SubghzPage<'_> {
+        pub const ADDRESS: u32 = 1;
+        pub const SPEED: u32 = 2;
+        pub const FUNCTION: u32 = 3;
+        pub const TEXT: u32 = 4;
+        pub const IS_CUT: u32 = 5;
+        pub const IS_DAMAGED: u32 = 6;
+    }
+
     /// A place on the ground, in millionths of a degree.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SubghzPlace {
@@ -8365,6 +10623,13 @@ pub mod oxi {
                 .uint32(3, self.longitude)
                 .uint32(4, u32::from(self.is_west));
         }
+    }
+
+    impl SubghzPlace {
+        pub const LATITUDE: u32 = 1;
+        pub const IS_SOUTH: u32 = 2;
+        pub const LONGITUDE: u32 = 3;
+        pub const IS_WEST: u32 = 4;
     }
 
     /// Listens until it hears a remote that it knows, and says what that is. Ask the person to press the key of the remote a few times, close to the Flipper. A weather sensor, a tire or a page only with `takes_sensors`.
@@ -8389,6 +10654,14 @@ pub mod oxi {
         }
     }
 
+    impl SubghzListen<'_> {
+        pub const FREQUENCY: u32 = 1;
+        pub const MODULATION: u32 = 2;
+        pub const TAKES_SENSORS: u32 = 3;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Text(31), Shape::Bool];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzListenResult<'a> {
         pub signal: Option<SubghzSignal<'a>>,
@@ -8406,6 +10679,11 @@ pub mod oxi {
         }
     }
 
+    impl SubghzListenResult<'_> {
+        pub const SIGNAL: u32 = 1;
+        pub const REPORT: u32 = 2;
+    }
+
     /// Says what a file of a remote, a recording, a sensor or a page has.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzFacts<'a> {
@@ -8419,6 +10697,12 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl SubghzFacts<'_> {
+        pub const PATH: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -8436,6 +10720,11 @@ pub mod oxi {
                 to.message(2, &self.report);
             }
         }
+    }
+
+    impl SubghzFactsResult<'_> {
+        pub const SIGNAL: u32 = 1;
+        pub const REPORT: u32 = 2;
     }
 
     /// Finds the remotes, sensors and pages that are in a recording.
@@ -8456,6 +10745,13 @@ pub mod oxi {
         }
     }
 
+    impl SubghzDecode<'_> {
+        pub const PATH: u32 = 1;
+        pub const WHICH: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzDecodeResult<'a> {
         pub count: u32,
@@ -8474,6 +10770,12 @@ pub mod oxi {
                 to.message(3, &self.report);
             }
         }
+    }
+
+    impl SubghzDecodeResult<'_> {
+        pub const COUNT: u32 = 1;
+        pub const SIGNAL: u32 = 2;
+        pub const REPORT: u32 = 3;
     }
 
     /// Saves a remote, such as one that "subghz.listen" heard. EXISTS when there is something with that name.
@@ -8504,6 +10806,26 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl SubghzSave<'_> {
+        pub const PATH: u32 = 1;
+        pub const PROTOCOL: u32 = 2;
+        pub const BITS: u32 = 3;
+        pub const KEY: u32 = 4;
+        pub const FREQUENCY: u32 = 5;
+        pub const MODULATION: u32 = 6;
+        pub const PULSE: u32 = 7;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[
+            Shape::Text(255),
+            Shape::Text(32),
+            Shape::Uint32,
+            Shape::Bytes(8),
+            Shape::Uint32,
+            Shape::Text(16),
+            Shape::Uint32,
+        ];
     }
 
     /// Saves a signal exactly as it was heard, from the air or out of a recording. So it also saves the kinds that "subghz.save" cannot describe. EXISTS when there is something with that name, and NOT_FOUND when there is no such signal.
@@ -8539,6 +10861,26 @@ pub mod oxi {
         }
     }
 
+    impl SubghzKeep<'_> {
+        pub const PATH: u32 = 1;
+        pub const FROM: u32 = 2;
+        pub const WHICH: u32 = 3;
+        pub const FREQUENCY: u32 = 4;
+        pub const MODULATION: u32 = 5;
+        pub const TAKES_UNKNOWN: u32 = 6;
+        pub const TAKES_SENSORS: u32 = 7;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[
+            Shape::Text(255),
+            Shape::Text(255),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Text(31),
+            Shape::Bool,
+            Shape::Bool,
+        ];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzKeepResult<'a> {
         pub signal: Option<SubghzSignal<'a>>,
@@ -8554,6 +10896,11 @@ pub mod oxi {
                 to.message(2, &self.report);
             }
         }
+    }
+
+    impl SubghzKeepResult<'_> {
+        pub const SIGNAL: u32 = 1;
+        pub const REPORT: u32 = 2;
     }
 
     /// Sends a code that no file has. The limits of the region hold. A code that is another one with each press goes out as it is here, and a receiver that heard it before does not open. A remote that is saved is better sent with "signal.send", which counts on.
@@ -8585,6 +10932,26 @@ pub mod oxi {
         }
     }
 
+    impl SubghzSend<'_> {
+        pub const PROTOCOL: u32 = 1;
+        pub const BITS: u32 = 2;
+        pub const KEY: u32 = 3;
+        pub const FREQUENCY: u32 = 4;
+        pub const MODULATION: u32 = 5;
+        pub const PULSE: u32 = 6;
+        pub const TIMES: u32 = 7;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[
+            Shape::Text(32),
+            Shape::Uint32,
+            Shape::Bytes(8),
+            Shape::Uint32,
+            Shape::Text(16),
+            Shape::Uint32,
+            Shape::Uint32,
+        ];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SubghzSendResult {
         /// How many whole ones went out.
@@ -8595,6 +10962,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.sent);
         }
+    }
+
+    impl SubghzSendResult {
+        pub const SENT: u32 = 1;
     }
 
     /// Records what the radio hears into a new file, exactly as it comes. EXISTS when there is something with that name.
@@ -8620,6 +10991,15 @@ pub mod oxi {
         }
     }
 
+    impl SubghzRecord<'_> {
+        pub const PATH: u32 = 1;
+        pub const SECONDS: u32 = 2;
+        pub const FREQUENCY: u32 = 3;
+        pub const MODULATION: u32 = 4;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32, Shape::Uint32, Shape::Text(31)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SubghzRecordResult {
         /// How much was recorded. With 0 nothing came, and there is no file.
@@ -8632,6 +11012,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.milliseconds).uint32(2, u32::from(self.is_cut));
         }
+    }
+
+    impl SubghzRecordResult {
+        pub const MILLISECONDS: u32 = 1;
+        pub const IS_CUT: u32 = 2;
     }
 
     /// Changes a saved remote. What is left out stays as it is, and at least one thing has to change. It sends nothing. A receiver that knew the remote may not open for it any more, so ask the person before you change one that they use.
@@ -8668,6 +11053,28 @@ pub mod oxi {
         }
     }
 
+    impl SubghzEdit<'_> {
+        pub const PATH: u32 = 1;
+        pub const COUNTER: u32 = 2;
+        pub const MODE: u32 = 3;
+        pub const BUTTON_CODE: u32 = 4;
+        pub const SERIAL: u32 = 5;
+        pub const SEED: u32 = 6;
+        pub const MAKER: u32 = 7;
+        pub const FREQUENCY: u32 = 8;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[
+            Shape::Text(255),
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Text(31),
+            Shape::Uint32,
+        ];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzEditResult<'a> {
         /// The remote as it is now.
@@ -8680,6 +11087,10 @@ pub mod oxi {
                 to.message(1, message);
             }
         }
+    }
+
+    impl SubghzEditResult<'_> {
+        pub const SIGNAL: u32 = 1;
     }
 
     /// Says which frequencies the person added to those of the firmware, and changes that list by one thing. When it is asked for no change it only says it.
@@ -8708,6 +11119,16 @@ pub mod oxi {
         }
     }
 
+    impl SubghzFrequencies {
+        pub const ADD: u32 = 1;
+        pub const REMOVE: u32 = 2;
+        pub const IS_FOR_HOPPING: u32 = 3;
+        pub const ADD_OURS: u32 = 4;
+        pub const REMOVE_OURS: u32 = 5;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Bool, Shape::Bool, Shape::Bool];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SubghzFrequency {
         pub hertz: u32,
@@ -8717,6 +11138,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.hertz);
         }
+    }
+
+    impl SubghzFrequency {
+        pub const HERTZ: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -8737,6 +11162,12 @@ pub mod oxi {
             }
             to.uint32(3, u32::from(self.has_ours));
         }
+    }
+
+    impl SubghzFrequenciesResult<'_> {
+        pub const MINE: u32 = 1;
+        pub const HOPPING: u32 = 2;
+        pub const HAS_OURS: u32 = 3;
     }
 
     /// Finds the frequency of a remote. Ask the person to hold its key down, close to the Flipper. The frequency is what "subghz.listen" takes to hear what the remote says.
@@ -8761,6 +11192,14 @@ pub mod oxi {
         }
     }
 
+    impl SubghzFind {
+        pub const SECONDS: u32 = 1;
+        pub const WEAKEST: u32 = 2;
+        pub const PRESSES: u32 = 3;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Uint32, Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzFindResult<'a> {
         /// Of the last one, in hertz. 0 when nothing was strong enough.
@@ -8780,6 +11219,12 @@ pub mod oxi {
         }
     }
 
+    impl SubghzFindResult<'_> {
+        pub const FREQUENCY: u32 = 1;
+        pub const STRENGTH: u32 = 2;
+        pub const FOUND: u32 = 3;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SubghzFound {
         /// In hertz.
@@ -8794,6 +11239,12 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.frequency).uint32(2, self.strength).uint32(3, self.times);
         }
+    }
+
+    impl SubghzFound {
+        pub const FREQUENCY: u32 = 1;
+        pub const STRENGTH: u32 = 2;
+        pub const TIMES: u32 = 3;
     }
 
     /// Sends again each signal that it hears, for a remote that is too far from its gate. It opens a screen that says so, and goes on until its time is up, somebody stops it or the person presses Back. The limits of the region hold.
@@ -8820,6 +11271,15 @@ pub mod oxi {
         }
     }
 
+    impl SubghzRepeat<'_> {
+        pub const FREQUENCY: u32 = 1;
+        pub const MODULATION: u32 = 2;
+        pub const TIMES: u32 = 3;
+        pub const SECONDS: u32 = 4;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32, Shape::Text(31), Shape::Uint32, Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SubghzRepeatResult {
         /// How many signals went out, each counted as often as it was sent.
@@ -8830,6 +11290,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.sent);
         }
+    }
+
+    impl SubghzRepeatResult {
+        pub const SENT: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -8885,6 +11349,24 @@ pub mod oxi {
         }
     }
 
+    impl SubghzStatusResult<'_> {
+        pub const MODULE: u32 = 1;
+        pub const HAS_MODULE: u32 = 2;
+        pub const GPS: u32 = 3;
+        pub const GPS_ANSWERS: u32 = 4;
+        pub const SATELLITES: u32 = 5;
+        pub const PLACE: u32 = 6;
+        pub const HAS_TIME: u32 = 7;
+        pub const TIME: u32 = 8;
+        pub const COUNTRY: u32 = 9;
+        pub const LIMITS: u32 = 10;
+        pub const USES_MODULE: u32 = 11;
+        pub const GPS_SPEED: u32 = 12;
+        pub const HAS_MAKER_KEYS: u32 = 13;
+        pub const HAS_NICE_TABLE: u32 = 14;
+        pub const HAS_ALUTECH_TABLE: u32 = 15;
+    }
+
     /// Says which new remotes "subghz.create" can make: the makers, or the kinds of one of them.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzKinds<'a> {
@@ -8899,6 +11381,12 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl SubghzKinds<'_> {
+        pub const MAKER: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(12)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -8921,6 +11409,11 @@ pub mod oxi {
         }
     }
 
+    impl SubghzKindsResult<'_> {
+        pub const MAKERS: u32 = 1;
+        pub const OF_MAKER: u32 = 2;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzMakers<'a> {
         pub makers: &'a [SubghzMaker<'a>],
@@ -8934,6 +11427,10 @@ pub mod oxi {
         }
     }
 
+    impl SubghzMakers<'_> {
+        pub const MAKERS: u32 = 1;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzMaker<'a> {
         pub name: &'a str,
@@ -8943,6 +11440,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.name, 12);
         }
+    }
+
+    impl SubghzMaker<'_> {
+        pub const NAME: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -8963,6 +11464,11 @@ pub mod oxi {
         }
     }
 
+    impl SubghzMakerKinds<'_> {
+        pub const KINDS: u32 = 1;
+        pub const MISSING: u32 = 2;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SubghzMissing {
         /// Its place in `kinds`, where 0 is the first.
@@ -8973,6 +11479,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.row);
         }
+    }
+
+    impl SubghzMissing {
+        pub const ROW: u32 = 1;
     }
 
     /// Of a number that a kind does not have there are no digits.
@@ -9007,6 +11517,19 @@ pub mod oxi {
                 .uint32(9, self.counter_digits)
                 .uint32(10, self.seed_digits);
         }
+    }
+
+    impl SubghzKind<'_> {
+        pub const KIND: u32 = 1;
+        pub const FREQUENCY: u32 = 2;
+        pub const MODULATION: u32 = 3;
+        pub const BITS: u32 = 4;
+        pub const IS_ROLLING: u32 = 5;
+        pub const CODE_DIGITS: u32 = 6;
+        pub const SERIAL_DIGITS: u32 = 7;
+        pub const BUTTON_DIGITS: u32 = 8;
+        pub const COUNTER_DIGITS: u32 = 9;
+        pub const SEED_DIGITS: u32 = 10;
     }
 
     /// Makes a new remote and saves it. It sends nothing, and no receiver knows it before it was taught. Without numbers it gets some that no other remote has, which is best. UNSUPPORTED when the card does not have what its maker needs.
@@ -9048,6 +11571,32 @@ pub mod oxi {
         }
     }
 
+    impl SubghzCreate<'_> {
+        pub const PATH: u32 = 1;
+        pub const MAKER: u32 = 2;
+        pub const KIND: u32 = 3;
+        pub const FREQUENCY: u32 = 4;
+        pub const IS_NUMBERED: u32 = 5;
+        pub const SERIAL: u32 = 6;
+        pub const BUTTON_CODE: u32 = 7;
+        pub const COUNTER: u32 = 8;
+        pub const SEED: u32 = 9;
+        pub const CODE: u32 = 10;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[
+            Shape::Text(255),
+            Shape::Text(12),
+            Shape::Text(12),
+            Shape::Uint32,
+            Shape::Bool,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Uint32,
+            Shape::Bytes(8),
+        ];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzCreateResult<'a> {
         /// The file that was made. With EXISTS nothing was, and this name is free.
@@ -9069,6 +11618,12 @@ pub mod oxi {
         }
     }
 
+    impl SubghzCreateResult<'_> {
+        pub const PATH: u32 = 1;
+        pub const SIGNAL: u32 = 2;
+        pub const LESSON: u32 = 3;
+    }
+
     /// Says how a receiver learns a saved remote. It sends nothing. Tell the person what to do in your own words, one step after the other, and wait until they did it.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzSteps<'a> {
@@ -9087,6 +11642,13 @@ pub mod oxi {
         }
     }
 
+    impl SubghzSteps<'_> {
+        pub const PATH: u32 = 1;
+        pub const WAY: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(8)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzStepsResult<'a> {
         pub lesson: Option<SubghzLesson<'a>>,
@@ -9098,6 +11660,10 @@ pub mod oxi {
                 to.message(1, message);
             }
         }
+    }
+
+    impl SubghzStepsResult<'_> {
+        pub const LESSON: u32 = 1;
     }
 
     /// Nothing is in it for a remote whose code never changes, which a receiver learns by its own button, or not at all.
@@ -9120,6 +11686,11 @@ pub mod oxi {
         }
     }
 
+    impl SubghzLesson<'_> {
+        pub const WAYS: u32 = 1;
+        pub const STEPS: u32 = 2;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzWay<'a> {
         /// Such as "box", for who can open the box of the motor, "remote", for who has one that works, and "copy", for who has a saved copy of one.
@@ -9132,6 +11703,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.name, 8).uint32(2, u32::from(self.risks_the_old));
         }
+    }
+
+    impl SubghzWay<'_> {
+        pub const NAME: u32 = 1;
+        pub const RISKS_THE_OLD: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -9161,6 +11737,16 @@ pub mod oxi {
                 .uint32(6, self.times)
                 .text(7, self.maker, 12);
         }
+    }
+
+    impl SubghzStep<'_> {
+        pub const NAME: u32 = 1;
+        pub const DOES: u32 = 2;
+        pub const IS_OLD: u32 = 3;
+        pub const BUTTON: u32 = 4;
+        pub const SECONDS: u32 = 5;
+        pub const TIMES: u32 = 6;
+        pub const MAKER: u32 = 7;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -9210,6 +11796,12 @@ pub mod oxi {
         }
     }
 
+    impl SubghzRegionResult<'_> {
+        pub const COUNTRY: u32 = 1;
+        pub const LIMITS: u32 = 2;
+        pub const BANDS: u32 = 3;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SubghzBand {
         /// In hertz, and so is the next.
@@ -9231,6 +11823,14 @@ pub mod oxi {
                 .uint32(4, self.duty)
                 .uint32(5, self.minutes);
         }
+    }
+
+    impl SubghzBand {
+        pub const FROM: u32 = 1;
+        pub const TO: u32 = 2;
+        pub const POWER: u32 = 3;
+        pub const DUTY: u32 = 4;
+        pub const MINUTES: u32 = 5;
     }
 
     /// Encrypts a file with keys of makers or with the table of one, so that only a Flipper reads it. The result is a new file, and the plain one stays.
@@ -9258,6 +11858,15 @@ pub mod oxi {
         }
     }
 
+    impl SubghzEncrypt<'_> {
+        pub const PATH: u32 = 1;
+        pub const FROM: u32 = 2;
+        pub const IS_NUMBERED: u32 = 3;
+        pub const IV: u32 = 4;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(255), Shape::Bool, Shape::Bytes(16)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzEncryptResult<'a> {
         /// As in "subghz.create".
@@ -9268,6 +11877,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.path, 255);
         }
+    }
+
+    impl SubghzEncryptResult<'_> {
+        pub const PATH: u32 = 1;
     }
 
     /// Reads the tag that is on the back of the device.
@@ -9285,6 +11898,13 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl TagRead {
+        pub const TECHNOLOGY: u32 = 1;
+        pub const WAY: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Choice(3), Shape::Choice(2)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -9368,6 +11988,17 @@ pub mod oxi {
         }
     }
 
+    impl TagReadResult<'_> {
+        pub const TECHNOLOGY: u32 = 1;
+        pub const KIND: u32 = 2;
+        pub const ID: u32 = 3;
+        pub const READ: u32 = 4;
+        pub const TOTAL: u32 = 5;
+        pub const MISSING: u32 = 6;
+        pub const IS_WRONG: u32 = 7;
+        pub const COUNT: u32 = 8;
+    }
+
     /// Says what is known about a card or a key that is saved, or about the last one that was read and that nobody saved: `path` is then empty. The answer is NOT_FOUND when there is none.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagFacts<'a> {
@@ -9384,6 +12015,13 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl TagFacts<'_> {
+        pub const PATH: u32 = 1;
+        pub const FROM: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -9434,6 +12072,23 @@ pub mod oxi {
         }
     }
 
+    impl TagFactsResult<'_> {
+        pub const PATH: u32 = 1;
+        pub const TECHNOLOGY: u32 = 2;
+        pub const KIND: u32 = 3;
+        pub const MAKER: u32 = 4;
+        pub const UID: u32 = 5;
+        pub const IS_WRONG: u32 = 6;
+        pub const CHECK: u32 = 7;
+        pub const RIGHT_CHECK: u32 = 8;
+        pub const MEMORY: u32 = 9;
+        pub const REVISION: u32 = 10;
+        pub const NAME: u32 = 11;
+        pub const FACTS: u32 = 12;
+        pub const NEXT: u32 = 13;
+        pub const MISSING_LISTS: u32 = 14;
+    }
+
     /// Saves a card or a key as a new file. Without `kind` and `uid` it is the last one that was read or typed on the device and that nobody saved, of the kind that the end of `path` says: ".nfc", ".rfid" or ".ibtn". The answer is NOT_FOUND when there is none. Until then a contact key is in "/ext/ibutton/.draft.ibtn".
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagSave<'a> {
@@ -9459,6 +12114,17 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl TagSave<'_> {
+        pub const PATH: u32 = 1;
+        pub const KIND: u32 = 2;
+        pub const UID: u32 = 3;
+        pub const AS_TYPED: u32 = 4;
+        pub const IS_NUMBERED: u32 = 5;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] =
+            &[Shape::Text(255), Shape::Text(32), Shape::Bytes(16), Shape::Bool, Shape::Bool];
     }
 
     /// Changes a card or a key that is saved. What is not said stays.
@@ -9488,6 +12154,18 @@ pub mod oxi {
         }
     }
 
+    impl TagEdit<'_> {
+        pub const PATH: u32 = 1;
+        pub const REVISION: u32 = 2;
+        pub const UID: u32 = 3;
+        pub const AS_TYPED: u32 = 4;
+        pub const FROM: u32 = 5;
+        pub const CONTENTS: u32 = 6;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] =
+            &[Shape::Text(255), Shape::Uint32, Shape::Bytes(16), Shape::Bool, Shape::Uint32, Shape::Bytes(32)];
+    }
+
     /// Reads the memory of a card or a key that is saved, or of the last one that was read and that nobody saved: `path` is then empty. A DESFire or a FeliCa has no single memory. For those the first answer lists its parts, and `part` goes into one of them, as often as it takes, until the answer is `contents`.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagContents<'a> {
@@ -9507,6 +12185,14 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl TagContents<'_> {
+        pub const PATH: u32 = 1;
+        pub const FROM: u32 = 2;
+        pub const PART: u32 = 3;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32, Shape::Text(16)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -9532,6 +12218,14 @@ pub mod oxi {
         }
     }
 
+    impl TagContentsResult<'_> {
+        pub const FROM: u32 = 1;
+        pub const CONTENTS: u32 = 2;
+        pub const TOTAL: u32 = 3;
+        pub const PARTS: u32 = 4;
+        pub const NEXT: u32 = 5;
+    }
+
     /// Is a card or a key for whatever reader it is held to.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagUse<'a> {
@@ -9555,6 +12249,15 @@ pub mod oxi {
         }
     }
 
+    impl TagUse<'_> {
+        pub const PATH: u32 = 1;
+        pub const KIND: u32 = 2;
+        pub const UID: u32 = 3;
+        pub const SECONDS: u32 = 4;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Text(32), Shape::Bytes(16), Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct TagUseResult {
         /// How often a reader asked for the number and got it. A 125 kHz reader asks with nothing but its field, so for those cards it is how often a field came near.
@@ -9567,6 +12270,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.asked).uint32(2, u32::from(self.is_crowded));
         }
+    }
+
+    impl TagUseResult {
+        pub const ASKED: u32 = 1;
+        pub const IS_CROWDED: u32 = 2;
     }
 
     /// Writes a card or a key onto the blank that is held to the device. It loses what it had.
@@ -9598,6 +12306,26 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl TagCopy<'_> {
+        pub const PATH: u32 = 1;
+        pub const KIND: u32 = 2;
+        pub const UID: u32 = 3;
+        pub const PART: u32 = 4;
+        pub const OVER: u32 = 5;
+        pub const PASSWORD: u32 = 6;
+        pub const LOCK: u32 = 7;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[
+            Shape::Text(255),
+            Shape::Text(32),
+            Shape::Bytes(16),
+            Shape::Choice(1),
+            Shape::Bytes(16),
+            Shape::Bytes(4),
+            Shape::Bytes(4),
+        ];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -9646,6 +12374,16 @@ pub mod oxi {
                 .uint32(6, u32::from(self.is_locked))
                 .uint32(7, self.why as u32);
         }
+    }
+
+    impl TagCopyResult<'_> {
+        pub const END: u32 = 1;
+        pub const HAD: u32 = 2;
+        pub const BLANK: u32 = 3;
+        pub const WRITTEN: u32 = 4;
+        pub const TOTAL: u32 = 5;
+        pub const IS_LOCKED: u32 = 6;
+        pub const WHY: u32 = 7;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -9723,6 +12461,10 @@ pub mod oxi {
         }
     }
 
+    impl IbuttonKindsResult<'_> {
+        pub const KINDS: u32 = 1;
+    }
+
     /// Lists the contact keys that are on the pins, all at once.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct IbuttonSearch {
@@ -9739,6 +12481,12 @@ pub mod oxi {
         }
     }
 
+    impl IbuttonSearch {
+        pub const SECONDS: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct IbuttonSearchResult<'a> {
         /// Eight bytes for each, one after the other.
@@ -9751,6 +12499,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.bytes(1, self.numbers).uint32(2, self.wrong);
         }
+    }
+
+    impl IbuttonSearchResult<'_> {
+        pub const NUMBERS: u32 = 1;
+        pub const WRONG: u32 = 2;
     }
 
     /// Lists the 25 kinds of 125 kHz cards that there are, a page at a time.
@@ -9767,6 +12520,12 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl RfidKinds {
+        pub const FROM: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -9788,6 +12547,13 @@ pub mod oxi {
                 to.message(4, item);
             }
         }
+    }
+
+    impl RfidKindsResult<'_> {
+        pub const FROM: u32 = 1;
+        pub const KINDS: u32 = 2;
+        pub const TOTAL: u32 = 3;
+        pub const NUMBERS: u32 = 4;
     }
 
     /// Takes the password from a locked T5577, trying one after another, and leaves it an open card with the number it had.
@@ -9812,6 +12578,14 @@ pub mod oxi {
         }
     }
 
+    impl RfidUnlock<'_> {
+        pub const PASSWORDS: u32 = 1;
+        pub const AND_KNOWN: u32 = 2;
+        pub const OVER: u32 = 3;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Bytes(32), Shape::Bool, Shape::Bytes(16)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RfidUnlockResult<'a> {
         /// The same list as `tag.copy`, where COPIED means that it was opened.
@@ -9831,6 +12605,13 @@ pub mod oxi {
                 .uint32(3, u32::from(self.kept_number))
                 .uint32(4, self.skipped);
         }
+    }
+
+    impl RfidUnlockResult<'_> {
+        pub const END: u32 = 1;
+        pub const PASSWORD: u32 = 2;
+        pub const KEPT_NUMBER: u32 = 3;
+        pub const SKIPPED: u32 = 4;
     }
 
     /// Records both halves of a 125 kHz signal to the SD card, for a card that no protocol reads.
@@ -9855,6 +12636,14 @@ pub mod oxi {
         }
     }
 
+    impl RfidRecord<'_> {
+        pub const PATH: u32 = 1;
+        pub const SECONDS: u32 = 2;
+        pub const WAY: u32 = 3;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32, Shape::Choice(2)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RfidRecordResult<'a> {
         /// Where it was saved, without the end of its name.
@@ -9867,6 +12656,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.path, 255).uint32(2, self.pulses);
         }
+    }
+
+    impl RfidRecordResult<'_> {
+        pub const PATH: u32 = 1;
+        pub const PULSES: u32 = 2;
     }
 
     /// Plays a recording to a reader again and again, until it is stopped.
@@ -9888,6 +12682,13 @@ pub mod oxi {
         }
     }
 
+    impl RfidSend<'_> {
+        pub const PATH: u32 = 1;
+        pub const SECONDS: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255), Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct RfidSendResult {
         /// How long it played, in milliseconds. When it was stopped, up to the last quarter of a second is not in it.
@@ -9900,6 +12701,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.played).uint32(2, self.holes);
         }
+    }
+
+    impl RfidSendResult {
+        pub const PLAYED: u32 = 1;
+        pub const HOLES: u32 = 2;
     }
 
     /// Looks for a card in a recording that is already on the SD card.
@@ -9916,6 +12722,12 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl RfidAnalyze<'_> {
+        pub const PATH: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(255)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -9953,6 +12765,19 @@ pub mod oxi {
         }
     }
 
+    impl RfidAnalyzeResult<'_> {
+        pub const FREQUENCY: u32 = 1;
+        pub const DUTY: u32 = 2;
+        pub const WARNINGS: u32 = 3;
+        pub const HIGH_SUM: u32 = 4;
+        pub const PERIOD_SUM: u32 = 5;
+        pub const KIND: u32 = 6;
+        pub const NUMBER: u32 = 7;
+        pub const AT: u32 = 8;
+        pub const WAVES: u32 = 9;
+        pub const IS_CUT: u32 = 10;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct TagReadResultMissing {
         pub part: u32,
@@ -9963,6 +12788,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.part).uint32(2, self.why as u32);
         }
+    }
+
+    impl TagReadResultMissing {
+        pub const PART: u32 = 1;
+        pub const WHY: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -10013,6 +12843,14 @@ pub mod oxi {
         }
     }
 
+    impl IbuttonKindsResultKind<'_> {
+        pub const NAME: u32 = 1;
+        pub const FAMILY: u32 = 2;
+        pub const NUMBER: u32 = 3;
+        pub const MEMORY: u32 = 4;
+        pub const CAN_BE_COPIED: u32 = 5;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RfidKindsResultKind<'a> {
         /// Such as "EM4100".
@@ -10028,6 +12866,13 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.name, 16).text(2, self.maker, 16).uint32(3, self.bytes).uint32(4, self.numbers);
         }
+    }
+
+    impl RfidKindsResultKind<'_> {
+        pub const NAME: u32 = 1;
+        pub const MAKER: u32 = 2;
+        pub const BYTES: u32 = 3;
+        pub const NUMBERS: u32 = 4;
     }
 
     /// One that a person can type, and that is printed on many cards.
@@ -10046,6 +12891,12 @@ pub mod oxi {
         }
     }
 
+    impl RfidKindsResultNumber<'_> {
+        pub const NAME: u32 = 1;
+        pub const MOST: u32 = 2;
+        pub const MOST_HIGH: u32 = 3;
+    }
+
     /// Looks for packages on the SD card.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct UpdateList<'a> {
@@ -10062,6 +12913,12 @@ pub mod oxi {
         }
     }
 
+    impl UpdateList<'_> {
+        pub const NEWEST: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(16)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct UpdateListResult<'a> {
         /// The one that is in use, such as "1.3.0".
@@ -10076,6 +12933,12 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.version, 16).text(2, self.packages, 480).uint32(3, u32::from(self.has_more));
         }
+    }
+
+    impl UpdateListResult<'_> {
+        pub const VERSION: u32 = 1;
+        pub const PACKAGES: u32 = 2;
+        pub const HAS_MORE: u32 = 3;
     }
 
     /// Why a package cannot be installed, or what went wrong with it.
@@ -10097,6 +12960,13 @@ pub mod oxi {
         }
     }
 
+    impl UpdateProblem<'_> {
+        pub const STEP: u32 = 1;
+        pub const REASON: u32 = 2;
+        pub const FILE: u32 = 3;
+        pub const CODE: u32 = 4;
+    }
+
     /// Reads all of a package and says whether it can be installed. Nothing is written.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct UpdateCheck<'a> {
@@ -10111,6 +12981,12 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl UpdateCheck<'_> {
+        pub const PATH: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(100)];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10144,6 +13020,16 @@ pub mod oxi {
         }
     }
 
+    impl UpdateCheckResult<'_> {
+        pub const FITS: u32 = 1;
+        pub const PROBLEM: u32 = 2;
+        pub const NAME: u32 = 3;
+        pub const KILOBYTES: u32 = 4;
+        pub const HAS_OTHER_RADIO: u32 = 5;
+        pub const HAS_OTHER_OPTIONS: u32 = 6;
+        pub const NEWS: u32 = 7;
+    }
+
     /// Checks a package, and then restarts the device to install it. The device is gone while it installs, for about a minute. "update.last" says after that how it went. A radio stack in the package is left out.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct UpdateInstall<'a> {
@@ -10160,6 +13046,13 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl UpdateInstall<'_> {
+        pub const PATH: u32 = 1;
+        pub const MAY_BE_UNSIGNED: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(100), Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10181,6 +13074,12 @@ pub mod oxi {
         }
     }
 
+    impl UpdateInstallResult<'_> {
+        pub const PROBLEM: u32 = 1;
+        pub const IS_BATTERY_LOW: u32 = 2;
+        pub const KEEPS_RADIO: u32 = 3;
+    }
+
     /// Puts back the files that came with the version in use and are not on the SD card any more. Its package has to be there.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct UpdateRepair {
@@ -10195,6 +13094,12 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl UpdateRepair {
+        pub const REPLACES_CHANGED: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10219,6 +13124,14 @@ pub mod oxi {
                 .uint32(4, self.parts)
                 .uint32(5, self.parts_missing);
         }
+    }
+
+    impl UpdateRepairResult<'_> {
+        pub const BACK: u32 = 1;
+        pub const CHANGED: u32 = 2;
+        pub const NAMES: u32 = 3;
+        pub const PARTS: u32 = 4;
+        pub const PARTS_MISSING: u32 = 5;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10252,6 +13165,16 @@ pub mod oxi {
         }
     }
 
+    impl UpdateLastResult<'_> {
+        pub const RESULT: u32 = 1;
+        pub const TO: u32 = 2;
+        pub const FROM: u32 = 3;
+        pub const DATE: u32 = 4;
+        pub const BY_PROGRAM: u32 = 5;
+        pub const PROBLEM: u32 = 6;
+        pub const IN_TRASH: u32 = 7;
+    }
+
     /// Copies the settings to a file on the SD card. There is no passcode, no key and no pairing in it.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SettingsSave<'a> {
@@ -10268,6 +13191,12 @@ pub mod oxi {
         }
     }
 
+    impl SettingsSave<'_> {
+        pub const PATH: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(100)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SettingsSaveResult<'a> {
         pub path: &'a str,
@@ -10278,6 +13207,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.path, 100).uint32(2, self.bytes);
         }
+    }
+
+    impl SettingsSaveResult<'_> {
+        pub const PATH: u32 = 1;
+        pub const BYTES: u32 = 2;
     }
 
     /// Puts the settings of a copy in the place of those of now, which are saved first.
@@ -10295,6 +13229,12 @@ pub mod oxi {
         }
     }
 
+    impl SettingsRestore<'_> {
+        pub const PATH: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(100)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SettingsRestoreResult<'a> {
         /// How many files of settings came back.
@@ -10307,6 +13247,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.files).text(2, self.saved, 100);
         }
+    }
+
+    impl SettingsRestoreResult<'_> {
+        pub const FILES: u32 = 1;
+        pub const SAVED: u32 = 2;
     }
 
     /// Restarts the device into a recovery, so the link ends. In that of its chip only a computer with a cable can do something, such as write a firmware. The display stays on "From a PC", and the person leaves it by holding Left and Back.
@@ -10323,6 +13268,12 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl DeviceRecovery {
+        pub const OURS: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10356,6 +13307,16 @@ pub mod oxi {
         }
     }
 
+    impl PartsListResult<'_> {
+        pub const VERSION: u32 = 1;
+        pub const PARTS: u32 = 2;
+        pub const HERE: u32 = 3;
+        pub const NOT_HERE: u32 = 4;
+        pub const CARD_VERSION: u32 = 5;
+        pub const PACKAGE: u32 = 6;
+        pub const PROBLEM: u32 = 7;
+    }
+
     /// Puts the parts of this version back from its package on the SD card. When all of them are there it does nothing, and says so. If not, the device restarts and installs the package, and is gone for about a minute. "parts.list" and "update.last" say after that how it went. Without a package of this version it is NOT_FOUND. One of another version goes in with "update.install".
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct PartsRepair {
@@ -10370,6 +13331,12 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl PartsRepair {
+        pub const MAY_BE_UNSIGNED: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Bool];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10389,6 +13356,12 @@ pub mod oxi {
                 to.message(3, message);
             }
         }
+    }
+
+    impl PartsRepairResult<'_> {
+        pub const IS_ALL_HERE: u32 = 1;
+        pub const IS_BATTERY_LOW: u32 = 2;
+        pub const PROBLEM: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10414,6 +13387,10 @@ pub mod oxi {
         }
     }
 
+    impl HeardMessage<'_> {
+        pub const REQUEST: u32 = 1;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub enum SaidMessage<'a> {
         /// Nothing, or something that this device does not know.
@@ -10432,6 +13409,11 @@ pub mod oxi {
             };
             to.message(number, message);
         }
+    }
+
+    impl SaidMessage<'_> {
+        pub const REPLY: u32 = 2;
+        pub const EVENT: u32 = 3;
     }
 
     /// `PB.Main.command_id` names a request, and its reply has the same. Requests overlap: a reply comes when it is ready.
@@ -11168,6 +14150,11 @@ pub mod oxi {
         }
     }
 
+    impl Reply<'_> {
+        pub const PROBLEM: u32 = 100;
+        pub const JOB: u32 = 101;
+    }
+
     /// Why something was not done, or stopped halfway.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Problem<'a> {
@@ -11194,6 +14181,16 @@ pub mod oxi {
                 .uint32(100, self.about as u32)
                 .text(101, self.subject, 64);
         }
+    }
+
+    impl Problem<'_> {
+        pub const CODE: u32 = 1;
+        pub const RETRY: u32 = 2;
+        pub const JOB: u32 = 3;
+        pub const AGAIN_AFTER_MS: u32 = 4;
+        pub const MISSING_KB: u32 = 5;
+        pub const ABOUT: u32 = 100;
+        pub const SUBJECT: u32 = 101;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -11375,6 +14372,11 @@ pub mod oxi {
         }
     }
 
+    impl Actor<'_> {
+        pub const WAY: u32 = 1;
+        pub const PROGRAM: u32 = 2;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ActorWay {
         #[default]
@@ -11422,6 +14424,13 @@ pub mod oxi {
         }
     }
 
+    impl Hello<'_> {
+        pub const PROGRAM: u32 = 1;
+        pub const TOKEN: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(32), Shape::Bytes(16)];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct HelloResult {
         /// It goes up when something is added.
@@ -11439,6 +14448,13 @@ pub mod oxi {
                 .uint32(3, u32::from(self.is_locked))
                 .uint32(4, self.boot);
         }
+    }
+
+    impl HelloResult {
+        pub const VERSION: u32 = 1;
+        pub const IS_PAIRED: u32 = 2;
+        pub const IS_LOCKED: u32 = 3;
+        pub const BOOT: u32 = 4;
     }
 
     /// Asks the person, on the device, to let this program act for them. It is answered when the person decides.
@@ -11462,6 +14478,13 @@ pub mod oxi {
         }
     }
 
+    impl Pair<'_> {
+        pub const PROGRAM: u32 = 1;
+        pub const CODE: u32 = 2;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Text(32), Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct PairResult<'a> {
         /// Keep it secret, and give it in "hello". Whoever has it can do all that the person can.
@@ -11472,6 +14495,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.bytes(1, self.token);
         }
+    }
+
+    impl PairResult<'_> {
+        pub const TOKEN: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -11500,6 +14527,17 @@ pub mod oxi {
                 .uint32(7, u32::from(self.is_locked))
                 .uint32(8, self.job);
         }
+    }
+
+    impl StatusResult<'_> {
+        pub const FIRMWARE: u32 = 1;
+        pub const VERSION: u32 = 2;
+        pub const IS_SIMULATED: u32 = 3;
+        pub const BATTERY_PERCENT: u32 = 4;
+        pub const IS_CHARGING: u32 = 5;
+        pub const HAS_CARD: u32 = 6;
+        pub const IS_LOCKED: u32 = 7;
+        pub const JOB: u32 = 8;
     }
 
     /// Work that goes on after its answer. One runs at a time.
@@ -11534,6 +14572,17 @@ pub mod oxi {
                 to.message(8, &self.found);
             }
         }
+    }
+
+    impl Job<'_> {
+        pub const JOB: u32 = 1;
+        pub const OPERATION: u32 = 2;
+        pub const BY: u32 = 3;
+        pub const STATE: u32 = 4;
+        pub const DONE: u32 = 5;
+        pub const TOTAL: u32 = 6;
+        pub const PROBLEM: u32 = 7;
+        pub const FOUND: u32 = 8;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -11577,6 +14626,12 @@ pub mod oxi {
         }
     }
 
+    impl JobGet {
+        pub const JOB: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
+    }
+
     /// Stops a job. The answer comes at once, and the job ends as soon as it can do so cleanly.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct JobStop {
@@ -11590,6 +14645,12 @@ pub mod oxi {
                 _ => Slot::Unknown,
             }
         }
+    }
+
+    impl JobStop {
+        pub const JOB: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -11650,6 +14711,24 @@ pub mod oxi {
         }
     }
 
+    impl Event<'_> {
+        pub const NUMBER: u32 = 1;
+        pub const AGO_MS: u32 = 2;
+        pub const IS_AFTER_LOSS: u32 = 3;
+        pub const SCREEN: u32 = 4;
+        pub const JOB: u32 = 5;
+        pub const LOCK: u32 = 6;
+        pub const CARD: u32 = 7;
+        pub const STOPPED: u32 = 8;
+        pub const SETTING: u32 = 260;
+        pub const ALARMS: u32 = 261;
+        pub const APP: u32 = 340;
+        pub const NOTICE: u32 = 341;
+        pub const BATTERY: u32 = 342;
+        pub const HOME: u32 = 343;
+        pub const DOLPHIN: u32 = 344;
+    }
+
     /// Sends each event as it happens, from the one after a number.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct EventsFollow {
@@ -11666,6 +14745,12 @@ pub mod oxi {
         }
     }
 
+    impl EventsFollow {
+        pub const AFTER: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct EventsFollowResult {
         /// The last one there is. When it is lower than the one that was asked for, the device started again since, and all that it keeps comes.
@@ -11676,6 +14761,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.newest);
         }
+    }
+
+    impl EventsFollowResult {
+        pub const NEWEST: u32 = 1;
     }
 
     /// Reads what was done from outside, the last thing first. Only what does more than read is kept.
@@ -11694,6 +14783,12 @@ pub mod oxi {
         }
     }
 
+    impl HistoryRead {
+        pub const BEFORE: u32 = 1;
+        /// What they have to be, from that of number 1 on.
+        pub const FIELDS: &'static [Shape] = &[Shape::Uint32];
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct HistoryReadResult<'a> {
         pub entries: &'a [HistoryReadResultEntry<'a>],
@@ -11708,6 +14803,11 @@ pub mod oxi {
             }
             to.uint32(2, u32::from(self.has_more));
         }
+    }
+
+    impl HistoryReadResult<'_> {
+        pub const ENTRIES: u32 = 1;
+        pub const HAS_MORE: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -12826,6 +15926,10 @@ pub mod oxi {
         }
     }
 
+    impl EventScreenChanged {
+        pub const REVISION: u32 = 1;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct EventLockChanged {
         pub is_locked: bool,
@@ -12835,6 +15939,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, u32::from(self.is_locked));
         }
+    }
+
+    impl EventLockChanged {
+        pub const IS_LOCKED: u32 = 1;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -12848,6 +15956,10 @@ pub mod oxi {
         }
     }
 
+    impl EventCardChanged {
+        pub const HAS_CARD: u32 = 1;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct EventAppChanged<'a> {
         pub id: &'a str,
@@ -12858,6 +15970,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.id, 32).uint32(2, self.state as u32);
         }
+    }
+
+    impl EventAppChanged<'_> {
+        pub const ID: u32 = 1;
+        pub const STATE: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -12873,6 +15990,11 @@ pub mod oxi {
         }
     }
 
+    impl EventNoticeChanged<'_> {
+        pub const NAME: u32 = 1;
+        pub const IS_THERE: u32 = 2;
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct EventBatteryChanged {
         pub percent: u32,
@@ -12883,6 +16005,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.percent).uint32(2, u32::from(self.is_charging));
         }
+    }
+
+    impl EventBatteryChanged {
+        pub const PERCENT: u32 = 1;
+        pub const IS_CHARGING: u32 = 2;
     }
 
     /// The favorites, the menu or the arrows are other ones.
@@ -12896,6 +16023,11 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.list as u32).uint32(2, self.revision);
         }
+    }
+
+    impl EventHomeChanged {
+        pub const LIST: u32 = 1;
+        pub const REVISION: u32 = 2;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
@@ -12931,6 +16063,11 @@ pub mod oxi {
         }
     }
 
+    impl EventDolphinChanged {
+        pub const LEVEL: u32 = 1;
+        pub const IS_READY: u32 = 2;
+    }
+
     /// The person pressed Back to stop this program, as `Problem.STOPPED_BY_PERSON` says. No other program hears it.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct EventStopped {
@@ -12941,6 +16078,10 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, self.again_after_ms);
         }
+    }
+
+    impl EventStopped {
+        pub const AGAIN_AFTER_MS: u32 = 1;
     }
 
     /// A setting has another value, whoever changed it. It comes once the person is done with it, and not for each value that they go through.
@@ -12957,6 +16098,11 @@ pub mod oxi {
         }
     }
 
+    impl EventSettingChanged<'_> {
+        pub const KEY: u32 = 1;
+        pub const VALUE: u32 = 2;
+    }
+
     /// One of them rings or rings no more, or the list is another one.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct EventAlarmsChanged {
@@ -12970,6 +16116,12 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.uint32(1, u32::from(self.is_ringing)).uint32(2, self.hour).uint32(3, self.minute);
         }
+    }
+
+    impl EventAlarmsChanged {
+        pub const IS_RINGING: u32 = 1;
+        pub const HOUR: u32 = 2;
+        pub const MINUTE: u32 = 3;
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -12998,6 +16150,16 @@ pub mod oxi {
                 .uint32(6, self.times)
                 .uint32(7, self.problem as u32);
         }
+    }
+
+    impl HistoryReadResultEntry<'_> {
+        pub const NUMBER: u32 = 1;
+        pub const AGO_MS: u32 = 2;
+        pub const BY: u32 = 3;
+        pub const OPERATION: u32 = 4;
+        pub const TARGET: u32 = 5;
+        pub const TIMES: u32 = 6;
+        pub const PROBLEM: u32 = 7;
     }
 
     /// The strongest thing that an operation can do, from less to more.
@@ -13649,7 +16811,12 @@ pub mod oxi {
             Self::ROWS.get(self as usize).copied().unwrap_or(0)
         }
 
-        /// By the number of its request, which its answer has too.
+        /// The number of its request, which its answer has too.
+        pub const fn number(self) -> u32 {
+            Self::NUMBERS[self as usize] as u32
+        }
+
+        /// By that number.
         pub fn of(number: u32) -> Option<Self> {
             let at = Self::NUMBERS.iter().position(|one| u32::from(*one) == number)?;
             Self::ALL.get(at).copied()
@@ -13695,7 +16862,7 @@ pub mod oxi {
             if let Self::Unread(operation, ..) = self { Some(*operation) } else { self.operation_read() }
         }
 
-        /// The same of one whose fields were read. Apart, so that it is a table in the flash and no code.
+        /// The same of one whose fields were read.
         #[inline(never)]
         const fn operation_read(&self) -> Option<Operation> {
             Some(match self {

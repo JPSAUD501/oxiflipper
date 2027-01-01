@@ -20,13 +20,16 @@ use core::{
 
 use oxiflipper_protocol::{
     Detail, Frame, Full, Inbox, Kept, KeptDetail, Letter, Outbox, Write, Writer, Written,
-    app::{AppState, AppStateResponse, DataExchangeRequest},
-    gui::{InputKey, InputType, ScreenFrame, SendInputEventRequest},
+    app::{AppState, AppStateResponse, DataExchangeRequest, StartRequest},
+    desktop::Status,
+    gui::{InputKey, InputType, ScreenFrame, SendAsciiEventRequest, SendInputEventRequest, StartVirtualDisplayRequest},
     oxi::{
-        ActorWay, Effect, EventHomeChangedList, JobFound, JobState, Operation, Problem, ProblemCode, ProblemRetry,
-        RadioUsed, Reply, StatusResult,
+        ActorWay, Effect, EventHomeChangedList, EventsFollowResult, Hello, HelloResult, JobFound, JobGet, JobState,
+        Operation, Pair, PairResult, Problem, ProblemCode, ProblemRetry, RadioListen, RadioUsed, Reply, SaidMessage,
+        StatusResult,
     },
-    pb::{CommandStatus, OXI},
+    pb::{CommandStatus, OXI, SaidMain},
+    system::{DeviceInfoResponse, PingRequest, PingResponse, ProtobufVersionResponse},
 };
 
 mod catalog;
@@ -400,14 +403,15 @@ impl Session {
     /// An answer of the old protocol, as far as what it carries.
     fn letter(&mut self, command: u32, status: CommandStatus, has_next: bool) -> Letter<'_> {
         let mut letter = self.outbox.letter();
-        letter.to.uint32(1, command).uint32(2, status as u32).uint32(3, u32::from(has_next));
+        letter.to.uint32(SaidMain::COMMAND_ID, command).uint32(SaidMain::COMMAND_STATUS, status as u32);
+        letter.to.uint32(SaidMain::HAS_NEXT, u32::from(has_next));
         letter
     }
 
     /// An answer that carries nothing. There is room for it.
     fn status(&mut self, command: u32, status: CommandStatus) {
         let mut letter = self.letter(command, status, false);
-        letter.open(4);
+        letter.open(SaidMain::EMPTY);
         let _ = letter.send();
     }
 
@@ -415,7 +419,7 @@ impl Session {
     fn answer(&mut self, command: u32, number: u32) -> Letter<'_> {
         let mut letter = self.letter(command, CommandStatus::Ok, false);
         letter.open(OXI);
-        letter.open(2);
+        letter.open(SaidMessage::REPLY);
         letter.open(number);
         letter
     }
@@ -437,8 +441,8 @@ impl Session {
         }
         let mut letter = self.letter(command, status, false);
         letter.open(OXI);
-        letter.open(2);
-        write_problem(&mut letter.to, 100, problem);
+        letter.open(SaidMessage::REPLY);
+        write_problem(&mut letter.to, Reply::PROBLEM, problem);
         let _ = letter.send();
     }
 
@@ -1373,7 +1377,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
         let Task { command, entry, .. } = session.tasks[at];
         let mut letter = session.letter(command, CommandStatus::Ok, false);
         letter.open(OXI);
-        letter.open(2);
+        letter.open(SaidMessage::REPLY);
         reply.write(&mut letter.to);
         let sent = letter.send();
         session.sent(sent)?;
@@ -1822,7 +1826,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             self.refuse_this(voice, ProblemCode::Invalid);
             return Next::Done;
         }
-        if number == say::KEY && heard.value(2) == InputType::Release as u32 {
+        if number == say::KEY && heard.value(SendInputEventRequest::TYPE) == InputType::Release as u32 {
             effect = Effect::Reads;
         }
         match self.may(area, effect, false) {
@@ -1843,11 +1847,14 @@ impl<const SESSIONS: usize> State<SESSIONS> {
                 let mut letter = session.letter(command, CommandStatus::Ok, is_info);
                 letter.open(number + 1);
                 match number {
-                    say::PING => _ = letter.to.bytes(1, heard.bytes(1)),
-                    say::VERSION => _ = letter.to.uint32(2, 25),
+                    say::PING => _ = letter.to.bytes(PingResponse::DATA, heard.bytes(PingRequest::DATA)),
+                    say::VERSION => _ = letter.to.uint32(ProtobufVersionResponse::MINOR, 25),
                     // What an old program reads to know that this is a device that understands ours. On another firmware a
                     // message of ours ends the session, so it has to look before it speaks.
-                    _ => _ = letter.to.bytes(1, b"oxiflipper_protocol").bytes(2, b"1"),
+                    _ => {
+                        letter.to.bytes(DeviceInfoResponse::KEY, b"oxiflipper_protocol");
+                        letter.to.bytes(DeviceInfoResponse::VALUE, b"1");
+                    }
                 }
                 return match letter.send() {
                     Ok(()) if is_info => self.give(OLD, heard, voice, effect),
@@ -1874,7 +1881,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
                 (session.mirrors, session.shown) = (number == say::MIRROR_START, self.drawn.wrapping_sub(1));
                 CommandStatus::Ok
             }
-            say::DISPLAY_START if ![0, PICTURE].contains(&heard.bytes(INSIDE + 1).len()) => {
+            say::DISPLAY_START if ![0, PICTURE].contains(&heard.bytes(INSIDE + ScreenFrame::DATA).len()) => {
                 CommandStatus::ErrorInvalidParameters
             }
             say::DISPLAY_START if self.display.since != 0 => CommandStatus::ErrorVirtualDisplayAlreadyStarted,
@@ -1889,10 +1896,10 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             {
                 CommandStatus::ErrorAppNotRunning
             }
-            say::LETTER if heard.value(1) > 0xFF => CommandStatus::ErrorInvalidParameters,
+            say::LETTER if heard.value(SendAsciiEventRequest::VALUE) > 0xFF => CommandStatus::ErrorInvalidParameters,
             // Without a display to draw on it is ignored, as upstream does. One of another size is too: no program waits for
             // the answer to a picture.
-            say::PICTURE if has_display && heard.bytes(1).len() == PICTURE => {
+            say::PICTURE if has_display && heard.bytes(ScreenFrame::DATA).len() == PICTURE => {
                 session.holds = Holds::Picture;
                 return Next::Go(Todo::Draw);
             }
@@ -1911,17 +1918,18 @@ impl<const SESSIONS: usize> State<SESSIONS> {
                 let hold = Hold { session: id, since, until: 0 };
                 match number {
                     say::KEY => {
-                        let key = &mut self.keys[heard.value(1) as usize % KEYS.len()];
+                        let key = &mut self.keys[heard.value(SendInputEventRequest::KEY) as usize % KEYS.len()];
                         // Also when another program holds it. It goes up once for both.
-                        if heard.value(2) == InputType::Press as u32 {
+                        if heard.value(SendInputEventRequest::TYPE) == InputType::Press as u32 {
                             *key = hold;
                         } else if effect == Effect::Reads && key.since != 0 {
                             key.until = since;
                         }
                     }
-                    say::APP_START if heard.text(2) == LED && self.app.since == 0 => self.app = hold,
+                    say::APP_START if heard.text(StartRequest::ARGS) == LED && self.app.since == 0 => self.app = hold,
                     say::DISPLAY_START => {
-                        (self.display, self.wants_keys, self.is_down) = (hold, heard.value(2) != 0, 0);
+                        (self.display, self.wants_keys, self.is_down) =
+                            (hold, heard.value(StartVirtualDisplayRequest::SEND_INPUT) != 0, 0);
                     }
                     _ => {}
                 }
@@ -1936,11 +1944,11 @@ impl<const SESSIONS: usize> State<SESSIONS> {
     /// to it, or another program is.
     fn cuts_off(&self, operation: Operation, heard: Heard<'_>) -> Option<ProblemCode> {
         // What sends ends with the connection of who asked for it, so nobody can wait for the rest of that.
-        let uses_bluetooth = heard.value(1) == RadioUsed::Bluetooth as u32;
+        let uses_bluetooth = heard.value(RadioListen::RADIO) == RadioUsed::Bluetooth as u32;
         let (way, comes_back) = match operation {
             // What a computer finds is another device meanwhile, so nobody can count on coming back.
             Operation::UsbSet | Operation::CardFollow => (ActorWay::Usb, false),
-            Operation::RadioListen if uses_bluetooth => (ActorWay::Bluetooth, heard.value(7) > 0),
+            Operation::RadioListen if uses_bluetooth => (ActorWay::Bluetooth, heard.value(RadioListen::LONGEST_MS) > 0),
             Operation::RadioSend if uses_bluetooth => (ActorWay::Bluetooth, false),
             _ => return None,
         };
@@ -1988,35 +1996,36 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             self.number = self.record.start_job(name, effect, &session.by, entry, longest);
             session.holds = Holds::Job(self.number);
             // It has found nothing yet, so there is room.
-            let _ = self.answer_with_job(101, self.number);
+            let _ = self.answer_with_job(Reply::JOB, self.number);
             return Next::Go(Todo::Start);
         }
-        let asked = heard.value(1);
+        // The job, the event or the entry that it is about, which is the first field of each.
+        let asked = heard.value(JobGet::JOB);
         match operation {
             Operation::Hello => {
-                let Some(program) = name_of(heard.text(1)) else { return self.no(ProblemCode::Invalid) };
+                let Some(program) = name_of(heard.text(Hello::PROGRAM)) else { return self.no(ProblemCode::Invalid) };
                 let mut paired = 0;
                 if self.own().by.who.way != ActorWay::App {
                     for (place, pairing) in (1..).zip(&self.pairings) {
-                        if pairing.as_ref().is_some_and(|pairing| is_same(&pairing.token, heard.bytes(2))) {
+                        if pairing.as_ref().is_some_and(|pairing| is_same(&pairing.token, heard.bytes(Hello::TOKEN))) {
                             paired = place;
                         }
                     }
                 }
                 let mut letter = self.sessions[index].answer(command, number);
-                letter.to.uint32(1, VERSION).uint32(2, (paired != 0).into()).uint32(3, self.is_locked.into());
-                letter.to.uint32(4, self.boot);
+                letter.to.uint32(HelloResult::VERSION, VERSION).uint32(HelloResult::IS_PAIRED, (paired != 0).into());
+                letter.to.uint32(HelloResult::IS_LOCKED, self.is_locked.into()).uint32(HelloResult::BOOT, self.boot);
                 let _ = letter.send();
                 self.own().said = program;
                 self.becomes(index, paired);
             }
             Operation::Pair => {
-                let program = name_of(heard.text(1)).filter(|_| heard.value(2) <= 9999);
+                let program = name_of(heard.text(Pair::PROGRAM)).filter(|_| heard.value(Pair::CODE) <= 9999);
                 let Some(program) = program else { return self.no(ProblemCode::Invalid) };
                 let session = &mut self.sessions[index];
                 if let Some(pairing) = pairing(&self.pairings, session.by.paired) {
                     let mut letter = session.answer(command, number);
-                    letter.to.bytes(1, &pairing.token);
+                    letter.to.bytes(PairResult::TOKEN, &pairing.token);
                     let _ = letter.send();
                     return Next::Done;
                 }
@@ -2032,7 +2041,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
                 } else if self.pairings.iter().all(Option::is_some) && self.paired(&program).is_none() {
                     ProblemCode::Full
                 } else {
-                    self.ask(Some(command), who, Some(heard.value(2)));
+                    self.ask(Some(command), who, Some(heard.value(Pair::CODE)));
                     return Next::Done;
                 };
                 return self.no(code);
@@ -2051,7 +2060,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
                 let newest = self.record.last_event;
                 let session = self.own();
                 let mut letter = session.answer(command, number);
-                letter.to.uint32(1, newest);
+                letter.to.uint32(EventsFollowResult::NEWEST, newest);
                 let _ = letter.send();
                 // One that is not there yet is from before the device started again.
                 (session.follows, session.event) = (true, if asked > newest { 0 } else { asked });
@@ -2105,8 +2114,8 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             match self.find(session) {
                 Some(index) if !self.sessions[index].outbox.has_room_for(ROOM_TO_ANSWER) => {}
                 Some(index) if code == ProblemCode::None => {
-                    let mut letter = self.sessions[index].answer(command, 2);
-                    letter.to.bytes(1, &self.decided.token);
+                    let mut letter = self.sessions[index].answer(command, Operation::Pair.number());
+                    letter.to.bytes(PairResult::TOKEN, &self.decided.token);
                     self.decided.is_due = letter.send().is_err();
                 }
                 index => {
@@ -2120,8 +2129,8 @@ impl<const SESSIONS: usize> State<SESSIONS> {
         for session in self.sessions.iter_mut().filter(|session| session.is_here()) {
             if session.is_owed_lock {
                 let mut letter = session.outbox.letter();
-                letter.open(70);
-                letter.to.uint32(1, self.is_locked.into());
+                letter.open(SaidMain::DESKTOP_STATUS);
+                letter.to.uint32(Status::LOCKED, self.is_locked.into());
                 session.is_owed_lock = letter.send().is_err();
             }
             let until = if session.is_shut_out(self.is_locked) { self.record.locked_at() } else { u32::MAX };
@@ -2133,7 +2142,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
                 }
                 let mut letter = session.outbox.letter();
                 letter.open(OXI);
-                letter.open(3);
+                letter.open(SaidMessage::EVENT);
                 self.record.write_event(&mut letter.to, next, session.event, place);
                 let _ = letter.send();
                 session.event = next;

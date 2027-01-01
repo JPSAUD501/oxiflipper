@@ -5,9 +5,9 @@
 //! No message has a type here. A row of a table says what each field has to be, so one more message costs its row.
 
 use oxiflipper_protocol::{
-    Broken, Value, key,
+    Broken, Shape, Value, key,
     oxi::{Effect, Operation, Request},
-    pb::OXI,
+    pb::{HeardMain, OXI},
     value,
 };
 
@@ -16,11 +16,11 @@ use crate::catalog::{Area, KINDS, KINDS_OF_OURS, OLD, Row, area_of};
 /// The fields of a message that are kept: by their numbers up to 15.
 const PLACES: usize = 16;
 /// The fields of a message inside of the one that is asked for come from here on.
-pub const INSIDE: usize = 4;
+pub const INSIDE: u32 = 4;
 
-/// What a field has to be.
+/// What a field has to be, in four bits. The limits are those that the definitions have.
 #[derive(Clone, Copy)]
-pub(crate) enum Kind {
+enum Kind {
     /// It is left out.
     Skip,
     /// A message, which has the kinds of the next row in the table.
@@ -41,6 +41,30 @@ pub(crate) enum Kind {
     UpTo7,
 }
 
+impl Kind {
+    const fn of(field: Shape) -> Self {
+        match field {
+            Shape::Unknown => Self::Skip,
+            Shape::Message(_) => Self::Inside,
+            Shape::Text(usize::MAX) => Self::Text,
+            Shape::Text(32) => Self::Text32,
+            Shape::Text(255) => Self::Text255,
+            Shape::Bytes(usize::MAX) => Self::Bytes,
+            Shape::Bytes(16) => Self::Bytes16,
+            Shape::Uint32 => Self::Number,
+            Shape::Int32 => Self::Signed,
+            Shape::Bool => Self::Bool,
+            Shape::Choice(1) => Self::UpTo1,
+            Shape::Choice(2) => Self::UpTo2,
+            Shape::Choice(3) => Self::UpTo3,
+            Shape::Choice(4) => Self::UpTo4,
+            Shape::Choice(5) => Self::UpTo5,
+            Shape::Choice(7) => Self::UpTo7,
+            Shape::Text(_) | Shape::Bytes(_) | Shape::Choice(_) => panic!("no kind has this limit"),
+        }
+    }
+}
+
 /// The largest number of each kind, or the most bytes.
 const MOST: [u32; 16] = {
     let any = u32::MAX;
@@ -52,11 +76,11 @@ const MOST: [u32; 16] = {
 pub(crate) struct Kinds(pub u64);
 
 impl Kinds {
-    /// The first is that of field 1.
-    pub const fn of(kinds: &[Kind]) -> Self {
+    /// The first is field 1.
+    pub const fn of(fields: &[Shape]) -> Self {
         let (mut all, mut at) = (0, 0);
-        while at < kinds.len() {
-            all |= (kinds[at] as u64) << (4 * (at + 1));
+        while at < fields.len() {
+            all |= (Kind::of(fields[at]) as u64) << (4 * (at + 1));
             at += 1;
         }
         Self(all)
@@ -138,14 +162,14 @@ impl Values {
         let mut rest = message;
         while !rest.is_empty() {
             let (number, kind) = key(&mut rest)?;
-            if number > 3 {
+            if number > HeardMain::HAS_NEXT {
                 self.content = number;
             }
             let value = value(&mut rest, kind)?;
             let read = match number {
-                1 => value.uint32().map(|number| self.command = number),
-                2 => value.number().map(|_| ()),
-                3 => value.number().map(|number| self.has_next = number != 0),
+                HeardMain::COMMAND_ID => value.uint32().map(|number| self.command = number),
+                HeardMain::COMMAND_STATUS => value.number().map(|_| ()),
+                HeardMain::HAS_NEXT => value.number().map(|number| self.has_next = number != 0),
                 _ => self.read_content(message, number, value),
             };
             if let Err(broken) = read {
@@ -186,18 +210,11 @@ impl Values {
         }
     }
 
-    fn read_fields(&mut self, message: &[u8], part: &[u8], kinds: u8, base: usize) -> Result<(), Broken> {
+    fn read_fields(&mut self, message: &[u8], part: &[u8], kinds: u8, base: u32) -> Result<(), Broken> {
         self.read_kinds(message, part, KINDS[usize::from(kinds)], kinds, base)
     }
 
-    fn read_kinds(
-        &mut self,
-        message: &[u8],
-        mut rest: &[u8],
-        kinds: Kinds,
-        row: u8,
-        base: usize,
-    ) -> Result<(), Broken> {
+    fn read_kinds(&mut self, message: &[u8], mut rest: &[u8], kinds: Kinds, row: u8, base: u32) -> Result<(), Broken> {
         while !rest.is_empty() {
             let (number, wire) = key(&mut rest)?;
             let value = value(&mut rest, wire)?;
@@ -205,7 +222,7 @@ impl Values {
             if kind == Kind::Skip as u8 {
                 continue;
             }
-            let at = (base + number as usize) % PLACES;
+            let at = (base + number) as usize % PLACES;
             self.has |= 1 << at;
             let most = MOST[usize::from(kind)];
             self.at[at] = if kind == Kind::Inside as u8 {
@@ -278,19 +295,19 @@ impl<'a> Heard<'a> {
     }
 
     /// Whether a field is there, also with the value of an empty one.
-    pub fn has(&self, field: usize) -> bool {
-        self.values.has & 1 << (field % PLACES) != 0
+    pub fn has(&self, field: u32) -> bool {
+        self.values.has & 1 << (field as usize % PLACES) != 0
     }
 
-    pub fn value(&self, field: usize) -> u32 {
-        self.values.at[field % PLACES]
+    pub fn value(&self, field: u32) -> u32 {
+        self.values.at[field as usize % PLACES]
     }
 
-    pub fn bytes(&self, field: usize) -> &'a [u8] {
+    pub fn bytes(&self, field: u32) -> &'a [u8] {
         self.part(self.value(field))
     }
 
-    pub fn text(&self, field: usize) -> &'a str {
+    pub fn text(&self, field: u32) -> &'a str {
         core::str::from_utf8(self.bytes(field)).unwrap_or_default()
     }
 
@@ -303,7 +320,7 @@ impl<'a> Heard<'a> {
     pub(crate) fn target(&self) -> &'a str {
         let field = match self.values.old {
             Some(row) => row.target.into(),
-            None => self.values.ours().map_or(0, |operation| operation.target() as usize),
+            None => self.values.ours().map_or(0, Operation::target),
         };
         if field == 0 { "" } else { self.text(field) }
     }

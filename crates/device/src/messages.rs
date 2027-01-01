@@ -4,7 +4,15 @@ use core::{cell::RefCell, mem, ops::ControlFlow};
 
 use oxiflipper_hash::Md5;
 use oxiflipper_link::{Empty, INSIDE, KEYS, Link, NotSaid, TOUCHES, Ticket, say};
-use oxiflipper_protocol::{Write, Writer, pb::CommandStatus};
+use oxiflipper_protocol::{
+    Write, Writer,
+    gui::{SendAsciiEventRequest, SendInputEventRequest},
+    pb::CommandStatus,
+    storage::{
+        DeleteRequest, File as ProtocolFile, ListRequest, ListResponse, RenameRequest, StatRequest, TarExtractRequest,
+    },
+    system::{DateTime, RebootRequest, SetDateTimeRequest},
+};
 use oxiflipper_storage::{Blocks, Error, File, Info, Place, plain::Volume};
 
 use crate::{
@@ -23,19 +31,32 @@ const FILES: usize = 8;
 const NAMES: usize = 1_000;
 const AROUND_NAME: usize = 16;
 
-/// The numbers of the answers in `flipper.proto`.
+/// The fields of a moment, in the order in which [`moment_of`] takes them.
+const CLOCK: [u32; 7] = [
+    DateTime::HOUR,
+    DateTime::MINUTE,
+    DateTime::SECOND,
+    DateTime::DAY,
+    DateTime::MONTH,
+    DateTime::YEAR,
+    DateTime::WEEKDAY,
+];
+
+/// What the answers are called here.
 mod answer {
-    pub const EMPTY: u32 = 4;
-    pub const LIST: u32 = 8;
-    pub const READ: u32 = 10;
-    pub const SUM: u32 = 15;
-    pub const STAT: u32 = 25;
-    pub const SPACE: u32 = 29;
-    pub const DEVICE_INFO: u32 = 33;
-    pub const CLOCK: u32 = 36;
-    pub const POWER_INFO: u32 = 45;
-    pub const TIME: u32 = 60;
-    pub const PROPERTY: u32 = 62;
+    use oxiflipper_protocol::pb::SaidMain as Main;
+
+    pub const EMPTY: u32 = Main::EMPTY;
+    pub const LIST: u32 = Main::STORAGE_LIST_RESPONSE;
+    pub const READ: u32 = Main::STORAGE_READ_RESPONSE;
+    pub const SUM: u32 = Main::STORAGE_MD5SUM_RESPONSE;
+    pub const STAT: u32 = Main::STORAGE_STAT_RESPONSE;
+    pub const SPACE: u32 = Main::STORAGE_INFO_RESPONSE;
+    pub const DEVICE_INFO: u32 = Main::SYSTEM_DEVICE_INFO_RESPONSE;
+    pub const CLOCK: u32 = Main::SYSTEM_GET_DATETIME_RESPONSE;
+    pub const POWER_INFO: u32 = Main::SYSTEM_POWER_INFO_RESPONSE;
+    pub const TIME: u32 = Main::STORAGE_TIMESTAMP_RESPONSE;
+    pub const PROPERTY: u32 = Main::PROPERTY_GET_RESPONSE;
 }
 
 /// Carries out the old messages about files, about what the device is and about its keys, for as many programs as the
@@ -360,20 +381,21 @@ impl Slot {
         }
         (self.ticket, self.has_more, self.status) = (ticket, has_more, CommandStatus::Ok);
         (self.is_open, self.at, self.file, self.info) = (false, 0, None, None);
-        let text = heard.text(1);
+        // What each of them is about, for those that say it.
+        let text = heard.text(StatRequest::PATH);
         let mut does = match heard.number() {
             say::SPACE => Does::Space,
             say::TIME => Does::Time,
             say::STAT => Does::Stat,
             say::LIST if text == "/" => Does::SaysPlaces,
             say::LIST => {
-                self.largest = heard.value(3);
-                if heard.value(2) != 0 { Does::Sums } else { Does::List }
+                self.largest = heard.value(ListRequest::FILTER_MAX_SIZE);
+                if heard.value(ListRequest::INCLUDE_MD5) != 0 { Does::Sums } else { Does::List }
             }
             say::READ => Does::Read,
             say::WRITE => Does::Write,
             say::DELETE => {
-                self.total = heard.value(2).into();
+                self.total = heard.value(DeleteRequest::RECURSIVE).into();
                 Does::Delete
             }
             say::MAKE_FOLDER => Does::MakeFolder,
@@ -403,15 +425,15 @@ impl Slot {
                 }
             }
             say::CLOCK => Does::SaysClock,
-            say::SET_CLOCK => match moment_of(core::array::from_fn(|at| heard.value(INSIDE + 1 + at))) {
-                Some(now) if heard.has(1) => {
+            say::SET_CLOCK => match moment_of(CLOCK.map(|field| heard.value(INSIDE + field))) {
+                Some(now) if heard.has(SetDateTimeRequest::DATETIME) => {
                     device.set_clock(now);
                     Does::Says
                 }
                 _ => self.no(CommandStatus::ErrorInvalidParameters),
             },
             number @ (say::REBOOT | say::RESET) => {
-                let end = match heard.value(1) {
+                let end = match heard.value(RebootRequest::MODE) {
                     _ if number == say::RESET => End::FactoryReset,
                     0 => End::Restart,
                     1 => End::Dfu,
@@ -425,11 +447,14 @@ impl Slot {
                 Does::Says
             }
             say::KEY => {
-                let (key, touch) = (heard.value(1) as usize, heard.value(2) as usize);
+                let (key, touch) = (
+                    heard.value(SendInputEventRequest::KEY) as usize,
+                    heard.value(SendInputEventRequest::TYPE) as usize,
+                );
                 device.press(KEYS[key % KEYS.len()], TOUCHES[touch % TOUCHES.len()]);
                 Does::Says
             }
-            say::LETTER => match u8::try_from(heard.value(1)) {
+            say::LETTER => match u8::try_from(heard.value(SendAsciiEventRequest::VALUE)) {
                 Ok(letter) => {
                     device.letter(letter);
                     Does::Says
@@ -447,12 +472,12 @@ impl Slot {
         if does >= Does::Time && !is_part {
             let status = if text.is_empty() && matches!(does, Does::Delete | Does::MakeFolder | Does::Sum) {
                 CommandStatus::ErrorInvalidParameters
-            } else if does == Does::Unpack && !heard.text(2).is_ascii() {
+            } else if does == Does::Unpack && !heard.text(TarExtractRequest::OUT_PATH).is_ascii() {
                 CommandStatus::ErrorStorageInvalidName
             } else if let Err(failure) = self.path.set(text) {
                 if does == Does::Unpack { CommandStatus::ErrorStorageInvalidParameter } else { failure.status() }
             } else if matches!(does, Does::Rename | Does::Unpack)
-                && let Err(failure) = other.set(heard.text(2))
+                && let Err(failure) = other.set(heard.text(RenameRequest::NEW_PATH))
             {
                 failure.status()
             } else {
@@ -650,7 +675,7 @@ impl Slot {
             let count = {
                 let link = link.borrow();
                 let (_, heard, _) = link.kept(index).ok_or(Failure::Internal)?;
-                let left = heard.bytes(INSIDE + 4).get(from..).unwrap_or_default();
+                let left = heard.bytes(INSIDE + ProtocolFile::DATA).get(from..).unwrap_or_default();
                 let count = left.len().min(PART);
                 room[..count].copy_from_slice(&left[..count]);
                 count
@@ -843,10 +868,11 @@ impl Write for Entries<'_> {
         for (is_folder, size, length) in self.found.iter().flatten() {
             let (name, rest) = names.split_at((*length).min(names.len()));
             names = rest;
-            let start = to.open(1);
+            let start = to.open(ListResponse::FILE);
             // There is no more room for a size in the message.
-            to.number(1, u64::from(*is_folder)).bytes(2, name).number(3, (*size).min(u32::MAX.into()));
-            to.bytes(4, self.data).bytes(5, self.sum);
+            to.number(ProtocolFile::TYPE, u64::from(*is_folder)).bytes(ProtocolFile::NAME, name);
+            to.number(ProtocolFile::SIZE, (*size).min(u32::MAX.into()));
+            to.bytes(ProtocolFile::DATA, self.data).bytes(ProtocolFile::MD5SUM, self.sum);
             to.close(start);
         }
     }
