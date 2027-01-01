@@ -148,7 +148,8 @@ fn memory() -> Result<String, Box<dyn Error>> {
     if !is_given("OXIFLIPPER_LARGE_EXAMPLE") {
         return Ok(memory);
     }
-    Ok(memory.replace(THEME, &format!("{MORE}{THEME}")).replace(SECTIONS, &format!("{SECTIONS}{IN_MORE}"))
+    // Only in the first of them: a second one of the same name would be empty, and nothing of the tasks would begin as zeros.
+    Ok(memory.replace(THEME, &format!("{MORE}{THEME}")).replacen(SECTIONS, &format!("{SECTIONS}{IN_MORE}"), 1)
         + "_stack_end = 0x20049000;\n_stack_start = 0x20050000;\n")
 }
 

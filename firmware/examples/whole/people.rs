@@ -31,6 +31,7 @@ use crate::{
         notices::Notices,
         region::Country,
         roles::Roles,
+        sets::Sets,
         theme::{self, Tools, Wardrobe},
     },
     ports::{
@@ -111,6 +112,10 @@ pub struct World {
 }
 
 impl World {
+    pub fn sets(&self) -> Sets {
+        Sets { shared: self.shared, shelves: self.shelves, arena: self.arena, random: self.random }
+    }
+
     /// The first of these is of `src/start.rs`, which has all that is handed here. Apart from the task, which would keep the
     /// room for what is made.
     #[inline(never)]

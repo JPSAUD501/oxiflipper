@@ -110,7 +110,7 @@ impl From<Its> for Fact<Heard> {
 /// What a job of these commands gets from the device.
 pub struct NfcDrivers<'d, N: Near> {
     pub card: &'d dyn Card,
-    pub near: &'d mut N,
+    pub near: N,
     pub random: &'d dyn Random,
     pub clock: &'d dyn Clock,
     pub ticks: &'d dyn Ticks,
@@ -167,7 +167,7 @@ async fn serve<N: Near, H: Has>(
     let does = async |doing: &station::Doing<'_, Nfc, Heard>| {
         let Some(NfcDrivers { card, near, random, clock, ticks }) = &mut drivers else { return };
         let (files, clock) = (Files::new(*card), *clock);
-        let ports = Ports { files, near: &mut **near, clock, ticks: *ticks, random: *random };
+        let ports = Ports { files, near: &mut *near, clock, ticks: *ticks, random: *random };
         let (permit, stop, tell) = (doing.permit(), doing.stop(), &doing.tell());
         doing.go(clock, || works(&doing.work, permit, ports, stop, tell)).await;
     };

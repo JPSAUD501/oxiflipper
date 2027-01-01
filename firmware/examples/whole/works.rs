@@ -30,9 +30,13 @@ use crate::{
     card::{Keeper, Socket},
     handed,
     header::owner::{Ask, Brings},
+    loader::Doing as Begun,
     people::World,
     placed::Placed,
-    platform::ending,
+    platform::{
+        ending,
+        sets::{self, Lacks},
+    },
     ports::{
         antenna::Antenna,
         backlight::Backlight,
@@ -113,7 +117,16 @@ pub struct Doing<'o, A: Works> {
     pub world: &'static World,
 }
 
-impl<A: Works> Doing<'_, A> {
+impl<'o, A: Works> Doing<'o, A> {
+    /// None when there is no memory for what the work has while it goes on.
+    fn begin<'j>(self, ports: A::Ports<'j>) -> Option<Begun<'j>>
+    where
+        'o: 'j,
+    {
+        let Self { part, work, held, permit, stop, change, hears, world } = self;
+        world.shelves.begin::<A>(part, Job { work, ports, held, permit, stop, change, tell: Tell::new(hears) })
+    }
+
     async fn go<'j>(&'j mut self, ports: A::Ports<'j>) -> Ending {
         let Self { part, work, permit, stop, change, hears, world, .. } = *self;
         let job = Job { work, ports, held: self.held, permit, stop, change, tell: Tell::new(hears) };
@@ -265,34 +278,25 @@ pub fn later<W>(changes: &Changes<'_, Order<Work>>, of: impl Fn(&Work) -> Option
     move || of(&changes.take()?.work)
 }
 
-async fn infrared(mut doing: Doing<'_, area::Infrared>, card: &dyn Card) -> Ending {
-    let (shared, stop) = (doing.world.shared, doing.stop);
-    let Some(mut rings) = rings::<EDGES>(doing.world.arena) else { return NO_ROOM };
-    let Ok(mut bench) = stop.race(|| shared.bench.take()).await else { return Ending::Stopped };
-    let bench = &mut *bench;
-    let light = Cell::new(Light::Inside);
-    let lamp = || match light.get() {
-        Light::Inside => Lamp::Inside,
-        Light::Module => Lamp::Module,
-    };
-    let kept = Kept::new("Infrared", None);
-    let mut power = power::Given::to_person(shared);
-    let lane = Lane::new(dma!(bench, rings));
-    let mut ear = InfraredEar::new(bench.timer_2.reborrow(), bench.infrared_in.reborrow(), &lane);
-    let pin = ModulePin::Kept(&kept);
-    let mut emitter = InfraredLight::new(bench.timer_1.reborrow(), &mut bench.infrared_out, pin, &lane, &lamp);
-    let permit = doing.permit.filter(|permit| permit.effect() == Effect::Sends);
-    let out = permit.map(|permit| Out {
-        sender: Sender::new(&mut emitter, permit, stop),
-        light: &light,
-        power: &mut power,
-        permit,
-    });
-    let ports = InfraredPorts { files: Files::new(card), ear: Some(&mut ear), out, pins: &mut &kept, clock: &Ticking };
-    match select(doing.go(ports), kept.keep()).await {
-        Either::First(ending) => ending,
-        Either::Second(()) => Ending::Stopped,
-    }
+/// How a work ends that had a set of drivers.
+fn over(done: Result<Ending, Lacks>) -> Ending {
+    done.unwrap_or_else(|lacks| match lacks {
+        Lacks::Room => NO_ROOM,
+        Lacks::Turn | Lacks::Pin => Ending::Stopped,
+    })
+}
+
+async fn infrared(doing: Doing<'_, area::Infrared>, card: &dyn Card) -> Ending {
+    let (sets, permit, stop) = (doing.world.sets(), doing.permit, doing.stop);
+    let permit = permit.filter(|permit| permit.effect() == Effect::Sends);
+    let mut doing = Some(doing);
+    let done = sets
+        .infrared(stop, &mut |sets::Infrared { ear, emitter, light, power, pins, .. }| {
+            let out = permit.map(|permit| Out { sender: Sender::new(emitter, permit, stop), light, power, permit });
+            doing.take()?.begin(InfraredPorts { files: Files::new(card), ear: Some(ear), out, pins, clock: &Ticking })
+        })
+        .await;
+    over(done)
 }
 
 /// The keys of the makers, for the lists of the card and for those that somebody makes here.
@@ -376,58 +380,42 @@ async fn with_module(world: &World, work: impl AsyncFnOnce(&mut dyn oxiflipper_p
     work(&mut SubGhz::new(&mut inside, Some(&mut outside), law)).await
 }
 
-async fn nfc(mut doing: Doing<'_, area::Nfc>, card: &dyn Card) -> Ending {
-    let World { shared, arena, random, .. } = *doing.world;
-    let Some(rings) = rings::<EDGES>(arena) else { return NO_ROOM };
-    let Ok(mut bench) = doing.stop.race(|| shared.bench.take()).await else { return Ending::Stopped };
-    let Some(mut antenna) = Antenna::new(near::Parts::new(&mut bench, rings, random), arena) else { return NO_ROOM };
-    let files = Files::new(card);
-    doing.go(NfcPorts { files, antenna: &mut antenna, clock: &Ticking, ticks: &Ticking, random }).await
+async fn nfc(doing: Doing<'_, area::Nfc>, card: &dyn Card) -> Ending {
+    let (sets, stop) = (doing.world.sets(), doing.stop);
+    let (files, random) = (Files::new(card), sets.random);
+    let mut doing = Some((doing, files));
+    let done = sets
+        .nfc(stop, &mut |sets::Nfc { antenna, .. }| {
+            let (doing, files) = doing.take()?;
+            doing.begin(NfcPorts { files, antenna, clock: &Ticking, ticks: &Ticking, random })
+        })
+        .await;
+    over(done)
 }
 
-async fn rfid(mut doing: Doing<'_, area::Rfid>, card: &dyn Card) -> Ending {
-    let World { shared, arena, random, .. } = *doing.world;
-    let Some(mut rings) = rings::<EDGES_OF_RFID>(arena) else { return NO_ROOM };
-    let Ok(mut bench) = doing.stop.race(|| shared.bench.take()).await else { return Ending::Stopped };
-    let bench = &mut *bench;
-    let lane = Lane::new(dma!(bench, rings));
-    let parts = coil::Parts {
-        timer_1: bench.timer_1.reborrow(),
-        timer_2: bench.timer_2.reborrow(),
-        out: &mut bench.rfid_out,
-        pull: bench.nfc_or_rfid.reborrow(),
-        contact: bench.ibutton.reborrow(),
-        clock: bench.rfid_carrier.reborrow(),
-        comparator: bench.rfid_comparator.reborrow(),
-        input: bench.rfid_in.reborrow(),
-    };
-    let mut coil = RfidCoil::new(parts, &lane);
-    doing.go(RfidPorts { files: Files::new(card), coil: &mut coil, clock: &Ticking, random }).await
+async fn rfid(doing: Doing<'_, area::Rfid>, card: &dyn Card) -> Ending {
+    let (sets, stop) = (doing.world.sets(), doing.stop);
+    let random = sets.random;
+    let mut doing = Some(doing);
+    let done = sets
+        .rfid(stop, &mut |sets::Rfid { coil, .. }| {
+            doing.take()?.begin(RfidPorts { files: Files::new(card), coil, clock: &Ticking, random })
+        })
+        .await;
+    over(done)
 }
 
-async fn ibutton(mut doing: Doing<'_, area::Ibutton>, card: &dyn Card, opening: u32) -> Ending {
-    let World { shared, arena, .. } = *doing.world;
-    let Some(mut rings) = rings::<EDGES>(arena) else { return NO_ROOM };
-    let Some(mut shelf) = crate::kept::Kept::new(arena, KeyShelf::new) else { return NO_ROOM };
-    let Ok(mut bench) = doing.stop.race(|| shared.bench.take()).await else { return Ending::Stopped };
-    let bench = &mut *bench;
-    let wire = Wire {
-        contact: bench.ibutton.reborrow(),
-        line: bench.line_14.reborrow(),
-        edge: &mut bench.line_14_interrupt,
-        timer: bench.timer_1.reborrow(),
-        alarm: &mut bench.timer_1_round,
-        pull: bench.nfc_or_rfid.reborrow(),
-    };
-    let ear = signals::Ear {
-        timer: bench.timer_2.reborrow(),
-        dma: dma!(bench, rings),
-        comparator: bench.rfid_comparator.reborrow(),
-        pin: bench.rfid_in.reborrow(),
-    };
-    let Some(mut pins) = KeyPins::new(IButton::new(wire, ear), arena) else { return NO_ROOM };
-    let files = Files::new(card);
-    doing.go(IbuttonPorts { pins: &mut pins, files, clock: &Ticking, shelf: &mut shelf, opening }).await
+async fn ibutton(doing: Doing<'_, area::Ibutton>, card: &dyn Card, opening: u32) -> Ending {
+    let (sets, stop) = (doing.world.sets(), doing.stop);
+    let Some(mut shelf) = crate::kept::Kept::new(sets.arena, KeyShelf::new) else { return NO_ROOM };
+    let mut doing = Some((doing, &mut *shelf));
+    let done = sets
+        .ibutton(stop, &mut |sets::Ibutton { contact: pins, .. }| {
+            let (doing, shelf) = doing.take()?;
+            doing.begin(IbuttonPorts { pins, files: Files::new(card), clock: &Ticking, shelf, opening })
+        })
+        .await;
+    over(done)
 }
 
 /// Answers for the disk image that a job has open.

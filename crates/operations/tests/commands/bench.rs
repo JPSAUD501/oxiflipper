@@ -276,8 +276,8 @@ async fn bring(room: &Room) {
                     }
                 }
                 Family::Ibutton => {
-                    let (mut contact, mut power) = (device.contacts.clone(), device.header.power.clone());
-                    let drivers = ContactsDrivers { card, contact: &mut contact, power: &mut power, clock };
+                    let (contact, mut power) = (device.contacts.clone(), device.header.power.clone());
+                    let drivers = ContactsDrivers { card, contact, power: &mut power, clock };
                     serve_contacts(calls, begins.map(|_| drivers)).await
                 }
                 Family::Subghz
@@ -317,7 +317,7 @@ async fn bring(room: &Room) {
                     serve_nfc_files(calls, begins.map(|_| NfcFileDrivers { card, clock, works })).await
                 }
                 Family::Nfc | Family::NfcScan | Family::NfcPages => {
-                    let near = &mut device.near.clone();
+                    let near = device.near.clone();
                     let drivers = NfcDrivers { card, near, random, clock, ticks: clock.ticks() };
                     let drivers = begins.map(|_| drivers);
                     match family {

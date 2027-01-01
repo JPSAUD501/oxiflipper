@@ -664,7 +664,7 @@ def put_files(name: str, image: Path) -> None:
     def tool(name: str, *arguments: str | Path) -> None:
         subprocess.run([name, "-i", image, *arguments], check=True)
 
-    if name in ("radio", "infrared", "radios", "subghz", "archives", "updates"):
+    if name in ("messages", "radio", "infrared", "radios", "subghz", "archives", "updates"):
         tool("mmd", "::oxiflipper", "::oxiflipper/parts")
         tool("mcopy", *MODULES.glob("*-commands.mod"), "::oxiflipper/parts/")
     if name == "infrared":
