@@ -3,6 +3,7 @@
 use core::cell::{Cell, RefCell};
 use core::future::{Future, pending};
 use core::str;
+use core::task::{Context, Poll};
 
 use embassy_futures::select::{Either, select};
 use oxiflipper_app::Needs;
@@ -10,7 +11,7 @@ use oxiflipper_console::{Arguments, Around, Called, Command, Heard, LONGEST_LINE
 
 use oxiflipper_ports::Stop;
 
-use crate::{Errands, Takes};
+use crate::{Errands, Takes, errands::Asking, turns::Refused};
 
 /// How often the command line looks whether a work of a command that is not there is over, in milliseconds.
 const LOOK_EVERY: u64 = 50;
@@ -50,6 +51,8 @@ pub(crate) enum Said {
     Done,
     /// There is nobody who could do it.
     Nobody,
+    /// The device does not lend what it needs.
+    Refused(Refused),
 }
 
 /// A line that goes there, or a piece of an answer that comes back.
@@ -115,9 +118,20 @@ impl Meeting {
         self.errands.say(Said::Nobody);
     }
 
-    /// Asks whoever is there, and waits for it.
-    pub async fn ask(&self, ask: Ask) -> Said {
-        if self.is_over.get() { Said::Nobody } else { self.errands.ask(ask).await }
+    /// Asks whoever is there. [`Meeting::poll_said`] has the answer, while [`Meeting::asking`] is kept.
+    pub fn ask(&self, ask: Ask) {
+        self.errands.begin(Some(ask));
+        if self.is_over.get() {
+            self.errands.say(Said::Nobody);
+        }
+    }
+
+    pub fn asking(&self) -> Asking<'_, Ask, Said> {
+        Asking(&self.errands)
+    }
+
+    pub fn poll_said(&self, cx: &mut Context<'_>) -> Poll<Said> {
+        self.errands.poll_said(cx)
     }
 
     /// The line of the next command, for [`Ask::Read`]. It stays until its first piece.

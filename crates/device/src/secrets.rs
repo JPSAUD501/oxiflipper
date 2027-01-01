@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Ends, Heard, Hears, List, Next, Page, Wrong, Row, commands};
+use oxiflipper_console::{
+    Arguments, Around, Command, Commands, Effect, Ends, Heard, Hears, List, Next, Page, Row, Wrong, commands,
+};
 
 const CTRL_C: u8 = 0x03;
 /// How often it looks if the person answered.
@@ -52,9 +54,11 @@ pub enum NotStored {
     Failed,
 }
 
-const LIST: List = commands![Row::new("crypto", "<cmd> <args>", "Encrypts with the keys inside of the chip")
-    .words(&["decrypt", "encrypt", "has_key", "store_key"])
-    .alone()];
+const LIST: List = commands![
+    Row::new("crypto", "<cmd> <args>", "Encrypts with the keys inside of the chip")
+        .words(&["decrypt", "encrypt", "has_key", "store_key"])
+        .alone()
+];
 
 const USAGE: Wrong = Wrong::Say(
     "Usage:\r\n\

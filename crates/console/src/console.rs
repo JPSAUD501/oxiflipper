@@ -249,11 +249,14 @@ impl Console {
     /// One of the words that the one before the cursor can become: a command, or what goes first after it.
     fn choice(&self, number: usize) -> Option<&'static str> {
         let before = str::from_utf8(&self.line[..self.cursor]).unwrap_or_default().trim_start_matches(' ');
-                match before.split_once(' ') {
+        match before.split_once(' ') {
             None => {
                 let mut last = "";
                 for _ in 0..=number {
-                    last = self.all.after(last, &|command| self.has(command) && command.name().starts_with(before))?.name();
+                    last = self
+                        .all
+                        .after(last, &|command| self.has(command) && command.name().starts_with(before))?
+                        .name();
                 }
                 Some(last)
             }

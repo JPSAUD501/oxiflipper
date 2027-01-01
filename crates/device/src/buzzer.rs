@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Wrong, Row, commands};
+use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Row, Wrong, commands};
 
 use crate::Still;
 
@@ -11,13 +11,15 @@ pub trait Buzzer {
     fn sound(&mut self, frequency: Option<u32>);
 }
 
-pub const LIST: List = commands![Row::new(
-    "buzzer",
-    "<freq|note> <frequency|name> [<0-...>[<ms|s|m|h>]]",
-    "Sounds at a frequency, or a note such as a4",
-)
-.words(&["freq", "note"])
-.alone()];
+pub const LIST: List = commands![
+    Row::new(
+        "buzzer",
+        "<freq|note> <frequency|name> [<0-...>[<ms|s|m|h>]]",
+        "Sounds at a frequency, or a note such as a4",
+    )
+    .words(&["freq", "note"])
+    .alone()
+];
 
 const NOTES: [&str; 12] = ["c", "cs", "d", "ds", "e", "f", "fs", "g", "gs", "a", "as", "b"];
 /// Of the eighth octave, in thousandths of a hertz. One octave down is half of it.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, List, Next, Page, Wrong, Row, commands};
+use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, List, Next, Page, Row, Wrong, commands};
 use oxiflipper_design::Text;
 
 use crate::{Card, Device, State};

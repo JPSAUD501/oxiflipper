@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, List, Next, Page, Wrong, Row, commands};
+use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, List, Next, Page, Row, Wrong, commands};
 
 use crate::kept::Name;
 
@@ -32,8 +32,10 @@ pub enum NotOpened {
     Failed,
 }
 
-const LIST: List = commands![Row::new("loader", "<cmd> <args>", "Opens an app, or closes it")
-    .words(&["close", "info", "list", "open", "signal"])];
+const LIST: List = commands![
+    Row::new("loader", "<cmd> <args>", "Opens an app, or closes it")
+        .words(&["close", "info", "list", "open", "signal"])
+];
 
 const USAGE: Wrong = Wrong::Say(
     "Usage:\r\n\

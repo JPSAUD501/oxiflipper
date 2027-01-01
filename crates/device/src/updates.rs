@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, List, Next, Wrong, Row, commands};
+use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, List, Next, Row, Wrong, commands};
 
 use crate::kept::Name;
 
@@ -39,13 +39,11 @@ impl Work {
     }
 }
 
-pub const LIST: List = commands![Row::new(
-    "update",
-    "<install|backup|restore> <path>",
-    "Installs a firmware, or copies the settings",
-)
-.words(&["backup", "help", "install", "restore"])
-.alone()];
+pub const LIST: List = commands![
+    Row::new("update", "<install|backup|restore> <path>", "Installs a firmware, or copies the settings",)
+        .words(&["backup", "help", "install", "restore"])
+        .alone()
+];
 
 const USAGE: Wrong = Wrong::Say(
     "Commands:\r\n\

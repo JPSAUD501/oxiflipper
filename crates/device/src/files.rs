@@ -2,7 +2,7 @@
 
 use core::ops::ControlFlow;
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Page, Wrong, Row, commands};
+use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Page, Row, Wrong, commands};
 use oxiflipper_hash::Md5;
 use oxiflipper_storage::{BLOCK, Blocks, Entry, File, Info, Place, System, plain::Volume};
 
@@ -23,30 +23,27 @@ pub(crate) const COPY: u8 = 0;
 // What is typed waits in the room of a path until it is a block, which the card takes in one go.
 const _: () = assert!(LONGEST_PATH == BLOCK);
 
-pub const LIST: List = commands![Row::new(
-    "storage",
-    "<cmd> <path> <args>",
-    "Files and folders. Run it alone to see what it can do",
-)
-.words(&[
-    "copy",
-    "extract",
-    "format",
-    "info",
-    "list",
-    "md5",
-    "migrate",
-    "mkdir",
-    "read",
-    "read_chunks",
-    "remove",
-    "rename",
-    "stat",
-    "timestamp",
-    "tree",
-    "write",
-    "write_chunk",
-])];
+pub const LIST: List = commands![
+    Row::new("storage", "<cmd> <path> <args>", "Files and folders. Run it alone to see what it can do",).words(&[
+        "copy",
+        "extract",
+        "format",
+        "info",
+        "list",
+        "md5",
+        "migrate",
+        "mkdir",
+        "read",
+        "read_chunks",
+        "remove",
+        "rename",
+        "stat",
+        "timestamp",
+        "tree",
+        "write",
+        "write_chunk",
+    ])
+];
 
 const USAGE: Wrong = Wrong::Say(
     "Usage:\r\n\

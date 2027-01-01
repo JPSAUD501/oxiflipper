@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Page, Wrong, Row, commands};
+use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Page, Row, Wrong, commands};
 
 use crate::kept::is_stopped;
 
@@ -73,10 +73,11 @@ pub enum Test {
     },
 }
 
-pub const LIST: List =
-    commands![Row::new("bt", "<cmd> <args>", "Says what the Bluetooth radio is, or tests it")
+pub const LIST: List = commands![
+    Row::new("bt", "<cmd> <args>", "Says what the Bluetooth radio is, or tests it")
         .words(&["hci_info", "rx_carrier", "rx_packet", "tx_carrier", "tx_packet"])
-        .alone()];
+        .alone()
+];
 
 const USAGE: &str = "Usage:\r\nbt <cmd> <args>\r\nCmd list:\r\n\thci_info\t - HCI info\r\n";
 const TESTS: &str = "\ttx_carrier <channel:0-39> <power:0-6>\t - start tx carrier test\r\n\

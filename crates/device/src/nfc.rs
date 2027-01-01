@@ -3,7 +3,7 @@
 use core::marker::PhantomData;
 use core::str::FromStr;
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Page, Wrong, Row, commands};
+use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Page, Row, Wrong, commands};
 
 use crate::{
     Moment,
@@ -278,8 +278,7 @@ const GREETING: &str = concat!(
 );
 pub const LIST: List = commands![
     Row::new("nfc", "", "Opens the command line for cards of 13.56 MHz").opens(SHELL, GREETING),
-    Row::new("apdu", "[-p <protocol>] -d <payloads>", "Sends payloads to a card, and shows its answers")
-        .within(SHELL),
+    Row::new("apdu", "[-p <protocol>] -d <payloads>", "Sends payloads to a card, and shows its answers").within(SHELL),
     Row::new("dump", "[-p <protocol>] [-k <key>] [-f <file>] [-t <ms>]", "Reads a card into a file").within(SHELL),
     Row::new("emulate", "-f <file>", "Acts as the card in a file").within(SHELL),
     Row::new("field", "", "Has the field on until Ctrl+C").within(SHELL),

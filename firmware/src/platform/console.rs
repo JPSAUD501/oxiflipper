@@ -370,9 +370,7 @@ impl Console {
                 || self.port.get() != port
                 || match until {
                     Until::Stopped => false,
-                    Until::News(line) => {
-                        self.is_new.take() | line.is_some_and(|line| line.poll_stirred(cx).is_ready())
-                    }
+                    Until::News(line) => self.is_new.take() | line.is_some_and(|line| line.poll_stirred(cx).is_ready()),
                 }
                 || time.as_mut().is_some_and(|time| Pin::new(time).poll(cx).is_ready());
             if is_over { Poll::Ready(()) } else { Poll::Pending }

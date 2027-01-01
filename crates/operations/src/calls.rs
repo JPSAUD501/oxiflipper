@@ -8,7 +8,7 @@ use core::task::Poll;
 use embassy_futures::select::{Either, select};
 use oxiflipper_app::Needs;
 use oxiflipper_console::{
-    Act, Arguments, Called, Command, Commands, Effect, Heard, Hears, List, Next, Page, Runner, Running, Shell, Wrong,
+    Act, Arguments, Command, Commands, Effect, Hears, List, Next, Page, Runner, Running, Shell, Wrong,
 };
 use oxiflipper_device::{self as device, BasicCommands, Card, Device, pins::Pins as _};
 use oxiflipper_ports::{Stop, WakerSlot};
@@ -241,17 +241,6 @@ impl Calls {
         self.want(Some(wanted));
     }
 
-    /// Until whoever was there gave back the memory and the drivers.
-    async fn send_away(&self) {
-        self.want(None);
-        poll_fn(|cx| {
-            self.caller.register(cx.waker());
-            if self.is_there.get() { Poll::Pending } else { Poll::Ready(()) }
-        })
-        .await;
-        self.meeting.end();
-    }
-
     /// Answers for a command whose code is not there while `work` goes on for it. Back stops that at once.
     pub(crate) async fn hold<T>(&self, until: Option<u64>, stop: &Stop, work: impl Future<Output = T>) -> T {
         let back = poll_fn(|cx| {
@@ -302,6 +291,8 @@ pub struct Caller<'c> {
     family: Family,
     read: Read,
     now: Now,
+    /// What it waits for.
+    at: At,
 }
 
 /// Why code stays after its command.
@@ -321,24 +312,75 @@ enum Now {
     GoesOn,
 }
 
+/// What somebody else has to do before it goes on.
+#[derive(Clone, Copy)]
+enum Do {
+    /// Whoever has the code says something to this.
+    Ask(Ask),
+    /// They give back the memory and the drivers.
+    Leave,
+    /// The device lends this.
+    Lend(Effect, Needs),
+}
+
+/// What it was that somebody else did.
+#[derive(Clone, Copy)]
+enum At {
+    /// The last thing, before they leave.
+    Ends(Then),
+    Leaves(Then),
+    Reads,
+    Lends,
+    /// The code came, with the drivers.
+    Comes,
+    Goes,
+}
+
+/// What comes once nobody is there.
+#[derive(Clone, Copy)]
+enum Then {
+    Nothing,
+    Read,
+    /// The line is read, and the person may have to be asked before the rest. That can take a while.
+    Started,
+    /// The command did this, and said so much.
+    Went(Next, usize),
+}
+
+impl Calls {
+    async fn does(&self, what: Do) -> Said {
+        match what {
+            Do::Ask(ask) => self.meeting.ask(ask),
+            Do::Leave => self.want(None),
+            Do::Lend(effect, needs) => self.turns.want(effect, needs),
+        }
+        let _asking = self.meeting.asking();
+        poll_fn(|cx| match what {
+            Do::Ask(_) => self.meeting.poll_said(cx),
+            Do::Leave => {
+                self.caller.register(cx.waker());
+                if self.is_there.get() { Poll::Pending } else { Poll::Ready(Said::Done) }
+            }
+            Do::Lend(..) => self.turns.poll_lent(cx).map(|lent| lent.map_or_else(Said::Refused, |()| Said::Done)),
+        })
+        .await
+    }
+}
+
 impl<'c> Caller<'c> {
     pub const LIST: &'static List = &List::Both(&OWN, &List::Both(&RADIOS, &REST));
 
     pub fn new(calls: &'c Calls) -> Self {
         let pins = PinsDoor::open(&calls.turns);
         calls.pins.set(pins.as_ref().map_or(usize::MAX, PinsDoor::number));
-        Self { calls, stays: None, pins, family: Family::Files, read: Read::NOTHING, now: Now::Says }
+        Self { calls, stays: None, pins, family: Family::Files, read: Read::NOTHING, now: Now::Says, at: At::Reads }
     }
 
-    /// Ends what is there, once it did the last thing that it is asked for, and waits until the memory and what was lent are
-    /// free.
-    async fn finish(&mut self, last: Option<Ask>) {
-        if let Some(last) = last {
-            self.calls.meeting.ask(last).await;
-        }
-        self.calls.send_away().await;
-        self.calls.turns.end();
-        self.stays = None;
+    /// Ends what is there, once it did the last thing that it is asked for.
+    fn finish(&mut self, last: Option<Ask>, then: Then) -> Option<Do> {
+        let (at, what) = last.map_or((At::Leaves(then), Do::Leave), |last| (At::Ends(then), Do::Ask(last)));
+        self.at = at;
+        Some(what)
     }
 
     /// What is there has to let go of first.
@@ -346,130 +388,183 @@ impl<'c> Caller<'c> {
         matches!(self.stays, Some((_, Stays::On(_)))).then_some(Ask::Release)
     }
 
+    fn ask(&mut self, ask: Ask, at: At) -> Option<Do> {
+        self.at = at;
+        Some(Do::Ask(ask))
+    }
+
     fn bring(&self, needs: Option<Needs>, begins: Option<Effect>) {
         self.calls.bring(Wanted { family: self.family, needs, begins });
     }
 
-    async fn start(&mut self, command: Option<Command>, arguments: Arguments<'_>) -> Result<Called, Wrong> {
-        let Some(command) = command else { return Err(Wrong::Unknown) };
-        let calls = self.calls;
-        self.family = Family::of(command, arguments).ok_or(Wrong::Say(Absent::NoFile.text()))?;
-        // Whoever dropped the one before did not wait for its end.
-        let is_there = self.stays.is_some_and(|(stays, _)| stays == self.family);
-        if !is_there {
-            self.finish(self.left_on()).await;
-        }
-        calls.meeting.put(command, &arguments);
-        if !is_there {
-            self.bring(None, None);
-        }
-        (self.read, self.now) = match calls.meeting.ask(Ask::Read).await {
-            Said::Read(read) => {
-                if self.family.has_no_drivers() || is_there && read.goes_on {
-                    (read, Now::GoesOn)
-                } else {
-                    // The person may have to be asked first, and that can take a while.
-                    self.finish(self.left_on()).await;
-                    (read, Now::Waits)
-                }
-            }
-            Said::Nobody => {
-                self.stays = None;
-                return Err(Wrong::Say(calls.absent.get().text()));
-            }
-            _ => (Read::NOTHING, Now::Says),
-        };
-        Ok(self.read.called)
-    }
-
-    /// Does a piece. There is none when nobody can do it, and the page says why.
-    async fn piece(&mut self, now: u64, heard: &mut Heard, page: &mut Page<'_>) -> Option<Next> {
-        let Calls { turns, meeting, absent, .. } = self.calls;
-        let Read { called: Called { effect, hears, .. }, needs, .. } = self.read;
-        if self.now == Now::Waits {
-            // The one before may have been dropped where it ended.
-            turns.end();
-            if let Some(needs) = needs
-                && let Err(why) = turns.begin(effect, needs).await
-            {
-                say_refused(why, turns.holder().as_str(), page);
-                return None;
-            }
-            self.bring(needs, Some(effect));
-            if let Said::Nobody = meeting.ask(Ask::Read).await {
-                page.text(absent.get().text());
-                return None;
-            }
-            self.now = Now::GoesOn;
-        }
-        if turns.is_stopped() {
-            // The person pressed Back, and whoever has this command line stops it in a moment.
-            return Some(Next::At(now + LOOK_EVERY));
-        }
-        // What is typed ahead stays with the command line.
-        let takes = hears == Hears::All;
-        if takes {
-            meeting.swap(heard);
-        }
-        let said = meeting.ask(Ask::Next(now)).await;
-        if takes {
-            meeting.swap(heard);
-        }
-        let Said::Next(next, read) = said else {
-            page.text(absent.get().text());
+    fn start(&mut self, shell: &mut Shell, now: u64) -> Option<Do> {
+        let (Some(command), arguments) = shell.typed() else {
+            shell.started(Err(Wrong::Unknown), 0, now);
             return None;
         };
-        meeting.give(page);
-        self.read = read;
-        Some(next)
+        let Some(family) = Family::of(command, arguments) else {
+            shell.started(Err(Wrong::Say(Absent::NoFile.text())), 0, now);
+            return None;
+        };
+        self.family = family;
+        if self.stays.is_some_and(|(stays, _)| stays == family) {
+            return self.read(shell);
+        }
+        // Whoever dropped the one before did not wait for its end.
+        self.finish(self.left_on(), Then::Read)
     }
 
-    async fn next(&mut self, now: u64, heard: &mut Heard, page: &mut Page<'_>) -> Next {
-        let next = self.piece(now, heard, page).await;
-        let stays = match (next, self.stays) {
-            (Some(Next::Done), Some((_, Stays::On(effect)))) if self.now == Now::Says => {
-                // The display goes on to show it.
-                self.read.called.effect = effect;
-                return Next::Keeps;
+    fn read(&mut self, shell: &Shell) -> Option<Do> {
+        if let (Some(command), arguments) = shell.typed() {
+            self.calls.meeting.put(command, &arguments);
+        }
+        if self.stays.is_none() {
+            self.bring(None, None);
+        }
+        self.ask(Ask::Read, At::Reads)
+    }
+
+    fn next(&mut self, shell: &mut Shell, now: u64) -> Option<Do> {
+        if self.now != Now::Waits {
+            return self.piece(shell, now);
+        }
+        // The one before may have been dropped where it ended.
+        self.calls.turns.end();
+        match self.read.needs {
+            Some(needs) => {
+                self.at = At::Lends;
+                Some(Do::Lend(self.read.called.effect, needs))
             }
-            (Some(Next::Keeps), _) => Stays::On(self.read.called.effect),
-            (Some(Next::Done), _) if self.family.has_no_drivers() => Stays::Until(now + STAYS_FOR),
-            (None | Some(Next::Done), _) => {
-                self.finish(None).await;
-                return next.unwrap_or(Next::Done);
+            None => self.come(),
+        }
+    }
+
+    fn come(&mut self) -> Option<Do> {
+        self.bring(self.read.needs, Some(self.read.called.effect));
+        self.ask(Ask::Read, At::Comes)
+    }
+
+    fn piece(&mut self, shell: &mut Shell, now: u64) -> Option<Do> {
+        if self.calls.turns.is_stopped() {
+            // The person pressed Back, and whoever has this command line stops it in a moment.
+            shell.went(Next::At(now + LOOK_EVERY), self.read.called, 0);
+            return None;
+        }
+        self.swap(shell);
+        self.ask(Ask::Next(now), At::Goes)
+    }
+
+    /// What was typed goes there, and comes back. What is typed ahead stays with the command line.
+    fn swap(&self, shell: &mut Shell) {
+        if self.read.called.hears == Hears::All {
+            self.calls.meeting.swap(shell.around().0);
+        }
+    }
+
+    /// Nobody can do it, for this reason.
+    fn give_up(&mut self, why: Result<Absent, Refused>, shell: &mut Shell) -> Option<Do> {
+        let mut page = shell.around().1;
+        match why {
+            Ok(absent) => _ = page.text(absent.text()),
+            Err(refused) => say_refused(refused, self.calls.turns.holder().as_str(), &mut page),
+        }
+        let length = page.len();
+        self.finish(None, Then::Went(Next::Done, length))
+    }
+
+    /// Goes on with what somebody else said or did, until the next thing that is theirs.
+    fn go_on(&mut self, said: Said, shell: &mut Shell, now: u64) -> Option<Do> {
+        let absent = self.calls.absent.get();
+        match (self.at, said) {
+            (At::Ends(then), _) => return self.finish(None, then),
+            (At::Leaves(then), _) => {
+                self.calls.meeting.end();
+                self.calls.turns.end();
+                self.stays = None;
+                match then {
+                    Then::Nothing => {}
+                    Then::Read => return self.read(shell),
+                    // What is wrong with the arguments is said by whoever read them.
+                    Then::Started => shell.started(Ok(self.read.called), 0, now),
+                    Then::Went(next, length) => shell.went(next, self.read.called, length),
+                }
             }
-            (Some(next), _) => return next,
-        };
-        self.stays = Some((self.family, stays));
-        next.unwrap_or(Next::Done)
+            (At::Reads, Said::Nobody) => {
+                self.stays = None;
+                shell.started(Err(Wrong::Say(absent.text())), 0, now);
+            }
+            (At::Reads, Said::Read(read)) => {
+                self.read = read;
+                self.now = Now::GoesOn;
+                if !self.family.has_no_drivers() && !(self.stays.is_some() && read.goes_on) {
+                    self.now = Now::Waits;
+                    return self.finish(self.left_on(), Then::Started);
+                }
+                shell.started(Ok(read.called), 0, now);
+            }
+            (At::Reads, _) => {
+                (self.read, self.now) = (Read::NOTHING, Now::Says);
+                shell.started(Ok(self.read.called), 0, now);
+            }
+            (At::Lends, Said::Refused(why)) => return self.give_up(Err(why), shell),
+            (At::Lends, _) => return self.come(),
+            (At::Comes | At::Goes, Said::Nobody) => {
+                if let At::Goes = self.at {
+                    self.swap(shell);
+                }
+                return self.give_up(Ok(absent), shell);
+            }
+            (At::Comes, _) => {
+                self.now = Now::GoesOn;
+                return self.piece(shell, now);
+            }
+            (At::Goes, said) => {
+                self.swap(shell);
+                let Said::Next(mut next, read) = said else { return None };
+                self.read = read;
+                let mut page = shell.around().1;
+                self.calls.meeting.give(&mut page);
+                let length = page.len();
+                let stays = match (next, self.stays) {
+                    // The display goes on to show what is on.
+                    (Next::Done, Some((_, Stays::On(effect)))) if self.now == Now::Says => {
+                        self.read.called.effect = effect;
+                        next = Next::Keeps;
+                        self.stays
+                    }
+                    (Next::Keeps, _) => Some((self.family, Stays::On(read.called.effect))),
+                    (Next::Done, _) if self.family.has_no_drivers() => {
+                        Some((self.family, Stays::Until(now + STAYS_FOR)))
+                    }
+                    (Next::Done, _) => return self.finish(None, Then::Went(next, length)),
+                    (_, stays) => stays,
+                };
+                self.stays = stays;
+                shell.went(next, self.read.called, length);
+            }
+        }
+        None
     }
 }
 
 impl Runner for Caller<'_> {
     async fn act(&mut self, act: Act, shell: &mut Shell, now: u64) {
-        let last = match act {
-            Act::Start => {
-                let (command, arguments) = shell.typed();
-                let called = self.start(command, arguments).await;
-                // What is wrong with the arguments is said by whoever read them.
-                return shell.started(called, 0, now);
+        let mut what = match act {
+            Act::Start => self.start(shell, now),
+            Act::Next => self.next(shell, now),
+            Act::Stop => self.finish((self.now != Now::Waits).then_some(Ask::Stop), Then::Nothing),
+            Act::Release | Act::Leave => {
+                if act == Act::Leave
+                    && let Some(pins) = &mut self.pins
+                {
+                    pins.let_go();
+                }
+                self.stays.and_then(|_| self.finish(self.left_on(), Then::Nothing))
             }
-            Act::Next => {
-                let (heard, mut page) = shell.around();
-                let next = self.next(now, heard, &mut page).await;
-                let length = page.len();
-                return shell.went(next, self.read.called, length);
-            }
-            Act::Stop => (self.now != Now::Waits).then_some(Ask::Stop),
-            Act::Release | Act::Leave => self.left_on(),
         };
-        if act == Act::Stop || self.stays.is_some() {
-            self.finish(last).await;
-        }
-        if act == Act::Leave
-            && let Some(pins) = &mut self.pins
-        {
-            pins.let_go();
+        while let Some(wanted) = what {
+            let said = self.calls.does(wanted).await;
+            what = self.go_on(said, shell, now);
         }
     }
 
@@ -493,8 +588,7 @@ pub struct Typed<'c, D: Device, C: Card> {
 }
 
 impl<'c, D: Device, C: Card> Typed<'c, D, C> {
-    pub const LIST: &'static List =
-        &List::Both(<BasicCommands<D, C> as Commands>::LIST, Caller::LIST).with_ours();
+    pub const LIST: &'static List = &List::Both(<BasicCommands<D, C> as Commands>::LIST, Caller::LIST).with_ours();
 
     pub fn new(basics: BasicCommands<D, C>, calls: &'c Calls) -> Self {
         Self { basics: Running::new(basics), caller: Caller::new(calls), is_basic: false }

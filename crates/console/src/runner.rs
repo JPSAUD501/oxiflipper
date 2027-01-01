@@ -15,8 +15,7 @@ pub struct Called {
 
 impl Called {
     /// A line that nothing comes of.
-    pub const NOTHING: Self =
-        Self { effect: Effect::Open, needs_yes: None, hears: Hears::Stop, ends: Ends::WithPort };
+    pub const NOTHING: Self = Self { effect: Effect::Open, needs_yes: None, hears: Hears::Stop, ends: Ends::WithPort };
 
     pub fn of<C: Commands>(run: &C::Run) -> Self {
         Self { effect: C::effect(run), needs_yes: C::needs_yes(run), hears: C::hears(run), ends: C::ends(run) }

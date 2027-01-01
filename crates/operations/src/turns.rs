@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use core::cell::{Cell, RefCell};
-use core::future::poll_fn;
 use core::task::{Context, Poll};
 
 use oxiflipper_app::{InUse, Loan, Needs, Runners};
@@ -126,21 +125,21 @@ impl Turns {
         if self.is_stopped() { Poll::Ready(()) } else { Poll::Pending }
     }
 
-    /// Waits for the device to say yes.
-    pub(crate) async fn begin(&self, effect: Effect, needs: Needs) -> Result<(), Refused> {
+    pub(crate) fn want(&self, effect: Effect, needs: Needs) {
         self.set(Turn::Wanted(effect, needs));
-        poll_fn(|cx| match self.turn.get() {
+    }
+
+    /// Whether the device said yes to what was [wanted](Turns::want).
+    pub(crate) fn poll_lent(&self, cx: &mut Context<'_>) -> Poll<Result<(), Refused>> {
+        self.command.register(cx.waker());
+        match self.turn.get() {
             Turn::Refused(why) => {
                 self.turn.set(Turn::Free);
                 Poll::Ready(Err(why))
             }
-            Turn::Wanted(..) => {
-                self.command.register(cx.waker());
-                Poll::Pending
-            }
+            Turn::Wanted(..) => Poll::Pending,
             _ => Poll::Ready(Ok(())),
-        })
-        .await
+        }
     }
 
     /// Gives back what the command had. Its job is over.

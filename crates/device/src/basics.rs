@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Ends, Heard, Hears, List, Next, Operation, Page, Wrong, Row, commands};
+use oxiflipper_console::{
+    Arguments, Around, Command, Commands, Effect, Ends, Heard, Hears, List, Next, Operation, Page, Row, Wrong, commands,
+};
 
 use crate::{
     Card, Device, End, Failure, LogLevel, Path, Power, PowerDebug, Rail,

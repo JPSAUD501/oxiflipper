@@ -25,18 +25,13 @@ struct Some {
 }
 
 enum Run {
-    Count {
-        next: u32,
-        last: u32,
-    },
+    Count { next: u32, last: u32 },
     Lamp,
     Glow,
     Mark,
     Wipe,
     Stuck,
-    Take {
-        left: usize,
-    },
+    Take { left: usize },
     Say(String),
     Long(usize),
 }
@@ -172,7 +167,12 @@ struct Terminal {
 
 impl Terminal {
     fn open(trust: Trust) -> Self {
-        let mut terminal = Self { shell: Shell::new(&const { COMMANDS.with_ours() }), commands: Running::new(Some::default()), now: 1_000, work: Work::Again };
+        let mut terminal = Self {
+            shell: Shell::new(&const { COMMANDS.with_ours() }),
+            commands: Running::new(Some::default()),
+            now: 1_000,
+            work: Work::Again,
+        };
         terminal.shell.open(Greeting { drawing: "~o~\r\n", firmware: "Oxiflipper 1" }, trust, terminal.now);
         terminal
     }

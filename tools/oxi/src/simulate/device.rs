@@ -12,7 +12,8 @@ use oxiflipper_catalog::{Options, Work, tv_colors};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_device::{End as Ends, Messages};
 use oxiflipper_link::{
-    Area, Areas, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Pairing, Program, SessionId, Ticket, Who, problem,
+    Area, Areas, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Pairing, Program, SessionId, Ticket, Who,
+    problem,
     typed::{self, Asked, Order, Orders},
 };
 use oxiflipper_ports::Permit;

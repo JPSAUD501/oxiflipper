@@ -2,7 +2,9 @@
 
 use core::marker::PhantomData;
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Heard, Hears, List, Next, Page, Wrong, Row, commands};
+use oxiflipper_console::{
+    Arguments, Around, Command, Commands, Effect, Heard, Hears, List, Next, Page, Row, Wrong, commands,
+};
 
 use crate::kept::{CTRL_C, Name, Text, is_stopped};
 
@@ -174,8 +176,8 @@ pub enum NotEncrypted {
     NotWritten,
 }
 
-pub const LIST: List =
-    commands![Row::new("subghz", "<cmd> <args>", "Receives the signals of remotes, or sends them")
+pub const LIST: List = commands![
+    Row::new("subghz", "<cmd> <args>", "Receives the signals of remotes, or sends them")
         .words(&[
             "chat",
             "decode_raw",
@@ -188,7 +190,8 @@ pub const LIST: List =
             "tx_carrier",
             "tx_from_file",
         ])
-        .alone()];
+        .alone()
+];
 
 const USAGE: &str = "Usage:\r\n\
     subghz <cmd> <args>\r\n\

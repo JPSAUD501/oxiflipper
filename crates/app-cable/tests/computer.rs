@@ -44,7 +44,8 @@ struct Computer {
 impl Computer {
     fn new(trust: Trust) -> (Self, App) {
         let place: &'static Place<_> = Box::leak(Box::new(Place::new()));
-        let mut computer = Self { shell: Shell::new(LIST), commands: Running::new(AppCommands::new(place)), now: 1_000 };
+        let mut computer =
+            Self { shell: Shell::new(LIST), commands: Running::new(AppCommands::new(place)), now: 1_000 };
         computer.shell.open(Greeting::default(), trust, 0);
         computer.see();
         let make = || Some(Rc::new(TerminalDesk::new()));

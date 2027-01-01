@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Page, Wrong, Row, commands};
+use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Page, Row, Wrong, commands};
 
 use crate::kept::Name;
 
@@ -117,9 +117,11 @@ pub struct Which {
     pub number: u32,
 }
 
-pub const LIST: List = commands![Row::new("ir", "<cmd> <args>", "Receives infrared signals, or sends them")
-    .words(&["decode", "rx", "tx", "universal"])
-    .alone()];
+pub const LIST: List = commands![
+    Row::new("ir", "<cmd> <args>", "Receives infrared signals, or sends them")
+        .words(&["decode", "rx", "tx", "universal"])
+        .alone()
+];
 
 const USAGE: &str = "Usage:\r\n\
     \tir rx [raw]\r\n\

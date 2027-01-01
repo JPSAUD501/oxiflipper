@@ -20,8 +20,8 @@ pub struct Errands<A, S> {
     asker: WakerSlot,
 }
 
-/// Waits for an answer.
-struct Asking<'e, A, S>(&'e Errands<A, S>);
+/// Somebody waits for an answer. Nobody does it any more once this is dropped.
+pub(crate) struct Asking<'e, A, S>(pub &'e Errands<A, S>);
 
 impl<A, S> Drop for Asking<'_, A, S> {
     fn drop(&mut self) {
@@ -46,7 +46,7 @@ impl<A, S> Errands<A, S> {
         }
     }
 
-    fn begin(&self, asked: Option<A>) {
+    pub(crate) fn begin(&self, asked: Option<A>) {
         self.number.set(self.number.get().wrapping_add(1));
         self.said.set(None);
         self.asked.set(asked);
@@ -56,14 +56,12 @@ impl<A, S> Errands<A, S> {
     pub async fn ask(&self, what: A) -> S {
         self.begin(Some(what));
         let _asking = Asking(self);
-        poll_fn(|cx| match self.said.take() {
-            Some(said) => Poll::Ready(said),
-            None => {
-                self.asker.register(cx.waker());
-                Poll::Pending
-            }
-        })
-        .await
+        poll_fn(|cx| self.poll_said(cx)).await
+    }
+
+    pub(crate) fn poll_said(&self, cx: &mut Context<'_>) -> Poll<S> {
+        self.asker.register(cx.waker());
+        self.said.take().map_or(Poll::Pending, Poll::Ready)
     }
 
     /// Answers whoever waits now, in place of the one who does it.

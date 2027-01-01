@@ -24,11 +24,7 @@ use embassy_futures::{
     select::{select, select3},
     yield_now,
 };
-use embassy_sync::{
-    blocking_mutex::raw::NoopRawMutex,
-    signal::Signal,
-    waitqueue::MultiWakerRegistration,
-};
+use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal, waitqueue::MultiWakerRegistration};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_card::State;
 use oxiflipper_design::{Text, Turn};
