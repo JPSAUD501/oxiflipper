@@ -173,6 +173,18 @@ impl Lines {
     }
 }
 
+/// Gives each line from this place on, with where it starts, until there is no more or `each` breaks.
+async fn lines(
+    card: &mut impl Reads,
+    file: &mut File,
+    from: u32,
+    each: &mut dyn FnMut(u32, &str) -> ControlFlow<()>,
+) -> Result<(), Error> {
+    let mut lines = Lines::from(from);
+    while lines.next(card, file).await? && each(lines.at, lines.text()).is_continue() {}
+    Ok(())
+}
+
 /// By the folder that is ours to make when it is missing.
 pub(crate) fn path(name: &str) -> Result<Path<'_>, Error> {
     let in_folder = |folder: Folder, start| name.strip_prefix(start).map(|rest| folder.path(rest));
@@ -216,25 +228,27 @@ impl Loaded {
         *theirs = open(files, list.theirs()).await?;
         let mut is_own = *list == List::Favorites;
         if let Some(file) = ours {
-            let mut lines = Lines::from(0);
-            while lines.next(files, file).await? {
-                is_own |= lines.text() == OWN_MENU;
-                if let Some(target) = list.read_ours(lines.text()) {
-                    rows.push(list.row(&target, At::Ours(lines.at)));
+            lines(files, file, 0, &mut |at, line| {
+                is_own |= line == OWN_MENU;
+                if let Some(target) = list.read_ours(line) {
+                    rows.push(list.row(&target, At::Ours(at)));
                 }
-            }
+                ControlFlow::Continue(())
+            })
+            .await?;
         }
         if !is_own {
             *rows = list.first();
         }
         if let Some(file) = theirs {
             let mut their_rows = Rows::default();
-            let mut lines = Lines::from(0);
-            while lines.next(files, file).await? {
-                if let Some(target) = list.read_theirs(lines.text()) {
-                    their_rows.push(list.row(&target, At::Theirs(lines.at)));
+            lines(files, file, 0, &mut |at, line| {
+                if let Some(target) = list.read_theirs(line) {
+                    their_rows.push(list.row(&target, At::Theirs(at)));
                 }
-            }
+                ControlFlow::Continue(())
+            })
+            .await?;
             *rows = rows.after(&their_rows);
         }
         Ok(())
@@ -247,15 +261,14 @@ impl Loaded {
             At::First(at) => return Ok(first(at)),
             At::New => return Ok(None),
         };
-        let mut line = Lines::from(offset);
         let Some(file) = file else { return Ok(None) };
-        if !line.next(card, file).await? {
-            return Ok(None);
-        }
-        Ok(match at {
-            At::Ours(_) => self.list.read_ours(line.text()),
-            _ => self.list.read_theirs(line.text()),
+        let (list, mut target) = (self.list, None);
+        lines(card, file, offset, &mut |_, line| {
+            target = if matches!(at, At::Ours(_)) { list.read_ours(line) } else { list.read_theirs(line) };
+            ControlFlow::Break(())
         })
+        .await?;
+        Ok(target)
     }
 }
 
@@ -369,32 +382,40 @@ pub(crate) fn arrow_of(line: &str) -> Option<(usize, &str)> {
     Some((at, words.trim()))
 }
 
+/// What an arrow does, in the words of our file. The outer nothing is for a line that says nothing.
+fn our_arrow(words: &str) -> Option<Option<Target>> {
+    match words.split_once(' ') {
+        None => (words == "nothing").then_some(None),
+        Some((kind, to)) => Target::read(kind, to).map(Some),
+    }
+}
+
 /// Theirs count, but for those where we have something that they have no words for.
 async fn arrows(files: &mut Files<'_>, mut bring: impl FnMut(Arrow, Option<Target>)) -> Result<(), Error> {
     let mut is_ours = [false; Arrow::ALL.len()];
     if let Some(mut file) = open(files, OURS).await? {
-        let mut lines = Lines::from(0);
-        while lines.next(files, &mut file).await? {
-            let Some((at, words)) = arrow_of(lines.text()) else { continue };
-            let target = match words.split_once(' ') {
-                None if words == "nothing" => None,
-                Some((kind, to)) if let Some(target) = Target::read(kind, to) => Some(target),
-                _ => continue,
-            };
-            is_ours[at] = momentum::as_arrow(target.as_ref()).is_none();
-            bring(Arrow::ALL[at], target);
-        }
+        lines(files, &mut file, 0, &mut |_, line| {
+            if let Some((at, words)) = arrow_of(line)
+                && let Some(target) = our_arrow(words)
+            {
+                is_ours[at] = momentum::as_arrow(target.as_ref()).is_none();
+                bring(Arrow::ALL[at], target);
+            }
+            ControlFlow::Continue(())
+        })
+        .await?;
     }
     if let Some(mut file) = open(files, ARROWS).await? {
-        let mut lines = Lines::from(0);
-        while lines.next(files, &mut file).await? {
-            if let Some((at, words)) = arrow_of(lines.text())
+        lines(files, &mut file, 0, &mut |_, line| {
+            if let Some((at, words)) = arrow_of(line)
                 && !is_ours[at]
                 && let Some(target) = momentum::arrow(words)
             {
                 bring(Arrow::ALL[at], target);
             }
-        }
+            ControlFlow::Continue(())
+        })
+        .await?;
     }
     Ok(())
 }
