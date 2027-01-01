@@ -40,6 +40,7 @@ use oxiflipper_ports::{
 };
 use oxiflipper_second_core::{About, Me as Device, Shelf};
 use oxiflipper_storage::Stamp;
+use oxiflipper_usb::Serial;
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
@@ -106,7 +107,7 @@ use platform::{
 use ports::keyboard::{self, Keyboard};
 use random::Random;
 use second_core::SecondCore;
-use usb::{Cable, Serial, Wires};
+use usb::{Cable, Wires};
 
 /// How many letters a script types, each pressed and let go: a, b, and so on, again and again.
 const LETTERS: u32 = 1000;
@@ -234,7 +235,7 @@ fn main() -> ! {
         ok: Input::new(p.PH3, Pull::Down),
         back: Input::new(p.PC13, Pull::Up),
     };
-    let wires = Wires { port: p.USB, minus: p.PA11, plus: p.PA12, quiet_since: Instant::now() };
+    let wires = Wires::new(p.USB, p.PA11, p.PA12);
     let bus = bus::Wires { i2c: p.I2C1, clock: p.PA9, data: p.PA10 };
 
     for number in [interrupt::USB_LP, interrupt::I2C1_EV, interrupt::I2C1_ER] {
@@ -281,7 +282,7 @@ async fn own(bluetooth: &'static Bluetooth, roles: &'static Roles) {
     // Nobody says that there is a card, so nothing is asked here.
     let desk = Desk::new();
     let giver = defmt::unwrap!(bluetooth.giver());
-    roles.run(giver, Shelf::new(&Nowhere, &desk), || Stamp::EARLIEST).await
+    roles.run(giver, Shelf::new(&Nowhere, &desk), &|| Stamp::EARLIEST).await
 }
 
 /// As `power.rs` starts it, and looks at it.
@@ -415,7 +416,7 @@ async fn person(
         }
         if ok {
             if let State::ComparesCodes(..) = bluetooth.now() {
-                bluetooth.order(Order::Answer(true)).await;
+                bluetooth.order(Order::Answer(true));
             } else if let Some(remote) = &remote {
                 let is_down = remote.down() != Down::default();
                 let next = Down::keys(Modifiers::LEFT_SHIFT, Some(Key::A));

@@ -22,6 +22,7 @@ use oxiflipper_ui::{
 mod area;
 mod bodies;
 pub mod engine;
+mod running;
 mod scenes;
 mod view;
 mod words;
@@ -683,6 +684,11 @@ impl Scripts {
     fn runs<'a>(&self, words: &'a str) -> Action<'a> {
         let action = Action::press(words).commits();
         if self.run.uses.need_yes() { action.sends() } else { action }
+    }
+
+    fn show_ending(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        let title = Name(name_of(self.run.path.as_str()));
+        to.view("ending", &Picturing::new(title, Content::Loading(sight.say(words::ENDING))));
     }
 
     fn show_paused(&self, selected: usize, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {

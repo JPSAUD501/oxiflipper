@@ -129,6 +129,9 @@ parts! {
         4, "rfid-type.mod", |job| rfid::type_in(job.work, job.ports.with(job.permit), job.stop, &job.tell);
         5, "rfid-record.mod", |job| rfid::record(job.work, job.ports.with(job.permit), job.stop, &job.tell);
     }
+    "scripts", scripts::Scripts, for<'p> () {
+        0, "scripts.mod", |job| ports::scripts::work(job.work);
+    }
     "subghz", subghz::Subghz, for<'p> SubghzPorts<'p> {
         0, "subghz.mod", |job| subghz::begins(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
         1, "subghz-listen.mod", |job| subghz::hears(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);

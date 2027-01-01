@@ -16,6 +16,7 @@
 mod archive;
 mod copy;
 mod folders;
+pub mod plain;
 mod tar;
 mod trash;
 

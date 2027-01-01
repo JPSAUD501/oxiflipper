@@ -8,11 +8,11 @@ use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
-use oxiflipper_area_scripts::engine::{AtHand, Console, Drivers, Engine, Ports};
+use oxiflipper_area_scripts::engine::{AtHand, Console, Drivers, Engine, PATHS, Ports};
 use oxiflipper_area_scripts::{END, Found, Refusal, Run, Said, Uses, Work, Wrong};
 use oxiflipper_design::Line;
-use oxiflipper_ports::{Desk, Files, ImageSlot, Slot};
-use oxiflipper_pretend::{Device, Tasks, run, serve_with_images};
+use oxiflipper_ports::{Desk, Files, Here, ImageSlot, Slot, Stand};
+use oxiflipper_pretend::{Device, Tasks, run, serve_with_images, standing};
 use oxiflipper_script_library::code;
 use oxiflipper_storage::{BLOCK, Block, Blocks, Fault, Storage};
 use oxiflipper_ui::{Ending, Language, Work as _};
@@ -28,8 +28,9 @@ struct Room {
 }
 
 impl Room {
-    fn new() -> Self {
-        Self {
+    /// One for each test, which has it for as long as it runs.
+    fn new() -> &'static Self {
+        Box::leak(Box::new(Self {
             device: Device::new(),
             jobs: Runner::new(),
             card: Desk::new(),
@@ -37,7 +38,7 @@ impl Room {
             images: ImageSlot::new(),
             ending: Cell::new(None),
             console: Console::default(),
-        }
+        }))
     }
 
     fn file(&self, path: &str) -> Option<String> {
@@ -57,42 +58,47 @@ static CHIP: oxiflipper_script::Device =
     oxiflipper_script::Device { random: || 4, now: || Some(1_798_292_730_007), ahead: |_| 0 };
 
 /// The task of the device that has the scripts.
-async fn works(room: &Room) {
-    let mut printed = vec![0; 8 * 1024];
-    let mut engine =
-        Engine::new(AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(|part| code(part.file())), &CHIP, &mut printed);
+async fn works(room: &'static Room) {
+    let machine = AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(|part| code(part.file()));
+    let engine = Rc::new(RefCell::new(Engine::new(machine, &CHIP, vec![0; 8 * 1024].leak())));
     let Device { clock, battery, random, person, .. } = &room.device;
     loop {
         let (running, work) = room.jobs.next().await;
-        let (stop, tell, changes) = (running.stop(), running.tell(), running.changes());
-        let mut ports = Ports {
-            files: Files::new(&room.card),
-            images: &room.images,
-            clock,
-            battery,
-            random,
-            person,
-            name: "Oxi",
-            language: Language::English,
-            console: &room.console,
-            drivers: Drivers::default(),
+        let (running, engine) = (Rc::new(running), engine.clone());
+        let job = running.clone();
+        let does = move |here: &dyn Here| {
+            let (changes, here) = (job.changes(), Stand::new(here, job.stop()));
+            let mut ports = Ports {
+                files: Files::new(&room.card),
+                images: &room.images,
+                clock,
+                paths: PATHS,
+                battery,
+                random,
+                person,
+                name: "Oxi",
+                language: Language::English,
+                console: &room.console,
+                here,
+                drivers: Drivers::default(),
+            };
+            engine.borrow_mut().work(&work, &mut ports, &|| changes.take(), &job.tell())
         };
-        let ending = running.run(clock, || engine.work(work, &mut ports, || changes.take(), stop, &tell)).await;
-        room.ending.set(ending);
+        room.ending.set(running.run(clock, || standing(does)).await);
     }
 }
 
-struct Stage<'r> {
-    room: &'r Room,
-    tasks: Tasks<'r>,
+struct Stage {
+    room: &'static Room,
+    tasks: Tasks<'static>,
     number: u32,
     found: Vec<Found>,
 }
 
 const SCRIPT: &str = "/ext/apps/Scripts/x.js";
 
-impl<'r> Stage<'r> {
-    fn new(room: &'r Room, source: &str, files: &[(&str, &[u8])]) -> Self {
+impl Stage {
+    fn new(room: &'static Room, source: &str, files: &[(&str, &[u8])]) -> Self {
         room.device.card.put("apps/Scripts/x.js", source.as_bytes());
         for (path, bytes) in files {
             room.device.card.put(path, bytes);
@@ -194,7 +200,7 @@ impl<'r> Stage<'r> {
 
 /// Runs one script to its end. What it printed is all that it has to say.
 #[track_caller]
-fn prints(room: &Room, source: &str, files: &[(&str, &[u8])]) -> String {
+fn prints(room: &'static Room, source: &str, files: &[(&str, &[u8])]) -> String {
     let mut stage = Stage::new(room, source, files);
     stage.begin(true);
     let (printed, wrong) = stage.ends();
@@ -213,7 +219,7 @@ fn what_momentum_checks_of_its_modules_is_so() {
         include_str!("momentum/storage.js"),
     ] {
         // Its suite is there with a folder for this.
-        assert_eq!(prints(&Room::new(), source, &[(".tmp/there", b"")]), "");
+        assert_eq!(prints(Room::new(), source, &[(".tmp/there", b"")]), "");
     }
 }
 
@@ -225,7 +231,7 @@ fn a_check_that_fails_says_what_it_found() {
         ("require('tests').fail('not here');", "not here"),
     ] {
         let room = Room::new();
-        let mut stage = Stage::new(&room, source, &[]);
+        let mut stage = Stage::new(room, source, &[]);
         stage.begin(true);
         let wrong = stage.ends().1.expect("it is wrong");
         assert_eq!((wrong.why, wrong.about.as_str()), (Refusal::Check.fault(), about));
@@ -235,11 +241,11 @@ fn a_check_that_fails_says_what_it_found() {
 #[test]
 fn the_examples_print_what_they_do_in_momentum() {
     let example = include_str!("../../../crates/script/tests/scripts/modules/storage.js");
-    let printed = prints(&Room::new(), example, &[]);
+    let printed = prints(Room::new(), example, &[]);
     let wanted = "File exists: false\nWriting...\nFile exists: true\nReading...\nHello World!\nRemoving...\nDone";
     assert_eq!(printed, wanted);
     let example = include_str!("../../../crates/script/tests/scripts/modules/path.js");
-    let printed = prints(&Room::new(), example, &[("apps/Scripts/math.js", b"")]);
+    let printed = prints(Room::new(), example, &[("apps/Scripts/math.js", b"")]);
     assert_eq!(printed.lines().last(), Some("math.js exist here."));
 }
 
@@ -260,12 +266,12 @@ fn a_file_is_saved_whole_or_is_as_it_was() {
     // It says that it is done, or forgets to.
     for end in ["file.close();", "", "file = undefined;"] {
         let room = Room::new();
-        prints(&room, &format!("{SAVES}{end}"), &files);
+        prints(room, &format!("{SAVES}{end}"), &files);
         assert_eq!(room.file("notes.txt"), Some(saved()));
         assert!(room.names(".script").is_empty());
     }
     let room = Room::new();
-    let mut stage = Stage::new(&room, &format!("{SAVES}nothing();"), &files);
+    let mut stage = Stage::new(room, &format!("{SAVES}nothing();"), &files);
     stage.begin(true);
     assert!(stage.ends().1.is_some());
     assert_eq!(room.file("notes.txt").as_deref(), Some("old"));
@@ -274,7 +280,7 @@ fn a_file_is_saved_whole_or_is_as_it_was() {
     // Wherever the person pauses it, it goes on from there, and the file before is there until then.
     for steps in (1..400).step_by(37) {
         let room = Room::new();
-        let mut stage = Stage::new(&room, &format!("{SAVES}delay(1000); file.close();"), &files);
+        let mut stage = Stage::new(room, &format!("{SAVES}delay(1000); file.close();"), &files);
         stage.begin(true);
         (0..steps).for_each(|_| _ = stage.tasks.step());
         stage.pause();
@@ -290,7 +296,7 @@ fn a_card_that_was_out_while_the_script_was_paused_changes_nothing() {
     let source = "let file = require('storage').openFile('/ext/a.txt', 'r', 'open_existing');
 print(file.read('ascii', 3)); delay(1000); print(file.read('ascii', 3), file.eof());";
     let room = Room::new();
-    let mut stage = Stage::new(&room, source, &[("a.txt", b"abcdef")]);
+    let mut stage = Stage::new(room, source, &[("a.txt", b"abcdef")]);
     stage.begin(true);
     stage.wait(100);
     stage.pause();
@@ -336,7 +342,7 @@ says(storage.openFile('/ext/none', 'r', 'open_existing')); says(storage.remove('
         // It is not there, which is what was wanted. Momentum says so too.
         "true There is nothing with this name".into(),
     ];
-    assert_eq!(prints(&room, source, &files).lines().collect::<Vec<_>>(), wanted);
+    assert_eq!(prints(room, source, &files).lines().collect::<Vec<_>>(), wanted);
     assert_eq!((room.names("nfc"), room.names("mine")), (vec!["b.nfc".to_owned()], vec![]));
     let kept = room.names(".trash");
     assert!(!kept.is_empty(), "the card of the person is gone");
@@ -361,7 +367,7 @@ function fails(run) { try { run(); print('fine'); } catch (error) { print(error.
 fails(() => storage.virtualInit('/ext/none.img')); fails(() => storage.virtualQuit());
 fails(() => { storage.virtualInit('/ext/new'); storage.virtualMount(); });
 ";
-    let printed = prints(&Room::new(), source, &[("logs/a.txt", b"1"), ("logs/long.txt", b"1")]);
+    let printed = prints(Room::new(), source, &[("logs/a.txt", b"1"), ("logs/long.txt", b"1")]);
     let wanted = [
         "3 2 undefined",
         "true 2",
@@ -396,7 +402,7 @@ print(storage.fileExists('/mnt/READ.TXT'), storage.lastError);
     let image = Disk::image_with("READ.TXT", b"old");
     let files: [(&str, &[u8]); 3] = [("disk.img", &image), ("pack/a", b"1"), ("pack/in/b", b"2")];
     let room = Room::new();
-    let mut stage = Stage::new(&room, source, &files);
+    let mut stage = Stage::new(room, source, &files);
     stage.begin(true);
     stage.wait(500);
     stage.pause();

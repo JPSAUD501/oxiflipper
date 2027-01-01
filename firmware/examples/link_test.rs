@@ -555,7 +555,7 @@ async fn own(roles: &'static Roles, store: &'static Store) {
     let giver = defmt::unwrap!(roles.bluetooth().giver());
     // Without a test the phones find the device.
     roles.set_phones(true);
-    roles.run(giver, Shelf::new(store, &desk), || Stamp::EARLIEST).await
+    roles.run(giver, Shelf::new(store, &desk), &|| Stamp::EARLIEST).await
 }
 
 /// OK was pressed for the package.

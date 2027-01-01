@@ -29,7 +29,7 @@ use crate::{
     ports::{
         app_air::{Asked, ForApps},
         app_bluetooth,
-        app_cable::{AppCableRole, CommandLine, Desks},
+        app_cable::{AppCableRole, Desks},
         app_cards::{self, Device},
         app_nfc,
         app_secrets::{self, AppSecrets},
@@ -39,7 +39,6 @@ use crate::{
         files::OwnDesk,
         makers::MakersKey,
     },
-    usb::Serial,
     works::{EDGES, lasting, rings},
 };
 
@@ -194,12 +193,6 @@ async fn wires(world: &'static World) {
         }
     };
     select3(ask(wires.hand()), wires.keep(), news).await;
-}
-
-impl CommandLine for Terminal {
-    async fn session(&self, port: &mut Serial<'_>, guest: &crate::platform::cable::Guest<'_>) {
-        crate::ports::bridge::CommandLine::session(self, port, guest).await;
-    }
 }
 
 async fn computer(world: &'static World) {

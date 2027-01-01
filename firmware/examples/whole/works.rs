@@ -191,14 +191,14 @@ pub async fn work(running: &Running<'_>, order: &Order<Work>, held: Option<&mut 
     let changes = running.changes();
     let change = || Some(changes.take()?.work);
     let line = OnLine { work: &order.work, tell: running.tell(), change: &change };
-    let doing = match (order.work.seen(), held.zip(order.work.part())) {
-        (None, _) => lasting_work(running, order, world),
-        (Some(work), Some((held, part))) => {
+    let doing = match order.work.seen() {
+        None => lasting_work(running, order, world),
+        Some(work) => in_flash(running, order, world, card).unwrap_or_else(|| {
+            let (held, part) = held.zip(order.work.part()).ok_or(Ending::Failed(ProblemCode::Failed))?;
             let (permit, stop) = (order.permit.as_ref(), running.stop());
             let errand = Errand { work, held: held.open().first, permit, stop, line: &line };
             on_card(Doing { part: part.part, errand, world }, order, card)
-        }
-        (Some(_), None) => in_flash(running, order, world, card),
+        }),
     };
     match doing {
         Ok(doing) => doing.await,
@@ -234,22 +234,22 @@ fn lasting_work<'j>(running: &'j Running<'_>, order: &'j Order<Work>, world: &'s
     }
 }
 
-/// Every work whose code is always there.
+/// A work whose code is always there. There is none when that is on the card.
 fn in_flash<'j>(
     running: &'j Running<'_>,
     order: &'j Order<Work>,
     world: &'static World,
     card: &'j dyn Card,
-) -> Begun<'j> {
+) -> Option<Begun<'j>> {
     let (permit, stop, changes) = (order.permit.as_ref(), running.stop(), running.changes());
     macro_rules! areas {
         ($($(#[$when:meta])* $Area:ident => |$work:ident, $tell:ident| $does:expr;)*) => {
             $($(#[$when])* if let Some($work) = order.work.look::<area::$Area>() {
-                return placed(world.arena, async move || {
+                return Some(placed(world.arena, async move || {
                     let telling = order.work.telling::<area::$Area>(running.tell());
                     let $tell = Tell::new(&telling);
                     $does.await
-                });
+                }));
             })*
         };
     }
@@ -261,7 +261,7 @@ fn in_flash<'j>(
         #[cfg(feature = "scripts")]
         Scripts => |work, tell| crate::scripts::work(work, permit, &changes, stop, tell, world, card);
     }
-    Err(Ending::Failed(ProblemCode::Unsupported))
+    None
 }
 
 /// Every work whose code is on the card, with the ports of its area.

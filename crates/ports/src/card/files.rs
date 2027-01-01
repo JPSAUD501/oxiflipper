@@ -10,7 +10,7 @@ use oxiflipper_storage::{Blank, Error, File, Info, Place, Space, System};
 use crate::{Answer, Ask, Card, Listed, Path, ROOM};
 
 /// An answer that belongs to another question. No [`Card`] gives one.
-const MIXED_UP: Error = Error::Corrupt;
+pub(super) const MIXED_UP: Error = Error::Corrupt;
 
 /// The files of the card, for one job.
 ///
@@ -35,6 +35,10 @@ impl<'p> Files<'p> {
     /// The card that they are on.
     pub const fn slot(&mut self) -> Slot<'_> {
         Slot::new(self.card)
+    }
+
+    pub(super) const fn card(&self) -> &'p dyn Card {
+        self.card
     }
 
     fn ask<'a>(&'a mut self, ask: Ask<'a>) -> Asking<'a, Answer> {
@@ -223,7 +227,7 @@ impl<'p> Files<'p> {
 }
 
 /// The folder of the area is not for a job to delete or to give another name.
-fn named(path: Path<'_>) -> Result<(), Error> {
+pub(super) fn named(path: Path<'_>) -> Result<(), Error> {
     if path.rest().is_empty() { Err(Error::Protected) } else { Ok(()) }
 }
 
@@ -236,7 +240,7 @@ fn label(path: Path<'_>) -> &str {
     name.char_indices().nth(LONGEST).map_or(name, |(end, _)| &name[..end])
 }
 
-fn copy(bytes: &[u8], room: &mut [u8]) -> usize {
+pub(super) fn copy(bytes: &[u8], room: &mut [u8]) -> usize {
     room.iter_mut().zip(bytes).map(|(place, byte)| *place = *byte).count()
 }
 

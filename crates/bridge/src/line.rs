@@ -7,7 +7,7 @@ use oxiflipper_usb::{LineCoding, ParityType, StopBits};
 /// How the pins talk: as the person chose, and else as the computer asks. None when it asks for a parity that is always
 /// the same, which the chip does not have, or for 0 baud, which is how a program hangs up a modem.
 pub(crate) fn line(how: &Bridge, asked: LineCoding) -> Option<Line> {
-    let speed = how.speed.unwrap_or(asked.data_rate());
+    let speed = how.speed.unwrap_or(asked.speed);
     if speed == 0 {
         return None;
     }
@@ -47,16 +47,16 @@ const fn rest(uart: Uart, stop: Stop) -> Stop {
 }
 
 fn wanted(coding: LineCoding) -> Option<(u8, Parity, Stop)> {
-    let parity = match coding.parity_type() {
+    let parity = match coding.parity {
         ParityType::None => Parity::None,
         ParityType::Even => Parity::Even,
         ParityType::Odd => Parity::Odd,
         ParityType::Mark | ParityType::Space => return None,
     };
-    let stop = match coding.stop_bits() {
+    let stop = match coding.stop_bits {
         StopBits::One => Stop::One,
         StopBits::OnePointFive => Stop::OneAndHalf,
         StopBits::Two => Stop::Two,
     };
-    Some((coding.data_bits(), parity, stop))
+    Some((coding.data_bits, parity, stop))
 }

@@ -5,11 +5,13 @@
 //! The pins themselves are a script's only while its job runs. What it made of each is kept here, so a script that goes on
 //! after a pause finds them as they were.
 
-use oxiflipper_ports::{Drives, Pin, PinSet, Pins, Pull};
-use oxiflipper_script::{CallId, Choice, Class, Fault, Object, OneOf, ScriptDoor, Text, Value, Values};
+use core::future::poll_fn;
+
+use oxiflipper_ports::{Drives, Pin, PinSet, Pull};
+use oxiflipper_script::{Choice, Fault, Object, OneOf, Text, Value, Values};
 
 use super::Ports;
-use super::devices::{Called, Device, Given, Needs, Which, taken};
+use super::devices::{Called, Device, Halt, Job, Needs, State, Which, given, taken};
 use super::life::{Reply, Source, What};
 use super::things::things;
 use crate::work::Refusal;
@@ -126,34 +128,13 @@ struct Place {
     news: (u32, bool),
 }
 
-/// The pins that this job has.
-pub struct Hold<'p> {
-    pins: Given<'p, dyn Pins + 'p>,
+#[derive(Default)]
+pub struct Gpio {
+    places: [Place; Pin::ALL.len()],
+    /// The pins that this job has.
     taken: PinSet,
     /// It asked for those that the script had before a pause.
     has_asked: bool,
-}
-
-impl Hold<'_> {
-    fn rest(&mut self) {
-        if core::mem::take(&mut self.taken) != 0
-            && let Ok(pins) = self.pins.get()
-        {
-            pins.rest();
-        }
-    }
-}
-
-impl Drop for Hold<'_> {
-    fn drop(&mut self) {
-        self.rest();
-    }
-}
-
-pub struct Gpio {
-    places: [Place; Pin::ALL.len()],
-    /// The pin whose voltage somebody waits for.
-    errand: Option<(CallId, Pin)>,
 }
 
 /// How often it looks at the pins that a script listens to, in milliseconds. The driver counts what happens in between.
@@ -170,24 +151,20 @@ fn all() -> PinSet {
     Pin::ALL.into_iter().fold(0, |set, pin| set | pin.bit())
 }
 
+impl State for Gpio {}
+
 impl Device for Gpio {
-    const CLASSES: &'static [Class] = CLASSES;
-    type Held<'p> = Hold<'p>;
-
-    fn holds<'p>(ports: &mut Ports<'p>) -> Hold<'p> {
-        let drivers = &mut ports.drivers;
-        Hold { pins: Given::new(drivers.pins.take(), drivers.permit), taken: 0, has_asked: false }
-    }
-
-    fn new(_: &str) -> Self {
-        Self { places: [Place::default(); _], errand: None }
-    }
-
     fn module(&mut self, _: &mut dyn Values) -> Result<Value, Fault> {
         Ok(Thing::Gpio.id().into())
     }
 
-    fn call(&mut self, values: &mut dyn Values, called: Called, held: &mut Hold<'_>) -> Result<Reply, Fault> {
+    fn call(
+        &mut self,
+        values: &mut dyn Values,
+        called: Called,
+        job: &mut Option<Job>,
+        ports: &mut Ports<'_>,
+    ) -> Result<Reply, Fault> {
         let does = find(called.class, called.item).ok_or(Refusal::Later.fault())?;
         if does == Does::Get {
             let pin = asked(values)?;
@@ -201,28 +178,28 @@ impl Device for Gpio {
             Does::Get => Value::UNDEFINED,
             Does::Init => {
                 (place.mode, place.wave) = (mode(values)?, None);
-                self.reach(values, held, pin)?;
-                self.apply(held, pin);
+                self.reach(values, ports, pin)?;
+                self.apply(ports, pin);
                 Value::UNDEFINED
             }
             Does::Write => {
                 place.is_high = values.argument(0)?;
                 if matches!(place.mode, Mode::Out(..)) && place.wave.is_none() {
-                    self.reach(values, held, pin)?;
-                    self.apply(held, pin);
+                    self.reach(values, ports, pin)?;
+                    self.apply(ports, pin);
                 }
                 Value::UNDEFINED
             }
             Does::Read => {
-                self.reach(values, held, pin)?;
-                Value::bool(held.pins.get().map_err(Refusal::fault)?.is_high(pin))
+                self.reach(values, ports, pin)?;
+                Value::bool(given!(ports.drivers, pins).map_err(Refusal::fault)?.is_high(pin))
             }
             Does::Measure => {
                 if !pin.measures() {
                     return Err(Refusal::WrongPin.fault());
                 }
-                self.reach(values, held, pin)?;
-                self.errand = Some((called.id, pin));
+                self.reach(values, ports, pin)?;
+                *job = Some(Job::Gpio(pin));
                 return Ok(Reply::Later);
             }
             Does::Interrupt => {
@@ -240,24 +217,20 @@ impl Device for Gpio {
                 }
                 let pulse = u8::try_from(pulse).ok().filter(|pulse| *pulse <= 100).ok_or(Fault::BadArgument(1))?;
                 place.wave = Some((hertz, pulse));
-                self.reach(values, held, pin)?;
-                self.apply(held, pin);
+                self.reach(values, ports, pin)?;
+                self.apply(ports, pin);
                 Value::UNDEFINED
             }
             Does::IsWave => Value::bool(place.wave.is_some()),
             Does::StopWave => {
                 if place.wave.take().is_some() {
-                    self.reach(values, held, pin)?;
-                    self.apply(held, pin);
+                    self.reach(values, ports, pin)?;
+                    self.apply(ports, pin);
                 }
                 Value::UNDEFINED
             }
         };
         Ok(Reply::Value(value))
-    }
-
-    fn left(&mut self, call: CallId) {
-        self.errand.take_if(|errand| errand.0 == call);
     }
 
     fn happened(&mut self) -> Option<(u8, What)> {
@@ -269,14 +242,13 @@ impl Device for Gpio {
         Some((at, What::Truth(*last != is_other)))
     }
 
-    fn passes(&mut self, now: u64, held: &mut Hold<'_>) -> Option<u64> {
+    fn passes(&mut self, now: u64, _: Option<&mut Job>, ports: &mut Ports<'_>) -> Option<u64> {
         let used = self.used();
-        if used != 0 && held.taken == 0 && !core::mem::replace(&mut held.has_asked, true) {
+        if used != 0 && self.taken == 0 && !core::mem::replace(&mut self.has_asked, true) {
             // It was paused. What somebody else has by now, the next function says.
-            _ = self.take(held, used);
+            _ = self.take(ports, used);
         }
-        let taken = held.taken;
-        let pins = held.pins.get().ok().filter(|_| taken != 0)?;
+        let pins = given!(ports.drivers, pins).ok().filter(|_| self.taken != 0)?;
         let mut is_watching = false;
         for (place, pin) in self.places.iter_mut().zip(Pin::ALL) {
             let Mode::In(_, Some(edge)) = place.mode else { continue };
@@ -296,36 +268,28 @@ impl Device for Gpio {
         is_watching.then_some(now + LOOKS)
     }
 
-    fn needs(&self, _: Option<&dyn Values>) -> Option<Needs> {
-        self.errand.is_some().then_some(Needs { room: Some((64, 1)), is_long: false })
+    fn needs(&self, _: &Job, _: Option<&dyn Values>) -> Option<Needs> {
+        Some(Needs { room: (64, 1), is_long: false })
     }
 
-    async fn does(&mut self, script: &mut dyn ScriptDoor, held: &mut Self::Held<'_>, ports: &mut Ports<'_>) {
-        let Some((call, pin)) = self.errand else { return };
-        let measured = async {
-            let pins = held.pins.get().map_err(Refusal::fault)?;
-            let end = ports.clock.now() + PATIENCE;
-            loop {
-                if let Some(volts) = core::future::poll_fn(|cx| pins.poll_volts(cx, pin)).await {
-                    return Ok(f64::from(volts) * 10.0);
-                }
-                if ports.clock.now() >= end {
-                    return Err(Refusal::InUse.fault());
-                }
-                ports.clock.sleep(1).await;
+    fn does(&mut self, values: &mut dyn Values, job: &mut Job, ports: &mut Ports<'_>) -> Result<Option<Value>, Halt> {
+        let Job::Gpio(pin) = *job else { return Err(Refusal::Later.into()) };
+        let pins = given!(ports.drivers, pins)?;
+        let end = ports.clock.now() + PATIENCE;
+        loop {
+            if let Some(volts) = ports.here.wait(poll_fn(|cx| pins.poll_volts(cx, pin)))? {
+                return Ok(Some(values.new_number(f64::from(volts) * 10.0)?));
             }
-        };
-        let measured = measured.await;
-        self.errand = None;
-        let answer = measured.and_then(|volts| script.values().ok_or(Fault::Busy)?.new_number(volts));
-        match answer {
-            Ok(value) => script.answer(call, value),
-            Err(fault) => script.fail(call, fault),
-        };
+            if ports.clock.now() >= end {
+                return Err(Refusal::InUse.into());
+            }
+            ports.here.wait(ports.clock.sleep(1))?;
+        }
     }
 
-    fn gives_up(&mut self) -> Option<CallId> {
-        self.errand.take().map(|errand| errand.0)
+    fn rests(&mut self, ports: &mut Ports<'_>) {
+        self.lets_go(ports);
+        self.has_asked = false;
     }
 }
 
@@ -337,35 +301,44 @@ impl Gpio {
     }
 
     /// Has this pin, and says who has it when that is somebody else.
-    fn reach(&mut self, values: &mut dyn Values, held: &mut Hold<'_>, pin: Pin) -> Result<(), Fault> {
-        if let Some(by) = held.pins.get().map_err(Refusal::fault)?.lost().filter(|_| held.taken != 0) {
-            held.rest();
+    fn reach(&mut self, values: &mut dyn Values, ports: &mut Ports<'_>, pin: Pin) -> Result<(), Fault> {
+        let lost = given!(ports.drivers, pins).map_err(Refusal::fault)?.lost();
+        if let Some(by) = lost.filter(|_| self.taken != 0) {
+            self.lets_go(ports);
             return Err(taken(values, &by));
         }
-        if held.taken & pin.bit() != 0 {
+        if self.taken & pin.bit() != 0 {
             return Ok(());
         }
-        let wanted = held.taken | self.used() | pin.bit() | (all() & !SHARED);
-        self.take(held, wanted).map_err(|by| taken(values, &by))
+        let wanted = self.taken | self.used() | pin.bit() | (all() & !SHARED);
+        self.take(ports, wanted).map_err(|by| taken(values, &by))
     }
 
     /// The driver lets go of all of them when it takes others, so each is made again what it was.
-    fn take(&mut self, held: &mut Hold<'_>, wanted: PinSet) -> Result<(), oxiflipper_ports::Taken> {
-        held.rest();
-        let Ok(pins) = held.pins.get() else { return Ok(()) };
+    fn take(&mut self, ports: &mut Ports<'_>, wanted: PinSet) -> Result<(), oxiflipper_ports::Taken> {
+        self.lets_go(ports);
+        let Ok(pins) = given!(ports.drivers, pins) else { return Ok(()) };
         pins.take(wanted, false)?;
-        held.taken = wanted;
+        self.taken = wanted;
         for pin in Pin::ALL {
-            self.apply(held, pin);
+            self.apply(ports, pin);
         }
         Ok(())
     }
 
-    fn apply(&mut self, held: &mut Hold<'_>, pin: Pin) {
-        if held.taken & pin.bit() == 0 {
+    fn lets_go(&mut self, ports: &mut Ports<'_>) {
+        if core::mem::take(&mut self.taken) != 0
+            && let Ok(pins) = given!(ports.drivers, pins)
+        {
+            pins.rest();
+        }
+    }
+
+    fn apply(&mut self, ports: &mut Ports<'_>, pin: Pin) {
+        if self.taken & pin.bit() == 0 {
             return;
         }
-        let (Some(place), Ok(pins)) = (self.places.get_mut(pin as usize), held.pins.get()) else { return };
+        let (Some(place), Ok(pins)) = (self.places.get_mut(pin as usize), given!(ports.drivers, pins)) else { return };
         place.seen = 0;
         if let Some((hertz, pulse)) = place.wave {
             return pins.drive(pin, Drives::Wave { hertz, pulse });

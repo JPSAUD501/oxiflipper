@@ -97,7 +97,12 @@ impl<T: Rest> DerefMut for Turn<'_, T> {
 
 /// Every register as after a reset of the chip, and the clock off. Embassy does not reset a peripheral whose clock it
 /// finds on, so that goes off first.
-pub fn reset<T: PeripheralType + RccPeripheral>(_: &mut Peri<'_, T>) {
+pub fn reset<T: PeripheralType + RccPeripheral>(part: &mut Peri<'_, T>) {
+    reset_shared(part);
+}
+
+/// The same for who has it in a place that several look at.
+pub fn reset_shared<T: PeripheralType + RccPeripheral>(_: &Peri<'_, T>) {
     rcc::disable::<T>();
     rcc::enable_and_reset::<T>();
     rcc::disable::<T>();

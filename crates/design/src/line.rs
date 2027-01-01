@@ -124,12 +124,24 @@ impl<const BYTES: usize> Text<BYTES> {
     }
 
     /// All of a text, or none of it when there is no room.
-    pub(crate) fn push_all(&mut self, text: &str) -> bool {
+    pub fn push_all(&mut self, text: &str) -> bool {
         let end = self.length + text.len();
         let Some(room) = self.bytes.get_mut(self.length..end) else { return false };
         room.copy_from_slice(text.as_bytes());
         self.length = end;
         true
+    }
+
+    /// As `push_all` with the digits of a number. What `core` has for this brings 2 KB into a file of code that has nothing else
+    /// to put together.
+    pub fn push_number(&mut self, number: u64) -> bool {
+        let (mut digits, mut left, mut from) = ([0; 20], number, 20_usize);
+        while from > 0 && (left > 0 || from == 20) {
+            from -= 1;
+            digits[from] = b'0' + (left % 10) as u8;
+            left /= 10;
+        }
+        self.push_all(letters(&digits[from..]))
     }
 
     /// Puts a character before the one at this place, counted in characters. Says whether there was room for it.

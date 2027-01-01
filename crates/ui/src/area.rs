@@ -609,6 +609,9 @@ pub trait Area: Default + Stays + Sized {
     const CARD: Card;
     /// How many parts its code is in: see [`Area::code`].
     const PARTS: u8 = 1;
+    /// The part that stays in the program where the others come from the card. It is for the screens that are on while what
+    /// they are about has the memory that their code would go to.
+    const RESIDENT: Option<u8> = None;
     /// What leads to it that its card does not say, and to which part. What nobody names leads to the first one.
     const LEADS: &'static [(Lead, u8)] = &[];
     type Options: Options + Default + Stays;

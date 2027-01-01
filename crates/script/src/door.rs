@@ -58,11 +58,12 @@ impl From<ClassId> for Value {
 }
 
 /// How many modules can have classes at a time.
-const TABLES: usize = 32;
+const TABLES: usize = 16;
 
 /// The classes of the host and of its modules. They stay for as long as a script runs that can reach them.
 pub struct Classes {
-    tables: [Cell<&'static [Class]>; TABLES],
+    /// Each with the number of its first class.
+    tables: [Cell<(u8, &'static [Class])>; TABLES],
     device: Cell<Option<&'static Device>>,
     loaded: Cell<Loaded>,
 }
@@ -70,32 +71,24 @@ pub struct Classes {
 impl Classes {
     /// The first of these classes has the names that a script finds without a module, such as `print`.
     pub const fn new(first: &'static [Class]) -> Self {
-        let tables = [const { Cell::new([].as_slice()) }; TABLES];
+        let tables = [const { Cell::new((0, [].as_slice())) }; TABLES];
         let loaded = Loaded::NONE;
         let classes = Self { tables, device: Cell::new(None), loaded: Cell::new(loaded) };
-        classes.tables[0].replace(first);
+        classes.tables[0].replace((0, first));
         classes
     }
 
     /// The number of the first of the ones that every script has.
     pub const FIRST: ClassId = ClassId(0);
 
-    /// Adds the classes of a module, and gives the number of its first one. The others follow it. There is room for 32
-    /// tables and 255 classes.
-    pub fn register(&self, classes: &'static [Class]) -> Option<ClassId> {
-        let mut first = 0;
-        for table in &self.tables {
-            if table.get().is_empty() {
-                let end = first + classes.len();
-                if end > u8::MAX as usize {
-                    return None;
-                }
-                table.set(classes);
-                return Some(ClassId(first as u8));
-            }
-            first += table.get().len();
-        }
-        None
+    /// Puts the classes of a module in, which have these numbers from then on. A script only knows the numbers, so the same
+    /// table can come back at another address while none runs. There is room for 16 tables and 255 classes, and this says
+    /// whether there was.
+    pub fn register(&self, first: ClassId, classes: &'static [Class]) -> bool {
+        let is_its = |table: &(u8, &[Class])| table.0 == first.0 || table.1.is_empty();
+        let place = self.tables.iter().find(|table| is_its(&table.get()));
+        let fits = usize::from(first.0) + classes.len() <= usize::from(u8::MAX);
+        place.filter(|_| fits).map(|place| place.set((first.0, classes))).is_some()
     }
 
     /// What the engine asks the device for by itself. Without it there is no chance and no time.
@@ -127,15 +120,10 @@ impl Classes {
     }
 
     pub(crate) fn get(&self, class: u8) -> Option<&'static Class> {
-        let mut place = class as usize;
-        for table in &self.tables {
-            let table = table.get();
-            if let Some(class) = table.get(place) {
-                return Some(class);
-            }
-            place -= table.len();
-        }
-        None
+        self.tables.iter().find_map(|table| {
+            let (first, classes) = table.get();
+            classes.get(usize::from(class.checked_sub(first)?))
+        })
     }
 }
 

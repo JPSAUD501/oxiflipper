@@ -159,9 +159,11 @@ impl<R: Registry, M: Memory> Seat<R, M> {
     }
 
     fn load(part: PartId, memory: &mut M) -> Result<M::Code, Lack> {
-        memory
-            .code(R::CARDS[usize::from(part.area)].name, part, R::gate::<M>(part))
-            .map_err(|why| Lack::new(why, Lack::Code))
+        let (area, gate) = (&R::AREAS[usize::from(part.area)], R::gate::<M>(part));
+        if let Some(gate) = gate.filter(|_| area.stays == Some(part.part)) {
+            return Ok(M::always(gate));
+        }
+        memory.code(area.card.name, part, gate).map_err(|why| Lack::new(why, Lack::Code))
     }
 
     /// Brings the code of the screen that is on, when it is not there. The code of another part goes first, because there
