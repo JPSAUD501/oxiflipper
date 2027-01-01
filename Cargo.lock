@@ -2808,6 +2808,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-compiler"
+version = "0.1.0"
+
+[[package]]
 name = "oxiflipper-console"
 version = "0.1.0"
 dependencies = [
@@ -2841,6 +2845,7 @@ name = "oxiflipper-cut"
 version = "0.1.0"
 dependencies = [
  "object",
+ "oxiflipper-compiler",
  "oxiflipper-hash",
  "oxiflipper-modules",
  "oxiflipper-pack",
@@ -4283,6 +4288,7 @@ dependencies = [
  "gimli",
  "object",
  "oxiflipper-calls",
+ "oxiflipper-compiler",
  "oxiflipper-hash",
  "oxiflipper-modules",
  "oxiflipper-sandbox",
