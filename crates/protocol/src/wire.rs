@@ -3,6 +3,8 @@
 //! The bytes of protobuf. The generated types say which field has which number, and everything that is the same for all of
 //! them is here once: a message is read and written through a `dyn`, so another message costs its fields and nothing else.
 
+use core::iter::from_fn;
+
 /// Why bytes are not a message that we can use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Broken {
@@ -72,30 +74,77 @@ impl<'a> Value<'a> {
         core::str::from_utf8(self.bytes(most)?).map_err(|_| Broken::Value)
     }
 
-    pub fn message<M: Default + Read<'a>>(self) -> Result<M, Broken> {
-        let mut message = M::default();
-        read(self.bytes(usize::MAX)?, &mut message)?;
-        Ok(message)
-    }
-
     /// A message that has no fields, or none that we know.
     pub fn nothing(self) -> Result<(), Broken> {
         self.bytes(usize::MAX).map(|_| ())
     }
 }
 
-/// A message that takes its fields one by one, in any order. It leaves out those that it does not know.
-pub trait Read<'a> {
-    fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken>;
+/// Where a field goes, and which value it takes. A message says only this of each field, and [`read`] does the rest once
+/// for all of them.
+pub enum Slot<'s, 'a> {
+    /// A field that we do not know. It is left out.
+    Unknown,
+    /// A message without fields. That it is there says it all.
+    Nothing,
+    Uint32(&'s mut u32),
+    Int32(&'s mut i32),
+    Bool(&'s mut bool),
+    /// With the most bytes that it may have.
+    Text(&'s mut &'a str, usize),
+    Bytes(&'s mut &'a [u8], usize),
+    Choice(&'s mut dyn Choice),
+    Message(&'s mut dyn Read<'a>),
 }
 
-/// Reads the fields of a message into it. When a field comes twice the last one counts.
-pub fn read<'a>(mut bytes: &'a [u8], message: &mut (dyn Read<'a> + '_)) -> Result<(), Broken> {
-    while !bytes.is_empty() {
-        let (number, kind) = key(&mut bytes)?;
-        message.field(number, value(&mut bytes, kind)?)?;
+/// One of a few, by its number.
+pub trait Choice {
+    fn choose(&mut self, value: Value<'_>) -> Result<(), Broken>;
+}
+
+impl<C: for<'v> TryFrom<Value<'v>, Error = Broken>> Choice for C {
+    fn choose(&mut self, value: Value<'_>) -> Result<(), Broken> {
+        *self = value.try_into()?;
+        Ok(())
+    }
+}
+
+/// A message that says where each of its fields goes, by the number.
+pub trait Read<'a> {
+    fn slot(&mut self, number: u32) -> Slot<'_, 'a>;
+}
+
+/// Reads the fields of a message into it, in any order. When a field comes twice the last one counts.
+pub fn read<'a>(bytes: &'a [u8], message: &mut (dyn Read<'a> + '_)) -> Result<(), Broken> {
+    for field in fields(bytes) {
+        let (number, value) = field?;
+        match message.slot(number) {
+            Slot::Unknown => {}
+            Slot::Nothing => value.nothing()?,
+            Slot::Uint32(to) => *to = value.uint32()?,
+            Slot::Int32(to) => *to = value.int32()?,
+            Slot::Bool(to) => *to = value.number()? != 0,
+            Slot::Text(to, most) => *to = value.text(most)?,
+            Slot::Bytes(to, most) => *to = value.bytes(most)?,
+            Slot::Choice(to) => to.choose(value)?,
+            Slot::Message(to) => read(value.bytes(usize::MAX)?, to)?,
+        }
     }
     Ok(())
+}
+
+/// The fields of a message as they come, for one that is not made from a definition. Nothing comes after what is broken.
+pub fn fields(mut bytes: &[u8]) -> impl Iterator<Item = Result<(u32, Value<'_>), Broken>> {
+    from_fn(move || {
+        if bytes.is_empty() {
+            return None;
+        }
+        let field = key(&mut bytes).and_then(|(number, kind)| Ok((number, value(&mut bytes, kind)?)));
+        if field.is_err() {
+            bytes = &[];
+        }
+        Some(field)
+    })
 }
 
 /// The number of the next field, and which kind of value comes after it.

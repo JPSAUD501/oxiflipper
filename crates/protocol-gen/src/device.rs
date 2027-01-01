@@ -24,7 +24,7 @@ pub fn types(definitions: &Definitions) -> Result<String, Box<dyn Error>> {
          //! Made by `cargo protocol` from `crates/protocol/proto`. Change those files, and not this one.\n\n\
          // A match says each field, also where there is one.\n#![allow(clippy::single_match)]\n\n\
          use oxiflipper_stays::Stays;\n\n\
-         use crate::wire::{Broken, Kept, Nothing, Read, Value, Write, Writer};\n\n",
+         use crate::wire::{Broken, Kept, Nothing, Read, Slot, Value, Write, Writer};\n\n",
     );
     for (package, files) in definitions.packages() {
         writeln!(out, "pub mod {} {{\nuse super::*;\n", module(&package))?;
@@ -199,26 +199,15 @@ impl Device<'_> {
         }
 
         if kinds.is_heard {
-            let unused = if life.is_empty() { "<'_>" } else { "<'a>" };
-            let head =
-                if life.is_empty() { "impl Read<'_> for".to_owned() } else { "impl<'a> Read<'a> for".to_owned() };
-            writeln!(out, "{head} {name}{life} {{")?;
-            writeln!(
-                out,
-                "fn field(&mut self, number: u32, value: Value{unused}) -> Result<(), Broken> {{\nmatch number {{"
-            )?;
+            writeln!(out, "{}", reader(name, &life))?;
             for field in &own {
-                if field.is_list() {
-                    return Err(format!("{}: a device has no room to read a list", field.full_name()).into());
-                }
-                let value = read_value(self.definitions, field);
-                writeln!(out, "{} => self.{} = {value},", field.number(), identifier(field.name()))?;
+                writeln!(out, "{} => {},", field.number(), slot(self.definitions, field)?)?;
             }
             match &choice {
-                Some(choice) => writeln!(out, "_ => self.{}.field(number, value)?,", identifier(choice.name()))?,
-                None => out.push_str("_ => {}\n"),
+                Some(choice) => writeln!(out, "_ => self.{}.slot(number),", identifier(choice.name()))?,
+                None => out.push_str("_ => Slot::Unknown,\n"),
             }
-            out.push_str("}\nOk(())\n}\n}\n\n");
+            out.push_str("}\n}\n}\n\n");
         }
         Ok(())
     }
@@ -270,24 +259,19 @@ impl Device<'_> {
         }
 
         if kinds.is_heard {
-            let (head, value) = if life.is_empty() {
-                ("impl Read<'_> for", "Value<'_>")
-            } else {
-                ("impl<'a> Read<'a> for", "Value<'a>")
-            };
-            writeln!(
-                out,
-                "{head} {name}{life} {{\nfn field(&mut self, number: u32, value: {value}) -> Result<(), Broken> {{"
-            )?;
-            out.push_str("*self = match number {\n");
+            writeln!(out, "{}", reader(name, life))?;
             for field in &fields {
-                let variant = pascal(field.name());
+                let (number, variant) = (field.number(), pascal(field.name()));
                 match is_empty(&message_of(field)?) {
-                    true => writeln!(out, "{} => {{ value.nothing()?; Self::{variant} }}", field.number())?,
-                    false => writeln!(out, "{} => Self::{variant}(value.message()?),", field.number())?,
+                    true => writeln!(out, "{number} => {{ *self = Self::{variant}; Slot::Nothing }}")?,
+                    false => writeln!(
+                        out,
+                        "{number} => {{ *self = Self::{variant}(Default::default()); \
+                         match self {{ Self::{variant}(message) => Slot::Message(message), _ => Slot::Unknown }} }}"
+                    )?,
                 }
             }
-            out.push_str("_ => return Ok(()),\n};\nOk(())\n}\n}\n\n");
+            out.push_str("_ => Slot::Unknown,\n}\n}\n}\n\n");
         }
         Ok(())
     }
@@ -406,20 +390,30 @@ fn most(definitions: &Definitions, field: &FieldDescriptor) -> String {
     }
 }
 
-fn read_value(definitions: &Definitions, field: &FieldDescriptor) -> String {
-    let most = most(definitions, field);
-    match field.kind() {
-        Kind::Bool => "value.number()? != 0".into(),
-        Kind::Int32 => "value.int32()?".into(),
-        Kind::Uint64 => "value.number()?".into(),
-        Kind::String => format!("value.text({most})?"),
-        Kind::Bytes => format!("value.bytes({most})?"),
-        Kind::Enum(_) => "value.try_into()?".into(),
-        Kind::Message(message) if is_only_choice(&message) => "value.message()?".into(),
-        Kind::Message(_) => "Some(value.message()?)".into(),
-        _ if is_optional(field) => "Some(value.uint32()?)".into(),
-        _ => "value.uint32()?".into(),
-    }
+/// The start of what says where each field goes.
+fn reader(name: &str, life: &str) -> String {
+    format!(
+        "impl<'a> Read<'a> for {name}{life} {{\nfn slot(&mut self, number: u32) -> Slot<'_, 'a> {{\nmatch number {{"
+    )
+}
+
+fn slot(definitions: &Definitions, field: &FieldDescriptor) -> Result<String, String> {
+    let (to, most) = (format!("self.{}", identifier(field.name())), most(definitions, field));
+    Ok(match field.kind() {
+        _ if field.is_list() => return Err(format!("{}: a device has no room to read a list", field.full_name())),
+        Kind::Bool => format!("Slot::Bool(&mut {to})"),
+        Kind::Int32 => format!("Slot::Int32(&mut {to})"),
+        Kind::String => format!("Slot::Text(&mut {to}, {most})"),
+        Kind::Bytes => format!("Slot::Bytes(&mut {to}, {most})"),
+        Kind::Enum(_) => format!("Slot::Choice(&mut {to})"),
+        Kind::Message(message) if is_only_choice(&message) => {
+            format!("{{ {to} = Default::default(); Slot::Message(&mut {to}) }}")
+        }
+        Kind::Message(_) => format!("Slot::Message({to}.insert(Default::default()))"),
+        Kind::Uint32 if is_optional(field) => format!("Slot::Uint32({to}.insert(0))"),
+        Kind::Uint32 => format!("Slot::Uint32(&mut {to})"),
+        kind => return Err(format!("{}: a device does not read a {kind:?}", field.full_name())),
+    })
 }
 
 fn write_field(definitions: &Definitions, field: &FieldDescriptor) -> String {

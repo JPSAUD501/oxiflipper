@@ -9,7 +9,7 @@
 
 use oxiflipper_stays::Stays;
 
-use crate::wire::{Broken, Kept, Nothing, Read, Value, Write, Writer};
+use crate::wire::{Broken, Kept, Nothing, Read, Slot, Value, Write, Writer};
 
 pub mod pb {
     use super::*;
@@ -75,121 +75,324 @@ pub mod pb {
     }
 
     impl<'a> Read<'a> for HeardMainContent<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
-            *self = match number {
-                5 => Self::SystemPingRequest(value.message()?),
-                7 => Self::StorageListRequest(value.message()?),
-                9 => Self::StorageReadRequest(value.message()?),
-                11 => Self::StorageWriteRequest(value.message()?),
-                12 => Self::StorageDeleteRequest(value.message()?),
-                13 => Self::StorageMkdirRequest(value.message()?),
-                14 => Self::StorageMd5sumRequest(value.message()?),
-                16 => Self::AppStartRequest(value.message()?),
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
+            match number {
+                5 => {
+                    *self = Self::SystemPingRequest(Default::default());
+                    match self {
+                        Self::SystemPingRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                7 => {
+                    *self = Self::StorageListRequest(Default::default());
+                    match self {
+                        Self::StorageListRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                9 => {
+                    *self = Self::StorageReadRequest(Default::default());
+                    match self {
+                        Self::StorageReadRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                11 => {
+                    *self = Self::StorageWriteRequest(Default::default());
+                    match self {
+                        Self::StorageWriteRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                12 => {
+                    *self = Self::StorageDeleteRequest(Default::default());
+                    match self {
+                        Self::StorageDeleteRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                13 => {
+                    *self = Self::StorageMkdirRequest(Default::default());
+                    match self {
+                        Self::StorageMkdirRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                14 => {
+                    *self = Self::StorageMd5sumRequest(Default::default());
+                    match self {
+                        Self::StorageMd5sumRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                16 => {
+                    *self = Self::AppStartRequest(Default::default());
+                    match self {
+                        Self::AppStartRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 17 => {
-                    value.nothing()?;
-                    Self::AppLockStatusRequest
+                    *self = Self::AppLockStatusRequest;
+                    Slot::Nothing
                 }
                 19 => {
-                    value.nothing()?;
-                    Self::StopSession
+                    *self = Self::StopSession;
+                    Slot::Nothing
                 }
                 20 => {
-                    value.nothing()?;
-                    Self::GuiStartScreenStreamRequest
+                    *self = Self::GuiStartScreenStreamRequest;
+                    Slot::Nothing
                 }
                 21 => {
-                    value.nothing()?;
-                    Self::GuiStopScreenStreamRequest
+                    *self = Self::GuiStopScreenStreamRequest;
+                    Slot::Nothing
                 }
-                22 => Self::GuiScreenFrame(value.message()?),
-                23 => Self::GuiSendInputEventRequest(value.message()?),
-                24 => Self::StorageStatRequest(value.message()?),
-                26 => Self::GuiStartVirtualDisplayRequest(value.message()?),
+                22 => {
+                    *self = Self::GuiScreenFrame(Default::default());
+                    match self {
+                        Self::GuiScreenFrame(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                23 => {
+                    *self = Self::GuiSendInputEventRequest(Default::default());
+                    match self {
+                        Self::GuiSendInputEventRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                24 => {
+                    *self = Self::StorageStatRequest(Default::default());
+                    match self {
+                        Self::StorageStatRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                26 => {
+                    *self = Self::GuiStartVirtualDisplayRequest(Default::default());
+                    match self {
+                        Self::GuiStartVirtualDisplayRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 27 => {
-                    value.nothing()?;
-                    Self::GuiStopVirtualDisplayRequest
+                    *self = Self::GuiStopVirtualDisplayRequest;
+                    Slot::Nothing
                 }
-                28 => Self::StorageInfoRequest(value.message()?),
-                30 => Self::StorageRenameRequest(value.message()?),
-                31 => Self::SystemRebootRequest(value.message()?),
+                28 => {
+                    *self = Self::StorageInfoRequest(Default::default());
+                    match self {
+                        Self::StorageInfoRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                30 => {
+                    *self = Self::StorageRenameRequest(Default::default());
+                    match self {
+                        Self::StorageRenameRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                31 => {
+                    *self = Self::SystemRebootRequest(Default::default());
+                    match self {
+                        Self::SystemRebootRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 32 => {
-                    value.nothing()?;
-                    Self::SystemDeviceInfoRequest
+                    *self = Self::SystemDeviceInfoRequest;
+                    Slot::Nothing
                 }
                 34 => {
-                    value.nothing()?;
-                    Self::SystemFactoryResetRequest
+                    *self = Self::SystemFactoryResetRequest;
+                    Slot::Nothing
                 }
                 35 => {
-                    value.nothing()?;
-                    Self::SystemGetDatetimeRequest
+                    *self = Self::SystemGetDatetimeRequest;
+                    Slot::Nothing
                 }
-                37 => Self::SystemSetDatetimeRequest(value.message()?),
+                37 => {
+                    *self = Self::SystemSetDatetimeRequest(Default::default());
+                    match self {
+                        Self::SystemSetDatetimeRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 38 => {
-                    value.nothing()?;
-                    Self::SystemPlayAudiovisualAlertRequest
+                    *self = Self::SystemPlayAudiovisualAlertRequest;
+                    Slot::Nothing
                 }
                 39 => {
-                    value.nothing()?;
-                    Self::SystemProtobufVersionRequest
+                    *self = Self::SystemProtobufVersionRequest;
+                    Slot::Nothing
                 }
-                41 => Self::SystemUpdateRequest(value.message()?),
-                42 => Self::StorageBackupCreateRequest(value.message()?),
-                43 => Self::StorageBackupRestoreRequest(value.message()?),
+                41 => {
+                    *self = Self::SystemUpdateRequest(Default::default());
+                    match self {
+                        Self::SystemUpdateRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                42 => {
+                    *self = Self::StorageBackupCreateRequest(Default::default());
+                    match self {
+                        Self::StorageBackupCreateRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                43 => {
+                    *self = Self::StorageBackupRestoreRequest(Default::default());
+                    match self {
+                        Self::StorageBackupRestoreRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 44 => {
-                    value.nothing()?;
-                    Self::SystemPowerInfoRequest
+                    *self = Self::SystemPowerInfoRequest;
+                    Slot::Nothing
                 }
                 47 => {
-                    value.nothing()?;
-                    Self::AppExitRequest
+                    *self = Self::AppExitRequest;
+                    Slot::Nothing
                 }
-                48 => Self::AppLoadFileRequest(value.message()?),
-                49 => Self::AppButtonPressRequest(value.message()?),
+                48 => {
+                    *self = Self::AppLoadFileRequest(Default::default());
+                    match self {
+                        Self::AppLoadFileRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                49 => {
+                    *self = Self::AppButtonPressRequest(Default::default());
+                    match self {
+                        Self::AppButtonPressRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 50 => {
-                    value.nothing()?;
-                    Self::AppButtonReleaseRequest
+                    *self = Self::AppButtonReleaseRequest;
+                    Slot::Nothing
                 }
-                51 => Self::GpioSetPinMode(value.message()?),
-                52 => Self::GpioSetInputPull(value.message()?),
-                53 => Self::GpioGetPinMode(value.message()?),
-                55 => Self::GpioReadPin(value.message()?),
-                57 => Self::GpioWritePin(value.message()?),
-                59 => Self::StorageTimestampRequest(value.message()?),
-                61 => Self::PropertyGetRequest(value.message()?),
+                51 => {
+                    *self = Self::GpioSetPinMode(Default::default());
+                    match self {
+                        Self::GpioSetPinMode(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                52 => {
+                    *self = Self::GpioSetInputPull(Default::default());
+                    match self {
+                        Self::GpioSetInputPull(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                53 => {
+                    *self = Self::GpioGetPinMode(Default::default());
+                    match self {
+                        Self::GpioGetPinMode(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                55 => {
+                    *self = Self::GpioReadPin(Default::default());
+                    match self {
+                        Self::GpioReadPin(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                57 => {
+                    *self = Self::GpioWritePin(Default::default());
+                    match self {
+                        Self::GpioWritePin(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                59 => {
+                    *self = Self::StorageTimestampRequest(Default::default());
+                    match self {
+                        Self::StorageTimestampRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                61 => {
+                    *self = Self::PropertyGetRequest(Default::default());
+                    match self {
+                        Self::PropertyGetRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 63 => {
-                    value.nothing()?;
-                    Self::AppGetErrorRequest
+                    *self = Self::AppGetErrorRequest;
+                    Slot::Nothing
                 }
-                65 => Self::AppDataExchangeRequest(value.message()?),
+                65 => {
+                    *self = Self::AppDataExchangeRequest(Default::default());
+                    match self {
+                        Self::AppDataExchangeRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 66 => {
-                    value.nothing()?;
-                    Self::DesktopIsLockedRequest
+                    *self = Self::DesktopIsLockedRequest;
+                    Slot::Nothing
                 }
                 67 => {
-                    value.nothing()?;
-                    Self::DesktopUnlockRequest
+                    *self = Self::DesktopUnlockRequest;
+                    Slot::Nothing
                 }
                 68 => {
-                    value.nothing()?;
-                    Self::DesktopStatusSubscribeRequest
+                    *self = Self::DesktopStatusSubscribeRequest;
+                    Slot::Nothing
                 }
                 69 => {
-                    value.nothing()?;
-                    Self::DesktopStatusUnsubscribeRequest
+                    *self = Self::DesktopStatusUnsubscribeRequest;
+                    Slot::Nothing
                 }
-                71 => Self::StorageTarExtractRequest(value.message()?),
+                71 => {
+                    *self = Self::StorageTarExtractRequest(Default::default());
+                    match self {
+                        Self::StorageTarExtractRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 72 => {
-                    value.nothing()?;
-                    Self::GpioGetOtgMode
+                    *self = Self::GpioGetOtgMode;
+                    Slot::Nothing
                 }
-                74 => Self::GpioSetOtgMode(value.message()?),
-                75 => Self::AppButtonPressReleaseRequest(value.message()?),
-                100 => Self::GuiSendAsciiEventRequest(value.message()?),
-                300 => Self::Oxi(value.message()?),
-                _ => return Ok(()),
-            };
-            Ok(())
+                74 => {
+                    *self = Self::GpioSetOtgMode(Default::default());
+                    match self {
+                        Self::GpioSetOtgMode(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                75 => {
+                    *self = Self::AppButtonPressReleaseRequest(Default::default());
+                    match self {
+                        Self::AppButtonPressReleaseRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                100 => {
+                    *self = Self::GuiSendAsciiEventRequest(Default::default());
+                    match self {
+                        Self::GuiSendAsciiEventRequest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                300 => {
+                    *self = Self::Oxi(Default::default());
+                    match self {
+                        Self::Oxi(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                _ => Slot::Unknown,
+            }
         }
     }
 
@@ -202,14 +405,13 @@ pub mod pb {
     }
 
     impl<'a> Read<'a> for HeardMain<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.command_id = value.uint32()?,
-                2 => self.command_status = value.try_into()?,
-                3 => self.has_next = value.number()? != 0,
-                _ => self.content.field(number, value)?,
+                1 => Slot::Uint32(&mut self.command_id),
+                2 => Slot::Choice(&mut self.command_status),
+                3 => Slot::Bool(&mut self.has_next),
+                _ => self.content.slot(number),
             }
-            Ok(())
         }
     }
 
@@ -378,13 +580,12 @@ pub mod app {
     }
 
     impl<'a> Read<'a> for StartRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.name = value.text(usize::MAX)?,
-                2 => self.args = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.name, usize::MAX),
+                2 => Slot::Text(&mut self.args, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -405,12 +606,11 @@ pub mod app {
     }
 
     impl<'a> Read<'a> for AppLoadFileRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -421,13 +621,12 @@ pub mod app {
     }
 
     impl<'a> Read<'a> for AppButtonPressRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.args = value.text(usize::MAX)?,
-                2 => self.index = value.int32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.args, usize::MAX),
+                2 => Slot::Int32(&mut self.index),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -438,13 +637,12 @@ pub mod app {
     }
 
     impl<'a> Read<'a> for AppButtonPressReleaseRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.args = value.text(usize::MAX)?,
-                2 => self.index = value.int32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.args, usize::MAX),
+                2 => Slot::Int32(&mut self.index),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -484,12 +682,11 @@ pub mod app {
     }
 
     impl<'a> Read<'a> for DataExchangeRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.data = value.bytes(usize::MAX)?,
-                _ => {}
+                1 => Slot::Bytes(&mut self.data, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -537,14 +734,13 @@ pub mod gpio {
         pub mode: GpioPinMode,
     }
 
-    impl Read<'_> for SetPinMode {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for SetPinMode {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.pin = value.try_into()?,
-                2 => self.mode = value.try_into()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.pin),
+                2 => Slot::Choice(&mut self.mode),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -554,14 +750,13 @@ pub mod gpio {
         pub pull_mode: GpioInputPull,
     }
 
-    impl Read<'_> for SetInputPull {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for SetInputPull {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.pin = value.try_into()?,
-                2 => self.pull_mode = value.try_into()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.pin),
+                2 => Slot::Choice(&mut self.pull_mode),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -570,13 +765,12 @@ pub mod gpio {
         pub pin: GpioPin,
     }
 
-    impl Read<'_> for GetPinMode {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for GetPinMode {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.pin = value.try_into()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.pin),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -596,13 +790,12 @@ pub mod gpio {
         pub pin: GpioPin,
     }
 
-    impl Read<'_> for ReadPin {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for ReadPin {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.pin = value.try_into()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.pin),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -623,14 +816,13 @@ pub mod gpio {
         pub value: u32,
     }
 
-    impl Read<'_> for WritePin {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for WritePin {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.pin = value.try_into()?,
-                2 => self.value = value.uint32()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.pin),
+                2 => Slot::Uint32(&mut self.value),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -650,13 +842,12 @@ pub mod gpio {
         pub mode: GpioOtgMode,
     }
 
-    impl Read<'_> for SetOtgMode {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for SetOtgMode {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.mode = value.try_into()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.mode),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -772,15 +963,14 @@ pub mod gui {
     }
 
     impl<'a> Read<'a> for ScreenFrame<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.data = value.bytes(usize::MAX)?,
-                2 => self.orientation = value.try_into()?,
-                3 => self.bg_color = value.uint32()?,
-                4 => self.fg_color = value.uint32()?,
-                _ => {}
+                1 => Slot::Bytes(&mut self.data, usize::MAX),
+                2 => Slot::Choice(&mut self.orientation),
+                3 => Slot::Uint32(&mut self.bg_color),
+                4 => Slot::Uint32(&mut self.fg_color),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -797,14 +987,13 @@ pub mod gui {
         }
     }
 
-    impl Read<'_> for SendInputEventRequest {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for SendInputEventRequest {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.key = value.try_into()?,
-                2 => self.r#type = value.try_into()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.key),
+                2 => Slot::Choice(&mut self.r#type),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -813,13 +1002,12 @@ pub mod gui {
         pub value: u32,
     }
 
-    impl Read<'_> for SendAsciiEventRequest {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for SendAsciiEventRequest {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.value = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.value),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -830,13 +1018,12 @@ pub mod gui {
     }
 
     impl<'a> Read<'a> for StartVirtualDisplayRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.first_frame = Some(value.message()?),
-                2 => self.send_input = value.number()? != 0,
-                _ => {}
+                1 => Slot::Message(self.first_frame.insert(Default::default())),
+                2 => Slot::Bool(&mut self.send_input),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -925,12 +1112,11 @@ pub mod property {
     }
 
     impl<'a> Read<'a> for GetRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.key = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.key, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -971,16 +1157,15 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for File<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.r#type = value.try_into()?,
-                2 => self.name = value.text(usize::MAX)?,
-                3 => self.size = value.uint32()?,
-                4 => self.data = value.bytes(usize::MAX)?,
-                5 => self.md5sum = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Choice(&mut self.r#type),
+                2 => Slot::Text(&mut self.name, usize::MAX),
+                3 => Slot::Uint32(&mut self.size),
+                4 => Slot::Bytes(&mut self.data, usize::MAX),
+                5 => Slot::Text(&mut self.md5sum, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1009,12 +1194,11 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for InfoRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1037,12 +1221,11 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for TimestampRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1063,12 +1246,11 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for StatRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1093,14 +1275,13 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for ListRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(usize::MAX)?,
-                2 => self.include_md5 = value.number()? != 0,
-                3 => self.filter_max_size = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, usize::MAX),
+                2 => Slot::Bool(&mut self.include_md5),
+                3 => Slot::Uint32(&mut self.filter_max_size),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1123,12 +1304,11 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for ReadRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1152,13 +1332,12 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for WriteRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(usize::MAX)?,
-                2 => self.file = Some(value.message()?),
-                _ => {}
+                1 => Slot::Text(&mut self.path, usize::MAX),
+                2 => Slot::Message(self.file.insert(Default::default())),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1169,13 +1348,12 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for DeleteRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(usize::MAX)?,
-                2 => self.recursive = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.path, usize::MAX),
+                2 => Slot::Bool(&mut self.recursive),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1185,12 +1363,11 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for MkdirRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1200,12 +1377,11 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for Md5sumRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1227,13 +1403,12 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for RenameRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.old_path = value.text(usize::MAX)?,
-                2 => self.new_path = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.old_path, usize::MAX),
+                2 => Slot::Text(&mut self.new_path, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1243,12 +1418,11 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for BackupCreateRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.archive_path = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.archive_path, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1258,12 +1432,11 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for BackupRestoreRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.archive_path = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.archive_path, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1274,13 +1447,12 @@ pub mod storage {
     }
 
     impl<'a> Read<'a> for TarExtractRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.tar_path = value.text(usize::MAX)?,
-                2 => self.out_path = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.tar_path, usize::MAX),
+                2 => Slot::Text(&mut self.out_path, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 }
@@ -1294,12 +1466,11 @@ pub mod system {
     }
 
     impl<'a> Read<'a> for PingRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.data = value.bytes(usize::MAX)?,
-                _ => {}
+                1 => Slot::Bytes(&mut self.data, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1319,13 +1490,12 @@ pub mod system {
         pub mode: RebootRequestRebootMode,
     }
 
-    impl Read<'_> for RebootRequest {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for RebootRequest {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.mode = value.try_into()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.mode),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1381,13 +1551,12 @@ pub mod system {
         pub datetime: Option<DateTime>,
     }
 
-    impl Read<'_> for SetDateTimeRequest {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for SetDateTimeRequest {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.datetime = Some(value.message()?),
-                _ => {}
+                1 => Slot::Message(self.datetime.insert(Default::default())),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1414,19 +1583,18 @@ pub mod system {
         }
     }
 
-    impl Read<'_> for DateTime {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for DateTime {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.hour = value.uint32()?,
-                2 => self.minute = value.uint32()?,
-                3 => self.second = value.uint32()?,
-                4 => self.day = value.uint32()?,
-                5 => self.month = value.uint32()?,
-                6 => self.year = value.uint32()?,
-                7 => self.weekday = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.hour),
+                2 => Slot::Uint32(&mut self.minute),
+                3 => Slot::Uint32(&mut self.second),
+                4 => Slot::Uint32(&mut self.day),
+                5 => Slot::Uint32(&mut self.month),
+                6 => Slot::Uint32(&mut self.year),
+                7 => Slot::Uint32(&mut self.weekday),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1449,12 +1617,11 @@ pub mod system {
     }
 
     impl<'a> Read<'a> for UpdateRequest<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.update_manifest = value.text(usize::MAX)?,
-                _ => {}
+                1 => Slot::Text(&mut self.update_manifest, usize::MAX),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1531,12 +1698,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for AppGet<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.id = value.text(32)?,
-                _ => {}
+                1 => Slot::Text(&mut self.id, 32),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1620,14 +1786,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for AppInstall<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.group = value.text(32)?,
-                3 => self.may_be_unsigned = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.group, 32),
+                3 => Slot::Bool(&mut self.may_be_unsigned),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1657,14 +1822,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for AppDelete<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.id = value.text(32)?,
-                2 => self.for_good = value.number()? != 0,
-                3 => self.keep_files = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.id, 32),
+                2 => Slot::Bool(&mut self.for_good),
+                3 => Slot::Bool(&mut self.keep_files),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1797,14 +1961,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for BadusbCheck<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.text = value.text(255)?,
-                3 => self.layout = value.text(48)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.text, 255),
+                3 => Slot::Text(&mut self.layout, 48),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -1933,16 +2096,15 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for BadusbType<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.text = value.text(255)?,
-                2 => self.layout = value.text(48)?,
-                3 => self.by = value.try_into()?,
-                4 => self.anyway = value.number()? != 0,
-                5 => self.path = value.text(255)?,
-                _ => {}
+                1 => Slot::Text(&mut self.text, 255),
+                2 => Slot::Text(&mut self.layout, 48),
+                3 => Slot::Choice(&mut self.by),
+                4 => Slot::Bool(&mut self.anyway),
+                5 => Slot::Text(&mut self.path, 255),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2007,13 +2169,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for BadusbAssign<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.layout = value.text(48)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.layout, 48),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2154,13 +2315,12 @@ pub mod oxi {
         pub serial: u32,
     }
 
-    impl Read<'_> for CardFormat {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for CardFormat {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.serial = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.serial),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2200,13 +2360,12 @@ pub mod oxi {
         pub way: ComputerConnectWay,
     }
 
-    impl Read<'_> for ComputerConnect {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for ComputerConnect {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.way = value.try_into()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.way),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2259,14 +2418,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for ComputerPress<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.keys = value.text(64)?,
-                2 => self.hold_ms = value.uint32()?,
-                3 => self.times = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.keys, 64),
+                2 => Slot::Uint32(&mut self.hold_ms),
+                3 => Slot::Uint32(&mut self.times),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2294,15 +2452,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for ComputerType<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.text = value.text(255)?,
-                2 => self.gap_ms = value.uint32()?,
-                3 => self.layout = value.text(48)?,
-                4 => self.text_file = value.text(64)?,
-                _ => {}
+                1 => Slot::Text(&mut self.text, 255),
+                2 => Slot::Uint32(&mut self.gap_ms),
+                3 => Slot::Text(&mut self.layout, 48),
+                4 => Slot::Text(&mut self.text_file, 64),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2330,17 +2487,16 @@ pub mod oxi {
         pub then: ComputerPointThen,
     }
 
-    impl Read<'_> for ComputerPoint {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for ComputerPoint {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.x = value.int32()?,
-                2 => self.y = value.int32()?,
-                3 => self.wheel = value.int32()?,
-                4 => self.button = value.try_into()?,
-                5 => self.then = value.try_into()?,
-                _ => {}
+                1 => Slot::Int32(&mut self.x),
+                2 => Slot::Int32(&mut self.y),
+                3 => Slot::Int32(&mut self.wheel),
+                4 => Slot::Choice(&mut self.button),
+                5 => Slot::Choice(&mut self.then),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2401,16 +2557,15 @@ pub mod oxi {
         pub for_ms: u32,
     }
 
-    impl Read<'_> for ComputerClick {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for ComputerClick {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.button = value.try_into()?,
-                2 => self.rate = value.uint32()?,
-                3 => self.times = value.uint32()?,
-                4 => self.for_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.button),
+                2 => Slot::Uint32(&mut self.rate),
+                3 => Slot::Uint32(&mut self.times),
+                4 => Slot::Uint32(&mut self.for_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2437,16 +2592,15 @@ pub mod oxi {
         pub at_most_ms: u32,
     }
 
-    impl Read<'_> for ComputerKeepAwake {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for ComputerKeepAwake {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.every_ms = value.uint32()?,
-                2 => self.for_ms = value.uint32()?,
-                3 => self.at_least_ms = value.uint32()?,
-                4 => self.at_most_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.every_ms),
+                2 => Slot::Uint32(&mut self.for_ms),
+                3 => Slot::Uint32(&mut self.at_least_ms),
+                4 => Slot::Uint32(&mut self.at_most_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2473,15 +2627,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for MeetingPress<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.program = value.text(32)?,
-                2 => self.system = value.try_into()?,
-                3 => self.what = value.try_into()?,
-                4 => self.hold_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.program, 32),
+                2 => Slot::Choice(&mut self.system),
+                3 => Slot::Choice(&mut self.what),
+                4 => Slot::Uint32(&mut self.hold_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2597,13 +2750,12 @@ pub mod oxi {
         pub first: u32,
     }
 
-    impl Read<'_> for ConnectionList {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for ConnectionList {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.first = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.first),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2667,14 +2819,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for ConnectionForget<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.thing = value.uint32()?,
-                2 => self.name = value.text(32)?,
-                3 => self.all = value.number()? != 0,
-                _ => {}
+                1 => Slot::Uint32(&mut self.thing),
+                2 => Slot::Text(&mut self.name, 32),
+                3 => Slot::Bool(&mut self.all),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2732,13 +2883,12 @@ pub mod oxi {
         pub first: u32,
     }
 
-    impl Read<'_> for RegistersRead {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for RegistersRead {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.first = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.first),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2794,14 +2944,13 @@ pub mod oxi {
         pub first: u32,
     }
 
-    impl Read<'_> for TasksRead {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for TasksRead {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.over_ms = value.uint32()?,
-                2 => self.first = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.over_ms),
+                2 => Slot::Uint32(&mut self.first),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2835,15 +2984,14 @@ pub mod oxi {
         pub wait_ms: u32,
     }
 
-    impl Read<'_> for LogRead {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for LogRead {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.after = value.uint32()?,
-                2 => self.level = value.try_into()?,
-                3 => self.wait_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.after),
+                2 => Slot::Choice(&mut self.level),
+                3 => Slot::Uint32(&mut self.wait_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2907,18 +3055,17 @@ pub mod oxi {
         pub lasts_ms: u32,
     }
 
-    impl Read<'_> for LightSet {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for LightSet {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.red = value.uint32()?,
-                2 => self.green = value.uint32()?,
-                3 => self.blue = value.uint32()?,
-                4 => self.display = value.uint32()?,
-                5 => self.blinks = value.number()? != 0,
-                6 => self.lasts_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.red),
+                2 => Slot::Uint32(&mut self.green),
+                3 => Slot::Uint32(&mut self.blue),
+                4 => Slot::Uint32(&mut self.display),
+                5 => Slot::Bool(&mut self.blinks),
+                6 => Slot::Uint32(&mut self.lasts_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2929,13 +3076,12 @@ pub mod oxi {
         pub lasts_ms: u32,
     }
 
-    impl Read<'_> for VibrationSet {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for VibrationSet {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.lasts_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.lasts_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2952,15 +3098,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SoundPlay<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.tune = value.text(256)?,
-                2 => self.hertz = value.uint32()?,
-                3 => self.lasts_ms = value.uint32()?,
-                4 => self.volume = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.tune, 256),
+                2 => Slot::Uint32(&mut self.hertz),
+                3 => Slot::Uint32(&mut self.lasts_ms),
+                4 => Slot::Uint32(&mut self.volume),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -2986,13 +3131,12 @@ pub mod oxi {
         pub longest_ms: u32,
     }
 
-    impl Read<'_> for KeysFollow {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for KeysFollow {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.longest_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.longest_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -3066,19 +3210,18 @@ pub mod oxi {
         pub bias: DisplayTestBias,
     }
 
-    impl Read<'_> for DisplayTest {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for DisplayTest {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.pattern = value.try_into()?,
-                2 => self.size = value.uint32()?,
-                3 => self.is_swapped = value.number()? != 0,
-                4 => self.contrast = value.uint32()?,
-                5 => self.lasts_ms = value.uint32()?,
-                6 => self.ratio = value.uint32()?,
-                7 => self.bias = value.try_into()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.pattern),
+                2 => Slot::Uint32(&mut self.size),
+                3 => Slot::Bool(&mut self.is_swapped),
+                4 => Slot::Uint32(&mut self.contrast),
+                5 => Slot::Uint32(&mut self.lasts_ms),
+                6 => Slot::Uint32(&mut self.ratio),
+                7 => Slot::Choice(&mut self.bias),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -3158,19 +3301,18 @@ pub mod oxi {
         pub longest_ms: u32,
     }
 
-    impl Read<'_> for RadioListen {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for RadioListen {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.radio = value.try_into()?,
-                2 => self.kilohertz = value.uint32()?,
-                3 => self.antenna = value.try_into()?,
-                4 => self.channel = value.uint32()?,
-                5 => self.counts_packets = value.number()? != 0,
-                6 => self.is_fast = value.number()? != 0,
-                7 => self.longest_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.radio),
+                2 => Slot::Uint32(&mut self.kilohertz),
+                3 => Slot::Choice(&mut self.antenna),
+                4 => Slot::Uint32(&mut self.channel),
+                5 => Slot::Bool(&mut self.counts_packets),
+                6 => Slot::Bool(&mut self.is_fast),
+                7 => Slot::Uint32(&mut self.longest_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -3210,22 +3352,21 @@ pub mod oxi {
         pub longest_ms: u32,
     }
 
-    impl Read<'_> for RadioSend {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for RadioSend {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.radio = value.try_into()?,
-                2 => self.kilohertz = value.uint32()?,
-                3 => self.antenna = value.try_into()?,
-                4 => self.channel = value.uint32()?,
-                5 => self.says = value.try_into()?,
-                6 => self.code = value.uint32()?,
-                7 => self.power = value.uint32()?,
-                8 => self.pattern = value.try_into()?,
-                9 => self.is_fast = value.number()? != 0,
-                10 => self.longest_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.radio),
+                2 => Slot::Uint32(&mut self.kilohertz),
+                3 => Slot::Choice(&mut self.antenna),
+                4 => Slot::Uint32(&mut self.channel),
+                5 => Slot::Choice(&mut self.says),
+                6 => Slot::Uint32(&mut self.code),
+                7 => Slot::Uint32(&mut self.power),
+                8 => Slot::Choice(&mut self.pattern),
+                9 => Slot::Bool(&mut self.is_fast),
+                10 => Slot::Uint32(&mut self.longest_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -3321,16 +3462,15 @@ pub mod oxi {
         pub longest_ms: u32,
     }
 
-    impl Read<'_> for FieldSet {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for FieldSet {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.is_nfc = value.number()? != 0,
-                2 => self.period = value.uint32()?,
-                3 => self.pulse = value.uint32()?,
-                4 => self.longest_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Bool(&mut self.is_nfc),
+                2 => Slot::Uint32(&mut self.period),
+                3 => Slot::Uint32(&mut self.pulse),
+                4 => Slot::Uint32(&mut self.longest_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -3379,15 +3519,14 @@ pub mod oxi {
         pub lasts_ms: u32,
     }
 
-    impl Read<'_> for UsbSet {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for UsbSet {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.role = value.try_into()?,
-                2 => self.is_disconnected = value.number()? != 0,
-                3 => self.lasts_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.role),
+                2 => Slot::Bool(&mut self.is_disconnected),
+                3 => Slot::Uint32(&mut self.lasts_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -3414,13 +3553,12 @@ pub mod oxi {
         pub longest_ms: u32,
     }
 
-    impl Read<'_> for CardFollow {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for CardFollow {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.longest_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.longest_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -3602,13 +3740,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SettingsList<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.page = value.text(32)?,
-                2 => self.after = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.page, 32),
+                2 => Slot::Uint32(&mut self.after),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -3636,12 +3773,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SettingsGet<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.key = value.text(48)?,
-                _ => {}
+                1 => Slot::Text(&mut self.key, 48),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -3725,15 +3861,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SettingsSet<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.key = value.text(48)?,
-                2 => self.value = value.text(96)?,
-                3 => self.is_first = value.number()? != 0,
-                4 => self.was = value.text(96)?,
-                _ => {}
+                1 => Slot::Text(&mut self.key, 48),
+                2 => Slot::Text(&mut self.value, 96),
+                3 => Slot::Bool(&mut self.is_first),
+                4 => Slot::Text(&mut self.was, 96),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -3803,16 +3938,15 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for AlarmSave<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.number = value.uint32()?,
-                2 => self.hour = value.uint32()?,
-                3 => self.minute = value.uint32()?,
-                4 => self.days = value.text(32)?,
-                5 => self.is_off = value.number()? != 0,
-                _ => {}
+                1 => Slot::Uint32(&mut self.number),
+                2 => Slot::Uint32(&mut self.hour),
+                3 => Slot::Uint32(&mut self.minute),
+                4 => Slot::Text(&mut self.days, 32),
+                5 => Slot::Bool(&mut self.is_off),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -3822,13 +3956,12 @@ pub mod oxi {
         pub number: u32,
     }
 
-    impl Read<'_> for AlarmDelete {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for AlarmDelete {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.number = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.number),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -3838,13 +3971,12 @@ pub mod oxi {
         pub answer: AlarmAnswerAnswer,
     }
 
-    impl Read<'_> for AlarmAnswer {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for AlarmAnswer {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.answer = value.try_into()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.answer),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4007,14 +4139,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for FileFind<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.text = value.text(64)?,
-                2 => self.folder = value.text(255)?,
-                3 => self.from = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.text, 64),
+                2 => Slot::Text(&mut self.folder, 255),
+                3 => Slot::Uint32(&mut self.from),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4028,14 +4159,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for FileTree<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.folder = value.text(255)?,
-                2 => self.depth = value.uint32()?,
-                3 => self.from = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.folder, 255),
+                2 => Slot::Uint32(&mut self.depth),
+                3 => Slot::Uint32(&mut self.from),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4049,14 +4179,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for FileCopy<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.to = value.text(255)?,
-                3 => self.on_taken = value.try_into()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.to, 255),
+                3 => Slot::Choice(&mut self.on_taken),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4084,15 +4213,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for FileMove<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.to = value.text(255)?,
-                3 => self.on_taken = value.try_into()?,
-                4 => self.merge = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.to, 255),
+                3 => Slot::Choice(&mut self.on_taken),
+                4 => Slot::Bool(&mut self.merge),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4120,13 +4248,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for FileUnpack<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.to = value.text(255)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.to, 255),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4150,13 +4277,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for FileDelete<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.for_good = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Bool(&mut self.for_good),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4178,13 +4304,12 @@ pub mod oxi {
         pub from: u32,
     }
 
-    impl Read<'_> for TrashList {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for TrashList {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.from = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.from),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4194,13 +4319,12 @@ pub mod oxi {
         pub number: u32,
     }
 
-    impl Read<'_> for TrashRestore {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for TrashRestore {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.number = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.number),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4223,13 +4347,12 @@ pub mod oxi {
         pub number: u32,
     }
 
-    impl Read<'_> for TrashEmpty {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for TrashEmpty {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.number = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.number),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4256,13 +4379,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for FilePack<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.to = value.text(255)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.to, 255),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4288,13 +4410,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for DiskLend<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.read_only = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Bool(&mut self.read_only),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4364,13 +4485,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for DiskMake<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.megabytes = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Uint32(&mut self.megabytes),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4427,16 +4547,15 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for FindSave<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.address = value.bytes(6)?,
-                3 => self.data = value.bytes(31)?,
-                4 => self.network = value.try_into()?,
-                5 => self.key = value.text(40)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Bytes(&mut self.address, 6),
+                3 => Slot::Bytes(&mut self.data, 31),
+                4 => Slot::Choice(&mut self.network),
+                5 => Slot::Text(&mut self.key, 40),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4639,13 +4758,12 @@ pub mod oxi {
         pub after: u32,
     }
 
-    impl Read<'_> for FavoritesList {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for FavoritesList {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.after = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.after),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4678,14 +4796,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for FavoritesAdd<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.kind = value.try_into()?,
-                2 => self.to = value.text(255)?,
-                3 => self.at = value.uint32()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.kind),
+                2 => Slot::Text(&mut self.to, 255),
+                3 => Slot::Uint32(&mut self.at),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4697,15 +4814,14 @@ pub mod oxi {
         pub revision: u32,
     }
 
-    impl Read<'_> for FavoritesMove {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for FavoritesMove {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.id = value.uint32()?,
-                2 => self.to_id = value.uint32()?,
-                3 => self.revision = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.id),
+                2 => Slot::Uint32(&mut self.to_id),
+                3 => Slot::Uint32(&mut self.revision),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4730,14 +4846,13 @@ pub mod oxi {
         pub revision: u32,
     }
 
-    impl Read<'_> for FavoritesRemove {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for FavoritesRemove {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.id = value.uint32()?,
-                2 => self.revision = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.id),
+                2 => Slot::Uint32(&mut self.revision),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4748,13 +4863,12 @@ pub mod oxi {
         pub after: u32,
     }
 
-    impl Read<'_> for MenuList {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for MenuList {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.after = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.after),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4768,14 +4882,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for MenuAdd<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.kind = value.try_into()?,
-                2 => self.to = value.text(255)?,
-                3 => self.at = value.uint32()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.kind),
+                2 => Slot::Text(&mut self.to, 255),
+                3 => Slot::Uint32(&mut self.at),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4787,15 +4900,14 @@ pub mod oxi {
         pub revision: u32,
     }
 
-    impl Read<'_> for MenuMove {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for MenuMove {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.id = value.uint32()?,
-                2 => self.to_id = value.uint32()?,
-                3 => self.revision = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.id),
+                2 => Slot::Uint32(&mut self.to_id),
+                3 => Slot::Uint32(&mut self.revision),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4806,14 +4918,13 @@ pub mod oxi {
         pub revision: u32,
     }
 
-    impl Read<'_> for MenuRemove {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for MenuRemove {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.id = value.uint32()?,
-                2 => self.revision = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.id),
+                2 => Slot::Uint32(&mut self.revision),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4823,13 +4934,12 @@ pub mod oxi {
         pub revision: u32,
     }
 
-    impl Read<'_> for MenuReset {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for MenuReset {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.revision = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.revision),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4915,15 +5025,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for ArrowsSet<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.key = value.try_into()?,
-                2 => self.is_held = value.number()? != 0,
-                3 => self.kind = value.try_into()?,
-                4 => self.to = value.text(255)?,
-                _ => {}
+                1 => Slot::Choice(&mut self.key),
+                2 => Slot::Bool(&mut self.is_held),
+                3 => Slot::Choice(&mut self.kind),
+                4 => Slot::Text(&mut self.to, 255),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -4935,13 +5044,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for HomeOpen<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.kind = value.try_into()?,
-                2 => self.to = value.text(255)?,
-                _ => {}
+                1 => Slot::Choice(&mut self.kind),
+                2 => Slot::Text(&mut self.to, 255),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5021,14 +5129,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for AppList<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.query = value.text(32)?,
-                2 => self.of = value.try_into()?,
-                3 => self.after = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.query, 32),
+                2 => Slot::Choice(&mut self.of),
+                3 => Slot::Uint32(&mut self.after),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5055,12 +5162,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for AppFind<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.name = value.text(40)?,
-                _ => {}
+                1 => Slot::Text(&mut self.name, 40),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5078,15 +5184,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for AppStart<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.name = value.text(40)?,
-                2 => self.text = value.text(255)?,
-                3 => self.replace = value.number()? != 0,
-                4 => self.may_be_unsigned = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.name, 40),
+                2 => Slot::Text(&mut self.text, 255),
+                3 => Slot::Bool(&mut self.replace),
+                4 => Slot::Bool(&mut self.may_be_unsigned),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5169,14 +5274,13 @@ pub mod oxi {
         pub value: u32,
     }
 
-    impl Read<'_> for AppSignal {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for AppSignal {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.signal = value.uint32()?,
-                2 => self.value = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.signal),
+                2 => Slot::Uint32(&mut self.value),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5215,14 +5319,13 @@ pub mod oxi {
         pub turn_off: bool,
     }
 
-    impl Read<'_> for LockNow {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for LockNow {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.keys_only = value.number()? != 0,
-                2 => self.turn_off = value.number()? != 0,
-                _ => {}
+                1 => Slot::Bool(&mut self.keys_only),
+                2 => Slot::Bool(&mut self.turn_off),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5284,14 +5387,13 @@ pub mod oxi {
         pub number: u32,
     }
 
-    impl Read<'_> for DolphinSet {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for DolphinSet {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.what = value.try_into()?,
-                2 => self.number = value.uint32()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.what),
+                2 => Slot::Uint32(&mut self.number),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5353,13 +5455,12 @@ pub mod oxi {
         pub after: u32,
     }
 
-    impl Read<'_> for CrashList {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for CrashList {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.after = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.after),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5385,13 +5486,12 @@ pub mod oxi {
         pub number: u32,
     }
 
-    impl Read<'_> for CrashRead {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for CrashRead {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.number = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.number),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5419,13 +5519,12 @@ pub mod oxi {
         pub number: u32,
     }
 
-    impl Read<'_> for CrashDelete {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for CrashDelete {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.number = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.number),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5521,13 +5620,12 @@ pub mod oxi {
         pub from: u32,
     }
 
-    impl Read<'_> for InfraredLibraries {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for InfraredLibraries {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.from = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.from),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5556,14 +5654,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for InfraredFacts<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.button = value.text(32)?,
-                3 => self.from = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.button, 32),
+                3 => Slot::Uint32(&mut self.from),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5590,20 +5687,19 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for InfraredSend<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.protocol = value.text(32)?,
-                2 => self.address = value.uint32()?,
-                3 => self.command = value.uint32()?,
-                4 => self.times = value.uint32()?,
-                5 => self.hold = value.uint32()?,
-                6 => self.timings = value.text(900)?,
-                7 => self.carrier = value.uint32()?,
-                8 => self.duty = value.uint32()?,
-                9 => self.timings_file = value.text(64)?,
-                _ => {}
+                1 => Slot::Text(&mut self.protocol, 32),
+                2 => Slot::Uint32(&mut self.address),
+                3 => Slot::Uint32(&mut self.command),
+                4 => Slot::Uint32(&mut self.times),
+                5 => Slot::Uint32(&mut self.hold),
+                6 => Slot::Text(&mut self.timings, 900),
+                7 => Slot::Uint32(&mut self.carrier),
+                8 => Slot::Uint32(&mut self.duty),
+                9 => Slot::Text(&mut self.timings_file, 64),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5630,15 +5726,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for InfraredTry<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.button = value.text(32)?,
-                3 => self.from = value.uint32()?,
-                4 => self.to = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.button, 32),
+                3 => Slot::Uint32(&mut self.from),
+                4 => Slot::Uint32(&mut self.to),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5662,14 +5757,13 @@ pub mod oxi {
         pub hear_as: InfraredListenHearAs,
     }
 
-    impl Read<'_> for InfraredListen {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for InfraredListen {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.count = value.uint32()?,
-                2 => self.hear_as = value.try_into()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.count),
+                2 => Slot::Choice(&mut self.hear_as),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5721,22 +5815,21 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for InfraredSave<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.button = value.text(64)?,
-                3 => self.protocol = value.text(32)?,
-                4 => self.address = value.uint32()?,
-                5 => self.command = value.uint32()?,
-                6 => self.timings = value.text(600)?,
-                7 => self.carrier = value.uint32()?,
-                8 => self.duty = value.uint32()?,
-                9 => self.position = value.uint32()?,
-                10 => self.is_numbered = value.number()? != 0,
-                11 => self.timings_file = value.text(64)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.button, 64),
+                3 => Slot::Text(&mut self.protocol, 32),
+                4 => Slot::Uint32(&mut self.address),
+                5 => Slot::Uint32(&mut self.command),
+                6 => Slot::Text(&mut self.timings, 600),
+                7 => Slot::Uint32(&mut self.carrier),
+                8 => Slot::Uint32(&mut self.duty),
+                9 => Slot::Uint32(&mut self.position),
+                10 => Slot::Bool(&mut self.is_numbered),
+                11 => Slot::Text(&mut self.timings_file, 64),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -5780,24 +5873,23 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for InfraredEdit<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.button = value.text(32)?,
-                3 => self.change = value.try_into()?,
-                4 => self.name = value.text(64)?,
-                5 => self.position = value.uint32()?,
-                6 => self.carrier = value.uint32()?,
-                7 => self.revision = value.uint32()?,
-                8 => self.new_protocol = value.text(32)?,
-                9 => self.new_address = value.uint32()?,
-                10 => self.new_command = value.uint32()?,
-                11 => self.new_timings = value.text(600)?,
-                12 => self.duty = value.uint32()?,
-                13 => self.new_timings_file = value.text(64)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.button, 32),
+                3 => Slot::Choice(&mut self.change),
+                4 => Slot::Text(&mut self.name, 64),
+                5 => Slot::Uint32(&mut self.position),
+                6 => Slot::Uint32(&mut self.carrier),
+                7 => Slot::Uint32(&mut self.revision),
+                8 => Slot::Text(&mut self.new_protocol, 32),
+                9 => Slot::Uint32(&mut self.new_address),
+                10 => Slot::Uint32(&mut self.new_command),
+                11 => Slot::Text(&mut self.new_timings, 600),
+                12 => Slot::Uint32(&mut self.duty),
+                13 => Slot::Text(&mut self.new_timings_file, 64),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6000,12 +6092,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for LookThemes<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.after = value.text(64)?,
-                _ => {}
+                1 => Slot::Text(&mut self.after, 64),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6037,12 +6128,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for LookCheck<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.name = value.text(64)?,
-                _ => {}
+                1 => Slot::Text(&mut self.name, 64),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6116,12 +6206,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for LookUse<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.name = value.text(64)?,
-                _ => {}
+                1 => Slot::Text(&mut self.name, 64),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6183,13 +6272,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for NfcUndo<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.revision = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Uint32(&mut self.revision),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6219,15 +6307,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for NfcEdit<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.revision = value.uint32()?,
-                3 => self.answers = value.bytes(3)?,
-                4 => self.any_password = value.try_into()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Uint32(&mut self.revision),
+                3 => Slot::Bytes(&mut self.answers, 3),
+                4 => Slot::Choice(&mut self.any_password),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6280,15 +6367,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for NfcOpen<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.method = value.try_into()?,
-                3 => self.password = value.bytes(16)?,
-                4 => self.may_lock = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Choice(&mut self.method),
+                3 => Slot::Bytes(&mut self.password, 16),
+                4 => Slot::Bool(&mut self.may_lock),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6388,13 +6474,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for NfcListen<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.seconds = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Uint32(&mut self.seconds),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6416,13 +6501,12 @@ pub mod oxi {
         pub seconds: u32,
     }
 
-    impl Read<'_> for NfcScan {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for NfcScan {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.seconds = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.seconds),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6477,15 +6561,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for NfcSend<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.commands = value.text(540)?,
-                2 => self.how = value.try_into()?,
-                3 => self.wait_ms = value.uint32()?,
-                4 => self.has_no_checksum = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.commands, 540),
+                2 => Slot::Choice(&mut self.how),
+                3 => Slot::Uint32(&mut self.wait_ms),
+                4 => Slot::Bool(&mut self.has_no_checksum),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6582,13 +6665,12 @@ pub mod oxi {
         pub page: u32,
     }
 
-    impl Read<'_> for PageRead {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for PageRead {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.page = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.page),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6606,16 +6688,15 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for PageWrite<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.page = value.uint32()?,
-                2 => self.contents = value.bytes(4)?,
-                3 => self.password = value.bytes(4)?,
-                4 => self.for_good = value.number()? != 0,
-                5 => self.over = value.bytes(16)?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.page),
+                2 => Slot::Bytes(&mut self.contents, 4),
+                3 => Slot::Bytes(&mut self.password, 4),
+                4 => Slot::Bool(&mut self.for_good),
+                5 => Slot::Bytes(&mut self.over, 16),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6801,17 +6882,16 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for PinsSet<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.high = value.text(40)?,
-                2 => self.low = value.text(40)?,
-                3 => self.wave = value.uint32()?,
-                4 => self.hertz = value.uint32()?,
-                5 => self.pulse = value.uint32()?,
-                6 => self.for_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.high, 40),
+                2 => Slot::Text(&mut self.low, 40),
+                3 => Slot::Uint32(&mut self.wave),
+                4 => Slot::Uint32(&mut self.hertz),
+                5 => Slot::Uint32(&mut self.pulse),
+                6 => Slot::Uint32(&mut self.for_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6834,14 +6914,13 @@ pub mod oxi {
         pub rail: PinsPowerRail,
     }
 
-    impl Read<'_> for PinsPower {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for PinsPower {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.is_on = value.number()? != 0,
-                2 => self.rail = value.try_into()?,
-                _ => {}
+                1 => Slot::Bool(&mut self.is_on),
+                2 => Slot::Choice(&mut self.rail),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6917,15 +6996,14 @@ pub mod oxi {
         pub for_ms: u32,
     }
 
-    impl Read<'_> for PinsWatch {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for PinsWatch {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.pin = value.uint32()?,
-                2 => self.pull = value.try_into()?,
-                3 => self.for_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.pin),
+                2 => Slot::Choice(&mut self.pull),
+                3 => Slot::Uint32(&mut self.for_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -6983,17 +7061,16 @@ pub mod oxi {
         pub for_ms: u32,
     }
 
-    impl Read<'_> for SerialOpen {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for SerialOpen {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.port = value.try_into()?,
-                2 => self.speed = value.uint32()?,
-                3 => self.format = value.try_into()?,
-                4 => self.lines = value.try_into()?,
-                5 => self.for_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.port),
+                2 => Slot::Uint32(&mut self.speed),
+                3 => Slot::Choice(&mut self.format),
+                4 => Slot::Choice(&mut self.lines),
+                5 => Slot::Uint32(&mut self.for_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -7117,21 +7194,20 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SerialWrite<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.data = value.bytes(512)?,
-                2 => self.port = value.try_into()?,
-                3 => self.speed = value.uint32()?,
-                4 => self.format = value.try_into()?,
-                5 => self.for_ms = value.uint32()?,
-                6 => self.quiet_ms = value.uint32()?,
-                7 => self.direction = value.try_into()?,
-                8 => self.lines = value.try_into()?,
-                9 => self.steps = value.text(64)?,
-                10 => self.is_inverted = value.number()? != 0,
-                _ => {}
+                1 => Slot::Bytes(&mut self.data, 512),
+                2 => Slot::Choice(&mut self.port),
+                3 => Slot::Uint32(&mut self.speed),
+                4 => Slot::Choice(&mut self.format),
+                5 => Slot::Uint32(&mut self.for_ms),
+                6 => Slot::Uint32(&mut self.quiet_ms),
+                7 => Slot::Choice(&mut self.direction),
+                8 => Slot::Choice(&mut self.lines),
+                9 => Slot::Text(&mut self.steps, 64),
+                10 => Slot::Bool(&mut self.is_inverted),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -7192,17 +7268,16 @@ pub mod oxi {
         pub quiet_ms: u32,
     }
 
-    impl Read<'_> for SerialRead {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for SerialRead {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.port = value.try_into()?,
-                2 => self.speed = value.uint32()?,
-                3 => self.format = value.try_into()?,
-                4 => self.for_ms = value.uint32()?,
-                5 => self.quiet_ms = value.uint32()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.port),
+                2 => Slot::Uint32(&mut self.speed),
+                3 => Slot::Choice(&mut self.format),
+                4 => Slot::Uint32(&mut self.for_ms),
+                5 => Slot::Uint32(&mut self.quiet_ms),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -7231,12 +7306,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SerialPass<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.data = value.bytes(64)?,
-                _ => {}
+                1 => Slot::Bytes(&mut self.data, 64),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -7283,16 +7357,15 @@ pub mod oxi {
         pub count: u32,
     }
 
-    impl Read<'_> for ChipsRead {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for ChipsRead {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.address = value.uint32()?,
-                2 => self.register = value.uint32()?,
-                3 => self.register_bytes = value.uint32()?,
-                4 => self.count = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.address),
+                2 => Slot::Uint32(&mut self.register),
+                3 => Slot::Uint32(&mut self.register_bytes),
+                4 => Slot::Uint32(&mut self.count),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -7322,15 +7395,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for ChipsWrite<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.address = value.uint32()?,
-                2 => self.register = value.uint32()?,
-                3 => self.register_bytes = value.uint32()?,
-                4 => self.data = value.bytes(256)?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.address),
+                2 => Slot::Uint32(&mut self.register),
+                3 => Slot::Uint32(&mut self.register_bytes),
+                4 => Slot::Bytes(&mut self.data, 256),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -7384,13 +7456,12 @@ pub mod oxi {
         pub count: u32,
     }
 
-    impl Read<'_> for DoorRead {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for DoorRead {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.count = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.count),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -7723,13 +7794,12 @@ pub mod oxi {
         pub first: u32,
     }
 
-    impl Read<'_> for ScreenLook {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for ScreenLook {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.first = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.first),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -7780,14 +7850,13 @@ pub mod oxi {
         pub node: u32,
     }
 
-    impl Read<'_> for ScreenChoose {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for ScreenChoose {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.revision = value.uint32()?,
-                2 => self.node = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.revision),
+                2 => Slot::Uint32(&mut self.node),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -7800,15 +7869,14 @@ pub mod oxi {
         pub is_held: bool,
     }
 
-    impl Read<'_> for ScreenPress {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for ScreenPress {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.revision = value.uint32()?,
-                2 => self.key = value.try_into()?,
-                3 => self.is_held = value.number()? != 0,
-                _ => {}
+                1 => Slot::Uint32(&mut self.revision),
+                2 => Slot::Choice(&mut self.key),
+                3 => Slot::Bool(&mut self.is_held),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -7850,14 +7918,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for ScreenType<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.revision = value.uint32()?,
-                2 => self.text = value.text(255)?,
-                3 => self.is_instead = value.number()? != 0,
-                _ => {}
+                1 => Slot::Uint32(&mut self.revision),
+                2 => Slot::Text(&mut self.text, 255),
+                3 => Slot::Bool(&mut self.is_instead),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -7954,13 +8021,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for ScriptRun<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.anyway = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Bool(&mut self.anyway),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8021,12 +8087,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for ScriptGoOn<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8040,13 +8105,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for ScriptList<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.folder = value.text(96)?,
-                2 => self.after = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.folder, 96),
+                2 => Slot::Uint32(&mut self.after),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8075,12 +8139,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for ScriptCheck<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8150,12 +8213,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for ScriptTry<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.line = value.text(64)?,
-                _ => {}
+                1 => Slot::Text(&mut self.line, 64),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8188,15 +8250,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SignalSend<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.button = value.text(32)?,
-                3 => self.times = value.uint32()?,
-                4 => self.is_held = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.button, 32),
+                3 => Slot::Uint32(&mut self.times),
+                4 => Slot::Bool(&mut self.is_held),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8420,14 +8481,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SubghzListen<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.frequency = value.uint32()?,
-                2 => self.modulation = value.text(31)?,
-                3 => self.takes_sensors = value.number()? != 0,
-                _ => {}
+                1 => Slot::Uint32(&mut self.frequency),
+                2 => Slot::Text(&mut self.modulation, 31),
+                3 => Slot::Bool(&mut self.takes_sensors),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8455,12 +8515,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SubghzFacts<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8490,13 +8549,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SubghzDecode<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.which = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Uint32(&mut self.which),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8536,18 +8594,17 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SubghzSave<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.protocol = value.text(32)?,
-                3 => self.bits = value.uint32()?,
-                4 => self.key = value.bytes(8)?,
-                5 => self.frequency = value.uint32()?,
-                6 => self.modulation = value.text(16)?,
-                7 => self.pulse = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.protocol, 32),
+                3 => Slot::Uint32(&mut self.bits),
+                4 => Slot::Bytes(&mut self.key, 8),
+                5 => Slot::Uint32(&mut self.frequency),
+                6 => Slot::Text(&mut self.modulation, 16),
+                7 => Slot::Uint32(&mut self.pulse),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8570,18 +8627,17 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SubghzKeep<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.from = value.text(255)?,
-                3 => self.which = value.uint32()?,
-                4 => self.frequency = value.uint32()?,
-                5 => self.modulation = value.text(31)?,
-                6 => self.takes_unknown = value.number()? != 0,
-                7 => self.takes_sensors = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.from, 255),
+                3 => Slot::Uint32(&mut self.which),
+                4 => Slot::Uint32(&mut self.frequency),
+                5 => Slot::Text(&mut self.modulation, 31),
+                6 => Slot::Bool(&mut self.takes_unknown),
+                7 => Slot::Bool(&mut self.takes_sensors),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8617,18 +8673,17 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SubghzSend<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.protocol = value.text(32)?,
-                2 => self.bits = value.uint32()?,
-                3 => self.key = value.bytes(8)?,
-                4 => self.frequency = value.uint32()?,
-                5 => self.modulation = value.text(16)?,
-                6 => self.pulse = value.uint32()?,
-                7 => self.times = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.protocol, 32),
+                2 => Slot::Uint32(&mut self.bits),
+                3 => Slot::Bytes(&mut self.key, 8),
+                4 => Slot::Uint32(&mut self.frequency),
+                5 => Slot::Text(&mut self.modulation, 16),
+                6 => Slot::Uint32(&mut self.pulse),
+                7 => Slot::Uint32(&mut self.times),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8656,15 +8711,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SubghzRecord<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.seconds = value.uint32()?,
-                3 => self.frequency = value.uint32()?,
-                4 => self.modulation = value.text(31)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Uint32(&mut self.seconds),
+                3 => Slot::Uint32(&mut self.frequency),
+                4 => Slot::Text(&mut self.modulation, 31),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8702,19 +8756,18 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SubghzEdit<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.counter = Some(value.uint32()?),
-                3 => self.mode = Some(value.uint32()?),
-                4 => self.button_code = Some(value.uint32()?),
-                5 => self.serial = Some(value.uint32()?),
-                6 => self.seed = Some(value.uint32()?),
-                7 => self.maker = value.text(31)?,
-                8 => self.frequency = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Uint32(self.counter.insert(0)),
+                3 => Slot::Uint32(self.mode.insert(0)),
+                4 => Slot::Uint32(self.button_code.insert(0)),
+                5 => Slot::Uint32(self.serial.insert(0)),
+                6 => Slot::Uint32(self.seed.insert(0)),
+                7 => Slot::Text(&mut self.maker, 31),
+                8 => Slot::Uint32(&mut self.frequency),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8745,17 +8798,16 @@ pub mod oxi {
         pub remove_ours: bool,
     }
 
-    impl Read<'_> for SubghzFrequencies {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for SubghzFrequencies {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.add = value.uint32()?,
-                2 => self.remove = value.uint32()?,
-                3 => self.is_for_hopping = value.number()? != 0,
-                4 => self.add_ours = value.number()? != 0,
-                5 => self.remove_ours = value.number()? != 0,
-                _ => {}
+                1 => Slot::Uint32(&mut self.add),
+                2 => Slot::Uint32(&mut self.remove),
+                3 => Slot::Bool(&mut self.is_for_hopping),
+                4 => Slot::Bool(&mut self.add_ours),
+                5 => Slot::Bool(&mut self.remove_ours),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8801,15 +8853,14 @@ pub mod oxi {
         pub presses: u32,
     }
 
-    impl Read<'_> for SubghzFind {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for SubghzFind {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.seconds = value.uint32()?,
-                2 => self.weakest = value.uint32()?,
-                3 => self.presses = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.seconds),
+                2 => Slot::Uint32(&mut self.weakest),
+                3 => Slot::Uint32(&mut self.presses),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8864,15 +8915,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SubghzRepeat<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.frequency = value.uint32()?,
-                2 => self.modulation = value.text(31)?,
-                3 => self.times = value.uint32()?,
-                4 => self.seconds = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.frequency),
+                2 => Slot::Text(&mut self.modulation, 31),
+                3 => Slot::Uint32(&mut self.times),
+                4 => Slot::Uint32(&mut self.seconds),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -8949,12 +8999,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SubghzKinds<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.maker = value.text(12)?,
-                _ => {}
+                1 => Slot::Text(&mut self.maker, 12),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9088,21 +9137,20 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SubghzCreate<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.maker = value.text(12)?,
-                3 => self.kind = value.text(12)?,
-                4 => self.frequency = value.uint32()?,
-                5 => self.is_numbered = value.number()? != 0,
-                6 => self.serial = Some(value.uint32()?),
-                7 => self.button_code = Some(value.uint32()?),
-                8 => self.counter = Some(value.uint32()?),
-                9 => self.seed = Some(value.uint32()?),
-                10 => self.code = value.bytes(8)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.maker, 12),
+                3 => Slot::Text(&mut self.kind, 12),
+                4 => Slot::Uint32(&mut self.frequency),
+                5 => Slot::Bool(&mut self.is_numbered),
+                6 => Slot::Uint32(self.serial.insert(0)),
+                7 => Slot::Uint32(self.button_code.insert(0)),
+                8 => Slot::Uint32(self.counter.insert(0)),
+                9 => Slot::Uint32(self.seed.insert(0)),
+                10 => Slot::Bytes(&mut self.code, 8),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9136,13 +9184,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SubghzSteps<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.way = value.text(8)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.way, 8),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9308,15 +9355,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SubghzEncrypt<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.from = value.text(255)?,
-                3 => self.is_numbered = value.number()? != 0,
-                4 => self.iv = value.bytes(16)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.from, 255),
+                3 => Slot::Bool(&mut self.is_numbered),
+                4 => Slot::Bytes(&mut self.iv, 16),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9339,14 +9385,13 @@ pub mod oxi {
         pub way: TagReadWay,
     }
 
-    impl Read<'_> for TagRead {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for TagRead {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.technology = value.try_into()?,
-                2 => self.way = value.try_into()?,
-                _ => {}
+                1 => Slot::Choice(&mut self.technology),
+                2 => Slot::Choice(&mut self.way),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9441,13 +9486,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for TagFacts<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.from = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Uint32(&mut self.from),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9514,16 +9558,15 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for TagSave<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.kind = value.text(32)?,
-                3 => self.uid = value.bytes(16)?,
-                4 => self.as_typed = value.number()? != 0,
-                5 => self.is_numbered = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.kind, 32),
+                3 => Slot::Bytes(&mut self.uid, 16),
+                4 => Slot::Bool(&mut self.as_typed),
+                5 => Slot::Bool(&mut self.is_numbered),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9541,17 +9584,16 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for TagEdit<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.revision = value.uint32()?,
-                3 => self.uid = value.bytes(16)?,
-                4 => self.as_typed = value.number()? != 0,
-                5 => self.from = value.uint32()?,
-                6 => self.contents = value.bytes(32)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Uint32(&mut self.revision),
+                3 => Slot::Bytes(&mut self.uid, 16),
+                4 => Slot::Bool(&mut self.as_typed),
+                5 => Slot::Uint32(&mut self.from),
+                6 => Slot::Bytes(&mut self.contents, 32),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9566,14 +9608,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for TagContents<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.from = value.uint32()?,
-                3 => self.part = value.text(16)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Uint32(&mut self.from),
+                3 => Slot::Text(&mut self.part, 16),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9612,15 +9653,14 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for TagUse<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.kind = value.text(32)?,
-                3 => self.uid = value.bytes(16)?,
-                4 => self.seconds = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.kind, 32),
+                3 => Slot::Bytes(&mut self.uid, 16),
+                4 => Slot::Uint32(&mut self.seconds),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9656,18 +9696,17 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for TagCopy<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.kind = value.text(32)?,
-                3 => self.uid = value.bytes(16)?,
-                4 => self.part = value.try_into()?,
-                5 => self.over = value.bytes(16)?,
-                6 => self.password = value.bytes(4)?,
-                7 => self.lock = value.bytes(4)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Text(&mut self.kind, 32),
+                3 => Slot::Bytes(&mut self.uid, 16),
+                4 => Slot::Choice(&mut self.part),
+                5 => Slot::Bytes(&mut self.over, 16),
+                6 => Slot::Bytes(&mut self.password, 4),
+                7 => Slot::Bytes(&mut self.lock, 4),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9801,13 +9840,12 @@ pub mod oxi {
         pub seconds: u32,
     }
 
-    impl Read<'_> for IbuttonSearch {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for IbuttonSearch {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.seconds = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.seconds),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9833,13 +9871,12 @@ pub mod oxi {
         pub from: u32,
     }
 
-    impl Read<'_> for RfidKinds {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for RfidKinds {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.from = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.from),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9876,14 +9913,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for RfidUnlock<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.passwords = value.bytes(32)?,
-                2 => self.and_known = value.number()? != 0,
-                3 => self.over = value.bytes(16)?,
-                _ => {}
+                1 => Slot::Bytes(&mut self.passwords, 32),
+                2 => Slot::Bool(&mut self.and_known),
+                3 => Slot::Bytes(&mut self.over, 16),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9920,14 +9956,13 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for RfidRecord<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.seconds = value.uint32()?,
-                3 => self.way = value.try_into()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Uint32(&mut self.seconds),
+                3 => Slot::Choice(&mut self.way),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9956,13 +9991,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for RfidSend<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                2 => self.seconds = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                2 => Slot::Uint32(&mut self.seconds),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -9989,12 +10023,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for RfidAnalyze<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(255)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 255),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -10140,12 +10173,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for UpdateList<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.newest = value.text(16)?,
-                _ => {}
+                1 => Slot::Text(&mut self.newest, 16),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -10197,12 +10229,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for UpdateCheck<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(100)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 100),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -10246,13 +10277,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for UpdateInstall<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(100)?,
-                2 => self.may_be_unsigned = value.number()? != 0,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 100),
+                2 => Slot::Bool(&mut self.may_be_unsigned),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -10283,13 +10313,12 @@ pub mod oxi {
         pub replaces_changed: bool,
     }
 
-    impl Read<'_> for UpdateRepair {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for UpdateRepair {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.replaces_changed = value.number()? != 0,
-                _ => {}
+                1 => Slot::Bool(&mut self.replaces_changed),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -10356,12 +10385,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SettingsSave<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(100)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 100),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -10385,12 +10413,11 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for SettingsRestore<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.path = value.text(100)?,
-                _ => {}
+                1 => Slot::Text(&mut self.path, 100),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -10416,13 +10443,12 @@ pub mod oxi {
         pub ours: bool,
     }
 
-    impl Read<'_> for DeviceRecovery {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for DeviceRecovery {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.ours = value.number()? != 0,
-                _ => {}
+                1 => Slot::Bool(&mut self.ours),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -10464,13 +10490,12 @@ pub mod oxi {
         pub may_be_unsigned: bool,
     }
 
-    impl Read<'_> for PartsRepair {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for PartsRepair {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.may_be_unsigned = value.number()? != 0,
-                _ => {}
+                1 => Slot::Bool(&mut self.may_be_unsigned),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -10503,12 +10528,17 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for HeardMessage<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
-            *self = match number {
-                1 => Self::Request(value.message()?),
-                _ => return Ok(()),
-            };
-            Ok(())
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
+            match number {
+                1 => {
+                    *self = Self::Request(Default::default());
+                    match self {
+                        Self::Request(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                _ => Slot::Unknown,
+            }
         }
     }
 
@@ -10738,347 +10768,1234 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for Request<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
-            *self = match number {
-                1 => Self::Hello(value.message()?),
-                2 => Self::Pair(value.message()?),
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
+            match number {
+                1 => {
+                    *self = Self::Hello(Default::default());
+                    match self {
+                        Self::Hello(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                2 => {
+                    *self = Self::Pair(Default::default());
+                    match self {
+                        Self::Pair(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 3 => {
-                    value.nothing()?;
-                    Self::Status
+                    *self = Self::Status;
+                    Slot::Nothing
                 }
-                4 => Self::JobGet(value.message()?),
-                5 => Self::JobStop(value.message()?),
-                6 => Self::EventsFollow(value.message()?),
+                4 => {
+                    *self = Self::JobGet(Default::default());
+                    match self {
+                        Self::JobGet(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                5 => {
+                    *self = Self::JobStop(Default::default());
+                    match self {
+                        Self::JobStop(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                6 => {
+                    *self = Self::EventsFollow(Default::default());
+                    match self {
+                        Self::EventsFollow(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 7 => {
-                    value.nothing()?;
-                    Self::EventsLeave
+                    *self = Self::EventsLeave;
+                    Slot::Nothing
                 }
-                8 => Self::HistoryRead(value.message()?),
-                9 => Self::ScreenLook(value.message()?),
+                8 => {
+                    *self = Self::HistoryRead(Default::default());
+                    match self {
+                        Self::HistoryRead(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                9 => {
+                    *self = Self::ScreenLook(Default::default());
+                    match self {
+                        Self::ScreenLook(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 10 => {
-                    value.nothing()?;
-                    Self::ScreenImage
+                    *self = Self::ScreenImage;
+                    Slot::Nothing
                 }
-                11 => Self::ScreenChoose(value.message()?),
-                12 => Self::ScreenPress(value.message()?),
-                13 => Self::TagRead(value.message()?),
-                14 => Self::SignalSend(value.message()?),
-                15 => Self::CardFormat(value.message()?),
-                16 => Self::ScreenType(value.message()?),
-                20 => Self::FileFind(value.message()?),
-                21 => Self::FileTree(value.message()?),
-                22 => Self::FileCopy(value.message()?),
-                23 => Self::FileMove(value.message()?),
-                24 => Self::FileUnpack(value.message()?),
-                25 => Self::FileDelete(value.message()?),
-                26 => Self::TrashList(value.message()?),
-                27 => Self::TrashRestore(value.message()?),
-                28 => Self::TrashEmpty(value.message()?),
-                29 => Self::FilePack(value.message()?),
-                30 => Self::DiskLend(value.message()?),
-                31 => Self::DiskMake(value.message()?),
-                40 => Self::LookThemes(value.message()?),
-                41 => Self::LookCheck(value.message()?),
-                42 => Self::LookUse(value.message()?),
-                60 => Self::AppGet(value.message()?),
-                61 => Self::AppInstall(value.message()?),
-                62 => Self::AppDelete(value.message()?),
-                80 => Self::ConnectionList(value.message()?),
+                11 => {
+                    *self = Self::ScreenChoose(Default::default());
+                    match self {
+                        Self::ScreenChoose(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                12 => {
+                    *self = Self::ScreenPress(Default::default());
+                    match self {
+                        Self::ScreenPress(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                13 => {
+                    *self = Self::TagRead(Default::default());
+                    match self {
+                        Self::TagRead(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                14 => {
+                    *self = Self::SignalSend(Default::default());
+                    match self {
+                        Self::SignalSend(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                15 => {
+                    *self = Self::CardFormat(Default::default());
+                    match self {
+                        Self::CardFormat(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                16 => {
+                    *self = Self::ScreenType(Default::default());
+                    match self {
+                        Self::ScreenType(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                20 => {
+                    *self = Self::FileFind(Default::default());
+                    match self {
+                        Self::FileFind(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                21 => {
+                    *self = Self::FileTree(Default::default());
+                    match self {
+                        Self::FileTree(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                22 => {
+                    *self = Self::FileCopy(Default::default());
+                    match self {
+                        Self::FileCopy(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                23 => {
+                    *self = Self::FileMove(Default::default());
+                    match self {
+                        Self::FileMove(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                24 => {
+                    *self = Self::FileUnpack(Default::default());
+                    match self {
+                        Self::FileUnpack(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                25 => {
+                    *self = Self::FileDelete(Default::default());
+                    match self {
+                        Self::FileDelete(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                26 => {
+                    *self = Self::TrashList(Default::default());
+                    match self {
+                        Self::TrashList(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                27 => {
+                    *self = Self::TrashRestore(Default::default());
+                    match self {
+                        Self::TrashRestore(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                28 => {
+                    *self = Self::TrashEmpty(Default::default());
+                    match self {
+                        Self::TrashEmpty(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                29 => {
+                    *self = Self::FilePack(Default::default());
+                    match self {
+                        Self::FilePack(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                30 => {
+                    *self = Self::DiskLend(Default::default());
+                    match self {
+                        Self::DiskLend(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                31 => {
+                    *self = Self::DiskMake(Default::default());
+                    match self {
+                        Self::DiskMake(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                40 => {
+                    *self = Self::LookThemes(Default::default());
+                    match self {
+                        Self::LookThemes(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                41 => {
+                    *self = Self::LookCheck(Default::default());
+                    match self {
+                        Self::LookCheck(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                42 => {
+                    *self = Self::LookUse(Default::default());
+                    match self {
+                        Self::LookUse(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                60 => {
+                    *self = Self::AppGet(Default::default());
+                    match self {
+                        Self::AppGet(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                61 => {
+                    *self = Self::AppInstall(Default::default());
+                    match self {
+                        Self::AppInstall(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                62 => {
+                    *self = Self::AppDelete(Default::default());
+                    match self {
+                        Self::AppDelete(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                80 => {
+                    *self = Self::ConnectionList(Default::default());
+                    match self {
+                        Self::ConnectionList(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 81 => {
-                    value.nothing()?;
-                    Self::ConnectionLeave
+                    *self = Self::ConnectionLeave;
+                    Slot::Nothing
                 }
-                82 => Self::ConnectionForget(value.message()?),
-                120 => Self::UpdateList(value.message()?),
-                121 => Self::UpdateCheck(value.message()?),
-                122 => Self::UpdateInstall(value.message()?),
-                123 => Self::UpdateRepair(value.message()?),
+                82 => {
+                    *self = Self::ConnectionForget(Default::default());
+                    match self {
+                        Self::ConnectionForget(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                120 => {
+                    *self = Self::UpdateList(Default::default());
+                    match self {
+                        Self::UpdateList(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                121 => {
+                    *self = Self::UpdateCheck(Default::default());
+                    match self {
+                        Self::UpdateCheck(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                122 => {
+                    *self = Self::UpdateInstall(Default::default());
+                    match self {
+                        Self::UpdateInstall(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                123 => {
+                    *self = Self::UpdateRepair(Default::default());
+                    match self {
+                        Self::UpdateRepair(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 124 => {
-                    value.nothing()?;
-                    Self::UpdateLast
+                    *self = Self::UpdateLast;
+                    Slot::Nothing
                 }
-                125 => Self::SettingsSave(value.message()?),
-                126 => Self::SettingsRestore(value.message()?),
-                127 => Self::DeviceRecovery(value.message()?),
+                125 => {
+                    *self = Self::SettingsSave(Default::default());
+                    match self {
+                        Self::SettingsSave(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                126 => {
+                    *self = Self::SettingsRestore(Default::default());
+                    match self {
+                        Self::SettingsRestore(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                127 => {
+                    *self = Self::DeviceRecovery(Default::default());
+                    match self {
+                        Self::DeviceRecovery(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 130 => {
-                    value.nothing()?;
-                    Self::PartsList
+                    *self = Self::PartsList;
+                    Slot::Nothing
                 }
-                131 => Self::PartsRepair(value.message()?),
+                131 => {
+                    *self = Self::PartsRepair(Default::default());
+                    match self {
+                        Self::PartsRepair(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 140 => {
-                    value.nothing()?;
-                    Self::FindRead
+                    *self = Self::FindRead;
+                    Slot::Nothing
                 }
                 141 => {
-                    value.nothing()?;
-                    Self::FindStart
+                    *self = Self::FindStart;
+                    Slot::Nothing
                 }
                 142 => {
-                    value.nothing()?;
-                    Self::FindStop
+                    *self = Self::FindStop;
+                    Slot::Nothing
                 }
-                143 => Self::FindSave(value.message()?),
+                143 => {
+                    *self = Self::FindSave(Default::default());
+                    match self {
+                        Self::FindSave(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 160 => {
-                    value.nothing()?;
-                    Self::LoginRead
+                    *self = Self::LoginRead;
+                    Slot::Nothing
                 }
                 161 => {
-                    value.nothing()?;
-                    Self::LoginOpen
+                    *self = Self::LoginOpen;
+                    Slot::Nothing
                 }
-                180 => Self::BadusbCheck(value.message()?),
-                181 => Self::BadusbType(value.message()?),
+                180 => {
+                    *self = Self::BadusbCheck(Default::default());
+                    match self {
+                        Self::BadusbCheck(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                181 => {
+                    *self = Self::BadusbType(Default::default());
+                    match self {
+                        Self::BadusbType(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 182 => {
-                    value.nothing()?;
-                    Self::BadusbLayouts
+                    *self = Self::BadusbLayouts;
+                    Slot::Nothing
                 }
-                183 => Self::BadusbAssign(value.message()?),
+                183 => {
+                    *self = Self::BadusbAssign(Default::default());
+                    match self {
+                        Self::BadusbAssign(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 184 => {
-                    value.nothing()?;
-                    Self::BadusbShuffle
+                    *self = Self::BadusbShuffle;
+                    Slot::Nothing
                 }
-                200 => Self::ScriptRun(value.message()?),
-                201 => Self::ScriptTry(value.message()?),
-                202 => Self::ScriptGoOn(value.message()?),
+                200 => {
+                    *self = Self::ScriptRun(Default::default());
+                    match self {
+                        Self::ScriptRun(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                201 => {
+                    *self = Self::ScriptTry(Default::default());
+                    match self {
+                        Self::ScriptTry(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                202 => {
+                    *self = Self::ScriptGoOn(Default::default());
+                    match self {
+                        Self::ScriptGoOn(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 203 => {
-                    value.nothing()?;
-                    Self::ScriptEnd
+                    *self = Self::ScriptEnd;
+                    Slot::Nothing
                 }
-                204 => Self::ScriptList(value.message()?),
-                205 => Self::ScriptCheck(value.message()?),
+                204 => {
+                    *self = Self::ScriptList(Default::default());
+                    match self {
+                        Self::ScriptList(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                205 => {
+                    *self = Self::ScriptCheck(Default::default());
+                    match self {
+                        Self::ScriptCheck(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 206 => {
-                    value.nothing()?;
-                    Self::ScriptOutput
+                    *self = Self::ScriptOutput;
+                    Slot::Nothing
                 }
-                220 => Self::ComputerConnect(value.message()?),
-                221 => Self::ComputerPress(value.message()?),
-                222 => Self::ComputerType(value.message()?),
-                223 => Self::ComputerPoint(value.message()?),
-                224 => Self::ComputerClick(value.message()?),
-                225 => Self::ComputerKeepAwake(value.message()?),
-                226 => Self::MeetingPress(value.message()?),
+                220 => {
+                    *self = Self::ComputerConnect(Default::default());
+                    match self {
+                        Self::ComputerConnect(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                221 => {
+                    *self = Self::ComputerPress(Default::default());
+                    match self {
+                        Self::ComputerPress(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                222 => {
+                    *self = Self::ComputerType(Default::default());
+                    match self {
+                        Self::ComputerType(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                223 => {
+                    *self = Self::ComputerPoint(Default::default());
+                    match self {
+                        Self::ComputerPoint(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                224 => {
+                    *self = Self::ComputerClick(Default::default());
+                    match self {
+                        Self::ComputerClick(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                225 => {
+                    *self = Self::ComputerKeepAwake(Default::default());
+                    match self {
+                        Self::ComputerKeepAwake(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                226 => {
+                    *self = Self::MeetingPress(Default::default());
+                    match self {
+                        Self::MeetingPress(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 227 => {
-                    value.nothing()?;
-                    Self::ComputerRead
+                    *self = Self::ComputerRead;
+                    Slot::Nothing
                 }
                 228 => {
-                    value.nothing()?;
-                    Self::ComputerLeave
+                    *self = Self::ComputerLeave;
+                    Slot::Nothing
                 }
                 240 => {
-                    value.nothing()?;
-                    Self::PinsLook
+                    *self = Self::PinsLook;
+                    Slot::Nothing
                 }
-                241 => Self::PinsSet(value.message()?),
-                242 => Self::PinsPower(value.message()?),
-                243 => Self::PinsWatch(value.message()?),
-                244 => Self::SerialOpen(value.message()?),
+                241 => {
+                    *self = Self::PinsSet(Default::default());
+                    match self {
+                        Self::PinsSet(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                242 => {
+                    *self = Self::PinsPower(Default::default());
+                    match self {
+                        Self::PinsPower(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                243 => {
+                    *self = Self::PinsWatch(Default::default());
+                    match self {
+                        Self::PinsWatch(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                244 => {
+                    *self = Self::SerialOpen(Default::default());
+                    match self {
+                        Self::SerialOpen(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 245 => {
-                    value.nothing()?;
-                    Self::ChipsFind
+                    *self = Self::ChipsFind;
+                    Slot::Nothing
                 }
-                246 => Self::ChipsRead(value.message()?),
-                247 => Self::ChipsWrite(value.message()?),
+                246 => {
+                    *self = Self::ChipsRead(Default::default());
+                    match self {
+                        Self::ChipsRead(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                247 => {
+                    *self = Self::ChipsWrite(Default::default());
+                    match self {
+                        Self::ChipsWrite(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 248 => {
-                    value.nothing()?;
-                    Self::SfpRead
+                    *self = Self::SfpRead;
+                    Slot::Nothing
                 }
-                249 => Self::DoorRead(value.message()?),
+                249 => {
+                    *self = Self::DoorRead(Default::default());
+                    match self {
+                        Self::DoorRead(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 250 => {
-                    value.nothing()?;
-                    Self::ModulesLook
+                    *self = Self::ModulesLook;
+                    Slot::Nothing
                 }
-                251 => Self::SerialWrite(value.message()?),
-                252 => Self::SerialRead(value.message()?),
-                253 => Self::SerialPass(value.message()?),
-                260 => Self::SettingsList(value.message()?),
-                261 => Self::SettingsGet(value.message()?),
-                262 => Self::SettingsSet(value.message()?),
+                251 => {
+                    *self = Self::SerialWrite(Default::default());
+                    match self {
+                        Self::SerialWrite(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                252 => {
+                    *self = Self::SerialRead(Default::default());
+                    match self {
+                        Self::SerialRead(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                253 => {
+                    *self = Self::SerialPass(Default::default());
+                    match self {
+                        Self::SerialPass(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                260 => {
+                    *self = Self::SettingsList(Default::default());
+                    match self {
+                        Self::SettingsList(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                261 => {
+                    *self = Self::SettingsGet(Default::default());
+                    match self {
+                        Self::SettingsGet(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                262 => {
+                    *self = Self::SettingsSet(Default::default());
+                    match self {
+                        Self::SettingsSet(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 263 => {
-                    value.nothing()?;
-                    Self::AlarmList
+                    *self = Self::AlarmList;
+                    Slot::Nothing
                 }
-                264 => Self::AlarmSave(value.message()?),
-                265 => Self::AlarmDelete(value.message()?),
-                266 => Self::AlarmAnswer(value.message()?),
+                264 => {
+                    *self = Self::AlarmSave(Default::default());
+                    match self {
+                        Self::AlarmSave(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                265 => {
+                    *self = Self::AlarmDelete(Default::default());
+                    match self {
+                        Self::AlarmDelete(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                266 => {
+                    *self = Self::AlarmAnswer(Default::default());
+                    match self {
+                        Self::AlarmAnswer(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 267 => {
-                    value.nothing()?;
-                    Self::DeviceOff
+                    *self = Self::DeviceOff;
+                    Slot::Nothing
                 }
                 268 => {
-                    value.nothing()?;
-                    Self::BatteryRead
+                    *self = Self::BatteryRead;
+                    Slot::Nothing
                 }
                 269 => {
-                    value.nothing()?;
-                    Self::CardRead
+                    *self = Self::CardRead;
+                    Slot::Nothing
                 }
                 270 => {
-                    value.nothing()?;
-                    Self::CardRelease
+                    *self = Self::CardRelease;
+                    Slot::Nothing
                 }
                 271 => {
-                    value.nothing()?;
-                    Self::CardUse
+                    *self = Self::CardUse;
+                    Slot::Nothing
                 }
                 272 => {
-                    value.nothing()?;
-                    Self::CardMeasure
+                    *self = Self::CardMeasure;
+                    Slot::Nothing
                 }
                 273 => {
-                    value.nothing()?;
-                    Self::DeviceReset
+                    *self = Self::DeviceReset;
+                    Slot::Nothing
                 }
                 274 => {
-                    value.nothing()?;
-                    Self::DeviceWipe
+                    *self = Self::DeviceWipe;
+                    Slot::Nothing
                 }
-                280 => Self::TagFacts(value.message()?),
-                281 => Self::TagSave(value.message()?),
-                282 => Self::TagEdit(value.message()?),
-                283 => Self::TagContents(value.message()?),
-                284 => Self::TagUse(value.message()?),
-                285 => Self::TagCopy(value.message()?),
+                280 => {
+                    *self = Self::TagFacts(Default::default());
+                    match self {
+                        Self::TagFacts(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                281 => {
+                    *self = Self::TagSave(Default::default());
+                    match self {
+                        Self::TagSave(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                282 => {
+                    *self = Self::TagEdit(Default::default());
+                    match self {
+                        Self::TagEdit(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                283 => {
+                    *self = Self::TagContents(Default::default());
+                    match self {
+                        Self::TagContents(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                284 => {
+                    *self = Self::TagUse(Default::default());
+                    match self {
+                        Self::TagUse(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                285 => {
+                    *self = Self::TagCopy(Default::default());
+                    match self {
+                        Self::TagCopy(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 286 => {
-                    value.nothing()?;
-                    Self::IbuttonKinds
+                    *self = Self::IbuttonKinds;
+                    Slot::Nothing
                 }
-                287 => Self::IbuttonSearch(value.message()?),
-                288 => Self::RfidKinds(value.message()?),
-                289 => Self::RfidUnlock(value.message()?),
-                290 => Self::RfidRecord(value.message()?),
-                291 => Self::RfidSend(value.message()?),
-                292 => Self::RfidAnalyze(value.message()?),
-                300 => Self::SubghzListen(value.message()?),
-                301 => Self::SubghzFacts(value.message()?),
-                302 => Self::SubghzSave(value.message()?),
-                303 => Self::SubghzEdit(value.message()?),
-                304 => Self::SubghzRecord(value.message()?),
-                305 => Self::SubghzDecode(value.message()?),
-                306 => Self::SubghzFrequencies(value.message()?),
-                310 => Self::SubghzFind(value.message()?),
-                311 => Self::SubghzRepeat(value.message()?),
+                287 => {
+                    *self = Self::IbuttonSearch(Default::default());
+                    match self {
+                        Self::IbuttonSearch(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                288 => {
+                    *self = Self::RfidKinds(Default::default());
+                    match self {
+                        Self::RfidKinds(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                289 => {
+                    *self = Self::RfidUnlock(Default::default());
+                    match self {
+                        Self::RfidUnlock(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                290 => {
+                    *self = Self::RfidRecord(Default::default());
+                    match self {
+                        Self::RfidRecord(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                291 => {
+                    *self = Self::RfidSend(Default::default());
+                    match self {
+                        Self::RfidSend(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                292 => {
+                    *self = Self::RfidAnalyze(Default::default());
+                    match self {
+                        Self::RfidAnalyze(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                300 => {
+                    *self = Self::SubghzListen(Default::default());
+                    match self {
+                        Self::SubghzListen(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                301 => {
+                    *self = Self::SubghzFacts(Default::default());
+                    match self {
+                        Self::SubghzFacts(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                302 => {
+                    *self = Self::SubghzSave(Default::default());
+                    match self {
+                        Self::SubghzSave(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                303 => {
+                    *self = Self::SubghzEdit(Default::default());
+                    match self {
+                        Self::SubghzEdit(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                304 => {
+                    *self = Self::SubghzRecord(Default::default());
+                    match self {
+                        Self::SubghzRecord(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                305 => {
+                    *self = Self::SubghzDecode(Default::default());
+                    match self {
+                        Self::SubghzDecode(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                306 => {
+                    *self = Self::SubghzFrequencies(Default::default());
+                    match self {
+                        Self::SubghzFrequencies(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                310 => {
+                    *self = Self::SubghzFind(Default::default());
+                    match self {
+                        Self::SubghzFind(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                311 => {
+                    *self = Self::SubghzRepeat(Default::default());
+                    match self {
+                        Self::SubghzRepeat(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 312 => {
-                    value.nothing()?;
-                    Self::SubghzStatus
+                    *self = Self::SubghzStatus;
+                    Slot::Nothing
                 }
-                313 => Self::SubghzKinds(value.message()?),
-                314 => Self::SubghzCreate(value.message()?),
-                315 => Self::SubghzSteps(value.message()?),
+                313 => {
+                    *self = Self::SubghzKinds(Default::default());
+                    match self {
+                        Self::SubghzKinds(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                314 => {
+                    *self = Self::SubghzCreate(Default::default());
+                    match self {
+                        Self::SubghzCreate(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                315 => {
+                    *self = Self::SubghzSteps(Default::default());
+                    match self {
+                        Self::SubghzSteps(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 316 => {
-                    value.nothing()?;
-                    Self::SubghzRegion
+                    *self = Self::SubghzRegion;
+                    Slot::Nothing
                 }
-                317 => Self::SubghzEncrypt(value.message()?),
-                318 => Self::SubghzKeep(value.message()?),
-                319 => Self::SubghzSend(value.message()?),
-                320 => Self::RegistersRead(value.message()?),
+                317 => {
+                    *self = Self::SubghzEncrypt(Default::default());
+                    match self {
+                        Self::SubghzEncrypt(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                318 => {
+                    *self = Self::SubghzKeep(Default::default());
+                    match self {
+                        Self::SubghzKeep(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                319 => {
+                    *self = Self::SubghzSend(Default::default());
+                    match self {
+                        Self::SubghzSend(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                320 => {
+                    *self = Self::RegistersRead(Default::default());
+                    match self {
+                        Self::RegistersRead(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 321 => {
-                    value.nothing()?;
-                    Self::MemoryRead
+                    *self = Self::MemoryRead;
+                    Slot::Nothing
                 }
-                322 => Self::TasksRead(value.message()?),
-                323 => Self::LogRead(value.message()?),
-                324 => Self::LightSet(value.message()?),
-                325 => Self::VibrationSet(value.message()?),
-                326 => Self::SoundPlay(value.message()?),
-                327 => Self::KeysFollow(value.message()?),
-                328 => Self::DisplayTest(value.message()?),
-                329 => Self::RadioListen(value.message()?),
-                330 => Self::RadioSend(value.message()?),
+                322 => {
+                    *self = Self::TasksRead(Default::default());
+                    match self {
+                        Self::TasksRead(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                323 => {
+                    *self = Self::LogRead(Default::default());
+                    match self {
+                        Self::LogRead(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                324 => {
+                    *self = Self::LightSet(Default::default());
+                    match self {
+                        Self::LightSet(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                325 => {
+                    *self = Self::VibrationSet(Default::default());
+                    match self {
+                        Self::VibrationSet(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                326 => {
+                    *self = Self::SoundPlay(Default::default());
+                    match self {
+                        Self::SoundPlay(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                327 => {
+                    *self = Self::KeysFollow(Default::default());
+                    match self {
+                        Self::KeysFollow(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                328 => {
+                    *self = Self::DisplayTest(Default::default());
+                    match self {
+                        Self::DisplayTest(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                329 => {
+                    *self = Self::RadioListen(Default::default());
+                    match self {
+                        Self::RadioListen(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                330 => {
+                    *self = Self::RadioSend(Default::default());
+                    match self {
+                        Self::RadioSend(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 331 => {
-                    value.nothing()?;
-                    Self::InfraredTest
+                    *self = Self::InfraredTest;
+                    Slot::Nothing
                 }
-                332 => Self::FieldSet(value.message()?),
+                332 => {
+                    *self = Self::FieldSet(Default::default());
+                    match self {
+                        Self::FieldSet(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 333 => {
-                    value.nothing()?;
-                    Self::UsbLook
+                    *self = Self::UsbLook;
+                    Slot::Nothing
                 }
-                334 => Self::UsbSet(value.message()?),
-                335 => Self::CardFollow(value.message()?),
-                340 => Self::FavoritesList(value.message()?),
-                341 => Self::FavoritesAdd(value.message()?),
-                342 => Self::FavoritesMove(value.message()?),
-                343 => Self::FavoritesRemove(value.message()?),
-                344 => Self::MenuList(value.message()?),
-                345 => Self::MenuAdd(value.message()?),
-                346 => Self::MenuMove(value.message()?),
-                347 => Self::MenuRemove(value.message()?),
-                348 => Self::MenuReset(value.message()?),
+                334 => {
+                    *self = Self::UsbSet(Default::default());
+                    match self {
+                        Self::UsbSet(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                335 => {
+                    *self = Self::CardFollow(Default::default());
+                    match self {
+                        Self::CardFollow(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                340 => {
+                    *self = Self::FavoritesList(Default::default());
+                    match self {
+                        Self::FavoritesList(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                341 => {
+                    *self = Self::FavoritesAdd(Default::default());
+                    match self {
+                        Self::FavoritesAdd(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                342 => {
+                    *self = Self::FavoritesMove(Default::default());
+                    match self {
+                        Self::FavoritesMove(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                343 => {
+                    *self = Self::FavoritesRemove(Default::default());
+                    match self {
+                        Self::FavoritesRemove(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                344 => {
+                    *self = Self::MenuList(Default::default());
+                    match self {
+                        Self::MenuList(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                345 => {
+                    *self = Self::MenuAdd(Default::default());
+                    match self {
+                        Self::MenuAdd(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                346 => {
+                    *self = Self::MenuMove(Default::default());
+                    match self {
+                        Self::MenuMove(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                347 => {
+                    *self = Self::MenuRemove(Default::default());
+                    match self {
+                        Self::MenuRemove(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                348 => {
+                    *self = Self::MenuReset(Default::default());
+                    match self {
+                        Self::MenuReset(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 349 => {
-                    value.nothing()?;
-                    Self::ArrowsList
+                    *self = Self::ArrowsList;
+                    Slot::Nothing
                 }
-                350 => Self::ArrowsSet(value.message()?),
+                350 => {
+                    *self = Self::ArrowsSet(Default::default());
+                    match self {
+                        Self::ArrowsSet(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 351 => {
-                    value.nothing()?;
-                    Self::ArrowsReset
+                    *self = Self::ArrowsReset;
+                    Slot::Nothing
                 }
-                352 => Self::HomeOpen(value.message()?),
-                353 => Self::AppList(value.message()?),
-                354 => Self::AppFind(value.message()?),
-                355 => Self::AppStart(value.message()?),
+                352 => {
+                    *self = Self::HomeOpen(Default::default());
+                    match self {
+                        Self::HomeOpen(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                353 => {
+                    *self = Self::AppList(Default::default());
+                    match self {
+                        Self::AppList(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                354 => {
+                    *self = Self::AppFind(Default::default());
+                    match self {
+                        Self::AppFind(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                355 => {
+                    *self = Self::AppStart(Default::default());
+                    match self {
+                        Self::AppStart(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 356 => {
-                    value.nothing()?;
-                    Self::AppStatus
+                    *self = Self::AppStatus;
+                    Slot::Nothing
                 }
                 357 => {
-                    value.nothing()?;
-                    Self::AppExit
+                    *self = Self::AppExit;
+                    Slot::Nothing
                 }
-                358 => Self::AppSignal(value.message()?),
+                358 => {
+                    *self = Self::AppSignal(Default::default());
+                    match self {
+                        Self::AppSignal(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 359 => {
-                    value.nothing()?;
-                    Self::LockRead
+                    *self = Self::LockRead;
+                    Slot::Nothing
                 }
-                360 => Self::LockNow(value.message()?),
+                360 => {
+                    *self = Self::LockNow(Default::default());
+                    match self {
+                        Self::LockNow(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 361 => {
-                    value.nothing()?;
-                    Self::LockOpen
+                    *self = Self::LockOpen;
+                    Slot::Nothing
                 }
                 362 => {
-                    value.nothing()?;
-                    Self::DolphinRead
+                    *self = Self::DolphinRead;
+                    Slot::Nothing
                 }
-                363 => Self::DolphinSet(value.message()?),
+                363 => {
+                    *self = Self::DolphinSet(Default::default());
+                    match self {
+                        Self::DolphinSet(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 364 => {
-                    value.nothing()?;
-                    Self::DolphinGoUp
+                    *self = Self::DolphinGoUp;
+                    Slot::Nothing
                 }
                 365 => {
-                    value.nothing()?;
-                    Self::NoticeList
+                    *self = Self::NoticeList;
+                    Slot::Nothing
                 }
-                366 => Self::CrashList(value.message()?),
-                367 => Self::CrashRead(value.message()?),
-                368 => Self::CrashDelete(value.message()?),
-                380 => Self::InfraredFacts(value.message()?),
-                381 => Self::InfraredSend(value.message()?),
-                382 => Self::InfraredTry(value.message()?),
-                383 => Self::InfraredListen(value.message()?),
-                384 => Self::InfraredSave(value.message()?),
-                385 => Self::InfraredEdit(value.message()?),
-                386 => Self::InfraredLibraries(value.message()?),
-                420 => Self::NfcUndo(value.message()?),
+                366 => {
+                    *self = Self::CrashList(Default::default());
+                    match self {
+                        Self::CrashList(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                367 => {
+                    *self = Self::CrashRead(Default::default());
+                    match self {
+                        Self::CrashRead(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                368 => {
+                    *self = Self::CrashDelete(Default::default());
+                    match self {
+                        Self::CrashDelete(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                380 => {
+                    *self = Self::InfraredFacts(Default::default());
+                    match self {
+                        Self::InfraredFacts(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                381 => {
+                    *self = Self::InfraredSend(Default::default());
+                    match self {
+                        Self::InfraredSend(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                382 => {
+                    *self = Self::InfraredTry(Default::default());
+                    match self {
+                        Self::InfraredTry(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                383 => {
+                    *self = Self::InfraredListen(Default::default());
+                    match self {
+                        Self::InfraredListen(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                384 => {
+                    *self = Self::InfraredSave(Default::default());
+                    match self {
+                        Self::InfraredSave(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                385 => {
+                    *self = Self::InfraredEdit(Default::default());
+                    match self {
+                        Self::InfraredEdit(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                386 => {
+                    *self = Self::InfraredLibraries(Default::default());
+                    match self {
+                        Self::InfraredLibraries(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                420 => {
+                    *self = Self::NfcUndo(Default::default());
+                    match self {
+                        Self::NfcUndo(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 421 => {
-                    value.nothing()?;
-                    Self::NfcKinds
+                    *self = Self::NfcKinds;
+                    Slot::Nothing
                 }
-                422 => Self::NfcEdit(value.message()?),
+                422 => {
+                    *self = Self::NfcEdit(Default::default());
+                    match self {
+                        Self::NfcEdit(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
                 423 => {
-                    value.nothing()?;
-                    Self::NfcLog
+                    *self = Self::NfcLog;
+                    Slot::Nothing
                 }
-                424 => Self::NfcOpen(value.message()?),
-                425 => Self::NfcListen(value.message()?),
-                426 => Self::NfcScan(value.message()?),
-                427 => Self::NfcSend(value.message()?),
-                428 => Self::PageRead(value.message()?),
-                429 => Self::PageWrite(value.message()?),
-                _ => return Ok(()),
-            };
-            Ok(())
+                424 => {
+                    *self = Self::NfcOpen(Default::default());
+                    match self {
+                        Self::NfcOpen(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                425 => {
+                    *self = Self::NfcListen(Default::default());
+                    match self {
+                        Self::NfcListen(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                426 => {
+                    *self = Self::NfcScan(Default::default());
+                    match self {
+                        Self::NfcScan(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                427 => {
+                    *self = Self::NfcSend(Default::default());
+                    match self {
+                        Self::NfcSend(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                428 => {
+                    *self = Self::PageRead(Default::default());
+                    match self {
+                        Self::PageRead(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                429 => {
+                    *self = Self::PageWrite(Default::default());
+                    match self {
+                        Self::PageWrite(message) => Slot::Message(message),
+                        _ => Slot::Unknown,
+                    }
+                }
+                _ => Slot::Unknown,
+            }
         }
     }
 
@@ -11466,13 +12383,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for Hello<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.program = value.text(32)?,
-                2 => self.token = value.bytes(16)?,
-                _ => {}
+                1 => Slot::Text(&mut self.program, 32),
+                2 => Slot::Bytes(&mut self.token, 16),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -11507,13 +12423,12 @@ pub mod oxi {
     }
 
     impl<'a> Read<'a> for Pair<'a> {
-        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.program = value.text(32)?,
-                2 => self.code = value.uint32()?,
-                _ => {}
+                1 => Slot::Text(&mut self.program, 32),
+                2 => Slot::Uint32(&mut self.code),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -11626,13 +12541,12 @@ pub mod oxi {
         pub job: u32,
     }
 
-    impl Read<'_> for JobGet {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for JobGet {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.job = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.job),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -11642,13 +12556,12 @@ pub mod oxi {
         pub job: u32,
     }
 
-    impl Read<'_> for JobStop {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for JobStop {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.job = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.job),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -11719,13 +12632,12 @@ pub mod oxi {
         pub after: u32,
     }
 
-    impl Read<'_> for EventsFollow {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for EventsFollow {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.after = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.after),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
@@ -11748,13 +12660,12 @@ pub mod oxi {
         pub before: u32,
     }
 
-    impl Read<'_> for HistoryRead {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl<'a> Read<'a> for HistoryRead {
+        fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             match number {
-                1 => self.before = value.uint32()?,
-                _ => {}
+                1 => Slot::Uint32(&mut self.before),
+                _ => Slot::Unknown,
             }
-            Ok(())
         }
     }
 
