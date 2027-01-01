@@ -10,7 +10,7 @@ use core::{
 use oxiflipper_edges::Slot;
 use oxiflipper_ibutton::{Chip, Told};
 use oxiflipper_kit::{By, Pin, Refusal};
-use oxiflipper_ports::{Card, Clock, Coil, Contact};
+use oxiflipper_ports::{Clock, Coil, Contact};
 
 pub trait Host {
     /// The antenna, the contact, and the timers that both need, until it is dropped. Then all of it is at rest. A chip on
@@ -23,9 +23,6 @@ pub trait Host {
     type Chip: Served;
 
     fn clock(&self) -> &dyn Clock;
-
-    /// A desk of its own.
-    fn card(&self) -> &dyn Card;
 
     /// None while somebody else has it, or waits for it.
     fn try_bench(&self) -> Option<Self::Bench>;

@@ -33,7 +33,7 @@ loop.run();"
     )
 }
 
-fn begun<'r>(room: &'r Room, source: &str) -> Stage<'r> {
+fn begun(room: &'static Room, source: &str) -> Stage {
     let mut stage = Stage::new(room, &[(ON_CARD, source.as_bytes()), ("ours.fxbm", &PICTURE)]);
     stage.run.look = 0;
     stage.begin(true);
@@ -86,7 +86,7 @@ impl Dots {
 
 fn drawn(children: &str) -> Dots {
     let room = room();
-    let stage = begun(&room, &with(&format!("require('gui/widget').makeWith({{}}, [{children}])"), ""));
+    let stage = begun(room, &with(&format!("require('gui/widget').makeWith({{}}, [{children}])"), ""));
     Dots::of(&stage)
 }
 
@@ -141,7 +141,7 @@ fn a_script_writes_big_numbers_and_texts_of_many_lines() {
 fn a_long_text_scrolls_inside_of_its_place() {
     let text = "{ element: 'text_scroll', x: 10, y: 5, w: 40, h: 20, text: 'I\\nII\\nIII\\nIIII' }";
     let room = room();
-    let mut stage = begun(&room, &with(&format!("require('gui/widget').makeWith({{}}, [{text}])"), ""));
+    let mut stage = begun(room, &with(&format!("require('gui/widget').makeWith({{}}, [{text}])"), ""));
     let first = Dots::of(&stage);
     stage.act(Act::Key(Key::Down, Press::Down));
     let next = Dots::of(&stage);
@@ -158,7 +158,7 @@ fn the_keys_of_a_drawing_have_their_words_and_say_when_they_are_used() {
         { element: 'button', button: 'right', text: 'Yes' }]";
     let room = room();
     let source = with(&format!("require('gui/widget').makeWith({{}}, {buttons})"), "view.button");
-    let mut stage = begun(&room, &source);
+    let mut stage = begun(room, &source);
     let dots = Dots::of(&stage);
     let [left, right, top, bottom] = dots.edges(0..64);
     assert_eq!((left, right, bottom), (0, 127, 63));
@@ -191,7 +191,7 @@ fn a_panel_has_its_things_where_they_belong_and_tells_all_of_a_key() {
         { type: 'button', x: 10, y: 100, matrixX: 0, matrixY: 1, icon: ours, iconSelected: icons.getBuiltin('js_script_10px') },
     ])";
     let room = room();
-    let mut stage = begun(&room, &with(panel, "view.input"));
+    let mut stage = begun(room, &with(panel, "view.input"));
     let dots = Dots::of(&stage);
     // A label stands on its y.
     let wide = |weight: Weight| 3 + weight.width("HOH") as usize;
@@ -219,7 +219,7 @@ fn a_panel_has_its_things_where_they_belong_and_tells_all_of_a_key() {
 fn a_script_hears_which_entry_which_value_and_which_answer() {
     let room = room();
     let menu = "require('gui/menu').makeWith({}, [{ icon: ours, label: 'One' }, { icon: ours, label: 'Two' }])";
-    let mut stage = begun(&room, &with(menu, "view.chosen"));
+    let mut stage = begun(room, &with(menu, "view.chosen"));
     assert_eq!(stage.shows().1, &Screen::List(ListOf::Menu, 2));
     stage.act(Act::Row(1, Press::Tap));
     assert_eq!(printed(&mut stage), "1");
@@ -227,7 +227,7 @@ fn a_script_hears_which_entry_which_value_and_which_answer() {
     let list = "require('gui/vi_list').makeWith({}, [
         { label: 'Lamp', variants: ['Off', 'On'] }, { label: 'Color', variants: ['Red', 'Green', 'Blue'], defaultSelected: 2 }])";
     let room = stage::room();
-    let mut stage = begun(&room, &with(list, "view.valueUpdate"));
+    let mut stage = begun(room, &with(list, "view.valueUpdate"));
     let row = |stage: &Stage| (stage.rows()[1].value.as_str().to_owned(), stage.rows()[1].at);
     assert_eq!(row(&stage), ("Blue".into(), 2));
     stage.act(Act::Value(1, 0));
@@ -236,7 +236,7 @@ fn a_script_hears_which_entry_which_value_and_which_answer() {
 
     let dialog = "require('gui/dialog').makeWith({ header: 'Lamp', text: 'Is it on?', left: 'No', center: 'Help', right: 'Yes' })";
     let room = stage::room();
-    let mut stage = begun(&room, &with(dialog, "view.input"));
+    let mut stage = begun(room, &with(dialog, "view.input"));
     assert_eq!(stage.shows().1, &Screen::Question(["No", "Help", "Yes"].map(Text::of)));
     stage.act(Act::Answer(Side::Right));
     assert_eq!(printed(&mut stage), "\"right\"");
@@ -247,7 +247,7 @@ fn a_text_can_begin_at_its_end_and_a_keyboard_can_keep_to_names_of_files() {
     let room = room();
     let page = |more: &str| {
         let source = with(&format!("require('gui/text_box').makeWith({{ text: 'First\\nLast'{more} }})"), "");
-        let mut stage = Stage::new(&room, &[(ON_CARD, source.as_bytes()), ("ours.fxbm", &PICTURE)]);
+        let mut stage = Stage::new(room, &[(ON_CARD, source.as_bytes()), ("ours.fxbm", &PICTURE)]);
         stage.begin(true);
         let Screen::Page { at_end, .. } = *stage.shows().1 else { panic!("it is no page") };
         assert_eq!(stage.text().0, "First\nLast");
@@ -258,7 +258,7 @@ fn a_text_can_begin_at_its_end_and_a_keyboard_can_keep_to_names_of_files() {
     assert_eq!([page(""), page(", focus: 'start'"), page(", focus: 'end'")], [false, false, true]);
 
     let room = stage::room();
-    let stage = begun(&room, &with("require('gui/text_input').makeWith({ illegalSymbols: false })", ""));
+    let stage = begun(room, &with("require('gui/text_input').makeWith({ illegalSymbols: false })", ""));
     assert!(matches!(stage.shows().1, Screen::Text { is_free: false, .. }));
 }
 
@@ -275,7 +275,7 @@ view.resetChildren();
 delay(100);
 view.setChildren(['Garage']);
 delay(100);";
-    let mut stage = Stage::new(&room, &[(ON_CARD, source.as_bytes())]);
+    let mut stage = Stage::new(room, &[(ON_CARD, source.as_bytes())]);
     stage.run.look = 0;
     let mut seen = Vec::new();
     stage.begin(true);
@@ -300,7 +300,7 @@ print('Behind');
 delay(100);
 gui.viewDispatcher.sendTo('front');
 delay(100);";
-    let mut stage = begun(&room, source);
+    let mut stage = begun(room, source);
     let shown: Vec<&Screen> = stage
         .found
         .iter()
@@ -331,7 +331,7 @@ print(queue.send('e'));";
 #[test]
 fn a_file_that_nobody_picked_is_undefined() {
     let room = room();
-    let mut stage = begun(&room, "print(require('gui/file_picker').pickFile('/ext', '*'));");
+    let mut stage = begun(room, "print(require('gui/file_picker').pickFile('/ext', '*'));");
     stage.act(Act::Picked(false));
     stage.does(Work::Printed { from: END });
     assert_eq!(stage.text().0, "undefined");

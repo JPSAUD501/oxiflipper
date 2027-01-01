@@ -20,7 +20,7 @@ mod stage;
 const ON_CARD: &str = "apps/Scripts/x.js";
 
 /// Begins a script whose page says all that it does.
-fn begun<'r>(room: &'r stage::Room, script: &[u8]) -> Stage<'r> {
+fn begun(room: &'static stage::Room, script: &[u8]) -> Stage {
     let mut stage = Stage::new(room, &[(ON_CARD, script)]);
     stage.run.uses = Uses::ALL;
     stage.begin(true);
@@ -29,7 +29,7 @@ fn begun<'r>(room: &'r stage::Room, script: &[u8]) -> Stage<'r> {
 
 /// Runs a script to its end, and gives what it printed and what was wrong.
 #[track_caller]
-fn outcome(room: &stage::Room, script: &str) -> (String, Option<(Fault, String)>) {
+fn outcome(room: &'static stage::Room, script: &str) -> (String, Option<(Fault, String)>) {
     let mut stage = Stage::new(room, &[(ON_CARD, script.as_bytes())]);
     stage.run.uses = Uses::ALL;
     let (text, wrong) = stage.ends();
@@ -46,7 +46,7 @@ fn the_example_of_the_pins_blinks_fades_and_measures_when_the_button_goes_down()
     let room = room();
     let pins = &room.device.header.pins;
     pins.set_volts(165);
-    let mut stage = begun(&room, &example("gpio.js"));
+    let mut stage = begun(room, &example("gpio.js"));
     stage.wait(1000);
     assert_eq!(pins.drives(Pin::C3), Some(Drives::High));
     // The hundredth turn of the other timer.
@@ -76,7 +76,7 @@ fn the_example_of_the_pins_blinks_fades_and_measures_when_the_button_goes_down()
 fn a_pin_does_what_it_was_told_to_be() {
     let room = room();
     let (text, wrong) = outcome(
-        &room,
+        room,
         r#"
         let gpio = require("gpio");
         let pin = gpio.get("PB2");
@@ -115,7 +115,7 @@ fn every_edge_of_a_pin_is_heard_with_where_it_went() {
         loop.subscribe(pin.interrupt(), (_, level) => { print(level); });
         loop.run();
     "#;
-    let mut stage = begun(&room, script.as_bytes());
+    let mut stage = begun(room, script.as_bytes());
     let pins = &room.device.header.pins;
     pins.hold(Pin::C1, Some(true));
     pins.hold(Pin::C1, Some(false));
@@ -129,12 +129,12 @@ fn who_has_the_pins_is_named() {
     let room = room();
     let script = r#"require("gpio").get(7).init({ direction: "out" });"#;
     room.device.header.pins.use_by(board());
-    assert_eq!(outcome(&room, script).1, Some((Refusal::TakenBy.fault(), "Wi-Fi board".into())));
+    assert_eq!(outcome(room, script).1, Some((Refusal::TakenBy.fault(), "Wi-Fi board".into())));
 }
 
 #[test]
 fn a_pin_that_a_script_cannot_have_is_an_error() {
-    let wrong = |pin: &str| outcome(&room(), &format!("require(\"gpio\").get({pin});")).1.map(|wrong| wrong.0);
+    let wrong = |pin: &str| outcome(room(), &format!("require(\"gpio\").get({pin});")).1.map(|wrong| wrong.0);
     // One that is not there, one of 5 V, the two of a debugger, and what is no pin at all.
     for pin in ["\"PZ9\"", "1", "10", "\"PA13\"", "\"PA14\"", "{}"] {
         assert_eq!(wrong(pin), Some(Fault::BadArgument(0)), "{pin}");
@@ -144,7 +144,7 @@ fn a_pin_that_a_script_cannot_have_is_an_error() {
 #[test]
 fn a_script_whose_page_does_not_name_the_pins_does_not_get_them() {
     let room = room();
-    let mut stage = Stage::new(&room, &[(ON_CARD, br#"require("gpio").get(7).init({ direction: "out" });"#)]);
+    let mut stage = Stage::new(room, &[(ON_CARD, br#"require("gpio").get(7).init({ direction: "out" });"#)]);
     let (_, wrong) = stage.ends();
     assert_eq!(wrong.map(|wrong| wrong.why), Some(Refusal::Unsaid.fault()));
 }
@@ -153,7 +153,7 @@ fn a_script_whose_page_does_not_name_the_pins_does_not_get_them() {
 fn the_examples_of_the_serial_port_give_back_what_they_hear() {
     for (name, parity) in [("uart_echo.js", Parity::None), ("uart_echo_8e1.js", Parity::Even)] {
         let room = room();
-        let mut stage = begun(&room, &example(name));
+        let mut stage = begun(room, &example(name));
         let ear = &room.device.header.ear;
         let line = ear.line().expect("it has the port");
         assert_eq!((line.uart, line.speed), (Uart::First, 230_400));
@@ -172,7 +172,7 @@ fn the_examples_of_the_serial_port_give_back_what_they_hear() {
 #[test]
 fn the_example_that_asks_a_router_finds_its_key() {
     let room = room();
-    let mut stage = begun(&room, &example("bad_uart.js"));
+    let mut stage = begun(room, &example("bad_uart.js"));
     let ear = &room.device.header.ear;
     assert_eq!(ear.line().map(|line| line.uart), Some(Uart::Second));
     assert_eq!(ear.sent(), b"\n");
@@ -206,7 +206,7 @@ fn what_a_serial_port_hears_is_read_in_every_way() {
         loop.run();
         serial.setup("lpuart", 9600, { stopBits: "0.5" });
     "#;
-    let mut stage = begun(&room, script.as_bytes());
+    let mut stage = begun(room, script.as_bytes());
     let ear = &room.device.header.ear;
     stage.wait(100);
     assert_eq!(ear.sent(), b"ok !\x01\x02\x03\x04");
@@ -222,7 +222,7 @@ fn what_a_serial_port_hears_is_read_in_every_way() {
 
 #[test]
 fn a_serial_port_says_what_is_wrong_with_its_setup() {
-    let wrong = |script: &str| outcome(&room(), script).1.map(|wrong| wrong.0);
+    let wrong = |script: &str| outcome(room(), script).1.map(|wrong| wrong.0);
     assert_eq!(wrong(r#"require("serial").readAny();"#), Some(Refusal::NotSetUp.fault()));
     let twice = r#"let serial = require("serial"); serial.setup("usart", 9600); serial.setup("usart", 9600);"#;
     assert_eq!(wrong(twice), Some(Refusal::SetUp.fault()));
@@ -234,7 +234,7 @@ fn a_serial_port_says_what_is_wrong_with_its_setup() {
 fn a_serial_port_that_is_taken_away_is_an_error_for_who_reads() {
     let room = room();
     let script = r#"let serial = require("serial"); serial.setup("usart", 9600); serial.readAny();"#;
-    let mut stage = begun(&room, script.as_bytes());
+    let mut stage = begun(room, script.as_bytes());
     room.device.header.ear.take_away(board());
     stage.wait(100);
     let wrong = stage.found.iter().find_map(|found| match found {
@@ -248,7 +248,7 @@ fn a_serial_port_that_is_taken_away_is_an_error_for_who_reads() {
 fn the_example_of_i2c_finds_a_memory_writes_to_it_and_reads_it_back() {
     let room = room();
     room.device.header.wires.plug(0x50, vec![0; 4096]);
-    let (text, wrong) = outcome(&room, &String::from_utf8(example("i2c.js")).expect("it is a text"));
+    let (text, wrong) = outcome(room, &String::from_utf8(example("i2c.js")).expect("it is a text"));
     assert_eq!(wrong, None);
     let read = "Read bytes: 3\ndata[0] = 42\ndata[1] = 43\ndata[2] = 44\nRead bytes: 2\ndata[0] = 45\ndata[1] = 46";
     assert_eq!(text, format!("I2C device found at address: a0\n{read}"));
@@ -263,7 +263,7 @@ fn a_chip_that_is_not_there_is_no_error() {
         print(i2c.isDeviceReady(0xa0), i2c.isDeviceReady(0xa1), i2c.write(0xa0, [1]), i2c.read(0xa0, 2));
         i2c.read(0xa0, 257);
     "#;
-    let (text, wrong) = outcome(&room, script);
+    let (text, wrong) = outcome(room, script);
     assert_eq!(text, "false false false undefined");
     assert_eq!(wrong, Some((Fault::BadArgument(1), String::new())));
     assert!(room.device.header.is_free());
@@ -271,7 +271,7 @@ fn a_chip_that_is_not_there_is_no_error() {
 
 #[test]
 fn i2c_says_which_argument_it_cannot_use() {
-    let wrong = |call: &str| outcome(&room(), &format!("require(\"i2c\").{call};")).1.map(|wrong| wrong.0);
+    let wrong = |call: &str| outcome(room(), &format!("require(\"i2c\").{call};")).1.map(|wrong| wrong.0);
     for (call, at) in [
         ("write(0xa0, [])", 1),
         ("write(0xa0, [1, 256])", 1),
@@ -318,7 +318,7 @@ fn the_example_of_the_keyboard_types_on_a_computer() {
     room.device.card.put("badusb/assets/layouts/en-US.kl", &std::fs::read(layout_file("en-US")).expect("it is there"));
     let keyboard = &room.device.keyboard;
     keyboard.connect();
-    let mut stage = begun(&room, &example("badusb_demo.js"));
+    let mut stage = begun(room, &example("badusb_demo.js"));
     let usb =
         UsbIdentity { vendor: 0xaaaa, product: 0xbbbb, manufacturer: Name::new("Flipper"), name: Name::new("Zero") };
     assert_eq!(keyboard.me(), Some(Me::Cable(usb)));
@@ -348,7 +348,7 @@ fn keys_have_the_places_of_the_layout_and_stay_down_until_they_are_let_go() {
     room.device.card.put("fr.kl", &std::fs::read(layout_file("fr-FR")).expect("it is there"));
     room.device.keyboard.connect();
     let (_, wrong) = outcome(
-        &room,
+        room,
         r#"
         let badusb = require("badusb");
         badusb.setup({ layoutPath: "/ext/fr.kl" });
@@ -428,7 +428,7 @@ fn every_name_of_a_key_is_the_key_that_it_says() {
     let script = format!(
         "let badusb = require(\"badusb\"); badusb.setup(); for (const name of \"{all}\".split(\" \")) badusb.press(name);"
     );
-    assert_eq!(outcome(&room, &script).1, None);
+    assert_eq!(outcome(room, &script).1, None);
     let reports = room.device.keyboard.take();
     let pressed = reports.iter().filter_map(|report| match report {
         Report::Keyboard(all) if *all != Default::default() => {
@@ -453,7 +453,7 @@ fn a_mouse_goes_as_far_as_it_is_told() {
         badusb.media("VOLUME_UP");
         badusb.media("LOUDER");
     "#;
-    assert_eq!(outcome(&room, script).1, Some((Fault::BadArgument(0), String::new())));
+    assert_eq!(outcome(room, script).1, Some((Fault::BadArgument(0), String::new())));
     let mouse = |buttons, x, y, wheel| Report::Mouse(Mouse { buttons, x, y, wheel });
     let none = Buttons::NONE;
     let reports = room.device.keyboard.take();
@@ -470,7 +470,7 @@ fn a_text_goes_on_after_a_pause_with_the_letter_where_it_was() {
     keyboard.connect();
     keyboard.set_lamps(Lamps { num_lock: true, ..Lamps::default() });
     let script = r#"let badusb = require("badusb"); badusb.setup(); badusb.println("abcd", 100); print("done");"#;
-    let mut stage = begun(&room, script.as_bytes());
+    let mut stage = begun(room, script.as_bytes());
     stage.wait(150);
     stage.pause();
     assert!(!keyboard.is_typing());
@@ -483,7 +483,7 @@ fn a_text_goes_on_after_a_pause_with_the_letter_where_it_was() {
 
 #[test]
 fn a_keyboard_that_is_not_set_up_types_nothing() {
-    let wrong = |script: &str| outcome(&room(), script).1;
+    let wrong = |script: &str| outcome(room(), script).1;
     let not_yet = Some((Refusal::NotSetUp.fault(), String::new()));
     assert_eq!(wrong(r#"require("badusb").print("a");"#), not_yet);
     assert_eq!(wrong(r#"require("badusb").quit();"#), not_yet);
@@ -515,7 +515,7 @@ fn a_beacon_is_what_the_script_says_and_rests_with_it() {
         beacon.start();
         beacon.start();
     "#;
-    let mut stage = begun(&room, script.as_bytes());
+    let mut stage = begun(room, script.as_bytes());
     let sent = || room.device.beacons.sent();
     let first = sent().expect("it goes out");
     assert_eq!((first.address, first.kind), (Address([1, 2, 3, 4, 5, 6]), AddressKind::Public));
@@ -547,7 +547,7 @@ fn a_beacon_that_is_kept_goes_on_until_the_person_stops_it() {
         beacon.keepAlive(true);
         beacon.start();
     "#;
-    let mut stage = begun(&room, script.as_bytes());
+    let mut stage = begun(room, script.as_bytes());
     stage.wait(3 * 60 * 60 * 1000);
     let sent = room.device.beacons.sent().expect("it goes on");
     assert_eq!((sent.pace, sent.power.step()), (Pace { least: 80, most: 240 }, 25));
@@ -557,7 +557,7 @@ fn a_beacon_that_is_kept_goes_on_until_the_person_stops_it() {
 
 #[test]
 fn a_beacon_says_what_is_wrong_with_it() {
-    let wrong = |script: &str| outcome(&room(), &format!("let beacon = require(\"blebeacon\"); {script}")).1;
+    let wrong = |script: &str| outcome(room(), &format!("let beacon = require(\"blebeacon\"); {script}")).1;
     let of = |refusal: Refusal| Some((refusal.fault(), String::new()));
     assert_eq!(wrong("beacon.start();"), of(Refusal::NotSetUp));
     assert_eq!(wrong("beacon.stop();"), of(Refusal::IsOff));
@@ -573,7 +573,7 @@ fn a_beacon_says_what_is_wrong_with_it() {
         beacon.setData(Uint8Array([2, 1, 6]));
         beacon.start();
     "#;
-    assert_eq!(outcome(&room, script).1, of(Refusal::NoBluetooth));
+    assert_eq!(outcome(room, script).1, of(Refusal::NoBluetooth));
 }
 
 const IMAGE: &str = "apps_data/mass_storage/128MB.img";
@@ -587,7 +587,7 @@ fn drive() -> String {
 #[test]
 fn the_example_of_the_drive_makes_an_image_and_takes_it_away_once_it_was_ejected() {
     let room = room();
-    let mut stage = begun(&room, drive().as_bytes());
+    let mut stage = begun(room, drive().as_bytes());
     stage.wait(3000);
     let disk = &room.device.disk;
     assert_eq!(disk.lent(), Some((IMAGE.to_owned(), false)));
@@ -619,7 +619,7 @@ fn a_drive_is_away_while_its_script_is_paused_and_says_when_it_is_ejected() {
         disk.stop();
         disk.wasEjected();
     "#;
-    let mut stage = begun(&room, script.as_bytes());
+    let mut stage = begun(room, script.as_bytes());
     let disk = &room.device.disk;
     assert!(disk.lent().is_some());
     stage.pause();
@@ -639,24 +639,24 @@ fn a_drive_is_away_while_its_script_is_paused_and_says_when_it_is_ejected() {
 
 #[test]
 fn a_drive_says_what_is_in_its_way() {
-    let wrong = |room: &stage::Room, script: &str| {
+    let wrong = |room: &'static stage::Room, script: &str| {
         outcome(room, &format!("let disk = require(\"usbdisk\"); {script}")).1.expect("it is wrong")
     };
     let about = |refusal: Refusal, about: &str| (refusal.fault(), about.to_owned());
     let room = room();
     room.device.card.put("a.img", &[0; 4096]);
-    assert_eq!(wrong(&room, "disk.createImage(\"/ext/a.img\", 65536);"), about(Refusal::Exists, "/ext/a.img"));
+    assert_eq!(wrong(room, "disk.createImage(\"/ext/a.img\", 65536);"), about(Refusal::Exists, "/ext/a.img"));
     assert_eq!(room.device.card.file("a.img").expect("it stays").len(), 4096);
-    assert_eq!(wrong(&room, "disk.createImage(\"/ext/b.img\", 511);").0, Fault::BadArgument(1));
+    assert_eq!(wrong(room, "disk.createImage(\"/ext/b.img\", 511);").0, Fault::BadArgument(1));
     assert!(matches!(
-        wrong(&room, "disk.createImage(\"/ext/b.img\", \"512\");").0,
+        wrong(room, "disk.createImage(\"/ext/b.img\", \"512\");").0,
         Fault::WrongArgument { index: 1, .. }
     ));
     assert_eq!(room.device.card.file("b.img"), None);
-    assert!(matches!(wrong(&room, "disk.start(5);").0, Fault::WrongArgument { index: 0, .. }));
-    assert_eq!(wrong(&room, "disk.start(\"/ext/b.img\");"), about(Refusal::Unopened, "/ext/b.img"));
+    assert!(matches!(wrong(room, "disk.start(5);").0, Fault::WrongArgument { index: 0, .. }));
+    assert_eq!(wrong(room, "disk.start(\"/ext/b.img\");"), about(Refusal::Unopened, "/ext/b.img"));
     let twice = "disk.start(\"/ext/a.img\"); disk.start(\"/ext/a.img\");";
-    assert_eq!(wrong(&room, twice), about(Refusal::IsOn, ""));
+    assert_eq!(wrong(room, twice), about(Refusal::IsOn, ""));
     room.device.disk.set_user(Some("qFlipper"));
-    assert_eq!(wrong(&room, "disk.start(\"/ext/a.img\");"), about(Refusal::TakenBy, "qFlipper"));
+    assert_eq!(wrong(room, "disk.start(\"/ext/a.img\");"), about(Refusal::TakenBy, "qFlipper"));
 }

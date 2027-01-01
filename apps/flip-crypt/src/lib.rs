@@ -34,8 +34,8 @@ use oxiflipper_design::{
     Touch, View, cut, leap, step, within,
 };
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Both, CardId, Change, Ending, Group as Kind, Language, License, News, Origin, Over, Part,
-    Refusal, Right, Rights, Role, Scene, Shipped, Trouble, With, file_named,
+    About, Answer, App, Ask, Both, Change, Ending, Group as Kind, Language, License, News, Origin, Over, Part, Refusal,
+    Right, Rights, Scene, Shipped, Trouble, With, be_ntag, file_named,
 };
 use oxiflipper_qr::{LAST, Level, Mode};
 use parts::{end, parts};
@@ -422,8 +422,7 @@ impl FlipCrypt {
         // The number of NXP comes first, and then any. A tag that looks new each time is read each time.
         let random: [u8; 6] = core::array::from_fn(|_| with.random.below(256) as u8);
         let [a, b, c, d, e, f] = random;
-        let begun = CardId::new(&[4, a, b, c, d, e, f]).ok_or(Refusal::NotPossible);
-        match begun.and_then(|id| with.hardware.nfc().be(Role::Ntag { id, memory: memory.as_slice() })) {
+        match be_ntag(with.hardware.nfc(), [4, a, b, c, d, e, f], memory.as_slice()) {
             Ok(()) => self.open_screen(Screen::Tag { job }),
             Err(refusal) => self.fail(Problem::Tag(refusal), After::Options(job)),
         }

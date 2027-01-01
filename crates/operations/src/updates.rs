@@ -13,6 +13,8 @@ use oxiflipper_device::Path;
 use oxiflipper_device::updates::{Run, UpdateCommands, Updates, Work};
 use oxiflipper_packages::{Against, Agreed, OnCard, Place, Ports, Weighed, Yes, hand_over, weigh};
 use oxiflipper_ports::{Clock, Permit, WakerSlot};
+use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_ui::card_code;
 use oxiflipper_update::{Files as _, Reason, Workspace, restore_settings, save_settings};
 use oxiflipper_updating::Reader;
 
@@ -147,7 +149,7 @@ impl UpdateDrivers<'_> {
     async fn check(&mut self, place: &Place) -> Result<(Weighed, Agreed, Agreement), &'static str> {
         let Self { device, offers, space } = self;
         let weighed = weigh(&mut OnCard::new(device.card, None), *device, place, space).await;
-        let weighed = weighed.map_err(|_| "The package cannot be read")?;
+        let weighed = weighed.map_err(|error| unread(card_code(error)))?;
         let Against { has_other_options, is_unsigned, .. } = weighed.against;
         let agreed = Agreed { other_options: has_other_options, unsigned: is_unsigned };
         if weighed.against.stops(agreed) {
@@ -268,6 +270,15 @@ const fn sentence(reason: Reason) -> &'static str {
         Reason::NotWritten | Reason::NotEqual => "The chip did not take it",
         Reason::ChipOptions => "The chip is not set up as usual",
         Reason::Unknown => "Nobody knows why",
+    }
+}
+
+/// Nobody could look at the package. One that is not good has a [`sentence`] about it.
+const fn unread(why: ProblemCode) -> &'static str {
+    match why {
+        ProblemCode::NoCard => "There is no SD card",
+        ProblemCode::NotFound => "There is no package with this name",
+        _ => sentence(Reason::CardRead),
     }
 }
 

@@ -15,7 +15,7 @@ use core::{
     alloc::Layout,
     cell::Cell,
     fmt::Write as _,
-    mem::{self, MaybeUninit},
+    mem,
     pin::pin,
     task::{Context, Poll, Waker},
 };
@@ -48,7 +48,7 @@ use oxiflipper_ui::{
     settings::{LockAfter, OpensOn, StaysLit},
     sort,
 };
-use oxiflipper_usb::{By, Gone};
+use oxiflipper_usb::{By, Gone, Serial};
 use panic_probe as _;
 
 /// The areas as the catalog has them, but only two: this one shows there once a slot of the chip can be filled.
@@ -63,6 +63,8 @@ mod areas {
 mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
+#[path = "../src/beside.rs"]
+mod beside;
 #[path = "../src/bluetooth.rs"]
 #[allow(dead_code, reason = "it has no job here")]
 mod bluetooth;
@@ -182,6 +184,7 @@ mod wait_room;
 mod watch;
 
 use arena::{Arena, Block};
+use beside::{beside, beyond};
 use board::Board;
 use bus::{Bus, Error};
 use in_flash::{InFlash, in_flash};
@@ -193,7 +196,6 @@ use ports::{clock::Ticking, key_cable::LoginKey};
 use second_core::{Mailbox, SecondCore};
 use shared::{DisplayAndCard, Shared};
 use turns::Turns;
-use usb::Serial;
 
 type System = areas::System<InFlash>;
 
@@ -281,7 +283,7 @@ async fn begin(parts: Parts) {
     let tasks = unsafe { Spawner::for_current_executor() }.await;
     let Parts { shared, card, mailbox, wires } = parts;
     let bench = bench();
-    let keeper: &card::Keeper = defmt::unwrap!(singleton!(: card::Keeper = card::keeper(card.detect, shared)));
+    let keeper = card_keeper(card, shared, &bench.arena);
     let key: &LoginKey = defmt::unwrap!(singleton!(: LoginKey = LoginKey::new()));
     let console: &Console = defmt::unwrap!(singleton!(: Console = Console(bench)));
     let Bench { users, arena, keys, numbers, asking, .. } = bench;
@@ -298,6 +300,12 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(work(bench, login)));
     tasks.spawn(defmt::unwrap!(crowd(bench)));
     tasks.spawn(defmt::unwrap!(interface(bench, keeper, console, wires)));
+}
+
+/// Apart from the first task, as in the firmware.
+#[inline(never)]
+fn card_keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena) -> &'static card::Keeper {
+    defmt::unwrap!(beyond!(card::Keeper, arena)).write(card::keeper(card.detect, shared))
 }
 
 #[inline(never)]
@@ -550,7 +558,8 @@ fn go_on(bench: &Bench, shell: &mut Shell<System>, last: &mut u32) {
         // It looks for its rows each time that it is on, and has none here.
         if let Some(work) = order.work.look::<home::Home>() {
             let is_first_start = matches!(work, home::Work::Things);
-            let found = if is_first_start { home::Found::Things(false) } else { home::Found::Count(0) };
+            let found =
+                if is_first_start { home::Found::Things(false) } else { home::Found::Row(home::Seen::Count(0)) };
             if let Some(found) = order.work.found::<home::Home>(found) {
                 shell.tell(number, Told::Found(found));
             }
@@ -570,7 +579,7 @@ fn go_on(bench: &Bench, shell: &mut Shell<System>, last: &mut u32) {
 #[inline(never)]
 #[expect(clippy::mut_from_ref, reason = "it is in a place of its own")]
 fn shell(arena: &'static Arena) -> &'static mut Shell<System> {
-    let place = defmt::unwrap!(singleton!(: MaybeUninit<Shell<System>> = MaybeUninit::uninit()));
+    let place = defmt::unwrap!(beside!(Shell<System>, arena));
     let mut settings = Settings::default();
     // The first start is over.
     settings.home.start = Number::near(i32::MAX);

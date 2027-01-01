@@ -45,13 +45,16 @@ mod pins;
 mod volts;
 
 use buses::{OnI2c, OnSpi, Serial};
-use pins::{Gather, Own, Playing, Sampling};
+use pins::{Does, Gather, Own, Playing, Sampling};
 use volts::Volts;
 
 /// How long to wait for whoever lets go of a pin. It does so at once, so one that does not is stuck.
 const PATIENCE: Duration = Duration::from_millis(500);
 /// For how long what comes is gathered, so that the app is not told of each edge and each byte apart.
 const GATHER: Duration = Duration::from_millis(5);
+
+/// Two pins share it.
+const LINE_7: Parts = Parts::line(7);
 
 /// It is somebody's who is no app and no module.
 const OTHER: Refusal = Refusal::InUse(By::Other);
@@ -103,6 +106,8 @@ struct State {
     i2c: Option<OnI2c>,
     spi: Option<OnSpi>,
     serial: [Option<Serial>; 2],
+    /// For what is asked now, until that has it: a bus, a pin to measure, or the line of a pin.
+    lent: Option<Loan>,
     volts: Volts,
     /// After all that can have something of it.
     bench: Option<HeldBench>,
@@ -118,6 +123,14 @@ struct State {
     turn: usize,
     /// The start of the clock that the app gets.
     start: Moment,
+}
+
+/// What an app has to be lent before something can be done. Until then these pins of it are at rest, as [`Does::Nothing`].
+#[derive(Default)]
+struct Needs {
+    /// See [`bit`].
+    pins: u16,
+    more: Option<Parts>,
 }
 
 const PARTS: [Part; 5] = [Part::Pins, Part::I2c, Part::Spi, Part::Serial, Part::Power];
@@ -188,6 +201,82 @@ impl AppWires {
         }
     }
 
+    /// Lends what is missing for this. It is the only thing that most of what an app asks for has to wait for.
+    async fn get_ready(&self, wired: &Wired<'_>) -> Result<(), Refusal> {
+        let mut needs = self.with(|state| state.needs(wired))?;
+        while let Some(pin) = first(&mut needs.pins) {
+            let loan = self.lend(pins::parts(self::wired(pin))).await?;
+            self.with(|state| state.pins[pin as usize] = Some(Own { does: Does::Nothing, loan }));
+        }
+        if let Some(parts) = needs.more {
+            let lent = self.lend(parts).await;
+            // A pin is heard without its line too.
+            let lent = if parts == LINE_7 { lent.ok() } else { Some(lent?) };
+            self.with(|state| state.lent = lent);
+        }
+        Ok(())
+    }
+
+    async fn answer(&self, wired: Wired<'_>, words: &mut Words, to: &mut Writer<'_>) -> Result<(), Refusal> {
+        self.get_ready(&wired).await?;
+        match wired {
+            Wired::Ask { pin, low, .. } => {
+                self.with(|state| self.pull_low(state, pin))?;
+                pins::rest(low).await;
+            }
+            Wired::Millivolts(pin) => return self.millivolts(pin).await.map(|millivolts| to.put(millivolts)),
+            Wired::Sample { pins, rate } => return self.sample(pins, rate).await,
+            Wired::Wave { pin, frequency, duty } => {
+                return self.wave(pin, frequency, duty).await.map(|frequency| to.put(frequency));
+            }
+            Wired::Shift { clock, speed, steps } => return self.shift(clock, speed, steps, to).await,
+            Wired::I2c { address, steps } => return self.talk(address, steps.as_slice(), words, to).await,
+            Wired::Spi { write, read, goes_on } => return self.exchange(write, Some(read), goes_on, words, to).await,
+            Wired::Transfer { bytes, goes_on } => return self.exchange(bytes, None, goes_on, words, to).await,
+            Wired::PowerOn => return self.power_on().await,
+            _ => {}
+        }
+        self.with(|state| self.at_once(state, wired, to))
+    }
+
+    /// Does what has all that it needs.
+    fn at_once(&self, state: &mut State, wired: Wired<'_>, to: &mut Writer<'_>) -> Result<(), Refusal> {
+        match wired {
+            Wired::Watch { pin, pull } => self.listen(state, pin, pull, None),
+            Wired::Listen { pin, pull, silence } => self.listen(state, pin, pull, Some(silence)),
+            Wired::Ask { pin, silence, .. } => self.hear_answer(state, pin, silence),
+            Wired::Level(pin) => state.level(pin).map(|level| to.put(level)),
+            Wired::Drive { pin, how, level } => self.drive(state, pin, how, on_chip(level)),
+            Wired::Set(pin, level) => state.set(pin, on_chip(level)),
+            Wired::Oppose(pin, other) => state.oppose(pin, other),
+            Wired::Pulses { pin, pulses, lasts, goes_on } => self.pulses(state, pin, pulses, lasts, goes_on),
+            Wired::Bits { pin, shape, bytes, goes_on } => self.bits(state, pin, shape, bytes, goes_on),
+            Wired::Release(pin) => {
+                state.release(pin);
+                Ok(())
+            }
+            Wired::OpenI2c { speed } => state.open_i2c(speed),
+            Wired::Overhear => state.overhear(),
+            Wired::OpenSpi(settings) => self.open_spi(state, settings),
+            Wired::OpenSerial(port, ways, settings) => self.open_serial(state, port, ways, settings),
+            Wired::Write(port, bytes) => state.write(port, bytes).map(|count| to.put(count)),
+            Wired::Close(port) => {
+                state.close(port);
+                Ok(())
+            }
+            Wired::RestartPower { off } => self.restart_power(state, off),
+            Wired::IsPowerOn => {
+                let is_on =
+                    power::known().has_cable || matches!(five_volts::supply(), Supply::FromCable | Supply::FromBattery);
+                to.put(is_on);
+                Ok(())
+            }
+            // The player of sounds has no way to the pins yet, and there is no driver for a chip that is the device itself.
+            // The others had to wait for more, and were answered.
+            _ => Err(Refusal::NotPossible),
+        }
+    }
+
     /// The bench too, when one of these is only for who has that.
     fn header(&self, state: &mut State, loan: &Loan, parts: Parts) -> Result<Header<'static>, Refusal> {
         if parts.meets(Parts::BROUGHT) {
@@ -248,52 +337,12 @@ impl Drivers for Hand<'_> {
     async fn wired(&mut self, wired: Wired<'_>, to: &mut Writer<'_>) -> Result<(), Refusal> {
         let (wires, words) = (self.wires, &mut self.words);
         wires.with(|state| state.end_unfinished(Some(&wired)));
-        let done = match wired {
-            Wired::Watch { pin, pull } => wires.listen(pin, pull, None).await,
-            Wired::Listen { pin, pull, silence } => wires.listen(pin, pull, Some(silence)).await,
-            Wired::Ask { pin, low, silence } => wires.ask(pin, low, silence).await,
-            Wired::Level(pin) => wires.with(|state| state.level(pin)).map(|level| to.put(level)),
-            Wired::Millivolts(pin) => wires.millivolts(pin).await.map(|millivolts| to.put(millivolts)),
-            Wired::Sample { pins, rate } => wires.sample(pins, rate).await,
-            Wired::Drive { pin, how, level } => wires.drive(pin, how, on_chip(level)).await,
-            Wired::Set(pin, level) => wires.with(|state| state.set(pin, on_chip(level))),
-            Wired::Oppose(pin, other) => wires.with(|state| state.oppose(pin, other)),
-            Wired::Pulses { pin, pulses, lasts, goes_on } => wires.pulses(pin, pulses, lasts, goes_on),
-            Wired::Bits { pin, shape, bytes, goes_on } => wires.bits(pin, shape, bytes, goes_on),
-            Wired::Wave { pin, frequency, duty } => {
-                wires.wave(pin, frequency, duty).await.map(|frequency| to.put(frequency))
-            }
-            // The player of sounds has no way to the pins yet.
-            Wired::Sound(_) => Err(Refusal::NotPossible),
-            Wired::Shift { clock, speed, steps } => wires.shift(clock, speed, steps, to).await,
-            Wired::Release(pin) => {
-                wires.with(|state| state.release(pin));
-                Ok(())
-            }
-            Wired::OpenI2c { speed } => wires.open_i2c(speed).await,
-            Wired::I2c { address, steps } => wires.talk(address, steps.as_slice(), words, to).await,
-            Wired::Overhear => wires.overhear().await,
-            Wired::OpenSpi(settings) => wires.open_spi(settings).await,
-            Wired::Spi { write, read, goes_on } => wires.exchange(write, read, goes_on, words, to).await,
-            Wired::Transfer { bytes, goes_on } => wires.transfer(bytes, goes_on, words, to).await,
-            // There is no driver for a chip that is the device itself.
-            Wired::Follow(_) | Wired::Reply(_) => Err(Refusal::NotPossible),
-            Wired::OpenSerial(port, ways, settings) => wires.open_serial(port, ways, settings).await,
-            Wired::Write(port, bytes) => wires.with(|state| state.write(port, bytes)).map(|count| to.put(count)),
-            Wired::Close(port) => {
-                wires.with(|state| state.close(port));
-                Ok(())
-            }
-            Wired::PowerOn => wires.power_on().await,
-            Wired::RestartPower { off } => wires.restart_power(off),
-            Wired::IsPowerOn => {
-                let is_on =
-                    power::known().has_cable || matches!(five_volts::supply(), Supply::FromCable | Supply::FromBattery);
-                to.put(is_on);
-                Ok(())
-            }
-        };
+        let done = wires.answer(wired, words, to).await;
         wires.with(|state| {
+            state.lent = None;
+            for own in &mut state.pins {
+                own.take_if(|own| matches!(own.does, Does::Nothing));
+            }
             // The lock came while this waited, and what a key began is out of its reach until now.
             if state.is_locked {
                 state.stop_serving();
@@ -325,6 +374,7 @@ impl State {
             i2c: None,
             spi: None,
             serial: [None, None],
+            lent: None,
             volts: Volts::Off,
             bench: None,
             is_locked: false,
@@ -363,6 +413,57 @@ impl State {
             }
         }
         Ok(())
+    }
+
+    /// What has to be lent first. What the app has of it already stops here.
+    fn needs(&mut self, wired: &Wired<'_>) -> Result<Needs, Refusal> {
+        let mut needs = Needs::default();
+        match *wired {
+            Wired::Watch { pin, .. } | Wired::Listen { pin, .. } | Wired::Ask { pin, .. } => {
+                self.rest(pin, &mut needs)?;
+                if self::wired(pin).line() == Some(7) && self.line_7.is_none() {
+                    needs.more = Some(LINE_7);
+                }
+            }
+            Wired::Millivolts(pin) => needs.more = self.needs_to_measure(pin)?,
+            Wired::Sample { pins, rate } => self.needs_to_sample(pins, rate, &mut needs)?,
+            Wired::Drive { pin, .. } => {
+                self.end_row(pin);
+                self.part(pin);
+                // One that drives already changes without a rest in between.
+                if !matches!(&self.pins[pin as usize], Some(Own { does: Does::Drives(_), .. })) {
+                    self.rest(pin, &mut needs)?;
+                }
+            }
+            Wired::Shift { clock, speed, steps } => self.needs_to_shift(clock, speed, steps, &mut needs)?,
+            Wired::OpenI2c { .. } | Wired::Overhear => {
+                self.check(OnI2c::PARTS, Part::I2c)?;
+                self.bus_broken = false;
+                self.lent = self.i2c.take().map(|i2c| i2c.loan);
+                needs.more = self.lent.is_none().then_some(OnI2c::PARTS);
+            }
+            Wired::OpenSpi(settings) => {
+                let parts = OnSpi::parts(&settings)?;
+                self.check(parts, Part::Spi)?;
+                self.lent = self.spi.take().filter(|spi| spi.parts == parts).map(|spi| spi.loan);
+                needs.more = self.lent.is_none().then_some(parts);
+            }
+            Wired::OpenSerial(port, ways, settings) => {
+                let parts = Serial::wiring(port, ways, &settings)?.0;
+                self.check(parts, Part::Serial)?;
+                let other = self.serial[1 - port as usize].as_ref();
+                // Its own part is not among them, so what is left are the pins.
+                if other.is_some_and(|other| other.parts.meets(parts)) {
+                    return Err(Refusal::InUse(By::App(Part::Serial)));
+                }
+                self.sent[port as usize] = false;
+                let had = self.serial[port as usize].take();
+                self.lent = had.filter(|port| port.parts == parts).map(|port| port.loan);
+                needs.more = self.lent.is_none().then_some(parts);
+            }
+            _ => {}
+        }
+        Ok(needs)
     }
 
     fn header(&self, loan: &Loan) -> Header<'static> {
@@ -544,11 +645,6 @@ impl State {
     }
 
     fn small(&mut self) -> Option<News<'static>> {
-        let first = |pins: &mut u16| {
-            let pin = *KitPin::ALL.get(pins.trailing_zeros() as usize)?;
-            *pins &= *pins - 1;
-            Some(pin)
-        };
         // What was lost comes before the end of it.
         if let Some(pin) = first(&mut self.broken) {
             return Some(News::Broken(Part::Pins, pin.number()));
@@ -563,6 +659,13 @@ impl State {
         self.sent[port as usize] = false;
         Some(News::Sent(Part::Serial, port.channel()))
     }
+}
+
+/// Takes the first one out.
+fn first(pins: &mut u16) -> Option<KitPin> {
+    let pin = *KitPin::ALL.get(pins.trailing_zeros() as usize)?;
+    *pins &= *pins - 1;
+    Some(pin)
 }
 
 const fn bit(pin: KitPin) -> u16 {

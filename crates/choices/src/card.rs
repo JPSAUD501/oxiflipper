@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The side of the card: what is read, in which order, and what becomes of a file that cannot be.
+//! The side of the card: what is read, in which order, and what becomes of a file that cannot be. Whoever has the shell
+//! calls nothing of this.
 
 use core::{future::poll_fn, mem, task::Poll};
 
@@ -11,23 +12,12 @@ use oxiflipper_storage::Error;
 use oxiflipper_update::{OWN, OwnCheck};
 
 use crate::{
-    Choices, Desk, Offer, Shared, Which, aside,
-    form::{FORM, PIECE, Piece},
+    Choices, Desk, Offer, Takes, Which, Why, aside,
+    form::{FORM, Number, PIECE, Piece, Record, Value},
     kept::{Asks, Short, Whose},
-    shared::{self, ROOM},
+    old,
+    shared::{self, ROOM, Shared},
 };
-
-/// Why the files are read.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum Why {
-    /// Something was chosen here that belongs into one of the files of both firmwares.
-    Changed,
-    /// The card is another one, or the device started.
-    Card,
-    /// The person took back what a copy has. So where that is other than what was taken over before, it counts more than
-    /// what was chosen here.
-    Restored,
-}
 
 /// What there is to say on the way.
 #[derive(Clone, Copy, Debug)]
@@ -64,28 +54,6 @@ const INT: &str = ".int";
 const PAIRED: (&str, &str) = (".config/bt.keys", ".int/.bt.keys");
 
 impl Choices {
-    /// Asks whoever has the files to read them again. Whoever changed them calls it, such as a restore.
-    pub fn read_again(&self, why: Why) {
-        self.why.set(self.why.get().max(Some(why)));
-        self.card.wake();
-    }
-
-    /// Waits until somebody asked for it, and says why.
-    pub async fn asked(&self) -> Why {
-        poll_fn(|cx| {
-            self.card.register(cx.waker());
-            self.why.take().map_or(Poll::Pending, Poll::Ready)
-        })
-        .await
-    }
-
-    /// The card is not there any more, so what it asks the person goes with it. Another one begins anew, and so does this one
-    /// when it comes back.
-    pub fn card_is_gone(&self) {
-        self.is_gone.set(true);
-        self.shell.wake();
-    }
-
     /// Reads all settings that a card has, gives them to the shell, and writes what the card needs. It can be dropped at
     /// any moment, and the next one does what was left.
     ///
@@ -130,21 +98,19 @@ impl Choices {
         }
         self.offer(Offer::Begins { asks: rest.unwrap_or(Asks { answered: 0, of }), is_rest: rest.is_some() }).await;
         let mut file = files.open(on_card(OWN)?).await?;
-        let (mut at, mut is_text) = (value.start, true);
-        while at < value.end {
-            let mut piece = Piece { is_text, bytes: [0; PIECE], length: 0 };
+        let mut first = [0];
+        files.read(&mut file, value.start, &mut first).await?;
+        let mut at = value.start + 1;
+        while first == [FORM] && at < value.end {
+            let mut piece = Piece::EMPTY;
             let left = (value.end - at).min(PIECE as u64) as usize;
             piece.length = files.read(&mut file, at, &mut piece.bytes[..left]).await?;
-            if at == value.start && piece.bytes[..piece.length].starts_with(&[FORM]) {
-                (at, is_text) = (at + 1, false);
-                continue;
-            }
             piece.end_with_a_whole_one();
             if piece.length == 0 {
                 break;
             }
             at += piece.length as u64;
-            self.offer(Offer::Own(piece)).await;
+            self.offer(Offer::Some(piece, Takes::AsBegun)).await;
         }
         self.offer(Offer::OwnEnds).await;
         Ok(true)
@@ -181,7 +147,7 @@ impl Choices {
                     None => short = with,
                     Some(Ok(old)) => {
                         short = with;
-                        self.offer(Offer::Old(old)).await;
+                        self.give(Takes::AsBegun, &|give| old::each_choice(&old, give)).await;
                     }
                     // Another firmware reads it there.
                     Some(Err(why @ (Unusable::OtherKind | Unusable::OtherVersion(_)))) => {
@@ -233,22 +199,85 @@ impl Choices {
                 None
             }
         };
-        // Not there any more while the shell hears of it, so that this is no larger for it.
-        let (sum, saved) = {
-            let Some(ours) = self.offer(Offer::Shared { which, theirs }).await else { return Ok(()) };
-            (ours.in_short(), save(files, &ours).await)
-        };
-        match saved {
+        let Some(ours) = self.meet(which, theirs).await else { return Ok(()) };
+        match save(files, which, &ours).await {
             Ok(()) => {
-                self.offer(Offer::Written { which, sum }).await;
+                self.note(which, ours.in_short()).await;
                 Ok(())
             }
             Err(error) => failed(path, error, says),
         }
     }
 
+    /// Makes both sides the same, and gives what the card needs for it.
+    async fn meet(&self, which: Which, theirs: Option<Shared>) -> Option<Shared> {
+        // Without the area that has these settings, the file is not ours to write.
+        let ours = self.ours(which).await?;
+        let last = self.kept.borrow().shared(which);
+        let short = ours.in_short();
+        let Some(theirs) = theirs else { return (short != Shared::first(which).in_short()).then_some(ours) };
+        let their_short = theirs.in_short();
+        if short == their_short {
+            self.note(which, short).await;
+            return None;
+        }
+        if last == Some(their_short) {
+            return Some(ours);
+        }
+        let is_as_it_was = last == Some(short);
+        self.give(Takes::Shared { wins: is_as_it_was }, &|give| theirs.each(give)).await;
+        let now = self.ours(which).await?;
+        let short = now.in_short();
+        if is_as_it_was || short == their_short {
+            // The file can have something that is no choice here. It stays there until something is chosen here.
+            self.note(which, short).await;
+            return None;
+        }
+        Some(now)
+    }
+
+    /// What the shell has of this file.
+    async fn ours(&self, which: Which) -> Option<Shared> {
+        let mut ours = Shared::first(which);
+        for name in shared::names(which) {
+            let answer = self.offer(Offer::Show(Number::of(name))).await;
+            if answer.length == 0 {
+                return None;
+            }
+            answer.each(&mut |Record(_, value)| {
+                if let Value::Text(value) = value {
+                    ours.set(name, value);
+                }
+            });
+        }
+        Some(ours)
+    }
+
+    async fn note(&self, which: Which, sum: u32) {
+        self.offer(Offer::Same { which, sum }).await;
+    }
+
+    /// Gives all of these settings to the shell, as many at once as there is room for.
+    async fn give(&self, takes: Takes, each: &dyn Fn(&mut old::Give<'_>)) {
+        let mut given = 0;
+        loop {
+            let (mut piece, mut at, mut is_full) = (Piece::EMPTY, 0, false);
+            each(&mut |name, value| {
+                if at == given && !is_full {
+                    is_full = !piece.put(Record(Number::of(name), Value::Text(value)));
+                    given += usize::from(!is_full);
+                }
+                at += 1;
+            });
+            if piece.length == 0 {
+                break;
+            }
+            self.offer(Offer::Some(piece, takes)).await;
+        }
+    }
+
     /// Gives something to the shell, and waits until it took it. That can be when the person opens the device.
-    async fn offer(&self, offer: Offer) -> Option<Shared> {
+    async fn offer(&self, offer: Offer) -> Piece {
         struct Lying<'c>(&'c Choices);
         impl Drop for Lying<'_> {
             fn drop(&mut self) {
@@ -423,9 +452,9 @@ async fn move_old_names(files: &mut Files<'_>, says: Says<'_>) -> Result<(), Err
     Ok(())
 }
 
-async fn save(files: &mut Files<'_>, shared: &Shared) -> Result<(), Error> {
+async fn save(files: &mut Files<'_>, which: Which, shared: &Shared) -> Result<(), Error> {
     const { assert!(ROOM == oxiflipper_ports::ROOM, "it goes over the desk at once") };
-    let mut saving = files.save(shared.which().place()?).await?;
+    let mut saving = files.save(shared::place(which)?).await?;
     let mut text = Some(shared);
     saving.write_with(&mut |room| text.take().map_or(0, |shared| shared.write(room))).await?;
     saving.finish().await

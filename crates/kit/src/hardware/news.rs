@@ -3,10 +3,10 @@
 use oxiflipper_signal::{Level, Pulse};
 
 use crate::{
-    ContactKey, Flaw, Led, NfcCard, OnBus, Part, Pin, Refusal, Request, SerialSettings, ccid,
+    Flaw, Led, OnBus, Part, Pin, Refusal, Request, SerialSettings, ccid,
     hid::Lamps,
     infrared::Signal,
-    nfc, rfid,
+    nfc,
     subghz::{Code, Quality, Strength},
     terminal::Pressed,
 };
@@ -21,11 +21,9 @@ pub enum News<'a> {
     Ended(Part, Ending),
     /// The part itself is gone, and all that the app did with it: the radio on top was pulled out.
     Lost(Part, Refusal),
-    /// How far something is that has an end, from 0 to 100: a write, or the reading of a card.
-    Progress(Part, u8),
     /// A button of a remote. While it stays down the same one comes again and again.
     Infrared(Signal<'a>),
-    /// Marks and pauses as they came, in pieces, from [`Part::Infrared`] or [`Part::SubGhz`]. A mark is high.
+    /// Marks and pauses as they came, in pieces, from a radio, a card of 125 kHz or a contact key. A mark is high.
     Pulses(Part, &'a [Pulse]),
     /// Nothing came for as long as the app asked to wait for the end of a signal, so what came is whole. It is told once,
     /// and the pause itself comes with the next pulses.
@@ -34,18 +32,9 @@ pub enum News<'a> {
     Code(&'a Code, Strength),
     /// What was in a packet, how loud it was, and how well it could be read. One that came damaged is not here.
     Packet(&'a [u8], Strength, Quality),
-    /// A card of 13.56 MHz is there.
-    Card(NfcCard),
-    /// The card, or the key, is not there any more.
-    Gone(Part),
-    /// What a reader asks the card that the device is, in at most [`LONGEST_COMMAND`](crate::LONGEST_COMMAND) bytes.
-    Asked(&'a [u8]),
     /// The field of a reader is there, on this many Hz, or it is not any more: [`Part::Nfc`] or [`Part::Rfid`]. It comes
     /// again when the frequency is another. An app that answers a reader hears of it too.
     Field(Part, Option<u32>),
-    /// A card of 125 kHz.
-    Tag(&'a rfid::Card),
-    ContactKey(ContactKey),
     /// Whether something is at the other end of [`Part::Usb`] or [`Part::Bluetooth`].
     Connected(Part, bool),
     /// The lamps that the computer turned on, on the keyboard that the device is.
@@ -95,17 +84,11 @@ pub enum News<'a> {
     /// A byte came damaged on this channel of [`Part::Serial`], and is not among the others. One that was lost is a
     /// [`News::Broken`].
     Flawed(u8, Flaw),
-    /// A card of 13.56 MHz of which not all could be read. What was read is kept, and [`Nfc::save`](crate::Nfc::save) puts
-    /// it in a file. With no trouble the reading came to its end, and the card keeps the rest to itself.
-    ReadInPart(NfcCard, Option<nfc::Trouble>),
     /// A reader chose the card that the device is, and talks to it now. When it is gone, [`News::Field`] says so.
     Chosen,
-    /// What a reader said to the card of [`Role::Frames`](crate::Role::Frames), just as it came, and after the answer that
-    /// was prepared for it. What sends the card to sleep comes too.
+    /// What a reader said to the card of [`Nfc::be`](crate::Nfc::be), just as it came, and after the answer that
+    /// was prepared for it. What sends the card to sleep comes too, and what a prepared memory answers does not.
     Frame(&'a nfc::Frame),
-    /// How one try went to write to a blank, of [`Part::Rfid`] or [`Part::ContactKey`]. The firmware goes on trying, and
-    /// [`News::Ended`] says when it is right.
-    Tried(Part, Try),
     /// A reader took the number of the key that the device is, for [`Part::ContactKey`]. Whether it lets the person in, it
     /// keeps to itself.
     Served(Part),
@@ -137,21 +120,6 @@ pub enum News<'a> {
     Led(Led<'a>),
     /// Something for the program is there to [`take`](crate::Session::take).
     Waiting,
-}
-
-/// What came of one try to write to a blank.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Try {
-    /// Nothing is there that answers.
-    Nothing,
-    /// Something answers, and it is not what it should become. A key with a memory is left as it is then.
-    Other,
-    /// It is there, and does not take it: it may be locked, or no blank.
-    Refused,
-    /// It was taken away before the end, so it has only a part.
-    Part,
-    /// It takes longer than it does with a good blank, so maybe it is held to the wrong place.
-    Slow,
 }
 
 /// Why something is over.

@@ -181,6 +181,13 @@ impl Frame {
         }
     }
 
+    /// A new one in its place. As a constant it would be 1 KB of the flash, and one that is made by whoever draws could be
+    /// 1 KB of the stack while that goes on.
+    #[inline(never)]
+    pub fn clear(&mut self) {
+        *self = Self::new();
+    }
+
     /// Dark becomes clear and clear becomes dark, but for what [`Canvas::keep`](crate::Canvas::keep) said stays. It is the
     /// last thing that is done to a picture, so nothing that is drawn on it ever knows of a dark display.
     pub fn turn_over(&mut self) {

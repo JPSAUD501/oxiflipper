@@ -4,7 +4,7 @@ use core::ops::ControlFlow;
 use oxiflipper_stays::Stays;
 
 use oxiflipper_hash::Sha256;
-use oxiflipper_modules::{FOLDER as PARTS, Listed};
+use oxiflipper_modules::{FOLDER as PARTS, Needed};
 use oxiflipper_rescue::Path;
 use oxiflipper_storage::{Error, File, Info, Place, split_path};
 
@@ -137,14 +137,14 @@ pub struct Repaired {
 /// there is touched, unless there is a `trash` for those that were changed, and ours take their place. Each of these is
 /// given to `changed`.
 ///
-/// The `parts` are what this firmware loads from the card. It would never load one that is not exactly as it knows it, so
+/// `needed` is what this firmware loads from the card. It would never load one that is not exactly as it knows it, so
 /// that is no file of the person, and is put back without a question.
 ///
 /// It can be stopped anywhere, and what was put back until then stays.
 pub async fn repair_files<F: Files>(
     files: &mut F,
     archive: &str,
-    parts: &[Listed],
+    needed: Needed,
     mut trash: Option<&mut Trash<'_>>,
     work: &mut Workspace,
     changed: &mut dyn FnMut(&str),
@@ -152,7 +152,7 @@ pub async fn repair_files<F: Files>(
     let failed = |reason| Step::Files.problem(reason).with(crate::Part::Resources);
     delete_all(files, STAGING).await.map_err(failed)?;
     let mut done = Repaired::default();
-    let were_missing = missing_parts(files, parts, work.desk().input).await.map_err(failed)?;
+    let were_missing = missing_parts(files, needed, work.desk().input).await.map_err(failed)?;
     let mut back = PutBack { file: None, count: 0 };
     read_archive(files, archive, work, &mut back).await.map_err(failed)?;
     let mut lines = Lines::open(files, LIST).await.map_err(failed)?;
@@ -175,7 +175,7 @@ pub async fn repair_files<F: Files>(
     }
     delete_all(files, STAGING).await.map_err(failed)?;
     if were_missing > 0 {
-        done.parts_missing = missing_parts(files, parts, work.desk().input).await.map_err(failed)?;
+        done.parts_missing = missing_parts(files, needed, work.desk().input).await.map_err(failed)?;
         done.parts = were_missing - done.parts_missing;
     }
     done.back = back.count;
@@ -269,9 +269,9 @@ fn is_part(name: &str) -> bool {
 }
 
 /// How many parts of the firmware are not there as it knows them. One that is another goes, so that its place is free.
-async fn missing_parts<F: Files>(files: &mut F, parts: &[Listed], room: &mut [u8]) -> Result<u32, Reason> {
+async fn missing_parts<F: Files>(files: &mut F, needed: Needed, room: &mut [u8]) -> Result<u32, Reason> {
     let mut missing = 0;
-    for part in parts {
+    for (_, part) in needed.files() {
         let path = Path::of(&[PARTS, "/", part.name]).ok_or(Reason::CardWrite)?;
         let mut sum = Sha256::new();
         let is_there = read_all(files, &path, room, &mut |bytes| sum.update(bytes)).await?.is_some();

@@ -8,15 +8,18 @@ use oxiflipper_ports::machine::Trouble;
 use oxiflipper_protocol::oxi::{Operation, ProblemCode};
 use oxiflipper_storage::Error;
 use oxiflipper_ui::{
-    Arrival, Both, Everything, Guest, Language, Now, Rank, Shown, Sign, Spot, card_code, options::Kind,
+    Arrival, Both, Everything, Guest, Language, Now, Rank, Shown, Sign, Spot, card_code,
+    options::{Kind, Setting},
 };
 use oxiflipper_whole::Wiped;
 
 use crate::{
+    always::*,
+    asked::{FORMATS, Over, RESETS, WIPES, all_of_it},
     say::Short,
-    show::{FORMATS, Notice, Over, RESETS, WIPES, all_of_it},
-    words::*,
 };
+
+type Notice = oxiflipper_ui::Note<Always>;
 
 /// Each is the same question as the one of the page, with who wants it on it.
 pub(crate) enum Erases {
@@ -205,7 +208,7 @@ impl Guest for Asks {
     }
 
     fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>, language: Language) {
-        let say = |words: Word| words.of(language);
+        let say = |words: Always| words.of(language);
         let what: Text<48> = match (arrival.number, language) {
             (1, _) => Text::of(say(USE_THE_ONE)),
             (count, Language::English) => Text::from_format(format_args!("Use the {count} that came with it?")),
@@ -231,7 +234,7 @@ impl Guest for Asks {
             *fact = Fact::new("?", value);
             everything(&mut |group, setting| {
                 if name.split_once('.') == Some((group, setting.key)) {
-                    *fact = Fact::new(setting.words.of(language), said(setting.kind, value, language));
+                    *fact = said(setting, value, language);
                 }
             });
             count += 1;
@@ -250,16 +253,15 @@ impl Guest for Asks {
 }
 
 /// A value of the card as the page of the setting says it. What the setting cannot be is said as it is.
-fn said(kind: Kind, value: &str, language: Language) -> &str {
-    match kind {
+fn said<'a>(setting: &Setting<'_>, value: &'a str, language: Language) -> Fact<'a> {
+    let Some(words) = setting.asks else { return Fact::new("?", value) };
+    let value = match setting.kind {
         Kind::Switch if value == "on" => IS_ON.of(language),
         Kind::Switch if value == "off" => OFF.of(language),
-        Kind::Choice(names) => {
-            names.iter().find(|(key, _)| *key == value).map_or(value, |(_, words)| words.of(language))
-        }
         Kind::Text { .. } if value.is_empty() => ORIGINAL.of(language),
-        _ => value,
-    }
+        kind => words.value(kind, value, language),
+    };
+    Fact::new(words.of.of(language), value)
 }
 
 /// A file of settings could not be read, so it has another name now, and the device goes on with what it has. It is about

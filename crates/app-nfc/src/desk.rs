@@ -7,18 +7,15 @@ use core::{
     task::{Context, Poll},
 };
 
-use oxiflipper_calls::Families;
-use oxiflipper_design::Line;
 use oxiflipper_kit::{
-    Ban, By, Came, Ending, Layer, Leaves, Nature, News, NfcCard, Refusal,
-    nfc::{Cycles, Frame, Front, Listen, Technology, blocks::Message},
+    Ban, By, Came, Ending, Leaves, Nature, News, Refusal,
+    nfc::{Cycles, Frame, Front, Listen, Technology},
 };
-use oxiflipper_nfc::Bytes;
 use oxiflipper_ports::WakerSlot;
 
-use crate::shared::{End, Room, Shared, Start};
+use crate::shared::{End, Shared};
 
-/// Where the app, whoever runs it and the [`Worker`](crate::Worker) meet.
+/// Where the app, whoever runs it and whoever has the radio meet.
 pub struct Desk {
     pub(crate) shared: Shared,
     state: RefCell<State>,
@@ -29,72 +26,41 @@ pub struct Desk {
 
 struct State {
     listens: Option<Listens>,
-    /// The app asked for it just now, and wants to hear of a card that is there already.
-    is_fresh: bool,
-    begun: Option<Begun>,
+    begun: Option<Does>,
     /// What the app begins next takes no key, so it may send at any moment.
     keeps: bool,
     is_locked: bool,
     taken: Option<By>,
-    /// Another one each time that the worker has something else to do.
+    /// Another one each time that there is something else to do.
     number: u32,
     mail: Mail,
-    /// The worker still puts what a reader changed in the file.
-    is_keeping: bool,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Listens {
-    Cards(Families),
+    Cards,
     Field,
 }
 
-struct Begun {
-    does: Does,
-    /// The app was told that it began.
-    is_ready: bool,
-}
-
 /// What a key begins.
-#[derive(Clone)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Does {
-    Talks(Technology),
     Reads,
     Holds,
-    Writes(Line),
-    IsFile(Line),
-    IsNtag,
-    IsNumber(NfcCard),
-    IsProgram { card: NfcCard, history: Bytes<{ Does::LONGEST_HISTORY }> },
-    IsFrames(Front),
-}
-
-impl Does {
-    /// What is left for it of an answer to select, after its own bytes.
-    pub const LONGEST_HISTORY: usize = 59;
+    IsCard(Front),
 }
 
 /// What the app waits for. There is one, because the app stands still meanwhile.
 pub(crate) enum Mail {
     Nothing,
-    Save(Line),
-    /// What just began is not ready yet.
-    Begin,
-    Exchange {
-        layer: Layer,
-        say: Message,
-    },
     Say(Say),
     TurnOff(Cycles),
-    Wait(Cycles),
-    /// The worker has it.
+    /// Whoever has the radio has it.
     Taken,
-    Done(Result<(), Refusal>),
-    Answer(Message),
-    Came(Came, Frame),
+    Came(Result<(Came, Frame), Refusal>),
 }
 
-/// A [`Send`](oxiflipper_nfc::Send) with a frame of its own.
+/// A [`Send`](oxiflipper_kit::nfc::Send) with a frame of its own.
 pub(crate) struct Say {
     pub technology: Technology,
     pub frame: Frame,
@@ -102,19 +68,14 @@ pub(crate) struct Say {
     pub listen: Listen,
 }
 
-/// What the worker does next.
+/// What the radio does next.
+#[derive(Clone, Copy)]
 pub(crate) enum Job {
-    Save(Line),
-    Listen(Listens, bool),
-    Do(Does),
-}
-
-/// How a job is over by itself.
-pub(crate) enum Outcome {
-    Ended(Ending),
-    /// It never began.
-    Refused(Refusal),
-    Lost(Refusal),
+    /// Both for an app that only looks and for one that is a reader.
+    Steps,
+    Watch,
+    Hold,
+    Act(Front),
 }
 
 impl Default for Desk {
@@ -130,14 +91,12 @@ impl Desk {
             shared: Shared::new(),
             state: RefCell::new(State {
                 listens: None,
-                is_fresh: false,
                 begun: None,
                 keeps: false,
                 is_locked: false,
                 taken: None,
                 number: 0,
                 mail: Mail::Nothing,
-                is_keeping: false,
             }),
             worker: WakerSlot::new(),
             app: WakerSlot::new(),
@@ -157,25 +116,14 @@ impl Desk {
 
     /// The person does something that ends what they have to watch.
     pub fn leave(&self, how: Leaves) {
-        if !Nature::Sends.ends_with(how) {
-            return;
-        }
-        let mut state = self.state();
-        let was_ready = state.begun.as_ref().map(|begun| begun.is_ready);
-        let kept = mem::take(&mut state.keeps);
-        if was_ready.is_none() && !kept {
-            return;
-        }
-        state.end(Refusal::NotAllowed(Ban::Key));
-        drop(state);
-        if was_ready.is_some() {
-            self.shared.start(&Start::Nothing);
-        }
-        // What was not ready yet is refused, and the app hears nothing more of it.
-        if was_ready != Some(false) || kept {
+        if Nature::Sends.ends_with(how) && self.is_sending() {
+            let mut state = self.state();
+            state.keeps = false;
+            state.end(Refusal::NotAllowed(Ban::Key));
+            drop(state);
+            self.begin_anew(None);
             self.shared.end(End::Ended(Ending::Stopped));
         }
-        self.wake();
     }
 
     /// While the device is locked nothing goes on, and what listens begins again after it.
@@ -187,10 +135,7 @@ impl Desk {
         if mem::replace(&mut state.is_locked, is_locked) == is_locked {
             return;
         }
-        if is_locked {
-            state.refuse(Refusal::NotAllowed(Ban::Locked));
-        }
-        state.change();
+        state.end(Refusal::NotAllowed(Ban::Locked));
         drop(state);
         self.wake();
     }
@@ -208,87 +153,71 @@ impl Desk {
     /// The radio is not to be had for what the app wants now. It may try again.
     pub fn lose(&self, refusal: Refusal) {
         let mut state = self.state();
-        let is_waiting = state.begun.as_ref().is_some_and(|begun| !begun.is_ready);
-        let was_used = state.listens.is_some() || state.begun.is_some() || state.keeps;
-        if !was_used {
+        if state.listens.is_none() && state.begun.is_none() && !state.keeps {
             return;
         }
-        let is_all = !is_waiting || state.listens.is_some() || state.keeps;
         (state.listens, state.keeps) = (None, false);
         state.end(refusal);
         drop(state);
-        self.shared.start(&Start::Nothing);
-        if is_all {
-            self.shared.end(End::Lost(refusal));
-        }
-        self.wake();
+        self.begin_anew(None);
+        self.shared.end(End::Lost(refusal));
     }
 
     /// What the app hears next. It takes nothing when it is dropped before that.
-    pub async fn news<'r>(&self, room: &'r mut Room) -> News<'r> {
-        let mut room = Some(room);
-        poll_fn(|cx| {
-            let state = self.state();
-            let (is_locked, is_keeping) = (state.is_locked, state.is_keeping);
-            drop(state);
-            let Some(free) = room.take() else { return Poll::Pending };
-            if !self.shared.has_next(cx.waker(), is_locked, is_keeping) {
-                room = Some(free);
+    pub async fn news<'f>(&self, frame: &'f mut Frame) -> News<'f> {
+        let mut free = Some(frame);
+        poll_fn(move |cx| {
+            let is_locked = self.state().is_locked;
+            let Some(frame) = free.take() else { return Poll::Pending };
+            if !self.shared.has_next(cx.waker(), is_locked) {
+                free = Some(frame);
                 return Poll::Pending;
             }
-            self.shared.next(free, is_locked).map_or(Poll::Pending, Poll::Ready)
+            self.shared.next(frame, is_locked).map_or(Poll::Pending, Poll::Ready)
         })
         .await
     }
 
-    /// Ready when nothing goes on, and what a reader changed is in its file. Whoever closes the app waits for it.
+    /// Ready when nothing goes on. Whoever closes the app waits for it.
     pub async fn rests(&self) {
         poll_fn(|cx| {
             self.rests.register(cx.waker());
-            let state = self.state();
-            if state.is_wanted() || state.is_keeping { Poll::Pending } else { Poll::Ready(()) }
+            if self.state().is_wanted() { Poll::Pending } else { Poll::Ready(()) }
         })
         .await;
     }
 
-    /// The worker has something else to do, or nothing.
     fn wake(&self) {
         self.worker.wake();
         self.app.wake();
         self.rests.wake();
+        self.shared.wake();
+    }
+
+    fn begin_anew(&self, card: Option<Front>) {
+        self.shared.start(card);
+        self.wake();
     }
 }
 
 impl State {
-    fn change(&mut self) {
+    /// Ends what a key began, and what the app waits for.
+    fn end(&mut self, refusal: Refusal) {
+        self.begun = None;
+        if !matches!(self.mail, Mail::Nothing | Mail::Came(_)) {
+            self.mail = Mail::Came(Err(refusal));
+        }
         self.number = self.number.wrapping_add(1);
     }
 
-    /// The app gets this in the place of what it waits for.
-    fn refuse(&mut self, refusal: Refusal) {
-        if !matches!(self.mail, Mail::Nothing | Mail::Done(_) | Mail::Answer(_) | Mail::Came(..)) {
-            self.mail = Mail::Done(Err(refusal));
-        }
-    }
-
-    /// Ends what a key began.
-    fn end(&mut self, refusal: Refusal) {
-        if let Some(begun) = self.begun.take() {
-            self.is_keeping |= begun.is_ready && matches!(begun.does, Does::IsFile(_));
-        }
-        self.refuse(refusal);
-        self.change();
-    }
-
     fn is_wanted(&self) -> bool {
-        let is_let = !self.is_locked && self.taken.is_none();
-        matches!(self.mail, Mail::Save(_)) || is_let && (self.begun.is_some() || self.listens.is_some())
+        !self.is_locked && self.taken.is_none() && (self.begun.is_some() || self.listens.is_some())
     }
 }
 
 /// For the app.
 impl Desk {
-    pub(crate) fn check(&self) -> Result<(), Refusal> {
+    fn check(&self) -> Result<(), Refusal> {
         let state = self.state();
         if state.is_locked {
             return Err(Refusal::NotAllowed(Ban::Locked));
@@ -296,42 +225,27 @@ impl Desk {
         state.taken.map_or(Ok(()), |by| Err(Refusal::InUse(by)))
     }
 
+    /// Something that sends goes on first.
     pub(crate) fn listen(&self, what: Listens) -> Result<(), Refusal> {
         self.check()?;
         let mut state = self.state();
-        (state.listens, state.is_fresh) = (Some(what), true);
-        // Something that sends goes on first.
+        state.listens = Some(what);
         if state.begun.is_none() {
-            state.change();
-            self.shared.start(&Start::Nothing);
+            state.end(Refusal::NotAllowed(Ban::Key));
+            drop(state);
+            self.begin_anew(None);
         }
-        drop(state);
-        self.wake();
         Ok(())
     }
 
-    /// Something that needs nothing to be ready.
-    pub(crate) fn begin(&self, does: Does, start: &Start<'_>) -> Result<(), Refusal> {
+    pub(crate) fn begin(&self, does: Does) -> Result<(), Refusal> {
         self.check()?;
-        self.start(Begun { does, is_ready: true }, start);
-        Ok(())
-    }
-
-    /// Something that is only there once the worker has it ready.
-    pub(crate) async fn begin_slowly(&self, does: Does, start: &Start<'_>) -> Result<(), Refusal> {
-        self.check()?;
-        self.start(Begun { does, is_ready: false }, start);
-        done(self.ask(Mail::Begin).await)
-    }
-
-    fn start(&self, begun: Begun, start: &Start<'_>) {
         let mut state = self.state();
         state.end(Refusal::NotAllowed(Ban::Key));
-        // What listens starts from the beginning after it: a card that is there then is a new one.
-        (state.begun, state.is_fresh) = (Some(begun), true);
+        state.begun = Some(does);
         drop(state);
-        self.shared.start(start);
-        self.wake();
+        self.begin_anew(if let Does::IsCard(front) = does { Some(front) } else { None });
+        Ok(())
     }
 
     pub(crate) fn keep_sending(&self) -> Result<(), Refusal> {
@@ -340,38 +254,32 @@ impl Desk {
         Ok(())
     }
 
-    pub(crate) fn does(&self, which: impl FnOnce(&Does) -> bool) -> Result<(), Refusal> {
-        let state = self.state();
-        let is_it = state.begun.as_ref().is_some_and(|begun| begun.is_ready && which(&begun.does));
-        if is_it { Ok(()) } else { Err(Refusal::NotAllowed(Ban::Key)) }
-    }
-
-    pub(crate) fn is_begun(&self) -> bool {
-        self.state().begun.is_some()
-    }
-
     /// All of it ends, and the app hears nothing more.
     pub(crate) fn stop(&self) {
         let mut state = self.state();
         (state.listens, state.keeps) = (None, false);
         state.end(Refusal::NotAllowed(Ban::Key));
         drop(state);
-        self.shared.start(&Start::Nothing);
-        self.wake();
+        self.begin_anew(None);
     }
 
-    fn put(&self, mail: Mail) {
+    fn ask(&self, mail: Mail) -> Result<(), Refusal> {
         let mut state = self.state();
-        if let Mail::Save(_) = mail {
-            state.change();
+        let is_reader = match state.begun {
+            Some(does) => does == Does::Reads,
+            None => state.listens == Some(Listens::Cards) && !state.is_locked,
+        };
+        if !is_reader {
+            return Err(Refusal::NotAllowed(Ban::Key));
         }
         state.mail = mail;
         drop(state);
         self.worker.wake();
+        Ok(())
     }
 
-    /// Puts this on the desk and waits for the answer. Nobody answers it any more once this is dropped.
-    pub(crate) async fn ask(&self, mail: Mail) -> Mail {
+    /// Puts a step on the desk and waits for what comes of it. Nobody answers it any more once this is dropped.
+    pub(crate) async fn step(&self, mail: Mail) -> Result<(Came, Frame), Refusal> {
         struct Asked<'d>(&'d Desk);
 
         impl Drop for Asked<'_> {
@@ -380,55 +288,45 @@ impl Desk {
             }
         }
 
-        self.put(mail);
+        self.ask(mail)?;
         let _asked = Asked(self);
         poll_fn(|cx| {
             self.app.register(cx.waker());
             let mut state = self.state();
-            match state.mail {
-                Mail::Done(_) | Mail::Answer(_) | Mail::Came(..) => {
-                    Poll::Ready(mem::replace(&mut state.mail, Mail::Nothing))
+            match mem::replace(&mut state.mail, Mail::Nothing) {
+                Mail::Came(came) => Poll::Ready(came),
+                mail => {
+                    state.mail = mail;
+                    Poll::Pending
                 }
-                _ => Poll::Pending,
             }
         })
         .await
     }
 }
 
-pub(crate) fn done(mail: Mail) -> Result<(), Refusal> {
-    if let Mail::Done(result) = mail { result } else { Err(Refusal::Broken) }
-}
-
-/// For the worker.
+/// For whoever has the radio.
 impl Desk {
     /// The next job with its number, when there is one.
     pub(crate) fn job(&self) -> Option<(u32, Job)> {
-        let mut state = self.state();
-        if !state.is_wanted() {
-            return None;
-        }
-        let job = if let Mail::Save(name) = &state.mail {
-            let job = Job::Save(name.clone());
-            state.mail = Mail::Taken;
-            job
-        } else if let Some(begun) = &state.begun {
-            Job::Do(begun.does.clone())
-        } else {
-            Job::Listen(state.listens?, mem::take(&mut state.is_fresh))
-        };
-        Some((state.number, job))
-    }
-
-    /// Whether the next job is one for the radio. None is that there is no job.
-    pub(crate) fn needs_radio(&self) -> Option<bool> {
         let state = self.state();
-        state.is_wanted().then(|| !matches!(state.mail, Mail::Save(_)))
+        let job = match (state.begun, state.listens) {
+            (Some(Does::Reads), _) | (None, Some(Listens::Cards)) => Job::Steps,
+            (Some(Does::Holds), _) => Job::Hold,
+            (Some(Does::IsCard(front)), _) => Job::Act(front),
+            (None, Some(Listens::Field)) => Job::Watch,
+            (None, None) => return None,
+        };
+        state.is_wanted().then_some((state.number, job))
     }
 
-    pub(crate) fn poll_job(&self, cx: &mut Context<'_>) -> Poll<()> {
-        self.worker.register(cx.waker());
-        if self.state().is_wanted() { Poll::Ready(()) } else { Poll::Pending }
+    /// Until the app wants something of the radio.
+    pub async fn wanted(&self) {
+        poll_fn(|cx| {
+            self.worker.register(cx.waker());
+            if self.state().is_wanted() { Poll::Ready(()) } else { Poll::Pending }
+        })
+        .await;
     }
 
     /// Ready when the job with this number is not to be done any more.
@@ -439,58 +337,22 @@ impl Desk {
         })
     }
 
-    /// Takes what the app wants of the job that goes on.
-    pub(crate) fn poll_mail(&self, cx: &mut Context<'_>) -> Poll<Mail> {
+    /// Takes the step that the app wants.
+    pub(crate) fn poll_step(&self, cx: &mut Context<'_>) -> Poll<Mail> {
         self.worker.register(cx.waker());
         let mut state = self.state();
         match state.mail {
-            Mail::Exchange { .. } | Mail::Say(_) | Mail::TurnOff(_) | Mail::Wait(_) => {
-                Poll::Ready(mem::replace(&mut state.mail, Mail::Taken))
-            }
+            Mail::Say(_) | Mail::TurnOff(_) => Poll::Ready(mem::replace(&mut state.mail, Mail::Taken)),
             _ => Poll::Pending,
         }
     }
 
-    pub(crate) fn reply(&self, mail: Mail) {
+    pub(crate) fn came(&self, came: Came, frame: Frame) {
         let mut state = self.state();
-        if let Mail::Taken | Mail::Begin = state.mail {
-            state.mail = mail;
+        if let Mail::Taken = state.mail {
+            state.mail = Mail::Came(Ok((came, frame)));
         }
         drop(state);
         self.app.wake();
-    }
-
-    /// What began is ready.
-    pub(crate) fn ready(&self) {
-        if let Some(begun) = &mut self.state().begun {
-            begun.is_ready = true;
-        }
-        self.reply(Mail::Done(Ok(())));
-    }
-
-    /// A job is over by itself. Nothing comes of one that is not to be done any more.
-    pub(crate) fn finish(&self, number: u32, outcome: Outcome) {
-        if self.state().number != number {
-            return;
-        }
-        match outcome {
-            Outcome::Lost(refusal) => return self.lose(refusal),
-            Outcome::Refused(refusal) => self.state().end(refusal),
-            Outcome::Ended(ending) => {
-                self.state().end(Refusal::NotAllowed(Ban::Key));
-                self.shared.end(End::Ended(ending));
-            }
-        }
-        self.wake();
-    }
-
-    /// The file has what a reader changed, or never will. Then the app hears why.
-    pub(crate) fn kept(&self, result: Result<(), Refusal>) {
-        self.state().is_keeping = false;
-        if let Err(refusal) = result {
-            self.shared.spoil(Ending::Refused(refusal));
-        }
-        self.shared.wake();
-        self.rests.wake();
     }
 }

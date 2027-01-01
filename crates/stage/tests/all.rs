@@ -20,7 +20,6 @@ mod infrared;
 mod known;
 mod libraries;
 mod next;
-mod nfc;
 mod pins;
 mod programs;
 mod secrets;

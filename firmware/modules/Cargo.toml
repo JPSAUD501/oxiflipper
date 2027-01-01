@@ -18,9 +18,11 @@ oxiflipper-app.workspace = true
 oxiflipper-archive.workspace = true
 oxiflipper-area-badusb = { path = "../../areas/badusb" }
 oxiflipper-area-computer = { path = "../../areas/computer" }
+oxiflipper-area-connection = { path = "../../areas/connection" }
 oxiflipper-area-diagnostics = { path = "../../areas/diagnostics" }
 oxiflipper-area-files = { path = "../../areas/files" }
 oxiflipper-area-find = { path = "../../areas/find" }
+oxiflipper-area-home = { path = "../../areas/home" }
 oxiflipper-area-ibutton = { path = "../../areas/ibutton" }
 oxiflipper-area-infrared = { path = "../../areas/infrared" }
 oxiflipper-area-login = { path = "../../areas/login" }
@@ -29,6 +31,8 @@ oxiflipper-area-mods = { path = "../../areas/mods" }
 oxiflipper-area-nfc = { path = "../../areas/nfc" }
 oxiflipper-area-pins = { path = "../../areas/pins" }
 oxiflipper-area-rfid = { path = "../../areas/rfid" }
+oxiflipper-area-scripts = { path = "../../areas/scripts" }
+oxiflipper-area-settings = { path = "../../areas/settings" }
 oxiflipper-area-subghz = { path = "../../areas/subghz" }
 oxiflipper-area-update = { path = "../../areas/update" }
 oxiflipper-badusb = { path = "../../protocols/badusb" }

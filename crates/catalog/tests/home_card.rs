@@ -9,7 +9,7 @@ use std::{
     task::Poll,
 };
 
-use oxiflipper_area_home as home;
+use oxiflipper_area_home::{self as home, mine};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Text as Name, Turn};
 use oxiflipper_ports::{Desk, Files, Folder, Slot, WakerSlot, mods::Mods, serve};
@@ -20,7 +20,7 @@ use oxiflipper_services::{
     calendar::Stamp,
     record::{Cause, DEPTH, Fault, RadioCore, Record, Registers},
 };
-use oxiflipper_shortcuts::{Home, Table, keep_crash};
+use oxiflipper_shortcuts::{Home, Often, Seldom, Table};
 use oxiflipper_storage::{Error, Storage};
 use oxiflipper_ui::{Ending, Language, Order, SdCard, Target, Told, settings::HomeRows};
 
@@ -39,7 +39,7 @@ struct Room {
     table: Table,
     news: Cell<Option<Option<u32>>>,
     keeper: WakerSlot,
-    asked: RefCell<Option<home::Work>>,
+    asked: RefCell<Option<Work>>,
     reader: WakerSlot,
     told: RefCell<Vec<Told<Found>>>,
 }
@@ -71,7 +71,9 @@ impl Room {
         });
         tasks.add(async {
             let next = async || self.next().await;
-            self.table.keep(&mut Files::new(&self.desks[0]), next, async |_: &mut Files<'_>| {}).await
+            let often = async |errand: Often<'_>| errand.run(&mut Files::new(&self.desks[0])).await;
+            let seldom = async |errand: Seldom<'_>| errand.run(&mut Files::new(&self.desks[0])).await;
+            self.table.keep(next, often, seldom, async || {}).await
         });
         tasks.add(async {
             loop {
@@ -80,9 +82,18 @@ impl Room {
                     self.asked.borrow_mut().take().map_or(Poll::Pending, Poll::Ready)
                 })
                 .await;
-                let tell = &mut |found| self.told.borrow_mut().push(Told::Found(Found::Home(found)));
+                let tell = |found| self.told.borrow_mut().push(Told::Found(found));
                 let (mut files, mut mods) = (Files::new(&self.desks[2]), Mods::new(&self.mods));
-                let done = home::run(&mut files, &mut mods, &work, &System::has_screen, tell).await;
+                let has = &System::has_screen;
+                let done = match work {
+                    Work::Home(work) => {
+                        home::run(&mut files, &mut mods, &work, has, &mut |found| tell(Found::Home(found))).await
+                    }
+                    Work::Mine(work) => {
+                        mine::run(&mut files, &mut mods, &work, has, &mut |found| tell(Found::Mine(found))).await
+                    }
+                    _ => unreachable!("nobody else asks"),
+                };
                 self.told.borrow_mut().push(Told::Over(done.map_or_else(Ending::Failed, |()| Ending::Done)));
             }
         });
@@ -173,7 +184,7 @@ impl<'a> Person<'a> {
             if going.is_none()
                 && let Some(Order { number, work, .. }) = device.next(begin)
             {
-                if let Work::Home(work) = work {
+                if matches!(work, Work::Home(_) | Work::Mine(_)) {
                     *going = Some(number);
                     room.asked.replace(Some(work));
                     room.reader.wake();
@@ -226,12 +237,12 @@ fn a_card_from_momentum_is_at_home_and_what_changes_goes_back_to_it() {
     person.press(&[Key::Down, Key::Down, Key::Ok]);
     assert_eq!((person.device.screen().as_str(), person.names().len()), ("home.read", 4));
 
-    person.device.shell.open("home.edit.favorites", None).expect("it is there");
+    person.device.shell.open("mine.edit.favorites", None).expect("it is there");
     person.wait(500);
     person.press(&[Key::Down]);
     assert_eq!(person.device.selected(), "TV");
     person.press(&[Key::Ok, Key::Down, Key::Ok]);
-    assert_eq!(person.device.screen(), "home.removed");
+    assert_eq!(person.device.screen(), "mine.removed");
     assert_eq!(room.lines(FAVORITES), ["/app:u2f/U2F Token", "/ext/nfc/Office.nfc", "/ext/subghz/Gone.sub"]);
     assert_eq!(room.lines(MENU).len(), 6);
     assert_eq!(person.troubles, []);
@@ -363,7 +374,7 @@ fn home_knows_each_line_of_the_report_of_a_crash() {
         let mut tasks = room.tasks();
         tasks.add(async {
             Slot::new(&room.desks[1]).mount().await.expect("a card");
-            keep_crash(&mut Files::new(&room.desks[2]), &record, when).await.expect("room");
+            Seldom::Crash(&record, when).run(&mut Files::new(&room.desks[2])).await.expect("room");
         });
         tasks.settle();
     }

@@ -12,7 +12,13 @@ use oxiflipper_ui::{
     Change, Choice, Ending, Language, Nature, NoOptions, Says, Settings, Shown, Sight, Spot, Stays, settings::ByCable,
 };
 
-use crate::{Found, Next, Thing, Work, radio::Radio, record::Record, words::*};
+use crate::{
+    Found, Next, Thing, Work,
+    always::{name_or, paired},
+    radio::Radio,
+    record::Record,
+    words::*,
+};
 
 /// Eight programs, as many phones as the second core keeps, and what is on the cable.
 const MOST: usize = 41;
@@ -481,7 +487,7 @@ impl Links {
                 }
             }
             Page::Forget { at, selected } => {
-                let all = paired(self.count(), language);
+                let all = paired(self.count(), [ONE_PAIRED, MANY_PAIRED], language);
                 let (title, thing) = match at.and_then(|at| self.thing(at)) {
                     Some(thing) => (FORGET_IT, name_or(thing.name.as_str(), COMPUTER, language)),
                     None => (FORGET_THEM, all.as_str()),

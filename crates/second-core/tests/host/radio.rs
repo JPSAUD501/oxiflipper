@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use oxiflipper_second_core::{Host, News};
+use oxiflipper_second_core::{Host, News, Packet};
 
 /// Where the numbers of ST's core begin. It has two services of its own before ours.
 const FIRST_PLACE: u16 = 0x000C;
@@ -206,7 +206,8 @@ impl Radio {
     /// Lets the host say all that it has to say. The news that it makes of the answers come back.
     pub fn talk(&mut self, host: &mut Host, now: u64) -> Vec<String> {
         let mut news = Vec::new();
-        while let Some(packet) = host.next(now) {
+        let mut packet = Packet::EMPTY;
+        while host.next(now, &mut packet) {
             let answer = self.answer(packet.as_bytes());
             news.extend(host.heard(&answer, now).map(|news| format!("{news:?}")));
         }
@@ -219,6 +220,12 @@ impl Radio {
         self.talk(host, now);
         news
     }
+}
+
+/// The number of the next command, for who answers it by hand.
+pub fn next(host: &mut Host, now: u64) -> Option<u16> {
+    let mut packet = Packet::EMPTY;
+    host.next(now, &mut packet).then(|| packet.number())
 }
 
 pub fn answer(command: u16, status: u8, rest: &[u8]) -> Vec<u8> {

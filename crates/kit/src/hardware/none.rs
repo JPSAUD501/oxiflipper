@@ -4,16 +4,16 @@ use oxiflipper_bluetooth::Beacon;
 use oxiflipper_signal::{Carrier, Level, Pulse};
 
 use crate::{
-    Band, BitShape, Bluetooth, BluetoothRole, Buttons, Came, ContactKeys, Drive, Family, Frequency, Hardware, I2c,
-    I2cAddress, I2cStep, Infrared, KeyRole, Lasts, Layer, Leader, Mistake, Nfc, OneWire, Part, Pin, Pins, Power, Pull,
-    Radio, Refusal, Region, Rfid, Role, Sent, Serial, SerialPort, SerialSettings, Session, Shift, Spi, SpiSettings,
-    SubGhz, Technology, Terminal, Tuning, Usb, UsbRole, Which, WireChip, WireTalk,
+    Band, BitShape, Bluetooth, BluetoothRole, Buttons, Came, ContactKeys, Drive, Frequency, Hardware, I2c, I2cAddress,
+    I2cStep, Infrared, Lasts, Leader, Mistake, Nfc, OnCoil, OneWire, Part, Pin, Pins, Power, Pull, Radio, Refusal,
+    Region, Rfid, Sent, Serial, SerialPort, SerialSettings, Session, Shift, Spi, SpiSettings, SubGhz, Terminal, Tuning,
+    Usb, UsbRole, Which, WireChip, WireTalk,
     ccid::Status,
     hid::Report,
     ibutton::Speed,
     infrared::Signal,
     nfc,
-    rfid::{Card, Demodulation, em4305, t5577},
+    rfid::Waves,
     subghz::{Key, Name, Preset, Step, Strength},
 };
 
@@ -175,39 +175,7 @@ impl SubGhz for NoHardware {
 }
 
 impl Nfc for NoHardware {
-    fn read(&mut self, _: &[Family]) -> Result<(), Refusal> {
-        REFUSED
-    }
-
-    fn save(&mut self, _: &str) -> Result<(), Refusal> {
-        REFUSED
-    }
-
-    fn talk(&mut self, _: Technology) -> Result<(), Refusal> {
-        REFUSED
-    }
-
-    fn exchange(&mut self, _: Layer, _: &[u8], _: &mut [u8]) -> Result<usize, Refusal> {
-        Err(Refusal::NotPossible)
-    }
-
-    fn be(&mut self, _: Role<'_>) -> Result<(), Refusal> {
-        REFUSED
-    }
-
-    fn answer(&mut self, _: &[u8]) -> Result<(), Refusal> {
-        REFUSED
-    }
-
-    fn write(&mut self, _: &str) -> Result<(), Refusal> {
-        REFUSED
-    }
-
-    fn watch_field(&mut self) -> Result<(), Refusal> {
-        REFUSED
-    }
-
-    fn hold_field(&mut self) -> Result<(), Refusal> {
+    fn look(&mut self) -> Result<(), Refusal> {
         REFUSED
     }
 
@@ -219,49 +187,37 @@ impl Nfc for NoHardware {
         Err(Refusal::NotPossible)
     }
 
+    fn watch_field(&mut self) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn hold_field(&mut self) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn be(&mut self, _: nfc::Front) -> Result<(), Refusal> {
+        REFUSED
+    }
+
     fn prepare(&mut self, _: &[u8], _: Option<&nfc::Frame>) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn prepare_once(&mut self, _: &[u8], _: &nfc::Frame) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn prepare_pages(&mut self, _: &[u8]) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn prepare_blocks(&mut self, _: nfc::Blocks<'_>) -> Result<(), Refusal> {
         REFUSED
     }
 }
 
 impl Rfid for NoHardware {
-    fn read(&mut self) -> Result<(), Refusal> {
-        REFUSED
-    }
-
-    fn be(&mut self, _: &Card) -> Result<(), Refusal> {
-        REFUSED
-    }
-
-    fn write(&mut self, _: &Card) -> Result<(), Refusal> {
-        REFUSED
-    }
-
-    fn write_t5577(&mut self, _: &t5577::Image, _: t5577::Password, _: t5577::Password) -> Result<(), Refusal> {
-        REFUSED
-    }
-
     fn watch_field(&mut self) -> Result<(), Refusal> {
-        REFUSED
-    }
-
-    fn hold_field(&mut self, _: u32) -> Result<(), Refusal> {
-        REFUSED
-    }
-
-    fn send_pulses(&mut self, _: &[Pulse], _: Lasts) -> Result<(), Refusal> {
-        REFUSED
-    }
-
-    fn read_only(&mut self, _: Demodulation) -> Result<(), Refusal> {
-        REFUSED
-    }
-
-    fn record(&mut self, _: &str, _: Carrier) -> Result<(), Refusal> {
-        REFUSED
-    }
-
-    fn play(&mut self, _: &str, _: Lasts) -> Result<(), Refusal> {
         REFUSED
     }
 
@@ -269,42 +225,34 @@ impl Rfid for NoHardware {
         REFUSED
     }
 
-    fn ask(&mut self, _: Carrier, _: &[Pulse]) -> Result<(), Refusal> {
-        REFUSED
-    }
-
-    fn be_pulses(&mut self, _: &[Pulse], _: Lasts) -> Result<(), Refusal> {
-        REFUSED
-    }
-
-    fn write_em4305(&mut self, _: &em4305::Image) -> Result<(), Refusal> {
-        REFUSED
-    }
-
-    fn write_blocks(&mut self, _: &[t5577::Block], _: t5577::Password) -> Result<(), Refusal> {
-        REFUSED
-    }
-
-    fn lock_block(&mut self, _: t5577::Block, _: t5577::Password) -> Result<(), Refusal> {
+    fn send(&mut self, _: OnCoil, _: &mut dyn Iterator<Item = Waves>) -> Result<(), Refusal> {
         REFUSED
     }
 }
 
 impl ContactKeys for NoHardware {
-    fn read(&mut self) -> Result<(), Refusal> {
+    fn listen(&mut self) -> Result<(), Refusal> {
         REFUSED
     }
 
-    fn save(&mut self, _: &str) -> Result<(), Refusal> {
+    fn talk(&mut self, _: WireTalk, _: &[u8], _: &mut [u8]) -> Result<(), Refusal> {
         REFUSED
     }
 
-    fn be(&mut self, _: KeyRole<'_>) -> Result<(), Refusal> {
+    fn bit(&mut self, _: bool, _: Speed) -> Result<bool, Refusal> {
+        Err(Refusal::NotPossible)
+    }
+
+    fn say(&mut self, _: &mut dyn Iterator<Item = Waves>) -> Result<(), Refusal> {
         REFUSED
     }
 
-    fn write(&mut self, _: KeyRole<'_>) -> Result<(), Refusal> {
+    fn be(&mut self, _: [u8; 8], _: &[u8]) -> Result<(), Refusal> {
         REFUSED
+    }
+
+    fn memory(&mut self, _: u16, _: &mut [u8]) -> Result<usize, Refusal> {
+        Err(Refusal::NotPossible)
     }
 }
 

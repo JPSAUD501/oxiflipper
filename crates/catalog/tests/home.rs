@@ -11,7 +11,7 @@ use std::{
 };
 
 use oxiflipper_animations::Piece;
-use oxiflipper_area_home as home;
+use oxiflipper_area_home::{self as home, mine};
 use oxiflipper_area_ibutton as ibutton;
 use oxiflipper_area_nfc as nfc;
 use oxiflipper_catalog::{Found, Work};
@@ -100,7 +100,7 @@ impl Card {
         };
         let Some(Order { number, work, .. }) = device.next(begin) else { return };
         let work = match work {
-            Work::Home(work) => work,
+            Work::Home(_) | Work::Mine(_) => work,
             Work::Nfc(nfc::Work::Open { path }) => {
                 let uid = nfc::Uid::new(&[0x04, 0x3C, 0x11, 0x52, 0x6A, 0x71, 0x80]);
                 let card = nfc::InHand { path: Some(path), revision: 1, ..nfc::InHand::new(nfc::Kind::Type4, uid) };
@@ -116,9 +116,14 @@ impl Card {
         };
         let mut all = Vec::new();
         let (files, mods) = (&mut self.files(), &mut Mods::new(&self.mods));
-        let done = self.run(home::run(files, mods, &work, &System::has_screen, &mut |found| all.push(found)));
+        let has = &System::has_screen;
+        let done = match &work {
+            Work::Mine(work) => self.run(mine::run(files, mods, work, has, &mut |found| all.push(Found::Mine(found)))),
+            Work::Home(work) => self.run(home::run(files, mods, work, has, &mut |found| all.push(Found::Home(found)))),
+            _ => return,
+        };
         for found in all {
-            device.shell.tell(number, Told::Found(Found::Home(found)));
+            device.shell.tell(number, Told::Found(found));
         }
         device.shell.tell(number, Told::Over(done.map_or_else(Ending::Failed, |()| Ending::Done)));
     }
@@ -240,7 +245,7 @@ fn home_opens_on_what_can_be_read_until_there_is_a_favorite() {
         card.press(&mut device, &[Key::Left, Key::Back]);
         assert_eq!(device.screen(), first, "Back leads there from another tab");
         card.press(&mut device, &[Key::Back]);
-        assert_eq!(device.screen(), "home.arrows");
+        assert_eq!(device.screen(), "mine.arrows");
     }
 }
 
@@ -341,9 +346,9 @@ fn a_favorite_whose_file_is_gone_can_be_put_away_and_brought_back() {
     // Held, it would send. There is nothing to send, so it only says that.
     card.press(&mut device, &[Key::Down]);
     device.press_for(Key::Ok, HOLD, &mut |device| card.serve(device));
-    assert_eq!(device.screen(), "home.gone");
+    assert_eq!(device.screen(), "mine.gone");
     card.press(&mut device, &[Key::Ok]);
-    assert_eq!(device.screen(), "home.removed");
+    assert_eq!(device.screen(), "mine.removed");
     assert_eq!(text(&card), "/ext/infrared/TV.ir\n/ext/nfc/Office.nfc\n");
     card.press(&mut device, &[Key::Ok]);
     assert_eq!((device.screen().as_str(), selected(&mut device, 0).as_str()), ("home.favorites", "Gate"));
@@ -393,7 +398,7 @@ fn the_menu_is_put_together_and_comes_back_as_it_came() {
         device.rows().into_iter().map(|(name, _)| name).collect::<Vec<_>>()
     };
     let edits = |card: &mut Card, device: &mut Device| {
-        device.shell.open("home.edit.menu", None).expect("a screen");
+        device.shell.open("mine.edit.menu", None).expect("a screen");
         device.wait_and(500, &mut |device| card.serve(device));
     };
     let first = menu(&mut card, &mut device);
@@ -401,26 +406,26 @@ fn the_menu_is_put_together_and_comes_back_as_it_came() {
     // An action, which goes to the end.
     edits(&mut card, &mut device);
     card.press(&mut device, &[Key::Ok, Key::Down, Key::Ok]);
-    assert_eq!(device.screen(), "home.edit.action");
+    assert_eq!(device.screen(), "mine.edit.action");
     let added = device.selected();
     card.press(&mut device, &[Key::Ok]);
-    assert_eq!((device.screen().as_str(), device.selected()), ("home.edit.menu", added.clone()));
+    assert_eq!((device.screen().as_str(), device.selected()), ("mine.edit.menu", added.clone()));
 
     // Carried to the first place, over the end of the list: one further up is the last one again.
     card.press(&mut device, &[Key::Ok, Key::Ok]);
-    assert_eq!(device.screen(), "home.edit.move");
+    assert_eq!(device.screen(), "mine.edit.move");
     first.iter().for_each(|_| card.press(&mut device, &[Key::Up]));
     card.press(&mut device, &[Key::Ok]);
     assert_eq!(device.selected(), added);
     // The one after it goes away.
     card.press(&mut device, &[Key::Down, Key::Ok, Key::Down, Key::Ok]);
-    assert_eq!(device.screen(), "home.removed");
+    assert_eq!(device.screen(), "mine.removed");
     let without: Vec<_> = [&added].into_iter().chain(&first[1..]).cloned().collect();
     assert_eq!(menu(&mut card, &mut device), without);
 
     edits(&mut card, &mut device);
     card.press(&mut device, &[Key::Up, Key::Ok]);
-    assert_eq!(device.screen(), "home.edit.reset");
+    assert_eq!(device.screen(), "mine.edit.reset");
     card.press(&mut device, &[Key::Down, Key::Ok]);
     assert_eq!(menu(&mut card, &mut device), first);
     let old = String::from_utf8(card.chip.card.file(OLD_MENU).expect("it is kept")).expect("text");
@@ -452,19 +457,19 @@ fn what_an_update_brought_comes_once() {
     card.chip.card.put("update/new/news.en.txt", b"A new snake.\n");
     card.chip.card.put(PICTURES, &slides(3));
     let mut device = card.start();
-    assert_eq!(device.screen(), "home.news");
+    assert_eq!(device.screen(), "mine.news");
     // It is there for whoever turned the device off before the end.
     assert!(card.chip.card.file(UNTOLD).is_some());
 
     card.press(&mut device, &[Key::Ok]);
-    assert_eq!(device.screen(), "home.news.picture");
+    assert_eq!(device.screen(), "mine.news.picture");
     let first = device.shell.draw().clone();
     card.press(&mut device, &[Key::Right]);
     assert!(device.shell.draw().clone() != first);
     card.press(&mut device, &[Key::Left]);
     assert!(device.shell.draw().clone() == first);
     card.press(&mut device, &[Key::Ok, Key::Right]);
-    assert_eq!(device.screen(), "home.news.picture");
+    assert_eq!(device.screen(), "mine.news.picture");
     card.press(&mut device, &[Key::Ok]);
     assert_eq!(device.screen(), "home.read");
 
@@ -487,7 +492,7 @@ fn a_file_of_pictures_that_is_broken_is_nothing_to_show() {
     let mut card = Card::with([].into_iter());
     card.chip.card.put(PICTURES, &short);
     let mut device = card.start();
-    assert_eq!(device.screen(), "home.news.picture");
+    assert_eq!(device.screen(), "mine.news.picture");
     card.press(&mut device, &[Key::Ok]);
     assert_eq!(device.screen(), "home.read");
 }
@@ -517,7 +522,7 @@ fn the_pictures_of_the_introduction_of_momentum_go_by_and_the_device_turns_off_f
 
 #[test]
 fn an_update_that_did_not_work_is_told_after_the_first_start_and_one_that_did_is_not() {
-    for (result, screen) in [("done", "home.read"), ("failed", "home.news.failed")] {
+    for (result, screen) in [("done", "home.read"), ("failed", "mine.news.failed")] {
         let mut card = Card::with([].into_iter());
         card.updated(result);
         let mut device = card.device();
@@ -693,7 +698,7 @@ fn a_mod_in_a_list_has_the_name_from_its_package() {
 #[test]
 fn a_held_ok_moves_the_portrait_and_a_press_says_how_it_grows() {
     let mut device = Device::new(System::default(), Turn::Landscape, Language::English);
-    device.shell.open("home.passport", None).expect("a screen");
+    device.shell.open("mine.passport", None).expect("a screen");
     device.wait_and(500, &mut |_| {});
     let points = |device: &mut Device| {
         device.shell.look(0).lend(|screen| {
@@ -713,9 +718,9 @@ fn a_held_ok_moves_the_portrait_and_a_press_says_how_it_grows() {
     assert!(pictures.len() > 5, "{}", pictures.len());
     assert_eq!(points(&mut device), of_level);
     device.press_for(Key::Ok, 50, &mut |_| {});
-    assert_eq!(device.screen(), "home.passport.grows");
+    assert_eq!(device.screen(), "mine.passport.grows");
     device.press_for(Key::Back, 50, &mut |_| {});
-    assert_eq!(device.screen(), "home.passport");
+    assert_eq!(device.screen(), "mine.passport");
 }
 
 #[test]
@@ -730,7 +735,7 @@ fn every_arrow_moves_in_every_style_of_the_menu_and_the_other_one_goes_back() {
         device.shell.settings.home.knows_arrows = true;
         device.wait_and(500, &mut |device| card.serve(device));
         card.press(&mut device, &[Key::Ok]);
-        assert_eq!(device.screen(), "home.menu");
+        assert_eq!(device.screen(), "mine.menu");
         // That one is upright however the device is held, and so are the arrows for whoever looks at it.
         let seen = |key| if menu == Menu::Vertical { turn.key(Turn::Portrait.pressed(key)) } else { key };
         for (there, back) in [(Key::Down, Key::Up), (Key::Right, Key::Left)].map(|(a, b)| (seen(a), seen(b))) {
@@ -783,7 +788,7 @@ fn opens_each_place(folder: &str) {
         device.shell.settings.home.knows_arrows = true;
         device.wait_and(500, &mut |device| card.serve(device));
         card.press(&mut device, &[Key::Ok]);
-        assert_eq!(device.screen(), "home.menu");
+        assert_eq!(device.screen(), "mine.menu");
         // No file of them is there, so each says which one it is.
         let mut opened = Vec::new();
         let (count, mut selected) = (ROWS + 4, 0);
@@ -804,7 +809,7 @@ fn opens_each_place(folder: &str) {
             );
             let from = device.screen();
             card.press(&mut device, &[Key::Back]);
-            assert_eq!(device.screen(), "home.menu", "Back from {from} at {place}");
+            assert_eq!(device.screen(), "mine.menu", "Back from {from} at {place}");
         }
         let rows = (1..ROWS).map(|row| format!("Gone {row:02}"));
         let first = ["Gone 00", "Favorites", "Read", "Remotes", "Cards"].map(String::from);
@@ -963,7 +968,7 @@ fn a_style_of_the_menu_can_be_tried_and_the_next_one_chosen() {
     for style in [Menu::Dsi, Menu::List] {
         press(&mut device, Key::Down);
         press(&mut device, Key::Ok);
-        assert_eq!((device.shell.settings.look.menu, device.screen()), (style, "home.menu".to_owned()));
+        assert_eq!((device.shell.settings.look.menu, device.screen()), (style, "mine.menu".to_owned()));
         press(&mut device, Key::Right);
         press(&mut device, Key::Back);
         assert_eq!(device.screen(), "look.menus");

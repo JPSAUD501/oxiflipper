@@ -2,7 +2,11 @@
 
 //! The speaker as an app has it. What an app gives it goes on by itself, in [`Voice::run`].
 
-use core::{cell::RefCell, convert::Infallible, sync::atomic::AtomicU16};
+use core::{
+    cell::{Ref, RefCell},
+    convert::Infallible,
+    sync::atomic::AtomicU16,
+};
 
 use embassy_futures::select::select;
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
@@ -11,6 +15,8 @@ use oxiflipper_kit::{Note, SAMPLES, Sound};
 use oxiflipper_speaker::{Notes, Pace, Ring};
 
 use crate::{
+    arena::Arena,
+    kept::Kept,
     light,
     shared::Speaker,
     speaker::{Parts, Stream, Tones},
@@ -18,16 +24,24 @@ use crate::{
 };
 
 /// How many samples wait to be heard, at most: four pieces, and what the ring keeps free.
-pub const PLACES: usize = 4 * SAMPLES + 2 * Ring::MARGIN as usize;
+const PLACES: usize = 4 * SAMPLES + 2 * Ring::MARGIN as usize;
 
-/// It lies with the memory of the app, because it has a piece of samples in it.
 pub struct Voice {
+    arena: &'static Arena,
     inside: RefCell<Inside>,
+    /// While something streams, and until [`Voice::run`] sees that it is over.
+    samples: RefCell<Option<Kept<Samples>>>,
     /// Something else is to be heard.
     changed: Signal<NoopRawMutex, ()>,
     /// The piece that was asked for is there.
     fed: Signal<NoopRawMutex, ()>,
     hungry: Signal<NoopRawMutex, u32>,
+}
+
+struct Samples {
+    ring: [AtomicU16; PLACES],
+    /// What the app gave last.
+    piece: RefCell<[i16; SAMPLES]>,
 }
 
 struct Inside {
@@ -36,8 +50,7 @@ struct Inside {
     notes: Notes,
     /// How many streams there were, to tell one from the next.
     streams: u32,
-    piece: [i16; SAMPLES],
-    /// How much of it is there.
+    /// How much of the piece is there.
     length: Option<usize>,
 }
 
@@ -50,16 +63,17 @@ enum Plays {
 }
 
 impl Voice {
-    pub const fn new() -> Self {
+    pub const fn new(arena: &'static Arena) -> Self {
         Self {
+            arena,
             inside: RefCell::new(Inside {
                 is_on: false,
                 plays: Plays::Nothing,
                 notes: Notes::NONE,
                 streams: 0,
-                piece: [0; SAMPLES],
                 length: None,
             }),
+            samples: RefCell::new(None),
             changed: Signal::new(),
             fed: Signal::new(),
             hungry: Signal::new(),
@@ -83,8 +97,9 @@ impl Voice {
     pub fn feed(&self, number: u32, samples: &[i16]) {
         let mut inside = self.inside.borrow_mut();
         if matches!(inside.plays, Plays::Stream(now, _) if now == number) {
+            let Some(room) = &*self.samples.borrow() else { return };
             let length = samples.len().min(SAMPLES);
-            inside.piece[..length].copy_from_slice(&samples[..length]);
+            room.piece.borrow_mut()[..length].copy_from_slice(&samples[..length]);
             inside.length = Some(length);
             self.fed.signal(());
         }
@@ -92,15 +107,18 @@ impl Voice {
 
     /// Plays what the app gives. It takes the speaker only while there is something, so what the firmware says is heard
     /// in between, and waits for whoever has it. Dropping it is silence.
-    pub async fn run(&self, speaker: &Turns<Speaker>, memory: &[AtomicU16; PLACES]) -> Infallible {
+    pub async fn run(&self, speaker: &Turns<Speaker>) -> Infallible {
         loop {
             self.changed.reset();
             let plays = self.inside.borrow().plays;
             match plays {
-                Plays::Nothing => self.changed.wait().await,
+                Plays::Nothing => {
+                    self.samples.take();
+                    self.changed.wait().await;
+                }
                 Plays::Notes => self.play_notes(speaker).await,
                 Plays::Stream(number, pace) => {
-                    select(self.changed.wait(), self.play_stream(speaker, memory, number, pace)).await;
+                    select(self.changed.wait(), self.play_stream(speaker, number, pace)).await;
                 }
             }
         }
@@ -127,20 +145,23 @@ impl Voice {
         }
     }
 
-    async fn play_stream(&self, speaker: &Turns<Speaker>, memory: &[AtomicU16], number: u32, pace: Pace) {
+    #[expect(clippy::await_holding_refcell_ref, reason = "the samples only go and come while nothing streams")]
+    async fn play_stream(&self, speaker: &Turns<Speaker>, number: u32, pace: Pace) {
+        let Ok(samples) = Ref::filter_map(self.samples.borrow(), Option::as_deref) else {
+            return self.set(Plays::Nothing);
+        };
         let mut turn = speaker.take().await;
         let parts = &mut *turn;
         let mut pin = parts.pin.lend();
         let parts = Parts { timer: parts.timer.reborrow(), pin: pin.pin(), dma: parts.dma.reborrow() };
-        let mut stream = Stream::new(parts, pace, memory, 0);
+        let mut stream = Stream::new(parts, pace, &samples.ring, 0);
         loop {
             stream.room(SAMPLES as u32).await;
             self.fed.reset();
             self.hungry.signal(number);
             select(self.fed.wait(), stream.tend()).await;
-            let mut inside = self.inside.borrow_mut();
-            let length = inside.length.take().unwrap_or(0);
-            stream.write(inside.piece[..length].iter().copied());
+            let length = self.inside.borrow_mut().length.take().unwrap_or(0);
+            stream.write(samples.piece.borrow()[..length].iter().copied());
             if length < SAMPLES {
                 break;
             }
@@ -182,6 +203,13 @@ impl Sound for &Voice {
         self.stop();
         let mut inside = self.inside.borrow_mut();
         let Some(pace) = Pace::of(rate).filter(|_| inside.is_on) else { return false };
+        // The one before may not know yet that it is over, and then has it still.
+        let is_there = self.samples.borrow().is_some();
+        if !is_there {
+            let new = || Samples { ring: [const { AtomicU16::new(0) }; PLACES], piece: RefCell::new([0; SAMPLES]) };
+            let Some(samples) = Kept::new(self.arena, new) else { return false };
+            self.samples.replace(Some(samples));
+        }
         inside.streams = inside.streams.wrapping_add(1);
         inside.plays = Plays::Stream(inside.streams, pace);
         true

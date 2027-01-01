@@ -73,6 +73,7 @@ pub enum Mirror {
 
 impl Card {
     /// One of which nothing is known.
+    #[inline(always)]
     pub const fn new() -> Self {
         Self {
             identity: NOBODY,

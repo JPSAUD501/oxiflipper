@@ -4,10 +4,11 @@
 
 use core::ops::Range;
 
-use oxiflipper_app::Tell;
 use oxiflipper_design::Text;
+use oxiflipper_ports::Stopped;
 
-use crate::work::{END, Found, Piece, ROOM};
+use super::card::Says;
+use crate::work::{END, ROOM};
 
 /// A little less than the screen has room for.
 const MOST: usize = ROOM - 24;
@@ -59,7 +60,7 @@ impl Long for &[u8] {
 
 /// The part of a text that is told when this place has to be in it. It begins with a line and ends with one, if they are
 /// not too long for that.
-pub fn part(text: &impl Long, look: u32) -> Range<usize> {
+pub fn part(text: &dyn Long, look: u32) -> Range<usize> {
     let Range { start: first, end: whole } = text.range();
     let start = if whole - first <= MOST {
         first
@@ -84,7 +85,8 @@ pub fn part(text: &impl Long, look: u32) -> Range<usize> {
 }
 
 /// Tells these bytes of a text, and that this is all of them. What is no text has a mark in its place.
-pub async fn tell_part(tell: &Tell<'_, Found>, text: &impl Long, range: Range<usize>, whole: usize) {
+#[inline(never)]
+pub fn tell_part(says: Says<'_>, text: &dyn Long, range: Range<usize>, whole: usize) -> Result<(), Stopped> {
     let from = range.start as u32;
     let mut at = range.start;
     while at < range.end {
@@ -95,11 +97,10 @@ pub async fn tell_part(tell: &Tell<'_, Found>, text: &impl Long, range: Range<us
         }
         let told = utf8(&bytes[..count]);
         // One mark for each byte, so that every place in the text stays where it is.
-        let (piece, used) = if told.is_empty() { (Piece::of("?"), 1) } else { (Piece::of(told), told.len()) };
-        tell.fact(Found::Text(piece)).await;
-        at += used;
+        says.text(if told.is_empty() { "?" } else { told })?;
+        at += told.len().max(1);
     }
-    tell.fact(Found::TextEnds { from, whole: whole as u32 }).await;
+    says.text_ends(from, whole as u32)
 }
 
 /// What a script printed. The last of it stays, as much as there is memory for.

@@ -45,6 +45,7 @@ pub struct Block<'a> {
 }
 
 impl<const ROOM: usize> Card<[u8; ROOM]> {
+    #[inline]
     pub const fn new() -> Self {
         Self {
             uid: [0; 8],

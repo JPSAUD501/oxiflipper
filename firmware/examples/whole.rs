@@ -94,6 +94,7 @@ mod pieces;
 mod placed;
 #[path = "../src/platform"]
 mod platform {
+    pub mod answers;
     pub mod app;
     pub mod beacon;
     pub mod cable;
@@ -214,6 +215,9 @@ mod sleep;
 mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
+#[cfg(feature = "scripts")]
+#[path = "../src/stand.rs"]
+mod stand;
 #[path = "../src/start.rs"]
 mod start;
 #[path = "../src/strip.rs"]

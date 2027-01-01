@@ -2082,7 +2082,8 @@ pub const fn problem(code: ProblemCode) -> Problem<'static> {
         | ProblemCode::CardLocked
         | ProblemCode::InTheWay
         | ProblemCode::Damaged
-        | ProblemCode::Silent => ProblemRetry::AfterChange,
+        | ProblemCode::Silent
+        | ProblemCode::PartMissing => ProblemRetry::AfterChange,
     };
     Problem::new(code, retry)
 }

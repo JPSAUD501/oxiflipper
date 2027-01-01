@@ -9,7 +9,42 @@ publish.workspace = true
 
 # Each program is a module. `cargo modules` links them with module.x, which is not how the firmware is linked.
 [[bin]]
+name = "script_badusb"
+test = false
+bench = false
+
+[[bin]]
+name = "script_blebeacon"
+test = false
+bench = false
+
+[[bin]]
 name = "script_curves"
+test = false
+bench = false
+
+[[bin]]
+name = "script_files"
+test = false
+bench = false
+
+[[bin]]
+name = "script_folders"
+test = false
+bench = false
+
+[[bin]]
+name = "script_gpio"
+test = false
+bench = false
+
+[[bin]]
+name = "script_i2c"
+test = false
+bench = false
+
+[[bin]]
+name = "script_notification"
 test = false
 bench = false
 
@@ -39,7 +74,37 @@ test = false
 bench = false
 
 [[bin]]
+name = "script_send"
+test = false
+bench = false
+
+[[bin]]
+name = "script_serial"
+test = false
+bench = false
+
+[[bin]]
+name = "script_storage"
+test = false
+bench = false
+
+[[bin]]
+name = "script_subghz"
+test = false
+bench = false
+
+[[bin]]
 name = "script_tables"
+test = false
+bench = false
+
+[[bin]]
+name = "script_tests"
+test = false
+bench = false
+
+[[bin]]
+name = "script_usbdisk"
 test = false
 bench = false
 
@@ -49,6 +114,7 @@ bench = false
 doctest = false
 
 [dependencies]
+oxiflipper-area-scripts = { path = "../../areas/scripts" }
 oxiflipper-modules.workspace = true
 oxiflipper-script = { path = "../../crates/script" }
 

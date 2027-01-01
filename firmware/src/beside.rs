@@ -9,11 +9,13 @@ use core::{alloc::Layout, mem::MaybeUninit};
 use crate::{arena::Arena, second_core};
 
 /// The place for something that stays until the end, once. None when somebody has it already.
+#[allow(unused_macros, reason = "a trial can have nothing there")]
 macro_rules! beside {
     ($what:ty, $arena:expr) => {
         $crate::beside::place!(".beside", $what, $arena)
     };
 }
+#[allow(unused_imports, reason = "a trial can have nothing there")]
 pub(crate) use beside;
 
 /// As [`beside`], in the second half, which has room for less.

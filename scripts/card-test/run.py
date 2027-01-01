@@ -2,11 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Runs firmware/examples/card_test.rs in the emulator with a card, and says whether the files and the display held.
 
-    cargo firmware --example card_test
+    cargo modules --example card_test
     run.py [--walks N] [--pulls N] [--cuts N] target/thumbv7em-none-eabihf/release/examples/card_test CARD
 
-CARD is an image with a file system, and what the test writes stays in it. The firmware saves and reads files without a
-pause, and lets the card hang every few seconds. Meanwhile this
+CARD is an image with a file system, and what the test writes stays in it. It gets the code of the settings from
+target/modules, which needs mtools. The firmware saves and reads files without a pause, and lets the card hang every few
+seconds. Meanwhile this
 
     walks    goes between two pages of the settings, and wants both pictures as `cargo screens` draws them
     pulls    pulls the card out at any moment, and puts it back
@@ -21,6 +22,7 @@ import os
 import random
 import signal
 import struct
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -31,6 +33,7 @@ sys.path.insert(0, str(ROOT / "scripts/emulator"))
 import boot  # noqa: E402
 
 MARK = b"oxi card test 1\0"
+PART = ROOT / "target/modules/settings.mod"
 FILES = 12
 PATIENCE = 60  # seconds
 OPTIONS = ["--", "-icount", "shift=4,sleep=on"]
@@ -145,6 +148,12 @@ def pull(device: Device, count: int) -> None:
     print(f"  {boot.unused(device.ram())} bytes of the stack of the card never used", flush=True)
 
 
+def give_part(card: Path) -> None:
+    for folder in ("::oxiflipper", "::oxiflipper/parts"):
+        subprocess.run(["mmd", "-D", "s", "-i", card, folder], check=False, capture_output=True)
+    subprocess.run(["mcopy", "-o", "-i", card, PART, "::oxiflipper/parts/"], check=True)
+
+
 def start(given: argparse.Namespace) -> Device:
     device = Device(given.firmware, given.card, OPTIONS, PATIENCE)
     try:
@@ -186,6 +195,7 @@ def main() -> int:
     parser.add_argument("--seed", type=int, default=1, help="for the moments of the pulls and the cuts (1)")
     given = parser.parse_args()
     random.seed(given.seed)
+    give_part(given.card)
     try:
         device = start(given)
         try:

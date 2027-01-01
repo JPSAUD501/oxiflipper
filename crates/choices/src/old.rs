@@ -14,7 +14,7 @@ use oxiflipper_old_settings::{
     SerialPort,
 };
 
-type Give<'a> = dyn FnMut(&'static str, &str) + 'a;
+pub type Give<'a> = dyn FnMut(&'static str, &str) + 'a;
 
 /// Gives each setting that is not as on a new device with Momentum, by its name here. A name that this build does not have
 /// is for an area that is not in it.

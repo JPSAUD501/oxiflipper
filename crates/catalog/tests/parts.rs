@@ -16,6 +16,7 @@ use oxiflipper_area_parts as parts;
 use oxiflipper_bundle::Parts as Bundle;
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
+use oxiflipper_modules::Needed;
 use oxiflipper_packages::{Asker, Own, Ports, screen_after};
 use oxiflipper_ports::{self as ports, Desk, Slot, machine::Deed, serve};
 use oxiflipper_pretend::{Device as Pretend, Parts, Tasks};
@@ -55,7 +56,7 @@ async fn worker(room: &Room) {
         let program = permit.as_ref().and_then(|permit| permit.program()).map(|name| name.as_str());
         let permit = permit.as_ref().map(|permit| permit as &dyn ports::Permit);
         let own = Own { store, chosen: store };
-        let ports = Ports { card: &room.desks[0], clock, battery, machine, parts: &[], own };
+        let ports = Ports { card: &room.desks[0], clock, battery, machine, needed: Needed::NOTHING, own };
         let (stop, tell) = (running.stop(), running.tell());
         let asker = Asker { permit, program };
         room.ending.set(running.run(clock, || parts::work(&work, ports, parts, asker, stop, &tell)).await);

@@ -58,19 +58,20 @@ impl<A: App> Shell<A> {
             self.changes.map(|since| left(self.now, since, SETTLED)).filter(|left| *left > 0),
         ];
         // What is over and still there waits for something else.
-        let next = next.into_iter().flatten().map(|left| if left == 0 { SOON } else { left });
-        if self.is_due() { 0 } else { next.min().unwrap_or(REST) }
+        let next = next.iter().flatten().fold(REST, |next, left| next.min(if *left == 0 { SOON } else { *left }));
+        if self.is_due() { 0 } else { next }
     }
 
     /// The colored light goes by itself, so only its end counts. With what insists the light of the display goes on and
     /// off, and the vibration and the tones come again.
     fn light_changes_in(&self) -> Option<u32> {
         let ends = |(pattern, since): (Pattern, u32)| left(self.now, since, pattern.length());
-        let changes = |(pattern, since): (Pattern, u32)| pattern.changes_in(self.now.wrapping_sub(since));
-        let insists = self.saying.filter(|(pattern, _)| pattern.insists).and_then(changes);
-        let once = self.once.into_iter().chain(self.saying.filter(|(pattern, _)| !pattern.lasts())).map(ends).min();
+        let insists = self
+            .saying
+            .and_then(|(pattern, since)| pattern.changes_in(self.now.wrapping_sub(since)).filter(|_| pattern.insists));
+        let said = self.saying.filter(|(pattern, _)| !pattern.lasts()).map(ends);
         let lit = self.lit.map(|since| left(self.now, since, LIT));
-        [insists, once, lit].into_iter().flatten().min()
+        [insists, self.once.map(ends), said, lit].iter().flatten().min().copied()
     }
 
     fn scene_ends_in(&self) -> Option<u32> {

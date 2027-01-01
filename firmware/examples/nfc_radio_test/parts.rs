@@ -15,17 +15,18 @@ use embassy_futures::{join::join, select::select};
 use embassy_time::Timer;
 use oxiflipper_app::{Job as AppJob, Needs, News, Runner, Why};
 use oxiflipper_area_nfc::{As, Copied, Found, Held, InHand, Nfc, Source, Uid, Where, Work};
-use oxiflipper_firmware_modules::{Job, Listed, NfcPorts};
+use oxiflipper_firmware_modules::{Errand, Listed, Marked, NfcPorts};
 use oxiflipper_modules::{Bytes, Ground, read};
 use oxiflipper_ports::{Answer, Ask, Card, Files, Pool};
 use oxiflipper_storage::Error;
-use oxiflipper_ui::{Ending, Language, Memory as _, Permit, Settings, Shell, Work as _, oxi::Effect};
+use oxiflipper_ui::{Cases as _, Ending, Language, Memory as _, Permit, Settings, Shell, Work as _, oxi::Effect, sort};
 
 use crate::{
     DROPS, LATER,
     arena::Arena,
     in_flash::{InFlash, in_flash},
     keys::Keys,
+    line::Straight,
     loader::Loaded,
     ok,
     ports::{antenna::Antenna, clock::Ticking},
@@ -164,18 +165,17 @@ impl Desk<'_> {
             let running = running;
             let ports =
                 NfcPorts { files: Files::new(&NoCard), antenna, clock: &Ticking, ticks: &Ticking, random: *random };
-            let job = Job {
-                work,
-                ports,
-                held: &mut **held,
+            let errand = Errand {
+                work: Marked::see::<Nfc, sort::Work>(work),
+                held: Marked::lend::<Nfc, sort::Held>(held),
                 permit: permits.iter().find(|permit| permit.effect() == work.effect()),
                 stop: running.stop(),
-                change: &|| None,
-                tell: running.tell(),
+                line: &Straight::<Nfc>(running.tell()),
             };
-            let module = defmt::unwrap!(part.clone().of::<Nfc>());
-            let place = module.room().and_then(|room| arena.block(room));
-            let begun = module.begin(defmt::unwrap!(place, "there is no memory for the work"), job);
+            let place = part.room().and_then(|room| arena.block(room));
+            let place = defmt::unwrap!(place, "there is no memory for the work");
+            let begun =
+                defmt::unwrap!(part.clone().begin::<Nfc>(place, errand, ports), "it is the code of another area");
             running.run(&Ticking, || begun).await
         };
         let told = async {

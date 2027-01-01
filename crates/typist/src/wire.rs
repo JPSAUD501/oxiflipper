@@ -1,42 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::future::ready;
+use core::task::{Context, Poll};
 
-use oxiflipper_hid::{Keyboard, Lamps, Mouse, Report, Slots};
+use oxiflipper_hid::{Lamps, Report};
 use oxiflipper_ports::Gone;
 
-/// What carries the reports of one turn.
+/// What carries the reports of one turn. Whoever asks is woken when the answer may be another one.
 pub trait Wire {
-    /// Ends when a computer listens.
-    fn here(&self) -> impl Future<Output = ()>;
-
-    /// Ends when it does not listen any more.
-    fn gone(&self) -> impl Future<Output = ()>;
+    /// Whether a computer listens.
+    fn is_here(&mut self, cx: &mut Context<'_>) -> bool;
 
     /// Whether the computer that does not listen any more only sleeps.
     fn is_asleep(&self) -> bool {
         false
     }
 
-    /// Asks it to wake up. [`here`](Self::here) ends when it did.
-    fn wake(&self) -> impl Future<Output = ()> {
-        ready(())
-    }
+    /// Asks it to wake up. Then it [is here](Self::is_here), some time later.
+    fn wake(&self) {}
 
-    /// Ends when the report is on its way, before any that comes later. An error only comes once [`gone`](Self::gone) is
-    /// over too.
-    fn send(&mut self, report: Report) -> impl Future<Output = Result<(), Gone>>;
+    /// Ready when the report is on its way, before any that comes later. It is asked with the same one until then, or
+    /// until the computer is gone.
+    fn poll_send(&mut self, cx: &mut Context<'_>, report: Report) -> Poll<Result<(), Gone>>;
 
-    /// Ends when the computer took all that was sent, as far as the device can know.
-    fn settle(&mut self) -> impl Future<Output = ()>;
+    /// Ready when the computer took all that was sent, as far as the device can know.
+    fn poll_settle(&mut self, cx: &mut Context<'_>) -> Poll<()>;
 
-    /// The lamps, once the computer says others than `known`. The first that it says are news, also when all are off.
-    fn lamps(&self, known: Option<Lamps>) -> impl Future<Output = Lamps>;
-}
-
-/// Lets go of all that a computer may think is down. It does no harm where nothing is.
-pub(crate) async fn let_go(wire: &mut impl Wire) -> Result<(), Gone> {
-    wire.send(Report::Keyboard(Keyboard::default())).await?;
-    wire.send(Report::Media(Slots::default())).await?;
-    wire.send(Report::Mouse(Mouse::default())).await
+    /// The lamps, as the computer said them last. None is that it said nothing since it came.
+    fn lamps(&mut self, cx: &mut Context<'_>) -> Option<Lamps>;
 }

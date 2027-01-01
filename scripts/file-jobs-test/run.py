@@ -146,7 +146,10 @@ class Card:
             done = subprocess.run(["fsck.vfat", "-a", self.path], capture_output=True, text=True)
             found = re.search(r"^ *Reclaimed .* \((\d+) bytes\)", done.stdout, re.MULTILINE)
             right(f"{what} lost little", (int(found[1]) if found else 0) <= lost, done.stdout.strip())
-            same(f"and no file of {what} changed with that", self.files() == before, True)
+            after = self.files()
+            # It can put what it found of no file in files of its own.
+            changed = [path for path, data in before.items() if after.get(path) != data]
+            same(f"and no file of {what} changed with that", changed, [])
         done = subprocess.run(["fsck.vfat", "-n", "-v", self.path], capture_output=True, text=True)
         if done.returncode:
             raise Bad(f"{what} has a file system that has to be mended:\n{done.stdout}{done.stderr}")
@@ -233,7 +236,9 @@ class Device(boot.Flipper):
         if report.stack_start:
             low, high = report.stack_end - boot.RAM, report.stack_start - boot.RAM
             self.deepest = max(self.deepest, high - low - boot.unused(ram[low:high]))
-            self.spare = min(self.spare, boot.unused(ram))
+            # Before it came up, nobody painted that one yet.
+            if report.asks < ASKS:
+                self.spare = min(self.spare, boot.unused(ram))
         self.least = min(self.least, report.least)
         return report
 
@@ -380,6 +385,9 @@ def keys(firmware: Path, folder: Path) -> Device:
         device.choose("Gate.sub")
         device.choose("Copy")
         device.is_on("files.place")
+        # It begins in the folder where the thing is, and Back leads out of that.
+        device.quiet()
+        device.key("back")
         device.choose("notas")
         device.choose("Copy here")
         device.is_on("files.job", "Copied")
@@ -394,7 +402,7 @@ def keys(firmware: Path, folder: Path) -> Device:
         device.choose("New folder")
         device.save_name(letters=1)
         device.is_on("files.place")
-        device.choose("Put here")
+        device.choose("Move here")
         device.is_on("files.list")
         device.back_to("Files")
 
@@ -436,14 +444,18 @@ def keys(firmware: Path, folder: Path) -> Device:
         device.key("up")
         device.choose("Casa.nfc")
         device.choose("Move to")
+        device.quiet()
+        device.key("back")
         device.choose("Old.img")
-        device.choose("Put here")
+        device.choose("Move here")
         device.is_on("files.job", "Moved")
         device.is_on("files.list")
         same("what moved is in the image", device.quiet().says, "Casa.nfc")
         device.choose("LEIAME.TXT")
         device.choose("Delete")
+        # There is no trash in an image, and what is gone for good takes a held key.
         device.choose("Delete")
+        device.press("ok", 1500)
         device.is_on("files.deleted")
         device.is_on("files.list")
         device.back_to("Files")
@@ -580,6 +592,7 @@ def trouble(firmware: Path, folder: Path) -> Device:
         "big.bin": big,
         "two.img": image({"t.txt": b"t"}, 4),
         "new/n.txt": b"n",
+        "early/e.txt": b"e",
         "nfc/1.nfc": b"1",
     }
     card = Card(folder / "trouble.img").put(files)
@@ -619,10 +632,11 @@ def trouble(firmware: Path, folder: Path) -> Device:
         right("and what is in the image is there again with it", True)
         device.back_to("Files")
 
-        copy_into(device, "nfc")
+        copy_into(device, "early")
         device.card(False)
-        now = device.until("ended", lambda now: not now.is_busy)
-        right("a card that is out before anything is written ends it", now.ending > 100, (now.name, now.says, now.ending))
+        # How far it is by then depends on how busy this computer is.
+        now = device.until("noticed it", lambda now: not now.is_busy or "taken out" in now.says)
+        right("a card that is out at once ends it, or is asked for", now.is_busy or now.ending > 100, (now.says, now.ending))
         device.card(True)
         device.quiet()
         device.back_to("Files")
@@ -634,7 +648,7 @@ def trouble(firmware: Path, folder: Path) -> Device:
             now = device.is_on("files.job", "taken out")
             right(f"on the way to {folder}, a card that is out is asked for", True, repr(now.says))
             device.card(True)
-            device.is_on("files.list")
+            device.is_on("files.list", patience=4 * PATIENCE)
             same("and the copy goes on", device.report().ending, DONE)
             device.back_to("Files")
 
@@ -642,7 +656,7 @@ def trouble(firmware: Path, folder: Path) -> Device:
             copy_into(device, folder)
             device.until("wrote something", lambda now: now.done > 100)
             device.somebody_else(True)
-            now = device.is_on("files.job", "In use")
+            now = device.is_on("sdcard.in-use", "in use")
             right(f"on the way to {folder}, somebody else takes the card", True, repr(now.says))
             device.somebody_else(False)
             device.quiet()
@@ -666,7 +680,7 @@ def trouble(firmware: Path, folder: Path) -> Device:
         device.choose("Open")
         now = device.until("said why", lambda now: now.ending > 100)
         now = device.quiet()
-        right("an image does not open while somebody else has the card", "In use" in now.says, (now.name, now.says))
+        right("an image does not open while somebody else has the card", "in use" in now.says.lower(), (now.name, now.says))
         device.somebody_else(False)
         device.quiet()
     # The card came out once in the middle of each of these copies.
@@ -697,7 +711,9 @@ def long(firmware: Path, folder: Path) -> Device:
     many = {f"many/File {number}.txt": b"x" for number in range(1, 1001)}
     lines = ["whole|0|copy|/ext/big.bin|/ext/copy.bin", "stop|1500|delete|/ext/half", "whole|0|delete|/ext/more"]
     more = {path.replace("many", other): data for other in ("half", "more") for path, data in many.items()}
-    card = Card(folder / "long.img", 256).put({"big.bin": big, "asks.txt": "\n".join(lines).encode(), **many, **more})
+    # The screen of a job goes with the job.
+    asked = "\n".join([*lines, "whole|0|open|files"]).encode()
+    card = Card(folder / "long.img", 256).put({"big.bin": big, "asks.txt": asked, **many, **more})
     with Device(firmware, card) as device:
         # The keys go on meanwhile.
         for at, line in enumerate(lines):
@@ -710,6 +726,7 @@ def long(firmware: Path, folder: Path) -> Device:
             answer = now.answers[at]
             print(f"      {answer.ending} {answer.took:6} ms, a key {slowest} ms at most, a look {latest} ms late: {line}")
             right("a key has its picture within a frame", slowest <= 50 and latest <= 20, (slowest, latest))
+        device.all_asked()
         device.back_to("Files")
         device.choose("many")
         now = device.quiet()

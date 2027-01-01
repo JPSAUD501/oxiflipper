@@ -3,22 +3,21 @@
 //! The files that a script has open, and what is done with those of the card and of a disk image. What the functions of the
 //! script are, is in [`storage`](super::storage).
 //!
-//! - **Each call here does a part of the work,** and changes what is kept only after the card did it. So it can be dropped
-//!   at any point, and is done again when the script goes on.
+//! - **Each call here does a part of the work,** and changes what is kept only after the card did it. So it can fail at any
+//!   point where it waits, and is done again when the script goes on.
 //! - **Nothing of the card is needed while a script is paused.** A file is opened again by its path, also after the card was
 //!   out.
 //! - **A file that takes the place of another one is written beside it.** The one that was there stays until the script
 //!   closes the new one.
 
-use core::cell::Cell;
-
-use oxiflipper_design::{Line, Text};
-use oxiflipper_ports::{Clock, Files, Images, Path, Slot, Stop};
+use oxiflipper_design::Line;
+use oxiflipper_ports::{Card, Clock, Images, Missed, Path, PlainFiles, Stand, Stop, Stopped, but};
 use oxiflipper_storage::{BLOCK, Error, File, Info, Space, Stamp};
-use oxiflipper_trash::{Between, Put, Seen, Walk, Watch, Who, clear, copy, make_way, measure, put, room};
+use oxiflipper_trash::plain::{Gone, Ways, clear, copy, make_way, put, weigh};
+use oxiflipper_trash::room;
 
 use super::Ports;
-use super::paths::{BESIDE, On, Where};
+use super::paths::{BESIDE, On, Paths, Where};
 
 /// Why something did not work.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -38,11 +37,28 @@ pub enum Why {
     BadImage,
     BeforeStart,
     EndsBefore,
+    /// Nothing did: the job has to stop.
+    Stopped,
+}
+
+impl From<Stopped> for Why {
+    fn from(Stopped: Stopped) -> Self {
+        Self::Stopped
+    }
 }
 
 impl From<Error> for Why {
     fn from(error: Error) -> Self {
         Self::Card(error)
+    }
+}
+
+impl From<Missed> for Why {
+    fn from(missed: Missed) -> Self {
+        match missed {
+            Missed::Stopped => Self::Stopped,
+            Missed::Card(error) => Self::Card(error),
+        }
     }
 }
 
@@ -83,28 +99,43 @@ impl Why {
             Self::BadImage => "This is no disk image that can be used",
             Self::BeforeStart => "There is nothing before the start of a file",
             Self::EndsBefore => "The file ends before that",
+            Self::Stopped => "",
         }
     }
 }
 
 /// What the files are on, for one part of a work.
+#[derive(Clone, Copy)]
 pub struct Cards<'c> {
-    pub card: Files<'c>,
+    pub card: PlainFiles<'c>,
     pub images: &'c dyn Images,
     pub clock: &'c dyn Clock,
+    pub paths: &'c dyn Paths,
     /// Of the script, for the trash.
-    pub name: Text<32>,
+    pub name: &'c str,
 }
 
 impl<'c> Cards<'c> {
-    pub fn new(ports: &'c mut Ports<'_>, script: &Text<32>) -> Self {
-        Self { card: ports.files.again(), images: ports.images, clock: ports.clock, name: script.clone() }
+    pub fn new(ports: &'c mut Ports<'_>, script: &'c str) -> Self {
+        let here = ports.here;
+        Self::at(here, ports, script)
     }
 
-    fn of(&mut self, on: On) -> Files<'_> {
+    /// The same for code that stands somewhere else.
+    pub fn at(here: Stand<'c>, ports: &'c mut Ports<'_>, script: &'c str) -> Self {
+        let Ports { images, clock, paths, files, .. } = ports;
+        Self { images: *images, clock: *clock, paths: *paths, card: files.at(here), name: script }
+    }
+
+    /// The same for what is done also when the job has to stop.
+    pub const fn until(self, stop: &'c Stop) -> Self {
+        Self { card: self.card.with(stop), ..self }
+    }
+
+    fn of(self, on: On) -> PlainFiles<'c> {
         match on {
-            On::Card => self.card.again(),
-            On::Image => Files::new(self.images),
+            On::Card => self.card,
+            On::Image => PlainFiles::new(self.images as &dyn Card, self.card.here()),
         }
     }
 }
@@ -142,6 +173,13 @@ pub struct Open {
     is_left: bool,
 }
 
+/// What is done with an open file, from a place in it.
+enum Act<'b> {
+    Read(u64, &'b mut [u8]),
+    Write(u64, &'b [u8]),
+    Shorten(u64),
+}
+
 /// How many files a script can have open, and by how many bits the number of one is more than its place.
 const OPEN: usize = 6;
 const PLACES: u32 = 3;
@@ -155,6 +193,7 @@ const GROWS: u64 = 16 * 1024;
 /// How many of the things that a script made are known. What is not known goes to the trash.
 const MADE: usize = 32;
 
+#[derive(Default)]
 pub struct Store {
     open: [Option<Open>; OPEN],
     /// How many there were.
@@ -173,11 +212,13 @@ pub struct Store {
 
 /// Where a file is that takes the place of another one.
 fn beside(at: u8) -> Where {
-    Where::on_card(Line::from_format(format_args!("{BESIDE}/{at}")))
+    let mut path = Line::of(BESIDE);
+    _ = path.push('/') && path.push_number(at.into());
+    Where::on_card(path)
 }
 
 /// A path as a number. Two paths with one number are less likely than a card that fails.
-fn number(place: &Where) -> u64 {
+pub fn number(place: &Where) -> u64 {
     let start = 0xcbf2_9ce4_8422_2325 ^ place.on as u64;
     let letters = place.as_str().bytes().map(|byte| byte.to_ascii_lowercase());
     letters.fold(start, |number, byte| (number ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3))
@@ -187,17 +228,11 @@ const FOLDER: Info =
     Info { is_folder: true, is_read_only: false, is_hidden: false, size: 0, modified: Stamp::EARLIEST };
 
 impl Store {
-    pub const fn new() -> Self {
-        Self {
-            open: [const { None }; OPEN],
-            opened: 0,
-            image: None,
-            is_mounted: false,
-            is_here: false,
-            made: [0; MADE],
-            count: 0,
-            is_swept: false,
-        }
+    /// Another script has it.
+    pub fn begin(&mut self) {
+        self.open.fill_with(|| None);
+        (self.opened, self.image, self.count) = (0, None, 0);
+        (self.is_mounted, self.is_here, self.is_swept) = (false, false, false);
     }
 
     // What is open.
@@ -221,8 +256,8 @@ impl Store {
     }
 
     /// Whether something is open that this would spoil: a file that is written, or any when this changes something.
-    pub fn is_in_use(&self, place: &Where, changes: bool) -> bool {
-        let is_at = |one: &Where| one.is(place) || one.is_inside(place);
+    pub fn is_in_use(&self, place: &Where, changes: bool, paths: &dyn Paths) -> bool {
+        let is_at = |one: &Where| paths.is(one, place) || paths.is_inside(one, place);
         self.image.as_ref().is_some_and(is_at)
             || self.open.iter().flatten().any(|one| (changes || one.access.writes) && is_at(&one.place))
     }
@@ -243,17 +278,22 @@ impl Store {
         }
     }
 
+    /// Whether something of it is on the card that the script does not want there when it is over.
+    pub const fn has_to_end(&self) -> bool {
+        self.is_swept
+    }
+
     /// Whether a file has to be closed that no script has any more.
     pub fn has_left(&self) -> bool {
         self.open.iter().flatten().any(|one| one.is_left)
     }
 
     /// Closes the next one of those.
-    pub async fn close_left(&mut self, cards: &mut Cards<'_>) {
+    pub fn close_left(&mut self, cards: Cards<'_>) {
         let left = self.open.iter().position(|one| one.as_ref().is_some_and(|one| one.is_left));
         if let Some(at) = left {
             // Nobody is there to try it again.
-            _ = self.put_in_place(at as u8, &mut true, cards).await;
+            _ = self.put_in_place(at as u8, &mut true, cards);
             self.open[at] = None;
         }
     }
@@ -265,18 +305,27 @@ impl Store {
         place.on == On::Image || is_known(place) || place.around().any(|folder| is_known(&folder))
     }
 
-    pub fn made(&mut self, place: &Where) {
-        self.unmade(place);
+    fn made(&mut self, place: &Where) {
+        self.add(number(place));
+    }
+
+    /// The script made what has this [`number`].
+    pub fn add(&mut self, made: u64) {
+        self.forget(made);
         if self.count == MADE {
             self.made.rotate_left(1);
             self.count -= 1;
         }
-        self.made[self.count] = number(place);
+        self.made[self.count] = made;
         self.count += 1;
     }
 
     fn unmade(&mut self, place: &Where) {
-        if let Some(at) = self.made[..self.count].iter().position(|one| *one == number(place)) {
+        self.forget(number(place));
+    }
+
+    fn forget(&mut self, made: u64) {
+        if let Some(at) = self.made[..self.count].iter().position(|one| *one == made) {
             self.made[at..self.count].rotate_left(1);
             self.count -= 1;
         }
@@ -301,23 +350,23 @@ impl Store {
     }
 
     /// Sees to it that the files there can be asked for.
-    async fn reach(&mut self, on: On, cards: &mut Cards<'_>) -> Result<(), Why> {
+    fn reach(&mut self, on: On, cards: Cards<'_>) -> Result<(), Why> {
         if on == On::Card || self.is_here {
             return Ok(());
         }
         let image = self.image.as_ref().filter(|_| self.is_mounted).ok_or(Why::NoImage)?;
         cards.images.put(image.path()?);
-        Slot::new(cards.images).mount().await.map_err(|error| match error {
-            Error::Gone => Why::Card(error),
-            _ => Why::BadImage,
+        cards.of(On::Image).mount().map_err(|missed| match missed {
+            Missed::Stopped | Missed::Card(Error::Gone) => missed.into(),
+            Missed::Card(_) => Why::BadImage,
         })?;
         self.is_here = true;
         Ok(())
     }
 
     /// Takes a file as the image.
-    pub async fn init(&mut self, place: &Where, cards: &mut Cards<'_>) -> Result<(), Why> {
-        let info = self.look(place, cards).await?.ok_or(Error::NotFound)?;
+    pub fn init(&mut self, place: &Where, cards: Cards<'_>) -> Result<(), Why> {
+        let info = self.look(place, cards)?.ok_or(Error::NotFound)?;
         if info.is_folder {
             return Err(Error::IsAFolder.into());
         }
@@ -331,16 +380,16 @@ impl Store {
         Ok(())
     }
 
-    pub async fn mount(&mut self, cards: &mut Cards<'_>) -> Result<(), Why> {
+    pub fn mount(&mut self, cards: Cards<'_>) -> Result<(), Why> {
         self.is_mounted = true;
-        let done = self.reach(On::Image, cards).await;
+        let done = self.reach(On::Image, cards);
         self.is_mounted = done.is_ok();
         done
     }
 
     /// Closes the image with all that was written.
-    pub async fn quit(&mut self, cards: &mut Cards<'_>) -> Result<(), Why> {
-        let done = self.rests(cards).await;
+    pub fn quit(&mut self, cards: Cards<'_>) -> Result<(), Why> {
+        let done = self.rests(cards);
         for one in &mut self.open {
             _ = one.take_if(|one| one.place.on == On::Image);
         }
@@ -349,34 +398,30 @@ impl Store {
     }
 
     /// The job is over, so somebody else can have the slot of the image. The next one opens it again.
-    pub async fn rests(&mut self, cards: &mut Cards<'_>) -> Result<(), Why> {
+    pub fn rests(&mut self, cards: Cards<'_>) -> Result<(), Why> {
         if core::mem::take(&mut self.is_here) {
-            Slot::new(cards.images).unmount().await?;
+            cards.of(On::Image).unmount()?;
         }
         Ok(())
     }
 
     // Open files.
 
-    /// Does something with an open file. One that the card does not know any more is opened again.
-    async fn with<T>(
-        &mut self,
-        at: u8,
-        cards: &mut Cards<'_>,
-        mut work: impl AsyncFnMut(&mut Files<'_>, &mut File) -> Result<T, Error>,
-    ) -> Result<T, Why> {
+    /// Does something with an open file, and says how many bytes that was. One that the card does not know any more is opened
+    /// again.
+    fn with(&mut self, at: u8, cards: Cards<'_>, mut act: Act<'_>) -> Result<usize, Why> {
         let mut is_again = false;
         loop {
             let on = self.get(at)?.place.on;
-            self.reach(on, cards).await?;
-            let mut files = cards.of(on);
+            self.reach(on, cards)?;
+            let files = cards.of(on);
             let one = self.get(at)?;
-            // It comes back when the card did what it was asked, and what was dropped halfway is opened again.
+            // It comes back when the card did what it was asked, and what was stopped halfway is opened again.
             let mut file = match one.file.take() {
                 Some(file) => file,
                 None => {
                     let place = if one.is_beside { beside(at) } else { one.place.clone() };
-                    let file = files.open(place.path()?).await?;
+                    let file = files.open(place.path()?)?;
                     let is_it = if one.access.writes { file.size() >= one.at } else { file.size() == one.size };
                     if !is_it {
                         return Err(Error::Changed.into());
@@ -385,52 +430,53 @@ impl Store {
                     file
                 }
             };
-            match work(&mut files, &mut file).await {
+            let done = match &mut act {
+                Act::Read(from, into) => files.read(&mut file, *from, into),
+                Act::Write(to, bytes) => files.write(&mut file, *to, bytes).map(|()| bytes.len()),
+                Act::Shorten(size) => files.shorten(&mut file, *size).map(|()| 0),
+            };
+            match done {
                 Ok(done) => {
                     one.file = Some(file);
                     return Ok(done);
                 }
-                Err(Error::Changed) if !is_again => is_again = true,
-                Err(error) => {
-                    // An image is open for as long as its card is in.
-                    self.is_here &= error != Error::Gone;
-                    return Err(error.into());
-                }
+                Err(Missed::Card(Error::Changed)) if !is_again => is_again = true,
+                Err(missed) => return Err(self.failed(missed)),
             }
         }
     }
 
     /// Opens a file and gives its place. `is_tried` says that this was begun before.
-    pub async fn open(
+    pub fn open(
         &mut self,
         place: &Where,
         access: Access,
         how: How,
         is_tried: &mut bool,
-        cards: &mut Cards<'_>,
+        cards: Cards<'_>,
     ) -> Result<u8, Why> {
         let at = self.open.iter().position(Option::is_none).ok_or(Why::TooManyOpen)?;
-        let info = self.look(place, cards).await?;
+        let info = self.look(place, cards)?;
         let empties = how == How::Emptied;
         let is_beside = empties && place.on == On::Card && info.is_some_and(|info| info.size > 0);
         let file = match info {
             Some(info) if info.is_folder => return Err(Error::IsAFolder.into()),
             Some(_) if how == How::New && !*is_tried => return Err(Error::Exists.into()),
             Some(info) if info.is_read_only && (access.writes || empties) => return Err(Error::Protected.into()),
-            Some(_) if is_beside => self.new_beside(at as u8, cards).await?,
+            Some(_) if is_beside => self.new_beside(at as u8, cards)?,
             Some(_) => {
-                let mut files = cards.of(place.on);
-                let mut file = files.open(place.path()?).await?;
+                let files = cards.of(place.on);
+                let mut file = files.open(place.path()?)?;
                 if empties {
-                    files.shorten(&mut file, 0).await?;
+                    files.shorten(&mut file, 0)?;
                 }
                 file
             }
             None if how == How::Existing => return Err(Error::NotFound.into()),
             None => {
                 *is_tried = true;
-                self.make_root(place, cards).await?;
-                cards.of(place.on).create(place.path()?).await?
+                self.make_root(place, cards)?;
+                cards.of(place.on).create(place.path()?)?
             }
         };
         if *is_tried {
@@ -451,24 +497,26 @@ impl Store {
         Ok(at as u8)
     }
 
-    async fn new_beside(&mut self, at: u8, cards: &mut Cards<'_>) -> Result<File, Why> {
+    fn new_beside(&mut self, at: u8, cards: Cards<'_>) -> Result<File, Why> {
         if !self.is_swept {
-            ignore(Error::NotFound, clear(&mut cards.card, BESIDE, &mut |_| {}).await)?;
+            for at in 0..OPEN as u8 {
+                cards.card.delete(beside(at).path()?).or_else(but(Error::NotFound))?;
+            }
             self.is_swept = true;
         }
-        ignore(Error::Exists, cards.card.make_folder(Path::named(BESIDE)?).await)?;
+        cards.card.make_folder(Path::named(BESIDE)?).or_else(but(Error::Exists))?;
         let place = beside(at);
-        ignore(Error::NotFound, cards.card.delete(place.path()?).await)?;
-        Ok(cards.card.create(place.path()?).await?)
+        cards.card.delete(place.path()?).or_else(but(Error::NotFound))?;
+        Ok(cards.card.create(place.path()?)?)
     }
 
     /// Closes a file, which takes the place of the one before if there was one. When that does not work, it stays open.
-    pub async fn put_in_place(&mut self, at: u8, is_tried: &mut bool, cards: &mut Cards<'_>) -> Result<(), Why> {
+    pub fn put_in_place(&mut self, at: u8, is_tried: &mut bool, cards: Cards<'_>) -> Result<(), Why> {
         let one = self.get(at)?;
         if one.is_beside {
             let was_tried = core::mem::replace(is_tried, true);
-            match cards.card.replace(beside(at).path()?, one.place.path()?).await {
-                Err(Error::NotFound) if was_tried => {}
+            match cards.card.replace(beside(at).path()?, one.place.path()?) {
+                Err(Missed::Card(Error::NotFound)) if was_tried => {}
                 done => done?,
             }
         }
@@ -477,15 +525,15 @@ impl Store {
     }
 
     /// Reads from where the file is, and does not move it.
-    pub async fn read(&mut self, at: u8, after: u64, into: &mut [u8], cards: &mut Cards<'_>) -> Result<usize, Why> {
+    pub fn read(&mut self, at: u8, after: u64, into: &mut [u8], cards: Cards<'_>) -> Result<usize, Why> {
         let from = self.get(at)?.at + after;
-        self.with(at, cards, async |files, file| files.read(file, from, into).await).await
+        self.with(at, cards, Act::Read(from, into))
     }
 
     /// Writes where the file is, and moves it.
-    pub async fn write(&mut self, at: u8, bytes: &[u8], cards: &mut Cards<'_>) -> Result<(), Why> {
+    pub fn write(&mut self, at: u8, bytes: &[u8], cards: Cards<'_>) -> Result<(), Why> {
         let to = self.get(at)?.at;
-        self.with(at, cards, async |files, file| files.write(file, to, bytes).await).await?;
+        self.with(at, cards, Act::Write(to, bytes))?;
         let one = self.get(at)?;
         one.at = to + bytes.len() as u64;
         one.size = one.size.max(one.at);
@@ -493,10 +541,10 @@ impl Store {
     }
 
     /// Makes a file longer, up to this size at most. What is new in it is zeros.
-    pub async fn grow(&mut self, at: u8, to: u64, cards: &mut Cards<'_>) -> Result<bool, Why> {
+    pub fn grow(&mut self, at: u8, to: u64, cards: Cards<'_>) -> Result<bool, Why> {
         let next = to.min(self.get(at)?.size + GROWS);
         if next > self.get(at)?.size {
-            self.with(at, cards, async |files, file| files.write(file, next - 1, &[0]).await).await?;
+            self.with(at, cards, Act::Write(next - 1, &[0]))?;
             self.get(at)?.size = next;
         }
         let one = self.get(at)?;
@@ -507,9 +555,9 @@ impl Store {
     }
 
     /// Ends a file where it is.
-    pub async fn cut(&mut self, at: u8, cards: &mut Cards<'_>) -> Result<(), Why> {
+    pub fn cut(&mut self, at: u8, cards: Cards<'_>) -> Result<(), Why> {
         let size = self.get(at)?.at;
-        self.with(at, cards, async |files, file| files.shorten(file, size).await).await?;
+        self.with(at, cards, Act::Shorten(size))?;
         self.get(at)?.size = size;
         Ok(())
     }
@@ -517,79 +565,86 @@ impl Store {
     // Files by their names.
 
     /// What is at a place, if there is something.
-    pub async fn look(&mut self, place: &Where, cards: &mut Cards<'_>) -> Result<Option<Info>, Why> {
-        self.reach(place.on, cards).await?;
+    pub fn look(&mut self, place: &Where, cards: Cards<'_>) -> Result<Option<Info>, Why> {
+        self.reach(place.on, cards)?;
         if place.is_root() {
             return Ok(Some(FOLDER));
         }
-        match cards.of(place.on).stat(place.path()?).await {
+        match cards.of(place.on).stat(place.path()?) {
             Ok(mut info) => {
                 // The script sees the file that it writes.
-                let written = self.open.iter().flatten().find(|one| one.access.writes && one.place.is(place));
+                let written =
+                    self.open.iter().flatten().find(|one| one.access.writes && cards.paths.is(&one.place, place));
                 info.size = written.map_or(info.size, |one| one.size);
                 Ok(Some(info))
             }
-            Err(Error::NotFound | Error::NotAFolder) => Ok(None),
-            Err(error) => Err(self.failed(error)),
+            Err(Missed::Card(Error::NotFound | Error::NotAFolder)) => Ok(None),
+            Err(missed) => Err(self.failed(missed)),
         }
     }
 
-    fn failed(&mut self, error: Error) -> Why {
-        self.is_here &= error != Error::Gone;
-        error.into()
+    fn failed(&mut self, missed: Missed) -> Why {
+        self.is_here &= missed != Missed::Card(Error::Gone);
+        missed.into()
     }
 
     /// Momentum makes these folders as soon as somebody uses their short names.
-    async fn make_root(&mut self, place: &Where, cards: &mut Cards<'_>) -> Result<(), Why> {
+    fn make_root(&mut self, place: &Where, cards: Cards<'_>) -> Result<(), Why> {
         match place.own_root() {
-            Some(root) => Ok(make_way(&mut cards.card, root).await?),
+            Some(root) => Ok(make_way(cards.card, root)?),
             None => Ok(()),
         }
     }
 
-    pub async fn make_folder(&mut self, place: &Where, cards: &mut Cards<'_>) -> Result<(), Why> {
-        match self.look(place, cards).await? {
+    pub fn make_folder(&mut self, place: &Where, cards: Cards<'_>) -> Result<(), Why> {
+        match self.look(place, cards)? {
             Some(info) if info.is_folder => return Ok(()),
             Some(_) => return Err(Error::Exists.into()),
             None => {}
         }
-        self.make_root(place, cards).await?;
-        ignore(Error::Exists, cards.of(place.on).make_folder(place.path()?).await)?;
+        self.make_root(place, cards)?;
+        cards.of(place.on).make_folder(place.path()?).or_else(but(Error::Exists))?;
         self.made(place);
         Ok(())
     }
 
     /// Lists what is in a folder from here on, for as long as `each` wants more.
-    pub async fn list(
+    pub fn list(
         &mut self,
         folder: &Where,
         from: oxiflipper_storage::Place,
-        each: impl FnMut(oxiflipper_ports::Listed<'_>) -> core::ops::ControlFlow<()>,
-        cards: &mut Cards<'_>,
+        each: &mut dyn FnMut(oxiflipper_ports::Listed<'_>) -> core::ops::ControlFlow<()>,
+        cards: Cards<'_>,
     ) -> Result<Option<oxiflipper_storage::Place>, Why> {
-        self.reach(folder.on, cards).await?;
-        let next = cards.of(folder.on).list(folder.path()?, from, each).await;
-        next.map_err(|error| self.failed(error))
+        self.reach(folder.on, cards)?;
+        cards.of(folder.on).list(folder.path()?, from, each).map_err(|missed| self.failed(missed))
     }
 
-    /// Takes a thing away. What the script made is gone then, and what is not its own is in the trash.
-    pub async fn remove(&mut self, place: &Where, with_all: bool, cards: &mut Cards<'_>) -> Result<(), Why> {
-        let Some(info) = self.look(place, cards).await? else { return Ok(()) };
-        let is_made = self.is_made(place);
-        let (path, clock) = (place.as_str(), cards.clock);
-        let who = Who::Program(cards.name.clone());
-        let mut files = cards.of(place.on);
-        if info.is_folder && !with_all || is_made && !info.is_folder {
-            files.delete(place.path()?).await?;
-        } else if is_made {
-            clear(&mut files, path, &mut |_| {}).await?;
+    /// Takes a thing away for good, if that is what has to come of it: one that the script made, or a folder with nothing in
+    /// it. False is for what somebody has to [`throw_away`](Self::throw_away).
+    pub fn remove(&mut self, place: &Where, with_all: bool, cards: Cards<'_>) -> Result<bool, Why> {
+        let Some(info) = self.look(place, cards)? else { return Ok(true) };
+        let is_for_good = if info.is_folder { !with_all } else { self.is_made(place) };
+        if is_for_good {
+            cards.of(place.on).delete(place.path()?)?;
+            self.unmade(place);
+        }
+        Ok(is_for_good)
+    }
+
+    /// Takes a thing away with all that is in it. What the script made is gone then, and what is not its own is in the
+    /// trash.
+    pub fn throw_away(&mut self, place: &Where, cards: Cards<'_>) -> Result<(), Why> {
+        let Some(info) = self.look(place, cards)? else { return Ok(()) };
+        let (path, files) = (place.as_str(), cards.of(place.on));
+        if self.is_made(place) {
+            clear(files, path)?;
         } else {
-            let bytes = if info.is_folder { measure(&mut files, path, &mut |_| {}).await?.bytes } else { info.size };
-            let space = files.slot().space().await?;
-            let thing = Put { path, parts: &[], who: &who, when: clock.date(), bytes, favorite: None, with: None };
-            put(&mut files, thing, room(space.total)).await.map_err(|error| match error {
-                Error::TooLarge => Why::TooBigForTrash,
-                error => error.into(),
+            let bytes = if info.is_folder { weigh(files, path)? } else { info.size };
+            let gone = Gone { path, who: cards.name, when: cards.clock.date(), bytes };
+            put(files, gone, room(files.space()?.total)).map_err(|missed| match missed {
+                Missed::Card(Error::TooLarge) => Why::TooBigForTrash,
+                missed => missed.into(),
             })?;
         }
         self.unmade(place);
@@ -597,14 +652,8 @@ impl Store {
     }
 
     /// Gives a thing another name or another place. A file takes the place of a file that is there.
-    pub async fn rename(
-        &mut self,
-        from: &Where,
-        to: &Where,
-        is_tried: &mut bool,
-        cards: &mut Cards<'_>,
-    ) -> Result<(), Why> {
-        let info = match self.look(from, cards).await? {
+    pub fn rename(&mut self, from: &Where, to: &Where, is_tried: &mut bool, cards: Cards<'_>) -> Result<(), Why> {
+        let info = match self.look(from, cards)? {
             Some(info) => info,
             None if *is_tried => {
                 self.moved(from, to);
@@ -615,80 +664,61 @@ impl Store {
         if from == to {
             return if info.is_folder { Err(Error::Inside.into()) } else { Ok(()) };
         }
-        let there = if from.is(to) { None } else { self.look(to, cards).await? };
+        let there = if cards.paths.is(from, to) { None } else { self.look(to, cards)? };
         if there.is_some_and(|there| there.is_folder || info.is_folder) {
             return Err(Error::Exists.into());
         }
-        self.make_root(to, cards).await?;
+        self.make_root(to, cards)?;
         *is_tried = true;
-        let mut files = cards.of(from.on);
+        let files = cards.of(from.on);
         match there {
-            Some(_) => files.replace(from.path()?, to.path()?).await?,
-            None => files.rename(from.path()?, to.path()?).await?,
+            Some(_) => files.replace(from.path()?, to.path()?)?,
+            None => files.rename(from.path()?, to.path()?)?,
         }
         self.moved(from, to);
         Ok(())
     }
 
     /// Copies a file, or a folder with all that is in it. It is done as well when the same file is there already.
-    pub async fn copy(
-        &mut self,
-        from: &Where,
-        to: &Where,
-        is_tried: &mut bool,
-        cards: &mut Cards<'_>,
-    ) -> Result<(), Why> {
-        let info = self.look(from, cards).await?.ok_or(Error::NotFound)?;
-        let there = self.look(to, cards).await?;
-        let is_one_disk = from.on == to.on;
+    pub fn copy(&mut self, from: &Where, to: &Where, is_tried: &mut bool, cards: Cards<'_>) -> Result<(), Why> {
+        let info = self.look(from, cards)?.ok_or(Error::NotFound)?;
+        let there = self.look(to, cards)?;
         match there {
             // It only gets there as a whole.
-            Some(_) if *is_tried && is_one_disk => {
+            Some(_) if *is_tried => {
                 self.made(to);
                 return Ok(());
             }
-            Some(there) if !*is_tried => {
+            Some(there) => {
                 let can_be_same = !info.is_folder && !there.is_folder && info.size == there.size;
-                let is_same = can_be_same && is_same_file(from, to, cards).await?;
+                let is_same = can_be_same && is_same_file(from, to, cards)?;
                 return if is_same { Ok(()) } else { Err(Error::Exists.into()) };
             }
-            _ => {}
+            None => {}
         }
-        self.make_root(to, cards).await?;
+        self.make_root(to, cards)?;
         *is_tried = true;
-        if is_one_disk {
-            let (stop, has_begun) = (Stop::new(), Cell::new(false));
-            let watch = Watch { stop: &stop, each: &mut |_| {}, has_begun: &has_begun };
-            let mut files = cards.of(from.on);
-            copy(Between::One(&mut files), from.as_str(), to.as_str(), &[], None, watch).await?;
-        } else {
-            // Half of one can be there from the time before.
-            ignore(Error::NotFound, clear(&mut cards.of(to.on), to.as_str(), &mut |_| {}).await)?;
-            if let Err(error) = copy_over(from, to, info, cards).await {
-                _ = clear(&mut cards.of(to.on), to.as_str(), &mut |_| {}).await;
-                return Err(self.failed(error));
-            }
-        }
+        let ways = Ways { from: cards.of(from.on), to: cards.of(to.on), is_one: from.on == to.on };
+        copy(ways, from.as_str(), to.as_str(), info.is_folder).map_err(|missed| self.failed(missed))?;
         self.made(to);
         Ok(())
     }
 
-    pub async fn space(&mut self, on: On, cards: &mut Cards<'_>) -> Result<Space, Why> {
-        self.reach(on, cards).await?;
-        let space = cards.of(on).slot().space().await;
-        space.map_err(|error| self.failed(error))
+    pub fn space(&mut self, on: On, cards: Cards<'_>) -> Result<Space, Why> {
+        self.reach(on, cards)?;
+        cards.of(on).space().map_err(|missed| self.failed(missed))
     }
 
     /// The script is over, and its files are closed. One that failed, or that stopped in the middle of what it wrote, leaves
     /// each file as it was that a new one was going to replace.
-    pub async fn end(&mut self, has_failed: bool, half: Option<u8>, cards: &mut Cards<'_>) {
+    pub fn end(&mut self, has_failed: bool, half: Option<u8>, cards: Cards<'_>) {
         for at in 0..OPEN as u8 {
             if self.close(at) || self.get(at).is_err() {
                 continue;
             }
-            if has_failed || half == Some(at) || self.put_in_place(at, &mut false, cards).await.is_err() {
+            if has_failed || half == Some(at) || self.put_in_place(at, &mut false, cards).is_err() {
                 if let Ok(path) = beside(at).path() {
-                    _ = cards.card.delete(path).await;
+                    _ = cards.card.delete(path);
                 }
                 self.open[usize::from(at)] = None;
             }
@@ -696,68 +726,25 @@ impl Store {
         if self.is_swept
             && let Ok(folder) = Path::named(BESIDE)
         {
-            _ = cards.card.delete(folder).await;
+            _ = cards.card.delete(folder);
         }
-        _ = self.quit(cards).await;
+        _ = self.quit(cards);
     }
 }
 
-/// Leaves out one error that is none here.
-fn ignore(what: Error, result: Result<(), Error>) -> Result<(), Error> {
-    result.or_else(|error| if error == what { Ok(()) } else { Err(error) })
-}
-
 /// Whether two files of the same size have the same bytes.
-async fn is_same_file(from: &Where, to: &Where, cards: &mut Cards<'_>) -> Result<bool, Error> {
-    let mut one = cards.of(from.on).open(from.path()?).await?;
-    let mut other = cards.of(to.on).open(to.path()?).await?;
+fn is_same_file(from: &Where, to: &Where, cards: Cards<'_>) -> Result<bool, Why> {
+    let mut one = cards.of(from.on).open(from.path()?)?;
+    let mut other = cards.of(to.on).open(to.path()?)?;
     let (mut mine, mut theirs, mut at) = ([0; PIECE / 2], [0; PIECE / 2], 0);
     loop {
-        let count = cards.of(from.on).read(&mut one, at, &mut mine).await?;
-        if cards.of(to.on).read(&mut other, at, &mut theirs).await? != count || mine[..count] != theirs[..count] {
+        let count = cards.of(from.on).read(&mut one, at, &mut mine)?;
+        if cards.of(to.on).read(&mut other, at, &mut theirs)? != count || mine[..count] != theirs[..count] {
             return Ok(false);
         }
         if count < mine.len() {
             return Ok(true);
         }
-        at += count as u64;
-    }
-}
-
-/// Copies between the card and the image.
-async fn copy_over(from: &Where, to: &Where, info: Info, cards: &mut Cards<'_>) -> Result<(), Error> {
-    if !info.is_folder {
-        return copy_file(from.on, from.as_str(), to.on, to.as_str(), cards).await;
-    }
-    cards.of(to.on).make_folder(to.path()?).await?;
-    let mut walk = Walk::new(Line::of(from.as_str()));
-    while let Some(seen) = walk.next(&mut cards.of(from.on)).await? {
-        let rest = walk.path().get(from.as_str().len()..).unwrap_or_default();
-        let place = Line::from_format(format_args!("{}{rest}", to.as_str()));
-        if place.as_str().len() != to.as_str().len() + rest.len() {
-            return Err(Error::BadName);
-        }
-        match seen {
-            Seen::Left => {}
-            Seen::TooLong(_) => return Err(Error::BadName),
-            Seen::Folder(_) => cards.of(to.on).make_folder(Path::named(place.as_str())?).await?,
-            Seen::File(_) => copy_file(from.on, walk.path(), to.on, place.as_str(), cards).await?,
-        }
-    }
-    Ok(())
-}
-
-async fn copy_file(from: On, path: &str, to: On, place: &str, cards: &mut Cards<'_>) -> Result<(), Error> {
-    let mut old = cards.of(from).open(Path::named(path)?).await?;
-    let mut new = cards.of(to).create(Path::named(place)?).await?;
-    let mut at = 0;
-    let mut piece = [0; PIECE];
-    loop {
-        let count = cards.of(from).read(&mut old, at, &mut piece).await?;
-        if count == 0 {
-            return Ok(());
-        }
-        cards.of(to).write(&mut new, at, &piece[..count]).await?;
         at += count as u64;
     }
 }

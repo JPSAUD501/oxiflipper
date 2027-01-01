@@ -86,7 +86,7 @@ pub use work::{By, Ending, NoWork, Order, Permit, Place, Program, Told, Work};
 #[doc(hidden)]
 pub use {
     cases::have_own_marks,
-    gate::{About, Judge, Judges, gate_of},
+    gate::{About, gate_of, resident_gate_of},
     leads::{Resident, are_apart, leads_somewhere},
     oxiflipper_protocol::oxi,
     seat::{Front, Seat},

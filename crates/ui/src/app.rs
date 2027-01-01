@@ -19,7 +19,7 @@ use crate::{
     favorites::Favorites,
     guests::{Arrival, Guest},
     loading::Loading,
-    options::{Groups, NoOptions},
+    options::{Groups, NoOptions, Words},
     sdcard::SdCard,
     settings::Settings,
     shell::LentPicture,
@@ -284,6 +284,14 @@ pub trait App {
     /// The settings that are of its areas and not of the device.
     fn options(&self) -> &dyn Groups {
         &NoOptions
+    }
+
+    /// See [`options::words`](crate::options::words).
+    fn words_of(_: &str) -> Option<&'static Words>
+    where
+        Self: Sized,
+    {
+        None
     }
 
     fn options_mut(&mut self) -> Option<&mut dyn Groups> {

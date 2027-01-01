@@ -2,17 +2,16 @@
 
 use core::{
     cell::RefCell,
-    future::{pending, poll_fn},
+    future::poll_fn,
     task::{Context, Poll},
 };
 
-use embassy_futures::select::{Either, select};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal, waitqueue::WakerRegistration};
-use embassy_time::{Duration, Instant, Timer};
+use embassy_time::{Duration, Instant};
 use oxiflipper_hid::Name;
 use oxiflipper_ports::bench::Holder as Known;
 
-use crate::GOODBYE;
+use crate::{GOODBYE, has_passed};
 
 /// The name that the person knows somebody by, such as "oxi on laptop". Empty for a program that did not say one.
 pub type Who = Name<48>;
@@ -230,36 +229,44 @@ impl<R: Copy> Users<R> {
     /// For a role that has the command line on one of its ports, which has to go when this ends.
     /// [`recalled`](Self::recalled) says nothing of it.
     pub async fn closed(&self) {
-        self.until(|table| table.is_closed.then_some(())).await;
+        self.until(|table| table.is_closed).await;
     }
 
     /// The same, for when that port may be back.
     pub async fn opened(&self) {
-        self.until(|table| (!table.is_closed).then_some(())).await;
+        self.until(|table| !table.is_closed).await;
     }
 
     /// For the role that is there: ends when it has to go. It has [`ENDS_WITHIN`](crate::ENDS_WITHIN) for its last words.
     pub async fn recalled(&self) {
-        self.until(|table| (table.wanted().map(|(act, _)| act) != table.on).then_some(())).await;
+        self.until(Table::is_over).await;
     }
 
     /// For the role that has the command line, alone or on one of its ports: ends when that has to go, and the program that
     /// is there had its time to say goodbye.
     pub async fn dismissed(&self) {
         self.guest_must_go().await;
-        let gone = self.until(|table| table.guest.is_none().then_some(()));
-        select(gone, Timer::after(GOODBYE)).await;
+        let until = Instant::now() + GOODBYE;
+        poll_fn(|cx| match self.poll_until(cx, |table| table.guest.is_none()) {
+            Poll::Pending if !has_passed(cx, until) => Poll::Pending,
+            _ => Poll::Ready(()),
+        })
+        .await;
     }
 
     async fn guest_must_go(&self) {
-        self.until(|table| (table.is_closed || table.wanted().map(|(act, _)| act) != table.on).then_some(())).await;
+        self.until(|table| table.is_closed || table.is_over()).await;
     }
 
     /// For the task that plays the roles: waits until the device has to be something. What it was before has to be gone.
     pub async fn next(&self) -> Part<'_, R> {
-        let (act, role) = self.until(Table::wanted).await;
-        self.change(|table| table.on = Some(act));
-        Part { users: self, act, role }
+        loop {
+            self.until(|table| table.wanted().is_some()).await;
+            if let Some((act, role)) = { self.table.borrow().wanted() } {
+                self.change(|table| table.on = Some(act));
+                return Part { users: self, act, role };
+            }
+        }
     }
 
     /// For the role that is there: whether the computer knows it, and is awake.
@@ -284,34 +291,22 @@ impl<R: Copy> Users<R> {
         result
     }
 
+    async fn until(&self, is_so: fn(&Table<R>) -> bool) {
+        poll_fn(|cx| self.poll_until(cx, is_so)).await;
+    }
+
     /// Only one task can wait here, the one that plays the roles.
-    async fn until<T>(&self, mut look: impl FnMut(&Table<R>) -> Option<T>) -> T {
-        loop {
-            let until = self.table.borrow().stays_until();
-            // None when another moment counts from now on.
-            let found = poll_fn(|context| {
-                let mut table = self.table.borrow_mut();
-                if let Some(found) = look(&table) {
-                    return Poll::Ready(Some(found));
-                }
-                if table.stays_until() != until {
-                    return Poll::Ready(None);
-                }
-                table.player.register(context.waker());
-                Poll::Pending
-            });
-            let end = async {
-                match until {
-                    Some(until) => Timer::at(until).await,
-                    None => pending().await,
-                }
-            };
-            match select(found, end).await {
-                Either::First(Some(found)) => return found,
-                Either::First(None) => {}
-                Either::Second(()) => self.change(|table| table.holder = None),
-            }
+    fn poll_until(&self, cx: &mut Context<'_>, is_so: fn(&Table<R>) -> bool) -> Poll<()> {
+        let stays_until = self.table.borrow().holder.as_ref().and_then(|holder| holder.until);
+        if stays_until.is_some_and(|until| has_passed(cx, until)) {
+            self.change(|table| table.holder = None);
         }
+        let mut table = self.table.borrow_mut();
+        if is_so(&table) {
+            return Poll::Ready(());
+        }
+        table.player.register(cx.waker());
+        Poll::Pending
     }
 }
 
@@ -325,8 +320,9 @@ impl<R: Copy> Table<R> {
         self.has_cable.then_some((Act { plug: self.plugs, claim }, role))
     }
 
-    fn stays_until(&self) -> Option<Instant> {
-        self.holder.as_ref()?.until
+    /// What is there has to go.
+    fn is_over(&self) -> bool {
+        self.wanted().map(|(act, _)| act) != self.on
     }
 
     fn holder(&mut self, claim: u32) -> Option<&mut Holder<R>> {

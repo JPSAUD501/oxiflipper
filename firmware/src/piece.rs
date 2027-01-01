@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Code that is compiled with the firmware and is not in its flash: it comes from the card for one errand, calls the
-//! functions in the flash directly, and its memory is free again when the errand is over. How `cargo cut` makes the two
+//! functions in the flash directly, and its memory is free again when the errand is over. How `cargo firmware` makes the two
 //! out of one program, and what belongs in a piece, is in docs/architecture/pieces.md.
 //!
 //! Only a [`Loaded`] runs one, and only [`load`] gives that. The firmware leads to a piece in no other way, so the linker
 //! leaves it out.
 
-use core::{alloc::Layout, arch::asm, future::Future, marker::PhantomData, mem, ptr::NonNull};
+use core::{alloc::Layout, arch::asm, future::Future, marker::PhantomData, mem, ptr::NonNull, slice};
 
 use oxiflipper_firmware_modules::Begun;
-use oxiflipper_modules::{ALIGN, Build, Listed, Manifest, Refusal};
+use oxiflipper_modules::{ALIGN, Build, Manifest, Needed, Record, Refusal};
 use oxiflipper_stays::Stays;
 use oxiflipper_storage::Error;
 
@@ -31,7 +31,7 @@ pub unsafe trait Piece: Cut {
     type Job<'j>;
     type Done: Stays;
 
-    /// Never to be called from the firmware, which would then have all of it: `cargo cut` finds that.
+    /// Never to be called from the firmware, which would then have all of it: `cargo firmware` finds that.
     fn perform(job: Self::Job<'_>) -> impl Future<Output = Self::Done>;
 }
 
@@ -40,27 +40,13 @@ pub trait Cut: 'static {
     fn record() -> &'static Record;
 }
 
-/// What the flash has of a piece. `cargo cut` writes the numbers once the program is linked. Without that they are all 0, and
-/// then nothing is loaded.
-#[repr(C)]
-pub struct Record {
-    listed: Listed,
-    /// How many bytes the errand takes while it goes on.
-    work: u32,
-}
-
-impl Record {
-    pub const fn empty(name: &'static str) -> Self {
-        Self { listed: Listed { name, hash: [0; 32], image: 0, cold: 0, zeros: 0, moves: 0 }, work: 0 }
-    }
-}
-
-/// Which pieces belong to this firmware. `cargo cut` writes it too.
+/// Which pieces belong to this firmware. `cargo firmware` writes it, and the numbers of each [`Record`], once the program is
+/// linked.
 #[unsafe(export_name = "pieces.build")]
 #[unsafe(link_section = ".rodata.pieces.build")]
-static BUILD: Build = Build(*b"cargo cut writes");
+static BUILD: Build = Build(*b"of no pieces yet");
 
-/// The same place, of which the compiler does not know any more what is there: it saw it before `cargo cut` filled it in.
+/// The same place, of which the compiler does not know any more what is there: it saw it before `cargo firmware` filled it in.
 fn as_it_is<T>(place: &'static T) -> &'static T {
     let mut at: *const T = place;
     // SAFETY: it is no instruction at all. The compiler only learns that `at` may be another one now, and it is the same.
@@ -70,10 +56,26 @@ fn as_it_is<T>(place: &'static T) -> &'static T {
     }
 }
 
+/// All that this firmware loads from the card, with the modules that it was built with.
+#[allow(dead_code, reason = "only the one that installs updates puts back what was lost")]
+pub fn needed(modules: Manifest) -> Needed {
+    unsafe extern "C" {
+        #[link_name = "_pieces_start"]
+        static START: u32;
+        #[link_name = "_pieces_end"]
+        static END: u32;
+    }
+    let (start, end) = ((&raw const START).cast::<Record>(), (&raw const END).cast::<Record>());
+    // SAFETY: memory.x puts the records of the pieces there, one after the other, and nothing else. The compiler does not know
+    // what they say, as it never saw these.
+    let pieces = unsafe { slice::from_raw_parts(start, end.offset_from_unsigned(start)) };
+    Needed { modules, build: *as_it_is(&BUILD), pieces }
+}
+
 /// The start of a piece, which is the start of its image too.
 #[repr(C)]
 pub struct Head<P: Piece> {
-    /// How many bytes the errand takes, and what its place has to be a multiple of. `cargo cut` reads both.
+    /// How many bytes the errand takes, and what its place has to be a multiple of. `cargo firmware` reads both.
     size: usize,
     align: usize,
     begin: Begin<P>,
@@ -104,14 +106,14 @@ unsafe fn begin<P: Piece>(place: NonNull<u8>, job: P::Job<'static>) -> NonNull<D
 }
 
 /// Makes a type a [`Piece`] of its own, with the name of its file. What `owns` names is only for it: when something of these
-/// files is in the firmware too, `cargo cut` says which, and who called it.
+/// files is in the firmware too, `cargo firmware` says which, and who called it.
 macro_rules! piece {
     ($Piece:ty, $name:literal, owns $($file:literal)+) => {
         impl $crate::piece::Cut for $Piece {
-            fn record() -> &'static $crate::piece::Record {
+            fn record() -> &'static oxiflipper_modules::Record {
                 #[unsafe(export_name = concat!($name, ".record"))]
-                #[unsafe(link_section = concat!(".rodata.", $name, ".record"))]
-                static RECORD: $crate::piece::Record = $crate::piece::Record::empty($name);
+                #[unsafe(link_section = concat!(".rodata.pieces.record.", $name))]
+                static RECORD: oxiflipper_modules::Record = oxiflipper_modules::Record::empty($name);
                 &RECORD
             }
         }
@@ -205,7 +207,7 @@ impl<P: Piece> Loaded<P> {
         // SAFETY: only the lifetime is another one, and `Begun` has the right one again.
         let job = unsafe { extend::<P>(job) };
         let start = self.code.block.start();
-        // SAFETY: `load` compared all bytes with what `cargo cut` made of this same program, and that puts the head of `P`
+        // SAFETY: `load` compared all bytes with what `cargo firmware` made of this same program, and that puts the head of `P`
         // first. It stays there for as long as `self`.
         let head = unsafe { start.cast::<Head<P>>().as_ref() };
         // SAFETY: the record has the size that the head says, and nobody else has that place. Both stay until `self` is

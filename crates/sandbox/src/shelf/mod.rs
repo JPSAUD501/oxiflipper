@@ -52,13 +52,17 @@ fn path(path: &str) -> Result<Path<'_>, Error> {
 }
 
 /// What opens a mod. The firmware has the one of the chip.
-pub trait Machine: Door {
+pub trait Machine: Door + Clone {
     type Room<'a>: DerefMut<Target = Sorter>
     where
         Self: 'a;
 
     /// Memory to put the list in order, while no mod is open. It is [`Sorter::EMPTY`]. None is that something else has it.
     fn room(&self) -> Option<Self::Room<'_>>;
+
+    /// Does this in memory of its own, which is only there meanwhile: the work that is the largest would have room for itself
+    /// beside each other one, and beside the mod that is open. None is that there is no memory for it.
+    fn within<F: Future>(&self, make: impl FnOnce() -> F) -> impl Future<Output = Option<F::Output>>;
 
     fn language(&self) -> Language;
 
@@ -174,9 +178,9 @@ impl<'a, M: Machine> Keeper<'a, M> {
         Self { counters, card, clock, grants: Grants::new(tally), machine, index: Index::new(), ended: None }
     }
 
-    /// Answers until nobody asks any more. What it needs for that is only there meanwhile, and is about 7 KB: whoever has
-    /// the memory makes it when [`Counters::wanted`] says so.
+    /// Answers until nobody asks any more. Whoever has the memory makes it when [`Counters::wanted`] says so.
     pub async fn serve(&mut self) {
+        let machine = self.machine.clone();
         let mut waits = None;
         while let Some((counter, question)) = waits.take().or_else(|| self.counters.question()) {
             if let Question::Open(wanted) = question {
@@ -187,13 +191,16 @@ impl<'a, M: Machine> Keeper<'a, M> {
             let answer = match question {
                 // These are done or not done, so they do not stop in the middle.
                 Question::Install { from, folder, is_unsigned } => {
-                    let work = apart(|| self.install(counter, from.as_str(), folder.as_str(), is_unsigned));
-                    work.await.map(Answer::Installed)
+                    let work = machine.within(|| self.install(counter, from.as_str(), folder.as_str(), is_unsigned));
+                    work.await.unwrap_or(Err(Trouble::Failed)).map(Answer::Installed)
                 }
-                Question::Delete { key, how } => apart(|| self.delete(counter, &key, how)).await.map(Answer::Trashed),
-                question => match select(apart(|| self.answer(counter, question)), counter.given_up()).await {
-                    Either::First(answer) => answer,
-                    Either::Second(()) => Err(Trouble::Failed),
+                Question::Delete { key, how } => {
+                    let work = machine.within(|| self.delete(counter, &key, how));
+                    work.await.unwrap_or(Err(Trouble::Failed)).map(Answer::Trashed)
+                }
+                question => match select(machine.within(|| self.answer(counter, question)), counter.given_up()).await {
+                    Either::First(Some(answer)) => answer,
+                    Either::First(None) | Either::Second(()) => Err(Trouble::Failed),
                 },
             };
             counter.finish(answer);
@@ -207,13 +214,14 @@ impl<'a, M: Machine> Keeper<'a, M> {
             return None;
         }
         self.ended = None;
-        let prepared = match select(apart(|| self.prepare(&wanted.key)), counter.given_up()).await {
-            Either::First(Ok(prepared)) => prepared,
-            Either::First(Err(trouble)) => {
+        let machine = self.machine.clone();
+        let prepared = match select(machine.within(|| self.prepare(&wanted.key)), counter.given_up()).await {
+            Either::First(Some(Ok(prepared))) => prepared,
+            Either::First(Some(Err(trouble))) => {
                 counter.finish(Err(trouble));
                 return None;
             }
-            Either::Second(()) => {
+            Either::First(None) | Either::Second(()) => {
                 counter.finish(Err(Trouble::Failed));
                 return None;
             }
@@ -233,7 +241,7 @@ impl<'a, M: Machine> Keeper<'a, M> {
             memory: *memory,
             shelf: shelf.as_ref(),
         };
-        let mut running = pin!(apart(|| self.machine.run(opening)));
+        let mut running = pin!(machine.within(|| machine.run(opening)));
         let mut waits = Some(counter);
         let mut next = None;
         loop {
@@ -245,6 +253,7 @@ impl<'a, M: Machine> Keeper<'a, M> {
             };
             match select3(running.as_mut(), self.counters.next(), has_gone).await {
                 Either3::First(end) => {
+                    let end = end.unwrap_or(Err(Trouble::Refused(Refusal::TooBig)));
                     match waits {
                         Some(counter) => counter.finish(answer(end)),
                         None if next.is_none() => self.ended = Some((wanted.clone(), end)),
@@ -259,7 +268,7 @@ impl<'a, M: Machine> Keeper<'a, M> {
                         waits = Some(asker)
                     }
                     question if self.counters.is_front(asker) => {
-                        self.machine.with(|visit| visit.close(self.machine.time()));
+                        machine.with(|visit| visit.close(machine.time()));
                         next = Some((asker, question));
                     }
                     _ => asker.finish(Err(Trouble::Busy)),
@@ -268,7 +277,7 @@ impl<'a, M: Machine> Keeper<'a, M> {
                     if let Some(counter) = waits.take() {
                         counter.finish(Err(Trouble::Failed));
                     }
-                    let is_open = self.machine.with(|visit| {
+                    let is_open = machine.with(|visit| {
                         visit.cover();
                         visit.is_open()
                     });

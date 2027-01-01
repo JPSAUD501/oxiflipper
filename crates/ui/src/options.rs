@@ -6,18 +6,21 @@
 use oxiflipper_design::Text;
 use oxiflipper_stays::Stays;
 
-use crate::{words::Both, work::By};
+use crate::{
+    words::{Both, Language},
+    work::By,
+};
 
 /// What the rest of the device knows about a setting, and what it is now.
 #[derive(Clone, Copy, Debug)]
 pub struct Setting<'a> {
     /// The same in every language, and never another one: "kind". With the name of its group it is "infrared.kind".
     pub key: &'static str,
-    /// What the person reads.
-    pub words: Both,
     pub kind: Kind,
     /// Whether a program may read it and not change it, because it would let the program do more than the person did.
     pub is_only_for_person: bool,
+    /// What the question to the person says for it, when only they may change it.
+    pub asks: Option<&'static Words>,
     /// The screen where the person changes it, as in a [`Spot`](crate::Spot). It is empty when that is the first one of
     /// the area with the name of its group.
     pub page: &'static str,
@@ -36,8 +39,28 @@ pub enum Counts {
     NextStart,
 }
 
-/// What the person reads for a value, after its key: `("as_heard", Both("As heard", "Como veio"))`.
-pub type Named = (&'static str, Both);
+/// What the person reads for a setting. It is apart from its [`Row`], because all of these together are large, and whoever
+/// only keeps, compares or sets a value does without: see [`words`].
+#[derive(Clone, Copy, Debug)]
+pub struct Words {
+    pub of: Both,
+    /// For each that a [`Kind::Choice`] has, in the same order.
+    pub values: &'static [Both],
+}
+
+impl Words {
+    /// For what has no words of its own for its values.
+    pub const fn of(of: Both) -> Self {
+        Self { of, values: &[] }
+    }
+
+    /// What the person reads for a value, or the value as it is where it has no words.
+    pub fn value<'a>(&self, kind: Kind, value: &'a str, language: Language) -> &'a str {
+        let Kind::Choice(keys) = kind else { return value };
+        let words = keys.iter().zip(self.values).find(|(key, _)| **key == value);
+        words.map_or(value, |(_, words)| words.of(language))
+    }
+}
 
 /// What can be said for a setting. A program gets this, also when it said something else.
 #[derive(Clone, Copy, Debug)]
@@ -45,7 +68,7 @@ pub enum Kind {
     /// "on" or "off".
     Switch,
     /// One of a few, by its key.
-    Choice(&'static [Named]),
+    Choice(&'static [&'static str]),
     Number {
         least: i32,
         most: i32,
@@ -73,7 +96,7 @@ impl Kind {
             Self::Switch if text == "on" => 1,
             Self::Switch if text == "off" => 0,
             Self::Switch => return None,
-            Self::Choice(names) => names.iter().position(|(key, _)| *key == text)? as i32,
+            Self::Choice(keys) => keys.iter().position(|key| *key == text)? as i32,
             Self::Number { least, most, step } => {
                 let is_one = |number: &i32| (least..=most).contains(number) && (number - least) % step == 0;
                 text.parse().ok().filter(is_one)?
@@ -95,7 +118,7 @@ impl Kind {
         match (self, value) {
             (_, Plain::Text(text)) => give(text),
             (Self::Switch, Plain::Number(number)) => give(if number == 0 { "off" } else { "on" }),
-            (Self::Choice(names), Plain::Number(at)) => give(names.get(at as usize).map_or("", |(key, _)| key)),
+            (Self::Choice(keys), Plain::Number(at)) => give(keys.get(at as usize).copied().unwrap_or_default()),
             (Self::Color, Plain::Number(color)) => give(Text::<12>::from_format(format_args!("#{color:06X}")).as_str()),
             (_, Plain::Number(number)) => give(Text::<12>::from_format(format_args!("{number}")).as_str()),
         }
@@ -105,6 +128,9 @@ impl Kind {
 /// What a setting is, as a type that cannot be anything that makes no sense.
 pub trait Value: Sized {
     const KIND: Kind;
+
+    /// See [`Words::values`].
+    const WORDS: &'static [Both] = &[];
 
     fn plain(&self) -> Plain<'_>;
 
@@ -122,12 +148,34 @@ pub trait Value: Sized {
     }
 }
 
+/// A [`Value`] in its place, whatever its type. So each type has its code once, however many settings are of it.
+#[doc(hidden)]
+pub trait Field {
+    fn as_plain(&self) -> Plain<'_>;
+
+    /// Says whether it is that now.
+    fn take(&mut self, to: Plain<'_>) -> bool;
+}
+
+impl<V: Value> Field for V {
+    fn as_plain(&self) -> Plain<'_> {
+        self.plain()
+    }
+
+    fn take(&mut self, to: Plain<'_>) -> bool {
+        V::from_plain(to).map(|to| *self = to).is_some()
+    }
+}
+
 /// One of a few ways to have something. [`choice!`](crate::choice) makes one of an enum.
 pub trait Choice: Copy + PartialEq + 'static {
     const ALL: &'static [Self];
 
-    /// The key and the words of each, in the order of [`Choice::ALL`].
-    const NAMES: &'static [Named];
+    /// The key of each, in the order of [`Choice::ALL`].
+    const KEYS: &'static [&'static str];
+
+    /// What the person reads for each, in the same order.
+    const WORDS: &'static [Both];
 
     /// Its place among [`Choice::ALL`].
     fn place(self) -> usize {
@@ -136,12 +184,12 @@ pub trait Choice: Copy + PartialEq + 'static {
 
     /// The same in every language: "as_heard".
     fn key(self) -> &'static str {
-        Self::NAMES.get(self.place()).map_or("", |(key, _)| key)
+        Self::KEYS.get(self.place()).copied().unwrap_or_default()
     }
 
     /// What the person reads.
     fn words(self) -> Both {
-        Self::NAMES.get(self.place()).map_or(Both("", ""), |(_, words)| *words)
+        <Self as Choice>::WORDS.get(self.place()).copied().unwrap_or(Both("", ""))
     }
 }
 
@@ -165,7 +213,8 @@ macro_rules! choice {
     ($name:ident { $($one:ident = $key:literal $words:expr),* $(,)? }) => {
         impl $crate::Choice for $name {
             const ALL: &'static [Self] = &[$(Self::$one),*];
-            const NAMES: &'static [$crate::options::Named] = &[$(($key, $words)),*];
+            const KEYS: &'static [&'static str] = &[$($key),*];
+            const WORDS: &'static [$crate::Both] = &[$($words),*];
 
             fn place(self) -> usize {
                 const {
@@ -183,9 +232,11 @@ macro_rules! choice {
 
 impl<C: Choice> Value for C {
     const KIND: Kind = {
-        assert!(C::ALL.len() == C::NAMES.len(), "each has a name");
-        Kind::Choice(C::NAMES)
+        assert!(C::ALL.len() == C::KEYS.len() && C::ALL.len() == <C as Choice>::WORDS.len(), "each has a name");
+        Kind::Choice(C::KEYS)
     };
+
+    const WORDS: &'static [Both] = <C as Choice>::WORDS;
 
     fn plain(&self) -> Plain<'_> {
         Plain::Number(self.place() as i32)
@@ -301,9 +352,9 @@ pub enum Unset {
 #[derive(Clone, Copy, Debug)]
 pub struct Row {
     pub key: &'static str,
-    pub words: Both,
     pub kind: &'static Kind,
-    pub is_only_for_person: bool,
+    /// Only the person may change it, and this is what a question says for it.
+    pub asks: Option<&'static Words>,
     pub counts: Counts,
 }
 
@@ -344,6 +395,9 @@ pub trait Options {
 /// What is known of the settings of an area before there are any. It is not in [`Options`], which is used as a `dyn`.
 pub trait Described {
     const TABLE: &'static Table;
+
+    /// For each of its rows.
+    const WORDS: &'static [Words];
 }
 
 /// The settings of several groups, each with a name of its own: those of an area have the name of the area.
@@ -351,6 +405,10 @@ pub trait Described {
 pub trait Groups {
     /// Gives each one with the name of its group.
     fn each(&self, give: &mut dyn FnMut(&'static str, &Setting<'_>));
+
+    /// Gives the one with this name, such as "lock.after". Only that one is made into texts, so a list can ask for each of
+    /// its rows in every picture.
+    fn find(&self, name: &str, give: &mut dyn FnMut(&Setting<'_>));
 
     /// Changes one by its name, "infrared.kind", or gives it its first value back when `to` says nothing. Whoever kept the
     /// settings brings them back as the person, who chose them.
@@ -367,6 +425,16 @@ pub struct Group {
 /// All that a [`Groups`] has, for whoever counts what they can take before the program runs.
 pub trait Listed {
     const GROUPS: &'static [Group];
+
+    /// [`Described::WORDS`] of each.
+    const WORDS: &'static [&'static [Words]];
+}
+
+/// What the person reads for the setting with this name. Who calls this has the words of all settings in it, so it is for
+/// what comes from the card.
+pub fn words<L: Listed>(name: &str) -> Option<&'static Words> {
+    let (group, row) = place_of(L::GROUPS, name)?;
+    L::WORDS.get(group)?.get(row)
 }
 
 /// The values of each group, by its place in [`Listed::GROUPS`].
@@ -383,6 +451,13 @@ pub const fn table_of<S, O: Described>(_: fn(&S) -> &O) -> &'static Table {
     O::TABLE
 }
 
+/// [`Described::WORDS`] of a field.
+#[doc(hidden)]
+pub const fn words_of<S, O: Described>(_: fn(&S) -> &O) -> &'static [Words] {
+    assert!(O::WORDS.len() == O::TABLE.rows.len(), "each setting has its words");
+    O::WORDS
+}
+
 /// [`Groups::each`] for all that has groups.
 #[doc(hidden)]
 pub fn each(list: &'static [Group], all: &dyn Grouped, give: &mut dyn FnMut(&'static str, &Setting<'_>)) {
@@ -394,9 +469,9 @@ pub fn each(list: &'static [Group], all: &dyn Grouped, give: &mut dyn FnMut(&'st
     }
 }
 
-/// Gives the one with this name. Only that one is made into texts, so a list can ask for each of its rows in every
-/// picture.
-pub(crate) fn find(list: &'static [Group], all: &dyn Grouped, name: &str, give: &mut dyn FnMut(&Setting<'_>)) {
+/// [`Groups::find`] for all that has groups.
+#[doc(hidden)]
+pub fn find(list: &'static [Group], all: &dyn Grouped, name: &str, give: &mut dyn FnMut(&Setting<'_>)) {
     if let Some((group, row)) = place_of(list, name)
         && let (Some(of), Some(values)) = (list.get(group), all.group(group))
     {
@@ -411,7 +486,7 @@ pub fn set(list: &'static [Group], all: &mut dyn Grouped, name: &str, to: Option
     let table = list[group].table;
     let values = all.group_mut(group).filter(|values| values.value(at).is_some()).ok_or(Unset::NotFound)?;
     let row = &table.rows[at];
-    if row.is_only_for_person && by != By::Person {
+    if row.asks.is_some() && by != By::Person {
         return Err(Unset::OnlyForPerson(table.page.of(at)));
     }
     let to = to.map_or_else(|| table.first.value(at), |text| row.kind.read(text));
@@ -427,12 +502,12 @@ fn place_of(list: &[Group], name: &str) -> Option<(usize, usize)> {
 
 /// Gives a setting with both of its values as texts, when the device has it.
 fn tell(table: &Table, values: &dyn Options, at: usize, give: &mut dyn FnMut(&Setting<'_>)) {
-    let &Row { key, words, kind, is_only_for_person, counts } = &table.rows[at];
+    let &Row { key, kind, asks, counts } = &table.rows[at];
     let (Some(now), Some(first)) = (values.value(at), table.first.value(at)) else { return };
     let page = table.page.of(at);
     kind.say(first, &mut |first| {
         kind.say(now, &mut |now| {
-            give(&Setting { key, words, kind: *kind, is_only_for_person, page, counts, now, first });
+            give(&Setting { key, kind: *kind, is_only_for_person: asks.is_some(), asks, page, counts, now, first });
         });
     });
 }
@@ -446,6 +521,9 @@ macro_rules! groups {
                 name: stringify!($field),
                 table: $crate::options::table_of(|all: &$name| &all.$field),
             }),*];
+
+            const WORDS: &'static [&'static [$crate::options::Words]] =
+                &[$($crate::options::words_of(|all: &$name| &all.$field)),*];
         }
 
         impl $crate::options::Grouped for $name {
@@ -461,6 +539,10 @@ macro_rules! groups {
         impl $crate::Groups for $name {
             fn each(&self, give: &mut dyn FnMut(&'static str, &$crate::options::Setting<'_>)) {
                 $crate::options::each(<Self as $crate::options::Listed>::GROUPS, self, give);
+            }
+
+            fn find(&self, name: &str, give: &mut dyn FnMut(&$crate::options::Setting<'_>)) {
+                $crate::options::find(<Self as $crate::options::Listed>::GROUPS, self, name, give);
             }
 
             fn set(
@@ -502,6 +584,12 @@ impl NoOptions {
 
 impl Described for NoOptions {
     const TABLE: &'static Table = Self::TABLE;
+    const WORDS: &'static [Words] = &[];
+}
+
+impl Listed for NoOptions {
+    const GROUPS: &'static [Group] = &[];
+    const WORDS: &'static [&'static [Words]] = &[];
 }
 
 impl Options for NoOptions {
@@ -516,6 +604,8 @@ impl Options for NoOptions {
 
 impl Groups for NoOptions {
     fn each(&self, _: &mut dyn FnMut(&'static str, &Setting<'_>)) {}
+
+    fn find(&self, _: &str, _: &mut dyn FnMut(&Setting<'_>)) {}
 
     fn set(&mut self, _: &str, _: Option<&str>, _: By) -> Result<(), Unset> {
         Err(Unset::NotFound)
@@ -551,9 +641,14 @@ impl Groups for NoOptions {
 /// ```
 #[macro_export]
 macro_rules! options {
-    (@is_person) => { false };
-    (@is_person person $($mark:ident)*) => { true };
-    (@is_person $other:ident $($mark:ident)*) => { $crate::options!(@is_person $($mark)*) };
+    (@words $kind:ty, $words:expr) => {
+        $crate::options::Words { of: $words, values: <$kind as $crate::options::Value>::WORDS }
+    };
+    (@asks $kind:ty, $words:expr,) => { ::core::option::Option::None };
+    (@asks $kind:ty, $words:expr, person $($mark:ident)*) => {
+        ::core::option::Option::Some(&$crate::options!(@words $kind, $words))
+    };
+    (@asks $kind:ty, $words:expr, $other:ident $($mark:ident)*) => { $crate::options!(@asks $kind, $words, $($mark)*) };
     (@counts) => { $crate::options::Counts::AtOnce };
     (@counts next_connection $($mark:ident)*) => { $crate::options::Counts::NextConnection };
     (@counts next_start $($mark:ident)*) => { $crate::options::Counts::NextStart };
@@ -587,24 +682,26 @@ macro_rules! options {
                 page: $crate::options::Page::One(Self::PAGE),
                 rows: &[$($crate::options::Row {
                     key: stringify!($field),
-                    words: $words,
                     kind: &<$kind as $crate::options::Value>::KIND,
-                    is_only_for_person: $crate::options!(@is_person $($mark)*),
+                    asks: $crate::options!(@asks $kind, $words, $($mark)*),
                     counts: $crate::options!(@counts $($mark)*),
                 }),*],
                 first: &Self::FIRST,
             };
+
+            const WORDS: &'static [$crate::options::Words] = &[$($crate::options!(@words $kind, $words)),*];
         }
 
         impl $crate::Options for $name {
             fn value(&self, at: usize) -> Option<$crate::options::Plain<'_>> {
-                $crate::by_place!(at { $($field => $crate::options::Value::plain(&self.$field),)* })
+                let field: Option<&dyn $crate::options::Field> = $crate::by_place!(at { $($field => &self.$field,)* });
+                field.map($crate::options::Field::as_plain)
             }
 
             fn change(&mut self, at: usize, to: $crate::options::Plain<'_>) -> bool {
-                $crate::by_place!(at {
-                    $($field => $crate::options::Value::from_plain(to).map(|to| self.$field = to).is_some(),)*
-                }) == Some(true)
+                let field: Option<&mut dyn $crate::options::Field> =
+                    $crate::by_place!(at { $($field => &mut self.$field,)* });
+                field.is_some_and(|field| field.take(to))
             }
         }
     };

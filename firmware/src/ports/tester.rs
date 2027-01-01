@@ -72,7 +72,7 @@ impl Bluetooth for Tester {
         }
         bluetooth.version.reset();
         let answer = async {
-            bluetooth.order(Order::Version).await;
+            bluetooth.order(Order::Version);
             bluetooth.version.wait().await
         };
         let version = with_timeout(ANSWERED_WITHIN, answer).await.ok();
@@ -106,7 +106,7 @@ impl Bluetooth for Tester {
         let bluetooth = self.roles.bluetooth();
         bluetooth.strength.reset();
         bluetooth.count.reset();
-        bluetooth.order(Order::Test(Some(trial))).await;
+        bluetooth.order(Order::Test(Some(trial)));
         Ok(())
     }
 
@@ -124,7 +124,7 @@ impl Bluetooth for Tester {
         if self.goes_on() {
             let bluetooth = self.roles.bluetooth();
             let ending = async {
-                bluetooth.order(Order::Test(None)).await;
+                bluetooth.order(Order::Test(None));
                 if self.counts { bluetooth.count.wait().await } else { 0 }
             };
             count = with_timeout(ANSWERED_WITHIN, ending).await.unwrap_or(0);

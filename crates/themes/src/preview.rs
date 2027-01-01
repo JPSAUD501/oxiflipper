@@ -270,7 +270,7 @@ impl Room {
                             shell.tell(number, Told::Over(Ending::Done));
                         }
                         _ => {
-                            shell.tell(number, Told::Found(Found::Home(home::Found::Count(0))));
+                            shell.tell(number, Told::Found(Found::Home(home::Found::Row(home::Seen::Count(0)))));
                             shell.tell(number, Told::Over(Ending::Done));
                         }
                     }

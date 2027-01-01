@@ -2,7 +2,7 @@
 
 use oxiflipper_calls::{OnAir, Writer};
 use oxiflipper_infrared::Raw;
-use oxiflipper_kit::{Ban, Band, By, Frequency, Lasts, Part, Radio, Refusal, Region, Sent};
+use oxiflipper_kit::{Ban, Band, By, Frequency, Part, Radio, Refusal, Region, Sent};
 use oxiflipper_ports::codes::{Key, Name as PresetName, Step};
 use oxiflipper_ports::{self as ports, Limits};
 use oxiflipper_sandbox::Drivers;
@@ -31,64 +31,27 @@ pub struct Hand<'h, 'a>(pub(crate) &'h AppAir<'a>);
 impl Drivers for Hand<'_, '_> {
     async fn air(&mut self, ask: OnAir<'_>, to: &mut Writer<'_>) -> Result<(), Refusal> {
         let Self(air) = self;
-        if !matches!(ask, OnAir::SendRaw { .. } | OnAir::SendPulses { .. }) {
-            air.forget_pieces();
-        }
         match ask {
-            OnAir::SendInfrared { message, lasts } => air.shine(OnLight::Message(message), lasts).await?,
-            OnAir::SendRaw { carrier, lengths, lasts, goes_on } => {
-                // One of no length joins the two around it, so it stays.
-                let lengths = lengths.values().map(|length| if length == 0 { 0 } else { length.max(SHORTEST) });
-                if let Some(count) = air.gather(Part::Infrared, lengths, goes_on).await? {
-                    air.shine(OnLight::Lengths(carrier, count), lasts).await?;
-                }
+            // The room for a long signal may be that of the one that goes out now.
+            OnAir::SendRaw { .. } if !air.gathers(Part::Infrared) => air.make_way(Part::Infrared).await?,
+            OnAir::SendPulses { .. } if !air.gathers(Part::SubGhz) => air.make_way(Part::SubGhz).await?,
+            OnAir::SendRaw { .. } | OnAir::SendPulses { .. } => {}
+            OnAir::Frequency { .. } | OnAir::Preset { .. } => {
+                air.forget_pieces();
+                air.wait(&air.hand, |state| state.settings.is_some().then_some(())).await;
             }
-            OnAir::MakeInfrared { carrier, lasts } => air.shine(OnLight::Made(carrier), lasts).await?,
-            OnAir::ListenInfrared => air.listen(Ears::Light).await?,
-            OnAir::ListenInfraredRaw { silence } => {
-                air.listen(Ears::RawLight { silence: silence.max(LEAST_SILENCE) }).await?;
-            }
-            OnAir::SendCode { code, on, lasts } => air.transmit(OnRadio::Code(code, on), lasts).await?,
-            OnAir::SendPulses { pulses, on, lasts, goes_on } => {
-                let pulses = pulses.values().map(|pulse| packed(stretched(pulse)));
-                if let Some(count) = air.gather(Part::SubGhz, pulses, goes_on).await? {
-                    air.transmit(OnRadio::Pulses(count, on), lasts).await?;
-                }
-            }
-            OnAir::SendPacket { bytes: given, on, lasts } => {
-                let mut bytes = [0; Sent::LONGEST_PACKET];
-                let count = given.len();
-                bytes.get_mut(..count).filter(|_| count > 0).ok_or(Refusal::NotPossible)?.copy_from_slice(given);
-                air.transmit(OnRadio::Packet { bytes, count, on }, lasts).await?;
-            }
-            OnAir::MakeRadio { on, lasts } => air.transmit(OnRadio::Made(on), lasts).await?,
-            OnAir::SendFile { file, radio, lasts } => air.press(file, Key::Ok, Step::By(1), radio, lasts).await?,
-            OnAir::PressFile { file, key, step, radio, lasts } => air.press(file, key, step, radio, lasts).await?,
-            OnAir::Buttons { file } => {
-                air.is_free(Part::SubGhz)?;
-                if let Answer::Buttons(buttons) = air.ask(Order::Buttons(name(file)?)).await? {
-                    to.put(buttons);
-                }
-            }
-            OnAir::Listen { on } => air.listen(Ears::Codes(on)).await?,
-            OnAir::ListenRaw { on, silence } => {
-                air.listen(Ears::Raw { on, silence: silence.max(LEAST_SILENCE) }).await?;
-            }
-            OnAir::ListenForPackets { on } => air.listen(Ears::Packets(on)).await?,
-            OnAir::Strength { on } => {
-                air.is_free(Part::SubGhz)?;
-                if let Answer::Strength(strength) = air.ask(Order::Strength(on)).await? {
-                    to.put(strength);
-                }
-            }
-            OnAir::MaySend { frequency } => to.put(air.may_send(frequency)?),
-            OnAir::Region => to.put(air.rules.region().map(region)),
-            OnAir::Frequency { at } => to.put(air.frequency(at).await),
-            OnAir::Preset { at } => air.put_preset(at, to).await,
-            OnAir::Has(radio) => to.put(air.has(radio).await?),
-            // The timer that hears and makes the pulses has no way to a second pin.
-            OnAir::Mirror(Some(_)) => return Err(Refusal::NotPossible),
-            OnAir::Mirror(None) => {}
+            _ => air.forget_pieces(),
+        }
+        let Some(order) = air.order(ask, to)? else { return Ok(()) };
+        if let Some(part) = order.sends() {
+            air.make_way(part).await?;
+            air.with(|state| state.sending = Some(Out { part, cut: None }));
+        }
+        match air.ask(order).await? {
+            Answer::Done => {}
+            Answer::Strength(strength) => to.put(strength),
+            Answer::Has(has) => to.put(has),
+            Answer::Buttons(buttons) => to.put(buttons),
         }
         Ok(())
     }
@@ -118,6 +81,86 @@ impl Drop for Hand<'_, '_> {
 }
 
 impl AppAir<'_> {
+    /// What the one with the hardware or the files has to do for this. None is that it is done.
+    fn order(&self, ask: OnAir<'_>, to: &mut Writer<'_>) -> Result<Option<Order>, Refusal> {
+        Ok(Some(match ask {
+            OnAir::SendInfrared { message, lasts } => Order::Light(OnLight::Message(message), lasts),
+            OnAir::SendRaw { carrier, lengths, lasts, goes_on } => {
+                // One of no length joins the two around it, so it stays.
+                let mut lengths = lengths.values().map(|length| if length == 0 { 0 } else { length.max(SHORTEST) });
+                let Some(count) = self.gather(Part::Infrared, &mut lengths, goes_on)? else { return Ok(None) };
+                Order::Light(OnLight::Lengths(carrier, count), lasts)
+            }
+            OnAir::MakeInfrared { carrier, lasts } => Order::Light(OnLight::Made(carrier), lasts),
+            OnAir::ListenInfrared => return self.listen(Ears::Light),
+            OnAir::ListenInfraredRaw { silence } => {
+                return self.listen(Ears::RawLight { silence: silence.max(LEAST_SILENCE) });
+            }
+            OnAir::SendCode { code, on, lasts } => Order::Radio(OnRadio::Code(code, on), lasts),
+            OnAir::SendPulses { pulses, on, lasts, goes_on } => {
+                let mut pulses = pulses.values().map(|pulse| packed(stretched(pulse)));
+                let Some(count) = self.gather(Part::SubGhz, &mut pulses, goes_on)? else { return Ok(None) };
+                Order::Radio(OnRadio::Pulses(count, on), lasts)
+            }
+            OnAir::SendPacket { bytes: given, on, lasts } => {
+                let mut bytes = [0; Sent::LONGEST_PACKET];
+                let count = given.len();
+                bytes.get_mut(..count).filter(|_| count > 0).ok_or(Refusal::NotPossible)?.copy_from_slice(given);
+                Order::Radio(OnRadio::Packet { bytes, count, on }, lasts)
+            }
+            OnAir::MakeRadio { on, lasts } => Order::Radio(OnRadio::Made(on), lasts),
+            OnAir::SendFile { file, radio, lasts } => {
+                Order::Radio(OnRadio::File { name: name(file)?, key: Key::Ok, step: Step::By(1), radio }, lasts)
+            }
+            OnAir::PressFile { file, key, step, radio, lasts } => {
+                Order::Radio(OnRadio::File { name: name(file)?, key, step, radio }, lasts)
+            }
+            OnAir::Buttons { file } => {
+                self.is_free(Part::SubGhz)?;
+                Order::Buttons(name(file)?)
+            }
+            OnAir::Listen { on } => return self.listen(Ears::Codes(on)),
+            OnAir::ListenRaw { on, silence } => {
+                return self.listen(Ears::Raw { on, silence: silence.max(LEAST_SILENCE) });
+            }
+            OnAir::ListenForPackets { on } => return self.listen(Ears::Packets(on)),
+            OnAir::Strength { on } => {
+                self.is_free(Part::SubGhz)?;
+                Order::Strength(on)
+            }
+            // While one of the two sends nobody can ask the other, so it is as it was before.
+            OnAir::Has(Radio::Outside) if self.is_free(Part::SubGhz).is_ok() => Order::HasModule,
+            OnAir::Has(radio) => {
+                to.put(radio != Radio::Outside || self.with(|state| state.has_module));
+                return Ok(None);
+            }
+            OnAir::MaySend { frequency } => {
+                to.put(self.may_send(frequency)?);
+                return Ok(None);
+            }
+            OnAir::Region => {
+                to.put(self.rules.region().map(region));
+                return Ok(None);
+            }
+            OnAir::Frequency { at } => {
+                to.put(self.frequency(at));
+                return Ok(None);
+            }
+            OnAir::Preset { at } => {
+                self.put_preset(at, to);
+                return Ok(None);
+            }
+            // The timer that hears and makes the pulses has no way to a second pin.
+            OnAir::Mirror(Some(_)) => return Err(Refusal::NotPossible),
+            OnAir::Mirror(None) => return Ok(None),
+        }))
+    }
+
+    /// Whether a signal of this part comes in pieces now.
+    fn gathers(&self, part: Part) -> bool {
+        self.with(|state| matches!(state.lengths_are, Use::Gathers(gathers, _) if gathers == part))
+    }
+
     /// Whether the app does nothing that is in the way of a question about this part. What it listens to there is not.
     fn is_free(&self, part: Part) -> Result<(), Refusal> {
         self.with(|state| match (state.other(part), &state.sending) {
@@ -151,38 +194,19 @@ impl AppAir<'_> {
         self.with(|state| if state.is_over { Err(Refusal::NotAllowed(Ban::Key)) } else { Ok(()) })
     }
 
-    async fn send(&self, part: Part, order: Order) -> Result<(), Refusal> {
-        self.make_way(part).await?;
-        self.with(|state| state.sending = Some(Out { part, cut: None }));
-        self.ask(order).await.map(drop)
-    }
-
-    async fn shine(&self, what: OnLight, lasts: Lasts) -> Result<(), Refusal> {
-        self.send(Part::Infrared, Order::Light(what, lasts)).await
-    }
-
-    async fn transmit(&self, what: OnRadio, lasts: Lasts) -> Result<(), Refusal> {
-        self.send(Part::SubGhz, Order::Radio(what, lasts)).await
-    }
-
-    async fn press(&self, file: &str, key: Key, step: Step, radio: Radio, lasts: Lasts) -> Result<(), Refusal> {
-        self.transmit(OnRadio::File { name: name(file)?, key, step, radio }, lasts).await
-    }
-
-    async fn listen(&self, ears: Ears) -> Result<(), Refusal> {
+    fn listen(&self, ears: Ears) -> Result<Option<Order>, Refusal> {
         let part = ears.place().0;
-        let is_later = self.with(|state| {
+        self.with(|state| {
             if let Some(other) = state.other(part) {
                 return Err(Refusal::InUse(By::App(other)));
             }
-            // It begins when the signal is out.
-            let is_later = state.sending.is_some();
-            if is_later {
+            if state.sending.is_some() {
+                // It begins when the signal is out.
                 state.ears = Some(ears);
+                return Ok(None);
             }
-            Ok(is_later)
-        })?;
-        if is_later { Ok(()) } else { self.ask(Order::Listen(ears)).await.map(drop) }
+            Ok(Some(Order::Listen(ears)))
+        })
     }
 
     fn forget_pieces(&self) {
@@ -194,17 +218,17 @@ impl AppAir<'_> {
     }
 
     /// Adds a piece of a long signal to those before it. With the last one it says how long the signal is.
-    async fn gather(
+    fn gather(
         &self,
         part: Part,
-        piece: impl Iterator<Item = u32>,
+        piece: &mut dyn Iterator<Item = u32>,
         goes_on: bool,
     ) -> Result<Option<usize>, Refusal> {
-        if !self.with(|state| matches!(state.lengths_are, Use::Gathers(gathers, _) if gathers == part)) {
-            self.make_way(part).await?;
-            self.with(|state| state.gather(part));
-        }
+        let is_first = !self.gathers(part);
         self.with(|state| {
+            if is_first {
+                state.gather(part);
+            }
             let Use::Gathers(_, mut count) = state.lengths_are else { return Err(Refusal::NotPossible) };
             state.lengths_are = Use::Nobody;
             for length in piece {
@@ -233,38 +257,24 @@ impl AppAir<'_> {
         Ok(band.filter(|_| is_in_region).map_or(anywhere, self::band))
     }
 
-    async fn frequency(&self, at: u16) -> Option<Frequency> {
-        self.wait(&self.hand, |state| {
+    fn frequency(&self, at: u16) -> Option<Frequency> {
+        self.with(|state| {
             let settings = state.settings.as_ref()?;
-            Some(settings.frequencies().nth(at.into()).map(|frequency| Frequency {
+            settings.frequencies().nth(at.into()).map(|frequency| Frequency {
                 frequency,
                 is_first: frequency == settings.default_frequency(),
                 is_hopped: settings.hopping().any(|hopped| hopped == frequency),
-            }))
+            })
         })
-        .await
     }
 
-    async fn put_preset(&self, at: u16, to: &mut Writer<'_>) {
-        self.wait(&self.hand, |state| {
-            let found = state.settings.as_ref()?.presets().nth(at.into());
+    fn put_preset(&self, at: u16, to: &mut Writer<'_>) {
+        self.with(|state| {
+            let found = state.settings.as_ref().and_then(|settings| settings.presets().nth(at.into()));
             let found = found.and_then(|(name, preset)| Some((PresetName::new(name)?, preset)));
             to.put(found.map(|(name, _)| name));
             found.into_iter().for_each(|(_, preset)| to.put(preset));
-            Some(())
-        })
-        .await;
-    }
-
-    async fn has(&self, radio: Radio) -> Result<bool, Refusal> {
-        if radio != Radio::Outside {
-            return Ok(true);
-        }
-        // While one of the two sends nobody can ask the other, so it is as it was before.
-        if self.is_free(Part::SubGhz).is_err() {
-            return Ok(self.with(|state| state.has_module));
-        }
-        Ok(matches!(self.ask(Order::HasModule).await?, Answer::Has(true)))
+        });
     }
 }
 

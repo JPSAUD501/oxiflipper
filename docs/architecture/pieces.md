@@ -5,13 +5,21 @@ A [part](modules.md) is a library of its own: the works of one area, compiled ap
 A **piece** is for that. It is compiled with the firmware, as the same program, and cut out after that. It is a file on the card, comes into the [arena](overview.md) for one errand, calls the functions in the flash directly where they are, and its memory is free again when the errand is over.
 
 ```sh
-cargo cut --example theme_test      # the program and the files of its pieces, in target/cut/theme_test
-cargo cut --whole                   # the finished firmware, only to count
+cargo firmware                         # the firmware, and oxiflipper.pieces beside it
+cargo firmware --example theme_test    # the same for an example
+cargo bundle                           # both in a package, for an update
+cargo budget --whole                   # the finished firmware, only to count
 ```
 
-The first one is the theme: reading one from the card and writing it into the flash. What is always there only waits for somebody who chooses another.
+What is always there only waits for somebody who needs one of them:
 
-**No firmware for a person has one yet.** `cargo firmware`, `cargo bundle` and the package for an update know nothing of pieces. A program with a piece that was built by them has the gate and not the file: it says that the code cannot be used, and goes on.
+- **The theme:** reading one from the card and writing it into the flash.
+- **The animations of the first screen:** what plays them. Until it is there, and without a card, the dolphin of the firmware is on the display.
+- **What changes the files of home:** a favorite, the menu, an arrow, the report of a crash. To read them stays in the flash, because they are on the first screen.
+- **The settings of a card:** reading and writing those of both firmwares.
+- **[The answers about the settings](../../firmware/src/platform/answers.rs):** this one lends a function for as long as it is there, because whoever has the shell calls it and waits for nothing.
+
+**There is one way to build.** All that makes a firmware calls `cargo firmware`: the package, the budget, the trials and a release. A program that has no piece is linked once, as it would be without this.
 
 ## To make one
 
@@ -37,12 +45,12 @@ The task keeps the waiting and the errand keeps the work. [`load`](../../firmwar
 What it asks of whoever writes it:
 
 - **Nothing that it leaves behind leads into it.** A text between quotes, a table, a function and a `dyn` of a type that only the piece has are all in the piece. `Done` has to be [`Stays`](../../crates/stays/src/lib.rs), so a reason is an `enum`, and its words are in the flash. What goes out through a reference in the job the compiler cannot see, which is why the `impl` is `unsafe`: its comment says what stays.
-- **No `static` of its own.** It would be gone with the piece. What an interrupt writes to is in the firmware. `cargo cut` refuses one that only the piece knows.
-- **There may be no room, and no card.** `load` says which it was. An errand that nobody waits for tries again later, and one that a person waits for says it on the screen.
+- **No `static` of its own.** It would be gone with the piece. What an interrupt writes to is in the firmware. `cargo firmware` refuses one that only the piece knows.
+- **There may be no room, no card, and no such file on it.** `load` says which it was. An errand that nobody waits for tries again later. Where a person or a program waits, it says so in one sentence: that a part is not on the SD card, and not that what they asked for went wrong. For a program that is `PART_MISSING`.
 - **When the card goes, it goes on.** It is in memory whole before it starts, and was compared with its SHA-256. What it does with the card fails as it always did.
 - **Dropping it is fine at any moment,** as for any future. The errand goes first and its code after it.
 
-What a screen, a key, the lock or a radio needs at once stays in the flash, and so does what has to work without a card: to find a card, to say that a part is missing, and to repair that.
+What a screen, a key, the lock or a radio needs at once stays in the flash, and so does what has to work without a card: to find a card, to say that a part is missing, and to repair that. So what reads a package and [puts files back](update.md#what-the-person-sees-after-it) is no piece.
 
 ### What a piece owns
 
@@ -50,7 +58,7 @@ What a screen, a key, the lock or a radio needs at once stays in the flash, and 
 
 Name files that do things. One with types that others have too is no good, because comparing two of them is code of that file, and so is one that only mostly belongs to it. Then put what is only for the piece in a file of its own, as `take.rs` is.
 
-## What `cargo cut` refuses
+## What `cargo firmware` refuses
 
 - **A way past the gate:** the firmware has code of a file that a piece owns. It says which function, and who calls it. Also what the compiler wrote into another function is found, by the lines that it has for a debugger.
 - **A `static` that is written to,** with its name.
@@ -58,15 +66,29 @@ Name files that do things. One with types that others have too is no good, becau
 - **A piece that is not the same wherever it is:** each is linked at two addresses, and one moved to the other has to be the other, to the byte.
 - **A firmware that is not the one that the pieces were linked against.** The last link has to be the first, but for the places that were filled in.
 
-After that it prints, for each piece, its size, how many functions of the flash it calls, and **who in the firmware asks for it**. Read that list: a piece that is asked for on each key belongs in the flash.
+It prints, for each piece, its size, how many functions of the flash it calls, and **who in the firmware asks for it**. Read that list: a piece that is asked for on each key belongs in the flash.
 
 ## How they are made
 
-`cargo` compiles the program once, into one object, and calls `cargo cut` as the linker. The head of a piece is a `static` that nobody leads to, so the linker leaves out all that only the piece needs, by its own rules. No list says what is in a piece.
+`cargo` compiles the program once, into one object, and calls [`tools/cut`](../../tools/cut/src/main.rs) as the linker. So cargo knows when nothing changed, and then nothing is linked again. The head of a piece is a `static` that nobody leads to, so the linker leaves out all that only the piece needs, by its own rules. No list says what is in a piece.
 
 Then each piece is linked from the same object, in which everything that the firmware has is an address. What is left to link is what the firmware does not have. So a piece never has something twice that is in the flash, and a function that two pieces need and the firmware does not is in both files.
 
+The pieces are in a folder with the name of the program and `.pieces`. With them is the object that they were linked from, and the libraries of the compiler: about as much as the program itself, and enough to [link one again](#when-one-crashes). Whoever takes a program somewhere takes its folder along, and is refused when the two are not of one build.
+
 The files are as those of the [parts](modules.md), and the same loader reads them. Their build is the SHA-256 of the firmware and of all pieces together. The flash has for each its name, its size and its SHA-256, 60 bytes, and the build once. So a piece of another build is refused before it is read to its end. One that is damaged or cut is refused after that, and does not run.
+
+## On the card
+
+They are in `oxiflipper/parts`, beside the parts of the areas, and go the same ways:
+
+- **An update** brings them with the other [files](update.md#files). It writes the firmware first and its files after that, and a cut goes on there. Those of the version before only go when the new firmware is whole, because an old one still needs them.
+- **The repair** looks at each of them by its SHA-256, in the list that [`needed`](../../firmware/src/piece.rs) makes of all that this firmware loads. Who asks for a piece puts its name into that list, and nobody else has to.
+- **The recovery** installs the package, so it brings all of them.
+
+## When one crashes
+
+The report has the name of the piece and the address from its start, as for a part. `cargo crash` links that piece once more from its folder, with what the compiler wrote for a debugger, and compares it with the file that was on the card before it says a name.
 
 ## What was seen
 
@@ -81,6 +103,5 @@ An emulator has no caches and no wait for the flash as the chip has, so how fast
 
 ## What is not done
 
-- The update does not bring the files, so `cargo bundle` and the updater have to learn of them before a firmware for a person has a piece.
-- `cargo crash` names a function in the flash. An address in the arena is of a part or of a piece, and the record of a crash says which one and where it was. The piece with its names is in `target/cut/NAME/made`, and nobody looks there yet.
+- Nothing tells a person at the start that files of the firmware are missing. They learn it when they want what needs one.
 - A probe sees no messages of a piece that the firmware does not have too. Such a piece fails to link.

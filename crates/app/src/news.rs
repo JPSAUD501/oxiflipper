@@ -3,7 +3,7 @@
 use core::array;
 use core::cell::{Cell, RefCell};
 use core::future::poll_fn;
-use core::pin::pin;
+use core::pin::Pin;
 use core::task::{Context, Poll, ready};
 
 use oxiflipper_ports::WakerSlot;
@@ -110,7 +110,8 @@ pub struct Tell<'r, F> {
 
 /// Where a job tells it. A platform that keeps what was found somewhere else has its own in front of the runner's.
 pub trait Hears<F> {
-    /// It takes the fact once there is room for it, and wakes whoever asked as soon as there may be.
+    /// It takes the fact once there is room for it, and wakes whoever asked as soon as there may be. Without one it only
+    /// says whether there is room.
     fn poll_fact(&self, cx: &mut Context<'_>, fact: &mut Option<F>) -> Poll<()>;
     fn progress(&self, progress: Progress);
 }
@@ -122,8 +123,10 @@ impl<A, F: Into<A>, const FACTS: usize> Hears<F> for Board<A, FACTS> {
             self.room.register(cx.waker());
             return Poll::Pending;
         };
-        *room = fact.take().map(Into::into);
-        self.reader.wake();
+        if let Some(fact) = fact.take() {
+            *room = Some(fact.into());
+            self.reader.wake();
+        }
         Poll::Ready(())
     }
 
@@ -182,8 +185,9 @@ impl<F, const FACTS: usize> Outbox<F, FACTS> {
     }
 
     /// Does the work, and tells all that it puts in here. The work goes on once somebody had room for the last of it.
-    pub async fn empty_into<J: Future>(&self, tell: &Tell<'_, F>, work: J) -> J::Output {
-        let (mut work, mut fact, mut done) = (pin!(work), None, None);
+    /// Whoever asks has the work in its place, because a future that is handed over has its room twice.
+    pub async fn empty_into<O>(&self, tell: &Tell<'_, F>, mut work: Pin<&mut dyn Future<Output = O>>) -> O {
+        let (mut fact, mut done) = (None, None);
         poll_fn(|cx| {
             loop {
                 if fact.is_none() {

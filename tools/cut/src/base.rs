@@ -26,10 +26,9 @@ pub struct Base {
 }
 
 impl Base {
-    pub fn link(given: &Given, linker: &Path, whole: &Whole, into: &Path) -> Result<Self, Box<dyn Error>> {
+    pub fn link(given: &Given, whole: &Whole, into: &Path) -> Result<Self, Box<dyn Error>> {
         let map = into.with_extension("map");
-        let said =
-            given.link(linker, &given.main, into, &["-Map", &map.display().to_string(), "--print-icf-sections"])?;
+        let said = given.link(&given.main, into, &["-Map", &map.display().to_string(), "--print-icf-sections"])?;
         let places = places(whole, &given.main.display().to_string(), &fs::read_to_string(&map)?, &said);
         let bytes = fs::read(into)?;
         let file = ElfFile32::<Endianness>::parse(&*bytes)?;
@@ -42,6 +41,9 @@ impl Base {
             }
             named.entry(name.clone()).or_default().push(address);
             others.insert(name, Place { address, kind });
+        }
+        if places.is_empty() {
+            return Err("the map of the linker says of nothing in the object where it is".into());
         }
         // The linker says twice where something is, and both have to be the same.
         let mut count = 0;
@@ -71,10 +73,10 @@ fn places(whole: &Whole, object: &str, map: &str, said: &str) -> HashMap<usize, 
     let section = |text: &str| whole.section(text.strip_prefix(object)?.strip_prefix(":(")?.strip_suffix(')')?);
     let mut places = HashMap::new();
     for line in map.lines() {
-        let mut words = line.split_whitespace();
-        let Some(address) = words.next().and_then(|word| u32::from_str_radix(word, 16).ok()) else { continue };
-        // After three other numbers.
-        if let Some(index) = words.nth(3).and_then(section) {
+        // Its address and three other numbers, and then the object, which is in a folder that can have spaces in its name.
+        let Some((numbers, text)) = line.find(object).and_then(|start| line.split_at_checked(start)) else { continue };
+        let address = numbers.split_whitespace().next().and_then(|number| u32::from_str_radix(number, 16).ok());
+        if let (Some(address), Some(index)) = (address, section(text)) {
             places.insert(index, address);
         }
     }
@@ -108,9 +110,4 @@ pub fn regions(program: &[u8]) -> Result<Vec<Region>, Box<dyn Error>> {
         }
     }
     Ok(regions)
-}
-
-/// How many bytes of the flash it takes.
-pub fn flash(program: &[u8]) -> Result<u64, Box<dyn Error>> {
-    Ok(regions(program)?.iter().map(|region| region.bytes.len() as u64).sum())
 }

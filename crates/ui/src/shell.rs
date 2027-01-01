@@ -2106,8 +2106,7 @@ impl<A: App> Shell<A> {
     /// The same in the place of another picture.
     #[inline(never)]
     fn draw_in(&self, frame: &mut Frame, by: By, mut trail: Option<&mut Trail>) {
-        // As a constant it goes straight to its place. One that is made here would be 1 KB more of the stack.
-        *frame = const { Frame::new() };
+        frame.clear();
         let is_program = by == By::Agent;
         let (too_early, armed) = if is_program { ([false; 6], None) } else { self.marks() };
         let down_for = |key| {
@@ -2137,7 +2136,7 @@ impl<A: App> Shell<A> {
         self.paint(frame, moment, marks, trail.as_deref_mut());
         // The marks are the first to go where the screen needs all of its room.
         if !marks.all().is_empty() && frame.fit() == Fit::Broken {
-            *frame = const { Frame::new() };
+            frame.clear();
             self.paint(frame, moment, Marks::default(), trail);
         }
         if self.settings.display.dark {

@@ -12,7 +12,7 @@ use core::{
     ptr::NonNull,
 };
 
-use oxiflipper_firmware_modules::{AREAS, Job, Lent, Listed, Marked, Seen, Works};
+use oxiflipper_firmware_modules::{AREAS, Errand, Lent, Listed, Marked, Seen, Works};
 use oxiflipper_modules::{self as modules, Lack, Manifest, Refusal, Trouble};
 use oxiflipper_storage::Error;
 use oxiflipper_ui::{
@@ -22,7 +22,7 @@ use oxiflipper_ui::{
 
 use crate::{
     arena::{Arena, Block},
-    loader::{Doing, Loaded},
+    loader::{Doing, Loaded, why_not},
     slips::{Found, Slip, Work},
 };
 
@@ -82,28 +82,21 @@ impl Shelves {
         poll_fn(|context| self.0.poll_news(context)).await.map_err(code)
     }
 
-    /// Begins a work of a part whose screens are open, and gives nothing when there is no memory for what it has while it
-    /// goes on.
+    /// Begins a work of a part whose screens are open, with the ports of its area. It gives nothing when there is no memory
+    /// for what it has while it goes on.
     #[allow(dead_code, reason = "nobody does the works of the areas yet")]
-    pub fn begin<'j, A: Works>(&self, part: u8, job: Job<'j, A>) -> Option<Doing<'j>> {
+    pub fn begin<'j, A: Works>(&self, part: u8, errand: Errand<'j>, ports: A::Ports<'j>) -> Option<Doing<'j>> {
         let part = self.0.find(Listed::of(A::CARD.name, part)?.file)?;
-        let module = self.0.code_here(part)?.of::<A>()?;
-        let place = self.0.block_now(module.room()?)?;
-        Some(module.begin(place, job))
+        let code = self.0.code_here(part)?;
+        let place = self.0.block_now(code.room()?)?;
+        code.begin::<A>(place, errand, ports)
     }
 }
 
 /// What is said of it to a person or to a program.
 fn code(trouble: Trouble<Error>) -> ProblemCode {
     match trouble {
-        Trouble::Code(refusal) => match refusal {
-            Refusal::Unknown => ProblemCode::NotFound,
-            Refusal::OtherBuild(_) => ProblemCode::Unsupported,
-            Refusal::Cut => ProblemCode::Damaged,
-            Refusal::Changed => ProblemCode::Changed,
-            Refusal::NoRoom => ProblemCode::Failed,
-            Refusal::Unread(error) => card_code(error),
-        },
+        Trouble::Code(refusal) => why_not(refusal),
         // It is no part that is missing or damaged, so nothing can be put back.
         Trouble::Room(Refusal::Unread(error)) => match card_code(error) {
             ProblemCode::NotFound | ProblemCode::Changed | ProblemCode::Exists => ProblemCode::Failed,

@@ -70,11 +70,12 @@ mod session;
 mod tag;
 mod terms;
 mod time;
+mod weight;
 
 pub use bytes::Bytes;
 pub use checksum::Checksum;
 pub use frame::Frame;
-pub use prepared::{Front, NoRoom, Prepared};
+pub use prepared::{Blocks, Front, NoRoom, Prepared};
 pub use protocol::Protocol;
 pub use radio::{Card, Heard, Listen, Reader, Receive, Reply, Send, Step, Technology, Trouble};
 pub use scan::Scan;
@@ -83,3 +84,4 @@ pub use session::{Ask, Choice, Choosing, Dialog, Question, Session, Told};
 pub use tag::{Chosen, Hears, Reaction, Tag};
 pub use terms::{Rate, Rates, Terms};
 pub use time::Cycles;
+pub use weight::{KnownTag, Weight};

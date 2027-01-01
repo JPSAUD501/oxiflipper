@@ -53,8 +53,12 @@ struct Trial {
 /// Each gets no more than it opens, because all of it goes into the flash with the example.
 const TRIALS: [Trial; 7] = [
     Trial { example: "air_test", own: &["radios"], others: &[] },
-    Trial { example: "app_cards_test", own: &["cards", "hostile_cards"], others: &[] },
-    Trial { example: "app_nfc_test", own: &["nfc_hostile", "nfc_own_reader", "nfc_reads"], others: &[] },
+    Trial { example: "app_cards_test", own: &["cards", "contacts", "hostile_cards"], others: &[] },
+    Trial {
+        example: "app_nfc_test",
+        own: &["nfc_desfire", "nfc_felica", "nfc_hostile", "nfc_own_reader", "nfc_slix", "nfc_type4", "nfc_ultralight"],
+        others: &[],
+    },
     Trial { example: "app_secrets_test", own: &["locker"], others: &[] },
     // Of each kind of app one.
     Trial { example: "app_test", own: &[HOSTILE], others: &["barcode_app", "counter", "qrcode", "tetris"] },

@@ -10,7 +10,6 @@
 
 use core::{
     cell::Cell,
-    mem::MaybeUninit,
     ops::ControlFlow,
     sync::atomic::{AtomicU32, Ordering::Relaxed},
     task::{Context, Poll},
@@ -27,6 +26,7 @@ use oxiflipper_design::{Fact, HOLD, Key as Button, Text, Turn};
 use oxiflipper_kit::{Battery, Hours, Language, Modules, Naming, Order, Units, bluetooth::Name};
 use oxiflipper_nfc::Protocol;
 use oxiflipper_parts::{
+    engine::{self, Program},
     identity::{Panel, Serial},
     light::ADDRESS,
 };
@@ -42,6 +42,8 @@ use oxiflipper_ui::{App as _, Settings, Shell, settings::LockAfter};
 mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
+#[path = "../src/beside.rs"]
+mod beside;
 #[path = "../src/bluetooth.rs"]
 mod bluetooth;
 #[path = "../src/board.rs"]
@@ -144,8 +146,10 @@ mod made {
 }
 
 use arena::Arena;
+use beside::{beside, beyond};
 use board::Board;
 use cage::Seat;
+use placed::Placed;
 use platform::app::{Around, Host, Likes, Locks};
 use ports::{
     app_secrets::AppSecrets,
@@ -207,8 +211,14 @@ static DEEDS: AtomicU32 = AtomicU32::new(0);
 
 /// Apart from the first task, as in the firmware.
 #[inline(never)]
-fn card_keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
-    defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
+fn card_keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena) -> &'static card::Keeper {
+    defmt::unwrap!(beyond!(card::Keeper, arena)).write(card::keeper(card.detect, shared))
+}
+
+/// Apart from the first task, as in the firmware.
+#[inline(never)]
+fn store(shared: &'static Shared, arena: &'static Arena) -> &'static Store {
+    defmt::unwrap!(beyond!(Store, arena)).write(Store::new(&shared.flash, &shared.second_core))
 }
 
 /// As `skeleton` will: the first task starts the others, and what they share is only made for one executor.
@@ -217,14 +227,14 @@ async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
     let Parts { shared, card, display, panel, serial, seat } = parts;
-    let keeper = card_keeper(card, shared);
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let keeper = card_keeper(card, shared, arena);
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
     tasks.spawn(defmt::unwrap!(look_at_the_time()));
     let Desks { guest, device, .. } = platform::card::start(tasks, keeper, &Ticks);
 
-    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
     let around = Around {
         likes: &|| Likes {
             language: Language::English,
@@ -241,7 +251,7 @@ async fn begin(parts: Parts) {
         serial,
     };
     // Nothing answers these but the store, which keeps what waits to be written: no app here locks anything.
-    let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)));
+    let store = store(shared, arena);
     let pool: &Pool = defmt::unwrap!(cortex_m::singleton!(: Pool = Pool::new()));
     let desk: &KeyDesk = defmt::unwrap!(cortex_m::singleton!(: KeyDesk = KeyDesk::new()));
     let secrets: &AppSecrets = defmt::unwrap!(cortex_m::singleton!(: AppSecrets = AppSecrets::new(store, pool)));
@@ -256,7 +266,8 @@ async fn begin(parts: Parts) {
         wish: light::Wish::default(),
         longest: Duration::MIN,
     };
-    tasks.spawn(defmt::unwrap!(try_all(stage, shared, arena, Mods::new(shelves.front), device)));
+    let all = Placed::new(arena, || try_all(stage, shared, arena, Mods::new(shelves.front), device));
+    tasks.spawn(defmt::unwrap!(run(defmt::unwrap!(all))));
 }
 
 #[inline(never)]
@@ -264,9 +275,7 @@ async fn begin(parts: Parts) {
 fn shell(host: &'static Host, arena: &'static Arena) -> &'static mut Shell<Beside<System<Rooms>, &'static Host>> {
     let mut settings = Settings { sound: Some(true), ..Settings::default() };
     settings.lock.after = LockAfter::Never;
-    let place = defmt::unwrap!(cortex_m::singleton!(
-        : MaybeUninit<Shell<Beside<System<Rooms>, &'static Host>>> = MaybeUninit::uninit()
-    ));
+    let place = defmt::unwrap!(beside!(Shell<Beside<System<Rooms>, &'static Host>>, arena));
     Shell::new_in(place, || Beside::new(System::new(Rooms(Shelves::start(arena, &made::MANIFEST))), host), settings)
 }
 
@@ -438,6 +447,20 @@ async fn ask_for(files: &mut Files<'_>, deed: &str) {
 async fn lights(shared: &Shared) -> [u8; 4] {
     let [blue, green, red] = defmt::unwrap!(shared.bus.read(ADDRESS, 0x02).await);
     let [display] = defmt::unwrap!(shared.bus.read(ADDRESS, 0x0e).await);
+    let [by] = defmt::unwrap!(shared.bus.read(ADDRESS, engine::BY_ENGINE[0]).await);
+    let mut colors = [red, green, blue];
+    if by == engine::BY_ENGINE[1] {
+        for (engine, color) in (0..).zip(&mut colors) {
+            // The register still says where the light began to go out.
+            let (bytes, length) = Program::fade(*color, light::GOES_OUT).bytes(engine);
+            let [register, commands @ ..] = bytes;
+            let there: [u8; 32] = defmt::unwrap!(shared.bus.read(ADDRESS, register).await);
+            if there[..length - 1] == commands[..length - 1] {
+                *color = 0;
+            }
+        }
+    }
+    let [red, green, blue] = colors;
     [red, green, blue, display]
 }
 
@@ -445,7 +468,12 @@ fn is_vibrating() -> bool {
     pac::GPIOA.odr().read().odr(8) == pac::gpio::vals::Odr::High
 }
 
+/// What the whole trial keeps is in the arena. In a task it would take of the stack, for good.
 #[embassy_executor::task]
+async fn run(all: Placed<'static>) {
+    all.await;
+}
+
 async fn try_all(
     mut stage: Stage,
     shared: &'static Shared,
@@ -464,7 +492,11 @@ async fn try_all(
     let count = list(mods).await;
     found.is("the list has the apps of the card", count > 1);
     let took = before.elapsed().as_millis() as u32;
-    found.is("  in a second at most", took < 1_000);
+    found.is("  in 25 ms for each, the first time", took < 25 * count);
+    found.check("  in ms", took, took);
+    let before = Instant::now();
+    found.check("  and the same ones again", list(mods).await, count);
+    let took = before.elapsed().as_millis() as u32;
     found.check("  in ms", took, took);
     for id in ["counter", "hostile"] {
         let key = Key::Mod(id_of(id));
@@ -476,7 +508,10 @@ async fn try_all(
     let (end, _, (opened, felt)) = stage
         .with(mods, "counter", async |stage| {
             let opened = before.elapsed() - Duration::from_millis(SEEN.into());
-            stage.press(Button::Right).await;
+            // It is only felt when the person wants that.
+            for key in [Button::Down, Button::Ok, Button::Back] {
+                stage.press(key).await;
+            }
             stage.game.down(stage.shell, Button::Up, now());
             stage.wait(30).await;
             let felt = is_vibrating();

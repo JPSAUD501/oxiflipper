@@ -790,6 +790,10 @@ impl Whole {
         }
         let out = &OUT[self.open.which as usize];
         let taken = self.going + self.waiting;
+        if taken == 0 {
+            // What comes together leaves in one piece, and not around the end.
+            self.first = 0;
+        }
         let count = bytes.len().min(AT_ONCE - taken);
         for (after, byte) in bytes[..count].iter().enumerate() {
             out[(self.first + taken + after) % AT_ONCE].store(*byte, Relaxed);
@@ -798,6 +802,11 @@ impl Whole {
         self.is_new |= count > 0;
         self.go_on();
         Some(count)
+    }
+
+    /// As [`Port::change`].
+    pub fn change(&mut self, line: Line) -> Result<(), Unfit> {
+        self.open.change(line)
     }
 
     /// Ready once, when the last bit of all is out.

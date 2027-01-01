@@ -22,7 +22,7 @@ const ON_CARD: &str = "apps/Scripts/x.js";
 #[test]
 fn the_event_loop_example_counts_and_a_pause_takes_none_of_its_time() {
     let room = room();
-    let mut stage = Stage::new(&room, &[(ON_CARD, &example("event_loop.js"))]);
+    let mut stage = Stage::new(room, &[(ON_CARD, &example("event_loop.js"))]);
     stage.begin(true);
     stage.wait(450);
     assert_eq!(stage.text().0, counted(0..4));
@@ -53,7 +53,7 @@ fn counted(rounds: std::ops::Range<u32>) -> String {
 #[test]
 fn the_gui_example_goes_through_its_screens() {
     let room = room();
-    let mut stage = Stage::new(&room, &[(ON_CARD, &example("gui.js"))]);
+    let mut stage = Stage::new(room, &[(ON_CARD, &example("gui.js"))]);
     let open = |stage: &mut Stage, row| {
         stage.act(Act::Before);
         stage.act(Act::Row(row, Press::Tap));
@@ -200,9 +200,15 @@ fn a_script_knows_its_own_path_and_whether_it_fits() {
 }
 
 #[test]
+fn a_promise_comes_after_the_last_line() {
+    let text = "Promise.resolve(2).then(function (two) { print(two + 1); return two; }).then(print);";
+    assert_eq!(outcome(&[(ON_CARD, text.as_bytes())]), ("3\n2".into(), None));
+}
+
+#[test]
 fn a_loop_without_an_end_can_be_paused_and_ended() {
     let room = room();
-    let mut stage = Stage::new(&room, &[(ON_CARD, b"let n = 0;\nwhile (true) { n++; }")]);
+    let mut stage = Stage::new(room, &[(ON_CARD, b"let n = 0;\nwhile (true) { n++; }")]);
     stage.start(Work::Run(Run { turn: 1, ..stage.run.clone() }));
     for _ in 0..1000 {
         stage.tasks.step();
@@ -224,7 +230,7 @@ fn a_script_for_another_version_waits_for_the_person() {
     let source =
         b"checkSdkFeatures([\"baseline\", \"ffi\"]); print(sdkCompatibilityStatus(1, 9)); checkSdkCompatibility(0, 2);";
     let room = room();
-    let mut stage = Stage::new(&room, &[(ON_CARD, source)]);
+    let mut stage = Stage::new(room, &[(ON_CARD, source)]);
     stage.begin(true);
     assert!(stage.found.contains(&Found::DoesNotFit(Fits::Lacks(Text::of("ffi")))));
     stage.act(Act::Anyway);
@@ -238,7 +244,7 @@ fn a_script_for_another_version_waits_for_the_person() {
 #[test]
 fn lines_that_are_typed_have_the_names_of_the_ones_before() {
     let room = room();
-    let mut stage = Stage::new(&room, &[]);
+    let mut stage = Stage::new(room, &[]);
     let mut says = |line: &str| {
         assert_eq!(stage.does(Work::Try { line: Line::of(line), count: 0, uses: Uses::default() }), Ending::Done);
         let is_wrong = stage.found.iter().any(|found| matches!(found, Found::Wrong(_)));
@@ -263,7 +269,7 @@ fn the_card_is_read_a_part_at_a_time() {
         ("badusb/assets/d.txt", b""),
         ("badusb/Hello.TXT", b""),
     ];
-    let mut stage = Stage::new(&room, &files);
+    let mut stage = Stage::new(room, &files);
     stage.does(Work::List { folder: Text::default(), last: Text::of(SCRIPT) });
     let entry = |name: &str, sort| Found::Entry { name: Line::of(name), sort };
     assert_eq!(
@@ -301,7 +307,7 @@ fn the_card_is_read_a_part_at_a_time() {
 fn a_paused_script_gives_its_memory_to_others_and_goes_on_where_it_was() {
     let source = "let n = 0; let loop = require(\"event_loop\");\nloop.subscribe(loop.timer(\"periodic\", 100), function () { print([1, 2].map((one) => (one + n++).toString().replace(/^[1-9]$/, (all) => all + \"!\"))); });\nloop.run();";
     let room = room();
-    let mut stage = Stage::new(&room, &[(ON_CARD, source.as_bytes()), (".int/kept", b"")]);
+    let mut stage = Stage::new(room, &[(ON_CARD, source.as_bytes()), (".int/kept", b"")]);
     stage.begin(true);
     stage.wait(250);
     stage.pause();
@@ -330,7 +336,7 @@ fn a_paused_script_gives_its_memory_to_others_and_goes_on_where_it_was() {
 fn a_page_says_what_a_script_does_before_it_runs() {
     let says = |source: &str| {
         let room = room();
-        let mut stage = Stage::new(&room, &[(ON_CARD, source.as_bytes())]);
+        let mut stage = Stage::new(room, &[(ON_CARD, source.as_bytes())]);
         stage.does(Work::Read { path: Line::of(SCRIPT), from: 0 });
         let Found::Script(uses) = stage.found[0] else { panic!("it is not said") };
         uses
@@ -355,7 +361,7 @@ fn a_page_says_what_a_script_does_before_it_runs() {
 #[test]
 fn a_page_that_did_not_say_enough_says_it_after_that() {
     let room = room();
-    let mut stage = Stage::new(&room, &[(ON_CARD, b"require(\"bad\" + \"usb\");")]);
+    let mut stage = Stage::new(room, &[(ON_CARD, b"require(\"bad\" + \"usb\");")]);
     let wrong = stage.ends().1.expect("nobody said yes to that");
     assert_eq!(wrong.why, Refusal::Unsaid.fault());
     stage.does(Work::Read { path: Line::of(SCRIPT), from: 0 });
@@ -369,7 +375,7 @@ fn a_page_that_did_not_say_enough_says_it_after_that() {
 fn a_copy_has_the_next_name_and_the_same_in_it() {
     let room = room();
     let text = "// one\n".repeat(300);
-    let mut stage = Stage::new(&room, &[(ON_CARD, text.as_bytes())]);
+    let mut stage = Stage::new(room, &[(ON_CARD, text.as_bytes())]);
     for name in ["x 2.js", "x 3.js"] {
         stage.does(Work::Copy { path: Line::of(SCRIPT) });
         assert_eq!(stage.found, [Found::Copied(Line::from_format(format_args!("/ext/apps/Scripts/{name}")))]);
@@ -380,7 +386,7 @@ fn a_copy_has_the_next_name_and_the_same_in_it() {
 #[test]
 fn a_program_hears_where_a_file_makes_no_sense_and_nothing_of_it_runs() {
     let room = room();
-    let mut stage = Stage::new(&room, &[(ON_CARD, b"print(1);\nlet a: number = 2;")]);
+    let mut stage = Stage::new(room, &[(ON_CARD, b"print(1);\nlet a: number = 2;")]);
     let check = |stage: &mut Stage| {
         stage.does(Work::Check { path: Line::of(SCRIPT) });
         let Some(Found::Checked(checked)) = stage.found.pop() else { panic!("nothing was said") };
@@ -397,7 +403,7 @@ fn a_program_hears_where_a_file_makes_no_sense_and_nothing_of_it_runs() {
 }
 
 /// One that comes with the device, in this language.
-fn shipped<'r>(room: &'r Room, name: &str, language: Language) -> Stage<'r> {
+fn shipped(room: &'static Room, name: &str, language: Language) -> Stage {
     let path = format!("{}/../../assets/card/apps/Scripts/Examples/{name}", env!("CARGO_MANIFEST_DIR"));
     let on_card = format!("apps/Scripts/Examples/{name}");
     room.language.set(language);
@@ -409,12 +415,12 @@ fn shipped<'r>(room: &'r Room, name: &str, language: Language) -> Stage<'r> {
 #[test]
 fn the_examples_that_come_with_it_work_in_both_languages() {
     let room = room();
-    let mut hello = shipped(&room, "Hello.js", Language::Portuguese);
+    let mut hello = shipped(room, "Hello.js", Language::Portuguese);
     let (text, wrong) = hello.ends();
     assert_eq!(wrong, None);
     assert!(text.starts_with("Oi! Eu sou Oxi\n") && text.ends_with("3\n2\n1\nIsso é tudo"), "{text}");
 
-    let mut dice = shipped(&room, "Dice.js", Language::English);
+    let mut dice = shipped(room, "Dice.js", Language::English);
     dice.begin(true);
     assert_eq!((dice.shows().0, dice.text().0.as_str()), ("Dice", "Press OK to throw it"));
     dice.act(Act::Answer(Side::Center));
@@ -423,7 +429,7 @@ fn the_examples_that_come_with_it_work_in_both_languages() {
     dice.act(Act::Before);
     assert!(dice.found.contains(&Found::Ended { line: 0, has_printed: false }));
 
-    let mut bill = shipped(&room, "Split the bill.js", Language::Portuguese);
+    let mut bill = shipped(room, "Split the bill.js", Language::Portuguese);
     bill.begin(true);
     assert_eq!(bill.shows().0, "A conta");
     bill.act(Act::Number(100));
@@ -431,7 +437,7 @@ fn the_examples_that_come_with_it_work_in_both_languages() {
     assert_eq!((bill.shows().0, bill.text().0.as_str()), ("Cada um paga", "33.34"));
     bill.act(Act::Answer(Side::Center));
 
-    let mut egg = shipped(&room, "Egg timer.ts", Language::English);
+    let mut egg = shipped(room, "Egg timer.ts", Language::English);
     egg.run.look = 0;
     egg.begin(true);
     assert_eq!(egg.rows().iter().map(|row| row.name.as_str()).collect::<Vec<_>>(), ["Soft", "Creamy", "Hard"]);
@@ -448,7 +454,7 @@ fn the_examples_that_come_with_it_work_in_both_languages() {
 fn a_command_line_gets_all_that_is_printed_however_slowly_it_reads() {
     let room = room();
     // It is many times what there is memory for.
-    let mut stage = Stage::new(&room, &[(ON_CARD, b"for (let a = 0; a < 3000; a++) print('line', a);\nlamp();")]);
+    let mut stage = Stage::new(room, &[(ON_CARD, b"for (let a = 0; a < 3000; a++) print('line', a);\nlamp();")]);
     room.console.open();
     stage.begin(true);
     let (mut text, mut last) = (String::new(), Vec::new());
@@ -487,7 +493,7 @@ fn heard(stage: &mut Stage, milliseconds: u64) -> Vec<(u64, Told)> {
 #[test]
 fn the_notify_example_is_heard_as_it_was_written() {
     let room = room();
-    let mut stage = Stage::new(&room, &[(ON_CARD, &example("notify.js"))]);
+    let mut stage = Stage::new(room, &[(ON_CARD, &example("notify.js"))]);
     stage.begin(true);
     let blink = Told::Own(Sign::Light { color: [255, 0, 0], milliseconds: 10 });
     let mut wanted = vec![(0, Told::Signal(Signal::Failed)), (1000, Told::Signal(Signal::Done))];
@@ -503,7 +509,7 @@ notify.vibrate(200); notify.tone(440, 300); notify.blink("cyan", "long");
 print("asked");
 notify.light(true);"#;
     let room = room();
-    let mut stage = Stage::new(&room, &[(ON_CARD, source)]);
+    let mut stage = Stage::new(room, &[(ON_CARD, source)]);
     stage.begin(true);
     let vibration = Told::Own(Sign::Vibration { milliseconds: 200 });
     assert_eq!(heard(&mut stage, 100), [(0, vibration)]);
@@ -527,7 +533,7 @@ fn a_question_keeps_to_the_lengths_that_the_script_asked() {
             "{view}text.makeWith({properties}); gui.viewDispatcher.switchTo(v); require(\"event_loop\").run();"
         );
         let room = room();
-        let mut stage = Stage::new(&room, &[(ON_CARD, source.as_bytes())]);
+        let mut stage = Stage::new(room, &[(ON_CARD, source.as_bytes())]);
         stage.begin(true);
         match stage.shows().1 {
             Screen::Text { least, most, .. } => (*least, *most),
@@ -556,7 +562,7 @@ loop.subscribe(menu.input, function(_, input) { print(input.index, input.type); 
 gui.viewDispatcher.switchTo(menu);
 loop.run();"#;
     let room = room();
-    let mut stage = Stage::new(&room, &[(ON_CARD, source)]);
+    let mut stage = Stage::new(room, &[(ON_CARD, source)]);
     stage.run.look = 0;
     stage.begin(true);
     assert_eq!(stage.shows(), ("Remote", &Screen::List(ListOf::Buttons, 3)));
@@ -600,7 +606,7 @@ gui.viewDispatcher.switchTo(require("gui/widget").makeWith({}, [
 ]));
 loop.run();"#;
     let room = room();
-    let mut stage = Stage::new(&room, &[(ON_CARD, source)]);
+    let mut stage = Stage::new(room, &[(ON_CARD, source)]);
     stage.begin(true);
     let dots = stage.dots();
     let row = |y: usize| -> String {

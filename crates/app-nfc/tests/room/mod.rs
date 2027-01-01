@@ -11,20 +11,18 @@ use std::{
 
 use embassy_futures::select::{Either, select};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
-use oxiflipper_app_nfc::{Desk, Held, Port, Room as Heard, Worker};
+use oxiflipper_app_nfc::{Desk, Port};
 use oxiflipper_calls::NfcRequest;
 use oxiflipper_kit::{
-    Came, LONGEST_COMMAND, Layer, News, Part, Refusal,
+    Came, News, Part, Refusal,
     nfc::{
         Card, Frame, Front, Heard as Answered, Reader, Send, Step, Technology,
         air::{Harm, meet},
-        file::{Stored, save},
     },
 };
-use oxiflipper_ports::{Clock, Field, Near, NearFault, Permit, Reach, Slot, serve};
+use oxiflipper_ports::{Clock, Field, Near, NearFault, Permit, Reach};
 use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_sandbox::Drivers as _;
-use oxiflipper_storage::Storage;
 
 /// Everything lives as long as the test does.
 pub fn keep<T>(value: T) -> &'static mut T {
@@ -47,6 +45,8 @@ struct Air {
     visits: RefCell<VecDeque<Rc<RefCell<dyn Reader>>>>,
     other_field: Cell<bool>,
     fault: Cell<Option<NearFault>>,
+    /// Nothing that is said comes to an end.
+    is_slow: Cell<bool>,
 }
 
 impl Radio {
@@ -59,6 +59,7 @@ impl Radio {
             visits: RefCell::default(),
             other_field: Cell::new(false),
             fault: Cell::new(None),
+            is_slow: Cell::new(false),
         }))
     }
 
@@ -74,11 +75,6 @@ impl Radio {
         self.0.cards.borrow_mut().push((technology, Box::new(card)));
     }
 
-    /// The last one.
-    pub fn take_card(&self) {
-        self.0.cards.borrow_mut().pop();
-    }
-
     pub fn take_cards(&self) {
         self.0.cards.borrow_mut().clear();
     }
@@ -91,16 +87,12 @@ impl Radio {
         self.0.fault.set(Some(fault));
     }
 
-    pub fn visit(&self, reader: &Rc<RefCell<impl Reader + 'static>>) {
-        self.0.visits.borrow_mut().push_back(reader.clone());
+    pub fn be_slow(&self, is_slow: bool) {
+        self.0.is_slow.set(is_slow);
     }
 
-    /// Another reader looks at the cards that lie there.
-    pub fn look(&self, reader: &mut impl Reader) {
-        let mut cards = self.0.cards.borrow_mut();
-        cards.iter_mut().for_each(|(_, card)| card.field_lost());
-        assert!(meet(reader, &mut field(&mut cards), |_| Harm::None, 20_000), "it never ends");
-        cards.iter_mut().for_each(|(_, card)| card.field_lost());
+    pub fn visit(&self, reader: &Rc<RefCell<impl Reader + 'static>>) {
+        self.0.visits.borrow_mut().push_back(reader.clone());
     }
 }
 
@@ -148,7 +140,9 @@ impl Field for Lit {
             if let Some(fault) = self.0.fault.take() {
                 return Err(fault);
             }
-            if meet(&mut reader, &mut field(&mut self.0.cards.borrow_mut()), |_| Harm::None, 1) {
+            self.0.is_on.set(true);
+            if !self.0.is_slow.get() && meet(&mut reader, &mut field(&mut self.0.cards.borrow_mut()), |_| Harm::None, 1)
+            {
                 return Ok(());
             }
             self.0.clock.sleep(1).await;
@@ -261,35 +255,18 @@ impl<T> Pending<T> {
 impl Room {
     pub fn new() -> Self {
         let device: &Device = keep(Device::new());
-        let desks: &[oxiflipper_ports::Desk; 2] = keep([const { oxiflipper_ports::Desk::new() }; 2]);
         let desk: &Desk = keep(Desk::new());
         let radio = Radio::new(&device.clock);
         let mut tasks = Tasks::new();
-        tasks.add(async move {
-            let storage = RefCell::new(Storage::new(device.card.clone()));
-            serve(async || storage.borrow_mut(), &[&desks[0], &desks[1]], Box::leak(Box::default()), &device.clock)
-                .await
-        });
         let mut antenna = radio.clone();
         tasks.add(async move {
-            Slot::new(&desks[1]).mount().await.expect("a card");
-            let mut worker = Worker::new(desk, keep(Held::new()), &desks[0], &device.clock, &device.random);
             loop {
-                worker.rest().await;
-                worker.work(&mut antenna).await;
+                desk.wanted().await;
+                desk.work(&mut antenna).await;
             }
         });
         let port = keep(Mutex::new(Some(desk.port())));
         Self { device, radio, desk, port, tasks: RefCell::new(tasks) }
-    }
-
-    pub fn put(&self, name: &str, card: &impl Stored) {
-        self.device.card.put(name, &text(card));
-    }
-
-    pub fn file(&self, name: &str) -> String {
-        let bytes = self.device.card.file(name).expect("the file");
-        String::from_utf8(bytes).expect("a text")
     }
 
     pub fn wait(&self, milliseconds: u64) {
@@ -306,7 +283,7 @@ impl Room {
         Pending(done)
     }
 
-    pub fn start<T: 'static>(&self, work: impl Future<Output = T> + 'static) -> Pending<T> {
+    fn start<T: 'static>(&self, work: impl Future<Output = T> + 'static) -> Pending<T> {
         let pending = self.add(work);
         self.wait(0);
         pending
@@ -321,16 +298,6 @@ impl Room {
             self.wait(1);
         }
         panic!("it never comes")
-    }
-
-    /// Goes on until the desk has it, and no further.
-    pub fn begin(&self, request: NfcRequest<'static>) -> Pending<Result<(), Refusal>> {
-        let port = self.port;
-        let pending = self.add(async move { port.lock().await.as_mut().expect("the app is open").nfc(request).await });
-        while !self.desk.is_sending() {
-            assert!(self.tasks.borrow_mut().step(), "it never begins");
-        }
-        pending
     }
 
     pub fn act(&self, request: NfcRequest<'static>) -> Result<(), Refusal> {
@@ -348,23 +315,12 @@ impl Room {
         self.run(async move { port.lock().await.as_mut().expect("the app is open").stop(Part::Nfc).await });
     }
 
-    pub fn say(&self, layer: Layer, say: &'static [u8]) -> Pending<Result<Vec<u8>, Refusal>> {
-        self.start(exchange(self.port, layer, say))
-    }
-
-    pub fn exchange(&self, layer: Layer, say: &'static [u8]) -> Result<Vec<u8>, Refusal> {
-        self.run(exchange(self.port, layer, say))
+    pub fn say(&self, send: Send<'_>) -> Pending<Result<(Came, Frame), Refusal>> {
+        self.start(said(self.port, &send))
     }
 
     pub fn step(&self, send: Send<'_>) -> Result<(Came, Frame), Refusal> {
-        let (port, frame) = (self.port, send.frame.clone());
-        let Send { technology, gap, listen, .. } = send;
-        self.run(async move {
-            let mut into = Frame::new();
-            let step = Step::Send(Send { technology, frame: &frame, gap, listen });
-            let came = port.lock().await.as_mut().expect("the app is open").nfc_step(step, &mut into).await?;
-            Ok((came, into))
-        })
+        self.run(said(self.port, &send))
     }
 
     /// The app reads with this, as `Nfc::run` of the kit does.
@@ -405,37 +361,20 @@ impl Room {
     pub fn hear_within(&self, milliseconds: u64) -> Option<News<'static>> {
         let (desk, clock): (_, &dyn Clock) = (self.desk, &self.device.clock);
         self.run(async move {
-            match select(desk.news(keep(Heard::new())), clock.sleep(milliseconds)).await {
+            match select(desk.news(keep(Frame::new())), clock.sleep(milliseconds)).await {
                 Either::First(news) => Some(news),
                 Either::Second(()) => None,
             }
         })
     }
-
-    /// The same without how far something is.
-    pub fn hear_result(&self) -> Option<News<'static>> {
-        loop {
-            match self.hear() {
-                Some(News::Progress(..)) => {}
-                news => return news,
-            }
-        }
-    }
 }
 
-async fn exchange(port: &Open, layer: Layer, say: &[u8]) -> Result<Vec<u8>, Refusal> {
-    let mut into = [0; LONGEST_COMMAND];
-    let count = port.lock().await.as_mut().expect("the app is open").nfc_exchange(layer, say, &mut into).await?;
-    Ok(into[..count].to_vec())
-}
-
-pub fn text(card: &impl Stored) -> Vec<u8> {
-    let mut writer = save(card);
-    let (mut text, mut piece) = (Vec::new(), [0; 100]);
-    loop {
-        match writer.fill(&mut piece) {
-            0 => return text,
-            count => text.extend(&piece[..count]),
-        }
+fn said(port: &'static Open, send: &Send<'_>) -> impl Future<Output = Result<(Came, Frame), Refusal>> + use<> {
+    let (frame, technology, gap, listen) = (send.frame.clone(), send.technology, send.gap, send.listen);
+    async move {
+        let mut into = Frame::new();
+        let step = Step::Send(Send { technology, frame: &frame, gap, listen });
+        let came = port.lock().await.as_mut().expect("the app is open").nfc_step(step, &mut into).await?;
+        Ok((came, into))
     }
 }

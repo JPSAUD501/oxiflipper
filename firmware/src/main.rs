@@ -39,7 +39,6 @@ mod loader;
 mod log;
 #[path = "../rescue/src/memory.rs"]
 mod memory;
-#[expect(dead_code, reason = "no task that has one is started yet")]
 mod piece;
 mod placed;
 mod platform;

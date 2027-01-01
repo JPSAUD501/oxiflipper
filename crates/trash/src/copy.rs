@@ -23,7 +23,7 @@ pub(crate) const PIECE: u64 = 16 * 1024;
 
 /// After so many bytes, what there is of a file is [kept](oxiflipper_ports::Saving::keep), so that no more than this is lost
 /// on a card that is pulled out. With larger clusters it is one of those.
-const KEPT: u64 = 64 * 1024;
+pub(crate) const KEPT: u64 = 64 * 1024;
 
 /// How a long job ended when nothing went wrong.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

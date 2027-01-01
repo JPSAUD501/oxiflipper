@@ -243,8 +243,10 @@ impl Kinds {
             if end.is_empty() || end.contains(char::is_whitespace) {
                 return None;
             }
-            let space = if all.as_str().is_empty() { "" } else { " " };
-            write!(all, "{space}{end}").ok()?;
+            if !all.as_str().is_empty() {
+                all.write_str(" ").ok()?;
+            }
+            all.write_str(end).ok()?;
         }
         Some(Self(all))
     }
@@ -528,7 +530,8 @@ pub enum Step {
     /// It only comes of a touch or of an [`Answer`], because nothing opens over what the person sees by itself.
     Go(Route),
     /// The same for what comes by itself, and only from an area that gave its display away, once whoever had it says where
-    /// the person goes from there. It is their key that ends a mod with another screen after it.
+    /// the person goes from there. It is their key that ends a mod with another screen after it. The first screen does it
+    /// too, once at each start and before anything was done there: with what an update left to tell.
     Led(Route),
     /// This area is done, and another one takes its place: after a save, the list that the thing is in now. It may come by
     /// itself, because the person sees where it leads. Whoever came here from another area goes back to that one when the
@@ -607,6 +610,9 @@ pub trait Area: Default + Stays + Sized {
     const CARD: Card;
     /// How many parts its code is in: see [`Area::code`].
     const PARTS: u8 = 1;
+    /// The part that stays in the program where the others come from the card. It is for the screens that are on while what
+    /// they are about has the memory that their code would go to.
+    const RESIDENT: Option<u8> = None;
     /// What leads to it that its card does not say, and to which part. What nobody names leads to the first one.
     const LEADS: &'static [(Lead, u8)] = &[];
     type Options: Options + Default + Stays;

@@ -6,7 +6,7 @@ use oxiflipper_calls::{NfcRequest, Wave, Writer};
 use oxiflipper_design::{Action, Content, Fact, Icon, Key, Message, Name, Picture, Touch, Turn, View};
 use oxiflipper_kit::{
     About, App, Ban, Both, Came, Card, Change, Family, Group, Language, News, Nfc, Origin, Over, Refusal, Right,
-    Rights, Role, Scene, With,
+    Rights, Scene, With,
     cards::st25tb,
     nfc::{Frame, Front, Listen, Send, Step, Technology},
 };
@@ -17,16 +17,8 @@ use super::Crossed;
 /// Does it with the hardware of the stage, and writes what the answer has besides.
 pub fn act(ask: NfcRequest<'_>, nfc: &mut dyn Nfc, to: &mut Writer<'_>) -> Result<(), Refusal> {
     match ask {
-        NfcRequest::Read(families) => nfc.read(&families.iter().collect::<Vec<_>>()),
-        NfcRequest::Save(file) => nfc.save(file),
-        NfcRequest::Talk(with) => nfc.talk(with),
-        NfcRequest::Exchange { layer, say, most } => {
-            let mut bytes = vec![0; most.into()];
-            nfc.exchange(layer, say, &mut bytes).map(|count| to.put(&bytes[..count]))
-        }
-        NfcRequest::Be(card) => nfc.be(card),
-        NfcRequest::Answer(answer) => nfc.answer(answer),
-        NfcRequest::Write(file) => nfc.write(file),
+        NfcRequest::Look => nfc.look(),
+        NfcRequest::Be(front) => nfc.be(front),
         NfcRequest::WatchField => nfc.watch_field(),
         NfcRequest::HoldField => nfc.hold_field(),
         NfcRequest::BeReader => nfc.be_reader(),
@@ -35,7 +27,12 @@ pub fn act(ask: NfcRequest<'_>, nfc: &mut dyn Nfc, to: &mut Writer<'_>) -> Resul
             step(Step::Send(Send { technology, frame, gap, listen }), nfc, to)
         }
         NfcRequest::Reset(time) => step(Step::Reset(time), nfc, to),
-        NfcRequest::Prepare { start, answer } => nfc.prepare(start, answer.map(frame_of).as_ref()),
+        NfcRequest::Prepare { start, answer: Some(answer), is_once: true } => {
+            nfc.prepare_once(start, &frame_of(answer))
+        }
+        NfcRequest::Prepare { start, answer, .. } => nfc.prepare(start, answer.map(frame_of).as_ref()),
+        NfcRequest::Pages(pages) => nfc.prepare_pages(pages),
+        NfcRequest::Blocks(blocks) => nfc.prepare_blocks(blocks),
     }
 }
 
@@ -104,7 +101,7 @@ impl App for Tickets {
             });
             assert_eq!(saved, Ok(()));
         } else if touch == Touch::Press(Key::Right) {
-            assert_eq!(nfc.be(Role::Frames(Front::V)), Ok(()));
+            assert_eq!(nfc.be(Front::V), Ok(()));
         }
         Change::Progress
     }

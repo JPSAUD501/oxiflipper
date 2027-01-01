@@ -1,73 +1,96 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_ibutton::{Image, Key, LARGEST};
-use oxiflipper_kit::PULSES;
-use oxiflipper_signal::{Level, Pulse};
+use oxiflipper_ibutton::LARGEST;
+use oxiflipper_kit::{Lasts, WAVES, rfid::Waves};
+use oxiflipper_signal::Pulse;
 
-/// As much as the largest key has, which is also as much as the most pulses take that an app gives at once.
+/// As much as the largest key has, which is also as much as the most waves take that an app gives at once.
 pub type Memory = [u8; LARGEST];
+
+const _: () = assert!(WAVES * Waves::SIZE <= LARGEST);
 
 /// The memory that is for one thing at a time.
 pub(crate) struct Place<'m> {
-    memory: &'m mut Memory,
-    /// The memory is what this key has.
-    key: Option<Key>,
-}
-
-/// What a [`Pulse`] takes.
-const SIZE: usize = 4;
-
-const _: () = assert!(PULSES * SIZE <= LARGEST);
-
-const HIGH: u32 = 1 << 31;
-
-pub(crate) fn pack(pulse: Pulse) -> [u8; SIZE] {
-    (pulse.length() | if pulse.level() == Level::High { HIGH } else { 0 }).to_le_bytes()
-}
-
-pub(crate) fn unpack(bytes: [u8; SIZE]) -> Pulse {
-    let bits = u32::from_le_bytes(bytes);
-    Pulse::new(if bits & HIGH == 0 { Level::Low } else { Level::High }, bits & !HIGH)
+    pub memory: &'m mut Memory,
+    /// How much of it is what the key has that the device was last.
+    pub of_key: usize,
 }
 
 impl<'m> Place<'m> {
     pub const fn new(memory: &'m mut Memory) -> Self {
-        Self { memory, key: None }
+        Self { memory, of_key: 0 }
     }
 
-    /// For something else. What it had is gone.
-    pub const fn empty(&mut self) -> &mut Memory {
-        self.key = None;
-        self.memory
+    /// The waves in the first so many bytes, as often as it lasts.
+    pub fn train(&self, count: usize, lasts: Lasts) -> Train<'_> {
+        let left = match lasts {
+            Lasts::Once => Some(0),
+            Lasts::Times(times) => Some(times.saturating_sub(1)),
+            Lasts::WhileHeld | Lasts::UntilStopped => None,
+        };
+        Train { all: self.memory[..count].as_chunks().0, at: 0, time: 0, low: None, held: None, left }
     }
+}
 
-    /// What has no room is left out.
-    pub fn put(&mut self, at: usize, pulses: impl Iterator<Item = Pulse>) {
-        let places = self.empty().as_chunks_mut().0;
-        places.iter_mut().skip(at).zip(pulses).for_each(|(place, pulse)| *place = pack(pulse));
+/// Waves as the pulses that they are. Two of the same level are one pulse, also where the waves begin again.
+#[derive(Clone)]
+pub(crate) struct Train<'p> {
+    all: &'p [[u8; Waves::SIZE]],
+    at: usize,
+    time: u16,
+    /// The second half of the wave before, when it did not go out yet.
+    low: Option<Pulse>,
+    held: Option<Pulse>,
+    /// How often they come after this time. None is without an end.
+    left: Option<u16>,
+}
+
+impl Train<'_> {
+    fn part(&mut self) -> Option<Pulse> {
+        if let Some(low) = self.low.take() {
+            return Some(low);
+        }
+        loop {
+            let Some(bytes) = self.all.get(self.at) else {
+                if let Some(left) = &mut self.left {
+                    *left = left.checked_sub(1)?;
+                }
+                if self.all.is_empty() {
+                    return None;
+                }
+                self.at = 0;
+                continue;
+            };
+            let Waves { on, off, times } = Waves::from_bytes(*bytes);
+            if self.time == times {
+                (self.at, self.time) = (self.at + 1, 0);
+                continue;
+            }
+            self.time += 1;
+            self.low = Some(Pulse::low(off.into()));
+            return Some(Pulse::high(on.into()));
+        }
     }
+}
 
-    /// The first so many pulses that were [put](Self::put) here.
-    pub fn pulses(&self, count: usize) -> impl Iterator<Item = Pulse> + Clone {
-        self.memory.as_chunks().0.iter().take(count).map(|bytes| unpack(*bytes))
-    }
+impl Iterator for Train<'_> {
+    type Item = Pulse;
 
-    /// The memory is what this key has from now on.
-    pub const fn keep(&mut self, key: Key) {
-        self.key = Some(key);
-    }
-
-    pub const fn key(&self) -> Option<Key> {
-        self.key
-    }
-
-    pub fn image(&self) -> Option<Image<'_>> {
-        Image::new(self.key?, self.memory)
-    }
-
-    /// The memory of the key that is here, for whoever is that key.
-    pub fn of_key(&mut self) -> &mut [u8] {
-        let size = self.key.and_then(|key| key.protocol().memory()).map_or(0, |(_, size)| size);
-        &mut self.memory[..size]
+    /// Without an end it has to have both levels, or it never answers.
+    fn next(&mut self) -> Option<Pulse> {
+        loop {
+            let Some(new) = self.part() else { return self.held.take() };
+            match self.held {
+                _ if new.length() == 0 => {}
+                None => self.held = Some(new),
+                Some(held) if held.level() == new.level() => {
+                    self.held = Some(Pulse::new(held.level(), held.length() + new.length()));
+                }
+                Some(held) => {
+                    self.held = Some(new);
+                    return Some(held);
+                }
+            }
+        }
     }
 }

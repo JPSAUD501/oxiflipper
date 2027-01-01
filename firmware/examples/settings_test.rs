@@ -2,17 +2,14 @@
 
 //! The settings that a card brings, with the card, the store and the tasks of the firmware, and a shell that nobody sees.
 //! scripts/settings-test/run.py runs it in the emulator with a card that comes from Momentum, changes the card, starts the
-//! device again, and says if the settings are what they should be.
+//! device again, and says if the settings are what they should be. From time to time somebody asks for one, as a program does.
 //!
 //! It keeps settings in the flash and renames files, so it must not run on a device that somebody needs.
 
 #![no_std]
 #![no_main]
 
-use core::{
-    mem::MaybeUninit,
-    sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed},
-};
+use core::sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed};
 
 use cortex_m::asm;
 use defmt_rtt as _;
@@ -20,11 +17,13 @@ use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::select::select;
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_time::{Duration, Instant, Ticker};
+use oxiflipper_area_settings::{Answer, Answers, Ringer, UNREADABLE};
 use oxiflipper_cc1101::{Place, Range, Rules};
 use oxiflipper_choices::{Choices, NAME};
 use oxiflipper_design::{Content, Name, Text, Touch, View};
 use oxiflipper_parts::identity;
 use oxiflipper_ports::{Limits, Store as _};
+use oxiflipper_protocol::oxi::{ProblemCode, Reply, Request, SettingsGet};
 use oxiflipper_ui::{
     App, AtHome, Both, Change, Device, Favorites, Groups, Nature, NoWork, Settings, Shell, Shown, groups, options,
 };
@@ -34,6 +33,8 @@ use panic_probe as _;
 mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
+#[path = "../src/beside.rs"]
+mod beside;
 #[path = "../src/bluetooth.rs"]
 #[allow(dead_code, reason = "it has no job here")]
 mod bluetooth;
@@ -58,6 +59,8 @@ mod feedback;
 #[path = "../src/flash.rs"]
 #[allow(dead_code, reason = "it has no job here")]
 mod flash;
+#[path = "../src/from_card.rs"]
+mod from_card;
 #[path = "../src/gauge.rs"]
 mod gauge;
 #[path = "../src/header/mod.rs"]
@@ -67,17 +70,24 @@ mod header;
 mod held;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
+#[path = "../src/kept.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod kept;
 #[path = "../src/keys.rs"]
 #[allow(dead_code, reason = "it has no job here")]
 mod keys;
 #[allow(dead_code, reason = "this needs only some of it")]
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod loader;
 #[path = "../src/log.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod log;
 #[path = "../src/platform"]
 mod platform {
+    pub mod answers;
     pub mod card;
     #[allow(dead_code, reason = "nothing is sent here")]
     pub mod region;
@@ -92,6 +102,8 @@ mod ports {
     pub mod files;
     pub mod store;
 }
+#[path = "../src/piece.rs"]
+mod piece;
 #[path = "../src/placed.rs"]
 mod placed;
 #[path = "../src/power.rs"]
@@ -137,12 +149,24 @@ mod usb;
 #[allow(dead_code, reason = "this needs only some of it")]
 mod watch;
 
+use arena::Arena;
+use beside::{beside, beyond};
 use board::Board;
-use platform::region::Country;
+use platform::{
+    answers::{self, Counter, News},
+    region::Country,
+};
 use ports::store::{Store, table::SETTINGS};
 use shared::Shared;
 
 const MOST: usize = SETTINGS.key.limit();
+
+mod areas {
+    pub type App = super::Areas;
+}
+
+/// How long after an answer the next question comes, which is longer than the code for it stays.
+const ASKS_AGAIN: Duration = Duration::from_secs(6);
 
 /// What run.py finds in the memory, by its mark. The order is the one there.
 #[repr(C)]
@@ -156,17 +180,22 @@ struct Report {
     switches: AtomicU32,
     /// How often the shell could not keep something.
     unkept: AtomicU32,
+    /// How often a program got the setting that it asked for, and how often it heard that the code is not there.
+    answers: AtomicU32,
+    refusals: AtomicU32,
     /// The settings as the store has them, as they count now.
     length: AtomicU32,
     kept: [AtomicU8; MOST],
 }
 
 static REPORT: Report = Report {
-    mark: *b"oxi settings 2\0\0",
+    mark: *b"oxi settings 3\0\0",
     millis: AtomicU32::new(0),
     country: AtomicU32::new(0),
     switches: AtomicU32::new(0),
     unkept: AtomicU32::new(0),
+    answers: AtomicU32::new(0),
+    refusals: AtomicU32::new(0),
     length: AtomicU32::new(0),
     kept: [const { AtomicU8::new(0) }; MOST],
 };
@@ -281,6 +310,11 @@ fn card_keeper(card: board::Card, shared: &'static Shared) -> &'static card::Kee
     defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
 }
 
+#[inline(never)]
+fn store(shared: &'static Shared, arena: &'static Arena) -> &'static Store {
+    defmt::unwrap!(beyond!(Store, arena)).write(Store::new(&shared.flash, &shared.second_core))
+}
+
 /// The first task, which starts the others: what they share is only made for one executor.
 #[embassy_executor::task]
 async fn begin(parts: Parts) {
@@ -291,21 +325,25 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
-    let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)));
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let store = store(shared, arena);
     tasks.spawn(defmt::unwrap!(ports::store::run(store)));
     let desks = platform::card::start(tasks, keeper, &ports::clock::Ticking);
 
-    let shell = shell(store);
+    let shell = shell(store, arena);
     let country: &Country = defmt::unwrap!(cortex_m::singleton!(: Country = Country::new(region)));
     let choices: &Choices = defmt::unwrap!(cortex_m::singleton!(: Choices = Choices::new(store)));
-    platform::settings::start(tasks, keeper, desks.settings, choices, country);
-    tasks.spawn(defmt::unwrap!(run(shell, choices, store, country)));
+    platform::settings::start(tasks, keeper, desks.settings, choices, country, arena);
+    let counter: &Counter = defmt::unwrap!(cortex_m::singleton!(: Counter = Counter::new()));
+    let news: &News = defmt::unwrap!(cortex_m::singleton!(: News = News::new()));
+    tasks.spawn(defmt::unwrap!(answers::run(counter, news, arena, keeper)));
+    tasks.spawn(defmt::unwrap!(run(shell, choices, store, country, counter)));
 }
 
 #[inline(never)]
-fn shell(store: &Store) -> &'static mut Shell<Areas> {
-    let place = defmt::unwrap!(cortex_m::singleton!(: MaybeUninit<Shell<Areas>> = MaybeUninit::uninit()));
-    let shell = Shell::new_in(place, Areas::default, Settings::default());
+#[expect(clippy::mut_from_ref, reason = "it is in a place of its own")]
+fn shell(store: &Store, arena: &'static Arena) -> &'static mut Shell<Areas> {
+    let shell = Shell::new_in(defmt::unwrap!(beside!(Shell<Areas>, arena)), Areas::default, Settings::default());
     Choices::bring_back(shell, store);
     shell.start_up(0);
     shell
@@ -315,6 +353,22 @@ fn switches(rules: &Rules<'_>) -> u32 {
     u32::from(rules.place == Place::Ignored) + 2 * u32::from(rules.range == Range::Extended)
 }
 
+/// Asks as a program does, and is wrong when the answer is another one than the shell has.
+fn ask(answer: Answer<Areas>, shell: &mut Shell<Areas>, ringer: &mut Ringer) -> Result<(), ProblemCode> {
+    const KEY: &str = "display.light";
+    let request = Request::SettingsGet(SettingsGet { key: KEY });
+    let (mut said, mut is) = (Text::<8>::EMPTY, Text::<8>::EMPTY);
+    answer((shell, ringer), &request, calendar::now(), &mut |reply| {
+        if let Reply::SettingsGet(found) = reply
+            && !found.english.is_empty()
+        {
+            said = Text::of(found.value);
+        }
+    })?;
+    shell.find_setting(KEY, &mut |setting| is = Text::of(setting.now));
+    if said == is { Ok(()) } else { Err(ProblemCode::Failed) }
+}
+
 /// As the task of the interface does it.
 #[embassy_executor::task]
 async fn run(
@@ -322,13 +376,27 @@ async fn run(
     choices: &'static Choices,
     store: &'static Store,
     country: &'static Country,
+    counter: &'static Counter,
 ) {
     let mut ticker = Ticker::every(Duration::from_millis(50));
+    let answers = Answers::FromCard(counter);
+    let (mut ringer, mut asks_at) = (Ringer::new(&UNREADABLE), Instant::MIN);
     loop {
         if shell.is_locked() {
             ticker.next().await;
         } else {
             select(ticker.next(), choices.waits()).await;
+        }
+        if Instant::now() >= asks_at
+            && let Some(code) = answers.code()
+        {
+            let count = if code.and_then(|answer| ask(answer, shell, &mut ringer)).is_ok() {
+                &REPORT.answers
+            } else {
+                &REPORT.refusals
+            };
+            count.fetch_add(1, Relaxed);
+            asks_at = Instant::now() + ASKS_AGAIN;
         }
         let now = Instant::now().as_millis() as u32;
         shell.tick(now);

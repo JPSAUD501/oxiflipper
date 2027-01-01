@@ -15,7 +15,7 @@ use crate::{
     beside::Beside,
     cases::{Block, Cases, Opened, Row, sort},
     favorites::Favorites,
-    gate::{Asks, Happens, Hears, Judge, KNOWN, Like, Looks, Slot, Within},
+    gate::{Asks, Gate, Happens, Hears, KNOWN, Like, Looks, Slot, Within},
     memory::{Found, Memory, NotHere, PartId},
     sdcard::{SdCard, Stand},
     settings::Settings,
@@ -159,9 +159,11 @@ impl<R: Registry, M: Memory> Seat<R, M> {
     }
 
     fn load(part: PartId, memory: &mut M) -> Result<M::Code, Lack> {
-        memory
-            .code(R::CARDS[usize::from(part.area)].name, part, R::gate::<M>(part))
-            .map_err(|why| Lack::new(why, Lack::Code))
+        let (area, gate) = (&R::AREAS[usize::from(part.area)], R::gate::<M>(part));
+        if let Some(gate) = gate.filter(|_| area.stays == Some(part.part)) {
+            return Ok(M::always(gate));
+        }
+        memory.code(area.card.name, part, gate).map_err(|why| Lack::new(why, Lack::Code))
     }
 
     /// Brings the code of the screen that is on, when it is not there. The code of another part goes first, because there
@@ -381,13 +383,8 @@ impl<R: Registry, M: Memory> Seat<R, M> {
         knows
     }
 
-    fn judge(&self) -> &'static dyn Judge<M::Cases> {
-        R::judge(self.part.area)
-    }
-
     /// Its screen may want something else by now. `last` is the last number that a work got.
     pub(crate) fn renew(&mut self, last: &mut u32) {
-        let judge = self.judge();
         let Some(code) = &self.code else { return };
         let Opened { front, first, mut row } = self.room.open();
         let mut likes = None;
@@ -395,7 +392,7 @@ impl<R: Registry, M: Memory> Seat<R, M> {
             M::Cases::peek(&first),
             Asks::Work(&mut |work| {
                 let like = |slot: Slot| {
-                    row.one(slot as usize).map_or(Like::Other, |before| judge.like(before, M::Cases::peek(&work)))
+                    row.one(slot as usize).map_or(Like::Other, |before| code.like(before, M::Cases::peek(&work)))
                 };
                 likes = Some(KNOWN.map(like));
                 row.keep(Slot::Now as usize, work);
@@ -409,17 +406,16 @@ impl<R: Registry, M: Memory> Seat<R, M> {
 
     /// What its screen wanted then.
     pub(crate) fn work(&self) -> Option<Ticket> {
-        self.code.as_ref()?;
-        let mark = self.room.front().marks.of(Slot::Now)?;
-        Some(Ticket::new(self.part, mark, self.judge().about(self.room.one(Slot::Now as usize)?)?))
+        let (code, mark) = (self.code.as_ref()?, self.room.front().marks.of(Slot::Now)?);
+        Some(Ticket::new(self.part, mark, code.about(self.room.one(Slot::Now as usize)?)?))
     }
 
     /// What its screen wants now needs this.
     pub(crate) fn needs(&self) -> Needs {
         debug_assert!(self.screen() == self.part.part, "no lead of this area is to the part that does it");
-        let mut needs = Needs::NOTHING;
+        let (Some(code), mut needs) = (&self.code, Needs::NOTHING) else { return Needs::NOTHING };
         self.asks(Asks::Work(&mut |work| {
-            if let Some(about) = self.judge().about(M::Cases::peek(&work)) {
+            if let Some(about) = code.about(M::Cases::peek(&work)) {
                 needs = about.needs;
             }
         }));
@@ -518,29 +514,19 @@ impl<R: Registry, M: Memory> Seat<R, M> {
         }
     }
 
-    /// What this is to the one that began last in that slot.
-    fn mark_beside(
-        judge: &dyn Judge<M::Cases>,
-        begun: Option<(Mark, <M::Cases as Cases>::Seen<'_>)>,
-        work: <M::Cases as Cases>::Seen<'_>,
-    ) -> Mark {
-        begun.map_or(FIRST, |(mark, before)| mark_beside(mark, judge.like(before, work)))
-    }
-
     pub(crate) fn beside(&self, beside: Beside) -> Option<Ticket> {
-        let (judge, slot) = (self.judge(), Slot::beside(beside)?);
+        let (code, slot) = (self.code.as_ref()?, Slot::beside(beside)?);
         let begun = self.room.front().marks.of(slot).zip(self.room.one(slot as usize));
         let mut ticket = None;
         self.asks(Asks::Beside(beside, &mut |work| {
             let work = M::Cases::peek(&work);
-            let mark = Self::mark_beside(judge, begun, work);
-            ticket = judge.about(work).map(|about| Ticket::new(self.part, mark, about));
+            let mark = mark_of(&**code, begun, work);
+            ticket = code.about(work).map(|about| Ticket::new(self.part, mark, about));
         }));
         ticket
     }
 
     pub(crate) fn begins_beside(&mut self, beside: Beside, is_new: bool) {
-        let judge = self.judge();
         let (Some(code), Some(slot)) = (&self.code, Slot::beside(beside)) else { return };
         let mut is_wanted = false;
         {
@@ -549,7 +535,7 @@ impl<R: Registry, M: Memory> Seat<R, M> {
                 M::Cases::peek(&first),
                 Asks::Beside(beside, &mut |work| {
                     let begun = front.marks.of(slot).zip(row.one(slot as usize));
-                    let mark = Self::mark_beside(judge, begun, M::Cases::peek(&work));
+                    let mark = mark_of(&**code, begun, M::Cases::peek(&work));
                     front.marks.set(slot, Some(mark));
                     row.keep(slot as usize, work);
                     is_wanted = true;
@@ -580,4 +566,10 @@ impl<R: Registry, M: Memory> Seat<R, M> {
     pub(crate) fn given<'a>(&'a self, whose: &Whose<'a, M::Cases>) -> Option<<M::Cases as Cases>::Seen<'a>> {
         self.room.one(self.slot_of(whose)? as usize)
     }
+}
+
+/// What this work beside the screen is to the one that began last there.
+fn mark_of<C: Cases>(code: &dyn Gate<C>, begun: Option<(Mark, C::Seen<'_>)>, work: C::Seen<'_>) -> Mark {
+    let Some((mark, before)) = begun else { return FIRST };
+    mark_beside(mark, code.like(before, work))
 }

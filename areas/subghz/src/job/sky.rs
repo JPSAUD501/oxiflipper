@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::iter;
 use core::num::NonZeroU32;
 
 use oxiflipper_app::Tell;
@@ -91,8 +90,8 @@ impl<'g> Watcher<'g> {
     }
 
     fn next_speed(&self) -> u32 {
-        let after = SPEEDS.iter().position(|speed| *speed == self.speed).map_or(0, |at| at + 1);
-        iter::repeat(SPEEDS).flatten().nth(after).unwrap_or(self.speed)
+        let mut after = SPEEDS.iter().skip_while(|speed| **speed != self.speed).skip(1);
+        *after.next().unwrap_or(&SPEEDS[0])
     }
 }
 

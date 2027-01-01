@@ -30,7 +30,7 @@ use oxiflipper_ports::{
     disk::{Image, State, lend},
 };
 use oxiflipper_storage::Error;
-use oxiflipper_usb::Gone;
+use oxiflipper_usb::{Gone, Serial};
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
@@ -120,7 +120,6 @@ use placed::Placed;
 use platform::cable::{Guest, Role, Stage, Users};
 use ports::{clock::Ticking, disk::DiskRole, files::OwnDesk};
 use shared::Shared;
-use usb::Serial;
 
 const NAME: Option<&str> = Some("usbmom-1");
 const FOLDER: Folder = Folder::new("apps_data/mass_storage");

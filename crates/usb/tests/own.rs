@@ -15,13 +15,13 @@ use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_hid::{Keyboard as Keys, Lamps, Name, Report, UsbIdentity};
 use oxiflipper_kit::{Endpoint, EndpointKind, UsbClass, UsbInterface, Way};
 use oxiflipper_usb::{
-    Desk, Device, Driver as Wires, Heard, Keyboard, Own, OwnRoom, PIECE, Room, Serial, SerialState, Shape,
+    Desk, Device, Heard, Keyboard, KeyboardState, Own, OwnState, PIECE, Role, Room, Serial, SerialState, Shape,
 };
 
 #[expect(dead_code, reason = "the other tests use the rest of it")]
 mod computer;
 
-use computer::{Cable, Driver, Refused, run};
+use computer::{Cable, Refused, run};
 
 const REPORT: [u8; 4] = [0x05, 0x01, 0x09, 0x05];
 const IN: EndpointKind = EndpointKind::Interrupt { every: 4 };
@@ -92,12 +92,8 @@ impl App<'_> {
 }
 
 /// The device goes on for as long as the rest takes.
-async fn with<'d, D: Wires<'d>, R>(
-    device: &mut Device<'d, D>,
-    role: impl Future<Output = !>,
-    work: impl Future<Output = R>,
-) -> R {
-    match select(select(device.run(), role), work).await {
+async fn with<R>(room: &Room<'_, dyn Role + '_>, role: impl Future<Output = !>, work: impl Future<Output = R>) -> R {
+    match select(select(Device::new(room).run(), role), work).await {
         Either::First(Either::First(never) | Either::Second(never)) => never,
         Either::Second(result) => result,
     }
@@ -105,9 +101,8 @@ async fn with<'d, D: Wires<'d>, R>(
 
 async fn own<R>(shape: &Shape, desk: &Desk, work: impl AsyncFnOnce(Cable, App<'_>) -> R) -> R {
     let cable = Cable::default();
-    let mut room = OwnRoom::default();
-    let (mut device, mut own) = Own::start(Driver(cable.clone()), &mut room, shape, desk);
-    with(&mut device, own.serve(), work(cable, App { desk, piece: [0; _] })).await
+    let room = Room::new(&cable, OwnState::new(shape, desk));
+    with(&room, Own::new(&room).serve(), work(cable.clone(), App { desk, piece: [0; _] })).await
 }
 
 fn shape(interfaces: &[UsbInterface<'_>]) -> Option<Shape> {
@@ -136,10 +131,25 @@ fn a_computer_reads_what_the_app_says_that_the_device_is() {
         assert_eq!(cable.descriptor(3, 4, 0x0409).await.unwrap()[2..], name);
         assert_eq!(cable.descriptor(0x22, 0, 0).await.unwrap(), REPORT);
         assert_eq!(cable.descriptor(0x22, 0, 3).await, Err(Refused));
-        let windows = cable.ask(0xC0, 0x20, 0, 7, 512).await.unwrap();
-        let says = |text: &[u8]| windows.windows(text.len()).any(|part| part == text);
-        let guid: Vec<_> = "{CDB3B5AD-293B-4663-AA36-1AAE46463776}".encode_utf16().flat_map(u16::to_le_bytes).collect();
-        assert!(says(b"WINUSB\0\0") && says(&guid));
+        let letters = |text: &str| text.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>();
+        #[rustfmt::skip]
+        let abilities = [
+            &[5, 15, 40, 0, 2, 7, 16, 2, 0, 0, 0, 0][..], &[28, 16, 5, 0],
+            &[0xDF, 0x60, 0xDD, 0xD8, 0x89, 0x45, 0xC7, 0x4C, 0x9C, 0xD2, 0x65, 0x9D, 0x9E, 0x64, 0x8A, 0x9F],
+            &[0, 0, 3, 6, 178, 0, 0x20, 0],
+        ];
+        assert_eq!(cable.descriptor(15, 0, 0).await.unwrap(), abilities.concat());
+        #[rustfmt::skip]
+        let windows = [
+            &[10, 0, 0, 0, 0, 0, 3, 6, 178, 0][..], &[8, 0, 1, 0, 0, 0, 168, 0], &[8, 0, 2, 0, 3, 0, 160, 0],
+            &[20, 0, 3, 0], b"WINUSB\0\0\0\0\0\0\0\0\0\0",
+            &[132, 0, 4, 0, 7, 0, 42, 0], &letters("DeviceInterfaceGUIDs\0"),
+            &[80, 0], &letters("{CDB3B5AD-293B-4663-AA36-1AAE46463776}\0\0"),
+        ];
+        assert_eq!(cable.ask(0xC0, 0x20, 0, 7, 512).await.unwrap(), windows.concat());
+        assert_eq!(cable.ask(0x80, 0, 0, 0, 2).await, Ok(vec![1, 0]));
+        assert_eq!(cable.ask(0x81, 10, 0, 1, 1).await, Ok(vec![0]));
+        assert_eq!(cable.ask(0x82, 0, 0, 0x81, 2).await, Ok(vec![0, 0]));
     }));
 }
 
@@ -287,10 +297,9 @@ fn what_waits_for_one_computer_never_gets_to_the_next() {
 #[test]
 fn what_an_app_presses_gets_there_and_wakes_the_computer() {
     let (desk, cable) = (Desk::new(), Cable::default());
-    let mut room = Room::default();
     let identity = UsbIdentity::default();
+    let room = Room::new(&cable, KeyboardState::new(&identity));
     run(async {
-        let (mut device, mut keyboard) = Keyboard::start(Driver(cable.clone()), &mut room, &identity);
         let mut app = App { desk: &desk, piece: [0; _] };
         let work = async {
             cable.set_up().await;
@@ -308,16 +317,15 @@ fn what_an_app_presses_gets_there_and_wakes_the_computer() {
             cable.asked_to_wake().await;
             assert_eq!(cable.read(0x81).await.len(), 9);
         };
-        with(&mut device, desk.serve_keyboard(&mut keyboard), work).await;
+        with(&room, desk.serve_keyboard(&mut Keyboard::new(&room)), work).await;
     });
 }
 
 #[test]
 fn each_port_is_a_channel_of_its_own() {
     let (desk, cable) = (Desk::new(), Cable::default());
-    let mut room: Room<'_, SerialState<2>> = Room::default();
+    let room = Room::new(&cable, SerialState::new(None, true));
     run(async {
-        let (mut device, mut ports) = Serial::start(Driver(cable.clone()), &mut room, None);
         let mut app = App { desk: &desk, piece: [0; _] };
         let work = async {
             cable.set_up().await;
@@ -332,7 +340,7 @@ fn each_port_is_a_channel_of_its_own() {
             cable.write(4, b"two").await;
             app.hears_bytes(1, b"two").await;
         };
-        with(&mut device, desk.serve_ports(&mut ports), work).await;
+        with(&room, desk.serve_ports(&mut Serial::both(&room)), work).await;
     });
     // The role is over, and the app hears of it.
     run(async {

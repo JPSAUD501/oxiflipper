@@ -176,6 +176,10 @@ pub trait Gate<C: Cases> {
     fn asks<'a>(&self, room: C::Seen<'a>, what: Asks<'a, '_, C>);
     fn does(&self, room: C::Lent<'_>, what: Happens<'_, '_, C>, with: Within<'_, '_, C>) -> Step;
     fn hears(&self, room: C::Lent<'_>, what: Hears<'_, C>);
+
+    /// What this work of the area is to the one that is wanted now.
+    fn like(&self, before: C::Seen<'_>, now: C::Seen<'_>) -> Like;
+    fn about(&self, work: C::Seen<'_>) -> Option<About>;
 }
 
 /// The [`Gate`] of a part that has no area.
@@ -191,32 +195,13 @@ impl<C: Cases> Gate<C> for NoScreens {
     }
 
     fn hears(&self, _: C::Lent<'_>, _: Hears<'_, C>) {}
-}
 
-/// What the works of one area are, for whoever keeps them and does not know that area. It is always in the program: two
-/// works are compared more often than parts come and go, and then it is there once and not in each part.
-pub trait Judge<C: Cases> {
-    fn like(&self, before: C::Seen<'_>, now: C::Seen<'_>) -> Like;
-    fn about(&self, work: C::Seen<'_>) -> Option<About>;
-}
-
-/// The [`Judge`] of an area.
-pub struct Judges<A>(PhantomData<fn() -> A>);
-
-impl<A: Area> Judges<A> {
-    pub const ONE: &'static Self = &Self(PhantomData);
-}
-
-impl<A: Area, C: Cases> Judge<C> for Judges<A> {
-    fn like(&self, before: C::Seen<'_>, now: C::Seen<'_>) -> Like {
-        match (C::look::<A, sort::Work>(before), C::look::<A, sort::Work>(now)) {
-            (Some(before), Some(now)) => Like::of(before, now),
-            _ => Like::Other,
-        }
+    fn like(&self, _: C::Seen<'_>, _: C::Seen<'_>) -> Like {
+        Like::Other
     }
 
-    fn about(&self, work: C::Seen<'_>) -> Option<About> {
-        C::look::<A, sort::Work>(work).map(About::of)
+    fn about(&self, _: C::Seen<'_>) -> Option<About> {
+        None
     }
 }
 
@@ -236,6 +221,18 @@ impl<A: Area, const NUMBER: u8> Which<A> for Part<NUMBER> {
     #[inline(always)]
     fn door(&self) -> &'static dyn Door<A> {
         A::code(NUMBER)
+    }
+}
+
+/// The part that [stays in the program](Area::RESIDENT) where the others come from the card.
+#[derive(Default)]
+struct Resident;
+
+impl<A: Area> Which<A> for Resident {
+    #[inline(always)]
+    fn door(&self) -> &'static dyn Door<A> {
+        // Nobody asks an area that has none.
+        A::code(const { if let Some(part) = A::RESIDENT { part } else { 0 } })
     }
 }
 
@@ -285,6 +282,13 @@ impl<A: Area, const AS_ONE: bool> Gated<A, Any<AS_ONE>> {
 #[doc(hidden)]
 pub fn gate_of<A: Area, C: Cases, const AS_ONE: bool>(part: u8) -> Option<&'static dyn Gate<C>> {
     Gated::<A, Any<AS_ONE>>::of(part).map(|gate| gate as &dyn Gate<C>)
+}
+
+/// The code of this part, when it is the one that is always in the program.
+#[doc(hidden)]
+pub fn resident_gate_of<A: Area, C: Cases>(part: u8) -> Option<&'static dyn Gate<C>> {
+    let gate: &'static Gated<A, Resident> = &Gated { which: Resident, _area: PhantomData };
+    (A::RESIDENT == Some(part)).then_some(gate as &dyn Gate<C>)
 }
 
 impl<'a, 'b, C: Cases> Within<'a, 'b, C> {
@@ -369,6 +373,17 @@ impl<A: Area, W: Which<A>, C: Cases> Gate<C> for Gated<A, W> {
             }
             Hears::Takes(request, answer) => *answer = self.which.door().takes(area, request),
         }
+    }
+
+    fn like(&self, before: C::Seen<'_>, now: C::Seen<'_>) -> Like {
+        match (C::look::<A, sort::Work>(before), C::look::<A, sort::Work>(now)) {
+            (Some(before), Some(now)) => Like::of(before, now),
+            _ => Like::Other,
+        }
+    }
+
+    fn about(&self, work: C::Seen<'_>) -> Option<About> {
+        C::look::<A, sort::Work>(work).map(About::of)
     }
 }
 

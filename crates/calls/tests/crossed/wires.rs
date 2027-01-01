@@ -19,7 +19,9 @@ use super::Crossed;
 /// The pieces of something long that is not whole yet.
 #[derive(Default)]
 pub struct Begun {
-    pub pulses: Vec<Pulse>,
+    pulses: Vec<Pulse>,
+    /// As they cross.
+    pub waves: Vec<u8>,
     pub air: super::air::Gathered,
     bytes: Vec<u8>,
 }

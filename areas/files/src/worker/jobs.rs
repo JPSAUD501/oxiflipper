@@ -27,9 +27,14 @@ pub(super) struct ImagesOf<'a> {
     pub to: Option<&'a str>,
 }
 
-impl ImagesOf<'_> {
+impl<'a> ImagesOf<'a> {
+    /// There is never more than one that is open.
+    pub fn any(self) -> Option<&'a str> {
+        self.from.or(self.to)
+    }
+
     pub fn blame(self, done: Done) -> Done {
-        if self.from.or(self.to).is_some() { done.map_err(of_image) } else { done }
+        if self.any().is_some() { done.map_err(of_image) } else { done }
     }
 }
 
@@ -69,10 +74,9 @@ impl Worker<'_> {
         permit: &Permit,
     ) -> Done {
         if images.from == images.to {
-            let paths = (from, to);
-            let change =
-                async |on: On<'_>, _: On<'_>| apart(|| on.move_to(paths, parts, on_taken, merges, permit)).await;
-            return apart(|| self.with_both(images, change)).await;
+            let (on, _) = self.open_both(images).await?;
+            let done = apart(|| on.move_to((from, to), parts, on_taken, merges, permit)).await;
+            return done.and(self.close(images.any()).await.map_err(Cut::from));
         }
         if merges {
             return Err(Cut::Failed(ProblemCode::Unsupported));
@@ -80,9 +84,10 @@ impl Worker<'_> {
         // What is deleted is what was copied, and nothing more.
         let parts = parts_for(to, parts);
         apart(|| self.copy(images, (from, to), parts, on_taken, permit)).await?;
-        let delete =
-            async |on: On<'_>, _: On<'_>| pin!(on.delete(&mut on.files(), on.inside(from).as_str(), parts)).await;
-        apart(|| self.with_both(ImagesOf { to: images.from, ..images }, delete)).await
+        let images = ImagesOf { to: images.from, ..images };
+        let (on, _) = self.open_both(images).await?;
+        let done = apart(async || on.delete(&mut on.files(), on.inside(from).as_str(), parts).await).await;
+        done.and(self.close(images.any()).await.map_err(Cut::from))
     }
 
     /// The images that something comes from and goes to.
@@ -100,23 +105,12 @@ impl Worker<'_> {
         Ok(images)
     }
 
-    /// Does something with the files that it comes from and those that it goes to.
-    pub(super) async fn with_both<T, E: From<Error>>(
-        &self,
-        images: ImagesOf<'_>,
-        work: impl AsyncFnMut(On<'_>, On<'_>) -> Result<T, E>,
-    ) -> Result<T, E> {
-        let (outside, image) = (self.outside(), images.from.or(images.to));
-        let inside = self.open(image).await?;
+    /// The files that something comes from, and those that it goes to. Whoever asks [closes](Self::close) the image
+    /// afterwards, whatever came of it. What went wrong first is what counts.
+    pub(super) async fn open_both<'a>(&'a self, images: ImagesOf<'a>) -> Result<(On<'a>, On<'a>), Error> {
+        let (outside, inside) = (self.outside(), self.open(images.any()).await?);
         let of = |image: Option<&str>| if image.is_some() { inside } else { outside };
-        let mut all = (work, of(images.from), of(images.to));
-        let done = apart(|| {
-            let (work, from, to) = &mut all;
-            work(*from, *to)
-        });
-        let done = done.await;
-        let closed = self.close(image).await;
-        done.and_then(|done| closed.map(|()| done).map_err(E::from))
+        Ok((of(images.from), of(images.to)))
     }
 
     async fn copy(
@@ -130,7 +124,8 @@ impl Worker<'_> {
         let parts = parts_for(to, parts);
         let (from, to) = (inside(images.from, from), inside(images.to, to));
         let from = from.as_str();
-        let prepare = async |on: On<'_>, there: On<'_>| {
+        let (on, there) = self.open_both(images).await?;
+        let prepare = async || {
             let is_folder = on.files().stat(Path::named(from)?).await?.is_folder;
             // In an image nothing is the thing itself.
             let itself = (images.from == images.to).then_some(from);
@@ -140,7 +135,10 @@ impl Worker<'_> {
             there.check_room(all.bytes).await?;
             Ok::<_, Cut>((place, is_folder, all.bytes))
         };
-        let (place, is_folder, bytes) = apart(|| self.with_both(images, prepare)).await?;
+        let prepared = apart(prepare).await;
+        let closed = self.close(images.any()).await;
+        let (place, is_folder, bytes) = prepared?;
+        closed?;
         let (to, who) = (&place.to, who(permit));
         let over = place.over(parts, &who, self.clock);
         let copy = async |between: Between<'_, '_>, watch: Watch<'_>| {
@@ -161,16 +159,21 @@ impl Worker<'_> {
         let mut each = |done| self.tell.progress(kilobytes(done), kilobytes(bytes).max(1));
         let has_begun = Cell::new(false);
         loop {
-            let step = async |from: On<'_>, to: On<'_>| {
-                let watch = Watch { stop: self.stop, each: &mut each, has_begun: &has_begun };
-                let (mut one, mut other) = (from.files(), to.files());
-                let between = match images.from == images.to {
-                    true => Between::One(&mut one),
-                    false => Between::Two { from: &mut one, to: &mut other },
-                };
-                job(between, watch).await
+            let done = match self.open_both(images).await {
+                Ok((from, to)) => {
+                    let watch = Watch { stop: self.stop, each: &mut each, has_begun: &has_begun };
+                    let (mut one, mut other) = (from.files(), to.files());
+                    let between = match images.from == images.to {
+                        true => Between::One(&mut one),
+                        false => Between::Two { from: &mut one, to: &mut other },
+                    };
+                    let done = job(between, watch).await;
+                    let closed = self.close(images.any()).await;
+                    done.and_then(|end| closed.map(|()| end))
+                }
+                Err(error) => Err(error),
             };
-            match apart(|| self.with_both(images, step)).await {
+            match done {
                 Ok(End::Whole) => return Ok(()),
                 Ok(End::Stopped) => return Err(Cut::Stopped),
                 Err(Error::Gone | Error::Changed) if has_begun.get() => self.wait_for_card().await?,

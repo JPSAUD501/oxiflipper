@@ -29,7 +29,6 @@ const OF_OTHER_VERSION: Both = Both("Update with this card in it", "Atualize com
 const FILE_IS_ON_IT: Both = Both("Its file is on the SD card", "O arquivo está no cartão SD");
 const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
 const HAD_PROBLEM: Both = Both("It had a problem", "Teve um problema");
-const REPAIR: Both = Both("Put back", "Repor");
 
 /// What waits for code that is on its way, and what stands in its place when that does not come.
 ///
@@ -210,7 +209,7 @@ impl Loading {
         };
         let action = self.lead(card, can_repair).map(|lead| match lead {
             Lead::Again => Action::press(say(common::TRY_AGAIN)),
-            Lead::Repair => Action::press(say(REPAIR)),
+            Lead::Repair => Action::press(say(common::PUT_BACK)),
         });
         let back = can_leave.then_some(say(card::LEAVE));
         let message = Message { picture: Picture::Icon(icon), heading: say(heading), body: say(body), progress: None };

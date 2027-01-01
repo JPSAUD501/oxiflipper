@@ -11,6 +11,7 @@ mod engine;
 mod linker;
 pub mod packages;
 mod parts;
+mod pieces;
 pub mod stack;
 
 use std::{
@@ -34,7 +35,8 @@ use object::{
 use oxiflipper_modules::{ALIGN, Mover, Moves};
 
 pub use linker::{Linker, names};
-pub use parts::{ELSEWHERE, Linked, Origin, Part, Parts, START, numbers};
+pub use parts::{ELSEWHERE, Linked, Origin, Part, Parts, START, list, numbers};
+pub use pieces::{NOWHERE, PIECE, PIECES_BUILD, Pieces};
 
 pub const TARGET: &str = "thumbv7em-none-eabihf";
 
@@ -141,7 +143,7 @@ impl Program {
                 };
                 let symbol = file.symbol_by_index(symbol).map_err(|why| why.to_string())?;
                 let name = symbol.name().unwrap_or("something");
-                // It is of another program, which stays where it is: see `cargo cut`.
+                // It is of another program, which stays where it is: see `tools/cut`.
                 if symbol.section() == SymbolSection::Absolute {
                     continue;
                 }
@@ -350,6 +352,14 @@ impl Workspace {
         if self.is_ours {
             cargo.arg("--locked");
         }
+        cargo
+    }
+
+    /// Makes the firmware with its pieces, as `cargo firmware` does. What comes as an argument is for `cargo rustc`, such as
+    /// the name of an example in its place.
+    pub fn firmware(&self) -> Command {
+        let mut cargo = self.cargo();
+        cargo.args(["run", "--quiet", "--locked", "--package", "oxiflipper-cut", "--", "--locked"]);
         cargo
     }
 

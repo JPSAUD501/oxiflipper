@@ -16,7 +16,6 @@
 
 mod antenna;
 mod contact;
-mod fifo;
 mod hand;
 mod host;
 mod news;
@@ -62,14 +61,14 @@ impl Permit for Began {}
 
 /// What the app hears next. The longer ones are in the [`Room`].
 enum Next {
-    Pulses(usize),
+    Pulses(Part, usize),
     Item(Item),
     /// The command, and how many bytes came after it.
     Told(u8, usize),
 }
 
 impl<'m, H: Host> AppCards<'m, H> {
-    /// The memory is for the pulses that an app gives, the way to a file, and what is in a key.
+    /// The memory is for the waves that an app gives, what is said to a key, and what is in one.
     pub const fn new(host: H, memory: &'m mut Memory) -> Self {
         Self {
             host,
@@ -112,11 +111,11 @@ impl<'m, H: Host> AppCards<'m, H> {
             self.app.register(cx.waker());
             let state = &mut *self.state.borrow_mut();
             let is_locked = state.is_locked;
-            if !is_locked && state.count > 0 {
+            if let Some(part) = state.user.filter(|_| !is_locked && state.count > 0) {
                 let count = core::mem::take(&mut state.count);
                 room.pulses[..count].copy_from_slice(&state.pulses[..count]);
                 self.runner.wake();
-                return Poll::Ready(Next::Pulses(count));
+                return Poll::Ready(Next::Pulses(part, count));
             }
             if let Some(item) = state.news.take(|item| !is_locked || item.is_end()) {
                 self.runner.wake();
@@ -138,8 +137,8 @@ impl<'m, H: Host> AppCards<'m, H> {
             Poll::Pending
         });
         match next.await {
-            Next::Pulses(count) => News::Pulses(Part::Rfid, &room.pulses[..count]),
-            Next::Item(item) => item.news(room),
+            Next::Pulses(part, count) => News::Pulses(part, &room.pulses[..count]),
+            Next::Item(item) => item.news(),
             Next::Told(code, count) => News::Told(code, &room.bytes[..count]),
         }
     }
@@ -249,7 +248,8 @@ impl<'m, H: Host> AppCards<'m, H> {
         poll_fn(|cx| {
             self.runner.register(cx.waker());
             let state = &mut *self.state.borrow_mut();
-            let broken = Item::Broken(Part::Rfid);
+            let Some(part) = state.user else { return Poll::Pending };
+            let broken = Item::Broken(part);
             match heard {
                 Pulses::Silence => return Poll::Ready(()),
                 // It belongs between the pulses before it and those after it.

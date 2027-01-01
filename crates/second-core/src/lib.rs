@@ -6,7 +6,7 @@
 //! and [`News`] come out:
 //!
 //! ```text
-//! host.next(now)  ->  send it  ->  host.heard(packet, now)  ->  tell others  ->  host.next(now) ..
+//! host.next(now, packet)  ->  send it  ->  host.heard(event, now)  ->  tell others  ->  host.next(now, packet) ..
 //! ```
 //!
 //! It knows no hardware and never waits: who has the memory that the two cores share brings the packets, and asks again at

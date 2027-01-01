@@ -141,9 +141,10 @@ def call(*them: str) -> None:
 
 
 def make(path: Path, code: Path) -> None:
-    """`code` is the folder of this firmware with what it loads."""
+    """`code` is the folder with the pieces of this firmware."""
     files = {f"asset_packs/{name}/{file}": inside for name, them in THEMES.items() for file, inside in them.items()}
     files |= under("dolphin", animations(Pond=POND))
+    files |= under("oxiflipper/parts", {piece.name: piece.read_bytes() for piece in code.glob("*.piece")})
     with path.open("wb") as image:
         image.truncate(64 << 20)
     with tempfile.TemporaryDirectory() as scratch:
@@ -152,4 +153,4 @@ def make(path: Path, code: Path) -> None:
             place.parent.mkdir(parents=True, exist_ok=True)
             place.write_bytes(inside)
         call("mkfs.vfat", str(path))
-        call("mcopy", "-s", "-i", str(path), f"{scratch}/asset_packs", f"{scratch}/dolphin", str(code), "::")
+        call("mcopy", "-s", "-i", str(path), f"{scratch}/asset_packs", f"{scratch}/dolphin", f"{scratch}/oxiflipper", "::")

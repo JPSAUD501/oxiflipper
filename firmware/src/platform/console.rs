@@ -14,7 +14,7 @@ use embassy_futures::{
     select::{Either, Either3, select, select3},
     yield_now,
 };
-use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, pipe::Pipe, signal::Signal};
+use embassy_sync::{blocking_mutex::raw::NoopRawMutex, pipe::Pipe, signal::Signal};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_console::{Effect, Greeting, Shell, Trust, Work};
 use oxiflipper_device::{AboutCommands, DeviceCommands, FileCommands};
@@ -22,7 +22,7 @@ use oxiflipper_link::Program;
 use oxiflipper_operations::{Caller, Calls};
 use oxiflipper_programs::{Typist, Wants};
 use oxiflipper_protocol::oxi::ActorWay;
-use oxiflipper_usb::Plug;
+use oxiflipper_usb::{Plug, Serial};
 
 use crate::{
     arena::Arena,
@@ -35,7 +35,7 @@ use crate::{
         device::{Asked, Files, Own},
         offer::Offer,
     },
-    usb::{self, Serial},
+    usb,
 };
 
 const PACKET: usize = 64;
@@ -52,8 +52,8 @@ pub struct Memory {
     shell: MaybeUninit<Shell<Commands>>,
     commands: MaybeUninit<Commands>,
     /// What came from the computer, and what it did not take yet.
-    came: Pipe<CriticalSectionRawMutex, 64>,
-    said: Pipe<CriticalSectionRawMutex, 256>,
+    came: Pipe<NoopRawMutex, 64>,
+    said: Pipe<NoopRawMutex, 256>,
 }
 
 impl Memory {
@@ -79,18 +79,18 @@ pub struct Console {
     sessions: &'static Sessions,
     /// Until [`Console::run`] has it.
     talk: Cell<Option<Talk>>,
-    came: &'static Pipe<CriticalSectionRawMutex, 64>,
-    said: &'static Pipe<CriticalSectionRawMutex, 256>,
+    came: &'static Pipe<NoopRawMutex, 64>,
+    said: &'static Pipe<NoopRawMutex, 256>,
     /// All that the session before left is in order, and another can begin.
-    ready: Signal<CriticalSectionRawMutex, ()>,
+    ready: Signal<NoopRawMutex, ()>,
     is_open: Cell<bool>,
     /// A program opened the port, or left.
-    turned: Signal<CriticalSectionRawMutex, ()>,
+    turned: Signal<NoopRawMutex, ()>,
     /// It said who it is.
-    called: Signal<CriticalSectionRawMutex, Program>,
+    called: Signal<NoopRawMutex, Program>,
     /// Nothing more comes after what is on its way, and then the computer has it.
-    last: Signal<CriticalSectionRawMutex, ()>,
-    sent: Signal<CriticalSectionRawMutex, ()>,
+    last: Signal<NoopRawMutex, ()>,
+    sent: Signal<NoopRawMutex, ()>,
     /// Good until the cable is out.
     trust: Cell<Trust>,
     /// Which time that the cable went in this is, for the session that is open or was the last one.
@@ -101,10 +101,10 @@ pub struct Console {
     offers: Cell<bool>,
     /// What the person said about them.
     answer: Cell<Option<bool>>,
-    stopped: Signal<CriticalSectionRawMutex, Stopped>,
+    stopped: Signal<NoopRawMutex, Stopped>,
     /// Until somebody says that it is not.
     is_locked: Cell<bool>,
-    answered: Signal<CriticalSectionRawMutex, ()>,
+    answered: Signal<NoopRawMutex, ()>,
 }
 
 /// What cuts off whatever they do.
@@ -299,6 +299,24 @@ impl Console {
         self.ready.signal(());
         self.turned.wait().await;
         self.ready.reset();
+    }
+
+    /// In the place of a command line that did not come: why, until the program leaves. Nobody reads what it says.
+    pub async fn says_only(&self, why: &str) {
+        let left = async {
+            while self.is_open.get() {
+                self.turned.wait().await;
+            }
+        };
+        let say = async {
+            for text in ["\r\n", why, "\r\n"] {
+                self.said.write_all(text.as_bytes()).await;
+            }
+            loop {
+                self.came.read(&mut [0; PACKET]).await;
+            }
+        };
+        select(left, say).await;
     }
 
     /// The other end of [`Console::serve`], for the program that has the port now.

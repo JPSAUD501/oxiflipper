@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_kit::{
-    Came, Family, LONGEST_COMMAND, Layer, Nfc, Refusal, Role, Technology,
-    nfc::{Frame, Step},
+    Came, Nfc, Refusal,
+    nfc::{Blocks, Frame, Front, Step},
 };
 
 use super::hardware::Far;
 use crate::{
     Request,
     hardware::Rest,
-    nfc::{Families, NfcRequest, Wave},
-    wire::Bad,
+    nfc::{NfcRequest, Wave},
 };
 
 const GROUP: Request<'static> = Request::Nfc(Rest::FOLLOWS);
@@ -22,45 +21,8 @@ impl Far<'_, '_> {
 }
 
 impl Nfc for Far<'_, '_> {
-    fn read(&mut self, families: &[Family]) -> Result<(), Refusal> {
-        self.card(NfcRequest::Read(Families::of(families)))
-    }
-
-    fn save(&mut self, file: &str) -> Result<(), Refusal> {
-        self.card(NfcRequest::Save(file))
-    }
-
-    fn talk(&mut self, with: Technology) -> Result<(), Refusal> {
-        self.card(NfcRequest::Talk(with))
-    }
-
-    fn exchange(&mut self, layer: Layer, say: &[u8], into: &mut [u8]) -> Result<usize, Refusal> {
-        let most = into.len().min(LONGEST_COMMAND) as u16;
-        self.ask(GROUP, NfcRequest::Exchange { layer, say, most }, |answer| {
-            let bytes: &[u8] = answer.take()?;
-            into.get_mut(..bytes.len()).ok_or(Bad)?.copy_from_slice(bytes);
-            Ok(bytes.len())
-        })
-    }
-
-    fn be(&mut self, card: Role<'_>) -> Result<(), Refusal> {
-        self.card(NfcRequest::Be(card))
-    }
-
-    fn answer(&mut self, bytes: &[u8]) -> Result<(), Refusal> {
-        self.card(NfcRequest::Answer(bytes))
-    }
-
-    fn write(&mut self, file: &str) -> Result<(), Refusal> {
-        self.card(NfcRequest::Write(file))
-    }
-
-    fn watch_field(&mut self) -> Result<(), Refusal> {
-        self.card(NfcRequest::WatchField)
-    }
-
-    fn hold_field(&mut self) -> Result<(), Refusal> {
-        self.card(NfcRequest::HoldField)
+    fn look(&mut self) -> Result<(), Refusal> {
+        self.card(NfcRequest::Look)
     }
 
     fn be_reader(&mut self) -> Result<(), Refusal> {
@@ -87,8 +49,33 @@ impl Nfc for Far<'_, '_> {
         })
     }
 
+    fn watch_field(&mut self) -> Result<(), Refusal> {
+        self.card(NfcRequest::WatchField)
+    }
+
+    fn hold_field(&mut self) -> Result<(), Refusal> {
+        self.card(NfcRequest::HoldField)
+    }
+
+    fn be(&mut self, front: Front) -> Result<(), Refusal> {
+        self.card(NfcRequest::Be(front))
+    }
+
     fn prepare(&mut self, start: &[u8], answer: Option<&Frame>) -> Result<(), Refusal> {
         let answer = answer.map(|answer| Wave::new(answer).ok_or(Refusal::NotPossible)).transpose()?;
-        self.card(NfcRequest::Prepare { start, answer })
+        self.card(NfcRequest::Prepare { start, answer, is_once: false })
+    }
+
+    fn prepare_once(&mut self, start: &[u8], answer: &Frame) -> Result<(), Refusal> {
+        let answer = Some(Wave::new(answer).ok_or(Refusal::NotPossible)?);
+        self.card(NfcRequest::Prepare { start, answer, is_once: true })
+    }
+
+    fn prepare_pages(&mut self, pages: &[u8]) -> Result<(), Refusal> {
+        self.card(NfcRequest::Pages(pages))
+    }
+
+    fn prepare_blocks(&mut self, blocks: Blocks<'_>) -> Result<(), Refusal> {
+        self.card(NfcRequest::Blocks(blocks))
     }
 }

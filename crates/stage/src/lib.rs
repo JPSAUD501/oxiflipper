@@ -401,6 +401,23 @@ impl Flipper {
         answer.answer
     }
 
+    /// A reader finds the card of ISO 14443 A that the app is, and says no more to it. None is that it does not answer.
+    pub fn reader_chooses(&mut self) -> Option<nfc::a::Identity> {
+        use nfc::Reader as _;
+
+        let mut reader: nfc::Session<nfc::a::Choosing, ()> = nfc::Session::new(());
+        while reader.identity().is_none() {
+            let sent = match reader.next() {
+                nfc::Step::Send(send) => send.frame.clone(),
+                nfc::Step::Reset(_) | nfc::Step::Wait(_) => continue,
+                nfc::Step::Over => return None,
+            };
+            let answer = self.reader_says(&sent);
+            reader.heard(answer.as_ref().map_or(nfc::Heard::Silence, nfc::Heard::Frame));
+        }
+        reader.identity().cloned()
+    }
+
     /// Lets a test plug something in, or change what is there.
     pub fn change_bench(&mut self, change: impl FnOnce(&mut Bench)) {
         self.shell.went_on(|host| {

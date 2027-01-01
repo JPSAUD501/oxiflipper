@@ -410,6 +410,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 
 [[package]]
+name = "corosensei"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6886a0c0f263965933c438626e7179139a62b978a33aa18281cbf0cd5a975f34"
+dependencies = [
+ "autocfg",
+ "cfg-if",
+ "libc",
+ "scopeguard",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "cortex-m"
 version = "0.7.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -798,15 +811,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "embassy-net-driver-channel"
-version = "0.5.0"
-source = "git+https://github.com/embassy-rs/embassy?rev=8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f#8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f"
-dependencies = [
- "embassy-sync",
- "xarxa-driver",
-]
-
-[[package]]
 name = "embassy-ptp-driver"
 version = "0.1.0"
 source = "git+https://github.com/embassy-rs/embassy?rev=8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f#8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f"
@@ -901,24 +905,6 @@ source = "git+https://github.com/embassy-rs/embassy?rev=8d6bfc1a2c7ca3bc932d3f9a
 dependencies = [
  "embassy-executor-timer-queue",
  "heapless",
-]
-
-[[package]]
-name = "embassy-usb"
-version = "0.7.0"
-source = "git+https://github.com/embassy-rs/embassy?rev=8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f#8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f"
-dependencies = [
- "aligned",
- "bitflags 2.13.2",
- "block-device-driver",
- "document-features",
- "embassy-futures",
- "embassy-net-driver-channel",
- "embassy-sync",
- "embassy-usb-driver",
- "embedded-io-async",
- "heapless",
- "portable-atomic",
 ]
 
 [[package]]
@@ -1913,7 +1899,6 @@ dependencies = [
  "embassy-futures",
  "embassy-sync",
  "embassy-time",
- "embassy-usb",
  "oxiflipper-badusb",
  "oxiflipper-calls",
  "oxiflipper-ccid",
@@ -1935,18 +1920,16 @@ dependencies = [
  "embassy-futures",
  "embassy-sync",
  "oxiflipper-calls",
- "oxiflipper-design",
  "oxiflipper-edges",
- "oxiflipper-files",
- "oxiflipper-golden",
  "oxiflipper-ibutton",
  "oxiflipper-kit",
+ "oxiflipper-kit-cards",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-rfid",
  "oxiflipper-sandbox",
  "oxiflipper-signal",
- "oxiflipper-storage",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -1957,22 +1940,10 @@ dependencies = [
  "embassy-futures",
  "embassy-sync",
  "oxiflipper-calls",
- "oxiflipper-desfire",
- "oxiflipper-design",
- "oxiflipper-emv",
- "oxiflipper-felica",
- "oxiflipper-files",
- "oxiflipper-iso15693",
  "oxiflipper-kit",
- "oxiflipper-nfc",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-sandbox",
- "oxiflipper-slix",
- "oxiflipper-st25tb",
- "oxiflipper-storage",
- "oxiflipper-type4",
- "oxiflipper-ultralight",
 ]
 
 [[package]]
@@ -2406,7 +2377,6 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-design",
  "oxiflipper-files",
- "oxiflipper-modules",
  "oxiflipper-packages",
  "oxiflipper-packs",
  "oxiflipper-ports",
@@ -2526,7 +2496,6 @@ dependencies = [
  "embassy-futures",
  "embassy-sync",
  "embassy-time",
- "embassy-usb",
  "oxiflipper-header",
  "oxiflipper-ports",
  "oxiflipper-usb",
@@ -2873,6 +2842,7 @@ dependencies = [
  "oxiflipper-modules",
  "oxiflipper-pack",
  "rustc-demangle",
+ "serde_json",
 ]
 
 [[package]]
@@ -3189,6 +3159,8 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-hash",
  "oxiflipper-kit",
+ "oxiflipper-kit-cards",
+ "oxiflipper-kit-nfc",
  "oxiflipper-program",
 ]
 
@@ -3229,6 +3201,19 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-area-computer",
  "oxiflipper-badusb",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-firmware-connection"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-connection",
  "oxiflipper-design",
  "oxiflipper-modules",
  "oxiflipper-ports",
@@ -3333,6 +3318,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-firmware-mine"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-home",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
+ "oxiflipper-ui",
+]
+
+[[package]]
 name = "oxiflipper-firmware-mods"
 version = "0.1.0"
 dependencies = [
@@ -3353,9 +3351,11 @@ dependencies = [
  "oxiflipper-archive",
  "oxiflipper-area-badusb",
  "oxiflipper-area-computer",
+ "oxiflipper-area-connection",
  "oxiflipper-area-diagnostics",
  "oxiflipper-area-files",
  "oxiflipper-area-find",
+ "oxiflipper-area-home",
  "oxiflipper-area-ibutton",
  "oxiflipper-area-infrared",
  "oxiflipper-area-login",
@@ -3364,6 +3364,8 @@ dependencies = [
  "oxiflipper-area-nfc",
  "oxiflipper-area-pins",
  "oxiflipper-area-rfid",
+ "oxiflipper-area-scripts",
+ "oxiflipper-area-settings",
  "oxiflipper-area-subghz",
  "oxiflipper-area-update",
  "oxiflipper-badusb",
@@ -3439,8 +3441,36 @@ dependencies = [
 name = "oxiflipper-firmware-script"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-area-scripts",
  "oxiflipper-modules",
  "oxiflipper-script",
+]
+
+[[package]]
+name = "oxiflipper-firmware-scripts"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-scripts",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-firmware-settings"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-settings",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
+ "oxiflipper-ui",
 ]
 
 [[package]]
@@ -3874,6 +3904,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-kit-cards"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-kit",
+]
+
+[[package]]
+name = "oxiflipper-kit-nfc"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-desfire",
+ "oxiflipper-design",
+ "oxiflipper-emv",
+ "oxiflipper-felica",
+ "oxiflipper-files",
+ "oxiflipper-iso15693",
+ "oxiflipper-kit",
+ "oxiflipper-slix",
+ "oxiflipper-st25tb",
+ "oxiflipper-stage",
+ "oxiflipper-type4",
+ "oxiflipper-ultralight",
+]
+
+[[package]]
 name = "oxiflipper-known-cards"
 version = "0.1.0"
 dependencies = [
@@ -4130,6 +4186,7 @@ dependencies = [
  "oxiflipper-ibutton",
  "oxiflipper-infrared",
  "oxiflipper-iso15693",
+ "oxiflipper-modules",
  "oxiflipper-nfc",
  "oxiflipper-packages",
  "oxiflipper-ports",
@@ -4366,6 +4423,7 @@ name = "oxiflipper-pretend"
 version = "0.1.0"
 dependencies = [
  "aes",
+ "corosensei",
  "critical-section",
  "ecdsa",
  "embassy-futures",
@@ -4750,6 +4808,7 @@ dependencies = [
  "oxiflipper-ibutton",
  "oxiflipper-infrared",
  "oxiflipper-kit",
+ "oxiflipper-modules",
  "oxiflipper-packages",
  "oxiflipper-parts",
  "oxiflipper-pictures",
@@ -5311,7 +5370,6 @@ dependencies = [
  "embassy-futures",
  "embassy-sync",
  "embassy-time",
- "embassy-usb",
  "oxiflipper-ccid",
  "oxiflipper-design",
  "oxiflipper-hid",
@@ -6699,6 +6757,15 @@ name = "windows-sys"
 version = "0.52.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d"
+dependencies = [
+ "windows-targets",
+]
+
+[[package]]
+name = "windows-sys"
+version = "0.59.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
 dependencies = [
  "windows-targets",
 ]

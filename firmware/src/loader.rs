@@ -8,6 +8,7 @@ use core::{
     cell::Cell,
     future::Future,
     marker::PhantomData,
+    mem::ManuallyDrop,
     ops::Deref,
     pin::Pin,
     ptr::NonNull,
@@ -16,13 +17,27 @@ use core::{
 
 use cortex_m::asm;
 use oxiflipper_firmware_modules::{
-    Begun, Head, Job, Listed as Part, Marked, Works,
+    Begun, Errand, Head, Listed as Part, Marked, Works,
     commands::{Serves, Visit},
 };
 use oxiflipper_modules::{ALIGN, Bytes, Ground, Listed, Manifest, Refusal, read};
-use oxiflipper_ui::{Area, Ending, Gate};
+use oxiflipper_storage::Error;
+use oxiflipper_ui::{Ending, Gate, card_code, oxi::ProblemCode};
 
 use crate::arena::{Arena, Block, Noted};
+
+/// What is said to a person or to a program of code that did not come from the card.
+#[allow(dead_code, reason = "a trial can have nobody who says it")]
+pub const fn why_not(refusal: Refusal<Error>) -> ProblemCode {
+    match refusal {
+        Refusal::Unknown => ProblemCode::NotFound,
+        Refusal::OtherBuild(_) => ProblemCode::Unsupported,
+        Refusal::Cut => ProblemCode::Damaged,
+        Refusal::Changed => ProblemCode::Changed,
+        Refusal::NoRoom => ProblemCode::Failed,
+        Refusal::Unread(error) => card_code(error),
+    }
+}
 
 /// A part that is in memory, checked and ready to run. It knows nothing of when the same part was there before. It is the
 /// [`Gate`] of that part.
@@ -42,12 +57,6 @@ struct Kept {
     part: &'static Listed,
     /// How many have it.
     count: Cell<usize>,
-}
-
-/// The same, for whoever knows of which area it is.
-pub struct Module<A> {
-    loaded: Loaded,
-    _area: PhantomData<fn() -> A>,
 }
 
 /// A work that a part does. It ends and gives back its memory when this is dropped.
@@ -118,10 +127,39 @@ impl Loaded {
         unsafe { self.kept().block.start().cast::<Head>().as_ref() }
     }
 
-    /// None when it is a part of another area.
-    pub fn of<A: Area>(self) -> Option<Module<A>> {
-        let part = Part::by_file(self.kept().part.name)?;
-        (part.area == A::CARD.name).then_some(Module { loaded: self, _area: PhantomData })
+    /// The memory for one work of this part.
+    pub fn room(&self) -> Option<Layout> {
+        self.head().room()
+    }
+
+    /// Begins a work of this part in a block of [`Loaded::room`], with the ports of its area. The code stays for as long as
+    /// that goes on. There is none when it is a part of another area.
+    pub fn begin<'j, A: Works>(
+        self,
+        place: Block<'static>,
+        errand: Errand<'j>,
+        ports: A::Ports<'j>,
+    ) -> Option<Doing<'j>> {
+        let ports = ManuallyDrop::new(ports);
+        // SAFETY: they are the ports of this area, and nobody has them after this.
+        unsafe { self.begin_in(A::CARD.name, place, errand, NonNull::from(&ports).cast()) }
+    }
+
+    /// # Safety
+    /// The ports are those of the area with this name, and are the part's from here on.
+    unsafe fn begin_in<'j>(
+        self,
+        area: &str,
+        place: Block<'static>,
+        errand: Errand<'j>,
+        ports: NonNull<()>,
+    ) -> Option<Doing<'j>> {
+        Part::by_file(self.kept().part.name).filter(|part| part.area == area)?;
+        defmt::assert!(self.room().is_some_and(|room| place.fits(room)));
+        // SAFETY: it is a part of this area. Both the code and the place stay for as long as the work, and the place is as
+        // large as the head says.
+        let begun = unsafe { self.head().begin(place.start(), errand, ports) }?;
+        Some(Doing { begun, _place: place, _code: self })
     }
 
     /// The memory for one visit of these commands. There is none when this is the part of something else.
@@ -155,22 +193,6 @@ impl Drop for Loaded {
             // SAFETY: nobody else has it any more, and nobody reads it again.
             drop(unsafe { self.kept.read() });
         }
-    }
-}
-
-impl<A: Works> Module<A> {
-    /// The memory for one work of this part.
-    pub fn room(&self) -> Option<Layout> {
-        self.loaded.head().room()
-    }
-
-    /// Begins a work of this part in a block of [`Module::room`]. The code stays for as long as that goes on.
-    pub fn begin<'j>(self, place: Block<'static>, job: Job<'j, A>) -> Doing<'j> {
-        defmt::assert!(self.room().is_some_and(|room| place.fits(room)));
-        // SAFETY: `Loaded::of` saw that it is of this area. Both the code and the place stay for as long as the work, and the
-        // place is as large as the head says.
-        let begun = unsafe { self.loaded.head().begin(place.start(), job) };
-        Doing { begun, _place: place, _code: self.loaded }
     }
 }
 

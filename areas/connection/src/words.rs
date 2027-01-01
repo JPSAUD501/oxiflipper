@@ -1,49 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! All that this area says.
+//! What the pages say, apart from what [is always there](crate::always).
 
-use oxiflipper_ui::{Both, Language, words::common};
+use oxiflipper_ui::{Both, words::common};
+
+use crate::always;
 
 oxiflipper_ui::words! {
     pub(crate) enum Word {
-        KEEP = common::KEEP,
+        KEEP = always::KEEP.both(),
         OPENING = common::OPENING,
-        STOP = common::STOP,
+        STOP = always::STOP.both(),
         FAILED = common::FAILED,
-        NO = common::NO,
-        ALLOW = common::ALLOW,
-        ALLOWED = common::ALLOWED,
-        OPEN = common::OPEN,
+        OPEN = always::OPEN.both(),
         CHANGE = common::CHANGE,
-        CLOSE = common::CLOSE,
+        CLOSE = always::CLOSE.both(),
         TRY_AGAIN = common::TRY_AGAIN,
-        GOT_IT = common::GOT_IT,
         FORGOTTEN = Both("Forgotten", "Esquecido"),
-        NEW_DEVICE = Both("New device", "Novo aparelho"),
-        TYPE_IT = Both("Type it there", "Digite lá"),
-        ON_THE_PHONE = Both("On the phone or PC", "No celular ou PC"),
-        CANCEL = Both("Cancel", "Cancelar"),
-        SAME_DIGITS = Both("Does it show this?", "Ele mostra isto?"),
-        PAIR = Both("Pair", "Parear"),
-        /// The same digits have to be on both displays, so this comes before what the yes gives.
-        FOR_GOOD = Both("Does it show this? It may always act for you", "Ele mostra isto? Poderá sempre agir por você"),
-        IN_ITS_PLACE = Both("Does it show this? It replaces the old one", "Ele mostra isto? Fica no lugar do antigo"),
-        UNTIL_UNPLUGGED = Both(
-            "Let this PC use the Flipper until you unplug it?",
-            "Deixar este PC usar o Flipper até tirar o cabo?",
-        ),
-        PAIRED = Both("Paired", "Pareado"),
-        HOW_TO_STOP = Both("Back stops it at any time", "Voltar interrompe tudo"),
-        NOT_PAIRED = Both("Not paired", "Não pareou"),
-        TRY_AGAIN_THERE = Both("Try again on the phone or PC", "Tente de novo no celular ou PC"),
-        NO_ROOM = Both("No room for it", "Não cabe mais"),
-        FORGET_ONE = Both("Forget one in Connection", "Esqueça um em Conexão"),
-        LOST = Both("The pairings were lost", "Os pareados sumiram"),
-        PAIR_AGAIN = Both("Pair each one again", "Pareie cada um de novo"),
-        CONNECTED = Both("Connected", "Conectado"),
-        WAITING = Both("Waiting for a command", "Esperando um comando"),
-        USING_NFC = Both("Using the NFC", "Usando o NFC"),
-        CONNECTION_LOST = Both("Connection lost", "Conexão perdida"),
         NOW = Both("Now", "Agora"),
         FORGET_ALL = Both("Forget all", "Esquecer todos"),
         BY = Both("By", "Por"),
@@ -80,16 +53,15 @@ oxiflipper_ui::words! {
         GOES_ON = Both("Going on", "Em curso"),
         YESTERDAY = Both("Yesterday", "Ontem"),
         CONNECTION = Both("Connection", "Conexão"),
-        BLUETOOTH = Both("Bluetooth", "Bluetooth"),
-        BY_CABLE = Both("By cable", "Pelo cabo"),
-        /// For whatever is on the cable and cannot say who it is.
-        COMPUTER = Both("Computer", "Computador"),
+        BLUETOOTH = always::BLUETOOTH.both(),
+        BY_CABLE = always::BY_CABLE.both(),
+        COMPUTER = always::COMPUTER.both(),
         NONE_YET = Both("None yet", "Nenhum ainda"),
         HISTORY = Both("History", "Histórico"),
-        FORGET = Both("Forget", "Esquecer"),
-        FORGET_IT = Both("Forget it?", "Esquecer?"),
-        FORGET_THEM = Both("Forget all?", "Esquecer todos?"),
-        STOPPED = Both("Stopped", "Parado"),
+        FORGET = always::FORGET.both(),
+        FORGET_IT = always::FORGET_IT.both(),
+        FORGET_THEM = always::FORGET_THEM.both(),
+        STOPPED = always::STOPPED.both(),
         FORGETTING = Both("Forgetting", "Esquecendo"),
         SENT = Both("Sent", "Enviou"),
         SAVED = Both("Saved", "Salvou"),
@@ -162,7 +134,6 @@ oxiflipper_ui::words! {
         FORGOT = Both("Forgot", "Esqueceu"),
         LEFT = Both("Left", "Saiu"),
         STOPPED_A_JOB = Both("Stopped a job", "Parou um trabalho"),
-        NOTHING_MORE = Both("", ""),
         JAN = Both("Jan", "jan"),
         FEB = Both("Feb", "fev"),
         MAR = Both("Mar", "mar"),
@@ -175,18 +146,7 @@ oxiflipper_ui::words! {
         OCT = Both("Oct", "out"),
         NOV = Both("Nov", "nov"),
         DEC = Both("Dec", "dez"),
-        ONE_PAIRED = Both("paired", "pareado"),
-        MANY_PAIRED = Both("paired", "pareados"),
+        ONE_PAIRED = always::ONE_PAIRED.both(),
+        MANY_PAIRED = always::MANY_PAIRED.both(),
     }
-}
-
-/// What it calls itself, or our word for one that did not say it.
-pub fn name_or(name: &str, ours: Word, language: Language) -> &str {
-    if name.is_empty() { ours.of(language) } else { name }
-}
-
-/// How many "Forget all" is about, in the place of a name.
-pub fn paired(count: usize, language: Language) -> oxiflipper_design::Text<24> {
-    let words = if count == 1 { ONE_PAIRED } else { MANY_PAIRED };
-    oxiflipper_design::Text::from_format(format_args!("{count} {}", words.of(language)))
 }

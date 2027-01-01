@@ -273,9 +273,7 @@ fn main() -> ! {
     interrupt::LCD.set_priority(Priority::P15);
     let spawner = EXECUTOR.start(interrupt::LCD);
     spawner.spawn(defmt::unwrap!(bluetooth::run(p.IPCC, &parts.second_core, &parts.random, &parts.bluetooth)));
-    let roles: &Roles =
-        defmt::unwrap!(cortex_m::singleton!(: Roles = Roles::new(&parts.bluetooth, &parts.random, about(), me())));
-    spawner.spawn(defmt::unwrap!(begin(keys, &parts.bluetooth, roles)));
+    spawner.spawn(defmt::unwrap!(begin(keys, parts)));
     loop {
         asm::wfi();
     }
@@ -283,9 +281,12 @@ fn main() -> ! {
 
 /// What only one executor can have.
 #[embassy_executor::task]
-async fn begin(keys: Keys, bluetooth: &'static Bluetooth, roles: &'static Roles) {
+async fn begin(keys: Keys, parts: &'static Parts) {
     // SAFETY: this is a task of that executor, and all of them are there until the power goes.
     let spawner = unsafe { Spawner::for_current_executor().await };
+    let roles: &Roles =
+        defmt::unwrap!(cortex_m::singleton!(: Roles = Roles::new(&parts.bluetooth, &parts.random, about(), me())));
+    let bluetooth = &parts.bluetooth;
     spawner.spawn(defmt::unwrap!(own(bluetooth, roles)));
     spawner.spawn(defmt::unwrap!(watch(bluetooth)));
     spawner.spawn(defmt::unwrap!(person(keys, bluetooth, roles)));
@@ -296,7 +297,7 @@ async fn own(bluetooth: &'static Bluetooth, roles: &'static Roles) {
     // Nobody says that there is a card, so nothing is asked here.
     let desk = Desk::new();
     let giver = defmt::unwrap!(bluetooth.giver());
-    roles.run(giver, Shelf::new(&KEPT, &desk), || Stamp::EARLIEST).await
+    roles.run(giver, Shelf::new(&KEPT, &desk), &|| Stamp::EARLIEST).await
 }
 
 /// The apps: their folders, their names, and what the person let them do.
@@ -361,7 +362,7 @@ async fn person(keys: Keys, bluetooth: &'static Bluetooth, roles: &'static Roles
         if let State::ComparesCodes(..) = bluetooth.now()
             && (ok || back)
         {
-            bluetooth.order(Order::Answer(ok)).await;
+            bluetooth.order(Order::Answer(ok));
             continue;
         }
         let Some(app) = &mut app else { continue };

@@ -29,7 +29,22 @@ pub enum Settings {
 ///
 /// One that was asked for and that the updater said nothing about is told too. Either it never began, and failed before it
 /// read anything, or the card was gone when there was something to say. The journal in the flash knows which.
+///
+/// No update waits after this. An updater that failed leaves the word for it, and once [`told`] it would be told again.
 pub async fn untold(
+    card: &mut OnCard<'_, '_>,
+    chip: Chip,
+    journal: &State,
+    settings: Settings,
+) -> Result<Option<Last>, Error> {
+    let end = end(card, chip, journal, settings).await?;
+    if end.is_some() {
+        remove(card, POINTER).await?;
+    }
+    Ok(end)
+}
+
+async fn end(
     card: &mut OnCard<'_, '_>,
     chip: Chip,
     journal: &State,
@@ -77,15 +92,16 @@ async fn add(card: &mut OnCard<'_, '_>, lines: core::fmt::Arguments<'_>) -> Resu
     save(card, LAST, Text::<{ LONGEST + 48 }>::from_format(format_args!("{there}\n{lines}")).as_str()).await
 }
 
-/// The person knows how the last update ended. No update waits after this.
+/// The person knows how the last update ended.
 pub async fn told(card: &mut OnCard<'_, '_>) -> Result<(), Error> {
-    for path in [POINTER, UNTOLD] {
-        match card.delete(path).await {
-            Ok(()) | Err(Error::NotFound) => {}
-            Err(error) => return Err(error),
-        }
+    remove(card, UNTOLD).await
+}
+
+async fn remove(card: &mut OnCard<'_, '_>, path: &str) -> Result<(), Error> {
+    match card.delete(path).await {
+        Err(error) if error != Error::NotFound => Err(error),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 struct Waiting {

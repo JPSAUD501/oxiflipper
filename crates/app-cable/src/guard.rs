@@ -214,17 +214,17 @@ fn port(channel: u8, wanted: Wanted) -> News<'static> {
     let Wanted { coding, is_ready, asks_to_send } = wanted;
     let settings = SerialSettings {
         // A wire of the device knows no other.
-        parity: match coding.parity_type() {
+        parity: match coding.parity {
             ParityType::Even => Parity::Even,
             ParityType::Odd => Parity::Odd,
             ParityType::None | ParityType::Mark | ParityType::Space => Parity::None,
         },
-        stops: match coding.stop_bits() {
+        stops: match coding.stop_bits {
             StopBits::One => Stops::One,
             StopBits::OnePointFive => Stops::OneAndHalf,
             StopBits::Two => Stops::Two,
         },
-        ..SerialSettings::new(coding.data_rate())
+        ..SerialSettings::new(coding.speed)
     };
     News::Port { channel, settings, is_open: is_ready, is_asking: asks_to_send }
 }

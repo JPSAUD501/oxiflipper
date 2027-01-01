@@ -4,16 +4,17 @@
 //! and all else is what runs on the device: the shell, the area, the queue of the jobs and the engine.
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 use crate::device::{Device, System};
 use oxiflipper_app::{Job, News, Runner, Why};
-use oxiflipper_area_scripts::engine::{AtHand, Console, Drivers, Engine, Ports};
+use oxiflipper_area_scripts::engine::{AtHand, Console, Drivers, Engine, PATHS, Ports};
 use oxiflipper_area_scripts::{Found as InScript, Work as OfScript};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
-use oxiflipper_ports::{Desk, Files, ImageSlot, Slot, serve};
-use oxiflipper_pretend::{Device as Hardware, Tasks};
+use oxiflipper_ports::{Desk, Files, Here, ImageSlot, Slot, Stand, serve};
+use oxiflipper_pretend::{Device as Hardware, Tasks, standing};
 use oxiflipper_protocol::oxi::{
     JobFound, ProblemCode, Request, ScreenContent, ScriptRun, ScriptRunResult, ScriptRunResultEnd as End,
 };
@@ -53,36 +54,40 @@ static CHIP: oxiflipper_script::Device =
     oxiflipper_script::Device { random: || 4, now: || Some(1_798_292_730_007), ahead: |_| 0 };
 
 /// The task of the device that has the scripts.
-async fn works(room: &Room) {
-    let mut printed = vec![0; 8 * 1024];
-    let mut engine =
-        Engine::new(AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(|part| code(part.file())), &CHIP, &mut printed);
+async fn works(room: &'static Room) {
+    let machine = AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(|part| code(part.file()));
+    let engine = Rc::new(RefCell::new(Engine::new(machine, &CHIP, vec![0; 8 * 1024].leak())));
     let Hardware { clock, battery, random, person, .. } = &room.hardware;
     loop {
         let (running, work) = room.jobs.next().await;
-        let (stop, tell, changes) = (running.stop(), running.tell(), running.changes());
-        let (files, language) = (Files::new(&room.desks[0]), Language::English);
-        let mut ports = Ports {
-            files,
-            images: &room.images,
-            clock,
-            battery,
-            random,
-            person,
-            name: "Oxi",
-            language,
-            console: &room.console,
-            drivers: Drivers::default(),
+        let (running, engine) = (Rc::new(running), engine.clone());
+        let job = running.clone();
+        let does = move |here: &dyn Here| {
+            let (changes, here) = (job.changes(), Stand::new(here, job.stop()));
+            let mut ports = Ports {
+                files: Files::new(&room.desks[0]),
+                images: &room.images,
+                clock,
+                paths: PATHS,
+                battery,
+                random,
+                person,
+                name: "Oxi",
+                language: Language::English,
+                console: &room.console,
+                here,
+                drivers: Drivers::default(),
+            };
+            engine.borrow_mut().work(&work, &mut ports, &|| changes.take(), &job.tell())
         };
-        let ending = running.run(clock, || engine.work(work, &mut ports, || changes.take(), stop, &tell)).await;
-        room.ending.set(ending);
+        room.ending.set(running.run(clock, || standing(does)).await);
     }
 }
 
 /// The device, and whoever joins the shell to the jobs.
-struct Stage<'r> {
-    room: &'r Room,
-    tasks: Tasks<'r>,
+struct Stage {
+    room: &'static Room,
+    tasks: Tasks<'static>,
     device: Device,
     jobs: u32,
     going: Option<u32>,
@@ -90,8 +95,8 @@ struct Stage<'r> {
     ran: Vec<(String, By)>,
 }
 
-impl<'r> Stage<'r> {
-    fn new(room: &'r Room, script: &str) -> Self {
+impl Stage {
+    fn new(room: &'static Room, script: &str) -> Self {
         room.hardware.card.put(PATH.trim_start_matches("/ext/"), script.as_bytes());
         let mut tasks = Tasks::new();
         tasks.add(async {
@@ -204,15 +209,16 @@ impl<'r> Stage<'r> {
     }
 }
 
-fn room() -> Room {
-    Room {
+/// One for each test, which has it for as long as it runs.
+fn room() -> &'static Room {
+    Box::leak(Box::new(Room {
         hardware: Hardware::new(),
         jobs: Runner::new(),
         desks: [Desk::new(), Desk::new()],
         images: ImageSlot::new(),
         ending: Cell::new(None),
         console: Console::default(),
-    }
+    }))
 }
 
 #[test]
@@ -233,7 +239,7 @@ fn a_script_that_sends_says_so_and_goes_the_same_way() {
 #[test]
 fn a_script_that_may_not_work_runs_only_when_the_person_wants_it() {
     let room = room();
-    let mut stage = Stage::new(&room, "checkSdkCompatibility(9, 0);\nprint(\"It ran\");");
+    let mut stage = Stage::new(room, "checkSdkCompatibility(9, 0);\nprint(\"It ran\");");
     stage.device.shell.open("", Some(PATH)).expect("this opens such files");
     stage.wait(1000);
     stage.press(Key::Ok);
@@ -257,7 +263,7 @@ fn the_menu_of_a_script_has_the_style_that_the_person_chose() {
         { icon: require(\"gui/icon\").getBuiltin(\"js_script_10px\"), label: \"Desk\" },
         { icon: require(\"gui/icon\").getBuiltin(\"js_script_10px\"), label: \"Bed\" }])",
     );
-    let mut stage = Stage::new(&room, &lamps);
+    let mut stage = Stage::new(room, &lamps);
     stage.device.shell.settings.look.menu = Menu::Dsi;
     stage.device.shell.open("", Some(PATH)).expect("this opens such files");
     stage.wait(1000);
@@ -272,7 +278,7 @@ fn the_menu_of_a_script_has_the_style_that_the_person_chose() {
 /// Gives what its page says before it runs.
 fn goes_all_the_way(script: &str) -> String {
     let room = room();
-    let mut stage = Stage::new(&room, script);
+    let mut stage = Stage::new(room, script);
     stage.device.shell.open("", Some(PATH)).expect("this opens such files");
     stage.wait(1000);
     assert_eq!(stage.screen(), "scripts.script");
@@ -305,7 +311,7 @@ fn goes_all_the_way(script: &str) -> String {
 #[test]
 fn a_program_runs_a_script_and_the_person_can_stop_it() {
     let room = room();
-    let mut stage = Stage::new(&room, LAMPS);
+    let mut stage = Stage::new(room, LAMPS);
     assert_eq!(stage.ask(), Ok(()));
     assert_eq!(stage.ran, [("script.run".into(), By::Agent)]);
     stage.choose("Desk");
@@ -320,7 +326,7 @@ fn a_program_runs_a_script_and_the_person_can_stop_it() {
 #[test]
 fn a_program_hears_what_was_wrong_and_where() {
     let room = room();
-    let mut stage = Stage::new(&room, "let a = 1;\nprint(b);");
+    let mut stage = Stage::new(room, "let a = 1;\nprint(b);");
     assert_eq!(stage.ask(), Ok(()));
     assert_eq!(stage.screen(), "scripts.failed");
     let wrong = ScriptRunResult { end: End::Failed, line: 2, about: "b" };

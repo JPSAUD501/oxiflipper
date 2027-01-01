@@ -62,7 +62,12 @@ pub fn curve(which: u8, x: f64, y: f64) -> f64 {
         13 => libm::log1p,
         // The number that a list of floats would hold.
         14 => return x as f32 as f64,
-        _ => root,
+        15 => root,
+        // A module of the host has these, and `Math` has not.
+        16 => libm::cbrt,
+        17 => libm::asinh,
+        18 => libm::acosh,
+        _ => libm::atanh,
     };
     act(x)
 }

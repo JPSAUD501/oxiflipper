@@ -29,7 +29,7 @@ oxiflipper_modules::borrow_from_the_firmware!();
 #[cfg(feature = "code")]
 use cortex_m as _;
 
-pub use entry::{Begun, Head, Job, Part, Works, ended};
+pub use entry::{Begun, Errand, Head, Job, Line, Part, Told, Works, ended};
 pub use list::Listed;
 pub use marked::{Lent, Marked, Seen};
 
@@ -42,6 +42,9 @@ parts! {
     }
     "computer", computer::Computer, for<'p> ComputerPorts<'p> {
         0, "computer.mod", |job| ports::computer::work(job);
+    }
+    "connection", connection::Connection, for<'p> ConnectionPorts<'p> {
+        0, "connection.mod", |job| ports::connection::work(job);
     }
     "diagnostics", diagnostics::Diagnostics, for<'p> DiagnosticsPorts<'p> {
         0, "diagnostics.mod", |job| diagnostics::run(job.work, job.change, job.permit, job.ports.own(), job.stop, &job.tell);
@@ -77,6 +80,9 @@ parts! {
     }
     "look", look::Look, for<'p> LookPorts<'p> {
         0, "look.mod", |job| ports::look::work(&mut job);
+    }
+    "mine", mine::Mine, for<'p> MinePorts<'p> {
+        0, "mine.mod", |job| ports::mine::work(job);
     }
     "mods", mods::Mods, for<'p> ModsPorts<'p> {
         0, "mods.mod", |job| ports::mods::work(job);
@@ -128,6 +134,13 @@ parts! {
         3, "rfid-unlock.mod", |job| rfid::unlock(job.work, job.ports.with(job.permit), job.stop, &job.tell);
         4, "rfid-type.mod", |job| rfid::type_in(job.work, job.ports.with(job.permit), job.stop, &job.tell);
         5, "rfid-record.mod", |job| rfid::record(job.work, job.ports.with(job.permit), job.stop, &job.tell);
+    }
+    "scripts", scripts::Scripts, for<'p> () {
+        0, "scripts.mod", |job| ports::scripts::work(job.work);
+    }
+    "settings", settings::Settings, for<'p> SettingsPorts<'p> {
+        0, "settings.mod", |job| ports::settings::work(&mut job);
+        1, "settings-facts.mod", |job| ports::settings::look(&mut job);
     }
     "subghz", subghz::Subghz, for<'p> SubghzPorts<'p> {
         0, "subghz.mod", |job| subghz::begins(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);

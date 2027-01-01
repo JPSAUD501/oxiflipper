@@ -17,7 +17,7 @@ It needs a gdb for ARM, such as `gdb-multiarch`. We tried this with gdb 15.1: a 
 - **Most functions are not there by name.** The whole firmware is optimized as one program, and what is called from one place is a part of its caller. So `break crates/ui/src/shell.rs:120` finds more than the name of a function does.
 - **A crash is `break oxiflipper::crash::keep`,** which each of them goes through before the restart.
 - **There is no list of threads,** because there are none. A task is a future that waits in memory. When all of them hang, the record of the crash says where.
-- **To try one part alone,** make a program of it in [`firmware/examples`](../../firmware/examples), as the ones there. It runs in the emulator, or on a device, with nothing else in the way.
+- **To try one part alone,** make a program of it in [`firmware/examples`](../../firmware/examples), as the ones there. It runs in the emulator, or on a device, with nothing else in the way. It has to leave as much of the stack as the firmware counts for, or it does not link: with less it breaks where the firmware does not.
 
 ## What the device says by itself
 

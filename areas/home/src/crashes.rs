@@ -9,8 +9,9 @@ use oxiflipper_design::Text;
 use oxiflipper_files::Place as TextPlace;
 use oxiflipper_ports::{Files, Folder};
 use oxiflipper_storage::{Error, Place, Stamp};
+use oxiflipper_ui::Stays;
 
-use crate::{record::Fact, work::CARD};
+use crate::work::CARD;
 
 const WHERE: &str = "oxiflipper/crashes";
 const FOLDER: Folder = Folder::new(WHERE);
@@ -18,6 +19,56 @@ const END: &str = ".txt";
 
 /// The name of one of them.
 pub type Name = Text<40>;
+
+/// Each is a line of the file, by its key.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+pub enum Fact {
+    Doing,
+    Reason,
+    /// Where in the firmware it was. It means nothing to the person, who gives it to whoever helps them.
+    Place,
+    Version,
+    OnFor,
+    StackLeft,
+    MemoryFree,
+    BluetoothCore,
+    Registers,
+}
+
+impl Fact {
+    pub const ALL: [Self; 9] = [
+        Self::Doing,
+        Self::Reason,
+        Self::Place,
+        Self::Version,
+        Self::OnFor,
+        Self::StackLeft,
+        Self::MemoryFree,
+        Self::BluetoothCore,
+        Self::Registers,
+    ];
+    /// Room for twelve registers of eight digits, with a space between them.
+    pub const LONGEST: usize = 112;
+
+    /// For whoever writes the file, `/ext/oxiflipper/crashes/<date>.txt`, as for whoever reads it.
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Doing => "Doing",
+            Self::Reason => "Reason",
+            Self::Place => "Where",
+            Self::Version => "Version of the firmware",
+            Self::OnFor => "On for",
+            Self::StackLeft => "Stack left",
+            Self::MemoryFree => "Memory free",
+            Self::BluetoothCore => "Bluetooth core",
+            Self::Registers => "Registers",
+        }
+    }
+
+    pub fn of(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|fact| fact.key() == key)
+    }
+}
 
 /// How the file of a problem at this time is called.
 pub fn name_at(when: Stamp) -> Name {

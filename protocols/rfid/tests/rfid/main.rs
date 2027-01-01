@@ -7,6 +7,7 @@ mod decode;
 mod dump;
 mod files;
 mod proxmark;
+mod waves;
 mod writes;
 
 use oxiflipper_rfid::{CYCLE, Card, Demodulation, Protocol};

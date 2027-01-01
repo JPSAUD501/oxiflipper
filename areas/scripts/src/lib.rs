@@ -22,6 +22,7 @@ use oxiflipper_ui::{
 mod area;
 mod bodies;
 pub mod engine;
+mod running;
 mod scenes;
 mod view;
 mod words;
@@ -233,7 +234,7 @@ const ITEM: [(ItemRow, Both); 9] = [
 /// Screens of other areas.
 const REPAIR: &str = "update.repair";
 const KEYBOARD: &str = "badusb.layout";
-const FAVORITES: &str = "home.edit.favorites";
+const FAVORITES: &str = "mine.edit.favorites";
 
 /// The name of a file without its folders.
 fn name_of(path: &str) -> &str {
@@ -683,6 +684,11 @@ impl Scripts {
     fn runs<'a>(&self, words: &'a str) -> Action<'a> {
         let action = Action::press(words).commits();
         if self.run.uses.need_yes() { action.sends() } else { action }
+    }
+
+    fn show_ending(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        let title = Name(name_of(self.run.path.as_str()));
+        to.view("ending", &Picturing::new(title, Content::Loading(sight.say(words::ENDING))));
     }
 
     fn show_paused(&self, selected: usize, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {

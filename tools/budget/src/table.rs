@@ -86,6 +86,10 @@ pub fn oversized(firmware: &Oversized) -> String {
         lines.extend([row(["Bytes", "Crate", "What"]), "| ---: | --- | --- |".to_owned()]);
         lines.extend(things.iter().map(thing));
     }
+    if !firmware.pieces.is_empty() {
+        lines.extend([String::new(), "### On the card, and not here".to_owned(), String::new()]);
+        lines.push(firmware.pieces.clone());
+    }
     lines.join("\n")
 }
 

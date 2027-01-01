@@ -10,7 +10,6 @@ use embassy_stm32::{
     gpio::{Level, Output, OutputOpenDrain, Speed},
     peripherals::*,
 };
-use embassy_time::Instant;
 use oxiflipper_parts::identity::{self, Identity};
 
 use crate::{
@@ -140,7 +139,7 @@ impl Board {
                     line_14_interrupt: Direct::new(),
                     urgent: Urgent::new(),
                 }),
-                cable: Cable::new(usb::Wires { port: p.USB, minus: p.PA11, plus: p.PA12, quiet_since: Instant::now() }),
+                cable: Cable::new(usb::Wires::new(p.USB, p.PA11, p.PA12)),
                 speaker: Turns::new(Speaker { timer: p.TIM16, dma: p.DMA1_CH2, pin: Silent::new(p.PB8) }),
                 motor: Turns::new(Motor::new(p.PA8)),
                 supply: Turns::new(Supply(OutputOpenDrain::new(p.PA3, Level::High, Speed::Low))),

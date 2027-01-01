@@ -38,6 +38,7 @@ use oxiflipper_bluetooth::{Address, Name, information};
 use oxiflipper_card::State;
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_device::Move;
+use oxiflipper_modules::Needed;
 use oxiflipper_operations::{Calls, Host as Lends, Unpacking};
 use oxiflipper_packages::Own as Chosens;
 use oxiflipper_parts::{
@@ -45,6 +46,7 @@ use oxiflipper_parts::{
     keys::{BOUNCE, Contacts},
 };
 use oxiflipper_ports::{Antenna, Chosen, Desk, Limits, Links, Permit, Pool};
+use oxiflipper_programs::Answers;
 use oxiflipper_second_core::{About, Me, Shelf};
 use oxiflipper_services::log::Level;
 use oxiflipper_storage::Stamp;
@@ -425,7 +427,7 @@ async fn begin(parts: Parts) {
     ));
     tasks.spawn(defmt::unwrap!(machine::run(machine)));
     let updates: &Updates = defmt::unwrap!(cortex_m::singleton!(
-        : Updates = Updates::new(machine, Chosens { store, chosen: &Settled }, arena, &[])
+        : Updates = Updates::new(machine, Chosens { store, chosen: &Settled }, arena, Needed::NOTHING)
     ));
     let offer: &Offer = defmt::unwrap!(cortex_m::singleton!(: Offer = Offer::new()));
 
@@ -473,8 +475,9 @@ async fn begin(parts: Parts) {
     let jobs: &Jobs = defmt::unwrap!(cortex_m::singleton!(: Jobs = Jobs::new()));
     tasks.spawn(defmt::unwrap!(work(jobs, front, links, arena)));
     tasks.spawn(defmt::unwrap!(hold_the_card(keeper)));
+    let answers = Answers::Here(oxiflipper_area_settings::answer);
     let host: &mut Host<App> = defmt::unwrap!(
-        cortex_m::singleton!(: Host<App> = Host::new(sessions, console, links, &oxiflipper_area_home::ALARM))
+        cortex_m::singleton!(: Host<App> = Host::new(sessions, console, links, &oxiflipper_area_home::ALARM, answers))
     );
     let people = People {
         shell: shell(arena, shelves),
@@ -550,7 +553,7 @@ async fn own(roles: &'static Roles, store: &'static Store) {
     let giver = defmt::unwrap!(roles.bluetooth().giver());
     // Without a test the phones find the device.
     roles.set_phones(true);
-    roles.run(giver, Shelf::new(store, &desk), || Stamp::EARLIEST).await
+    roles.run(giver, Shelf::new(store, &desk), &|| Stamp::EARLIEST).await
 }
 
 /// OK was pressed for the package.
@@ -623,7 +626,7 @@ async fn work(jobs: &'static Jobs, mut desk: OwnDesk, links: &'static dyn Links,
                     let telling = order.work.telling::<oxiflipper_area_home::Home>(running.tell());
                     let found = match work {
                         oxiflipper_area_home::Work::Things => oxiflipper_area_home::Found::Things(true),
-                        _ => oxiflipper_area_home::Found::Count(0),
+                        _ => oxiflipper_area_home::Found::Row(oxiflipper_area_home::Seen::Count(0)),
                     };
                     Tell::new(&telling).fact(found).await;
                     Ending::Done

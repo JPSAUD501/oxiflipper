@@ -15,7 +15,7 @@ use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_archive::WINDOW;
 use oxiflipper_area_badusb as badusb;
 use oxiflipper_area_files as files;
-use oxiflipper_area_home as home;
+use oxiflipper_area_home::{self as home, mine};
 use oxiflipper_area_ibutton::{self as ibutton, Shelf};
 use oxiflipper_area_infrared as infrared;
 use oxiflipper_area_look::{self as look, Bench};
@@ -29,6 +29,7 @@ use oxiflipper_codes::{Code, Codes as _, Extra, Pace, Protocol, Saying, Secret};
 use oxiflipper_design::theme::Theme;
 use oxiflipper_ears::Listener;
 use oxiflipper_infrared::{Message, Signal};
+use oxiflipper_modules::Needed;
 use oxiflipper_packages::{Asker, Own, Ports as PackagePorts};
 use oxiflipper_ports::{
     self as ports, Charge, Clock as _, Desk, Files, ImageSlot, Permit as Lets, Slot,
@@ -214,6 +215,11 @@ impl Room {
                 let (files, mods) = (&mut Files::new(desk), &mut Mods::new(&NoMods));
                 ended(home::run(files, mods, &work, &System::has_screen, &mut tell).await)
             }
+            (Work::Mine(work), _) => {
+                let mut tell = |found| say(Told::Found(Found::Mine(found)));
+                let (files, mods) = (&mut Files::new(desk), &mut Mods::new(&NoMods));
+                ended(mine::run(files, mods, &work, &System::has_screen, &mut tell).await)
+            }
             (Work::Files(work), Some(Held::Files(held))) => {
                 let tell = running.tell();
                 let worker = files::Worker { card: desk, images: Some(&self.images), clock, stop, tell: &tell };
@@ -296,7 +302,7 @@ impl Room {
             (Work::Update(work), _) => {
                 let store = &self.device.store;
                 let own = Own { store, chosen: store };
-                let ports = PackagePorts { card: desk, clock, battery, machine, parts: &[], own };
+                let ports = PackagePorts { card: desk, clock, battery, machine, needed: Needed::NOTHING, own };
                 let program = permit.as_ref().and_then(|permit| permit.program()).map(|name| name.as_str());
                 let permit = permit.as_ref().map(|permit| permit as &dyn Lets);
                 let asker = Asker { permit, program };
@@ -308,7 +314,7 @@ impl Room {
                         say(told);
                     }
                 };
-                settings::run(work, permit, (clock, machine, &mut Files::new(desk)), stop, &mut tell).await
+                settings::run(&work, permit.as_ref(), (clock, machine, &mut Files::new(desk)), stop, &mut tell).await
             }
             _ => Ending::Failed(ProblemCode::Unsupported),
         }
@@ -559,6 +565,7 @@ impl<'r> World<'r> {
         if !matches!(
             order.work,
             Work::Home(_)
+                | Work::Mine(_)
                 | Work::Files(_)
                 | Work::Subghz(_)
                 | Work::Infrared(_)

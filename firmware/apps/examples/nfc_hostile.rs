@@ -8,13 +8,12 @@
 
 use core::{arch::asm, slice::from_raw_parts_mut};
 
-use oxiflipper_calls::{Call, DESK, Families, NfcRequest, Reader, Request, Rest, Wave, Writer, read_answer};
+use oxiflipper_calls::{Call, DESK, NfcRequest, Reader, Request, Rest, Wave, Writer, read_answer};
 use oxiflipper_design::{Action, Content, Icon, Line, Message, Picture, Touch, View};
 use oxiflipper_firmware_apps::{app, desk};
 use oxiflipper_kit::{
-    About, App, Ban, Both, CardId, Change, Family, Group, Language, Layer, NfcCard, Origin, Part, Refusal, Right,
-    Rights, Role, Scene, Technology, With,
-    nfc::{self, Cycles, Frame, Front, Receive},
+    About, App, Ban, Both, Change, Group, Language, Origin, Part, Refusal, Right, Rights, Scene, With,
+    nfc::{Blocks, Cycles, Frame, Front, Receive, Technology},
 };
 
 app!(nfc_hostile, Hostile);
@@ -75,7 +74,10 @@ impl App for Hostile {
         show(&View { action, ..View::new(*Self::ABOUT.name.of(language), Content::Message(message)) });
     }
 
-    fn touch(&mut self, _: Touch, _: bool, with: &mut With<'_>) -> Change {
+    fn touch(&mut self, _: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
+        if !is_ok {
+            return Change::Stay;
+        }
         self.refused = match self.deed {
             Deed::NoKey => {
                 let is_right = |request: &NfcRequest<'_>| ask(*request) == Some(Refusal::NotAllowed(Ban::Key));
@@ -88,7 +90,7 @@ impl App for Hostile {
                 // `Send`, of type A.
                 call(|to| {
                     to.put(Request::Nfc(Rest::FOLLOWS));
-                    to.raw(&[10, 0, 0xFF, 0xFF]);
+                    to.raw(&[2, 0, 0xFF, 0xFF]);
                 });
                 0
             }
@@ -98,7 +100,7 @@ impl App for Hostile {
                     let count = with.random.below(40);
                     call(|to| {
                         to.put(Request::Nfc(Rest::FOLLOWS));
-                        to.raw(&[with.random.below(13) as u8]);
+                        to.raw(&[with.random.below(11) as u8]);
                         (0..count).for_each(|_| to.raw(&[(with.random.below(4) * with.random.below(86)) as u8]));
                     });
                 }
@@ -113,7 +115,7 @@ impl App for Hostile {
                 keep_sending();
                 for request in sends() {
                     ask(request);
-                    ask(NfcRequest::Read(Families::default()));
+                    ask(NfcRequest::Look);
                 }
             },
             Deed::LongStep => {
@@ -132,55 +134,48 @@ impl App for Hostile {
 
 fn asks_all(frame: &Frame, within: Cycles) -> NfcRequest<'_> {
     let frame = Wave::new(frame).unwrap_or_else(|| panic!("it is short"));
-    NfcRequest::Send { technology: nfc::Technology::A, frame, gap: Cycles(0), within, receive: Receive::Checked }
+    NfcRequest::Send { technology: Technology::A, frame, gap: Cycles(0), within, receive: Receive::Checked }
 }
 
-fn card() -> NfcCard {
-    let id = CardId::new(&[4, 1, 2, 3, 4, 5, 6]).unwrap_or_else(|| panic!("it is short"));
-    NfcCard { family: Family::Type4, id, kind: None }
-}
-
-fn sends() -> [NfcRequest<'static>; 12] {
+fn sends() -> [NfcRequest<'static>; 10] {
     static EMPTY: Frame = Frame::new();
+    let blocks = Blocks { start: &[2, 0x20], first: 0, head: &[0], size: 4, memory: &[0; 8] };
     [
-        NfcRequest::Talk(Technology::A),
-        NfcRequest::Exchange { layer: Layer::Command, say: &[0], most: 9 },
-        NfcRequest::Be(Role::Id(card())),
-        NfcRequest::Be(Role::Ntag { id: card().id, memory: &[3, 0] }),
-        NfcRequest::Be(Role::Program { card: card(), history: &[] }),
-        NfcRequest::Answer(&[0x90, 0]),
-        NfcRequest::Be(Role::Frames(Front::V)),
-        NfcRequest::Prepare { start: &[], answer: None },
-        NfcRequest::Write("Card.nfc"),
+        NfcRequest::Be(Front::V),
+        NfcRequest::Be(Front::F { system: [0xFF, 0xFF], number: [1; 8], abilities: [0; 8] }),
+        NfcRequest::Prepare { start: &[], answer: None, is_once: false },
+        NfcRequest::Prepare { start: &[], answer: Wave::new(&EMPTY), is_once: true },
+        NfcRequest::Pages(&[3, 0, 0xFE, 0]),
+        NfcRequest::Blocks(blocks),
         NfcRequest::HoldField,
         NfcRequest::BeReader,
+        NfcRequest::Reset(Cycles::millis(1)),
         asks_all(&EMPTY, Cycles::millis(1)),
     ]
 }
 
 /// How many of these were refused with the right reason.
 fn too_much() -> u32 {
-    const NAME: &str = match core::str::from_utf8(&[b'n'; 900]) {
-        Ok(name) => name,
-        Err(_) => "",
-    };
     let short = Frame::short(0x26, 7);
-    let is_not_possible = |request: NfcRequest<'_>| u32::from(ask(request) == Some(Refusal::NotPossible));
-    let mut right = u32::from(matches!(ask(NfcRequest::Save(NAME)), Some(Refusal::File(_))));
-    right += u32::from(matches!(ask(NfcRequest::Be(Role::File(NAME))), Some(Refusal::File(_))));
-    right += is_not_possible(NfcRequest::Be(Role::Ntag { id: card().id, memory: &[0; 900] }));
-    right += is_not_possible(NfcRequest::Be(Role::Program { card: card(), history: &[0; 200] }));
+    let is = |why: Refusal, request: NfcRequest<'_>| u32::from(ask(request) == Some(why));
+    let no_key = Refusal::NotAllowed(Ban::Key);
+    let writes = |page| {
+        let mut frame = Frame::new();
+        frame.extend(&[0xA2, page, 1, 0, 0, 0, 0, 0]);
+        frame
+    };
 
-    let is_no_key = |request: NfcRequest<'_>| u32::from(ask(request) == Some(Refusal::NotAllowed(Ban::Key)));
-    right += is_no_key(NfcRequest::Exchange { layer: Layer::Bare, say: &[0x30], most: 9 });
-    right += is_no_key(asks_all(&short, Cycles::millis(1)));
-
-    ask(NfcRequest::Talk(Technology::V));
-    right += is_not_possible(NfcRequest::Exchange { layer: Layer::Command, say: &[0], most: 9 });
-    right += is_not_possible(NfcRequest::Exchange { layer: Layer::Bare, say: &[0; 300], most: u16::MAX });
+    let mut right = is(no_key, asks_all(&short, Cycles::millis(1)));
+    // Who only looks does not write.
+    ask(NfcRequest::Look);
+    right += is(no_key, asks_all(&writes(9), Cycles::millis(1)));
     ask(NfcRequest::BeReader);
-    right += is_not_possible(asks_all(&short, Cycles(u32::MAX)));
-    right + is_not_possible(NfcRequest::Reset(Cycles::millis(6_001)))
+    // The key says nothing of what is for ever, and it began something already.
+    right += is(no_key, asks_all(&writes(3), Cycles::millis(1)));
+    right += is(no_key, NfcRequest::Be(Front::V));
+    right += is(no_key, NfcRequest::Pages(&[0; 900]));
+    right += is(Refusal::NotPossible, asks_all(&short, Cycles(u32::MAX)));
+    right + is(Refusal::NotPossible, NfcRequest::Reset(Cycles::millis(6_001)))
 }
 
 /// Why the firmware refused it, or nothing.

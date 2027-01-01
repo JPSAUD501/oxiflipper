@@ -7,38 +7,33 @@
 
 use core::{
     cell::UnsafeCell,
+    future::poll_fn,
     mem::{MaybeUninit, offset_of},
     ptr,
     sync::atomic::{Ordering, fence},
+    task::{Context, Poll},
 };
 
-use cortex_m::asm;
-use embassy_futures::{
-    poll_once,
-    select::{Either, select},
-};
+use cortex_m::{asm, interrupt::free};
 use embassy_stm32::{
-    Peri, bind_interrupts,
-    ipcc::{self, Ipcc, IpccRxChannel, IpccTxChannel},
-    pac::{EXTI, FLASH, RCC},
+    Peri, interrupt,
+    interrupt::InterruptExt,
+    pac::{EXTI, FLASH, IPCC as FLAGS, RCC},
     peripherals::IPCC,
+    rcc,
 };
 use embassy_sync::{
     blocking_mutex::raw::CriticalSectionRawMutex,
     mutex::{Mutex, MutexGuard},
+    waitqueue::AtomicWaker,
 };
-use embassy_time::{Duration, Timer, with_timeout};
+use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_second_core::{
     Found, Packet, START, Sheet,
     system::{self, System, SystemEvent},
 };
 
 use crate::semaphore::{Held, Semaphore};
-
-bind_interrupts!(struct Interrupts {
-    IPCC_C1_RX => ipcc::ReceiveInterruptHandler;
-    IPCC_C1_TX => ipcc::TransmitInterruptHandler;
-});
 
 /// As long as for a command of Bluetooth. ST waits 33 seconds, for commands that write the flash, and there are none here.
 const ANSWER_WITHIN: Duration = Duration::from_secs(5);
@@ -58,6 +53,89 @@ pub enum Fault {
     NoRoom,
     /// ST's number for why not.
     Refused(u8),
+}
+
+/// Each channel has a flag for each way. Who has something for the other core puts theirs up, and the other takes it down.
+mod flags {
+    use super::{AtomicWaker, FLAGS, Ordering, fence, free};
+
+    /// Bluetooth: commands there, and events back.
+    pub const RADIO: u32 = 1 << 0;
+    /// What is not Bluetooth, in the same way.
+    pub const SYSTEM: u32 = 1 << 1;
+    /// Packets that were read go back.
+    pub const FREED: u32 = 1 << 3;
+
+    const ALL: u32 = 0x3F;
+    /// From here on are the bits of what goes there.
+    const THERE: u32 = 16;
+
+    /// Who has the [`Mailbox`](super::Mailbox).
+    pub static HEARS: AtomicWaker = AtomicWaker::new();
+    /// Who has the [`Line`](super::Line).
+    pub static ASKS: AtomicWaker = AtomicWaker::new();
+
+    /// The second core did not take yet what it was given.
+    pub fn is_up_there(channel: u32) -> bool {
+        FLAGS.cpu(0).sr().read().0 & channel != 0
+    }
+
+    /// There is something from the second core.
+    pub fn is_up_here(channel: u32) -> bool {
+        let is_up = FLAGS.cpu(1).sr().read().0 & channel != 0;
+        fence(Ordering::SeqCst);
+        is_up
+    }
+
+    pub fn put_up(channel: u32) {
+        fence(Ordering::SeqCst);
+        FLAGS.cpu(0).scr().write(|w| w.0 = channel << THERE);
+    }
+
+    pub fn take_down(channel: u32) {
+        FLAGS.cpu(0).scr().write(|w| w.0 = channel);
+    }
+
+    /// Wakes once one of the first is up here, or one of the others is down there.
+    pub fn listen(here: u32, there: u32) {
+        free(|_| FLAGS.cpu(0).mr().modify(|w| w.0 &= !(here | there << THERE)));
+    }
+
+    /// What happened is heard once, and then it is asked for again.
+    pub fn hear() {
+        let (here, there) = (FLAGS.cpu(1).sr().read().0 & ALL, !FLAGS.cpu(0).sr().read().0 & ALL);
+        free(|_| FLAGS.cpu(0).mr().modify(|w| w.0 |= here | there << THERE));
+        HEARS.wake();
+        ASKS.wake();
+    }
+}
+
+#[interrupt]
+fn IPCC_C1_RX() {
+    flags::hear();
+}
+
+#[interrupt]
+fn IPCC_C1_TX() {
+    flags::hear();
+}
+
+fn begin_to_listen() {
+    // All flags are down after this, and nothing is listened to.
+    rcc::enable_and_reset::<IPCC>();
+    FLAGS.cpu(0).cr().write(|w| {
+        w.set_rxoie(true);
+        w.set_txfie(true);
+    });
+    for each in [interrupt::IPCC_C1_RX, interrupt::IPCC_C1_TX] {
+        each.unpend();
+        // SAFETY: the handler only touches the flags, each time with the interrupts off.
+        unsafe { each.enable() };
+    }
+}
+
+fn wake_at(cx: &Context<'_>, at: Instant) {
+    embassy_time_driver::schedule_wake(at.as_ticks(), cx.waker());
 }
 
 /// A place that both cores read and write. What it holds is right whatever its bits are.
@@ -203,10 +281,10 @@ impl Shared {
 impl<const N: usize> Both<[u32; N]> {
     /// A command, after its links.
     fn write_command(&self, kind: u8, packet: &Packet) {
-        let bytes = [kind].into_iter().chain(packet.as_bytes().iter().copied());
+        let bytes = [&kind].into_iter().chain(packet.as_bytes());
         for (at, byte) in (LINKS..N * 4).zip(bytes) {
             // SAFETY: it is inside, and the second core does not look before the flag says so.
-            unsafe { self.0.get().cast::<u8>().add(at).write_volatile(byte) };
+            unsafe { self.0.get().cast::<u8>().add(at).write_volatile(*byte) };
         }
     }
 }
@@ -252,24 +330,28 @@ pub struct SecondCore {
 
 /// The channel for ST's commands that are not Bluetooth. While somebody has it, the second core does not start over.
 pub struct Line {
-    /// None while it is not running.
-    channel: Option<IpccTxChannel<'static>>,
-    is_silent: bool,
-    /// It is ST's installer, which has no radio and does not know what the flash is needed for.
-    is_the_installer: bool,
+    runs: Runs,
     /// It was told that the flash is being erased, and not yet that it is over.
     is_erasing: bool,
 }
 
-/// The kind of all that is asked on that channel.
-const SYSTEM_COMMAND: u8 = 0x10;
+/// What is on the second core now.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Runs {
+    Nothing,
+    Bluetooth,
+    /// ST's, which has no radio and does not know what the flash is needed for.
+    TheInstaller,
+    /// Something that does not answer.
+    Silent,
+}
 
 /// The radio keeps some time free for whoever erases the flash, for as long as this is there.
 pub struct Erasing<'l>(&'l mut Line);
 
 impl SecondCore {
     pub const fn new() -> Self {
-        Self { line: Mutex::new(Line { channel: None, is_silent: false, is_the_installer: false, is_erasing: false }) }
+        Self { line: Mutex::new(Line { runs: Runs::Nothing, is_erasing: false }) }
     }
 
     /// Once whoever has it is done.
@@ -288,8 +370,7 @@ impl Line {
     /// Before the first page of the flash is erased.
     pub async fn erasing(&mut self) -> Result<Erasing<'_>, Fault> {
         let erasing = Erasing(self);
-        let has_a_radio = erasing.0.channel.is_some() && !erasing.0.is_the_installer;
-        if has_a_radio {
+        if erasing.0.runs == Runs::Bluetooth {
             erasing.0.is_erasing = true;
             erasing.0.ask(System::Erasing(true)).await?;
         }
@@ -297,50 +378,83 @@ impl Line {
     }
 
     pub async fn ask(&mut self, command: System) -> Result<(), Fault> {
-        let channel = self.channel.as_mut().ok_or(if self.is_silent { Fault::Silent } else { Fault::Off })?;
-        let packet = command.packet();
-        let asked = async {
-            channel.send(|| shared().system_command.write_command(SYSTEM_COMMAND, &packet)).await;
-            // The answer is where the command was, and the flag goes down when it is there.
-            channel.flush().await;
-        };
-        if with_timeout(ANSWER_WITHIN, asked).await.is_err() || has_crashed() {
-            self.lose();
-            return Err(Fault::Silent);
+        let until = Instant::now() + ANSWER_WITHIN;
+        let mut said = None;
+        poll_fn(|cx| self.poll_answer(cx, command, &mut said, until)).await
+    }
+
+    /// Says it once the line is free, and then `said` is its number.
+    #[inline(never)]
+    fn poll_answer(
+        &mut self,
+        cx: &Context<'_>,
+        command: System,
+        said: &mut Option<u16>,
+        until: Instant,
+    ) -> Poll<Result<(), Fault>> {
+        match self.runs {
+            Runs::Nothing => return Poll::Ready(Err(Fault::Off)),
+            Runs::Silent => return Poll::Ready(Err(Fault::Silent)),
+            Runs::Bluetooth | Runs::TheInstaller => {}
+        }
+        flags::ASKS.register(cx.waker());
+        if said.is_none() && !flags::is_up_there(flags::SYSTEM) {
+            *said = Some(say_to_the_system(command));
+        }
+        // The answer is where the command was, and the flag goes down when it is there.
+        let is_waiting = said.is_none() || flags::is_up_there(flags::SYSTEM);
+        let is_lost = has_crashed() || is_waiting && Instant::now() >= until;
+        if is_waiting && !is_lost {
+            wake_at(cx, until);
+            flags::listen(0, flags::SYSTEM);
+            return Poll::Pending;
         }
         let [first, second, ..] = shared().system_command.get();
-        let [_, answer @ ..] = first.to_le_bytes();
-        let mut bytes = [0; 7];
-        bytes.iter_mut().zip(answer.into_iter().chain(second.to_le_bytes())).for_each(|(to, from)| *to = from);
-        match system::answer(&bytes) {
-            Some((number, 0)) if number == packet.number() => Ok(()),
-            Some((number, status)) if number == packet.number() => Err(Fault::Refused(status)),
+        let ([_, a, b, c], [d, e, f, g]) = (first.to_le_bytes(), second.to_le_bytes());
+        Poll::Ready(match system::answer(&[a, b, c, d, e, f, g]) {
+            Some((number, status)) if !is_lost && Some(number) == *said => {
+                if status == 0 {
+                    Ok(())
+                } else {
+                    Err(Fault::Refused(status))
+                }
+            }
             _ => {
-                defmt::error!("the second core answered something else");
                 self.lose();
                 Err(Fault::Silent)
             }
-        }
+        })
     }
 
     fn lose(&mut self) {
         defmt::error!("the second core does not answer");
-        (self.channel, self.is_silent) = (None, true);
+        self.runs = Runs::Silent;
     }
+}
+
+/// Only while the flag is down there. Gives the number of the command.
+fn say_to_the_system(command: System) -> u16 {
+    const COMMAND: u8 = 0x10;
+    let mut packet = Packet::EMPTY;
+    command.write(&mut packet);
+    shared().system_command.write_command(COMMAND, &packet);
+    flags::put_up(flags::SYSTEM);
+    packet.number()
 }
 
 impl Drop for Erasing<'_> {
     /// Says that it is over. The next command waits for the answer, so nobody does here.
     fn drop(&mut self) {
-        let Line { channel: Some(channel), is_erasing: is_erasing @ true, .. } = &mut *self.0 else { return };
-        let packet = System::Erasing(false).packet();
-        let said = poll_once(channel.send(|| shared().system_command.write_command(SYSTEM_COMMAND, &packet)));
-        *is_erasing = said.is_pending();
+        let line = &mut *self.0;
+        if line.is_erasing && line.runs == Runs::Bluetooth && !flags::is_up_there(flags::SYSTEM) {
+            say_to_the_system(System::Erasing(false));
+            line.is_erasing = false;
+        }
     }
 }
 
 /// Whether ST's core stopped by a mistake of its own. It leaves this in the first word, and does nothing any more.
-fn has_crashed() -> bool {
+pub fn has_crashed() -> bool {
     const MARK: u32 = 0x1170_FD0F;
     shared().places.first().is_some_and(|first| first.get() == MARK)
 }
@@ -354,16 +468,11 @@ pub enum Heard<'h> {
 
 /// The channels that Bluetooth has for itself, and the right to start the second core.
 pub struct Mailbox {
+    #[expect(dead_code, reason = "who has it has the flags")]
     mailbox: Peri<'static, IPCC>,
     core: &'static SecondCore,
-    channels: Option<Channels>,
-}
-
-struct Channels {
-    commands: IpccTxChannel<'static>,
-    events: IpccRxChannel<'static>,
-    system_events: IpccRxChannel<'static>,
-    freed: IpccTxChannel<'static>,
+    /// Nothing is said or heard while it is not running.
+    is_on: bool,
     /// What was heard last, until it is on its way back.
     read: Option<&'static Queue>,
 }
@@ -377,54 +486,56 @@ pub struct Started {
 
 impl Mailbox {
     pub const fn new(mailbox: Peri<'static, IPCC>, core: &'static SecondCore) -> Self {
-        Self { mailbox, core, channels: None }
+        Self { mailbox, core, is_on: false, read: None }
     }
 
     /// Starts the second core, for the first time or after [`Mailbox::stop`].
     pub async fn start(&mut self) -> Result<Started, Fault> {
         let mut line = self.core.line().await;
-        if line.is_silent {
+        if line.runs == Runs::Silent {
             return Err(Fault::Silent);
         }
         if !has_room() {
             return Err(Fault::NoRoom);
         }
         shared().prepare();
-        let mut config = ipcc::Config::default();
-        config.c2_boot = false;
-        let [(commands, events), (system, system_events), _, (freed, _), ..] =
-            Ipcc::new(self.mailbox.reborrow(), Interrupts, config).split();
-        let channels = self.channels.insert(Channels { commands, events, system_events, freed, read: None });
+        begin_to_listen();
+        (self.is_on, self.read) = (true, None);
         fence(Ordering::SeqCst);
         let_it_run();
 
-        let up = async {
-            loop {
-                if let Heard::System(SystemEvent::Up { with_the_installer }) = channels.hear().await {
-                    return with_the_installer;
-                }
-            }
-        };
-        let Ok(is_the_installer) = with_timeout(UP_WITHIN, up).await else {
+        let until = Instant::now() + UP_WITHIN;
+        let Some(is_the_installer) = poll_fn(|cx| self.poll_up(cx, until)).await else {
             line.lose();
-            self.channels = None;
+            self.is_on = false;
             return Err(Fault::Silent);
         };
         if is_the_installer {
             // It wants to keep this one (ST's `shci_tl.h`).
-            channels.read = None;
+            self.read = None;
         }
-        line.channel = Some(system);
-        (line.is_the_installer, line.is_erasing) = (is_the_installer, false);
+        line.runs = if is_the_installer { Runs::TheInstaller } else { Runs::Bluetooth };
+        line.is_erasing = false;
         Ok(Started { found: Found::read(&shared().about.get()), is_the_installer })
+    }
+
+    /// Whether it is ST's installer that came up. None when nothing did.
+    fn poll_up(&mut self, cx: &Context<'_>, until: Instant) -> Poll<Option<bool>> {
+        while let Poll::Ready(heard) = self.poll_hear(cx) {
+            if let Heard::System(SystemEvent::Up { with_the_installer }) = heard {
+                return Poll::Ready(Some(with_the_installer));
+            }
+        }
+        wake_at(cx, until);
+        if Instant::now() < until { Poll::Pending } else { Poll::Ready(None) }
     }
 
     /// Ends all that the second core does, whatever it is. It forgets everything but the pairings.
     pub async fn stop(&mut self) -> Result<(), Fault> {
         let mut line = self.core.line().await;
         line.ask(System::Restart).await?;
-        line.channel = None;
-        self.channels = None;
+        line.runs = Runs::Nothing;
+        self.is_on = false;
         // Nobody else gets the line meanwhile.
         Timer::after(LEAVE_IT_ALONE).await;
         Ok(())
@@ -439,57 +550,58 @@ impl Mailbox {
         Ok(())
     }
 
-    /// Once the one before was answered.
-    pub async fn say(&mut self, packet: &Packet) {
+    /// Whether the second core took the command from before. [`Mailbox::poll_hear`] wakes once it did.
+    pub fn can_say(&self) -> bool {
+        self.is_on && !flags::is_up_there(flags::RADIO)
+    }
+
+    /// Once [`Mailbox::can_say`] says so, and the one before was answered.
+    pub fn say(&mut self, packet: &Packet) {
         const COMMAND: u8 = 0x01;
-        if let Some(channels) = &mut self.channels {
-            channels.commands.send(|| shared().radio_command.write_command(COMMAND, packet)).await;
-        }
+        shared().radio_command.write_command(COMMAND, packet);
+        flags::put_up(flags::RADIO);
     }
 
     /// The next thing that the second core says. What was heard before is gone by then.
-    pub async fn hear(&mut self) -> Heard<'_> {
-        match &mut self.channels {
-            Some(channels) => channels.hear().await,
-            None => core::future::pending().await,
+    #[inline(never)]
+    pub fn poll_hear(&mut self, cx: &Context<'_>) -> Poll<Heard<'_>> {
+        flags::HEARS.register(cx.waker());
+        if !self.is_on {
+            return Poll::Pending;
         }
+        if self.read.is_some() && !flags::is_up_there(flags::FREED) {
+            self.read.take().inspect(|read| shared().free.add(read));
+            flags::put_up(flags::FREED);
+        }
+        // A flag stays up until its queue is empty.
+        let queues = [(flags::RADIO, &shared().radio_events), (flags::SYSTEM, &shared().system_events)];
+        for (channel, queue) in queues.into_iter().filter(|_| self.read.is_none()) {
+            while flags::is_up_here(channel) {
+                let Some(packet) = queue.take() else {
+                    flags::take_down(channel);
+                    continue;
+                };
+                let event = shared().event_at(packet);
+                // An answer to a command has a place of its own, and is not one that goes back.
+                let is_answer = matches!(event, [0x0E | 0x0F, ..]);
+                self.read = (!is_answer).then_some(packet);
+                let is_of_the_radio = channel == flags::RADIO;
+                return Poll::Ready(match is_of_the_radio {
+                    true => Heard::Radio(event),
+                    false => Heard::System(SystemEvent::read(event)),
+                });
+            }
+        }
+        let back = if self.read.is_some() { flags::FREED } else { 0 };
+        let said = if self.can_say() { 0 } else { flags::RADIO };
+        flags::listen(if back == 0 { flags::RADIO | flags::SYSTEM } else { 0 }, back | said);
+        Poll::Pending
     }
 
-    /// Whether it stopped by a mistake of its own, and then nothing else can be asked of it.
-    pub async fn is_lost(&mut self) -> bool {
-        let is_lost = has_crashed();
-        if is_lost {
-            self.lose().await;
-        }
-        is_lost
-    }
-
-    /// It owes an answer for too long.
+    /// It owes an answer for too long, or it has crashed.
     pub async fn lose(&mut self) {
         self.core.line().await.lose();
-        self.channels = None;
-    }
-}
-
-impl Channels {
-    async fn hear(&mut self) -> Heard<'_> {
-        if let Some(read) = self.read {
-            self.freed.send(|| shared().free.add(read)).await;
-            self.read = None;
-        }
-        // A flag stays up until its queue is empty, so nothing is lost when this is dropped halfway.
-        let radio = self.events.receive(|| shared().radio_events.take());
-        let system = self.system_events.receive(|| shared().system_events.take());
-        let heard = select(radio, system).await;
-        let (Either::First(packet) | Either::Second(packet)) = heard;
-        let event = shared().event_at(packet);
-        // An answer to a command has a place of its own, and is not one that goes back.
-        let is_answer = matches!(event, [0x0E | 0x0F, ..]);
-        self.read = (!is_answer).then_some(packet);
-        match heard {
-            Either::First(_) => Heard::Radio(event),
-            Either::Second(_) => Heard::System(SystemEvent::read(event)),
-        }
+        self.is_on = false;
     }
 }
 
