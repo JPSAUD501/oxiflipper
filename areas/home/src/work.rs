@@ -366,23 +366,21 @@ struct Nearest {
 impl Nearest {
     fn add(&mut self, name: &str, source: usize, is_folder: bool) {
         let entries = self.entries[..self.count].iter().flatten();
-        let at = entries.take_while(|entry| entry.compare(name, source, is_folder) == Ordering::Less).count();
-        let is_full = self.count == WINDOW;
+        let before = entries.take_while(|entry| entry.compare(name, source, is_folder) == Ordering::Less).count();
+        // When there is no room, the one that is the furthest from the end gives its place.
+        let (mut at, to) = match (self.count == WINDOW, self.is_first) {
+            (false, _) => (self.count, before),
+            (true, true) if before < WINDOW => (WINDOW - 1, before),
+            (true, false) if before > 0 => (0, before - 1),
+            (true, _) => return,
+        };
         let Some(name) = Line::whole(name) else { return };
-        let entry = Some(Entry { name, source, is_folder });
-        match (is_full, self.is_first) {
-            (true, true) if at == WINDOW => {}
-            (true, false) if at == 0 => {}
-            // The first one gives its place.
-            (true, false) => {
-                self.entries[..at].rotate_left(1);
-                self.entries[at - 1] = entry;
-            }
-            (is_full, _) => {
-                self.count = if is_full { WINDOW } else { self.count + 1 };
-                self.entries[at..self.count].rotate_right(1);
-                self.entries[at] = entry;
-            }
+        self.entries[at] = Some(Entry { name, source, is_folder });
+        self.count = self.count.max(at + 1);
+        while at != to {
+            let next = if at < to { at + 1 } else { at - 1 };
+            self.entries.swap(at, next);
+            at = next;
         }
     }
 }

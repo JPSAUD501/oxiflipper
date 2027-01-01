@@ -393,24 +393,14 @@ fn our_arrow(words: &str) -> Option<Option<Target>> {
 /// Theirs count, but for those where we have something that they have no words for.
 async fn arrows(files: &mut Files<'_>, mut bring: impl FnMut(Arrow, Option<Target>)) -> Result<(), Error> {
     let mut is_ours = [false; Arrow::ALL.len()];
-    if let Some(mut file) = open(files, OURS).await? {
+    for (name, is_theirs) in [(OURS, false), (ARROWS, true)] {
+        let Some(mut file) = open(files, name).await? else { continue };
         lines(files, &mut file, 0, &mut |_, line| {
             if let Some((at, words)) = arrow_of(line)
-                && let Some(target) = our_arrow(words)
+                && !(is_theirs && is_ours[at])
+                && let Some(target) = if is_theirs { momentum::arrow(words) } else { our_arrow(words) }
             {
-                is_ours[at] = momentum::as_arrow(target.as_ref()).is_none();
-                bring(Arrow::ALL[at], target);
-            }
-            ControlFlow::Continue(())
-        })
-        .await?;
-    }
-    if let Some(mut file) = open(files, ARROWS).await? {
-        lines(files, &mut file, 0, &mut |_, line| {
-            if let Some((at, words)) = arrow_of(line)
-                && !is_ours[at]
-                && let Some(target) = momentum::arrow(words)
-            {
+                is_ours[at] = !is_theirs && momentum::as_arrow(target.as_ref()).is_none();
                 bring(Arrow::ALL[at], target);
             }
             ControlFlow::Continue(())
