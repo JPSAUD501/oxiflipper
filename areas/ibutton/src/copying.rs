@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Writes a key over another one: from the moment that the person holds the other key, until it is one more of the same.
+//! The part that writes a key over another one: from the moment that the person holds the other key, until it is one more
+//! of the same.
 
 use oxiflipper_design::{
     Action, Content, Hold, Icon, Journey, Key as Button, Line, Message, Name, Picture, Progress, Touch, View,
 };
 use oxiflipper_ibutton::{Key, Model, Rom};
 use oxiflipper_protocol::oxi::{
-    JobFound, ProblemCode, TagCopy, TagCopyPart, TagCopyResult, TagCopyResultEnd, TagCopyResultWhy,
+    JobFound, ProblemCode, Request, TagCopy, TagCopyPart, TagCopyResult, TagCopyResultEnd, TagCopyResultWhy,
 };
-use oxiflipper_ui::{Change, Ending, Shown, Sight, Step, Told, Wrong, words::common};
+use oxiflipper_ui::{
+    Area as _, Around, Change, Door, Ending, Nature, Returned, Shown, Sight, Spot, Step, To, Told, Wrong, words::common,
+};
 
 use crate::{
     Does, End, Filling, Found, Ibutton, Options, Part, Screen, Subject, Work,
@@ -18,6 +21,87 @@ use crate::{
     subject::rom_of,
     words as w,
 };
+
+pub(crate) struct Copy;
+
+impl Door<Ibutton> for Copy {
+    /// Nothing leads here from outside but a program, which [asks](Door::ask).
+    fn open(&self, _: &mut Ibutton, _: To<'_>, _: &mut Around<'_, '_, Options>) -> Option<()> {
+        None
+    }
+
+    fn ask(
+        &self,
+        area: &mut Ibutton,
+        request: &Request<'_>,
+        around: &mut Around<'_, '_, Options>,
+    ) -> Result<(), ProblemCode> {
+        let Request::TagCopy(copy) = request else { return Err(ProblemCode::Unsupported) };
+        area.begin_copy(copy).map_err(|wrong| around.refuses(wrong))?;
+        area.asked = request.operation();
+        Ok(())
+    }
+
+    fn nature(&self, area: &Ibutton) -> Nature {
+        area.nature()
+    }
+
+    fn show(&self, area: &Ibutton, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        area.show_copying(to, sight);
+    }
+
+    fn touch(&self, area: &mut Ibutton, touch: Touch, is_ok: bool, _: &mut Around<'_, '_, Options>) -> Step {
+        area.touch_copying(touch, is_ok)
+    }
+
+    fn end(&self, area: &mut Ibutton, _: &mut Around<'_, '_, Options>) -> Step {
+        let Screen::CopyReady { was_other, .. } = &mut area.screen else { return Change::Stay.into() };
+        *was_other = false;
+        Change::Corrected.into()
+    }
+
+    fn stop(&self, area: &mut Ibutton, _: &mut Around<'_, '_, Options>) -> Step {
+        let Screen::Filling { done, total, .. } = area.screen else { return area.leave_copy() };
+        area.screen = Screen::Stopped { done, total };
+        Change::Opened.into()
+    }
+
+    fn work(&self, area: &Ibutton) -> Option<Work> {
+        Some(match area.screen {
+            Screen::CopyReady { .. } => Work::Look,
+            Screen::Copying => Work::Copy { what: area.what()?, over: area.copied.over },
+            Screen::Filling { .. } => Work::CopyMemory { what: area.what()?, over: area.copied.over },
+            _ => return None,
+        })
+    }
+
+    fn begins(&self, area: &mut Ibutton, work: &Work) {
+        (area.fault, area.is_unfed) = (None, false);
+        if let Work::Copy { over, .. } | Work::CopyMemory { over, .. } = work {
+            area.copied = Copied::over(*over);
+        }
+    }
+
+    fn heard(&self, area: &mut Ibutton, work: &Work, told: Told<Found>, _: &mut Around<'_, '_, Options>) -> Step {
+        area.heard_copying(work, told)
+    }
+
+    fn returned(&self, area: &mut Ibutton, with: Returned<'_>, around: &mut Around<'_, '_, Options>) -> Step {
+        area.returned(with, around)
+    }
+
+    fn fold(&self, area: &Ibutton) -> Option<Spot> {
+        area.fold()
+    }
+
+    fn is_unsaved(&self, area: &Ibutton) -> bool {
+        area.is_unsaved()
+    }
+
+    fn found<'a>(&self, area: &'a Ibutton) -> JobFound<'a> {
+        area.gives_copied()
+    }
+}
 
 impl Ibutton {
     pub(crate) const fn is_copying(&self) -> bool {
@@ -75,7 +159,7 @@ impl Ibutton {
     }
 
     /// To the menu that it came from.
-    pub(crate) fn leave_copy(&mut self) -> Step {
+    fn leave_copy(&mut self) -> Step {
         // What a program opened has nothing under it.
         if self.asked.is_some() {
             return Step::Leave;
@@ -135,7 +219,7 @@ impl Ibutton {
         to.view(name, &View { action, ..View::new(Name(title.as_str()), content) });
     }
 
-    pub(crate) fn begin_copy(&mut self, request: &TagCopy<'_>) -> Result<(), Wrong> {
+    fn begin_copy(&mut self, request: &TagCopy<'_>) -> Result<(), Wrong> {
         let over = match request.over {
             [] => None,
             over => Some(rom_of(over).ok_or(Wrong::value("over"))?),
@@ -155,7 +239,7 @@ impl Ibutton {
         Ok(())
     }
 
-    pub(crate) fn show_copying(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+    fn show_copying(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let language = sight.language();
         let title = self.subject.as_ref().map(Subject::title).unwrap_or_default();
         let title = Name(title.as_str());
@@ -218,7 +302,7 @@ impl Ibutton {
         }
     }
 
-    pub(crate) fn touch_copying(&mut self, touch: Touch, is_ok: bool) -> Step {
+    fn touch_copying(&mut self, touch: Touch, is_ok: bool) -> Step {
         if touch == Touch::Press(Button::Back) {
             return self.leave_copy();
         }
@@ -226,7 +310,7 @@ impl Ibutton {
         if is_ok { self.write_over() } else { Change::Stay.into() }
     }
 
-    pub(crate) fn heard_copying(&mut self, work: &Work, told: Told<Found>) -> Step {
+    fn heard_copying(&mut self, work: &Work, told: Told<Found>) -> Step {
         let ending = match told {
             Told::Progress { done: now, total: all } => {
                 if let Screen::Filling { done, total, is } = &mut self.screen {
@@ -265,7 +349,7 @@ impl Ibutton {
         }
     }
 
-    pub(crate) fn gives_copied(&self) -> JobFound<'_> {
+    fn gives_copied(&self) -> JobFound<'_> {
         let Copied { had, end, written, total, .. } = &self.copied;
         let blank = if let Some(End::Copied(blank)) = end { w::blank_name(*blank) } else { "" };
         let had = had.as_ref().map_or(&[][..], |rom| &rom.0);

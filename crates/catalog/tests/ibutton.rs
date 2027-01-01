@@ -63,7 +63,7 @@ impl Room {
         }
     }
 
-    async fn work(&self, order: Order<Work>, kept: Option<Kept>, stop: Rc<Stop>) {
+    async fn work(&self, part: u8, order: Order<Work>, kept: Option<Kept>, stop: Rc<Stop>) {
         let Order { number, work, permit, place, .. } = order;
         let ending = match work {
             Work::Ibutton(work) => {
@@ -73,7 +73,7 @@ impl Room {
                     let files = Files::new(&self.desks[0]);
                     let mut bench =
                         Bench { contact: &mut contact, files, clock: &self.device.clock, shelf: &mut shelf };
-                    bench.run(&work, place.opening, permit.as_ref(), &stop, &tell).await
+                    bench.run_part(part, &work, place.opening, permit.as_ref(), &stop, &tell).await
                 };
                 let ending = self.run(number, does, Found::Ibutton).await;
                 self.shelf.set(Some(shelf));
@@ -85,7 +85,7 @@ impl Room {
                     let (card, clock) = (&self.desks[0], &self.device.clock);
                     let worker = Worker { card, images: None, clock, stop: &stop, tell: &tell };
                     // The files are only here for what a key asks of them.
-                    worker.run_errand(&work, &mut held, permit.as_ref()).await
+                    worker.run(part, &work, &mut held, permit.as_ref(), None).await
                 };
                 let ending = self.run(number, does, Found::Files).await;
                 self.kept.set(Some((place, Kept::Files(held))));
@@ -178,7 +178,7 @@ impl World<'_> {
         self.going = Some((order.number, stop.clone()));
         // Only the list of the files has anything of this kind.
         let kept = matches!(order.work, Work::Files(_)).then(|| device.shell.lend(order.place)).flatten();
-        self.tasks.add(self.room.work(order, kept, stop));
+        self.tasks.add(self.room.work(device.part, order, kept, stop));
     }
 }
 

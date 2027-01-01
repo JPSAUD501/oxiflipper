@@ -6,7 +6,7 @@ use core::future::pending;
 
 use embassy_futures::select::{Either, select};
 use oxiflipper_app::Tell;
-use oxiflipper_area_update::{Found, Work, install, look, recover, repair, restore, wait_for_cable};
+use oxiflipper_area_update::{Found, Work, install, keep, look, recover, repair, restore, wait_for_cable};
 use oxiflipper_packages::Asker;
 use oxiflipper_ports::{Card, Stop};
 use oxiflipper_ui::{Ending, oxi::ProblemCode};
@@ -52,6 +52,7 @@ async fn go(
     match work {
         Work::WaitForCable => return wait_for_cable(ports, stop).await,
         Work::Recovery(which) => return recover(*which, ports, asker, tell).await,
+        Work::Backups | Work::Save { .. } => return keep(work, ports, asker, stop, tell).await,
         Work::Check { .. } | Work::Install { .. } | Work::Restore { .. } | Work::Repair { .. } => {}
         _ => return look(work, ports, asker, stop, tell).await,
     }

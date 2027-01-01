@@ -14,11 +14,11 @@ pub struct LookPorts<'p> {
     pub fitting: &'p Fitting,
 }
 
-pub(crate) async fn work(job: Job<'_, Look>) -> Ending {
-    let LookPorts { mut files, backlight, fitting } = job.ports;
+pub(crate) async fn work(job: &mut Job<'_, Look>) -> Ending {
+    let LookPorts { files, backlight, fitting } = &mut job.ports;
     // It keeps names out of the tables of this part, so it may not be there for longer than the part.
     let mut bench = Bench::new();
-    let tools = Tools { files: &mut files, bench: &mut bench, backlight, fitting };
+    let tools = Tools { files, bench: &mut bench, backlight: *backlight, fitting };
     let done = job.stop.race(|| look::work(job.work, job.permit, tools, &job.tell)).await;
     done.map_or(Ending::Stopped, ended)
 }

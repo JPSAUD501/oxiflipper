@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What takes long, or is only done for a program: copies, moves between the card and a disk image, archives, and the way
-//! back from the trash.
+//! What takes long, or is only done for a program: copies, and moves between the card and a disk image.
 
 use core::{cell::Cell, pin::pin};
 
 use oxiflipper_design::Line;
-use oxiflipper_ports::{Clock, Files, Path};
+use oxiflipper_ports::{Clock, Files, Path, apart};
 use oxiflipper_protocol::oxi::{OnTaken, ProblemCode};
 use oxiflipper_storage::Error;
 use oxiflipper_trash::{self as trash, Between, End, Over, Put, Watch, Who, is_in, is_same, split};
@@ -36,16 +35,14 @@ impl ImagesOf<'_> {
 
 impl Worker<'_> {
     /// The works of the third part. Nothing of it is done without a permit.
-    pub async fn run_job(&self, work: &Work, permit: Option<&Permit>) -> Ending {
+    pub async fn run_job(self, work: &Work, permit: Option<&Permit>) -> Ending {
         let Some(permit) = permit else { return ending(Err(NOT_OURS)) };
         ending(pin!(self.begin_job(work, permit)).await)
     }
 
     async fn begin_job(&self, work: &Work, permit: &Permit) -> Done {
         let (from, to) = match work {
-            Work::Copy { from, to, .. } | Work::Move { from, to, .. } | Work::Pack { from, to } => (from, to),
-            Work::MakeImage { path, megabytes } => return self.make_image(path.as_str(), *megabytes).await,
-            Work::Restore { id } => return self.outside().restore(*id).await,
+            Work::Copy { from, to, .. } | Work::Move { from, to, .. } => (from, to),
             _ => return Err(NOT_OURS),
         };
         let images = self.images_of(from, to).await?;
@@ -57,7 +54,7 @@ impl Worker<'_> {
             Work::Move { parts, on_taken, merges, .. } => {
                 pin!(self.move_to(images, paths, &Ends::of(parts), (*on_taken, *merges), permit)).await
             }
-            _ => pin!(self.pack(images, paths.0, paths.1)).await,
+            _ => Err(NOT_OURS),
         })
     }
 
@@ -71,7 +68,7 @@ impl Worker<'_> {
     ) -> Done {
         if images.from == images.to {
             let paths = (from, to);
-            let change = async |on: On<'_>, _: On<'_>| on.move_to(paths, parts, on_taken, merges, permit).await;
+            let change = async |on: On<'_>, _: On<'_>| pin!(on.move_to(paths, parts, on_taken, merges, permit)).await;
             return pin!(self.with_both(images, change)).await;
         }
         if merges {
@@ -80,7 +77,8 @@ impl Worker<'_> {
         // What is deleted is what was copied, and nothing more.
         let parts = parts_for(to, parts);
         pin!(self.copy(images, (from, to), parts, on_taken, permit)).await?;
-        let delete = async |on: On<'_>, _: On<'_>| on.delete(&mut on.files(), on.inside(from).as_str(), parts).await;
+        let delete =
+            async |on: On<'_>, _: On<'_>| pin!(on.delete(&mut on.files(), on.inside(from).as_str(), parts)).await;
         pin!(self.with_both(ImagesOf { to: images.from, ..images }, delete)).await
     }
 
@@ -128,8 +126,8 @@ impl Worker<'_> {
             let is_folder = on.files().stat(Path::named(from)?).await?.is_folder;
             // In an image nothing is the thing itself.
             let itself = (images.from == images.to).then_some(from);
-            let place = there.place_for(&mut there.files(), itself, to.as_str(), parts, on_taken).await?;
-            let all = on.measure(&mut on.files(), from, parts).await?;
+            let place = pin!(there.place_for(&mut there.files(), itself, to.as_str(), parts, on_taken)).await?;
+            let all = pin!(on.measure(&mut on.files(), from, parts)).await?;
             there.check_room(all.bytes).await?;
             Ok::<_, Cut>((place, is_folder, all.bytes))
         };
@@ -137,7 +135,7 @@ impl Worker<'_> {
         let (to, who) = (&place.to, who(permit));
         let over = place.over(parts, &who, self.clock);
         let copy = async |between: Between<'_, '_>, watch: Watch<'_>| {
-            trash::copy(between, from, to.as_str(), parts, over, watch).await
+            pin!(trash::copy(between, from, to.as_str(), parts, over, watch)).await
         };
         pin!(self.through(images, bytes, copy)).await?;
         self.now_in(images.to, to.as_str(), is_folder).await;
@@ -155,15 +153,15 @@ impl Worker<'_> {
         let has_begun = Cell::new(false);
         loop {
             let watch = Watch { stop: self.stop, each: &mut each, has_begun: &has_begun };
-            let end = self.with_both(images, async |from, to| {
+            let step = async |from: On<'_>, to: On<'_>| {
                 let (mut one, mut other) = (from.files(), to.files());
                 let between = match images.from == images.to {
                     true => Between::One(&mut one),
                     false => Between::Two { from: &mut one, to: &mut other },
                 };
                 job(between, watch).await
-            });
-            match end.await {
+            };
+            match apart(|| self.with_both(images, step)).await {
                 Ok(End::Whole) => return Ok(()),
                 Ok(End::Stopped) => return Err(Cut::Stopped),
                 Err(Error::Gone | Error::Changed) if has_begun.get() => self.wait_for_card().await?,
@@ -187,26 +185,6 @@ impl Worker<'_> {
         Ok(())
     }
 
-    async fn pack(&self, images: ImagesOf<'_>, from: &str, to: &str) -> Done {
-        // The head of each thing and what fills its last block, at most.
-        const MORE: u64 = 1024;
-        let (from, to) = (inside(images.from, from), inside(images.to, to));
-        let (from, to) = (from.as_str(), to.as_str());
-        let prepare = async |on: On<'_>, there: On<'_>| {
-            there.refuse_taken(&mut there.files(), to, &[]).await?;
-            let all = on.measure(&mut on.files(), from, &[]).await?;
-            let heads = (u64::from(all.files) + u64::from(all.folders) + 2) * MORE;
-            there.check_room(all.bytes.saturating_add(heads)).await?;
-            Ok::<_, Cut>(all)
-        };
-        let all = pin!(self.with_both(images, prepare)).await?;
-        let pack = async |between: Between<'_, '_>, watch: Watch<'_>| trash::pack(between, from, to, watch).await;
-        pin!(self.through(images, all.bytes, pack)).await?;
-        self.tell.fact(Found::Count(all.files)).await;
-        self.now_in(images.to, to, false).await;
-        Ok(())
-    }
-
     pub(crate) async fn now_in(&self, image: Option<&str>, path: &str, is_folder: bool) {
         let path = known(image, path).unwrap_or_default();
         self.tell.fact(Found::Now { path, is_folder, favorite: None }).await;
@@ -214,12 +192,6 @@ impl Worker<'_> {
 }
 
 impl On<'_> {
-    async fn restore(&self, id: u32) -> Done {
-        let trash::Back { path, is_folder, favorite } = trash::restore(&mut self.files(), id).await?;
-        self.tell.fact(Found::Now { path, is_folder, favorite }).await;
-        Ok(())
-    }
-
     /// The place that something gets when it wants this path. `itself` is the path that it has, in the same files.
     async fn place_for(
         &self,
@@ -242,7 +214,7 @@ impl On<'_> {
                     if itself.is_some_and(|itself| is_in(itself, to)) {
                         return Err(Error::Inside.into());
                     }
-                    over = Some(self.trash_for(files, to, parts).await?);
+                    over = Some(pin!(self.trash_for(files, to, parts)).await?);
                 }
             }
         }
@@ -263,10 +235,10 @@ impl On<'_> {
         let parts = parts_for(to, parts);
         let info = files.stat(Path::named(from)?).await?;
         if merges && info.is_folder && files.stat(Path::named(to)?).await.is_ok_and(|other| other.is_folder) {
-            let count = trash::merge(files, from, to).await?;
+            let count = pin!(trash::merge(files, from, to)).await?;
             // Nobody knows any more which ones got a number.
             if count == 0 {
-                self.takes_along(files, from, Some(to)).await;
+                pin!(self.takes_along(files, from, Some(to))).await;
             }
             self.tell.fact(Found::Count(count)).await;
             self.now(to, true).await;
@@ -275,11 +247,11 @@ impl On<'_> {
         // Only its capitals are other ones, so the name that is taken is its own.
         let place = match is_same(from, to) {
             true => Taking { to: Line::of(to), over: None },
-            false => self.place_for(files, Some(from), to, parts, on_taken).await?,
+            false => pin!(self.place_for(files, Some(from), to, parts, on_taken)).await?,
         };
         let (to, who) = (&place.to, who(permit));
-        trash::move_to(files, from, to.as_str(), parts, place.over(parts, &who, self.clock)).await?;
-        self.takes_along(files, from, Some(to.as_str())).await;
+        pin!(trash::move_to(files, from, to.as_str(), parts, place.over(parts, &who, self.clock))).await?;
+        pin!(self.takes_along(files, from, Some(to.as_str()))).await;
         self.now(to.as_str(), info.is_folder).await;
         Ok(())
     }

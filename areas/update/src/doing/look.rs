@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What only looks at the card, and the copy of the settings. It goes without a [`Workspace`](oxiflipper_update::Workspace).
+//! What only looks at the card. It goes without a [`Workspace`](oxiflipper_update::Workspace).
 
 use core::ops::ControlFlow;
 
@@ -11,40 +11,37 @@ use oxiflipper_packages::{
     Asker, OnCard, Place, Ports, Walk, beside, described, is_file, known_speed, last, news_in, news_of, pictures,
 };
 use oxiflipper_packs::{PictureReader, Size, Slides};
-use oxiflipper_ports::{Stop, machine::Chip};
+use oxiflipper_ports::{Stop, apart, machine::Chip};
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_storage::{Error, Info, Place as InFolder};
+use oxiflipper_storage::Error;
 use oxiflipper_ui::{Ending, Language, card_code};
 use oxiflipper_update::{Files as _, LAST};
 
-use super::{save, until};
+use super::until;
 use crate::work::{Found, ROWS, Work};
 
 pub async fn look(work: &Work, ports: Ports<'_>, asker: Asker<'_>, stop: &Stop, tell: &Tell<'_, Found>) -> Ending {
-    until(work, asker, stop, || begin(work, ports, tell)).await.map_or_else(|ending| ending, |()| Ending::Done)
+    apart(|| until(work, asker, stop, || begin(work, ports, tell)))
+        .await
+        .map_or_else(|ending| ending, |()| Ending::Done)
 }
 
 async fn begin(work: &Work, ports: Ports<'_>, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
     let card = &mut OnCard::new(ports.card, None);
     match work {
-        Work::Look => find(card, ports.machine.chip(), tell).await?,
+        Work::Look => apart(|| find(card, ports.machine.chip(), tell)).await?,
         Work::Describe { place } => {
-            let (package, _) = described(card, place, ports.machine.chip()).await.map_err(card_code)?;
+            let (package, _) = apart(|| described(card, place, ports.machine.chip())).await.map_err(card_code)?;
             tell.fact(Found::Package(package)).await;
         }
-        Work::News { place, language } => _ = news(card, place, *language, None, tell).await?,
+        Work::News { place, language } => _ = apart(|| news(card, place, *language, None, tell)).await?,
         Work::Last => {
-            if let Some(last) = last(card, ports.machine.chip()).await.map_err(card_code)? {
+            if let Some(last) = apart(|| last(card, ports.machine.chip())).await.map_err(card_code)? {
                 tell.fact(Found::Last(last)).await;
             }
         }
         Work::Page { place, is_first, at, language } => {
-            page(card, place, (*is_first, *at, *language), ports.machine.chip(), tell).await?;
-        }
-        Work::Backups => backups(card, tell).await?,
-        Work::Save { to } => {
-            let (place, bytes) = save(card, to.as_ref(), ports).await?;
-            tell.fact(Found::Saved { place, bytes }).await;
+            apart(|| page(card, place, (*is_first, *at, *language), ports.machine.chip(), tell)).await?;
         }
         _ => return Err(ProblemCode::Unsupported),
     }
@@ -61,7 +58,7 @@ async fn find(card: &mut OnCard<'_, '_>, chip: Chip, tell: &Tell<'_, Found>) -> 
     let mut walk = Walk::START;
     while let Some(place) = walk.next(card).await.map_err(card_code)? {
         let found = match place {
-            Some(place) => Found::Package(described(card, &place, chip).await.map_err(card_code)?.0),
+            Some(place) => Found::Package(apart(|| described(card, &place, chip)).await.map_err(card_code)?.0),
             None => Found::Unnamed,
         };
         tell.fact(found).await;
@@ -121,12 +118,13 @@ async fn page(
     chip: Chip,
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
-    let sentences = match news(card, place, language, Some(at), tell).await {
+    let sentences = match apart(|| news(card, place, language, Some(at), tell)).await {
         Err(ProblemCode::NotFound) => 0,
         sentences => sentences?,
     };
-    let slides = match pictures(card, place, is_first, chip).await.map_err(card_code)? {
-        Some(path) => picture(card, path.as_str(), at, tell).await?,
+    let path = apart(|| pictures(card, place, is_first, chip)).await.map_err(card_code)?;
+    let slides = match path {
+        Some(path) => apart(|| picture(card, path.as_str(), at, tell)).await?,
         None => 0,
     };
     if sentences.max(slides) == 0 {
@@ -192,28 +190,6 @@ fn whole_letters(bytes: &[u8]) -> (&str, usize) {
         None => end,
     };
     (core::str::from_utf8(&bytes[..end]).unwrap_or_default(), taken)
-}
-
-async fn backups(card: &mut OnCard<'_, '_>, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
-    let mut next = Some(InFolder::START);
-    while let Some(place) = next {
-        let mut found = None;
-        let mut each = |name: &str, info: Info| {
-            if found.is_some() {
-                return ControlFlow::Break(());
-            }
-            found = name.strip_suffix(".tar").filter(|_| !info.is_folder).and_then(Text::whole);
-            ControlFlow::Continue(())
-        };
-        next = match card.list("backup", place, &mut each).await {
-            Err(Error::NotFound) => None,
-            next => next.map_err(card_code)?,
-        };
-        if let Some(name) = found {
-            tell.fact(Found::Backup(name)).await;
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

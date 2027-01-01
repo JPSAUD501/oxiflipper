@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What makes something new on the card: an archive, an empty disk image, and what comes back from the trash.
+
+use core::pin::pin;
+
+use oxiflipper_trash::{self as trash, Between, Watch};
+use oxiflipper_ui::{Ending, Permit};
+
+use super::{Cut, Done, NOT_OURS, On, Worker, ending, inside, jobs::ImagesOf};
+use crate::work::{Found, Work};
+
+impl Worker<'_> {
+    /// Nothing of it is done without a permit.
+    pub async fn run_making(self, work: &Work, permit: Option<&Permit>) -> Ending {
+        let Some(_) = permit else { return ending(Err(NOT_OURS)) };
+        ending(match work {
+            Work::MakeImage { path, megabytes } => pin!(self.make_image(path.as_str(), *megabytes)).await,
+            Work::Restore { id } => pin!(self.outside().restore(*id)).await,
+            Work::Pack { from, to } => match self.images_of(from, to).await {
+                Ok(images) => images.blame(pin!(self.pack(images, from.as_str(), to.as_str())).await),
+                Err(cut) => Err(cut),
+            },
+            _ => Err(NOT_OURS),
+        })
+    }
+
+    async fn pack(&self, images: ImagesOf<'_>, from: &str, to: &str) -> Done {
+        // The head of each thing and what fills its last block, at most.
+        const MORE: u64 = 1024;
+        let (from, to) = (inside(images.from, from), inside(images.to, to));
+        let (from, to) = (from.as_str(), to.as_str());
+        let prepare = async |on: On<'_>, there: On<'_>| {
+            there.refuse_taken(&mut there.files(), to, &[]).await?;
+            let all = on.measure(&mut on.files(), from, &[]).await?;
+            let heads = (u64::from(all.files) + u64::from(all.folders) + 2) * MORE;
+            there.check_room(all.bytes.saturating_add(heads)).await?;
+            Ok::<_, Cut>(all)
+        };
+        let all = pin!(self.with_both(images, prepare)).await?;
+        let pack = async |between: Between<'_, '_>, watch: Watch<'_>| trash::pack(between, from, to, watch).await;
+        pin!(self.through(images, all.bytes, pack)).await?;
+        self.tell.fact(Found::Count(all.files)).await;
+        self.now_in(images.to, to, false).await;
+        Ok(())
+    }
+}
+
+impl On<'_> {
+    async fn restore(&self, id: u32) -> Done {
+        let trash::Back { path, is_folder, favorite } = trash::restore(&mut self.files(), id).await?;
+        self.tell.fact(Found::Now { path, is_folder, favorite }).await;
+        Ok(())
+    }
+}

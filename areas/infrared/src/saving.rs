@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The part that saves: what was learned, also some time ago, or what worked of a library, gets a name and is a remote.
+//! The parts that save: what was learned, also some time ago, or what worked of a library, gets a name and is a remote.
 
 use oxiflipper_design::{Action, Icon, Name, Touch, View, step};
 use oxiflipper_protocol::oxi::{ProblemCode, Request};
@@ -114,5 +114,44 @@ impl Scenes for Saving {
             (found, ..) => return area.finds_any(found),
         }
         Change::Stay.into()
+    }
+}
+
+/// Makes a remote of what worked of a library. It has the screens of [`Saving`], and only the work is another.
+pub(crate) struct Collecting;
+
+impl Scenes for Collecting {
+    const PART: u8 = 6;
+
+    fn open(_: &mut Infrared, _: At<'_>, _: &Options) -> Option<()> {
+        None
+    }
+
+    fn ask(area: &mut Infrared, request: &Request<'_>) -> Result<()> {
+        Saving::ask(area, request)
+    }
+
+    fn see(area: &Infrared, to: &mut Shown<'_>, sight: &See<'_>) {
+        Saving::see(area, to, sight);
+    }
+
+    fn arrow(area: &mut Infrared, touch: Touch, around: &mut Around<'_, '_, Options>) -> Step {
+        Saving::arrow(area, touch, around)
+    }
+
+    fn ok(area: &mut Infrared, around: &mut Around<'_, '_, Options>) -> Step {
+        Saving::ok(area, around)
+    }
+
+    fn types(area: &mut Infrared, touch: Touch, is_ok: bool, around: &Around<'_, '_, Options>) -> Option<Step> {
+        Saving::types(area, touch, is_ok, around)
+    }
+
+    fn wants(area: &Infrared) -> Option<Work> {
+        Saving::wants(area)
+    }
+
+    fn finds(area: &mut Infrared, found: Found, language: Language) -> Step {
+        Saving::finds(area, found, language)
     }
 }

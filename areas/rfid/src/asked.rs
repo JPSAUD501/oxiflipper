@@ -2,22 +2,19 @@
 
 //! What a paired program asks for, and what it gets. A write, a send or a read with no screen of the person's own runs
 //! on [`Screen::Running`], which shows that the device is acting; `ask` opens the area in the state that shows the one
-//! operation, so `work` begins it at once, and `gives` reads the result off that state once the work is over.
+//! operation, so `work` begins it at once, and `gives` reads the result off that state once the work is over. Which
+//! operations there are is with the part that does them.
 
 use oxiflipper_design::{Line, Text};
-use oxiflipper_protocol::oxi::{
-    JobFound, Operation, ProblemCode, Request, TagFactsResult, TagReadResult, TagReadTechnology, TagReadWay,
-    TagUseResult,
-};
-use oxiflipper_rfid::{Card as Badge, Demodulation, Protocol};
-use oxiflipper_tags::Hearing;
+use oxiflipper_protocol::oxi::{Operation, ProblemCode, Request, TagFactsResult, TagReadTechnology};
+use oxiflipper_rfid::{Card as Badge, Protocol};
 use oxiflipper_ui::{Area as _, Wrong};
 
 use crate::{
-    Done, Hand, InHand, Listen, Raw, Rfid, Saved, What, Work,
+    Rfid, Work,
     card::wrong,
     job::revision,
-    screen::{Place, Screen, Then},
+    screen::{Place, Screen},
 };
 
 impl Rfid {
@@ -33,15 +30,7 @@ impl Rfid {
     }
 
     /// Goes on with that card.
-    pub(crate) fn go_on_with(&mut self, request: &Request<'_>) -> Result<(), Wrong> {
-        let hand = self.hand.card().ok_or(ProblemCode::NotFound)?;
-        let work = match request {
-            Request::TagSave(save) => {
-                let by = Saved::Program { numbered: save.is_numbered };
-                Work::Save { name: stem_of(save.path)?, card: hand.card, password: hand.password, by }
-            }
-            _ => Work::Tell,
-        };
+    pub(crate) fn go_on_with(&mut self, work: Work) -> Result<(), Wrong> {
         if matches!(
             self.screen,
             Screen::Naming { .. }
@@ -54,60 +43,7 @@ impl Rfid {
         }
         self.way.cut(Place::is_of_thing);
         self.way.push(Place::Found(0));
-        (self.asked, self.screen) = (request.operation(), Screen::Running { work, done: false });
-        Ok(())
-    }
-
-    /// Puts the area in the state that shows the one operation, so [`work`](oxiflipper_ui::Area::work) begins it.
-    pub(crate) fn ask_reading(&mut self, request: &Request<'_>) -> Result<(), Wrong> {
-        match request {
-            // Another technology, or whichever is there, is for another area to answer.
-            Request::TagRead(read) if read.technology == TagReadTechnology::Rfid => {
-                self.listen = match read.way {
-                    TagReadWay::AnyWay => Listen::Turns,
-                    TagReadWay::Most => Listen::Only(Demodulation::Ask),
-                    TagReadWay::Indala => Listen::Only(Demodulation::Psk),
-                };
-                self.screen = Screen::Read { hearing: Hearing::Nothing };
-            }
-            Request::TagFacts(facts) => {
-                self.begin_file(card_path(facts.path)?, Screen::Opening { then: Then::Open });
-            }
-            Request::TagUse(use_it) => {
-                let (hand, what) = subject(use_it.path, use_it.kind, use_it.uid)?;
-                let work = Work::Use { what, seconds: use_it.seconds.into() };
-                self.hand = hand;
-                self.run(work);
-            }
-            // It means the last one that was read, and none is here.
-            Request::TagSave(save) if save.kind.is_empty() && save.uid.is_empty() => {
-                stem_of(save.path)?;
-                return Err(ProblemCode::NotFound.into());
-            }
-            Request::TagSave(save) => {
-                let card = card_of(save.kind, save.uid)?;
-                if !save.as_typed && wrong(&card).is_some() {
-                    return Err(Wrong::value("uid"));
-                }
-                let name = stem_of(save.path)?;
-                let by = Saved::Program { numbered: save.is_numbered };
-                let work = Work::Save { name, card, password: None, by };
-                self.hand = Hand::Card(InHand::new(card));
-                self.run(work);
-            }
-            Request::TagEdit(edit) => {
-                let path = card_path(edit.path)?;
-                // The number is the card's bytes. The memory of a 125 kHz card is its number, so there is no other part.
-                if !edit.contents.is_empty() {
-                    return Err(Wrong::value("contents"));
-                }
-                let number = Raw::new(edit.uid).filter(|_| !edit.uid.is_empty()).ok_or(Wrong::value("uid"))?;
-                let work = Work::Edit { path: path.clone(), revision: edit.revision, number, as_typed: edit.as_typed };
-                self.hand = Hand::File(path);
-                self.run(work);
-            }
-            _ => return Err(ProblemCode::Unsupported.into()),
-        }
+        self.run(work);
         Ok(())
     }
 
@@ -116,42 +52,13 @@ impl Rfid {
         self.screen = Screen::Running { work, done: false };
     }
 
-    /// What the last work gave, by the operation that was asked for.
-    pub(crate) fn gives(&self) -> JobFound<'_> {
-        match self.asked {
-            Some(Operation::TagRead) => self.read_result().map_or(JobFound::Unknown, JobFound::TagRead),
-            Some(Operation::TagFacts) => self.facts_result().map_or(JobFound::Unknown, JobFound::TagFacts),
-            Some(Operation::TagSave) => self.saved_facts().map_or(JobFound::Unknown, JobFound::TagSave),
-            Some(Operation::TagEdit) => self.facts_result().map_or(JobFound::Unknown, JobFound::TagEdit),
-            Some(Operation::TagUse) => {
-                let felt = if let Done::Used { felt } = self.done { felt } else { 0 };
-                JobFound::TagUse(TagUseResult { is_crowded: false, asked: felt })
-            }
-            _ => JobFound::Unknown,
-        }
+    /// Keeps the number of a card that was read, so an agent that asked `tag.read` gets its id.
+    pub(crate) fn remember_id(&mut self, card: &Badge) {
+        self.id = hex(card.data());
     }
 
-    fn read_result(&self) -> Option<TagReadResult<'_>> {
-        let card = &self.hand.card()?.card;
-        Some(TagReadResult {
-            technology: TagReadTechnology::Rfid,
-            kind: card.protocol().name(),
-            id: self.id.as_str(),
-            read: 1,
-            total: 1,
-            missing: &[],
-            is_wrong: wrong(card).is_some(),
-            count: 1,
-        })
-    }
-
-    /// The facts of a saved card, only once it is truly saved, so a save that was refused gives nothing.
-    fn saved_facts(&self) -> Option<TagFactsResult<'_>> {
-        self.hand.card().filter(|hand| hand.path.is_some())?;
-        self.facts_result()
-    }
-
-    fn facts_result(&self) -> Option<TagFactsResult<'_>> {
+    /// What one card is.
+    pub(crate) fn facts_result(&self) -> Option<TagFactsResult<'_>> {
         let hand = self.hand.card()?;
         let card = &hand.card;
         let (check, right_check) = match card.checks().checksum {
@@ -171,27 +78,12 @@ impl Rfid {
             ..TagFactsResult::default()
         })
     }
-
-    /// Keeps the number of a card that was read, so an agent that asked `tag.read` gets its id.
-    pub(crate) fn remember_id(&mut self, card: &Badge) {
-        self.id = hex(card.data());
-    }
 }
 
 /// The card of a kind and its bytes, or why it is not one.
 pub(crate) fn card_of(kind: &str, number: &[u8]) -> Result<Badge, Wrong> {
     let protocol = Protocol::named(kind).ok_or(ProblemCode::Unsupported)?;
     Badge::new(protocol, number).ok_or(Wrong::value("uid"))
-}
-
-/// What the device is to be for a reader: a saved file, or a card that was said by its kind and bytes.
-fn subject(path: &str, kind: &str, number: &[u8]) -> Result<(Hand, What), Wrong> {
-    if path.is_empty() {
-        let card = card_of(kind, number)?;
-        return Ok((Hand::Card(InHand::new(card)), What::Card(card)));
-    }
-    let path = card_path(path)?;
-    Ok((Hand::File(path.clone()), What::File(path)))
 }
 
 /// A path that this area opens. A file of another area is UNSUPPORTED, so the shell asks the next area; only a path that
@@ -201,16 +93,6 @@ pub(crate) fn card_path(path: &str) -> Result<Line, Wrong> {
         return Err(ProblemCode::Unsupported.into());
     }
     Line::whole(path).ok_or(Wrong::too_long("path"))
-}
-
-/// Where a program saves a card, without the ending.
-fn stem_of(path: &str) -> Result<Line, Wrong> {
-    let stem = path.strip_suffix(".rfid").ok_or(ProblemCode::Unsupported)?;
-    if !stem.starts_with("/ext/") {
-        return Err(Wrong::value("path"));
-    }
-    Line::whole(path).ok_or(Wrong::too_long("path"))?;
-    Ok(Line::of(stem))
 }
 
 /// "04A1B2C3" of some bytes.

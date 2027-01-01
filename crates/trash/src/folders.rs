@@ -45,7 +45,7 @@ pub fn family<'a>(path: &'a str, parts: &'a [&'a str]) -> impl Iterator<Item = O
         let whole = Line::from_format(format_args!("{stem}{other}"));
         (whole.as_str().len() == stem.len() + other.len()).then_some(whole)
     });
-    core::iter::once(Line::whole(path)).chain(beside)
+    core::iter::once_with(|| Line::whole(path)).chain(beside)
 }
 
 /// Whether something in the folder has this name, or that of another part of the same thing.

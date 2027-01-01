@@ -9,6 +9,7 @@ use crate::{
     frame::{Fit, Frame, HEIGHT, Ink, NamesRead, WIDTH},
     glide::Trail,
     keys::{Key, Turn},
+    lent::Lent,
     letters::{Weight, only_letters},
     list::{EARLY_LEFT, EARLY_RIGHT, TO_DOWN, TO_LEFT, TO_RIGHT, TO_UP},
     passage::Stage,
@@ -151,6 +152,7 @@ pub struct Canvas<'f> {
     is_again: bool,
     /// None for our own letters and icons.
     pub(crate) theme: Option<&'f Theme<'f>>,
+    pub(crate) lent: Option<&'static Lent>,
 }
 
 /// Which way dots go, as the person sees them.
@@ -182,7 +184,7 @@ impl<'f> Canvas<'f> {
         let top = Toward::of(turn);
         let (part, visible) = (top.whole(), top.whole());
         let (trail, is_again, theme) = (None, false, None);
-        Self { frame, held: turn, top, ink: Ink::Dark, moment, part, visible, trail, is_again, theme }
+        Self { frame, held: turn, top, ink: Ink::Dark, moment, part, visible, trail, is_again, theme, lent: Lent::HERE }
     }
 
     /// For a picture that shows how things get from where they were to where they are now.
@@ -214,7 +216,8 @@ impl<'f> Canvas<'f> {
     /// see [`Turn::upright`] for its keys.
     pub fn upright(&mut self) -> Canvas<'_> {
         let canvas = Canvas::new(self.frame, Turn::Portrait, self.moment);
-        Canvas { trail: self.trail.as_deref_mut(), is_again: self.is_again, theme: self.theme, ..canvas }
+        let trail = self.trail.as_deref_mut();
+        Canvas { trail, is_again: self.is_again, theme: self.theme, lent: self.lent, ..canvas }
     }
 
     pub(crate) fn trail(&mut self) -> Option<&mut Trail> {
@@ -250,7 +253,7 @@ impl<'f> Canvas<'f> {
     /// All of the display, as whoever turns it to have the keys on the right sees it, however it is held now. For a wide
     /// picture that would lose its dots in portrait. What a key means there is what was [pressed](Turn::pressed).
     pub fn landscape(&mut self) -> Canvas<'_> {
-        Canvas::new(self.frame, Turn::Landscape, self.moment)
+        Canvas { lent: self.lent, ..Canvas::new(self.frame, Turn::Landscape, self.moment) }
     }
 
     /// All of the display, as whoever holds it in landscape sees it, however it is held now. For a picture that is as wide
@@ -258,7 +261,8 @@ impl<'f> Canvas<'f> {
     pub fn sideways(&mut self) -> Canvas<'_> {
         let turn = if self.turn() == Turn::LeftHanded { Turn::LeftHanded } else { Turn::Landscape };
         let canvas = Canvas::new(self.frame, turn, self.moment);
-        Canvas { trail: self.trail.as_deref_mut(), is_again: self.is_again, theme: self.theme, ..canvas }
+        let trail = self.trail.as_deref_mut();
+        Canvas { trail, is_again: self.is_again, theme: self.theme, lent: self.lent, ..canvas }
     }
 
     pub const fn area(&self) -> Area {

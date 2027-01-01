@@ -6,7 +6,7 @@
 use core::pin::pin;
 
 use oxiflipper_archive::WINDOW;
-use oxiflipper_ports::Path;
+use oxiflipper_ports::{Path, apart};
 use oxiflipper_trash::{self as trash, Between, Watch};
 use oxiflipper_ui::{Ending, Permit};
 
@@ -15,7 +15,7 @@ use crate::work::{Found, Work};
 
 impl Worker<'_> {
     /// The work of the last part. The window is where a packed archive comes out, and it is lent for as long as this takes.
-    pub async fn run_unpacking(&self, work: &Work, permit: Option<&Permit>, window: &mut [u8; WINDOW]) -> Ending {
+    pub async fn run_unpacking(self, work: &Work, permit: Option<&Permit>, window: &mut [u8; WINDOW]) -> Ending {
         let (Work::Unpack { from, to }, Some(_)) = (work, permit) else { return ending(Err(NOT_OURS)) };
         let images = match self.images_of(from, to).await {
             Ok(images) => images,
@@ -28,18 +28,18 @@ impl Worker<'_> {
         let (from, to) = (inside(images.from, from), inside(images.to, to));
         let (from, to) = (from.as_str(), to.as_str());
         let prepare = async |on: On<'_>, there: On<'_>| {
-            there.refuse_taken(&mut there.files(), to, &[]).await?;
-            there.check_room(trash::unpacked_size(&mut on.files(), from).await?).await?;
+            pin!(there.refuse_taken(&mut there.files(), to, &[])).await?;
+            there.check_room(pin!(trash::unpacked_size(&mut on.files(), from)).await?).await?;
             Ok::<_, Cut>(on.files().stat(Path::named(from)?).await?.size)
         };
-        let size = pin!(self.with_both(images, prepare)).await?;
+        let size = apart(|| self.with_both(images, prepare)).await?;
         let mut count = 0;
         let unpack = async |between: Between<'_, '_>, watch: Watch<'_>| {
             let end;
-            (end, count) = trash::unpack(between, from, to, window, watch).await?;
+            (end, count) = pin!(trash::unpack(between, from, to, window, watch)).await?;
             Ok(end)
         };
-        pin!(self.through(images, size, unpack)).await?;
+        apart(|| self.through(images, size, unpack)).await?;
         self.tell.fact(Found::Count(count)).await;
         self.now_in(images.to, to, true).await;
         Ok(())

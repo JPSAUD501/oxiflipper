@@ -15,7 +15,7 @@ use core::{
 };
 
 use cortex_m::asm;
-use oxiflipper_firmware_modules::{Begun, Common, Head, Job, Listed as Part, Marked, Works};
+use oxiflipper_firmware_modules::{Begun, Head, Job, Listed as Part, Marked, Works};
 use oxiflipper_modules::{ALIGN, Bytes, Ground, Listed, Manifest, Refusal, read};
 use oxiflipper_ui::{Area, Ending, Gate};
 
@@ -55,8 +55,6 @@ pub struct Doing<'j> {
     _code: Loaded,
 }
 
-static COMMON: Common = Common::new(panicked);
-
 /// Where a part is in its block, which is where it starts, and what is behind it.
 fn layout(part: &Listed) -> Option<(Layout, usize)> {
     Layout::from_size_align(part.room(), ALIGN).and_then(|part| part.extend(Layout::new::<Kept>())).ok()
@@ -95,7 +93,7 @@ impl Ground for &'static Arena {
             kept
         };
         let loaded = Loaded { kept, _kept: PhantomData };
-        loaded.head().give(&COMMON);
+        loaded.head().tell_panics_to(panicked);
         loaded
     }
 

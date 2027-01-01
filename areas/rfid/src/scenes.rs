@@ -49,7 +49,7 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Rfid)) -> Option<()> {
         give(words, nothing(Screen::Read { hearing }));
     }
     give("", nothing(Screen::Ways { selected: 0 }));
-    give("chosen", Rfid { listen: crate::view::WAYS[1].1, ..nothing(Screen::Ways { selected: 2 }) });
+    give("chosen", Rfid { listen: crate::reading::WAYS[1].1, ..nothing(Screen::Ways { selected: 2 }) });
     give("", read(Screen::At(Place::Found(0))));
     give("use", saved(Screen::At(Place::Found(1))));
     give("animal", of(pet.clone(), Screen::At(Place::Found(2))));

@@ -4,8 +4,7 @@
 
 use core::{ops::ControlFlow, pin::pin};
 
-use oxiflipper_app::Tell;
-use oxiflipper_design::{Line, Text};
+use oxiflipper_design::Line;
 use oxiflipper_hash::Md5;
 use oxiflipper_ports::{Files, Path};
 use oxiflipper_storage::Error;
@@ -17,7 +16,7 @@ use crate::{
     CARD,
     names::has,
     rows::{MOST, Row},
-    work::{ANSWER, About, Found, Held, PIECE, Size, WORD, Work, told},
+    work::{Found, Held, PIECE, Work},
 };
 
 /// Where things are saved, so a search looks there first.
@@ -28,16 +27,14 @@ const OURS: [&str; 2] = ["/ext/oxiflipper", "/ext/asset_packs"];
 
 impl Worker<'_> {
     /// The works of the first part. None of them changes anything.
-    pub async fn look(&self, work: &Work, held: &mut Held) -> Ending {
+    pub async fn look(self, work: &Work, held: &mut Held) -> Ending {
         ending(pin!(self.begin_to_look(work, held)).await)
     }
 
     async fn begin_to_look(&self, work: &Work, held: &mut Held) -> Done {
         let found;
         let image = match work {
-            Work::List { folder: path, .. }
-            | Work::Find { folder: path, .. }
-            | Work::Answer { about: About::Find { folder: path, .. } | About::Tree { folder: path, .. }, .. } => {
+            Work::List { folder: path, .. } | Work::Find { folder: path, .. } => {
                 self.image_of(path.as_str(), true).await?
             }
             Work::FoundAgain => {
@@ -62,7 +59,6 @@ impl On<'_> {
                 self.find(files, word.as_str(), inside(folder).as_str(), *hidden, held).await
             }
             Work::FoundAgain => self.find_again(files, held).await,
-            Work::Answer { about, from } => self.answer(files, about, *from).await,
             Work::Read { path, from, length } => self.read(files, inside(path).as_str(), *from, *length).await,
             Work::Details { path, id } => self.details(files, inside(path).as_str(), *id).await,
             _ => Err(NOT_OURS),
@@ -70,7 +66,7 @@ impl On<'_> {
     }
 
     /// Gives the numbers of what is in the trash, the last one first, after this many, until `each` breaks.
-    async fn each_in_trash(
+    pub(super) async fn each_in_trash(
         &self,
         files: &mut Files<'_>,
         after: usize,
@@ -170,46 +166,6 @@ impl On<'_> {
         Ok(())
     }
 
-    async fn answer(&self, files: &mut Files<'_>, about: &About, from: u32) -> Done {
-        let mut rows = Rows { tell: self.tell, from, used: 0, seen: 0 };
-        let (folder, word, depth): (_, Text<WORD>, _) = match about {
-            About::Find { word, folder } => (folder, word.clone(), 0),
-            About::Tree { folder, depth } => (folder, Text::default(), *depth),
-            About::Trash => {
-                let each = async |files: &mut Files<'_>, id| {
-                    let kept = match trash::read(files, id).await {
-                        Err(error @ Error::Gone) => return Err(error.into()),
-                        Err(_) => return Ok(ControlFlow::Continue(())),
-                        Ok(kept) => kept,
-                    };
-                    let size = kept.bytes.map_or(Size::Unknown, Size::Bytes);
-                    Ok(rows.give(was_at(&kept), kept.when, size, id).await)
-                };
-                return self.each_in_trash(files, 0, each).await;
-            }
-        };
-        let folder = self.inside(folder.as_str());
-        let mut walk = Walk::new(folder.clone());
-        while let Some(seen) = walk.next(files).await? {
-            let (Seen::File(info) | Seen::Folder(info)) = seen else { continue };
-            let path = Line::of(walk.path());
-            let rest = path.as_str().strip_prefix(folder.as_str()).unwrap_or_default();
-            let is_trash = self.image.is_none() && path.as_str() == trash::FOLDER;
-            if is_trash || depth > 0 && rest.matches('/').count() >= depth as usize {
-                walk.skip();
-            }
-            if is_trash || !has(split(path.as_str()).1, word.as_str()) {
-                continue;
-            }
-            let Some(path) = self.known(path.as_str()) else { continue };
-            let size = if info.is_folder { Size::Folder } else { Size::Bytes(info.size) };
-            if rows.give(path, Some(info.modified), size, 0).await.is_break() {
-                break;
-            }
-        }
-        Ok(())
-    }
-
     async fn read(&self, files: &mut Files<'_>, path: &str, from: u32, length: u32) -> Done {
         let mut file = files.open(Path::named(path)?).await?;
         self.tell.fact(Found::Length(file.size().min(u32::MAX.into()) as u32)).await;
@@ -272,40 +228,8 @@ impl On<'_> {
     }
 }
 
-/// The rows of one answer to a program.
-struct Rows<'a> {
-    tell: &'a Tell<'a, Found>,
-    /// How many it has already.
-    from: u32,
-    used: usize,
-    seen: u32,
-}
-
-impl Rows<'_> {
-    /// Breaks when there is no room for it. The program hears where to go on.
-    async fn give(
-        &mut self,
-        path: Line,
-        when: Option<oxiflipper_storage::Stamp>,
-        size: Size,
-        id: u32,
-    ) -> ControlFlow<()> {
-        self.seen += 1;
-        if self.seen <= self.from {
-            return ControlFlow::Continue(());
-        }
-        self.used += told(path.as_str(), when, size, id).as_str().len() + 1;
-        if self.used > ANSWER {
-            self.tell.fact(Found::Next(self.seen - 1)).await;
-            return ControlFlow::Break(());
-        }
-        self.tell.fact(Found::Told { path, when, size, id }).await;
-        ControlFlow::Continue(())
-    }
-}
-
 /// The path that a thing in the trash had, or its name when nobody knows.
-fn was_at(kept: &Kept) -> Line {
+pub(super) fn was_at(kept: &Kept) -> Line {
     let path = kept.was_in.as_ref().and_then(|folder| trash::join(folder.as_str(), kept.name.as_str()));
     path.unwrap_or_else(|| kept.name.clone())
 }

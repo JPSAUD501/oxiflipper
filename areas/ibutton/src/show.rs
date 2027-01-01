@@ -277,7 +277,7 @@ impl Ibutton {
             | Screen::Copying
             | Screen::Filling { .. }
             | Screen::Stopped { .. }
-            | Screen::Ended { .. } => self.show_copying(to, sight),
+            | Screen::Ended { .. } => {}
         }
     }
 

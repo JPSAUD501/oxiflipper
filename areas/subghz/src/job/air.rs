@@ -10,7 +10,7 @@ use oxiflipper_ports::codes::{
     Selection, Settings, SettingsReader, Signal, Strength,
 };
 use oxiflipper_ports::{
-    Clock, Files, Gps, Heard, Listening as Ears, Meter, Permit, Radio, Saving, Stop, Tuning, Untuned, Used,
+    Clock, Files, Gps, Heard, Listening as Ears, Meter, Permit, Radio, Saving, Stop, Tuning, Untuned, Used, apart,
 };
 use oxiflipper_signal::{Level, Pulse, Source as _};
 use oxiflipper_storage::{Error, File};
@@ -784,9 +784,9 @@ pub async fn catch_to<'f>(
     // Nobody presses a key again because of a name.
     let to = card::is_free(path, files).await?;
     let again = ears.again();
-    let at =
-        listen::<false>(how, files, clock, radio, gps, cipher, codes, ears, held, tell).await?.ok_or(Trouble::Gone)?;
-    card::open_heard(at, files, cipher, codes, again, held, tell).await?;
+    let heard = apart(|| listen::<false>(how, files, clock, radio, gps, cipher, codes, ears, held, tell)).await?;
+    let at = heard.ok_or(Trouble::Gone)?;
+    apart(|| card::open_heard(at, files, cipher, codes, again, held, tell)).await?;
     let (kept, tuned, _) = held.get(at, again).ok_or(Trouble::Gone)?;
     Ok(card::write(files, to, &kept, &tuned).await?)
 }

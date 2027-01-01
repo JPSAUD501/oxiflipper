@@ -41,13 +41,18 @@ pub const PLANNED: &[(&str, Kind)] = &[
     ("diagnostics", Kind::Any),
     ("diagnostics-reach", Kind::Any),
     ("files", Kind::Any),
+    ("files-answer", Kind::Any),
+    ("files-delete", Kind::Errand),
     ("files-errands", Kind::Errand),
     ("files-jobs", Kind::Any),
+    ("files-make", Kind::Any),
     ("files-unpack", Kind::Any),
     ("find", Kind::Any),
     ("ibutton", Kind::Any),
+    ("ibutton-copy", Kind::Any),
     ("infrared", Kind::Any),
     ("infrared-agent", Kind::Any),
+    ("infrared-collect", Kind::Any),
     ("infrared-edit", Kind::Any),
     ("infrared-learn", Kind::Any),
     ("infrared-save", Kind::Any),
@@ -93,7 +98,10 @@ pub const PLANNED: &[(&str, Kind)] = &[
     ("pins-wired", Kind::Any),
     ("rfid", Kind::Hears125),
     ("rfid-copy", Kind::Hears125),
-    ("rfid-tools", Kind::Hears125),
+    ("rfid-keep", Kind::Any),
+    ("rfid-record", Kind::Hears125),
+    ("rfid-type", Kind::Any),
+    ("rfid-unlock", Kind::Hears125),
     ("scripts", Kind::Any),
     ("scripts-running", Kind::BesideScript),
     ("subghz", Kind::Any),
@@ -128,19 +136,11 @@ pub const PLANNED: &[(&str, Kind)] = &[
     ("subghz-teach", Kind::Any),
     ("subghz-trouble", Kind::Any),
     ("update", Kind::Any),
+    ("update-backup", Kind::Any),
     ("update-install", Kind::Any),
     ("update-repair", Kind::Any),
-    ("update-restore", Kind::Any),
 ];
 
 pub fn kind_of(name: &str) -> Kind {
     PLANNED.iter().find(|(planned, _)| *planned == name).map_or(Kind::Any, |(_, kind)| *kind)
-}
-
-/// The parts that are larger than that and still have to be cut. The device says that there is no room for one of them.
-/// Whoever cuts one takes its name out.
-const TO_BE_CUT: &[&str] = &["files-errands", "files-jobs", "rfid", "rfid-copy", "rfid-tools"];
-
-pub fn is_to_be_cut(name: &str) -> bool {
-    TO_BE_CUT.contains(&name)
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What a paired program asks of this part, and what it gets: a recording, and the table of kinds.
+//! What a paired program asks of this part, and what it gets: a recording, and what is in one.
 
 use oxiflipper_design::Line;
 use oxiflipper_protocol::oxi::{
@@ -9,13 +9,10 @@ use oxiflipper_protocol::oxi::{
 use oxiflipper_rfid::Card as Badge;
 use oxiflipper_ui::Wrong;
 
-use crate::{
-    Done, Half, Recording, Rfid, Stem, Ways, Work, kinds,
-    screen::{Hand, Screen},
-};
+use crate::{Done, Half, Recording, Rfid, Stem, Ways, Work, screen::Hand};
 
 impl Rfid {
-    pub(super) fn ask_tools(&mut self, request: &Request<'_>) -> Result<(), Wrong> {
+    pub(super) fn ask_recording(&mut self, request: &Request<'_>) -> Result<(), Wrong> {
         match request {
             Request::RfidRecord(record) => {
                 let stem = recording_stem(record.path)?.map_or(Stem::New(self.names), Stem::Given);
@@ -39,13 +36,12 @@ impl Rfid {
                 self.hand = Hand::Recording(recording);
                 self.run(work);
             }
-            Request::RfidKinds(kinds) => self.screen = Screen::Kinds { from: kinds.from, is_over: false },
             _ => return Err(ProblemCode::Unsupported.into()),
         }
         Ok(())
     }
 
-    pub(super) fn gives_tools(&self) -> JobFound<'_> {
+    pub(super) fn gives_recording(&self) -> JobFound<'_> {
         match self.asked {
             Some(Operation::RfidRecord) => JobFound::RfidRecord(self.record_result()),
             Some(Operation::RfidSend) => {
@@ -54,10 +50,6 @@ impl Rfid {
                 JobFound::RfidSend(RfidSendResult { played, holes })
             }
             Some(Operation::RfidAnalyze) => JobFound::RfidAnalyze(self.analyze_result()),
-            Some(Operation::RfidKinds) => match self.screen {
-                Screen::Kinds { from, .. } => JobFound::RfidKinds(kinds::page(from)),
-                _ => JobFound::Unknown,
-            },
             _ => JobFound::Unknown,
         }
     }

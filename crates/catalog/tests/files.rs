@@ -25,7 +25,7 @@ use oxiflipper_protocol::oxi::{
     Effect, FileCopy, FileDelete, FileMove, JobFound, OnTaken, ProblemCode, Request, ScreenContent, ScreenRow,
 };
 use oxiflipper_storage::{BLOCK, Block, Blocks, Fault, Storage};
-use oxiflipper_ui::{App as _, Arrow, Ending, Language, Order, Permit, SdCard, Target, Told, Waited};
+use oxiflipper_ui::{App as _, Arrow, Ending, Language, Order, SdCard, Target, Told, Waited};
 
 use crate::device;
 
@@ -70,22 +70,6 @@ impl Desks {
     async fn serve_image(&self, clock: &Clock) -> Infallible {
         let storage = RefCell::new(Storage::new(self.images.blocks(&self.of_image)));
         serve(async || storage.borrow_mut(), &[self.images.desk()], Box::leak(Box::default()), clock).await
-    }
-}
-
-/// Each part does its own works, and refuses any other.
-async fn does(
-    part: u8,
-    worker: &Worker<'_>,
-    work: &area::Work,
-    held: &mut area::Held,
-    permit: Option<&Permit>,
-) -> Ending {
-    match part {
-        0 => worker.look(work, held).await,
-        1 => worker.run_errand(work, held, permit).await,
-        2 => worker.run_job(work, permit).await,
-        _ => worker.run_unpacking(work, permit, &mut Box::new([0; WINDOW])).await,
     }
 }
 
@@ -174,7 +158,8 @@ impl World {
                 let tell = running.tell();
                 let Desks { card, images, .. } = &desks;
                 let worker = Worker { card, images: Some(images), clock, stop: running.stop(), tell: &tell };
-                ending.set(running.run(clock, || does(part, &worker, work, held, order.permit.as_ref())).await);
+                let (permit, window) = (order.permit.as_ref(), &mut [0; WINDOW]);
+                ending.set(running.run(clock, || worker.run(part, work, held, permit, Some(window))).await);
             });
             tasks.add(async {
                 loop {
@@ -758,7 +743,8 @@ fn copy_with_the_card_out(files: &[(&str, &[u8])], to: &str) -> Port {
         let Desks { card, images, .. } = &desks;
         let worker = Worker { card, images: Some(images), clock, stop: running.stop(), tell: &tell };
         let mut held = area::Held::default();
-        ending.set(running.run(clock, || does(part, &worker, work, &mut held, order.permit.as_ref())).await);
+        let (permit, window) = (order.permit.as_ref(), &mut [0; WINDOW]);
+        ending.set(running.run(clock, || worker.run(part, work, &mut held, permit, Some(window))).await);
     });
     tasks.add(async {
         loop {

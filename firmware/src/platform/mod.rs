@@ -14,7 +14,6 @@ pub mod comfort;
 pub mod condition;
 #[expect(dead_code, reason = "whoever starts the tasks does not run it yet")]
 pub mod console;
-#[expect(dead_code, reason = "nothing opens an app yet")]
 pub mod drivers;
 pub mod ending;
 #[expect(dead_code, reason = "nobody opens home yet")]

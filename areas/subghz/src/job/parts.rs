@@ -5,7 +5,7 @@
 //! keeps the code of every `await` that is written in it.
 
 use oxiflipper_app::Tell;
-use oxiflipper_ports::{Permit, Stop};
+use oxiflipper_ports::{Permit, Stop, apart};
 use oxiflipper_protocol::oxi::ProblemCode;
 
 use super::{Doing, Tools};
@@ -27,7 +27,7 @@ macro_rules! works {
         ) -> Result<(), ProblemCode> {
             let mut $on = Doing { tools, held, stop, tell };
             let done = match work {
-                $($work => $does.await,)+
+                $($work => apart(|| $does).await,)+
                 _ => return Err(ProblemCode::Unsupported),
             };
             match done {

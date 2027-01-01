@@ -16,8 +16,8 @@ use oxiflipper_ports::Stop;
 use oxiflipper_ui::{Area, Ending, Gate, Gated, Permit};
 
 use crate::{
-    common::{Common, GIVEN, Given},
     marked::Marked,
+    panic::{PANICS, Panicked, Panics},
 };
 
 /// An area whose code is on the card.
@@ -61,7 +61,7 @@ pub struct Head {
     /// the first one.
     size: usize,
     align: usize,
-    common: &'static Given,
+    panics: &'static Panics,
     gate: &'static dyn Gate<Marked>,
     /// It is a `Begin<A>`.
     begin: *const (),
@@ -80,15 +80,15 @@ impl Head {
         Self {
             size: room.size(),
             align: room.align(),
-            common: &GIVEN,
+            panics: &PANICS,
             gate: Gated::<A, oxiflipper_ui::Part<NUMBER>>::PART,
             begin: begin::<A, NUMBER> as Begin<A> as *const (),
         }
     }
 
     /// Before anything of the part runs.
-    pub fn give(&self, common: &'static Common) {
-        self.common.set(common);
+    pub fn tell_panics_to(&self, whom: Panicked) {
+        self.panics.tell(whom);
     }
 
     /// The memory that a work of this part needs, whichever it is.

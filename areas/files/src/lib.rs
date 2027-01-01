@@ -26,7 +26,9 @@ use oxiflipper_ui::{
     words::{card, common},
 };
 
+mod answers;
 mod browser;
+mod deleting;
 mod disks;
 mod errands;
 mod follow;
@@ -43,6 +45,8 @@ mod show;
 mod work;
 mod worker;
 
+use answers::Answers;
+use deleting::Deleting;
 pub use disks::Lends;
 use errands::Errands;
 use job::{Job, Now, State, Task};
@@ -57,7 +61,7 @@ pub use rows::From;
 use rows::Row;
 use work::{ANSWER, Parts, WORD};
 pub use work::{About, Found, Held, Show, Size, Work};
-pub use worker::Worker;
+pub use worker::{Worker, needs_window};
 
 const FILES: Both = Both("Files", "Arquivos");
 const LIST: Both = Both("All files", "Ver tudo");
@@ -70,6 +74,9 @@ const ERRANDS: u8 = 1;
 const JOBS: u8 = 2;
 /// Apart from the other long jobs, because a packed archive needs 32 KB of memory beside the code.
 const UNPACKING: u8 = 3;
+const DELETING: u8 = 4;
+const MAKING: u8 = 5;
+const ANSWERS: u8 = 6;
 
 type Us<'a, 'b> = Around<'a, 'b, Options>;
 
@@ -829,34 +836,16 @@ fn is_whole(path: &str) -> Option<&str> {
 }
 
 impl Files {
-    /// What a program wants to know, or lent.
-    fn tells(&mut self, request: &Request<'_>, around: &mut Us<'_, '_>) -> Result<(), Wrong> {
-        let (about, from) = match request {
-            Request::FileFind(request) => {
-                let folder = on_card("folder", if request.folder.is_empty() { CARD } else { request.folder })?;
-                let word = Text::whole(request.text).filter(|word| !word.as_str().is_empty());
-                (About::Find { word: word.ok_or(Wrong::value("text"))?, folder }, request.from)
-            }
-            Request::FileTree(request) => {
-                (About::Tree { folder: on_card("folder", request.folder)?, depth: request.depth }, request.from)
-            }
-            Request::TrashList(request) => (About::Trash, request.from),
-            Request::DiskLend(request) => {
-                let path = disks::path_of(request.path)?;
-                if around.is_on(Beside::Disk) || around.is_at_work(Beside::Disk) {
-                    return Err(ProblemCode::Busy.into());
-                }
-                self.is_about(path.as_str());
-                (self.why, self.begin) = (Why::Program, Begin::Item);
-                self.screen = Screen::Lend { lent: Lent::new(path, request.read_only), how: How::Here };
-                return Ok(());
-            }
-            _ => return Err(ProblemCode::Unsupported.into()),
-        };
-        self.follow(around);
-        self.is_about(CARD);
+    /// What a program lends.
+    fn lends(&mut self, request: &Request<'_>, around: &mut Us<'_, '_>) -> Result<(), Wrong> {
+        let Request::DiskLend(request) = request else { return Err(ProblemCode::Unsupported.into()) };
+        let path = disks::path_of(request.path)?;
+        if around.is_on(Beside::Disk) || around.is_at_work(Beside::Disk) {
+            return Err(ProblemCode::Busy.into());
+        }
+        self.is_about(path.as_str());
         (self.why, self.begin) = (Why::Program, Begin::Item);
-        self.screen = Screen::Answer { about, from, rows: Text::default(), next: 0, is_over: false };
+        self.screen = Screen::Lend { lent: Lent::new(path, request.read_only), how: How::Here };
         Ok(())
     }
 }
@@ -890,20 +879,23 @@ impl Area for Files {
         ],
         guests: &[&lent::NOTICE],
     };
-    const PARTS: u8 = 4;
+    const PARTS: u8 = 7;
     const LEADS: &'static [(Lead, u8)] = &[
         (Lead::Errand(ErrandKind::Details), BROWSER),
         (Lead::Errand(ErrandKind::Pick), ERRANDS),
-        (Lead::Errand(ErrandKind::Delete), ERRANDS),
+        (Lead::Errand(ErrandKind::Delete), DELETING),
         (Lead::Errand(ErrandKind::Name), ERRANDS),
         (Lead::Errand(ErrandKind::Place), ERRANDS),
-        (Lead::Operation(Operation::FileDelete), ERRANDS),
-        (Lead::Operation(Operation::TrashEmpty), ERRANDS),
+        (Lead::Operation(Operation::FileFind), ANSWERS),
+        (Lead::Operation(Operation::FileTree), ANSWERS),
+        (Lead::Operation(Operation::TrashList), ANSWERS),
+        (Lead::Operation(Operation::FileDelete), DELETING),
+        (Lead::Operation(Operation::TrashEmpty), DELETING),
         (Lead::Operation(Operation::FileCopy), JOBS),
         (Lead::Operation(Operation::FileMove), JOBS),
-        (Lead::Operation(Operation::FilePack), JOBS),
-        (Lead::Operation(Operation::TrashRestore), JOBS),
-        (Lead::Operation(Operation::DiskMake), JOBS),
+        (Lead::Operation(Operation::FilePack), MAKING),
+        (Lead::Operation(Operation::TrashRestore), MAKING),
+        (Lead::Operation(Operation::DiskMake), MAKING),
         (Lead::Operation(Operation::FileUnpack), UNPACKING),
     ];
     type Options = Options;
@@ -913,14 +905,16 @@ impl Area for Files {
 
     fn part(&self) -> u8 {
         match &self.screen {
+            Screen::Weighing | Screen::Question { .. } | Screen::Note(Note::NotRead(_, Reads::ForQuestion), _) => {
+                DELETING
+            }
+            Screen::Answer { .. } | Screen::Note(Note::NotRead(_, Reads::ForProgram), _) => ANSWERS,
             Screen::List(List { kind: Kind::Pick | Kind::Place(_), .. })
             | Screen::Typing {
                 naming: Naming::Rename | Naming::NewFolder(_) | Naming::New(_) | Naming::NewDisk { .. },
                 ..
             }
             | Screen::Ending { .. }
-            | Screen::Weighing
-            | Screen::Question { .. }
             | Screen::Note(Note::NotSaved(..), _)
             | Screen::Note(_, After::Place(_) | After::Out(_)) => ERRANDS,
             Screen::Note(..) if matches!(self.why, Why::Pick(_) | Why::Errand { .. }) => ERRANDS,
@@ -928,14 +922,10 @@ impl Area for Files {
                 Task::Unpack => UNPACKING,
                 // A program can ask for more than another name.
                 Task::Move { .. } if matches!(self.why, Why::Program) => JOBS,
-                Task::Copy
-                | Task::Move { is_copy: true, .. }
-                | Task::Pack
-                | Task::MakeDisk { .. }
-                | Task::Restore(_) => JOBS,
-                Task::Move { .. } | Task::Rename | Task::ToTrash | Task::Delete | Task::Remove(_) | Task::Empty => {
-                    ERRANDS
-                }
+                Task::Copy | Task::Move { is_copy: true, .. } => JOBS,
+                Task::Pack | Task::MakeDisk { .. } | Task::Restore(_) => MAKING,
+                Task::Move { .. } | Task::Rename => ERRANDS,
+                Task::ToTrash | Task::Delete | Task::Remove(_) | Task::Empty => DELETING,
             },
             Screen::List(_)
             | Screen::Typing { .. }
@@ -946,8 +936,7 @@ impl Area for Files {
             | Screen::Sizes { .. }
             | Screen::Lent
             | Screen::Lend { .. }
-            | Screen::Note(..)
-            | Screen::Answer { .. } => BROWSER,
+            | Screen::Note(..) => BROWSER,
         }
     }
 
@@ -956,6 +945,8 @@ impl Area for Files {
         match part {
             BROWSER => &Whole,
             ERRANDS => &Errands,
+            DELETING => &Deleting,
+            ANSWERS => &Answers,
             _ => &Jobs,
         }
     }
@@ -1052,7 +1043,6 @@ impl Area for Files {
             Screen::Lent => self.touch_lent(is_ok, is_back, around),
             Screen::Lend { .. } if is_back => Step::Leave,
             Screen::Options { .. } if is_back && self.begin == Begin::Options => Step::Leave,
-            Screen::Answer { .. } if is_back => Step::Leave,
             _ if is_back => self.back_to_menu(),
             // What came up with a key goes with it.
             _ if !is_ok && !matches!(touch, Touch::Press(_) | Touch::Repeat(_)) => Change::Stay.into(),
@@ -1132,9 +1122,6 @@ impl Area for Files {
                 Some(Work::Details { path: self.path.clone(), id })
             }
             Screen::Lend { lent, how: How::Here } if lent.over().is_none() => Some(lent.work()),
-            Screen::Answer { about, from, is_over: false, .. } => {
-                Some(Work::Answer { about: about.clone(), from: *from })
-            }
             _ => None,
         }
     }
@@ -1150,7 +1137,6 @@ impl Area for Files {
                 (known.info, known.md5, known.measured, known.kept) = (None, None, None, None);
             }
             (Screen::Lend { lent, .. }, _) => lent.begin(),
-            (Screen::Answer { rows, next, .. }, _) => (*rows, *next) = (Text::default(), 0),
             _ => {}
         }
     }
@@ -1230,22 +1216,6 @@ impl Area for Files {
                     known.end = Some(ending);
                 }
                 Change::Stay.into()
-            }
-            (Screen::Answer { rows, .. }, Told::Found(Found::Told { path, when, size, id })) => {
-                let line = if rows.as_str().is_empty() { "" } else { "\n" };
-                let _ = write!(rows, "{line}{}", work::told(path.as_str(), when, size, id).as_str());
-                Change::Progress.into()
-            }
-            (Screen::Answer { next, .. }, Told::Found(Found::Next(from))) => {
-                *next = from;
-                Change::Stay.into()
-            }
-            (Screen::Answer { is_over, .. }, Told::Over(Ending::Done)) => {
-                *is_over = true;
-                Change::Opened.into()
-            }
-            (Screen::Answer { .. }, Told::Over(Ending::Failed(code))) => {
-                self.fail(code, Note::NotRead(code, Reads::ForProgram), After::Leave)
             }
             _ => Change::Stay.into(),
         }
@@ -1335,20 +1305,13 @@ impl Area for Files {
     }
 
     fn ask(&mut self, request: &Request<'_>, around: &mut Us<'_, '_>) -> Result<(), ProblemCode> {
-        self.tells(request, around).map_err(|wrong| around.refuses(wrong))
+        self.lends(request, around).map_err(|wrong| around.refuses(wrong))
     }
 
     fn found(&self) -> JobFound<'_> {
-        let (about, rows, next) = match &self.screen {
-            Screen::Answer { about, rows, next, .. } => (about, rows, next),
-            Screen::Lend { lent, .. } => return JobFound::DiskLend(lent.result()),
-            _ => return JobFound::Unknown,
-        };
-        let rows = FileRows { rows: rows.as_str(), next: *next };
-        match about {
-            About::Find { .. } => JobFound::FileFind(rows),
-            About::Tree { .. } => JobFound::FileTree(rows),
-            About::Trash => JobFound::TrashList(rows),
+        match &self.screen {
+            Screen::Lend { lent, .. } => JobFound::DiskLend(lent.result()),
+            _ => JobFound::Unknown,
         }
     }
 

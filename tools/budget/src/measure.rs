@@ -114,7 +114,8 @@ impl Layers {
 pub struct Ways {
     /// None for a program that does not say what is over when its tasks run, as an example does not.
     pub stack: Option<Depth>,
-    pub room: u64,
+    /// None for a part, which is on the stack of the firmware.
+    pub room: Option<u64>,
     pub groups: Vec<(&'static str, Vec<Way>)>,
 }
 
@@ -153,14 +154,13 @@ impl Programs {
 }
 
 impl Ways {
-    /// Of the firmware, or of another program for the chip that is there already.
+    /// Of the firmware, or of another program for the chip that is there already, such as a part in `target/modules/at-0`.
     pub fn of(other: Option<&Path>) -> Result<Self, Box<dyn Error>> {
         let root = Workspace::find()?.root;
         let program = match other {
             Some(file) => Program::read(&fs::read(file)?, &root)?,
             None => Programs::build()?.firmware()?,
         };
-        let stacks = Stacks::of(&program)?;
         let all = |stack: &Stack, addresses: &[u64]| {
             let ways = addresses.iter().take(DEEPEST).map(|address| Way {
                 bytes: stack.from(*address).bytes,
@@ -168,9 +168,18 @@ impl Ways {
             });
             ways.collect()
         };
+        if program.free.is_none() {
+            let stack = Stack::of(&program, is_panic);
+            // The firmware calls a part through a pointer.
+            let mut doors: Vec<u64> = program.functions.iter().map(|function| function.address).collect();
+            doors.retain(|address| !stack.is_called(*address));
+            doors.sort_by_key(|address| Reverse(stack.from(*address).bytes));
+            return Ok(Self { stack: None, room: None, groups: vec![("Into the part", all(&stack, &doors))] });
+        }
+        let stacks = Stacks::of(&program)?;
         Ok(Self {
             stack: has_start(&program).then(|| stacks.layers(&program).all()),
-            room: room(&program)?,
+            room: Some(room(&program)?),
             groups: vec![
                 ("Before any task runs", all(&stacks.starting, &[stacks.main])),
                 ("The same without interrupts", all(&stacks.alone, &[stacks.main])),

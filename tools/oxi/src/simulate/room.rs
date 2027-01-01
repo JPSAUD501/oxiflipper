@@ -239,14 +239,10 @@ impl<'b> Room<'b> {
             (Work::Files(work), Some(Held::Files(held))) => {
                 let tell = &running.tell();
                 let worker = files::Worker { card: desk, images: Some(&self.images), clock, stop, tell };
-                match part {
-                    _ if matches!(work, files::Work::Lend { .. }) => {
-                        files::Lends { clock, stop, tell, disk: &self.disk }.run(work, permit).await
-                    }
-                    0 => worker.look(work, held).await,
-                    1 => worker.run_errand(work, held, permit).await,
-                    2 => worker.run_job(work, permit).await,
-                    _ => worker.run_unpacking(work, permit, &mut own.window).await,
+                if let files::Work::Lend { .. } = work {
+                    files::Lends { clock, stop, tell, disk: &self.disk }.run(work, permit).await
+                } else {
+                    worker.run(part, work, held, permit, Some(&mut own.window)).await
                 }
             }
             (Work::Diagnostics(work), Some(Held::Diagnostics(held))) => {

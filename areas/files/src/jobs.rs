@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What takes long: the third part copies, moves between the card and a disk image, packs and gives back, and the last one
-//! unpacks. The screens are the same, so they have the same door, and only what does the work is another one.
+//! What takes long: one part copies and moves between the card and a disk image, one unpacks, and one makes archives and
+//! disks and gives back from the trash. The screens are the same, so they have the same door, and only what does the work
+//! is another one.
 
 use oxiflipper_design::{Action, Content, Message, Name, Picture, Progress, Turn, View};
 use oxiflipper_protocol::oxi::{

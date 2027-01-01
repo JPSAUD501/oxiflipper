@@ -12,6 +12,7 @@
 
 mod callers;
 mod file;
+mod lent;
 mod load;
 mod moves;
 mod shelf;

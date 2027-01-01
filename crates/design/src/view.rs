@@ -130,7 +130,7 @@ impl<'a> View<'a> {
         }
     }
 
-    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+    pub(crate) fn draw_here(&self, canvas: &mut Canvas<'_>) {
         if let Content::Drawing(draw) = self.content {
             return draw(canvas);
         }

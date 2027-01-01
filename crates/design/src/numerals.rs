@@ -445,12 +445,8 @@ impl Canvas<'_> {
         }
     }
 
-    /// Writes the digits from this corner. A character with no large form is left out, and breaks the picture.
-    pub fn write_numerals(&mut self, text: &str, x: i32, y: i32) {
-        self.write_numerals_within(text, x, y, 0);
-    }
-
-    /// The same for digits that are alone in the middle of a place, which has this much room for wider ones.
+    /// The same as [`Self::write_numerals`] for digits that are alone in the middle of a place, which has this much room
+    /// for wider ones.
     pub(crate) fn write_numerals_within(&mut self, text: &str, x: i32, y: i32, room: i32) {
         if self.fits_in_theme(only_letters(text), Face::Numerals, i32::MAX) {
             let own = numerals_width(text);

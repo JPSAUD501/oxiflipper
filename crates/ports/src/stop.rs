@@ -5,7 +5,7 @@ use core::future::{Future, poll_fn};
 use core::pin::pin;
 use core::task::Poll;
 
-use crate::WakerSlot;
+use crate::{WakerSlot, apart::begin};
 
 /// Tells a job to stop. Whoever runs the job has one side, and the job looks at the other.
 #[derive(Debug, Default)]
@@ -62,17 +62,21 @@ impl Stop {
     /// Waits for something, and drops it when it is time to stop.
     ///
     /// It takes what makes the future: one that is handed over ready takes its memory twice.
-    pub async fn race<F: Future>(&self, work: impl FnOnce() -> F) -> Result<F::Output, Stopped> {
-        self.race_until(Asked::ToStop, work).await
+    pub fn race<F: Future>(&self, work: impl FnOnce() -> F) -> impl Future<Output = Result<F::Output, Stopped>> {
+        self.race_until(Asked::ToStop, work)
     }
 
     /// The same, and drops it when the key is let go too. It is for what has no end to wait for, such as being a card.
-    pub async fn while_wanted<F: Future>(&self, work: impl FnOnce() -> F) -> Result<F::Output, Stopped> {
-        self.race_until(Asked::ToFinish, work).await
+    pub fn while_wanted<F: Future>(
+        &self,
+        work: impl FnOnce() -> F,
+    ) -> impl Future<Output = Result<F::Output, Stopped>> {
+        self.race_until(Asked::ToFinish, work)
     }
 
     async fn race_until<F: Future>(&self, asked: Asked, work: impl FnOnce() -> F) -> Result<F::Output, Stopped> {
-        let mut future = pin!(work());
+        let mut place = pin!(None);
+        let mut future = begin(place.as_mut(), work);
         poll_fn(|cx| {
             if self.asked.get() >= asked {
                 return Poll::Ready(Err(Stopped));
