@@ -2017,6 +2017,7 @@ macro_rules! areas {
         const AREAS: &[$crate::Resident] = &[$($crate::Resident {
             card: &<$Name as $crate::Area>::CARD,
             leads: <$Name as $crate::Area>::LEADS,
+            stays: <$Name as $crate::Area>::RESIDENT,
         }),*];
 
         const _: () = assert!(
