@@ -11314,6 +11314,8 @@ pub mod oxi {
         Silent = 28,
         /// Something else has the file, such as a computer that has it as a disk. It can be used again after that.
         FileInUse = 29,
+        /// A part of the firmware that this needs is not on the SD card, or it is of another version. "update.repair" puts it back.
+        PartMissing = 30,
     }
 
     impl TryFrom<Value<'_>> for ProblemCode {
@@ -11351,6 +11353,7 @@ pub mod oxi {
                 27 => Self::Protected,
                 28 => Self::Silent,
                 29 => Self::FileInUse,
+                30 => Self::PartMissing,
                 _ => return Err(Broken::Value),
             })
         }

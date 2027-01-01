@@ -71,9 +71,8 @@ pub enum Unused {
 pub enum NoCode {
     /// There is no memory for it beside what is open.
     NoRoom,
-    OtherBuild,
-    /// It is not there, or not whole.
-    Damaged,
+    /// It is not there, or not as this firmware knows it.
+    Missing,
 }
 
 impl From<Error> for Unused {

@@ -67,6 +67,7 @@ since: ask the person before you add `--over`.
 | `PORT_TAKEN` | 3 | Another program uses it, and `oxi` waited 10 seconds. If it is another agent, try again in a while. If not, ask them to close qFlipper or the browser. |
 | `BUSY` | 6 | A job runs. `oxi job wait <job>`, or ask before you stop one that you did not start. |
 | `TOO_MANY_OPEN` | 1 | Go back on the device first, one screen at a time. |
+| `PART_MISSING` | 1 | The SD card lost a part of the firmware. Tell them. `oxi update repair` brings it back from a package on the card, if they want that. |
 | `SILENT` | 1 | A setting of the person keeps it silent. Tell them, and do not ask again. |
 | `UNSUPPORTED` | 7 | This firmware cannot do it yet. Do not try again, and say so. |
 

@@ -394,6 +394,8 @@ message Problem {
     SILENT = 28;
     // Something else has the file, such as a computer that has it as a disk. It can be used again after that.
     FILE_IN_USE = 29;
+    // A part of the firmware that this needs is not on the SD card, or it is of another version. "update.repair" puts it back.
+    PART_MISSING = 30;
   }
   enum Retry {
     // Asking again brings the same answer.
