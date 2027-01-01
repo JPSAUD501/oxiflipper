@@ -647,6 +647,7 @@ class Walk:
                 flipper.waits()
                 flipper.command("qom-set /machine sd-card on")
                 self.until_home(flipper, self.new)
+                self.has_pieces_of(self.new)
                 return
         raise Wrong("It was never cut while it writes.")
 

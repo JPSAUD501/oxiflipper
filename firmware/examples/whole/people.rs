@@ -1,19 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Who is there besides the jobs, for as long as the device is on: what a program on a computer or a phone talks to, the
-//! updater, the theme, the lock and the keyboard. `src/start.rs` starts none of them yet.
+//! updater, the lock and the keyboard. `src/start.rs` starts none of them yet.
 
 use core::cell::RefCell;
 
 use embassy_executor::Spawner;
-use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
 use embassy_time::Instant;
 use oxiflipper_area_home as home;
 use oxiflipper_operations::{Calls, Unpacking};
 use oxiflipper_packages::Own as Chosens;
 use oxiflipper_parts::identity::Identity;
 use oxiflipper_ports::{Asking, KeyDesk, Keys, Links, Pool, disk::Disk, mods::Shelf};
-use oxiflipper_theme::ThemeName;
 use oxiflipper_usb::Serial;
 
 use crate::{
@@ -32,7 +30,7 @@ use crate::{
         notices::Notices,
         region::Country,
         roles::Roles,
-        theme::{self, Tools, Wardrobe},
+        theme::Wardrobe,
     },
     ports::{
         bench::cable::PlugRole,
@@ -154,7 +152,7 @@ impl World {
                 keys: lasting!(KeyDesk, KeyDesk::new()),
                 asking: lasting!(Asking, Asking::new()),
                 mods: mods.front,
-                wardrobe: lasting!(Wardrobe, theme::wardrobe(handed::<ThemeName>())),
+                wardrobe: handed(),
                 machine,
                 updates,
                 store,
@@ -197,7 +195,6 @@ pub struct Guests {
     pub home: Home,
     pub notices: Notices,
     pub lock: &'static Lock,
-    pub wardrobe: &'static Wardrobe,
     pub calls: &'static Calls,
     pub offer: &'static Offer,
     pub console: &'static Console,
@@ -212,7 +209,7 @@ pub struct Guests {
 #[inline(never)]
 pub fn start(tasks: Spawner, lent: &crate::works::Lent) {
     let world = lent.world;
-    let World { shared, keeper, store, roles, machine, arena, .. } = *world;
+    let World { keeper, store, roles, machine, arena, .. } = *world;
     tasks.spawn(defmt::unwrap!(machine::run(machine)));
     start_commands(tasks, world);
     tasks.spawn(defmt::unwrap!(run_sessions(world.sessions)));
@@ -224,9 +221,6 @@ pub fn start(tasks: Spawner, lent: &crate::works::Lent) {
 
     let lock: &Lock = lasting!(Lock, Lock::new(store, machine));
     tasks.spawn(defmt::unwrap!(lock::run(lock)));
-    let desk = lasting!(Mutex<NoopRawMutex, OwnDesk>, Mutex::new(handed()));
-    let tools = Tools { flash: &shared.flash, core: &shared.second_core, store, desk, arena, keeper };
-    tasks.spawn(defmt::unwrap!(theme::run(world.wardrobe, tools)));
 
     let crash = |why, is_kept| {
         let why = match why {
@@ -248,7 +242,6 @@ pub fn start(tasks: Spawner, lent: &crate::works::Lent) {
         home,
         notices: Notices::new(notices),
         lock,
-        wardrobe: world.wardrobe,
         calls: world.calls,
         offer: world.offer,
         console: world.console,

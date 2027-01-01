@@ -42,6 +42,7 @@ use crate::{
         presence::Presence,
         roles::Roles,
         rooms::Slot,
+        theme::Wardrobe,
     },
     ports::{self, store::Store},
     power,
@@ -79,12 +80,13 @@ pub struct Around {
     pub roles: &'static Roles,
     pub shelves: &'static Shelves,
     pub slot: Slot,
+    pub wardrobe: &'static Wardrobe,
 }
 
 #[embassy_executor::task(name = "screen")]
 pub async fn run(wires: Wires, around: Around) {
     let Wires { display, panel, bus, keys } = wires;
-    let Around { shell, foreman, settings, keeper, roles, shelves, mut slot } = around;
+    let Around { shell, foreman, settings, keeper, roles, shelves, mut slot, wardrobe } = around;
     let store = settings.store;
     display::start(display, bus, panel);
     let mut chosen = Chosen::bring_back(shell, settings);
@@ -113,6 +115,8 @@ pub async fn run(wires: Wires, around: Around) {
         lends.look(shell);
         rounds.go(shell, guests, foreman);
         presence.look(shell);
+        wardrobe.choose(&shell.settings.look.theme);
+        wardrobe.dress(|theme| shell.wear(theme));
 
         let new = Wish::of(shell.says_now(), shell.is_lit());
         if new != wish {
@@ -140,12 +144,7 @@ pub async fn run(wires: Wires, around: Around) {
             select3(
                 select(Timer::at(next), poll_fn(|cx| lends.poll_called(cx))),
                 only_if(!is_locked, chosen.news()),
-                select4(
-                    guests.sessions.changed(),
-                    guests.wardrobe.news(),
-                    guests.lock.has_news(),
-                    ports::device::moves(),
-                ),
+                select4(guests.sessions.changed(), wardrobe.news(), guests.lock.has_news(), ports::device::moves()),
             ),
         )
         .await;
@@ -318,8 +317,6 @@ impl Rounds {
     fn go(&mut self, shell: &mut Shell<App>, guests: &mut Guests, foreman: &Foreman) {
         guests.host.turn(shell, COLORS);
         foreman.round_with(shell, &mut ByPrograms(guests.host));
-        guests.wardrobe.dress(|theme| shell.wear(theme));
-        guests.wardrobe.choose(&shell.settings.look.theme);
         guests.notices.look(shell);
         if let Some(is_locked) = guests.lock.follow(shell) {
             guests.roles.set_closed(is_locked);
