@@ -232,7 +232,12 @@ fn crates(program: &Program) -> Crates {
 fn owner(file: Option<&str>) -> String {
     let own = file.filter(|file| !file.starts_with('/') && !file.starts_with("target/"));
     match (own.and_then(|file| file.split_once("/src/")), file) {
-        (Some((folder, _)), _) => folder.to_owned(),
+        // A package in firmware/parts has its source in another folder, so some have `..` in them.
+        (Some((folder, _)), _) => folder.split('/').fold(String::new(), |above, name| match (name, &*above) {
+            ("..", _) => above.rsplit_once('/').map_or("", |(above, _)| above).to_owned(),
+            (_, "") => name.to_owned(),
+            _ => format!("{above}/{name}"),
+        }),
         // The compiler describes no helper of its own.
         (None, Some(file)) if file.contains("/.cargo/") || file.starts_with("target/") => {
             "other people's crates".into()

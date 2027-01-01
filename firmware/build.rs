@@ -18,6 +18,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo::rerun-if-env-changed=OXIFLIPPER_MODULES");
     println!("cargo::rerun-if-env-changed=OXIFLIPPER_BEHIND_RESIDENT");
     println!("cargo::rerun-if-env-changed=OXIFLIPPER_NO_STORE");
+    println!("cargo::rerun-if-env-changed=OXIFLIPPER_ANY_SIZE");
     let folder = env::var("OUT_DIR")?;
     fs::write(Path::new(&folder).join("memory.x"), memory()?)?;
     println!("cargo::rustc-link-search={folder}");
@@ -85,6 +86,8 @@ fn git(words: &[&str]) -> Option<String> {
 ///
 /// A trial of a whole area with its jobs, which come from the SD card on a device, can be too large. One that keeps nothing
 /// may have the pages of what is kept too, which makes it one for the emulator only.
+///
+/// `cargo firmware-any-size` makes one that nothing can run. It only has to link, so it gets a flash that no chip has.
 fn memory() -> Result<String, Box<dyn Error>> {
     const FIRST: &str = "FLASH : ORIGIN = 0x08000000,";
     const BEHIND_RESIDENT: &str = "FLASH : ORIGIN = 0x08008000,";
@@ -92,11 +95,16 @@ fn memory() -> Result<String, Box<dyn Error>> {
     const WITHOUT_STORE: &str = "0x08000000, LENGTH = 860K";
     const ENDS_BEFORE: &str = "LENGTH(FLASH) <= _theme_start";
     const ENDS_WITH_IT: &str = "LENGTH(FLASH) <= _store_end";
+    const ANY_SIZE: &str = "0x08000000, LENGTH = 8M";
+    const ENDS_ANYWHERE: &str = "LENGTH(FLASH) >= _theme_start";
     let memory = fs::read_to_string("memory.x")?;
     if ![FIRST, WITH_STORE, ENDS_BEFORE].iter().all(|words| memory.contains(words)) {
         return Err("memory.x has the flash in other places than build.rs".into());
     }
     let is_given = |name| env::var_os(name).is_some();
+    if is_given("OXIFLIPPER_ANY_SIZE") {
+        return Ok(memory.replace(WITH_STORE, ANY_SIZE).replace(ENDS_BEFORE, ENDS_ANYWHERE));
+    }
     Ok(match (is_given("OXIFLIPPER_BEHIND_RESIDENT"), is_given("OXIFLIPPER_NO_STORE")) {
         (true, _) => memory.replace(FIRST, BEHIND_RESIDENT),
         (false, true) => memory.replace(WITH_STORE, WITHOUT_STORE).replace(ENDS_BEFORE, ENDS_WITH_IT),

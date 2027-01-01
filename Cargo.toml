@@ -152,6 +152,15 @@ lto = "fat"
 codegen-units = 1
 debug = 2
 
+# For `cargo firmware-any-size`. Nearly all of the time for a release goes into making it small as a whole, each time again.
+# This leaves that out, and keeps what did not change.
+[profile.any-size]
+inherits = "release"
+lto = "off"
+codegen-units = 256
+incremental = true
+debug = false
+
 # For the library that `cargo apps` links every package from. All of an app is in memory while it is open. What is only for a
 # debugger would make the library ten times as large.
 [profile.apps]
