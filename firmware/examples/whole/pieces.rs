@@ -72,9 +72,18 @@ pub async fn command_line(console: &'static Console, arena: &'static Arena, keep
     let mut talk = console.begin();
     loop {
         console.opened().await;
-        // Nobody tells the program yet that there is none.
-        if let Ok(code) = load::<CommandLine>(arena, keeper).await {
-            code.perform((console, &mut talk)).await;
+        match load::<CommandLine>(arena, keeper).await {
+            Ok(code) => code.perform((console, &mut talk)).await,
+            Err(refusal) => console.says_only(no_command_line(commands::why(refusal))).await,
         }
+    }
+}
+
+const fn no_command_line(why: Absent) -> &'static str {
+    match why {
+        Absent::NoCard => "The command line is on the SD card, and there is none in the Flipper",
+        Absent::NoRoom => "There is no memory for the command line now. Close what is open on the Flipper first",
+        Absent::Busy => "Something else has the SD card, and the command line is on it. Open this port again",
+        _ => "The command line is not on the SD card. Copy the files of this firmware to it again",
     }
 }

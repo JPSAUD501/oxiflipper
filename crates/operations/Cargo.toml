@@ -39,6 +39,7 @@ oxiflipper-updating.workspace = true
 oxiflipper-catalog = { workspace = true, features = ["begun"] }
 oxiflipper-golden.workspace = true
 oxiflipper-iso15693 = { path = "../../protocols/iso15693" }
+oxiflipper-modules.workspace = true
 oxiflipper-pretend.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-subghz = { path = "../../protocols/subghz" }

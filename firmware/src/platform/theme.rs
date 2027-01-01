@@ -97,9 +97,8 @@ impl Tools {
     async fn does(&self, errand: Errand<'_>) -> Result<(), Unused> {
         let code = load::<Theme>(self.arena, self.keeper).await.map_err(|refusal| match refusal {
             Refusal::NoRoom => Unused::NoCode(NoCode::NoRoom),
-            Refusal::OtherBuild(_) => Unused::NoCode(NoCode::OtherBuild),
-            Refusal::Unread(error @ Error::Gone) => Unused::Card(error),
-            Refusal::Unknown | Refusal::Cut | Refusal::Changed | Refusal::Unread(_) => Unused::NoCode(NoCode::Damaged),
+            Refusal::Unread(error) if error != Error::NotFound => Unused::Card(error),
+            _ => Unused::NoCode(NoCode::Missing),
         })?;
         code.perform(Job { tools: self, errand }).await
     }

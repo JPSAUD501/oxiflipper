@@ -1,5 +1,6 @@
 [alias]
-firmware = "build --release --package oxiflipper-firmware --target thumbv7em-none-eabihf"
+# The firmware, and the pieces of it that are on the card: docs/architecture/pieces.md
+firmware = "run --quiet --package oxiflipper-cut --"
 # Only says whether it links, much sooner than `cargo firmware`. What it makes is far larger, and nothing can run it.
 firmware-any-size = [
     "build", "--config", "env.OXIFLIPPER_OVERSIZED='1'", "--profile", "any-size", "--package", "oxiflipper-firmware",
@@ -150,8 +151,6 @@ libraries = "run --quiet --package oxiflipper-libraries --"
 modules = "run --quiet --package oxiflipper-pack --bin oxiflipper-pack --"
 apps = "run --quiet --package oxiflipper-pack --bin apps --"
 crash = "run --quiet --package oxiflipper-crash --"
-# The firmware, and the pieces of it that are on the card: docs/architecture/pieces.md
-cut = "run --quiet --package oxiflipper-cut --"
 budget = "run --quiet --package oxiflipper-budget --"
 bundle = "run --quiet --package oxiflipper-bundle --"
 release = "run --quiet --package oxiflipper-release --"

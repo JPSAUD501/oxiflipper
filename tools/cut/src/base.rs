@@ -26,10 +26,9 @@ pub struct Base {
 }
 
 impl Base {
-    pub fn link(given: &Given, linker: &Path, whole: &Whole, into: &Path) -> Result<Self, Box<dyn Error>> {
+    pub fn link(given: &Given, whole: &Whole, into: &Path) -> Result<Self, Box<dyn Error>> {
         let map = into.with_extension("map");
-        let said =
-            given.link(linker, &given.main, into, &["-Map", &map.display().to_string(), "--print-icf-sections"])?;
+        let said = given.link(&given.main, into, &["-Map", &map.display().to_string(), "--print-icf-sections"])?;
         let places = places(whole, &given.main.display().to_string(), &fs::read_to_string(&map)?, &said);
         let bytes = fs::read(into)?;
         let file = ElfFile32::<Endianness>::parse(&*bytes)?;
@@ -108,9 +107,4 @@ pub fn regions(program: &[u8]) -> Result<Vec<Region>, Box<dyn Error>> {
         }
     }
     Ok(regions)
-}
-
-/// How many bytes of the flash it takes.
-pub fn flash(program: &[u8]) -> Result<u64, Box<dyn Error>> {
-    Ok(regions(program)?.iter().map(|region| region.bytes.len() as u64).sum())
 }

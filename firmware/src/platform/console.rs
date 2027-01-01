@@ -301,6 +301,24 @@ impl Console {
         self.ready.reset();
     }
 
+    /// In the place of a command line that did not come: why, until the program leaves. Nobody reads what it says.
+    pub async fn says_only(&self, why: &str) {
+        let left = async {
+            while self.is_open.get() {
+                self.turned.wait().await;
+            }
+        };
+        let say = async {
+            for text in ["\r\n", why, "\r\n"] {
+                self.said.write_all(text.as_bytes()).await;
+            }
+            loop {
+                self.came.read(&mut [0; PACKET]).await;
+            }
+        };
+        select(left, say).await;
+    }
+
     /// The other end of [`Console::serve`], for the program that has the port now.
     pub async fn talk(&self, talk: &mut Talk) {
         if self.was_unplugged.take() {

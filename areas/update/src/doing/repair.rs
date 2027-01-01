@@ -4,7 +4,6 @@
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::Text;
-use oxiflipper_modules::HEADER;
 use oxiflipper_packages::{Asker, OnCard, Place, Ports, VERSION, Walk, beside, described, version};
 use oxiflipper_ports::{Stop, apart, machine::Chip};
 use oxiflipper_protocol::oxi::ProblemCode;
@@ -44,7 +43,7 @@ async fn begin(
     // is unpacked.
     let (mut file, mut last) = (card.open(archive.as_str()).await.map_err(card_code)?, [0; 4]);
     card.read(&mut file, size.saturating_sub(4), &mut last).await.map_err(card_code)?;
-    let parts: u64 = ports.parts.iter().map(|part| u64::from(part.image + part.moves) + HEADER as u64).sum();
+    let parts: u64 = ports.needed.files().map(|(_, file)| file.size()).sum();
     let unpacked = if archive.as_str().ends_with("gz") { u32::from_le_bytes(last).into() } else { size };
     card.count_to(parts + size + unpacked);
 
@@ -57,7 +56,7 @@ async fn begin(
         count += 1;
     };
     let trash = replaces.then_some(&mut trash);
-    let repaired = apart(|| repair_files(card, archive.as_str(), ports.parts, trash, space, &mut changed)).await;
+    let repaired = apart(|| repair_files(card, archive.as_str(), ports.needed, trash, space, &mut changed)).await;
     let repaired = repaired.map_err(|problem| match problem.reason {
         Reason::Damaged | Reason::NotWhole => ProblemCode::Invalid,
         reason => code_of(reason),

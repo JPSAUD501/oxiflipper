@@ -3,15 +3,15 @@
 """Runs firmware/examples/theme_test.rs in the emulator, takes its power and its card away while it gets a theme, and says
 whether the screens always have a whole theme or ours.
 
-    cargo cut --example theme_test
-    run.py [--cuts N] [--pulls N] [--seed N] target/cut/theme_test/theme_test EMULATOR
+    cargo firmware --example theme_test
+    run.py [--cuts N] [--pulls N] [--seed N] target/thumbv7em-none-eabihf/release/examples/theme_test EMULATOR
 
 EMULATOR is a folder where scripts/emulator/setup.sh built one. The card has two themes, and somebody in the program chooses
 one after the other. The power goes at any moment, N times (12). After each time it starts twice. Without the card the first
 picture has the chosen theme when that is in the flash, and is ours when not. With the card the chosen theme comes back.
 Then pieces are put into the flash that cannot be read, and one bit that is another one.
 
-The code that reads and writes a theme is a file on the card too, which `cargo cut` puts beside the program. The card goes
+The code that reads and writes a theme is a file on the card too, which `cargo firmware` puts beside the program. The card goes
 before that is read, while it is, and while it runs. Files of it that are not the right one never run. It needs mkfs.vfat and
 mcopy.
 
@@ -175,7 +175,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="theme-") as scratch:
         try:
             card = Path(scratch) / "card.img"
-            code = (given.firmware.parent / "card" / CODE).read_bytes()
+            code = Path(f"{given.firmware}.pieces", Path(CODE).name).read_bytes()
             make_card(card, code)
             device = Device(given, card)
             looks, flash = try_all(given, device)
@@ -191,20 +191,20 @@ def main() -> int:
 
 
 def try_other_files(device: Device, card: Path, flash: bytes, code: bytes) -> None:
-    """The log says why the code did not run, and nothing that it does was done."""
+    """The log says that the code did not run, and nothing that it does was done."""
     turned = bytearray(code)
     turned[len(code) // 2] ^= 1
     other_build = bytearray(code)
     other_build[8] ^= 1
-    for what, file, why in (
-        ("of another build", bytes(other_build), b"NoCode(OtherBuild)"),
-        ("with one bit that is another one", bytes(turned), b"NoCode(Damaged)"),
-        ("that ends too early", code[: len(code) // 2], b"NoCode(Damaged)"),
-        ("that is not there", None, b"NoCode(Damaged)"),
+    for what, file in (
+        ("of another build", bytes(other_build)),
+        ("with one bit that is another one", bytes(turned)),
+        ("that ends too early", code[: len(code) // 2]),
+        ("that is not there", None),
     ):
         make_card(card, file)
         with device.start(flash, card) as trial:
-            report = until(trial, lambda report: trial.find(why) and report.taken_room in (0, OTHER))
+            report = until(trial, lambda report: trial.find(b"NoCode(Missing)") and report.taken_room in (0, OTHER))
             if report.runs or report.taken or report.now != report.ours:
                 raise Wrong(f"code {what} did something: {report}")
         print(f"ok  code {what}: it does not run, and its memory is free again")

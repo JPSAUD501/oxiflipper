@@ -3,7 +3,7 @@
 use core::fmt::Write as _;
 
 use oxiflipper_design::Text;
-use oxiflipper_modules::Listed;
+use oxiflipper_modules::Needed;
 use oxiflipper_ports::{
     Battery, Card, Charge, Clock, Permit,
     machine::{Machine, Told, Trouble},
@@ -30,8 +30,8 @@ pub struct Ports<'p> {
     pub clock: &'p dyn Clock,
     pub battery: &'p dyn Battery,
     pub machine: &'p dyn Machine,
-    /// The parts of this firmware that are on the card.
-    pub parts: &'p [Listed],
+    /// What this firmware loads from the card.
+    pub needed: Needed,
     pub own: Own<'p>,
 }
 

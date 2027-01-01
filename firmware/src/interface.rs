@@ -37,6 +37,7 @@ use crate::{
         presence::Presence,
         roles::Roles,
         rooms::Slot,
+        theme::Wardrobe,
     },
     ports::store::Store,
     power,
@@ -74,6 +75,7 @@ pub struct Around {
     pub roles: &'static Roles,
     pub shelves: &'static Shelves,
     pub slot: Slot,
+    pub wardrobe: &'static Wardrobe,
 }
 
 /// What ended the wait of the loop.
@@ -91,7 +93,7 @@ enum Came {
 #[embassy_executor::task(name = "screen")]
 pub async fn run(wires: Wires, around: Around) {
     let Wires { display, panel, bus, keys } = wires;
-    let Around { shell, foreman, settings, keeper, roles, shelves, mut slot } = around;
+    let Around { shell, foreman, settings, keeper, roles, shelves, mut slot, wardrobe } = around;
     let store = settings.store;
     display::start(display, bus, panel);
     let mut chosen = Chosen::bring_back(shell, settings);
@@ -114,6 +116,8 @@ pub async fn run(wires: Wires, around: Around) {
         chosen.look(shell);
         foreman.round(shell);
         presence.look(shell);
+        wardrobe.choose(&shell.settings.look.theme);
+        wardrobe.dress(|theme| shell.wear(theme));
 
         let new = Wish::of(shell.says_now(), shell.is_lit());
         if new != wish {
@@ -132,7 +136,8 @@ pub async fn run(wires: Wires, around: Around) {
         let came = {
             let (mut free, mut closes) = (pin!(display::is_free()), pin!(keys.close()));
             let (mut typed, mut arrives, mut card) = (pin!(TYPED.wait()), pin!(shelves.news()), pin!(slot.next()));
-            let (mut due, mut chosen_news) = (pin!(Timer::at(next)), pin!(chosen.news()));
+            let (mut due, mut dressed) = (pin!(Timer::at(next)), pin!(wardrobe.news()));
+            let mut chosen_news = pin!(chosen.news());
             // One poll for all of them. As futures inside of futures they would each be there with a state of their own.
             poll_fn(|cx| {
                 if is_due && free.as_mut().poll(cx).is_ready() {
@@ -154,8 +159,9 @@ pub async fn run(wires: Wires, around: Around) {
                 if let Poll::Ready(card) = card.as_mut().poll(cx) {
                     return Poll::Ready(Came::Card(card));
                 }
-                let is_turn =
-                    due.as_mut().poll(cx).is_ready() || !is_locked && chosen_news.as_mut().poll(cx).is_ready();
+                let is_turn = due.as_mut().poll(cx).is_ready()
+                    || dressed.as_mut().poll(cx).is_ready()
+                    || !is_locked && chosen_news.as_mut().poll(cx).is_ready();
                 if is_turn { Poll::Ready(Came::Turn) } else { Poll::Pending }
             })
             .await

@@ -4,7 +4,7 @@
 //!
 //!     cargo modules                          only the parts, with what each takes
 //!     cargo modules ibutton nfc              only those of these areas, to see that: no firmware gets hashes from this
-//!     cargo modules --example module_test    also this, with their hashes in it. What comes here is for `cargo build`
+//!     cargo modules --example module_test    also this, with their hashes in it. What comes here is for `cargo firmware`
 //!
 //! They are in `target/modules`. A firmware only gets their hashes from here or from `cargo bundle`, right after they were
 //! made. So it can not have been made with others.
@@ -31,7 +31,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     if !more.is_empty() {
         let modules = workspace.parts_folder();
-        run(workspace.build("oxiflipper-firmware").env("OXIFLIPPER_MODULES", modules).args(more))?;
+        run(workspace.firmware().env("OXIFLIPPER_MODULES", modules).args(more))?;
     }
     Ok(())
 }

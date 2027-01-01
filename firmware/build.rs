@@ -18,6 +18,9 @@ const OVERSIZED: &str = "OXIFLIPPER_OVERSIZED";
 
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo::rerun-if-changed=memory.x");
+    // They are the linker, of which cargo knows nothing.
+    println!("cargo::rerun-if-changed=../tools/cut/src");
+    println!("cargo::rerun-if-changed=../tools/modules/src");
     println!("cargo::rerun-if-env-changed=OXIFLIPPER_MODULES");
     println!("cargo::rerun-if-env-changed=OXIFLIPPER_BEHIND_RESIDENT");
     println!("cargo::rerun-if-env-changed=OXIFLIPPER_NO_STORE");
@@ -153,7 +156,7 @@ fn memory() -> Result<String, Box<dyn Error>> {
 }
 
 /// Room for anything, where the chip has nothing: a probe refuses to write it, and it could not run. The stack still ends
-/// where the arena starts. From 0, where `cargo cut` links a piece first, the flash is as out of reach as it is from memory.
+/// where the arena starts. From 0, where `tools/cut` links a piece first, the flash is as out of reach as it is from memory.
 fn oversized(memory: &str) -> Result<String, Box<dyn Error>> {
     const PLACES: [(&str, &str); 4] = [
         ("FLASH : ORIGIN = 0x08000000, LENGTH = 784K", "FLASH : ORIGIN = 0x04000000, LENGTH = 48M"),

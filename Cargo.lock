@@ -2377,7 +2377,6 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-design",
  "oxiflipper-files",
- "oxiflipper-modules",
  "oxiflipper-packages",
  "oxiflipper-packs",
  "oxiflipper-ports",
@@ -2843,6 +2842,7 @@ dependencies = [
  "oxiflipper-modules",
  "oxiflipper-pack",
  "rustc-demangle",
+ "serde_json",
 ]
 
 [[package]]
@@ -4144,6 +4144,7 @@ dependencies = [
  "oxiflipper-ibutton",
  "oxiflipper-infrared",
  "oxiflipper-iso15693",
+ "oxiflipper-modules",
  "oxiflipper-nfc",
  "oxiflipper-packages",
  "oxiflipper-ports",
@@ -4765,6 +4766,7 @@ dependencies = [
  "oxiflipper-ibutton",
  "oxiflipper-infrared",
  "oxiflipper-kit",
+ "oxiflipper-modules",
  "oxiflipper-packages",
  "oxiflipper-parts",
  "oxiflipper-pictures",

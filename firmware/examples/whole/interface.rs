@@ -42,6 +42,7 @@ use crate::{
         presence::Presence,
         roles::Roles,
         rooms::Slot,
+        theme::Wardrobe,
     },
     ports::{self, store::Store},
     power,
@@ -79,6 +80,7 @@ pub struct Around {
     pub roles: &'static Roles,
     pub shelves: &'static Shelves,
     pub slot: Slot,
+    pub wardrobe: &'static Wardrobe,
 }
 
 /// What ended the wait of the loop.
@@ -96,7 +98,7 @@ enum Came {
 #[embassy_executor::task(name = "screen")]
 pub async fn run(wires: Wires, around: Around) {
     let Wires { display, panel, bus, keys } = wires;
-    let Around { shell, foreman, settings, keeper, roles, shelves, mut slot } = around;
+    let Around { shell, foreman, settings, keeper, roles, shelves, mut slot, wardrobe } = around;
     let store = settings.store;
     display::start(display, bus, panel);
     let mut chosen = Chosen::bring_back(shell, settings);
@@ -125,6 +127,8 @@ pub async fn run(wires: Wires, around: Around) {
         lends.look(shell);
         rounds.go(shell, guests, foreman);
         presence.look(shell);
+        wardrobe.choose(&shell.settings.look.theme);
+        wardrobe.dress(|theme| shell.wear(theme));
 
         let new = Wish::of(shell.says_now(), shell.is_lit());
         if new != wish {
@@ -144,7 +148,7 @@ pub async fn run(wires: Wires, around: Around) {
             let (mut free, mut closes) = (pin!(display::is_free()), pin!(keys.close()));
             let (mut typed, mut arrives, mut card) = (pin!(TYPED.wait()), pin!(shelves.news()), pin!(slot.next()));
             let (mut due, mut chosen_news) = (pin!(Timer::at(next)), pin!(chosen.news()));
-            let (mut sessions, mut wardrobe) = (pin!(guests.sessions.changed()), pin!(guests.wardrobe.news()));
+            let (mut sessions, mut dressed) = (pin!(guests.sessions.changed()), pin!(wardrobe.news()));
             let (mut lock, mut moves) = (pin!(guests.lock.has_news()), pin!(ports::device::moves()));
             // One poll for all of them. As futures inside of futures they would each be there with a state of their own.
             poll_fn(|cx| {
@@ -168,7 +172,7 @@ pub async fn run(wires: Wires, around: Around) {
                     return Poll::Ready(Came::Card(card));
                 }
                 let turns: [Pin<&mut dyn Future<Output = ()>>; 5] =
-                    [due.as_mut(), sessions.as_mut(), wardrobe.as_mut(), lock.as_mut(), moves.as_mut()];
+                    [due.as_mut(), sessions.as_mut(), dressed.as_mut(), lock.as_mut(), moves.as_mut()];
                 let is_turn = turns.into_iter().any(|turn| turn.poll(cx).is_ready())
                     || lends.poll_called(cx).is_ready()
                     || !is_locked && chosen_news.as_mut().poll(cx).is_ready();
@@ -345,8 +349,6 @@ impl Rounds {
     fn go(&mut self, shell: &mut Shell<App>, guests: &mut Guests, foreman: &Foreman) {
         guests.host.turn(shell, COLORS);
         foreman.round_with(shell, &mut ByPrograms(guests.host));
-        guests.wardrobe.dress(|theme| shell.wear(theme));
-        guests.wardrobe.choose(&shell.settings.look.theme);
         guests.notices.look(shell);
         if let Some(is_locked) = guests.lock.follow(shell) {
             guests.roles.set_closed(is_locked);

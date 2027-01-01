@@ -238,6 +238,8 @@ pub mod common {
     pub const GO_BACK_A_FEW: Both = Both("Go back a few screens and try again", "Volte algumas telas e tente de novo");
     /// The same, where there is only room for the way out.
     pub const GO_BACK_FIRST: Both = Both("Go back first", "Volte antes");
+    /// Parts of the firmware that the card does not have any more.
+    pub const PUT_BACK: Both = Both("Put back", "Repor");
     /// Nobody knows more than that.
     pub const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
     pub const GO_BACK: Both = Both("Go back and try again", "Volte e tente de novo");

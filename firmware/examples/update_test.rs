@@ -5,6 +5,8 @@
 //! `cargo bundle --example update_test` makes a package of it, and scripts/update-test/run.py puts that on a card with others
 //! that must be refused, presses the keys and reads the display in the emulator.
 //!
+//! After each job it runs a piece of its own, which is a file on the card that an update brings and the repair puts back.
+//!
 //! With Down held as it starts it is a device that was locked when it was turned off. Right on the first screen opens the
 //! updates as a program does, because the settings that lead there in the firmware have no room beside all of this.
 
@@ -60,6 +62,8 @@ mod areas {
 mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
+#[path = "../src/beside.rs"]
+mod beside;
 #[path = "../src/bluetooth.rs"]
 mod bluetooth;
 #[path = "../src/board.rs"]
@@ -74,10 +78,14 @@ mod card;
 mod clock;
 #[path = "../src/display.rs"]
 mod display;
+#[path = "trial/errand.rs"]
+mod errand;
 #[path = "../src/feedback.rs"]
 mod feedback;
 #[path = "../src/flash.rs"]
 mod flash;
+#[path = "../src/from_card.rs"]
+mod from_card;
 #[path = "../src/gauge.rs"]
 mod gauge;
 #[path = "../src/header/mod.rs"]
@@ -104,6 +112,8 @@ mod light;
 mod loader;
 #[path = "../src/log.rs"]
 mod log;
+#[path = "../src/piece.rs"]
+mod piece;
 #[path = "../src/placed.rs"]
 mod placed;
 #[path = "../src/platform"]
@@ -164,9 +174,12 @@ mod usb;
 mod watch;
 
 use arena::Arena;
+use beside::beyond;
 use board::Board;
 use in_flash::{InFlash, in_flash};
 use keys::Keys;
+use oxiflipper_modules::{Build, Manifest};
+use piece::{Piece, load, piece};
 use placed::Placed;
 use platform::ending;
 use ports::{
@@ -200,9 +213,12 @@ struct Report {
     arena: u32,
     /// What nobody wrote to of the stack.
     stack_left: u32,
+    /// How often the piece ran, and how often there was none to run.
+    ran: u32,
+    refused: u32,
 }
 
-const MARK: [u8; 16] = *b"oxi updatetest 3";
+const MARK: [u8; 16] = *b"oxi updatetest 4";
 /// run.py changes this in the older one of two.
 #[used]
 static WHICH: [u8; 16] = *b"the newer one...";
@@ -218,7 +234,18 @@ impl Report {
         let report = unsafe { (*addr_of_mut!(REPORT)).assume_init_mut() };
         // SAFETY: it is a static of this program, and always there to read.
         let which = unsafe { (&raw const WHICH).read_volatile() };
-        *report = Self { mark: MARK, which, screen: [0; 32], screens: 0, answer: 0, job: 0, arena: 0, stack_left: 0 };
+        *report = Self {
+            mark: MARK,
+            which,
+            screen: [0; 32],
+            screens: 0,
+            answer: 0,
+            job: 0,
+            arena: 0,
+            stack_left: 0,
+            ran: 0,
+            refused: 0,
+        };
         report
     }
 
@@ -293,7 +320,8 @@ async fn begin(parts: Parts) {
     let tasks = unsafe { Spawner::for_current_executor() }.await;
     let Parts { shared, card, identity, mailbox, display, keys } = parts;
     let panel = identity.panel;
-    let (keeper, store, arena) = (keeper(card, shared), the_store(shared), the_arena());
+    let arena = the_arena();
+    let (keeper, store) = (keeper(card, shared, arena), the_store(shared, arena));
     let (updates, machine) = updates(identity, store, keeper, arena, shared);
     let desk = desk();
     tasks.spawn(defmt::unwrap!(calendar::run()));
@@ -306,7 +334,7 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(machine::run(machine)));
     tasks.spawn(defmt::unwrap!(ending::run(store, keeper, shared)));
     let Desks { front, device, .. } = platform::card::start(tasks, keeper, &Ticking);
-    tasks.spawn(defmt::unwrap!(hands(desk, updates, front, arena)));
+    tasks.spawn(defmt::unwrap!(hands(desk, updates, front, arena, keeper)));
     display::start(display, &shared.display_and_card, panel);
     let seat = Seat { keys: Keys::new(keys), keeper, store, arena, device, updates, desk };
     tasks.spawn(defmt::unwrap!(interface(seat)));
@@ -314,13 +342,13 @@ async fn begin(parts: Parts) {
 
 /// Each is made apart from the first task, as in the firmware.
 #[inline(never)]
-fn keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
-    defmt::unwrap!(singleton!(: card::Keeper = card::keeper(card.detect, shared)))
+fn keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena) -> &'static card::Keeper {
+    defmt::unwrap!(beyond!(card::Keeper, arena)).write(card::keeper(card.detect, shared))
 }
 
 #[inline(never)]
-fn the_store(shared: &'static Shared) -> &'static Store {
-    defmt::unwrap!(singleton!(: Store = Store::new(&shared.flash, &shared.second_core)))
+fn the_store(shared: &'static Shared, arena: &'static Arena) -> &'static Store {
+    defmt::unwrap!(beyond!(Store, arena)).write(Store::new(&shared.flash, &shared.second_core))
 }
 
 #[inline(never)]
@@ -339,7 +367,23 @@ fn updates(
     let machine: &Machine =
         defmt::unwrap!(singleton!(: Machine = Machine::new(identity, store, keeper, shared.bluetooth, arena, shared)));
     let own = Own { store, chosen: &Settled };
-    (defmt::unwrap!(singleton!(: Updates = Updates::new(machine, own, arena, &[]))), machine)
+    (defmt::unwrap!(singleton!(: Updates = Updates::new(machine, own, arena, piece::needed(NO_PARTS)))), machine)
+}
+
+/// All of its code is in the flash, but for the piece.
+const NO_PARTS: Manifest = Manifest { build: Build([0; 16]), lent: &[], modules: &[] };
+
+struct Errand;
+piece!(Errand, "trial.piece", owns "firmware/examples/trial/errand.rs");
+
+// SAFETY: it leaves nothing behind but a number.
+unsafe impl Piece for Errand {
+    type Job<'j> = u32;
+    type Done = u32;
+
+    async fn perform(asked: Self::Job<'_>) -> u32 {
+        errand::answer(asked)
+    }
 }
 
 /// Nobody sets anything while this runs, so the store has all of it.
@@ -362,6 +406,9 @@ struct Desk {
     ending: Cell<Option<Ending>>,
     /// The size of the last job.
     job: Cell<usize>,
+    /// How often the piece ran, and how often there was none.
+    ran: Cell<u32>,
+    refused: Cell<u32>,
 }
 
 #[inline(never)]
@@ -371,11 +418,19 @@ fn desk() -> &'static Desk {
         doing: RefCell::new(None),
         ending: Cell::new(None),
         job: Cell::new(0),
+        ran: Cell::new(0),
+        refused: Cell::new(0),
     }))
 }
 
 #[embassy_executor::task]
-async fn hands(desk: &'static Desk, updates: &'static Updates, front: OwnDesk, arena: &'static Arena) {
+async fn hands(
+    desk: &'static Desk,
+    updates: &'static Updates,
+    front: OwnDesk,
+    arena: &'static Arena,
+    keeper: &'static card::Keeper,
+) {
     let mut front = front;
     loop {
         let (running, ()) = desk.runner.next().await;
@@ -392,6 +447,14 @@ async fn hands(desk: &'static Desk, updates: &'static Updates, front: OwnDesk, a
             work.await;
         }
         desk.ending.set(Some(ending.get()));
+        let answer = match load::<Errand>(arena, keeper).await {
+            Ok(code) => code.perform(desk.ran.get()).await,
+            Err(_) => {
+                desk.refused.update(|times| times + 1);
+                continue;
+            }
+        };
+        desk.ran.set(answer);
     }
 }
 
@@ -507,6 +570,7 @@ async fn interface(seat: Seat) {
         go_on(desk, shell, &mut number);
         report.arena = report.arena.max((all - arena.free()) as u32);
         report.job = report.job.max(desk.job.get() as u32);
+        (report.ran, report.refused) = (desk.ran.get(), desk.refused.get());
         if shell.is_due()
             && let Some(picture) = shell.picture()
         {
@@ -552,8 +616,8 @@ fn go_on(desk: &Desk, shell: &mut Shell<System>, last: &mut u32) {
     defmt::assert!(desk.runner.start(job).is_ok(), "the one before is over");
 }
 
-/// Made here and not in the task, as in `src/interface.rs`. It stays in the arena, because the driver of Bluetooth and the
-/// store leave too little of the RAM for it and the stack.
+/// Made here and not in the task, as in `src/interface.rs`. It stays in the arena, because the driver of
+/// Bluetooth leaves too little of the RAM for it and the stack.
 #[inline(never)]
 #[expect(clippy::mut_from_ref, reason = "it is in a block of its own")]
 fn shell(arena: &'static Arena, was_locked: bool) -> &'static mut Shell<System> {

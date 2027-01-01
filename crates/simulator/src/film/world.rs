@@ -29,6 +29,7 @@ use oxiflipper_codes::{Code, Codes as _, Extra, Pace, Protocol, Saying, Secret};
 use oxiflipper_design::theme::Theme;
 use oxiflipper_ears::Listener;
 use oxiflipper_infrared::{Message, Signal};
+use oxiflipper_modules::Needed;
 use oxiflipper_packages::{Asker, Own, Ports as PackagePorts};
 use oxiflipper_ports::{
     self as ports, Charge, Clock as _, Desk, Files, ImageSlot, Permit as Lets, Slot,
@@ -296,7 +297,7 @@ impl Room {
             (Work::Update(work), _) => {
                 let store = &self.device.store;
                 let own = Own { store, chosen: store };
-                let ports = PackagePorts { card: desk, clock, battery, machine, parts: &[], own };
+                let ports = PackagePorts { card: desk, clock, battery, machine, needed: Needed::NOTHING, own };
                 let program = permit.as_ref().and_then(|permit| permit.program()).map(|name| name.as_str());
                 let permit = permit.as_ref().map(|permit| permit as &dyn Lets);
                 let asker = Asker { permit, program };

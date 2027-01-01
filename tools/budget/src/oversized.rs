@@ -13,7 +13,7 @@ use std::error::Error;
 use std::fs;
 use std::path::PathBuf;
 
-use oxiflipper_pack::{TARGET, Workspace, built::Program, run};
+use oxiflipper_pack::{Pieces, TARGET, Workspace, built::Program, run};
 use oxiflipper_services::record::guard;
 
 use crate::STACK;
@@ -32,6 +32,8 @@ pub struct Oversized {
     pub crates: Crates,
     /// Constants without a name, such as texts and tables of a `match`. Nobody can say whose they are.
     pub nameless: u64,
+    /// What is on the card and not here, as a table.
+    pub pieces: String,
     pub largest: Vec<Thing>,
     pub largest_in_memory: Vec<Thing>,
 }
@@ -82,7 +84,7 @@ impl Oversized {
         let workspace = Workspace::find()?;
         // Not where the real one goes. What is built on the way is the same as for that.
         let target = workspace.root.join("target/oversized");
-        let mut cargo = workspace.build("oxiflipper-firmware");
+        let mut cargo = workspace.firmware();
         cargo.env("OXIFLIPPER_OVERSIZED", "1").env("CARGO_BUILD_BUILD_DIR", workspace.root.join("target"));
         // The number has to be the same for the same source, whenever it is built.
         cargo.env("SOURCE_DATE_EPOCH", "0");
@@ -106,13 +108,14 @@ impl Oversized {
         };
         run(&mut cargo)?;
         let limits = Limits(fs::read_to_string(workspace.root.join("firmware/memory.x"))?);
-        let bytes = fs::read(target.join(TARGET).join("release").join(name))?;
+        let path = target.join(TARGET).join("release").join(name);
+        let bytes = fs::read(&path)?;
         let mut program = Program::read(&bytes, &workspace.root)?;
         program.flash -= home_of_others(&bytes)?;
-        Self::of(&program, &limits)
+        Self::of(&program, &limits, Pieces::of(&path).table())
     }
 
-    fn of(program: &Program, limits: &Limits) -> Result<Self, Box<dyn Error>> {
+    fn of(program: &Program, limits: &Limits, pieces: String) -> Result<Self, Box<dyn Error>> {
         let size_of = |names: &[&str]| {
             let sections = program.sections.iter().filter(|section| names.contains(&&*section.name));
             sections.map(|section| section.size).sum::<u64>()
@@ -154,6 +157,7 @@ impl Oversized {
             always_there,
             crates,
             nameless,
+            pieces,
             largest: largest(flash, LARGEST),
             largest_in_memory: largest(others, LARGEST_IN_MEMORY),
         })

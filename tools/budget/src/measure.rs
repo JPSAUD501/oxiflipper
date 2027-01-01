@@ -146,7 +146,7 @@ impl Programs {
     /// These are the builds of `cargo firmware` and `cargo modules`, so after them there is nothing to build.
     pub fn build() -> Result<Self, Box<dyn Error>> {
         let workspace = Workspace::find()?;
-        run(workspace.build("oxiflipper-firmware").arg("--target-dir").arg(workspace.root.join("target")))?;
+        run(workspace.firmware().arg("--target-dir").arg(workspace.root.join("target")))?;
         let parts = workspace.parts()?;
         Ok(Self { workspace, parts })
     }

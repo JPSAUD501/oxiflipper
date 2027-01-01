@@ -11,18 +11,15 @@ use std::path::Path;
 use object::elf::SHF_ALLOC;
 use object::{Object, ObjectSection, ObjectSymbol, SectionFlags};
 use oxiflipper_modules::ALIGN;
-use oxiflipper_pack::{ELSEWHERE, Linked, Linker, Part, Program, START, Workspace, built};
+use oxiflipper_pack::{ELSEWHERE, Linked, NOWHERE, PIECE, Part, Pieces, Program, Workspace, built};
 use rustc_demangle::demangle;
 
 use crate::base::{Base, regions};
-use crate::given::Given;
 use crate::whole::Whole;
 
-/// How the names of a piece end, and that of nothing else. `firmware/src/piece.rs` makes them.
-pub const END: &str = ".piece";
+/// How the names of what belongs to a piece end, after its own. `firmware/src/piece.rs` makes them.
 pub const RECORD: &str = ".record";
 const OWNS: &str = ".owns";
-const SCRIPT: &str = include_str!("../piece.x");
 
 pub struct Piece {
     /// Of its file on the card.
@@ -39,9 +36,9 @@ pub struct Piece {
 #[derive(Clone, Copy)]
 pub struct From<'f> {
     pub workspace: &'f Workspace,
-    pub given: &'f Given,
     pub whole: &'f Whole,
     pub base: &'f Base,
+    pub beside: &'f Pieces,
 }
 
 /// A piece as the linker made it.
@@ -56,7 +53,7 @@ pub struct Made {
 impl Piece {
     /// Every one that the firmware asks for, and the names of the others, which nobody makes a file of.
     pub fn all(whole: &Whole, base: &Base) -> Result<(Vec<Self>, Vec<String>), Box<dyn Error>> {
-        let names: BTreeSet<_> = whole.names(END).map(|name| format!("{name}{END}")).collect();
+        let names: BTreeSet<_> = whole.names(PIECE).map(|name| format!("{name}{PIECE}")).collect();
         let (mut pieces, mut others) = (Vec::new(), Vec::new());
         for name in names {
             let record = whole.with(&format!("{name}{RECORD}")).filter(|record| base.places.contains_key(record));
@@ -96,22 +93,13 @@ impl Piece {
         folder: &Path,
         wrong: &mut Vec<String>,
     ) -> Result<Made, Box<dyn Error>> {
-        let From { workspace, given, whole, base } = *from;
-        let linker = Linker::find(workspace, SCRIPT)?;
-        let object = folder.join("beside.o");
-        if !object.exists() {
-            fs::write(&object, whole.beside(&base.places, &base.others))?;
-        }
-        // What is written about a function that the linker left out is at 0 otherwise, as the start of the piece is.
-        let nowhere =
-            ["-z", "dead-reloc-in-nonalloc=.debug_*=0xffffffff", "-z", "dead-reloc-in-nonalloc=.debug_ranges=1"];
+        let From { workspace, whole, base, beside } = *from;
         let read = |at: u32, more: &[&str]| -> Result<_, Box<dyn Error>> {
             let into = folder.join(format!("at-{at:x}")).join(&self.name);
-            let more: Vec<_> = more.iter().copied().chain(given.libraries()).collect();
-            linker.link(&self.name, &object, &[(START, at)], &into, &more)?;
+            beside.link(workspace, &self.name, at, &into, more)?;
             Ok((fs::read(&into)?, into))
         };
-        let (program, path) = read(0, &nowhere)?;
+        let (program, path) = read(0, &NOWHERE)?;
         let before = wrong.len();
         self.look_at_memory(&program, wrong)?;
         self.look_at_files(&program, workspace, others, wrong)?;

@@ -128,7 +128,6 @@ const fn problem(why: Unused) -> ProblemCode {
         Unused::Card(error) => card_code(error),
         Unused::NotWritten => ProblemCode::Failed,
         Unused::NoCode(NoCode::NoRoom) => ProblemCode::TooManyOpen,
-        Unused::NoCode(NoCode::OtherBuild) => ProblemCode::Unsupported,
-        Unused::NoCode(NoCode::Damaged) => ProblemCode::Changed,
+        Unused::NoCode(NoCode::Missing) => ProblemCode::PartMissing,
     }
 }

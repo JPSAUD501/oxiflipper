@@ -11,7 +11,7 @@
 //! these functions by their numbers, and `firmware/build.rs` makes the list of their addresses from that.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     error::Error,
     fmt::Write as _,
     fs, io,
@@ -26,6 +26,7 @@ use oxiflipper_modules::{Build, HEADER, Version, header};
 use crate::{
     Program, TARGET, Workspace, hex,
     linker::{Linker, names},
+    pieces::NOWHERE,
     run, write,
 };
 
@@ -54,7 +55,6 @@ pub fn numbers() -> Result<Version, Box<dyn Error>> {
 
 /// The parts of one build.
 pub struct Parts {
-    pub version: &'static str,
     /// By their names.
     pub all: Vec<Part>,
 }
@@ -152,16 +152,11 @@ fn lent<'a>(linked: impl IntoIterator<Item = &'a Linked>) -> BTreeSet<String> {
     linked.into_iter().flat_map(|linked| linked.program.lent()).map(str::to_owned).collect()
 }
 
-impl Parts {
-    /// What a computer can read of them: a line for each, with its name, the version of the firmware, how many bytes it has
-    /// and their SHA-256. The firmware itself was built with all of this.
-    pub fn list(&self) -> String {
-        let lines = self.all.iter().map(|part| {
-            let Part { name, file, hash, .. } = part;
-            format!("{name} {} {} {}\n", self.version, file.len(), hex(hash))
-        });
-        lines.collect()
-    }
+/// What a computer can read of the files that the firmware loads: a line for each, with its name, the version of the
+/// firmware, how many bytes it has and their SHA-256. The firmware itself was built with all of this.
+pub fn list(files: &BTreeMap<String, Vec<u8>>) -> String {
+    let lines = files.iter().map(|(name, file)| format!("{name} {VERSION} {} {}\n", file.len(), hex(&sha256(&[file]))));
+    lines.collect()
 }
 
 impl Workspace {
@@ -197,7 +192,7 @@ impl Workspace {
         let bodies: Vec<_> = made.iter().map(|(_, body)| sha256(&[body])).collect();
         let build = Build::of(&bodies, lent.iter().map(String::as_str));
         let numbers = numbers()?;
-        let mut parts = Parts { version: VERSION, all: Vec::new() };
+        let mut parts = Parts { all: Vec::new() };
         let mut manifest = format!("build {}\n", hex(&build.0));
         for name in &lent {
             writeln!(manifest, "lent {name}")?;
@@ -237,12 +232,7 @@ impl Workspace {
 
     fn link_described(&self, name: &str, library: &Path) -> Result<PathBuf, Box<dyn Error>> {
         let into = self.parts_folder().join("described").join(name);
-        // What is written about a function that the linker left out is at 0 otherwise, as the start of the part is. In
-        // `.debug_ranges` the highest number means something else, and 1 to 1 is nowhere.
-        let elsewhere = [".debug_*=0xffffffff", ".debug_ranges=1"]
-            .map(|at| ["-z".to_owned(), format!("dead-reloc-in-nonalloc={at}")]);
-        let elsewhere = elsewhere.as_flattened().iter().map(String::as_str).collect::<Vec<_>>();
-        Linker::find(self, SCRIPT)?.link(name, library, &[(START, 0)], &into, &elsewhere)?;
+        Linker::find(self, SCRIPT)?.link(name, library, &[(START, 0)], &into, &NOWHERE)?;
         Ok(into)
     }
 

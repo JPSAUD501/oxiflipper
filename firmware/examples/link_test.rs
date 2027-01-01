@@ -38,6 +38,7 @@ use oxiflipper_bluetooth::{Address, Name, information};
 use oxiflipper_card::State;
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_device::Move;
+use oxiflipper_modules::Needed;
 use oxiflipper_operations::{Calls, Host as Lends, Unpacking};
 use oxiflipper_packages::Own as Chosens;
 use oxiflipper_parts::{
@@ -425,7 +426,7 @@ async fn begin(parts: Parts) {
     ));
     tasks.spawn(defmt::unwrap!(machine::run(machine)));
     let updates: &Updates = defmt::unwrap!(cortex_m::singleton!(
-        : Updates = Updates::new(machine, Chosens { store, chosen: &Settled }, arena, &[])
+        : Updates = Updates::new(machine, Chosens { store, chosen: &Settled }, arena, Needed::NOTHING)
     ));
     let offer: &Offer = defmt::unwrap!(cortex_m::singleton!(: Offer = Offer::new()));
 

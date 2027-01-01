@@ -311,7 +311,7 @@ pub const TOOLS: [(&str, &str); 22] = [
 ];
 
 /// Why something was not done, and what a person or a model reads about it.
-pub const PROBLEMS: [(&str, &str); 29] = [
+pub const PROBLEMS: [(&str, &str); 30] = [
     ("UNSUPPORTED", "This device does not know the operation, or cannot do it yet."),
     ("NOT_PAIRED", "Nobody paired this program. Ask with \"pair\"."),
     ("REFUSED", "The person said no. Do not ask again, unless the person says so."),
@@ -361,5 +361,9 @@ pub const PROBLEMS: [(&str, &str); 29] = [
     (
         "FILE_IN_USE",
         "Something else has the file, such as a computer that has it as a disk. It can be used again after that.",
+    ),
+    (
+        "PART_MISSING",
+        "A part of the firmware that this needs is not on the SD card, or it is of another version. \"update.repair\" puts it back.",
     ),
 ];

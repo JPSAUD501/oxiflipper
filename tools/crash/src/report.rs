@@ -44,7 +44,9 @@ impl Report {
             let word = word.as_ref();
             match address(word) {
                 Some(address) => report.places.push(address),
-                None if report.part.is_none() && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') => {
+                None if report.part.is_none()
+                    && word.chars().all(|c| c.is_ascii_alphanumeric() || "-.".contains(c)) =>
+                {
                     report.part = Some(word.to_owned());
                 }
                 None => return Err(format!("{word} is no report, no address and no part of the firmware.").into()),

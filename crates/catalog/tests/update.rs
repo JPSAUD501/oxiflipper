@@ -17,7 +17,7 @@ use oxiflipper_bundle::Parts;
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_hash::sha256;
-use oxiflipper_modules::Listed;
+use oxiflipper_modules::{Build, Listed, Manifest, Needed, Record};
 use oxiflipper_packages::{Asker, Own, Ports};
 use oxiflipper_ports::{self as ports, CHOSEN, Charge, Desk, Files, Slot, machine::Deed, serve};
 use oxiflipper_pretend::{Device as Pretend, Tasks};
@@ -43,13 +43,13 @@ struct Room {
     jobs: Runner<Order<Work>, update::Found, 2>,
     desks: [Desk; 2],
     ending: Cell<Option<Ending>>,
-    parts: Vec<Listed>,
+    needed: Needed,
 }
 
 impl Room {
     fn new(pretend: &Pretend) -> Self {
         let desks = [Desk::new(), Desk::new()];
-        Self { pretend: pretend.clone(), jobs: Runner::new(), desks, ending: Cell::new(None), parts: Vec::new() }
+        Self { pretend: pretend.clone(), jobs: Runner::new(), desks, ending: Cell::new(None), needed: Needed::NOTHING }
     }
 }
 
@@ -63,7 +63,7 @@ async fn worker(room: &Room) {
         let program = permit.as_ref().and_then(|permit| permit.program()).map(|name| name.as_str());
         let permit = permit.as_ref().map(|permit| permit as &dyn ports::Permit);
         let own = Own { store, chosen: store };
-        let ports = Ports { card: &room.desks[0], clock, battery, machine, parts: &room.parts, own };
+        let ports = Ports { card: &room.desks[0], clock, battery, machine, needed: room.needed, own };
         let (stop, tell) = (running.stop(), running.tell());
         let asker = Asker { permit, program };
         room.ending.set(running.run(clock, || update::work(&work, ports, asker, &mut space, stop, &tell)).await);
@@ -338,31 +338,37 @@ fn the_files_of_this_version_are_put_back_and_those_of_the_person_go_to_the_tras
 
 /// A part that this firmware would not load is no file of the person, so nobody is asked about it.
 #[test]
-fn the_parts_of_the_firmware_are_put_back_without_a_question() {
+fn the_parts_and_pieces_of_the_firmware_are_put_back_without_a_question() {
     let (flipper, pretend) = flipper();
     let (good, other) = ("the part of this build", "the part of another");
-    let files =
-        [("apps/snake.txt", "a snake"), ("oxiflipper/parts/nfc.mod", good), ("oxiflipper/parts/rfid.mod", other)];
+    let files = [
+        ("apps/snake.txt", "a snake"),
+        ("oxiflipper/parts/nfc.mod", good),
+        ("oxiflipper/parts/rfid.mod", other),
+        ("oxiflipper/parts/theme.piece", good),
+    ];
     let parts = Parts { info: format!("Oxiflipper {VERSION}"), ..package(None, &files) };
     flipper.put("mine", &parts.files());
     pretend.card.put("apps/snake.txt", b"a snake");
     pretend.card.put("oxiflipper/parts/nfc.mod", b"half of a part");
-    let listed =
-        |name, text: &str| Listed { name, hash: sha256(&[text.as_bytes()]), image: 0, cold: 0, zeros: 0, moves: 0 };
+    let listed = |name| Listed { hash: sha256(&[good.as_bytes()]), ..Record::empty(name).listed };
+    let modules = |modules: Vec<Listed>| Manifest { build: Build([1; 16]), lent: &[], modules: modules.leak() };
+    let pieces = vec![Record { listed: listed("theme.piece"), work: 0 }].leak();
     let mut room = Room::new(&pretend);
-    room.parts = vec![listed("nfc.mod", good)];
+    room.needed = Needed { modules: modules(vec![listed("nfc.mod")]), build: Build([2; 16]), pieces };
 
     let mut stage = Stage::new(&room);
     let ask = Request::UpdateRepair(UpdateRepair { replaces_changed: false });
     assert_eq!(stage.ask(&ask), Ending::Done);
-    let done = UpdateRepairResult { back: 2, changed: 0, names: "", parts: 1, parts_missing: 0 };
+    let done = UpdateRepairResult { back: 3, changed: 0, names: "", parts: 2, parts_missing: 0 };
     assert_eq!(stage.found(), JobFound::UpdateRepair(done));
     assert_eq!(pretend.card.file("oxiflipper/parts/nfc.mod").as_deref(), Some(good.as_bytes()));
     assert!(!pretend.card.names("").contains(&".trash".to_owned()));
+    assert_eq!(pretend.card.file("oxiflipper/parts/theme.piece").as_deref(), Some(good.as_bytes()));
     drop(stage);
 
     // The package is of this version, and was not made with this firmware.
-    room.parts.push(listed("rfid", good));
+    room.needed.modules = modules(vec![listed("nfc.mod"), listed("rfid.mod")]);
     let mut stage = Stage::new(&room);
     assert_eq!(stage.open("update.repair"), "update.repair");
     stage.press(&[Key::Ok]);
