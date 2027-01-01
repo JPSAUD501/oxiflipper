@@ -201,6 +201,8 @@ mod signals;
 mod silent;
 #[path = "../src/sleep.rs"]
 mod sleep;
+#[path = "../src/slips.rs"]
+mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
 #[path = "../src/start.rs"]

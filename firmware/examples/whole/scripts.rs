@@ -7,12 +7,12 @@ use core::fmt::Write as _;
 
 use embassy_futures::select::{Either3, select3};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use oxiflipper_app::Tell;
 use oxiflipper_area_scripts::{
-    Found,
+    Scripts,
     engine::{Console, Drivers, Engine as Runs, Library, Machine, Ports},
 };
 use oxiflipper_card::Files as OnCard;
-use oxiflipper_catalog::Work;
 use oxiflipper_design::Text;
 use oxiflipper_modules::{Bytes, FOLDER, Listed, Refusal};
 use oxiflipper_ports::{Card, Files, ImageSlot, Permit as Allows, Sheet};
@@ -33,6 +33,7 @@ use crate::{
         battery, beacons::OfGuest, clock::Ticking, codes::Codes, person::Person, pins::Kept, serial_ear,
         wires as chips_of, wires::TwoWires,
     },
+    slips::Work,
     works::{Makers, NO_ROOM, disk_of, lasting},
 };
 
@@ -230,8 +231,9 @@ pub async fn work(
         },
     };
     let changes = running.changes();
-    let later = || if let Work::Scripts(work) = changes.take()?.work { Some(work) } else { None };
-    let tell = running.tell::<Found>();
+    let later = || changes.take()?.work.look::<Scripts>().cloned();
+    let telling = order.work.telling::<Scripts>(running.tell());
+    let tell = Tell::new(&telling);
     let served = async {
         match disk_of(arena, &slot, &sheet, image) {
             Some(disk) => disk.await,

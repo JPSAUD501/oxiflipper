@@ -11,10 +11,9 @@ use core::{
 };
 
 use embassy_futures::select::{Either, select};
-use oxiflipper_app::Changes;
+use oxiflipper_app::{Changes, Tell};
 use oxiflipper_area_ibutton::Shelf as KeyShelf;
 use oxiflipper_area_infrared::{Light, Out};
-use oxiflipper_catalog::{Found, Work};
 use oxiflipper_firmware_modules::{
     BadusbPorts, ComputerPorts, FilesPorts, FindPorts, IbuttonPorts, InfraredPorts, Job, Keeps, LoginChip, LoginPorts,
     LookPorts, ModsPorts, NfcPorts, PinsPorts, RfidPorts, SubghzPorts, UpdatePorts, Works,
@@ -25,7 +24,7 @@ use oxiflipper_ports::{
 };
 use oxiflipper_storage::{Storage, sd};
 use oxiflipper_ui::{
-    Beside, Ending, NewNames, Order, Permit,
+    Area, Ending, Lasting, NewNames, Order, Permit,
     oxi::{Effect, ProblemCode},
 };
 
@@ -79,6 +78,7 @@ use crate::{
     },
     shared::Shared,
     signals::{self, Comparator, Dma, Lane, Rings, ibutton::Wire},
+    slips::{Telling, Work},
 };
 
 /// How many places the rings have. The most that any of them needs is for a card that turns the phase of the field.
@@ -109,24 +109,20 @@ impl Lent {
 
 /// One work of an area, and what is of the order.
 pub struct Doing<'o, A: Works> {
-    /// The part of the ticket. An order does not say it yet.
     pub part: u8,
     pub work: &'o A::Work,
     pub held: &'o mut A::Held,
     pub permit: Option<&'o Permit>,
     pub stop: &'o Stop,
     pub change: &'o dyn Fn() -> Option<A::Work>,
-    pub running: &'o Running<'o>,
+    pub telling: &'o Telling<'o, A>,
     pub world: &'static World,
 }
 
-impl<A: Works> Doing<'_, A>
-where
-    A::Found: Into<Found>,
-{
+impl<A: Works> Doing<'_, A> {
     async fn go<'j>(&'j mut self, ports: A::Ports<'j>) -> Ending {
-        let Self { part, work, permit, stop, change, running, world, .. } = *self;
-        let job = Job { work, ports, held: self.held, permit, stop, change, tell: running.tell::<A::Found>() };
+        let Self { part, work, permit, stop, change, telling, world, .. } = *self;
+        let job = Job { work, ports, held: self.held, permit, stop, change, tell: Tell::new(telling) };
         match world.shelves.begin::<A>(part, job) {
             Some(doing) => doing.await,
             None => NO_ROOM,
@@ -177,71 +173,89 @@ pub async fn work(running: &Running<'_>, order: &Order<Work>, held: Option<&mut 
     let (permit, stop) = (order.permit.as_ref(), running.stop());
     let changes = running.changes();
 
-    macro_rules! on_card {
-        ($area:ident, $work:expr, |$doing:ident| $does:expr) => {{
-            let Some(Held::$area(held)) = held else { return Ending::Failed(ProblemCode::Failed) };
-            let change = later(&changes, |work| if let Work::$area(work) = work { Some(work) } else { None });
-            let $doing = Doing::<area::$area> {
-                part: handed(),
-                work: $work,
-                held,
-                permit,
-                stop,
-                change: &change,
-                running,
-                world,
-            };
-            placed(arena, || $does).await
-        }};
-    }
     macro_rules! here {
         ($does:expr) => {
-            placed(arena, || $does).await
+            return placed(arena, || $does).await
+        };
+    }
+    macro_rules! in_flash {
+        ($area:ident, |$work:ident, $tell:ident| $does:expr) => {
+            if let Some($work) = order.work.look::<area::$area>() {
+                let telling = order.work.telling::<area::$area>(running.tell());
+                let $tell = &Tell::new(&telling);
+                here!($does);
+            }
+        };
+    }
+    macro_rules! on_card {
+        ($area:ident, |$doing:ident| $does:expr) => {
+            if let Some(work) = order.work.look::<area::$area>() {
+                let Some(held) = held.and_then(|held| held.held::<area::$area>()) else {
+                    return Ending::Failed(ProblemCode::Failed);
+                };
+                let telling = order.work.telling::<area::$area>(running.tell());
+                let change = later::<area::$area>(&changes);
+                let part = order.work.part().map_or(0, |part| part.part);
+                let $doing =
+                    Doing::<area::$area> { part, work, held, permit, stop, change: &change, telling: &telling, world };
+                here!($does);
+            }
         };
     }
     match &order.work {
-        Work::Infrared(work) => on_card!(Infrared, work, |doing| infrared(doing, card)),
-        Work::Subghz(work) => on_card!(Subghz, work, |doing| subghz(doing, card)),
-        Work::Nfc(work) => on_card!(Nfc, work, |doing| nfc(doing, card)),
-        Work::Rfid(work) => on_card!(Rfid, work, |doing| rfid(doing, card)),
-        Work::Ibutton(work) => on_card!(Ibutton, work, |doing| ibutton(doing, card, order.place.opening)),
-        Work::Files(oxiflipper_area_files::Work::Lend { .. }) => here!(lend(order, running, world, card)),
-        Work::Files(work) => on_card!(Files, work, |doing| files(doing, card, image)),
-        Work::Badusb(work) => on_card!(Badusb, work, |doing| badusb(doing, card)),
-        Work::Computer(work) => on_card!(Computer, work, |doing| computer(doing, card, order.by)),
-        Work::Login(work) => on_card!(Login, work, |doing| login(doing, card)),
-        Work::Pins(_) if order.beside == Some(Beside::FiveVolts) => here!(five_volts(running, permit, world)),
-        Work::Pins(work) => on_card!(Pins, work, |doing| pins(doing, card)),
-        Work::Mods(work) => on_card!(Mods, work, |doing| mods(doing)),
-        Work::Find(work) => on_card!(Find, work, |doing| find(doing)),
-        Work::Look(work) => on_card!(Look, work, |doing| look(doing, card)),
-        Work::Update(work) => on_card!(Update, work, |doing| update(doing, card)),
-        Work::Diagnostics(work) => on_card!(Diagnostics, work, |doing| crate::diagnostics::work(doing, card)),
-        Work::Home(work) => here!(home(work, running, world, card)),
-        Work::Settings(work) => here!(settings(work, order.permit.as_ref(), running, world, card)),
-        Work::Connection(work) => here!(connection(work, permit, running, world)),
-        Work::Parts(work) => here!(parts(work, permit, running, world, card)),
-        #[cfg(feature = "scripts")]
-        Work::Scripts(work) => here!(crate::scripts::work(work, order, running, world, card, image)),
-        #[allow(unreachable_patterns, reason = "without the host of the scripts nobody does theirs")]
-        _ => Ending::Failed(ProblemCode::Unsupported),
+        Work::Lasts(Lasting::FiveVolts) => here!(five_volts(order, running, world)),
+        Work::Lasts(Lasting::Disk { .. }) => here!(lend(order, running, world)),
+        // The owner of the beacon, in `people.rs`, is not given to the jobs yet.
+        Work::Lasts(Lasting::Beacon { .. }) => return Ending::Failed(ProblemCode::Unsupported),
+        Work::Of(_) => {}
     }
+    if let Some(oxiflipper_area_files::Work::Lend { .. }) = order.work.look::<area::Files>() {
+        here!(lend(order, running, world));
+    }
+    on_card!(Infrared, |doing| infrared(doing, card));
+    on_card!(Subghz, |doing| subghz(doing, card));
+    on_card!(Nfc, |doing| nfc(doing, card));
+    on_card!(Rfid, |doing| rfid(doing, card));
+    on_card!(Ibutton, |doing| ibutton(doing, card, order.place.opening));
+    on_card!(Files, |doing| files(doing, card, image));
+    on_card!(Badusb, |doing| badusb(doing, card));
+    on_card!(Computer, |doing| computer(doing, card, order.by));
+    on_card!(Login, |doing| login(doing, card));
+    on_card!(Pins, |doing| pins(doing, card));
+    on_card!(Mods, |doing| mods(doing));
+    on_card!(Find, |doing| find(doing));
+    on_card!(Look, |doing| look(doing, card));
+    on_card!(Update, |doing| update(doing, card));
+    on_card!(Diagnostics, |doing| crate::diagnostics::work(doing, card));
+    in_flash!(Home, |work, tell| home(work, &changes, stop, tell, world, card));
+    in_flash!(Settings, |work, tell| settings(work, stop, tell, world, card));
+    in_flash!(Connection, |work, tell| connection(work, permit, stop, tell, world));
+    in_flash!(Parts, |work, tell| parts(work, permit, stop, tell, world, card));
+    #[cfg(feature = "scripts")]
+    if let Some(work) = order.work.look::<oxiflipper_area_scripts::Scripts>() {
+        here!(crate::scripts::work(work, order, running, world, card, image));
+    }
+    Ending::Failed(ProblemCode::Unsupported)
 }
 
 mod area {
     pub use oxiflipper_area_badusb::Badusb;
     pub use oxiflipper_area_computer::Computer;
+    pub use oxiflipper_area_connection::Connection;
     pub use oxiflipper_area_diagnostics::Diagnostics;
     pub use oxiflipper_area_files::Files;
     pub use oxiflipper_area_find::Find;
+    pub use oxiflipper_area_home::Home;
     pub use oxiflipper_area_ibutton::Ibutton;
     pub use oxiflipper_area_infrared::Infrared;
     pub use oxiflipper_area_login::Login;
     pub use oxiflipper_area_look::Look;
     pub use oxiflipper_area_mods::Mods;
     pub use oxiflipper_area_nfc::Nfc;
+    pub use oxiflipper_area_parts::Parts;
     pub use oxiflipper_area_pins::Pins;
     pub use oxiflipper_area_rfid::Rfid;
+    pub use oxiflipper_area_settings::Settings;
     pub use oxiflipper_area_subghz::Subghz;
     pub use oxiflipper_area_update::Update;
 }
@@ -253,8 +267,8 @@ async fn placed<F: Future<Output = Ending>>(arena: &Arena, make: impl FnOnce() -
     }
 }
 
-fn later<W>(changes: &Changes<'_, Order<Work>>, of: impl Fn(Work) -> Option<W>) -> impl Fn() -> Option<W> {
-    move || of(changes.take()?.work)
+fn later<A: Area>(changes: &Changes<'_, Order<Work>>) -> impl Fn() -> Option<A::Work> {
+    move || changes.take()?.work.look::<A>().cloned()
 }
 
 async fn infrared(mut doing: Doing<'_, area::Infrared>, card: &dyn Card) -> Ending {
@@ -451,9 +465,14 @@ async fn files(mut doing: Doing<'_, area::Files>, card: &dyn Card, image: &dyn C
     }
 }
 
-async fn lend(order: &Order<Work>, running: &Running<'_>, world: &World, _: &dyn Card) -> Ending {
-    let Work::Files(work) = &order.work else { return Ending::Failed(ProblemCode::Refused) };
-    let (stop, tell) = (running.stop(), &running.tell());
+/// The disk of the computer, in front and beside it.
+async fn lend(order: &Order<Work>, running: &Running<'_>, world: &World) -> Ending {
+    let lasts = if let Work::Lasts(what) = &order.work { area::Files::work_of(what) } else { None };
+    let Some(work) = lasts.as_ref().or_else(|| order.work.look::<area::Files>()) else {
+        return Ending::Failed(ProblemCode::Refused);
+    };
+    let telling = order.work.telling::<area::Files>(running.tell());
+    let (stop, tell) = (running.stop(), &Tell::new(&telling));
     let lends = oxiflipper_area_files::Lends { clock: &Ticking, stop, tell, disk: world.lender };
     lends.run(work, order.permit.as_ref()).await
 }
@@ -513,10 +532,11 @@ async fn pins(mut doing: Doing<'_, area::Pins>, card: &dyn Card) -> Ending {
     }
 }
 
-async fn five_volts(running: &Running<'_>, permit: Option<&Permit>, world: &World) -> Ending {
-    let permit = permit.map(|permit| permit as &dyn Allows);
+async fn five_volts(order: &Order<Work>, running: &Running<'_>, world: &World) -> Ending {
+    let permit = order.permit.as_ref().map(|permit| permit as &dyn Allows);
     let mut power = power::Given::to_person(world.shared);
-    let (stop, tell) = (running.stop(), &running.tell::<oxiflipper_area_pins::Found>());
+    let telling = order.work.telling::<area::Pins>(running.tell());
+    let (stop, tell) = (running.stop(), &Tell::new(&telling));
     oxiflipper_area_pins::keep_five_volts(&mut power, permit, stop, &Ticking, tell).await.into()
 }
 
@@ -548,19 +568,26 @@ async fn update(mut doing: Doing<'_, area::Update>, card: &dyn Card) -> Ending {
 /// How many things at once the first screen, the settings and the connections find.
 const AT_ONCE: usize = 8;
 
-async fn home(work: &oxiflipper_area_home::Work, running: &Running<'_>, world: &World, card: &dyn Card) -> Ending {
+async fn home(
+    work: &oxiflipper_area_home::Work,
+    changes: &Changes<'_, Order<Work>>,
+    stop: &Stop,
+    tell: &Tell<'_, oxiflipper_area_home::Found>,
+    world: &World,
+    card: &dyn Card,
+) -> Ending {
     use oxiflipper_area_home::{Found, Work as Wants, run};
-    let (stop, tell, mut files) = (running.stop(), running.tell::<Found>(), Files::new(card));
+    let mut files = Files::new(card);
     if let Wants::Play(play) = work {
-        let changes = running.changes();
-        let takes = later(&changes, |work| if let Work::Home(Wants::Play(play)) = work { Some(play) } else { None });
-        return crate::dolphin::work(play, &takes, &mut files, world.random, stop, &tell).await;
+        let wants = later::<area::Home>(changes);
+        let takes = || if let Wants::Play(play) = wants()? { Some(play) } else { None };
+        return crate::dolphin::work(play, &takes, &mut files, world.random, stop, tell).await;
     }
     let mut mods = Mods::new(world.mods);
     let has = |name: &str| catalog_has(name);
     let outbox = oxiflipper_app::Outbox::<Found, AT_ONCE>::new();
     let mut put = |found| outbox.put(found);
-    let does = outbox.empty_into(&tell, run(&mut files, &mut mods, work, &has, &mut put));
+    let does = outbox.empty_into(tell, run(&mut files, &mut mods, work, &has, &mut put));
     match stop.race(|| does).await {
         Ok(done) => done.into(),
         Err(_) => Ending::Stopped,
@@ -574,12 +601,11 @@ fn catalog_has(name: &str) -> bool {
 
 async fn settings(
     work: &oxiflipper_area_settings::Work,
-    _: Option<&Permit>,
-    running: &Running<'_>,
+    stop: &Stop,
+    tell: &Tell<'_, oxiflipper_area_settings::Found>,
     world: &World,
     card: &dyn Card,
 ) -> Ending {
-    let (stop, tell) = (running.stop(), running.tell::<oxiflipper_area_settings::Found>());
     let outbox = oxiflipper_app::Outbox::<_, AT_ONCE>::new();
     let mut put = |told| match told {
         oxiflipper_ui::Told::Found(found) => outbox.put(found),
@@ -589,33 +615,33 @@ async fn settings(
     // It wants the permit itself, and an order only lends it.
     let tools: (&dyn oxiflipper_ports::Clock, &dyn oxiflipper_ports::machine::Machine, _) =
         (&Ticking, world.machine, &mut Files::new(card));
-    let does = oxiflipper_area_settings::run(work.clone(), handed(), tools, stop, &mut put);
-    outbox.empty_into(&tell, does).await
+    let does = oxiflipper_area_settings::run(*work, handed(), tools, stop, &mut put);
+    outbox.empty_into(tell, does).await
 }
 
 async fn connection(
     work: &oxiflipper_area_connection::Work,
     permit: Option<&Permit>,
-    running: &Running<'_>,
+    stop: &Stop,
+    tell: &Tell<'_, oxiflipper_area_connection::Found>,
     world: &World,
 ) -> Ending {
-    let tell = running.tell::<oxiflipper_area_connection::Found>();
     let permit = permit.map(|permit| permit as &dyn Allows);
     let found = async |found| tell.fact(found).await;
     let does = oxiflipper_area_connection::work(work, permit, world.links, &Ticking, found);
-    running.stop().race(|| does).await.unwrap_or(Ending::Stopped)
+    stop.race(|| does).await.unwrap_or(Ending::Stopped)
 }
 
 async fn parts(
     work: &oxiflipper_area_parts::Work,
     permit: Option<&Permit>,
-    running: &Running<'_>,
+    stop: &Stop,
+    tell: &Tell<'_, oxiflipper_area_parts::Found>,
     world: &World,
     card: &dyn Card,
 ) -> Ending {
     let asker = Asker { permit: permit.map(|permit| permit as &dyn Allows), program: handed() };
     // Nobody says yet how each part on the card is.
     let parts = handed::<&'static dyn oxiflipper_ports::parts::Parts>();
-    let (stop, tell) = (running.stop(), &running.tell());
     oxiflipper_area_parts::work(work, world.updates.ports(card), parts, asker, stop, tell).await
 }
