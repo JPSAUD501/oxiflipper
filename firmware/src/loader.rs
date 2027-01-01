@@ -17,7 +17,7 @@ use core::{
 use cortex_m::asm;
 use oxiflipper_firmware_modules::{
     Begun, Head, Job, Listed as Part, Marked, Works,
-    commands::{Serves, Visit},
+    commands::{Kit, Visit},
 };
 use oxiflipper_modules::{ALIGN, Bytes, Ground, Listed, Manifest, Refusal, read};
 use oxiflipper_ui::{Area, Ending, Gate};
@@ -124,16 +124,17 @@ impl Loaded {
         (part.area == A::CARD.name).then_some(Module { loaded: self, _area: PhantomData })
     }
 
-    /// The memory for one visit of these commands. There is none when this is the part of something else.
-    pub fn room_for<F: Serves>(&self) -> Option<Layout> {
-        if self.kept().part.name == F::FILE { self.head().room() } else { None }
+    /// The memory for one visit of the commands that this part has.
+    pub fn room_to_visit(&self) -> Option<Layout> {
+        self.head().room()
     }
 
-    /// Begins these commands in a block of [`Loaded::room_for`]. The code stays for as long as they are there.
-    pub fn visit<'v, F: Serves + 'static>(self, place: Block<'static>, visit: Visit<'v, F>) -> Doing<'v> {
-        defmt::assert!(self.room_for::<F>().is_some_and(|room| place.fits(room)));
-        // SAFETY: the name of the file says that it is the part of these commands. Both the code and the place stay for as
-        // long as they do, and the place is as large as the head says.
+    /// Begins commands in a block of [`Loaded::room_to_visit`]. The code stays for as long as they are there.
+    pub fn visit<'v, K: Kit>(self, place: Block<'static>, visit: Visit<'v, K>) -> Doing<'v> {
+        defmt::assert!(K::FILES.contains(&self.kept().part.name));
+        defmt::assert!(self.room_to_visit().is_some_and(|room| place.fits(room)));
+        // SAFETY: the name of the file says that it is a part of this kit. Both the code and the place stay for as long as
+        // the commands do, and the place is as large as the head says.
         let begun = unsafe { self.head().visit(place.start(), visit) };
         Doing { begun, _place: place, _code: self }
     }

@@ -24,75 +24,109 @@ pub use crate::{
     ports::bluetooth::{LentTests, Tests},
 };
 
-/// A family of commands, as the firmware knows it.
-pub trait Family {
-    const FILE: &'static str;
-    /// What its job is done with, all of it behind a `dyn`. Most of them are there without any too, only to read a line.
+/// What the parts of a few families are done with. They are as good as one for whoever brings them: only the file is
+/// another one.
+pub trait Kit: 'static {
+    /// The files of these parts.
+    const FILES: &'static [&'static str];
+    /// All of it behind a `dyn`. Most of them are there without any too, only to read a line.
     type Drivers<'d>;
 }
 
 /// The code of a family. The list of them writes it.
-pub trait Serves: Family + Sized {
+pub trait Serves: 'static {
+    const FILE: &'static str;
+    type Kit: Kit;
     /// It goes on until it is dropped.
-    fn serve(visit: Visit<'_, Self>) -> impl Future<Output = Ending>;
+    fn serve(visit: Visit<'_, Self::Kit>) -> impl Future<Output = Ending>;
 }
 
 /// The time that commands are there, for one line of the person or only to read it.
 ///
 /// It is as [`Job`](crate::entry::Job) in its place.
 #[repr(align(8))]
-pub struct Visit<'v, F: Family> {
+pub struct Visit<'v, K: Kit> {
     pub calls: &'v Calls,
-    pub drivers: F::Drivers<'v>,
+    pub drivers: K::Drivers<'v>,
 }
 
-macro_rules! families {
-    ($($(#[$about:meta])* $name:ident, $file:literal, for<$d:lifetime> $drivers:ty, $serve:expr;)+) => {$(
-        $(#[$about])*
-        pub struct $name;
+macro_rules! kits {
+    ($($(#[$of:meta])* $Kit:ident, for<$d:lifetime> $drivers:ty {
+        $($(#[$about:meta])* $name:ident, $file:literal, $serve:expr;)+
+    })+) => {$(
+        $(#[$of])*
+        pub struct $Kit;
 
-        impl Family for $name {
-            const FILE: &'static str = $file;
+        impl Kit for $Kit {
+            const FILES: &'static [&'static str] = &[$($file),+];
             type Drivers<$d> = $drivers;
         }
 
-        impl Serves for $name {
-            async fn serve(Visit { calls, drivers }: Visit<'_, Self>) -> Ending {
-                $serve(calls, drivers).await
-            }
-        }
+        $(
+            $(#[$about])*
+            pub struct $name;
 
-        #[cfg(feature = "code")]
-        #[allow(unsafe_code, reason = "a name can be there twice, and the linker says so")]
-        const _: () = {
-            // `cargo modules` finds the parts by these names.
-            #[unsafe(export_name = $file)]
-            static HEAD: Head = Head::commands::<$name>();
-        };
+            impl Serves for $name {
+                const FILE: &'static str = $file;
+                type Kit = $Kit;
+
+                async fn serve(Visit { calls, drivers }: Visit<'_, $Kit>) -> Ending {
+                    $serve(calls, drivers).await
+                }
+            }
+
+            #[cfg(feature = "code")]
+            #[allow(unsafe_code, reason = "a name can be there twice, and the linker says so")]
+            const _: () = {
+                // `cargo modules` finds the parts by these names.
+                #[unsafe(export_name = $file)]
+                static HEAD: Head = Head::commands::<$name>();
+            };
+        )+
     )+};
 }
 
-families! {
-    Infrared, "infrared-commands.mod", for<'d> Option<InfraredDrivers<'d>>, serve_infrared;
-    InfraredUniversal, "infrared-universal-commands.mod", for<'d> Option<InfraredDrivers<'d>>, serve_infrared_universal;
-    InfraredFiles, "infrared-files-commands.mod", for<'d> Option<InfraredDrivers<'d>>, serve_infrared_files;
-    Rfid, "rfid-commands.mod", for<'d> Option<RfidDrivers<'d>>, serve_rfid;
-    RfidWrites, "rfid-write-commands.mod", for<'d> Option<RfidDrivers<'d>>, serve_rfid_writes;
-    RfidActs, "rfid-act-commands.mod", for<'d> Option<RfidDrivers<'d>>, serve_rfid_acts;
-    RfidRaw, "rfid-raw-commands.mod", for<'d> Option<RfidDrivers<'d>>, serve_rfid_raw;
-    Ibutton, "ibutton-commands.mod", for<'d> Option<ContactsDrivers<'d, &'d mut (dyn KeyPins + 'd)>>, serve_contacts;
-    Subghz, "subghz-commands.mod", for<'d> Option<SubGhzDrivers<'d>>, serve_subghz;
-    SubghzSends, "subghz-send-commands.mod", for<'d> Option<SubGhzDrivers<'d>>, serve_subghz_sends;
-    SubghzFiles, "subghz-file-commands.mod", for<'d> Option<SubGhzDrivers<'d>>, serve_subghz_files;
-    SubghzChat, "subghz-chat-commands.mod", for<'d> Option<SubGhzDrivers<'d>>, serve_subghz_chat;
-    SubghzKeys, "subghz-key-commands.mod", for<'d> Option<SubGhzDrivers<'d>>, serve_subghz_keys;
-    Nfc, "nfc-commands.mod", for<'d> Option<NfcDrivers<'d, LentAntenna<'d>>>, serve_nfc;
-    NfcScan, "nfc-scan-commands.mod", for<'d> Option<NfcDrivers<'d, LentAntenna<'d>>>, serve_nfc_scan;
-    NfcPages, "nfc-pages-commands.mod", for<'d> Option<NfcDrivers<'d, LentAntenna<'d>>>, serve_nfc_pages;
-    Bluetooth, "bluetooth-commands.mod", for<'d> LentTests<'d>, serve_bluetooth;
-    Buzzer, "buzzer-commands.mod", for<'d> Option<BuzzerDrivers<'d>>, serve_buzzer;
-    Pins, "pins-commands.mod", for<'d> Option<PinsDrivers<'d>>, serve_pins;
-    Copies, "update-copy-commands.mod", for<'d> Option<UpdateDrivers<'d>>, serve_copies;
-    /// It does what is asked of [`Unpacking`](oxiflipper_operations::Unpacking), by programs too, and has no line.
-    Unpacking, "unpacking-commands.mod", for<'d> UnpackDrivers<'d>, |_, drivers| serve_unpacking(drivers);
+kits! {
+    InfraredKit, for<'d> Option<InfraredDrivers<'d>> {
+        Infrared, "infrared-commands.mod", serve_infrared;
+        InfraredUniversal, "infrared-universal-commands.mod", serve_infrared_universal;
+        InfraredFiles, "infrared-files-commands.mod", serve_infrared_files;
+    }
+    RfidKit, for<'d> Option<RfidDrivers<'d>> {
+        Rfid, "rfid-commands.mod", serve_rfid;
+        RfidWrites, "rfid-write-commands.mod", serve_rfid_writes;
+        RfidActs, "rfid-act-commands.mod", serve_rfid_acts;
+        RfidRaw, "rfid-raw-commands.mod", serve_rfid_raw;
+    }
+    IbuttonKit, for<'d> Option<ContactsDrivers<'d, &'d mut (dyn KeyPins + 'd)>> {
+        Ibutton, "ibutton-commands.mod", serve_contacts;
+    }
+    SubghzKit, for<'d> Option<SubGhzDrivers<'d>> {
+        Subghz, "subghz-commands.mod", serve_subghz;
+        SubghzSends, "subghz-send-commands.mod", serve_subghz_sends;
+        SubghzFiles, "subghz-file-commands.mod", serve_subghz_files;
+        SubghzChat, "subghz-chat-commands.mod", serve_subghz_chat;
+        SubghzKeys, "subghz-key-commands.mod", serve_subghz_keys;
+    }
+    NfcKit, for<'d> Option<NfcDrivers<'d, LentAntenna<'d>>> {
+        Nfc, "nfc-commands.mod", serve_nfc;
+        NfcScan, "nfc-scan-commands.mod", serve_nfc_scan;
+        NfcPages, "nfc-pages-commands.mod", serve_nfc_pages;
+    }
+    BluetoothKit, for<'d> LentTests<'d> {
+        Bluetooth, "bluetooth-commands.mod", serve_bluetooth;
+    }
+    BuzzerKit, for<'d> Option<BuzzerDrivers<'d>> {
+        Buzzer, "buzzer-commands.mod", serve_buzzer;
+    }
+    PinsKit, for<'d> Option<PinsDrivers<'d>> {
+        Pins, "pins-commands.mod", serve_pins;
+    }
+    CopiesKit, for<'d> Option<UpdateDrivers<'d>> {
+        Copies, "update-copy-commands.mod", serve_copies;
+    }
+    UnpackingKit, for<'d> UnpackDrivers<'d> {
+        /// It does what is asked of [`Unpacking`](oxiflipper_operations::Unpacking), by programs too, and has no line.
+        Unpacking, "unpacking-commands.mod", |_, drivers| serve_unpacking(drivers);
+    }
 }
