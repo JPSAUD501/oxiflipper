@@ -916,7 +916,7 @@ fn in_the_middle(canvas: &mut Canvas<'_>, place: Area, size: i32, drawing: &Draw
     let middle = Area::new(0, 0, size, size).center(times * drawing.width(), times * drawing.height());
     let canvas = &mut canvas.part(place.center(size, size));
     if size == HUGE {
-        canvas.draw_huge(drawing, middle.x, middle.y);
+        canvas.draw_scaled(drawing, middle.x, middle.y, 3);
     } else {
         canvas.draw_large(drawing, middle.x, middle.y);
     }
