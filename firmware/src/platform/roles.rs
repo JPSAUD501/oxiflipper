@@ -14,13 +14,12 @@ use core::{
     task::{Context, Poll},
 };
 
-use embassy_futures::select::{Either4, select4};
 use embassy_sync::{
     blocking_mutex::{Mutex, raw::CriticalSectionRawMutex as Raw},
     signal::Signal,
     waitqueue::MultiWakerRegistration,
 };
-use embassy_time::{Duration, Timer, with_timeout};
+use embassy_time::{Duration, Instant, Timer, with_deadline};
 use oxiflipper_bluetooth::{Beacon, RootKeys};
 use oxiflipper_ports::{LinkTrouble, Silent, Unkept};
 use oxiflipper_second_core::{
@@ -266,7 +265,7 @@ impl Roles {
 
     /// Makes the changes, for as long as the device is on. There is one of this, by the [`Giver`]. The date is what the
     /// device shows.
-    pub async fn run(&self, giver: Giver, shelf: Shelf<'_>, date: impl Fn() -> Stamp) -> ! {
+    pub async fn run(&self, giver: Giver, shelf: Shelf<'_>, date: &dyn Fn() -> Stamp) -> ! {
         let roster = Roster::read(shelf.store());
         self.look(|now| now.roster = roster);
         let mut owner = Owner {
@@ -339,12 +338,21 @@ impl Drop for Hold<'_> {
     }
 }
 
+/// What the owner waits for.
+enum Due {
+    /// Something is another way.
+    Look,
+    BeaconRefused,
+    /// What is on the sheet changed.
+    Paired,
+}
+
 /// What [`Roles::run`] knows.
-struct Owner<'a, D> {
+struct Owner<'a> {
     roles: &'a Roles,
     giver: Giver,
     shelf: Shelf<'a>,
-    date: D,
+    date: &'a dyn Fn() -> Stamp,
     on: Wish,
     /// What the driver was told last.
     beacon: Option<Beacon>,
@@ -354,7 +362,7 @@ struct Owner<'a, D> {
     wants_list: bool,
 }
 
-impl<D: Fn() -> Stamp> Owner<'_, D> {
+impl Owner<'_> {
     /// Does one thing that is due, or waits until something is.
     async fn step(&mut self) {
         let roles = self.roles;
@@ -382,13 +390,13 @@ impl<D: Fn() -> Stamp> Owner<'_, D> {
         });
         if beacon != self.beacon {
             roles.look(|now| now.is_beacon_refused = false);
-            self.giver.beacon(beacon).await;
+            self.giver.beacon(beacon);
             self.beacon = beacon;
         }
         if let Some((level, state)) = battery
             && battery != self.battery
         {
-            self.giver.battery(level, state).await;
+            self.giver.battery(level, state);
             self.battery = battery;
         }
         if let Some(wish) = change
@@ -399,15 +407,27 @@ impl<D: Fn() -> Stamp> Owner<'_, D> {
         }
 
         roles.wake();
-        let bluetooth = roles.bluetooth;
-        match select4(roles.asked.wait(), self.giver.changed(), bluetooth.beacon_refused(), bluetooth.changed()).await {
-            Either4::First(()) | Either4::Second(_) => {}
-            Either4::Third(()) => roles.look(|now| now.is_beacon_refused = true),
-            Either4::Fourth(sheet) => {
+        match poll_fn(|cx| self.poll_due(cx)).await {
+            Due::Look => {}
+            Due::BeaconRefused => roles.look(|now| now.is_beacon_refused = true),
+            Due::Paired => {
+                let (sheet, _) = self.giver.sheet().await;
                 self.keep_what_paired(self.on, sheet).await;
                 self.wants_list = true;
             }
         }
+    }
+
+    fn poll_due(&mut self, cx: &mut Context<'_>) -> Poll<Due> {
+        let (roles, bluetooth) = (self.roles, self.roles.bluetooth);
+        if bluetooth.pairings_changed.poll_wait(cx).is_ready() {
+            return Poll::Ready(Due::Paired);
+        }
+        if bluetooth.beacon_refused.poll_wait(cx).is_ready() {
+            return Poll::Ready(Due::BeaconRefused);
+        }
+        let is_due = roles.asked.poll_wait(cx).is_ready() || self.giver.poll_changed(cx).is_ready();
+        if is_due { Poll::Ready(Due::Look) } else { Poll::Pending }
     }
 
     async fn become_what(&mut self, wish: Wish) {
@@ -644,7 +664,7 @@ impl<D: Fn() -> Stamp> Owner<'_, D> {
         let keys = self.open(Some(paired.book)).await.ok_or(LinkTrouble::Failed)?;
         // Only the second core can take one out, and it has to run for that. This way nobody finds the device meanwhile.
         self.giver.be(Role::Alone, keys).await;
-        self.giver.forget(paired.device).await;
+        self.giver.forget(paired.device);
         let left = self.giver.list().await;
         if !self.giver.rest().await {
             return Err(LinkTrouble::Failed);
@@ -659,15 +679,12 @@ impl<D: Fn() -> Stamp> Owner<'_, D> {
     }
 
     async fn answer(&self, which: Which, result: Result<(), LinkTrouble>) {
-        let is_unheard = || self.roles.look(|now| matches!(now.errand, Errand::Done(..)));
         self.roles.look(|now| now.errand = Errand::Done(which, result));
         self.roles.wake();
-        let heard = async {
-            while is_unheard() {
-                self.roles.asked.wait().await;
-            }
-        };
-        _ = with_timeout(HEARD_WITHIN, heard).await;
+        let until = Instant::now() + HEARD_WITHIN;
+        while self.roles.look(|now| matches!(now.errand, Errand::Done(..)))
+            && with_deadline(until, self.roles.asked.wait()).await.is_ok()
+        {}
         self.roles.look(|now| {
             if let Errand::Done(..) = now.errand {
                 now.errand = Errand::Nothing;

@@ -282,7 +282,7 @@ async fn own(bluetooth: &'static Bluetooth, roles: &'static Roles) {
     // Nobody says that there is a card, so nothing is asked here.
     let desk = Desk::new();
     let giver = defmt::unwrap!(bluetooth.giver());
-    roles.run(giver, Shelf::new(&Nowhere, &desk), || Stamp::EARLIEST).await
+    roles.run(giver, Shelf::new(&Nowhere, &desk), &|| Stamp::EARLIEST).await
 }
 
 /// As `power.rs` starts it, and looks at it.
@@ -416,7 +416,7 @@ async fn person(
         }
         if ok {
             if let State::ComparesCodes(..) = bluetooth.now() {
-                bluetooth.order(Order::Answer(true)).await;
+                bluetooth.order(Order::Answer(true));
             } else if let Some(remote) = &remote {
                 let is_down = remote.down() != Down::default();
                 let next = Down::keys(Modifiers::LEFT_SHIFT, Some(Key::A));

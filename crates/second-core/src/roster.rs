@@ -4,7 +4,7 @@ use oxiflipper_bluetooth::Address;
 use oxiflipper_ports::{Store, Unkept};
 use oxiflipper_storage::Stamp;
 
-use crate::{Book, Device};
+use crate::{Book, Device, shelf::read};
 
 const VERSION: u8 = 1;
 /// The book, the kind and the bytes of the address, and the time.
@@ -45,11 +45,7 @@ impl Roster {
     /// What was kept.
     pub fn read(store: &dyn Store) -> Self {
         let mut bytes = [0; Self::LONGEST];
-        let mut length = 0;
-        store.show(Self::NAME, &mut |piece| {
-            let room = bytes.get_mut(length..).unwrap_or_default();
-            length += room.iter_mut().zip(piece).map(|(to, from)| *to = *from).count();
-        });
+        let length = read(store, Self::NAME, 0, &mut bytes);
         let mut roster = Self::new();
         if let Some((&VERSION, entries)) = bytes[..length].split_first() {
             for (book, device, seen) in entries.as_chunks().0.iter().filter_map(read_entry) {

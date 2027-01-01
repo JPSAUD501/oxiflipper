@@ -136,11 +136,7 @@ impl<'p> Shelf<'p> {
 
     pub fn new(store: &'p dyn Store, card: &'p dyn Card) -> Self {
         let mut bytes = [0; Self::LONGEST];
-        let mut length = 0;
-        store.show(Self::SUMS, &mut |piece| {
-            let room = bytes.get_mut(length..).unwrap_or_default();
-            length += room.iter_mut().zip(piece).map(|(to, from)| *to = *from).count();
-        });
+        read(store, Self::SUMS, 0, &mut bytes);
         let mut written = [None; Book::ALL.len()];
         // Nothing was written when both are 0.
         for (written, bytes) in written.iter_mut().zip(bytes.as_chunks::<8>().0).filter(|(_, bytes)| **bytes != [0; 8])
@@ -164,11 +160,7 @@ impl<'p> Shelf<'p> {
         if keys.is_some() {
             return (keys, trouble);
         }
-        let mut length = 0;
-        self.store.show(book.name(), &mut |piece| {
-            let room = sheet.get_mut(length..).unwrap_or_default();
-            length += room.iter_mut().zip(piece).map(|(to, from)| *to = *from).count();
-        });
+        let length = read(self.store, book.name(), 0, sheet);
         let keys = settle(sheet, length).ok();
         if keys.is_none() {
             sheet.fill(0);
@@ -354,7 +346,8 @@ fn keys_of(sheet: &Sheet) -> RootKeys {
 }
 
 /// Copies what the store has from this place on, and says how much.
-fn read(store: &dyn Store, name: &str, from: usize, into: &mut [u8]) -> usize {
+#[inline(never)]
+pub(crate) fn read(store: &dyn Store, name: &str, from: usize, into: &mut [u8]) -> usize {
     let (mut at, mut length) = (0, 0);
     store.show(name, &mut |piece| {
         let new = piece.get((from + length).saturating_sub(at)..).unwrap_or_default();

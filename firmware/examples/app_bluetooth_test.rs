@@ -296,7 +296,7 @@ async fn own(bluetooth: &'static Bluetooth, roles: &'static Roles) {
     // Nobody says that there is a card, so nothing is asked here.
     let desk = Desk::new();
     let giver = defmt::unwrap!(bluetooth.giver());
-    roles.run(giver, Shelf::new(&KEPT, &desk), || Stamp::EARLIEST).await
+    roles.run(giver, Shelf::new(&KEPT, &desk), &|| Stamp::EARLIEST).await
 }
 
 /// The apps: their folders, their names, and what the person let them do.
@@ -361,7 +361,7 @@ async fn person(keys: Keys, bluetooth: &'static Bluetooth, roles: &'static Roles
         if let State::ComparesCodes(..) = bluetooth.now()
             && (ok || back)
         {
-            bluetooth.order(Order::Answer(ok)).await;
+            bluetooth.order(Order::Answer(ok));
             continue;
         }
         let Some(app) = &mut app else { continue };

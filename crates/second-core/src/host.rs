@@ -142,8 +142,10 @@ enum Asked {
         is_fast: bool,
     },
     Hide,
-    BeaconData(Beacon),
-    BeaconOn(Beacon),
+    /// The one in [`Host::beacon_asked`].
+    BeaconData,
+    /// The same.
+    BeaconOn,
     BeaconOff,
     Power(u8),
     TestOn(Test),
@@ -237,6 +239,8 @@ pub struct Host {
     /// Since it was seen last. Upstream says what an answer has before each time, too.
     has_said_the_name: bool,
     beacon: Option<Beacon>,
+    /// What the last command about it was for.
+    beacon_asked: Option<Beacon>,
     beacon_data: Option<Beacon>,
     beacon_on: Option<Beacon>,
     test: Option<Test>,
@@ -251,10 +255,10 @@ pub struct Host {
 }
 
 impl Host {
-    /// `chip` is the number of the chip, which ST calls UDN.
-    pub fn new(role: Role, keys: RootKeys, chip: u32, kind: Kind) -> Self {
+    /// `layout` is what is in [`Role::Own`], and `chip` is the number of the chip, which ST calls UDN.
+    pub fn new(role: Role, layout: &Layout, keys: RootKeys, chip: u32, kind: Kind) -> Self {
         Self {
-            setup: Setup::new(role, Layout::EMPTY, keys, chip),
+            setup: Setup::new(role, *layout, keys, chip),
             has_tests: kind == Kind::Full && role == Role::Alone,
             stage: Stage::Starting(Setup::FIRST),
             waiting: None,
@@ -271,6 +275,7 @@ impl Host {
             message: [0; Layout::LONGEST_VALUE],
             has_said_the_name: false,
             beacon: None,
+            beacon_asked: None,
             beacon_data: None,
             beacon_on: None,
             test: None,
@@ -285,22 +290,19 @@ impl Host {
         }
     }
 
-    /// What is in it, for [`Role::Own`].
-    #[must_use]
-    pub const fn with(mut self, layout: Layout) -> Self {
-        self.setup.layout = layout;
-        self
+    pub const fn role(&self) -> &Role {
+        &self.setup.role
     }
 
-    /// What to say to the second core now. Nothing while it still owes an answer.
+    /// Writes what to say to the second core now. False when that is nothing, as while it still owes an answer.
     #[inline(never)]
-    pub fn next(&mut self, now: u64) -> Option<Packet> {
+    pub fn next(&mut self, now: u64, packet: &mut Packet) -> bool {
         if self.waiting.is_some() || now < self.full_until {
-            return None;
+            return false;
         }
-        let (asked, packet) = self.decide(now)?;
-        self.waiting = Some(Waiting { asked, command: packet.number(), until: now + ANSWER_WITHIN });
-        Some(packet)
+        let asked = self.decide(now, packet);
+        self.waiting = asked.map(|asked| Waiting { asked, command: packet.number(), until: now + ANSWER_WITHIN });
+        asked.is_some()
     }
 
     /// When to ask for the next one, if nothing is heard before.
@@ -496,16 +498,17 @@ impl Host {
         matches!(self.test_on, Some(Test::Listen { .. } | Test::Strength { .. })) && self.test_on == self.test
     }
 
-    fn decide(&mut self, now: u64) -> Option<(Asked, Packet)> {
+    fn decide(&mut self, now: u64, packet: &mut Packet) -> Option<Asked> {
         match self.stage {
             Stage::Stopped | Stage::Broken => return None,
-            Stage::Starting(step) => return Some((Asked::Start(step), self.setup.command(step)?)),
+            Stage::Starting(step) => return self.setup.command(step, packet).map(|()| Asked::Start(step)),
             Stage::Running => {}
             Stage::Leaving(until) => {
                 let is_quiet =
                     self.link.is_none() && self.seen == Seen::No && self.beacon_on.is_none() && self.test_on.is_none();
                 if is_quiet || now >= until {
-                    return Some((Asked::Reset, Packet::new(0x0C03)));
+                    packet.start(0x0C03);
+                    return Some(Asked::Reset);
                 }
             }
         }
@@ -514,17 +517,17 @@ impl Host {
         {
             self.leave(Why::Silent);
         }
-        None.or_else(|| self.link.as_mut()?.decide().map(|packet| (Asked::Said, packet)))
-            .or_else(|| self.decide_values())
-            .or_else(|| self.decide_outgoing())
-            .or_else(|| self.decide_beacon())
-            .or_else(|| self.decide_seen(now))
-            .or_else(|| self.decide_test(now))
-            .or_else(|| self.decide_devices())
+        None.or_else(|| self.link.as_mut()?.decide(packet).map(|()| Asked::Said))
+            .or_else(|| self.decide_values(packet))
+            .or_else(|| self.decide_outgoing(packet))
+            .or_else(|| self.decide_beacon(packet))
+            .or_else(|| self.decide_seen(now, packet))
+            .or_else(|| self.decide_test(now, packet))
+            .or_else(|| self.decide_devices(packet))
     }
 
     #[inline(never)]
-    fn decide_values(&mut self) -> Option<(Asked, Packet)> {
+    fn decide_values(&mut self, packet: &mut Packet) -> Option<Asked> {
         while let Some(value) = self.is_untold.iter().position(|is_untold| *is_untold) {
             self.is_untold[value] = false;
             let is_open = self.open_link().is_some();
@@ -535,21 +538,23 @@ impl Host {
             };
             // This role may not have it.
             if let Some(handles) = self.setup.handles(TOLD[value]) {
-                return Some((Asked::Told(value), update(handles, bytes)));
+                update(packet, handles, bytes);
+                return Some(Asked::Told(value));
             }
         }
         None
     }
 
     #[inline(never)]
-    fn decide_outgoing(&self) -> Option<(Asked, Packet)> {
+    fn decide_outgoing(&self, packet: &mut Packet) -> Option<Asked> {
         const TELL_NOBODY: u8 = 0;
         const TELL: u8 = 1;
         const ASK_IF_IT_CAME: u8 = 2;
         if let Outgoing::Value { channel, length, told, .. } = self.outgoing {
             let handles = self.setup.handles(Part::Own(channel))?;
             if length <= PIECE {
-                return Some((Asked::Value(length), update(handles, self.message.get(..length)?)));
+                update(packet, handles, self.message.get(..length)?);
+                return Some(Asked::Value(length));
             }
             let properties = self.setup.layout.part(channel)?.properties;
             let end = match () {
@@ -557,15 +562,13 @@ impl Host {
                 () if properties.has(Properties::INDICATE) => ASK_IF_IT_CAME,
                 () => TELL_NOBODY,
             };
-            let (end, packet) = self.piece(handles, length, told, end)?;
-            return Some((Asked::Value(end), packet));
+            return self.piece(packet, handles, [length, told], end).map(Asked::Value);
         }
         self.open_link()?;
         match self.outgoing {
             Outgoing::Message { length, told, until: None } => {
                 let handles = self.setup.handles(Part::Serial(serial::Part::Send))?;
-                let (end, packet) = self.piece(handles, length, told, ASK_IF_IT_CAME)?;
-                Some((Asked::Piece(end), packet))
+                self.piece(packet, handles, [length, told], ASK_IF_IT_CAME).map(Asked::Piece)
             }
             Outgoing::Report(report) => {
                 let part = match report {
@@ -574,147 +577,173 @@ impl Host {
                     Report::Media(_) => keyboard::Part::Media,
                 };
                 let handles = self.setup.handles(Part::Keyboard(part))?;
-                Some((Asked::Report, update(handles, &report.bytes(Way::Bluetooth)?)))
+                update(packet, handles, &report.bytes(Way::Bluetooth)?);
+                Some(Asked::Report)
             }
             Outgoing::Nothing | Outgoing::Message { until: Some(_), .. } | Outgoing::Value { .. } => None,
         }
     }
 
     /// The next piece of what goes out, and where it ends. After the last one the other side is told, `at_the_end` how.
-    fn piece(&self, handles: Handles, length: usize, told: usize, at_the_end: u8) -> Option<(usize, Packet)> {
+    fn piece(
+        &self,
+        packet: &mut Packet,
+        handles: Handles,
+        [length, told]: [usize; 2],
+        at_the_end: u8,
+    ) -> Option<usize> {
         let end = length.min(told + PIECE);
-        let packet = Packet::new(0xFD2C)
+        let piece = self.message.get(told..end)?;
+        packet
+            .start(0xFD2C)
             .word(0)
             .word(handles.service)
             .word(handles.characteristic)
             .byte(if end == length { at_the_end } else { 0 })
             .word(length as u16)
             .word(told as u16)
-            .counted(self.message.get(told..end)?);
-        Some((end, packet))
+            .counted(piece);
+        Some(end)
     }
 
     #[inline(never)]
-    fn decide_beacon(&self) -> Option<(Asked, Packet)> {
+    fn decide_beacon(&mut self, packet: &mut Packet) -> Option<Asked> {
         if self.beacon == self.beacon_on {
             return None;
         }
-        let is_told = |beacon: &Beacon| self.beacon_data.is_some_and(|told| told.data() == beacon.data());
-        let same_but_the_data = |on: &Beacon, wanted: &Beacon| {
-            (on.address, on.kind, on.pace, on.power) == (wanted.address, wanted.kind, wanted.pace, wanted.power)
+        self.beacon_asked = self.beacon;
+        let is_told = match (&self.beacon_on, &self.beacon) {
+            // The data may change while it goes out, and nothing else.
+            (Some(on), Some(wanted))
+                if (on.address, on.kind, on.pace, on.power)
+                    == (wanted.address, wanted.kind, wanted.pace, wanted.power) =>
+            {
+                false
+            }
+            (Some(_), _) | (_, None) => {
+                packet.start(0xFCB1);
+                return Some(Asked::BeaconOff);
+            }
+            (None, Some(wanted)) => self.beacon_data.is_some_and(|told| told.data() == wanted.data()),
         };
-        Some(match (&self.beacon_on, &self.beacon) {
-            (Some(on), Some(wanted)) if same_but_the_data(on, wanted) => {
-                (Asked::BeaconData(*wanted), beacon_data(wanted))
-            }
-            (Some(_), _) => (Asked::BeaconOff, Packet::new(0xFCB1)),
-            (None, Some(wanted)) if !is_told(wanted) => (Asked::BeaconData(*wanted), beacon_data(wanted)),
-            (None, Some(wanted)) => {
-                const ALL_CHANNELS: u8 = 7;
-                let packet = Packet::new(0xFCB0)
-                    .word(wanted.pace.least)
-                    .word(wanted.pace.most)
-                    .byte(ALL_CHANNELS)
-                    .byte(wanted.kind as u8)
-                    .bytes(&wanted.address.reversed())
-                    .byte(wanted.power.step());
-                (Asked::BeaconOn(*wanted), packet)
-            }
-            (None, None) => return None,
-        })
-    }
-
-    #[inline(never)]
-    fn decide_seen(&mut self, now: u64) -> Option<(Asked, Packet)> {
-        let hide = Some((Asked::Hide, Packet::new(0xFC81)));
-        match self.seen {
-            Seen::No if self.wants_to_be_seen() && now >= self.hidden_until => {
-                let profile = self.setup.role.profile()?;
-                let name = profile.name.as_str().as_bytes();
-                let pace = if self.was_fast { SLOW } else { FAST };
-                const WHOLE_NAME: u8 = 0x09;
-                let start = Packet::new(0xFC83).byte(0).word(pace.least).word(pace.most).bytes(&[0, 0]);
-                let packet = match profile.service {
-                    Uuid::Short(service) => {
-                        const SOME_SERVICES: u8 = 0x02;
-                        let start = start.byte(name.len() as u8 + 1).byte(WHOLE_NAME).bytes(name);
-                        start.byte(3).byte(SOME_SERVICES).bytes(&service.to_le_bytes())
-                    }
-                    // Both do not fit in the 31 bytes of a signal. Who sees the service asks for the name.
-                    Uuid::Long(_) if !core::mem::replace(&mut self.has_said_the_name, true) => {
-                        const ROOM: usize = 31;
-                        let nothing = [0; ROOM];
-                        let used = name.len() + 2;
-                        let answer = Packet::new(0x2009).bytes(&[used as u8, used as u8 - 1, WHOLE_NAME]).bytes(name);
-                        return Some((Asked::Said, answer.bytes(nothing.get(used..)?)));
-                    }
-                    Uuid::Long(service) => {
-                        const ALL_SERVICES: u8 = 0x07;
-                        start.byte(0).byte(17).byte(ALL_SERVICES).bytes(&service.to_le_bytes())
-                    }
-                }
-                .bytes(&[0; 4]);
-                Some((Asked::Show { is_fast: !self.was_fast }, packet))
-            }
-            Seen::Fast { until } if now >= until => hide,
-            Seen::Fast { .. } | Seen::Slow if !self.wants_to_be_seen() => hide,
-            Seen::No | Seen::Fast { .. } | Seen::Slow => None,
+        let wanted = self.beacon.as_ref()?;
+        if !is_told {
+            packet.start(0xFCB2).counted(wanted.data());
+            return Some(Asked::BeaconData);
         }
+        const ALL_CHANNELS: u8 = 7;
+        packet
+            .start(0xFCB0)
+            .word(wanted.pace.least)
+            .word(wanted.pace.most)
+            .byte(ALL_CHANNELS)
+            .byte(wanted.kind as u8)
+            .bytes(&wanted.address.reversed())
+            .byte(wanted.power.step());
+        Some(Asked::BeaconOn)
     }
 
     #[inline(never)]
-    fn decide_test(&mut self, now: u64) -> Option<(Asked, Packet)> {
+    fn decide_seen(&mut self, now: u64, packet: &mut Packet) -> Option<Asked> {
+        let wants_to_be_seen = self.wants_to_be_seen();
+        let is_due = match self.seen {
+            Seen::No => wants_to_be_seen && now >= self.hidden_until,
+            Seen::Fast { until } => !wants_to_be_seen || now >= until,
+            Seen::Slow => !wants_to_be_seen,
+        };
+        if !is_due {
+            return None;
+        }
+        if self.seen != Seen::No {
+            packet.start(0xFC81);
+            return Some(Asked::Hide);
+        }
+        const WHOLE_NAME: u8 = 0x09;
+        const SOME_SERVICES: u8 = 0x02;
+        const ALL_SERVICES: u8 = 0x07;
+        let profile = self.setup.role.profile()?;
+        let name = profile.name.as_str().as_bytes();
+        if let Uuid::Long(_) = profile.service
+            && !core::mem::replace(&mut self.has_said_the_name, true)
+        {
+            // Both do not fit in the 31 bytes of a signal. Who sees the service asks for the name.
+            const ROOM: usize = 31;
+            let used = name.len() + 2;
+            let rest = [0; ROOM];
+            packet.start(0x2009).bytes(&[used as u8, used as u8 - 1, WHOLE_NAME]).bytes(name).bytes(rest.get(used..)?);
+            return Some(Asked::Said);
+        }
+        let pace = if self.was_fast { SLOW } else { FAST };
+        packet.start(0xFC83).byte(0).word(pace.least).word(pace.most).bytes(&[0, 0]);
+        match profile.service {
+            Uuid::Short(service) => {
+                packet.byte(name.len() as u8 + 1).byte(WHOLE_NAME).bytes(name);
+                packet.bytes(&[3, SOME_SERVICES]).word(service);
+            }
+            Uuid::Long(service) => _ = packet.bytes(&[0, 17, ALL_SERVICES]).bytes(&service.to_le_bytes()),
+        }
+        packet.bytes(&[0; 4]);
+        Some(Asked::Show { is_fast: !self.was_fast })
+    }
+
+    #[inline(never)]
+    fn decide_test(&mut self, now: u64, packet: &mut Packet) -> Option<Asked> {
         if self.measures() && now >= self.strength_at {
-            return Some((Asked::Strength, Packet::new(0xFC32)));
+            packet.start(0xFC32);
+            return Some(Asked::Strength);
         }
         if self.has_count {
-            return Some((Asked::Count, Packet::new(0xFC14)));
+            packet.start(0xFC14);
+            return Some(Asked::Count);
         }
-        if self.test == self.test_on {
-            return self.usual_power();
-        }
-        if let Some(on) = self.test_on {
-            let packet = Packet::new(match on {
+        if self.test != self.test_on
+            && let Some(on) = self.test_on
+        {
+            packet.start(match on {
                 Test::Carrier { .. } => 0xFC16,
                 Test::Send { .. } | Test::Listen { .. } => 0x201F,
                 Test::Strength { .. } => 0xFC34,
             });
-            return Some((Asked::TestOff(on), packet));
+            return Some(Asked::TestOff(on));
+        }
+        // From here on nothing is on, or what is on is what was wanted.
+        let wanted_power = match (self.test_on, self.test) {
+            (Some(_), _) => return None,
+            (None, Some(Test::Carrier { power, .. })) => power.step(),
+            (None, _) => USUAL_POWER,
+        };
+        if self.power != wanted_power {
+            power(packet, wanted_power);
+            return Some(Asked::Power(wanted_power));
         }
         let test = self.test?;
-        let packet = match test {
-            Test::Carrier { power: wanted, .. } if self.power != wanted.step() => {
-                return Some((Asked::Power(wanted.step()), power(wanted.step())));
-            }
-            Test::Carrier { channel, .. } => Packet::new(0xFC15).byte(channel.number()).byte(0),
-            Test::Send { .. } | Test::Listen { .. } | Test::Strength { .. } if self.power != USUAL_POWER => {
-                return self.usual_power();
-            }
+        match test {
+            Test::Carrier { channel, .. } => packet.start(0xFC15).bytes(&[channel.number(), 0]),
             Test::Send { channel, pattern, speed } => {
                 const BYTES: u8 = 0x25;
-                Packet::new(0x2034).bytes(&[channel.number(), BYTES, pattern as u8, speed as u8])
+                packet.start(0x2034).bytes(&[channel.number(), BYTES, pattern as u8, speed as u8])
             }
-            Test::Listen { channel, speed } => Packet::new(0x2033).bytes(&[channel.number(), speed as u8, 0]),
-            Test::Strength { channel } => Packet::new(0xFC33).byte(channel.number()),
+            Test::Listen { channel, speed } => packet.start(0x2033).bytes(&[channel.number(), speed as u8, 0]),
+            Test::Strength { channel } => packet.start(0xFC33).byte(channel.number()),
         };
-        Some((Asked::TestOn(test), packet))
-    }
-
-    /// Only when nothing needs another one.
-    fn usual_power(&self) -> Option<(Asked, Packet)> {
-        let is_right = self.test_on.is_some() || self.power == USUAL_POWER;
-        (!is_right).then(|| (Asked::Power(USUAL_POWER), power(USUAL_POWER)))
+        Some(Asked::TestOn(test))
     }
 
     #[inline(never)]
-    fn decide_devices(&mut self) -> Option<(Asked, Packet)> {
+    fn decide_devices(&mut self, packet: &mut Packet) -> Option<Asked> {
         if let Some(Device { address, kind }) = self.forgets.take() {
-            return Some((Asked::Said, Packet::new(0xFCAA).byte(kind).bytes(&address.reversed())));
+            packet.start(0xFCAA).byte(kind).bytes(&address.reversed());
+            return Some(Asked::Said);
         }
         if core::mem::take(&mut self.lists) {
-            return Some((Asked::List, Packet::new(0xFCA3)));
+            packet.start(0xFCA3);
+            return Some(Asked::List);
         }
-        core::mem::take(&mut self.wants_version).then(|| (Asked::Version, Packet::new(0x1001)))
+        if core::mem::take(&mut self.wants_version) {
+            packet.start(0x1001);
+            return Some(Asked::Version);
+        }
+        None
     }
 
     /// A packet from the second core, without the byte that says that it is an event.
@@ -882,14 +911,14 @@ impl Host {
                 self.was_fast = self.link.is_none() && matches!(self.seen, Seen::Fast { .. });
                 self.seen = Seen::No;
             }
-            Asked::BeaconData(beacon) if is_done => {
-                self.beacon_data = Some(beacon);
+            Asked::BeaconData if is_done => {
+                self.beacon_data = self.beacon_asked;
                 if self.beacon_on.is_some() {
-                    self.beacon_on = Some(beacon);
+                    self.beacon_on = self.beacon_asked;
                 }
             }
-            Asked::BeaconOn(beacon) if is_done => self.beacon_on = Some(beacon),
-            Asked::BeaconData(_) | Asked::BeaconOn(_) => {
+            Asked::BeaconOn if is_done => self.beacon_on = self.beacon_asked,
+            Asked::BeaconData | Asked::BeaconOn => {
                 if status != NO_MEMORY {
                     self.beacon = None;
                     return Some(News::BeaconRefused);
@@ -964,10 +993,6 @@ impl LocalVersion {
     }
 }
 
-fn beacon_data(beacon: &Beacon) -> Packet {
-    Packet::new(0xFCB2).counted(beacon.data())
-}
-
 impl Link {
     const fn new(number: u16, pace: LinkPace, asks_to_pair: bool) -> Self {
         Self {
@@ -999,8 +1024,8 @@ impl Link {
         }
     }
 
-    fn decide(&mut self) -> Option<Packet> {
-        let about = |command| Packet::new(command).word(self.number);
+    fn decide(&mut self, packet: &mut Packet) -> Option<()> {
+        let link = self.number;
         if let Some(leaving) = &mut self.leaving {
             if leaving.was_said {
                 return None;
@@ -1008,23 +1033,24 @@ impl Link {
             leaving.was_said = true;
             const NOT_PROVEN: u8 = 0x05;
             const ENDED_BY_A_PERSON: u8 = 0x13;
-            let why = if leaving.why == Why::NotPaired { NOT_PROVEN } else { ENDED_BY_A_PERSON };
-            return Some(about(0xFC93).byte(why));
+            packet.start(0xFC93).word(link).byte(if leaving.why == Why::NotPaired {
+                NOT_PROVEN
+            } else {
+                ENDED_BY_A_PERSON
+            });
+        } else if let Some(code) = self.code.take() {
+            packet.start(0xFC88).word(link).long(code.value());
+        } else if let Some(is_the_same) = self.answer.take() {
+            packet.start(0xFCA5).word(link).byte(is_the_same.into());
+        } else if core::mem::take(&mut self.lost_the_keys) {
+            packet.start(0xFC95).word(link);
+        } else if core::mem::take(&mut self.asks_to_pair) {
+            packet.start(0xFC8D).word(link);
+        } else {
+            let slowest = self.slowest.take()?;
+            let LinkPace { latency, timeout, .. } = self.pace;
+            packet.start(0xFD81).word(link).word(*INTERVAL.start()).word(slowest).word(latency).word(timeout);
         }
-        if let Some(code) = self.code.take() {
-            return Some(about(0xFC88).long(code.value()));
-        }
-        if let Some(is_the_same) = self.answer.take() {
-            return Some(about(0xFCA5).byte(is_the_same.into()));
-        }
-        if core::mem::take(&mut self.lost_the_keys) {
-            return Some(about(0xFC95));
-        }
-        if core::mem::take(&mut self.asks_to_pair) {
-            return Some(about(0xFC8D));
-        }
-        let slowest = self.slowest.take()?;
-        let LinkPace { latency, timeout, .. } = self.pace;
-        Some(about(0xFD81).word(*INTERVAL.start()).word(slowest).word(latency).word(timeout))
+        Some(())
     }
 }

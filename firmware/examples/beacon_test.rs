@@ -227,7 +227,7 @@ async fn own(bluetooth: &'static Bluetooth, roles: &'static Roles, store: &'stat
     // Nobody says that there is a card, so nothing is asked here.
     let desk = Desk::new();
     let giver = defmt::unwrap!(bluetooth.giver());
-    roles.run(giver, Shelf::new(store, &desk), || Stamp::EARLIEST).await
+    roles.run(giver, Shelf::new(store, &desk), &|| Stamp::EARLIEST).await
 }
 
 /// Carries out what the keys ask for.

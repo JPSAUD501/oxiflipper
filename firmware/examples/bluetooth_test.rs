@@ -310,7 +310,7 @@ async fn own(bluetooth: &'static Bluetooth, roles: &'static Roles, store: &'stat
     // Nobody says that there is a card, so nothing is asked here.
     let desk = Desk::new();
     let giver = defmt::unwrap!(bluetooth.giver());
-    roles.run(giver, Shelf::new(store, &desk), || Stamp::EARLIEST).await
+    roles.run(giver, Shelf::new(store, &desk), &|| Stamp::EARLIEST).await
 }
 
 /// Between run.py and the store.
@@ -375,9 +375,9 @@ async fn person(keys: Keys, parts: &'static Parts, roles: &'static Roles) {
         if back {
             let state = bluetooth.now();
             if let State::ComparesCodes(..) = state {
-                bluetooth.order(Order::Answer(false)).await;
+                bluetooth.order(Order::Answer(false));
             } else if state.device().is_some() {
-                bluetooth.order(Order::Disconnect).await;
+                bluetooth.order(Order::Disconnect);
             } else {
                 let everybody = Everybody::new(roles, &Nobody);
                 _ = poll_fn(|cx| everybody.poll_forget(cx, Which::All, &Asked)).await;
@@ -385,7 +385,7 @@ async fn person(keys: Keys, parts: &'static Parts, roles: &'static Roles) {
         }
         if ok {
             match REPORT.state.load(Relaxed) {
-                state::COMPARES_CODES => bluetooth.order(Order::Answer(true)).await,
+                state::COMPARES_CODES => bluetooth.order(Order::Answer(true)),
                 state::PAIRED if keyboard.is_some() => {
                     let mut pressed = Keyboard::default();
                     pressed.keys.press(Key::A);
