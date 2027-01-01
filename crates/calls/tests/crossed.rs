@@ -70,8 +70,10 @@ impl Outside<'_> {
             Request::KeepSending(part) => self.hardware.keep_sending(part),
             Request::OnAir(ask) => air::act(ask.open().ok()?, &mut self.begun.air, self.hardware, &mut more),
             Request::Nfc(ask) => nfc::act(ask.open().ok()?, self.hardware.nfc(), &mut more),
-            Request::Rfid(ask) => cards::rfid(ask.open().ok()?, &mut self.begun.pulses, self.hardware.rfid()),
-            Request::ContactKey(ask) => cards::contact_key(ask.open().ok()?, self.hardware.contact_keys()),
+            Request::Rfid(ask) => cards::rfid(ask.open().ok()?, &mut self.begun.waves, self.hardware.rfid()),
+            Request::ContactKey(ask) => {
+                cards::contact_key(ask.open().ok()?, &mut self.begun.waves, self.hardware.contact_keys(), &mut more)
+            }
             Request::OneWire(ask) => cards::one_wire(ask.open().ok()?, self.hardware.one_wire(), &mut more),
             Request::Wired(ask) => wires::act(ask.open().ok()?, self.begun, self.hardware, &mut more),
             Request::Computer(ask) => answer_computer(self.hardware, ask.open().ok()?, &mut more),

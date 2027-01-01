@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::iter::from_fn;
+
 use oxiflipper_signal::{Level, Pulse};
 
 use crate::code::{Code, Line};
-use crate::{CYCLE, Card, Protocol};
+use crate::{CYCLE, Card, Protocol, Waves, waves};
 
 /// What a card sends, again and again without an end. High is when it loads the field.
 ///
@@ -30,7 +32,7 @@ struct Steps {
 }
 
 /// Where in a bit the card is. What the numbers count depends on the line.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct State {
     is_second: bool,
     /// The level for a biphase code, the phase for one that turns it.
@@ -42,13 +44,39 @@ struct State {
 impl Card {
     /// What this card sends.
     pub fn encoder(&self) -> Encoder {
+        let mut steps = self.steps();
+        let next = steps.step();
+        Encoder { steps, next }
+    }
+
+    /// What it sends until all of it comes again, as it does when this is over: one round, or a few where a wave reaches
+    /// from one round into the next.
+    pub fn waves(&self) -> impl Iterator<Item = Waves> {
+        /// By then it is in the rounds that come again, because a wave is no longer than this many cycles.
+        const SETTLED: u8 = 10;
+
+        let mut steps = self.steps();
+        if let Line::Fsk { .. } = steps.line {
+            (0..SETTLED).for_each(|_| while !steps.next_round().1 {});
+        }
+        let start = steps.state;
+        let mut is_over = false;
+        waves(from_fn(move || {
+            if is_over {
+                return None;
+            }
+            let ((level, length), is_round) = steps.next_round();
+            is_over = is_round && steps.state == start;
+            Some(Pulse::new(level, length * CYCLE))
+        }))
+    }
+
+    fn steps(&self) -> Steps {
         let shape = self.protocol().shape();
         let code = self.code();
         let state = State { is_second: false, level: Level::High, passed: 0 };
         let has_terminator = self.protocol() == Protocol::InstaFob;
-        let mut steps = Steps { code, round: self.round(), line: shape.line, has_terminator, at: 0, state };
-        let next = steps.step();
-        Encoder { steps, next }
+        Steps { code, round: self.round(), line: shape.line, has_terminator, at: 0, state }
     }
 
     /// How many bits it sends before the first one comes again.
@@ -84,6 +112,13 @@ impl Steps {
         if self.at >= self.round {
             self.at = 0;
         }
+    }
+
+    /// The next step, and whether the first bit is the next one after it.
+    fn next_round(&mut self) -> (Step, bool) {
+        let before = self.at;
+        let step = self.step();
+        (step, before > 0 && self.at == 0)
     }
 
     fn step(&mut self) -> Step {

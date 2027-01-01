@@ -15,8 +15,8 @@ use oxiflipper_ui::{Change, Shown};
 mod folder;
 mod words;
 
-pub(crate) use folder::Folder;
 use folder::{Chose, Found, Item};
+pub use folder::{Drawer, Folder};
 use words::{WORDS, Words};
 
 /// A question that is on the screen, in the place of the app.
@@ -42,7 +42,7 @@ enum Way {
         unit: Text<16>,
     },
     When(When),
-    /// The files are in a [`Folder`] beside this, which is too large to be made anew for each question.
+    /// The files are in the [`Folder`] of a [`Drawer`].
     Files {
         empty: Text<160>,
     },
@@ -88,7 +88,13 @@ pub(crate) enum Given {
 
 impl Asking {
     /// None is for what is no question to the person.
-    pub fn new(wish: Wish<'_>, folder: &mut Folder, clock: &Clock) -> Option<Self> {
+    pub fn new(wish: Wish<'_>, drawer: &dyn Drawer, clock: &Clock) -> Option<Self> {
+        let files = |empty: &str, top: &str, ends: &[&str], at: Option<&str>, most: u16| {
+            if let Some(mut folder) = drawer.open() {
+                folder.open(top, ends, at, most.into());
+            }
+            Way::Files { empty: Text::of(empty) }
+        };
         let keyboard = |alphabet, longest: u16, text: &str, kind| {
             let new = Keyboard::new(alphabet, longest.into());
             // One that is too long to be changed here is typed again.
@@ -118,16 +124,11 @@ impl Asking {
             }
             Wish::File { title, ends, empty } => {
                 let ends = [ends];
-                folder.open("", if ends == [""] { &[] } else { &ends }, None, 0);
-                (title, Way::Files { empty: Text::of(empty) })
+                (title, files(empty, "", if ends == [""] { &[] } else { &ends }, None, 0))
             }
-            Wish::Browse { title, ends, empty, top, at } => {
-                folder.open(top, ends.as_slice(), at, 0);
-                (title, Way::Files { empty: Text::of(empty) })
-            }
+            Wish::Browse { title, ends, empty, top, at } => (title, files(empty, top, ends.as_slice(), at, 0)),
             Wish::Several { title, ends, empty, top, most } => {
-                folder.open(top, ends.as_slice(), None, most.into());
-                (title, Way::Files { empty: Text::of(empty) })
+                (title, files(empty, top, ends.as_slice(), None, most.into()))
             }
             Wish::Optional { title, longest, text } => {
                 let new = Keyboard::new(Alphabet::Name, longest.into()).or_nothing();
@@ -189,7 +190,7 @@ impl Asking {
         self.given.is_some() || matches!(&self.way, Way::Keyboard { kind: Kind::Name(naming), .. } if naming.is_asked)
     }
 
-    pub fn touch(&mut self, folder: &mut Folder, touch: Touch, is_ok: bool, turn: Turn, now: u32) -> Change {
+    pub fn touch(&mut self, drawer: &dyn Drawer, touch: Touch, is_ok: bool, turn: Turn, now: u32) -> Change {
         let is_back = touch == Touch::Press(Key::Back);
         if !matches!(touch, Touch::Release(_)) {
             self.refusal = None;
@@ -220,20 +221,25 @@ impl Asking {
                 }
                 _ => {}
             },
-            Way::Files { .. } => match folder.touch(touch, is_ok, is_back) {
-                Chose::Nothing => {}
-                Chose::Moved => return Change::Moved,
-                Chose::Opened => return Change::Opened,
-                Chose::Returned => return Change::Returned,
-                Chose::Left => self.given = Some(Given::Nothing),
-                Chose::File => self.given = Some(Given::File),
-                Chose::HandOver => self.given = Some(Given::Several),
+            Way::Files { .. } => match drawer.inside().map(|mut folder| folder.touch(touch, is_ok, is_back)) {
+                // There was no memory for it, and all that is left to do is to go back.
+                None if is_back => self.given = Some(Given::Nothing),
+                None => {}
+                Some(chose) => match chose {
+                    Chose::Nothing => {}
+                    Chose::Moved => return Change::Moved,
+                    Chose::Opened => return Change::Opened,
+                    Chose::Returned => return Change::Returned,
+                    Chose::Left => self.given = Some(Given::Nothing),
+                    Chose::File => self.given = Some(Given::File),
+                    Chose::HandOver => self.given = Some(Given::Several),
+                },
             },
         }
         Change::Stay
     }
 
-    pub fn show(&self, folder: &Folder, to: &mut Shown<'_>, language: Language) {
+    pub fn show(&self, drawer: &dyn Drawer, to: &mut Shown<'_>, language: Language) {
         let words = WORDS.of(language);
         let title = self.title.as_str();
         let refusal = self.refusal.as_ref().map(Text::as_str);
@@ -266,7 +272,15 @@ impl Asking {
                 let action = note.is_empty().then_some(Action::press(words.save));
                 to.view("when", &View { action, ..View::new(title, content) });
             }
-            Way::Files { empty } => show_files(folder, title, empty.as_str(), to, language),
+            Way::Files { empty } => match drawer.inside() {
+                Some(folder) => show_files(&folder, title, empty.as_str(), to, language),
+                None => {
+                    let Words { no_room, no_room_body, .. } = *words;
+                    let picture = Picture::Icon(Icon::Warning);
+                    let message = Message { picture, heading: no_room, body: no_room_body, progress: None };
+                    to.view("files", &View::new(title, Content::Message(message)));
+                }
+            },
         }
     }
 }

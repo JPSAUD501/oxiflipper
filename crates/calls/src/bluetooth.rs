@@ -98,6 +98,13 @@ impl<'a> RoleBytes<'a> {
     }
 
     pub fn read<T>(self, hear: impl FnOnce(BluetoothRole<'_>) -> T) -> Result<T, Bad> {
+        let (mut hear, mut heard) = (Some(hear), None);
+        self.look(&mut |role| heard = hear.take().map(|hear| hear(role)))?;
+        heard.ok_or(Bad)
+    }
+
+    /// Once for all who read one, because a profile is a lot of code.
+    fn look(self, hear: &mut dyn FnMut(BluetoothRole<'_>)) -> Result<(), Bad> {
         let mut from = Reader::new(self.0);
         let (number, who) = (from.take::<u8>()?, from.take()?);
         let role = match number {
@@ -107,15 +114,12 @@ impl<'a> RoleBytes<'a> {
             _ => return Err(Bad),
         };
         from.finish()?;
-        Ok(hear(role))
+        hear(role);
+        Ok(())
     }
 }
 
-fn read_profile<T>(
-    mut from: Reader<'_>,
-    who: AppIdentity,
-    hear: impl FnOnce(BluetoothRole<'_>) -> T,
-) -> Result<T, Bad> {
+fn read_profile(mut from: Reader<'_>, who: AppIdentity, hear: &mut dyn FnMut(BluetoothRole<'_>)) -> Result<(), Bad> {
     const NONE: Characteristic = Characteristic {
         uuid: Uuid::Short(0),
         properties: Properties::READ,
@@ -142,7 +146,8 @@ fn read_profile<T>(
         (*service, left) = (BluetoothService { uuid: *uuid, parts: own }, others);
     }
     let services = &services[..count];
-    Ok(hear(BluetoothRole::Profile(&BluetoothProfile { who, service, appearance, services })))
+    hear(BluetoothRole::Profile(&BluetoothProfile { who, service, appearance, services }));
+    Ok(())
 }
 
 impl<'a> Crosses<'a> for RoleBytes<'a> {

@@ -27,7 +27,7 @@ use oxiflipper_sandbox::{
     Sorter, Tally, Visit, run,
 };
 use oxiflipper_storage::{Stamp, Storage};
-use puppet::{Does, Mute, Outside, Puppet};
+use puppet::{Does, Memory, Mute, Outside, Puppet};
 
 const SIZES: Sizes = Sizes { code: 40, stack: 1024, data: 8, zeros: 16, moves: 0 };
 
@@ -87,12 +87,14 @@ fn package(made: Made<'_>) -> Vec<u8> {
 }
 
 /// Opens an app that saves `it.txt` in its folder, and goes on until it is closed.
+#[derive(Clone)]
 struct Fake<'a> {
     device: &'a Device,
     shell: &'a Bell,
     visit: &'a RefCell<Option<Rc<Visit<'a>>>>,
     log: &'a RefCell<Vec<String>>,
     first: &'a Cell<[u8; 32]>,
+    memory: &'a Memory,
 }
 
 struct Once(Option<&'static [u8]>);
@@ -136,6 +138,10 @@ impl Machine for Fake<'_> {
         Some(Room(Box::new(Sorter::EMPTY)))
     }
 
+    async fn within<F: Future>(&self, make: impl FnOnce() -> F) -> Option<F::Output> {
+        Some(make().await)
+    }
+
     fn language(&self) -> Language {
         Language::English
     }
@@ -159,7 +165,7 @@ impl Machine for Fake<'_> {
             self.log.borrow_mut().push(format!("with {file}, of {size} bytes"));
         }
         home.save("it.txt", oxiflipper_kit::Over::Itself, &mut Once(Some(b"it"))).await.expect("it has room");
-        let visit = Rc::new(Visit::new(self.shell, Language::English, Turn::Landscape));
+        let visit = Rc::new(Visit::new(self.shell, self.memory, Language::English, Turn::Landscape));
         *self.visit.borrow_mut() = Some(visit.clone());
         let is_lent = Cell::new(false);
         let world = Outside { clock: &self.device.clock, is_lent: &is_lent };
@@ -283,12 +289,13 @@ fn with_card(fill: impl FnOnce(&Device), test: impl for<'a> FnOnce(&mut Rig<'a>,
     let storage = RefCell::new(Storage::new(device.card.clone()));
     let (counters, shell) = (Counters::new(), Bell::new());
     let (visit, log, end) = (RefCell::new(None), RefCell::default(), Cell::new(None));
+    let memory = Memory::default();
     let first = Cell::default();
     let mut tasks = Tasks::new();
     tasks.add(serve(async || storage.borrow_mut(), &desks, Box::leak(Box::default()), &device.clock));
     tasks.add(async { Slot::new(desks[1]).mount().await.expect("a card") });
     tasks.settle();
-    let machine = Fake { device: &device, shell: &shell, visit: &visit, log: &log, first: &first };
+    let machine = Fake { device: &device, shell: &shell, visit: &visit, log: &log, first: &first, memory: &memory };
     let mut keeper = Keeper::new(&counters, &desk, &device.clock, Tally::open(&device.store, [7; 32]), machine);
     tasks.add(async {
         loop {

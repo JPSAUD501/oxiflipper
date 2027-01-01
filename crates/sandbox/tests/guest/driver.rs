@@ -43,7 +43,7 @@ impl Drivers for Driver<'_> {
         self.note(ask)
     }
 
-    async fn contact_key(&mut self, ask: KeyUse<'_>) -> Result<(), Refusal> {
+    async fn contact_key(&mut self, ask: KeyUse<'_>, _: &mut Writer<'_>) -> Result<(), Refusal> {
         self.note(ask)
     }
 

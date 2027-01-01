@@ -3,9 +3,9 @@
 //! Apps from their packages that work with cards of 13.56 MHz, over the driver of the chip. `cargo apps --example
 //! app_nfc_test` builds it, and scripts/app-nfc-test/run.py runs it in the emulator with one card after the other.
 //!
-//! Nothing is open until a key is pressed. Up opens the app that reads every card and can be it, Right the one that is its
-//! own reader, and Down the one that asks for what no app may have, which then is on trial here. OK is for the app, and Back
-//! first ends what it sends and then the app.
+//! Nothing is open until a key is pressed. Up opens the next one that reads a card and can be it, Right the one that is its
+//! own reader, and Down the one that asks for what no app may have, which then is on trial here. In an app OK is for the
+//! app, and Back first ends what it sends and then the app.
 
 #![no_std]
 #![no_main]
@@ -13,7 +13,6 @@
 
 use core::{
     alloc::Layout,
-    convert::Infallible,
     mem::{self, MaybeUninit},
     pin::{Pin, pin},
     sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed},
@@ -28,18 +27,18 @@ use embassy_futures::{
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Instant, Timer};
-use oxiflipper_app_nfc::{Desk, Held, Port, Room, Worker};
+use oxiflipper_app_nfc::{Desk, Port};
 use oxiflipper_calls::{Event, LONGEST_CARD};
 use oxiflipper_design::{Content, Key, Line, Touch, Turn};
 use oxiflipper_kit::{
     self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, Leaves, LogLevel, Naming, NoRandom, Note,
-    Order, Rgb, Right, Rights, Sound, Units, bluetooth::Name,
+    Order, Rgb, Right, Rights, Sound, Units, bluetooth::Name, nfc::Frame,
 };
 use oxiflipper_modules::Bytes;
 use oxiflipper_parts::keys::Contacts;
 use oxiflipper_ports::{Files, Folder, Pool};
 use oxiflipper_sandbox::{Checked, End, Guest, Home, Now, Screen, Slots, load};
-use oxiflipper_storage::Error;
+use oxiflipper_storage::{Error, File};
 
 #[path = "../src/arena.rs"]
 mod arena;
@@ -131,10 +130,6 @@ mod usb;
 #[path = "../src/watch.rs"]
 mod watch;
 
-mod made {
-    include!(concat!(env!("OUT_DIR"), "/packages.rs"));
-}
-
 use arena::Arena;
 use bench::Bench;
 use board::Board;
@@ -153,9 +148,8 @@ struct Report {
     closed: AtomicU32,
     /// The longest that a task waited for its turn while an app was open, in microseconds.
     waited: AtomicU32,
-    /// How large what serves an app is, without its place for a card, and that place.
+    /// How large what serves an app is.
     serves: AtomicU32,
-    holds: AtomicU32,
     /// The heading and the words on the screen of the app, with a line between them.
     length: AtomicU32,
     said: [AtomicU8; 96],
@@ -177,7 +171,6 @@ static REPORT: Report = Report {
     closed: AtomicU32::new(0),
     waited: AtomicU32::new(0),
     serves: AtomicU32::new(0),
-    holds: AtomicU32::new(0),
     length: AtomicU32::new(0),
     said: [const { AtomicU8::new(0) }; 96],
     is_over: AtomicU32::new(0),
@@ -289,30 +282,21 @@ async fn begin(parts: Parts) {
     let keeper = keeper(card, shared, arena);
     let pool: &Pool = defmt::unwrap!(cortex_m::singleton!(: Pool = Pool::new()));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
-    let ports::files::Desks { front, guest, asked, .. } = platform::card::start(tasks, keeper, &Ticking);
+    let ports::files::Desks { front, asked, .. } = platform::card::start(tasks, keeper, &Ticking);
     tasks.spawn(defmt::unwrap!(ports::random::run(pool, &shared.random)));
     tasks.spawn(defmt::unwrap!(press(keys)));
     tasks.spawn(defmt::unwrap!(wait()));
     // SAFETY: any bits are good numbers, and it has nothing but numbers.
     let rings = unsafe { room::<[[AtomicU32; 512]; 2]>(arena).assume_init_mut() };
-    let desks = room(arena).write(Desks { app: front, driver: guest, look: asked });
-    let stage = Stage {
-        arena,
-        seat,
-        screen: room(arena).write(Screen::new()),
-        bench: &shared.bench,
-        pool,
-        held: room(arena).write(Held::new()),
-        rings,
-        desks,
-    };
+    let desks = room(arena).write(Desks { app: front, look: asked });
+    let stage =
+        Stage { arena, seat, screen: room(arena).write(Screen::new()), bench: &shared.bench, pool, rings, desks };
     tasks.spawn(defmt::unwrap!(run(stage)));
 }
 
 /// What asks for files of the card, each with a desk of its own.
 struct Desks {
     app: ports::files::OwnDesk,
-    driver: ports::files::OwnDesk,
     look: ports::files::OwnDesk,
 }
 
@@ -348,12 +332,15 @@ async fn wait() {
 
 #[embassy_executor::task]
 async fn run(mut stage: Stage) {
-    REPORT.holds.store(size_of::<Held>() as u32, Relaxed);
     let arena = stage.arena;
     let work = async move {
+        let mut reading = READING.into_iter();
         loop {
             match PRESSED.wait().await {
-                Key::Up => stage.play("nfc_reads", person).await,
+                Key::Up => match reading.next() {
+                    Some(name) => stage.play(name, person).await,
+                    None => continue,
+                },
                 Key::Right => stage.play("nfc_own_reader", person).await,
                 Key::Down if REPORT.is_over.load(Relaxed) == 0 => stage.attack().await,
                 _ => continue,
@@ -365,8 +352,15 @@ async fn run(mut stage: Stage) {
     unsafe { Pin::new_unchecked(room(arena).write(work)) }.await
 }
 
+/// The apps that read a card and can be it. Each has the families of its name, because all do not fit in one.
+const READING: [&str; 5] = ["nfc_ultralight", "nfc_type4", "nfc_felica", "nfc_slix", "nfc_desfire"];
+
 const CARD: Rights = Rights::NONE.with(Right::Card);
-const OK: Event<'static> = Event::Touch { touch: Touch::Release(Key::Ok), is_ok: true };
+/// A key comes as it goes down and as it comes up, and each that sends something has to be another one.
+const OK: [Event<'static>; 2] = [
+    Event::Touch { touch: Touch::Press(Key::Ok), is_ok: false },
+    Event::Touch { touch: Touch::Release(Key::Ok), is_ok: true },
+];
 
 /// What every app here needs.
 struct Stage {
@@ -375,7 +369,6 @@ struct Stage {
     screen: &'static Screen,
     bench: &'static Turns<Bench>,
     pool: &'static Pool,
-    held: &'static mut Held,
     /// Only one app is open at a time, so nobody else has it.
     rings: &'static [[AtomicU32; 512]; 2],
     desks: &'static mut Desks,
@@ -396,20 +389,22 @@ impl Stage {
     /// Opens an app and lends it the radio until `play` is over, and what a reader changed is in the file.
     async fn play<T>(&mut self, name: &str, play: impl AsyncFnOnce(Opened<'_>) -> T) -> T {
         let desk = Desk::new();
-        let Desks { app: own, driver, look } = &mut *self.desks;
-        let worker = Worker::new(&desk, self.held, driver.card(), &Ticking, self.pool);
+        let Desks { app: own, look } = &mut *self.desks;
         let rings = Rings::again(self.rings);
-        let serving = pin!(ports::app_nfc::serve(&desk, worker, self.bench, rings, self.pool));
+        let serving = pin!(ports::app_nfc::serve(&desk, self.bench, rings, self.pool));
         REPORT.serves.store((size_of_val(&*serving) + size_of::<Desk>()) as u32, Relaxed);
         let (screen, bench) = (self.screen, self.bench);
         let app = async {
             let mut room = [0; LONGEST_CARD];
-            let checked = defmt::unwrap!(Checked::new(&mut Stored::new(name), &mut room).await.ok());
+            let checked = defmt::unwrap!(
+                Checked::new(&mut Package::open(Files::new(look.card()), name).await, &mut room).await.ok()
+            );
             let mut block = defmt::unwrap!(self.arena.block(checked.package().memory()));
             let base = block.start().addr().get() as u32;
             let rights = checked.package().card.rights;
             let allowed = checked.allow(rights, None);
-            let placed = defmt::unwrap!(load(&mut Stored::new(name), &allowed, block.bytes(), base).await.ok());
+            let file = &mut Package::open(Files::new(look.card()), name).await;
+            let placed = defmt::unwrap!(load(file, &allowed, block.bytes(), base).await.ok());
             let cage = defmt::unwrap!(Cage::new(&mut self.seat, block, &placed));
             let home = defmt::unwrap!(Home::new(Files::new(own.card()), name, rights, None));
             let guest = Guest::new(cage, home, Mute, Mute, screen).with_drivers(desk.port(), rights, CARD);
@@ -440,7 +435,10 @@ impl Opened<'_> {
     }
 
     async fn ok(&mut self) -> Result<(), End> {
-        self.tell(OK).await
+        for event in OK {
+            self.tell(event).await?;
+        }
+        Ok(())
     }
 
     /// What it did with the last key is on the card.
@@ -492,7 +490,7 @@ impl Opened<'_> {
 
 /// The app is there for whoever has the keys, until they leave it.
 async fn person(mut app: Opened<'_>) {
-    let mut room = Room::new();
+    let mut room = Frame::new();
     let mut end = app.tell(Event::Open { file: None, random: 1 }).await;
     PRESSED.reset();
     BACK.reset();
@@ -544,8 +542,8 @@ impl Stage {
         let found = &REPORT;
         const APP: &str = "nfc_hostile";
         for (what, file, wanted) in [
-            ("refused from a key that does not send", "/no key", 13),
-            ("too much, too late or not begun, and refused", "/too much", 10),
+            ("refused from a key that does not send", "/no key", 11),
+            ("too much, too late or not begun, and refused", "/too much", 7),
         ] {
             let number = self.play(APP, async |mut app| (app.press(file).await, app.number())).await;
             found.is(what, number.0.is_ok());
@@ -634,23 +632,34 @@ fn now() -> Now {
     }
 }
 
-/// A package that is there at once.
-struct Stored(&'static [u8]);
+/// A package on the card.
+struct Package<'c> {
+    files: Files<'c>,
+    file: File,
+    at: u64,
+}
 
-impl Stored {
-    fn new(name: &str) -> Self {
-        Self(made::FILES.iter().find(|(other, _)| *other == name).map_or(&[][..], |(_, file)| file))
+impl<'c> Package<'c> {
+    async fn open(mut files: Files<'c>, name: &str) -> Self {
+        let name = Line::from_format(format_args!("{name}.oxi"));
+        let path = defmt::unwrap!(Folder::new("apps").path(name.as_str()).ok());
+        loop {
+            match files.open(path).await {
+                Ok(file) => return Self { files, file, at: 0 },
+                // The card is not there yet.
+                Err(_) => Timer::after_millis(50).await,
+            }
+        }
     }
 }
 
-impl Bytes for Stored {
-    type Error = Infallible;
+impl Bytes for Package<'_> {
+    type Error = Error;
 
-    async fn read(&mut self, into: &mut [u8]) -> Result<usize, Infallible> {
-        let (now, later) = self.0.split_at(into.len().min(self.0.len()));
-        into[..now.len()].copy_from_slice(now);
-        self.0 = later;
-        Ok(now.len())
+    async fn read(&mut self, into: &mut [u8]) -> Result<usize, Error> {
+        let count = self.files.read(&mut self.file, self.at, into).await?;
+        self.at += count as u64;
+        Ok(count)
     }
 }
 

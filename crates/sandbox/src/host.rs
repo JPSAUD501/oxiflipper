@@ -15,7 +15,7 @@ use oxiflipper_kit::{
 
 use crate::{
     apart::apart,
-    ask::{Given, Kind, Refused, bytes_of},
+    ask::{Folder, Given, Kind, Refused, bytes_of},
     cage::Cage,
     drivers::Drivers,
     files::Home,
@@ -229,9 +229,9 @@ impl<C: Cage, S: Sound, D: Device + Slots, H: Drivers, W: World> Host<'_, '_, '_
             Job::ReadClock => return self.tell(Event::ClockSet, From::Itself).await,
             Job::LookAtCard => return self.tell(Event::CardChanged, From::Itself).await,
             Job::List => {
-                let path = self.visit.folder(|folder| folder.begin());
                 let visit = self.visit;
-                let mut each = |entry: Entry<'_>| visit.folder(|folder| folder.take(entry));
+                let Some(path) = visit.folder(Folder::begin) else { return Ok(Next::GoesOn) };
+                let mut each = |entry: Entry<'_>| visit.folder(|folder| folder.take(entry)) == Some(true);
                 let end = self.guest.files().look(path.as_str(), &mut each).await;
                 self.visit.listed(end);
             }
@@ -254,7 +254,7 @@ impl<C: Cage, S: Sound, D: Device + Slots, H: Drivers, W: World> Host<'_, '_, '_
             Given::Typed => return self.answer_typed().await,
             Given::Several => return self.hand_over().await,
             Given::File => {
-                let Some(file) = self.visit.folder(|folder| folder.chosen()) else {
+                let Some(file) = self.visit.folder(|folder| folder.chosen()).flatten() else {
                     return self.tell(Event::Answered(Answer::Nothing), From::Answer).await;
                 };
                 // It may read its own files anyway, so one of those takes the place of nothing.
@@ -292,7 +292,7 @@ impl<C: Cage, S: Sound, D: Device + Slots, H: Drivers, W: World> Host<'_, '_, '_
     /// The app hears of one after the other, and may read each meanwhile.
     async fn hand_over(&mut self) -> Result<Next, End> {
         let mut at = 0;
-        while let Some((file, left)) = self.visit.folder(|folder| folder.pick(at)) {
+        while let Some((file, left)) = self.visit.folder(|folder| folder.pick(at)).flatten() {
             at += 1;
             self.guest.files().choose(&file);
             self.visit.lend(|is_on| self.world.lend(is_on));

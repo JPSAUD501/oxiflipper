@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Runs firmware/examples/app_cards_test.rs in the emulator with two apps on its card, presses the keys, and plays the
+"""Runs firmware/examples/app_cards_test.rs in the emulator with three apps on its card, presses the keys, and plays the
 other side: cards, keys, their readers, and a master of 1-Wire.
 
     cargo apps --example app_cards_test
@@ -31,8 +31,10 @@ MARK = b"oxi cards test1\0"
 SAID = 2048
 PRESS = 100
 """How many milliseconds a key is held, which is more than the longest that the display takes."""
-DEEDS = ["Read card", "Write card", "Be card", "Record", "Play", "Hear", "Read key", "Write key", "Be key", "Ask chip",
-         "Be chip", "Be chip on 17"]
+DEEDS = {
+    "cards": ["Read card", "Write card", "Be card", "Record", "Play", "Hear"],
+    "contacts": ["Read key", "Write key", "Be key", "Ask chip", "Be chip", "Be chip on 17"],
+}
 REST = "(all is at rest|.* is not at rest)"
 CARD = "EM4100 5800856402"
 KEY = "01 11 22 33 44 55 66"
@@ -46,7 +48,8 @@ class Cards(Trial):
     def __init__(self, firmware: Path, emulator: Path, card: Path, trace: Path):
         super().__init__(firmware, emulator, "--unplugged", card=card)
         self.trace, self.trace_starts = trace, 0
-        self.is_right, self.at, self.deed = True, 0, 0
+        self.is_right, self.at = True, 0
+        self.app, self.deed = "cards", 0
         self.known = {name: dict(fields) for name, fields in golden("lfrfid/cards")}[CARD]
         heard = {name: dict(fields) for name, fields in golden("lfrfid/decode")}[CARD]
         self.round = whole_round(heard["pulses"])
@@ -94,9 +97,10 @@ class Cards(Trial):
 
     def go(self, deed: str) -> None:
         """Goes to what the app can do, and presses OK for it."""
-        while DEEDS[self.deed] != deed:
+        deeds = DEEDS[self.app]
+        while deeds[self.deed] != deed:
             self.touch("right")
-            self.deed = (self.deed + 1) % len(DEEDS)
+            self.deed = (self.deed + 1) % len(deeds)
         self.trace_starts = self.trace.stat().st_size
         self.touch("ok")
 
@@ -194,7 +198,7 @@ class Cards(Trial):
         self.hears("hears that it went", "gone")
         self.ask("qom-set /machine/rfid t5577 blank")
         self.go("Write card")
-        self.hears("writes it on a blank", "ended Whole")
+        self.hears("writes it on a blank", "written")
         blocks, wanted = self.look("rfid", "t5577").split(), self.known["t5577"].split()
         self.tell("which is the card", blocks[: len(wanted)] == wanted, " ".join(blocks))
         self.lay(False)
@@ -248,7 +252,7 @@ class Cards(Trial):
         self.key("rw1990.1")
         self.hears("reads a blank", "Dallas.*")
         self.go("Write key")
-        self.hears("writes the key on it", "ended Whole")
+        self.hears("writes the key on it", "written")
         self.hears("reads that it is there", re.escape(found))
         self.ask("qom-set /machine/ibutton key none")
         self.hears("hears that it went too", "gone")
@@ -334,14 +338,15 @@ class Cards(Trial):
         sizes = self.wait(r"(\d+) bytes for all that an app has, and (\d+) for what keeps it")
         print(f"  {sizes[1]} bytes for all that an app has, and {sizes[2]} for the future that keeps it", flush=True)
         for name in parts or self.PARTS:
-            self.wait("cards opens")
-            self.deed = 0
-            if name != "hostile":
-                print(name, flush=True)
-                self.PARTS[name](self)
-            self.touch("back")
-            # A master at overdrive speed has the device for itself, until it is quiet for 15 ms.
-            self.closes("cards", 17 if name.startswith("chip") else 8)
+            for app in DEEDS:
+                self.wait(f"{app} opens")
+                self.app, self.deed = app, 0
+                if name != "hostile" and (name == "cards") == (app == "cards"):
+                    print(name, flush=True)
+                    self.PARTS[name](self)
+                self.touch("back")
+                # A master at overdrive speed has the device for itself, until it is quiet for 15 ms.
+                self.closes(app, 17 if name.startswith("chip") else 8)
             self.wait("hostile_cards opens")
             if name in ("cards", "hostile"):
                 print("hostile", flush=True)
@@ -361,9 +366,9 @@ def crc(number: str) -> int:
 
 
 def card_with(apps: Path, folder: Path, emulator: Path) -> Path:
-    """The image of a card with the two apps."""
+    """The image of a card with the three apps."""
     (folder / "card/apps").mkdir(parents=True)
-    for name in ("cards", "hostile_cards"):
+    for name in (*DEEDS, "hostile_cards"):
         shutil.copy(apps / f"{name}.oxi", folder / "card/apps")
     script = emulator / "scripts/make_sdcard.py"
     call = [sys.executable, script, folder / "sd.img", "--resources", folder / "card", "--size", "64M"]

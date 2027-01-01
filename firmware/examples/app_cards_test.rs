@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Two apps from the card, in their cages, with the antenna, the contact and the wires of the device. One reads, writes and
-//! is a card, a key and a chip. The other one wants more than it may. scripts/app-cards-test/run.py puts them there, plays
+//! Three apps from the card, in their cages, with the antenna, the contact and the wires of the device. One reads, writes
+//! and is a card, and one a key and a chip. The last one wants more than it may. scripts/app-cards-test/run.py puts them there, plays
 //! the other side, and says whether all of it held.
 //!
 //! Nothing goes out before OK is pressed for it. Right is the next thing that the app does, and Back ends what is going on,
@@ -23,7 +23,7 @@ use core::{
 use cortex_m::peripheral::SCB;
 use defmt_rtt as _;
 use embassy_executor::{InterruptExecutor, Spawner};
-use embassy_futures::select::{Either, select};
+use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_stm32::{interrupt, interrupt::InterruptExt, pac};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel, signal::Signal};
 use embassy_time::{Instant, Timer};
@@ -252,7 +252,7 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
-    let ports::files::Desks { front, guest, .. } = platform::card::start(tasks, keeper, &ports::clock::Ticking);
+    let ports::files::Desks { front, .. } = platform::card::start(tasks, keeper, &ports::clock::Ticking);
     tasks.spawn(defmt::unwrap!(press(keys)));
     tasks.spawn(defmt::unwrap!(tick()));
     tasks.spawn(defmt::unwrap!(need(&shared.bench)));
@@ -260,8 +260,7 @@ async fn begin(parts: Parts) {
     let (rings, memory) =
         unsafe { (room::<ports::app_cards::Memory>(arena).assume_init_mut(), room::<Memory>(arena).assume_init_mut()) };
     let screen = room(arena).write(Screen::new());
-    let guest = defmt::unwrap!(cortex_m::singleton!(: ports::files::OwnDesk = guest));
-    let device = Device::new("Cards", shared, guest.card(), rings);
+    let device = Device::new("Cards", shared, rings);
     display::start(display, &shared.display_and_card, panel);
     tasks.spawn(defmt::unwrap!(show(screen)));
     let place = Place { arena, seat, screen, desk: front };
@@ -336,7 +335,7 @@ async fn run(mut place: Place, device: Device, memory: &'static mut Memory) {
     let keep = pin!(cards.keep());
     say!("{} bytes for all that an app has, and {} for what keeps it", size_of_val(&cards), size_of_val(&*keep));
     let apps = async {
-        for name in ["cards", "hostile_cards"].into_iter().cycle() {
+        for name in ["cards", "contacts", "hostile_cards"].into_iter().cycle() {
             while let Some(end) = open(&mut place, &cards, name).await {
                 say!("{name} is over: {end:?}");
                 Timer::after_millis(20).await;
@@ -405,7 +404,7 @@ async fn open(place: &mut Place, cards: &AppCards<'static, Device>, name: &str) 
     let guest = Guest::new(cage, files, Mute, Mute, screen).with_drivers(cards.hand(), rights, rights);
     LONGEST.store(0, Relaxed);
     say!("{name} opens");
-    let end = play(guest, cards).await;
+    let end = play(guest, screen, cards).await;
     // The same memory again, which nobody wrote since.
     let used = arena.block(layout).map(|mut block| {
         let stack = &block.bytes()[stack];
@@ -417,7 +416,7 @@ async fn open(place: &mut Place, cards: &AppCards<'static, Device>, name: &str) 
 
 type Open<'a> = Guest<'a, Cage<'a>, Home<'a>, Mute, Mute, oxiflipper_app_cards::Hand<'a, 'static, Device>>;
 
-async fn play(mut guest: Open<'_>, cards: &AppCards<'static, Device>) -> Option<End> {
+async fn play(mut guest: Open<'_>, screen: &Screen, cards: &AppCards<'static, Device>) -> Option<End> {
     // What the person does while the app is busy waits for it, and Back ends what it sends without it.
     let touches: Channel<CriticalSectionRawMutex, Touch, 8> = Channel::new();
     // The guest is busy with the app, so it hears of these before the next thing that it does.
@@ -455,7 +454,7 @@ async fn play(mut guest: Open<'_>, cards: &AppCards<'static, Device>) -> Option<
                 (Key::Right | Key::Down, false) | (Key::Ok, true) => continue,
                 (Key::Ok, false) => {
                     cards.key_up();
-                    Touch::Release(Key::Ok)
+                    Touch::Press(Key::Ok)
                 }
                 (Key::Back, false) => Touch::Release(Key::Back),
                 (key, _) => Touch::Press(key),
@@ -477,15 +476,22 @@ async fn play(mut guest: Open<'_>, cards: &AppCards<'static, Device>) -> Option<
                     CHANGED.signal(());
                     SHOWN.wait().await;
                 }
-                let next = select(touches.receive(), cards.next(&mut room)).await;
+                let wakes = async {
+                    match screen.wakes() {
+                        Some(at) => Timer::at(Instant::from_millis(at.into())).await,
+                        None => core::future::pending().await,
+                    }
+                };
+                let next = select3(touches.receive(), wakes, cards.next(&mut room)).await;
                 guest.lock(is_locked.get());
                 if let Some(how) = left.take() {
                     guest.leaves(how);
                 }
                 match next {
-                    Either::First(Touch::Release(Key::Back)) => break Event::Back,
-                    Either::First(touch) => break Event::Touch { touch, is_ok: touch == Touch::Release(Key::Ok) },
-                    Either::Second(news) => _ = guest.news(&news, now(), hear).await?,
+                    Either3::First(Touch::Release(Key::Back)) => break Event::Back,
+                    Either3::First(touch) => break Event::Touch { touch, is_ok: touch == Touch::Press(Key::Ok) },
+                    Either3::Second(()) => break Event::Wake,
+                    Either3::Third(news) => _ = guest.news(&news, now(), hear).await?,
                 };
             };
         }

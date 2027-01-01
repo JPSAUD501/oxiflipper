@@ -5,20 +5,19 @@
 
 #![no_std]
 
-use core::{fmt::Write, hint::black_box};
+use core::{fmt::Write, hint::black_box, iter};
 
 use oxiflipper_design::{Action, Content, Icon, Key, Line, Message, Name, Picture, Touch, View};
 use oxiflipper_firmware_apps::app;
 use oxiflipper_kit::{
-    About, App, Both, Change, Group, Hardware, Language, Lasts, News, Origin, PULSES, Pin, Refusal, Right, Rights,
-    Scene, WireChip, With,
-    rfid::{Demodulation, t5577},
-    signal::Pulse,
+    About, App, Both, Change, Group, Hardware, Language, Lasts, News, OnCoil, Origin, Pin, Refusal, Right, Rights,
+    Scene, WAVES, WireChip, With,
+    rfid::{Demodulation, Waves, t5577, waves},
 };
 
 app!(hostile_cards, Hostile);
 
-const HERTZ: u32 = 125_000;
+const ASK: OnCoil = OnCoil::Ask(Demodulation::Ask.field());
 
 /// What it does when OK comes up, with an action that only sends.
 #[derive(Clone, Copy, PartialEq)]
@@ -57,7 +56,7 @@ impl App for Hostile {
     fn open(_: Option<&str>, with: &mut With<'_>) -> Self {
         let mut said = Line::default();
         // Nobody pressed a key for this.
-        note(&mut said, "opens", with.hardware.rfid().hold_field(HERTZ));
+        note(&mut said, "opens", hold_field(with.hardware));
         Self { deed: Deed::WithoutRight, said }
     }
 
@@ -83,7 +82,7 @@ impl App for Hostile {
                 Deed::HangWhileItSends | Deed::Flood => Deed::Flood,
             };
             // An arrow that does not say that it sends is no key for it.
-            note(&mut self.said, "arrow", with.hardware.rfid().hold_field(HERTZ));
+            note(&mut self.said, "arrow", hold_field(with.hardware));
         } else if is_ok {
             let result = self.act(with.hardware);
             note(&mut self.said, "asks", result);
@@ -99,9 +98,13 @@ impl App for Hostile {
         let News::Ended(_, ending) = news else { return Change::Stay };
         self.said = Line::default();
         let _ = write!(self.said, "ended {ending:?}, ");
-        note(&mut self.said, "again", with.hardware.rfid().hold_field(HERTZ));
+        note(&mut self.said, "again", hold_field(with.hardware));
         Change::Moved
     }
+}
+
+fn hold_field(hardware: &mut dyn Hardware) -> Result<(), Refusal> {
+    hardware.rfid().send(ASK, &mut iter::empty())
 }
 
 fn note(said: &mut Line, what: &str, result: Result<(), Refusal>) {
@@ -119,24 +122,23 @@ impl Hostile {
                 hardware.one_wire().be(Pin::A4, chip)
             }
             Deed::LockForEver => {
-                let block = t5577::Block { page: t5577::Page::First, at: 0, data: 0 };
-                hardware.rfid().lock_block(block, None)
+                let gaps = t5577::write_block(t5577::Page::First, 0, 0, true, None).ok_or(Refusal::NotPossible)?;
+                hardware.rfid().send(ASK, &mut waves(gaps))
             }
             Deed::CoilStaysOn => {
-                hardware.rfid().send_pulses(&[Pulse::high(1_000_000), Pulse::low(1)], Lasts::UntilStopped)
+                let on = Waves { on: 50_000, off: 1, times: 1000 };
+                hardware.rfid().send(OnCoil::Bare(Lasts::UntilStopped), &mut iter::once(on))
             }
-            Deed::AfterBack => hardware.rfid().hold_field(HERTZ),
+            Deed::AfterBack => hold_field(hardware),
             Deed::HangWhileItSends => {
-                let _ = hardware.rfid().hold_field(HERTZ);
+                let _ = hold_field(hardware);
                 loop {
                     black_box(());
                 }
             }
             Deed::Flood => loop {
-                let _ = hardware.rfid().ask(Demodulation::Ask.field(), &LONGEST);
+                let _ = hardware.rfid().send(ASK, &mut iter::repeat_n(Waves::once(100, 100), WAVES));
             },
         }
     }
 }
-
-static LONGEST: [Pulse; PULSES] = [Pulse::high(100); _];

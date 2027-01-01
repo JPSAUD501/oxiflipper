@@ -4,69 +4,42 @@
 
 use oxiflipper_design::Fact;
 use oxiflipper_kit::{
-    CardId, Family, LONGEST_COMMAND, Layer, MOST_FACTS, News, NfcCard, Role, Technology,
-    nfc::{self, Cycles, Frame, Front, Receive, Trouble, a, frame::LONGEST_FRAME},
+    Family, MOST_FACTS, News,
+    nfc::{Blocks, Cycles, Frame, Front, Receive, Technology, Trouble, a, frame::LONGEST_FRAME},
 };
 
-use crate::{
-    hardware::Rest,
-    wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole},
-};
+use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as};
 
 /// Each is a call of [`Nfc`](oxiflipper_kit::Nfc). The answer has nothing more where nothing is said here.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NfcRequest<'a> {
-    Read(Families),
-    Save(&'a str),
-    Talk(Technology),
-    /// The answer has the bytes of the card, at most so many.
-    Exchange {
-        layer: Layer,
-        say: &'a [u8],
-        most: u16,
-    },
-    Be(Role<'a>),
-    Answer(&'a [u8]),
-    Write(&'a str),
-    WatchField,
-    HoldField,
+    Look,
     BeReader,
     /// This one and the next are the steps of such a reader. The answer has a [`Came`](oxiflipper_kit::Came), and after one
     /// with a frame that.
     Send {
-        technology: nfc::Technology,
+        technology: Technology,
         frame: Wave<'a>,
         gap: Cycles,
         within: Cycles,
         receive: Receive,
     },
     Reset(Cycles),
+    WatchField,
+    HoldField,
+    Be(Front),
     Prepare {
         start: &'a [u8],
         answer: Option<Wave<'a>>,
+        is_once: bool,
     },
+    Pages(&'a [u8]),
+    Blocks(Blocks<'a>),
 }
-
-/// The [`Role::Ntag`] of an [`NfcRequest::Be`], for a device that can be no other card and so has no use for the rest of
-/// these messages. None is that it is something else.
-pub fn read_ntag(ask: Rest<'_>) -> Option<Role<'_>> {
-    let mut from = Reader::new(ask.bytes());
-    let is_it = matches!((from.take(), from.take()), (Ok(BE), Ok(NTAG)));
-    let role = Role::Ntag { id: from.take().ok()?, memory: from.take().ok()? };
-    (is_it && from.finish().is_ok()).then_some(role)
-}
-
-/// The numbers of these two below.
-const BE: u8 = 4;
-const NTAG: u8 = 1;
 
 /// What only this part has to tell, as [`News`] has it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NfcNews<'a> {
-    Card(NfcCard),
-    ReadInPart(NfcCard, Option<Trouble>),
-    /// At most [`LONGEST_COMMAND`](oxiflipper_kit::LONGEST_COMMAND) bytes.
-    Asked(&'a [u8]),
     Chosen,
     Frame(Wave<'a>),
 }
@@ -136,12 +109,6 @@ impl Families {
 
     pub fn iter(self) -> impl Iterator<Item = Family> {
         FAMILIES.into_iter().filter(move |family| self.has(*family))
-    }
-
-    /// Gives them as the calls of [`Nfc`](oxiflipper_kit::Nfc) take them.
-    pub fn list(self, room: &mut [Family; FAMILIES.len()]) -> &[Family] {
-        let count = room.iter_mut().zip(self.iter()).map(|(place, family)| *place = family).count();
-        &room[..count]
     }
 }
 
@@ -227,9 +194,6 @@ impl<'a> NfcNews<'a> {
     /// None is that it is not from here, or that it is too long.
     pub fn of(news: News<'a>) -> Option<Self> {
         Some(match news {
-            News::Card(card) => Self::Card(card),
-            News::ReadInPart(card, trouble) => Self::ReadInPart(card, trouble),
-            News::Asked(command) if command.len() <= LONGEST_COMMAND => Self::Asked(command),
             News::Chosen => Self::Chosen,
             News::Frame(frame) => Self::Frame(Wave::new(frame)?),
             _ => return None,
@@ -238,9 +202,6 @@ impl<'a> NfcNews<'a> {
 
     pub(crate) fn tell<T>(self, hear: impl FnOnce(News<'_>) -> T) -> T {
         match self {
-            Self::Card(card) => hear(News::Card(card)),
-            Self::ReadInPart(card, trouble) => hear(News::ReadInPart(card, trouble)),
-            Self::Asked(command) => hear(News::Asked(command)),
             Self::Chosen => hear(News::Chosen),
             Self::Frame(wave) => {
                 let mut frame = Frame::new();
@@ -273,28 +234,19 @@ pub fn read_facts(bytes: &[u8], hear: &mut dyn FnMut(Fact<'_>)) -> Result<(), Ba
 }
 
 crosses_as!(NfcRequest<'a> {
-    0 => Read(families),
-    1 => Save(file),
-    2 => Talk(technology),
-    3 => Exchange { layer, say, most },
-    4 => Be(card),
-    5 => Answer(bytes),
-    6 => Write(file),
-    7 => WatchField,
-    8 => HoldField,
-    9 => BeReader,
-    10 => Send { technology, frame, gap, within, receive },
-    11 => Reset(time),
-    12 => Prepare { start, answer },
+    0 => Look,
+    1 => BeReader,
+    2 => Send { technology, frame, gap, within, receive },
+    3 => Reset(time),
+    4 => WatchField,
+    5 => HoldField,
+    6 => Be(front),
+    7 => Prepare { start, answer, is_once },
+    8 => Pages(pages),
+    9 => Blocks(blocks),
 });
 
-crosses_as!(NfcNews<'a> {
-    0 => Card(card),
-    1 => ReadInPart(card, trouble),
-    2 => Asked(command),
-    3 => Chosen,
-    4 => Frame(frame),
-});
+crosses_as!(NfcNews<'a> { 0 => Chosen, 1 => Frame(frame) });
 
 crosses_as!(Trouble {
     0 => Gone,
@@ -306,36 +258,24 @@ crosses_as!(Trouble {
     6 => OtherKind,
 });
 
-crosses_as!(Technology { 0 => A, 1 => B, 2 => F, 3 => V, 4 => PicoPass });
-
-crosses_as!(Layer { 0 => Bare, 1 => Checked, 2 => Command });
+crosses_as!(Technology { 0 => A, 1 => B, 2 => F, 3 => V });
 
 crosses_as!(Receive { 0 => Checked, 1 => Kept, 2 => Collisions });
 
-crosses_as!(Role<'a> {
-    0 => File(file),
-    1 => Ntag { id, memory },
-    2 => Id(card),
-    3 => Program { card, history },
-    4 => Frames(front),
-});
-
 crosses_as!(Front { 0 => A(card), 1 => F { system, number, abilities }, 2 => V });
 
-crosses_whole!(NfcCard { family, id, kind });
-
-impl Crosses<'_> for nfc::Technology {
+impl<'a> Crosses<'a> for Blocks<'a> {
     fn write(&self, to: &mut Writer<'_>) {
-        to.put::<u8>(match self {
-            Self::A => 0,
-            Self::B => 1,
-            Self::F => 2,
-            Self::V => 3,
-        });
+        to.put(self.start);
+        to.put(self.first);
+        to.put(self.head);
+        to.put(self.size);
+        to.put(self.memory);
     }
 
-    fn read(from: &mut Reader<'_>) -> Result<Self, Bad> {
-        [Self::A, Self::B, Self::F, Self::V].get(usize::from(from.take::<u8>()?)).copied().ok_or(Bad)
+    fn read(from: &mut Reader<'a>) -> Result<Self, Bad> {
+        let (start, first, head) = (from.take()?, from.take()?, from.take()?);
+        Ok(Self { start, first, head, size: from.take()?, memory: from.take()? })
     }
 }
 
@@ -349,16 +289,6 @@ impl Crosses<'_> for Cycles {
     }
 }
 
-impl Crosses<'_> for CardId {
-    fn write(&self, to: &mut Writer<'_>) {
-        to.put(self.as_slice());
-    }
-
-    fn read(from: &mut Reader<'_>) -> Result<Self, Bad> {
-        Self::new(from.take()?).ok_or(Bad)
-    }
-}
-
 impl Crosses<'_> for a::Identity {
     fn write(&self, to: &mut Writer<'_>) {
         to.put(self.uid.bytes());
@@ -368,18 +298,6 @@ impl Crosses<'_> for a::Identity {
 
     fn read(from: &mut Reader<'_>) -> Result<Self, Bad> {
         Ok(Self { uid: a::Uid::new(from.take()?).ok_or(Bad)?, atqa: from.take()?, sak: from.take()? })
-    }
-}
-
-/// The first answer of a card of type A.
-impl Crosses<'_> for ([u8; 2], u8) {
-    fn write(&self, to: &mut Writer<'_>) {
-        to.put(self.0);
-        to.put(self.1);
-    }
-
-    fn read(from: &mut Reader<'_>) -> Result<Self, Bad> {
-        Ok((from.take()?, from.take()?))
     }
 }
 

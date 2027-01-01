@@ -13,6 +13,7 @@ when the emulator did not run.
 """
 
 import argparse
+import shutil
 import struct
 import subprocess
 import sys
@@ -21,22 +22,31 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+PACKAGES = ROOT / "target/apps/trial/app_nfc_test"
 sys.path[:0] = [str(ROOT / "scripts/nfc-test"), str(ROOT / "scripts/emulator")]
 from run import ACTS, CARDS, Cards, Stuck, given, made  # noqa: E402
 from trial import CHECK, PATIENCE, NoEmulator  # noqa: E402
 
 MARK, FILE = b"oxi app nfc 0001", b"oxi app nfc file"
-WORDS, FOUND, WORDS_SHOWN = struct.Struct("<5I"), struct.Struct("<2I"), 96
+WORDS, FOUND, WORDS_SHOWN = struct.Struct("<4I"), struct.Struct("<2I"), 96
 # What a reader that has no key hears of these is not all there is, and the app hears that.
 IN_PART = {"Ultralight C"}
+# What each of the apps that read is for, in the order in which the program opens them.
+APPS = [
+    ["NTAG215", "Ultralight C"],
+    ["Type 4 Tag"],
+    ["FeliCa Lite-S", "FeliCa Standard"],
+    ["SLIX2"],
+    ["DESFire", "ISO 14443-4 of type B", "ST25TB"],
+]
 
 
 class Apps(Cards):
-    def report(self) -> tuple[int, int, int, int, str, str]:
-        """How many apps are over, how long others waited, two sizes, and the heading and the words on the screen."""
+    def report(self) -> tuple[int, int, int, str, str]:
+        """How many apps are over, how long others waited, a size, and the heading and the words on the screen."""
         memory = self.after(MARK)
         if not memory:
-            return 0, 0, 0, 0, "", ""
+            return 0, 0, 0, "", ""
         *numbers, length = WORDS.unpack_from(memory)
         heading, _, body = memory[WORDS.size :][:length].decode(errors="replace").partition("\n")
         return *numbers, heading, body
@@ -86,28 +96,33 @@ class Apps(Cards):
         self.read_all()
         self.own_reader()
         self.attack()
-        _, waited, serves, holds, *_ = self.report()
-        print(f"others waited {waited} us at most; what serves an app has {serves} bytes, and {holds} for a card")
+        _, waited, serves, *_ = self.report()
+        print(f"others waited {waited} us at most; what serves an app has {serves} bytes")
 
     def read_all(self) -> None:
         self.until_ready()
-        self.key("up")
-        self.shows("Looks")
-        for name, (kind, uid) in CARDS.items():
-            print(name, flush=True)
-            card, wanted = made(kind, bytes.fromhex(uid))
-            self.hold(card)
-            heading, body = self.shows("In part" if name in IN_PART else "Whole")
-            self.tell("the app hears of it", uid in body, f"{heading}, {body}")
-            self.key("ret")
-            self.shows("Kept")
-            self.compare("it keeps what the card has", self.file(), wanted)
-            self.ask("qom-set /machine/nfc card none")
-            self.shows_none()
-            # Nobody told the app the key, so what it kept lets no reader in either.
-            if name not in IN_PART and (reader := ACTS.get(name)):
-                self.be(reader, given(reader, wanted))
-        self.close()
+        for names in APPS:
+            self.key("up")
+            self.shows("Looks")
+            for name in names:
+                self.read_one(name)
+            self.close()
+
+    def read_one(self, name: str) -> None:
+        kind, uid = CARDS[name]
+        print(name, flush=True)
+        card, wanted = made(kind, bytes.fromhex(uid))
+        self.hold(card)
+        heading, body = self.shows("In part" if name in IN_PART else "Whole")
+        self.tell("the app hears of it", uid in body, f"{heading}, {body}")
+        self.key("ret")
+        self.shows("Kept")
+        self.compare("it keeps what the card has", self.file(), wanted)
+        self.ask("qom-set /machine/nfc card none")
+        self.shows_none()
+        # Nobody told the app the key, so what it kept lets no reader in either.
+        if name not in IN_PART and (reader := ACTS.get(name)):
+            self.be(reader, given(reader, wanted))
 
     def be(self, reader: str, wanted: str) -> None:
         self.key("ret")
@@ -119,6 +134,11 @@ class Apps(Cards):
         self.time(reader, record.read_text())
         self.key("esc")
         self.shows("Looks")
+
+    def time(self, reader: str, record: str) -> None:
+        # An app that works out each answer of a card has its reader asked for more time, again and again.
+        if reader != "t4t":
+            super().time(reader, record)
 
     def until_ready(self) -> None:
         end = time.monotonic() + PATIENCE
@@ -166,8 +186,9 @@ class Apps(Cards):
 
 
 def card_in(folder: Path, emulator: Path) -> Path:
-    """The image of a card for what the apps keep."""
+    """The image of a card with the apps, and with room for what they keep."""
     (folder / "card/apps_data").mkdir(parents=True)
+    shutil.copytree(PACKAGES, folder / "card/apps", ignore=lambda _, names: [it for it in names if not it.endswith(".oxi")])
     script, image = emulator / "scripts/make_sdcard.py", folder / "sd.img"
     call = [sys.executable, script, image, "--resources", folder / "card", "--size", "64M"]
     subprocess.run(call, check=True, stdout=subprocess.DEVNULL)

@@ -4,9 +4,9 @@
 
 mod air;
 mod bluetooth;
-mod cards;
+pub(crate) mod cards;
 mod computer;
 mod keep_sending;
-mod nfc;
+pub(crate) mod nfc;
 mod one_wire;
 mod wires;

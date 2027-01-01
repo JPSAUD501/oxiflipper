@@ -66,4 +66,8 @@ impl Rules for OnAir<'_> {
             | Self::Mirror(_) => true,
         }
     }
+
+    fn goes_on(&self) -> bool {
+        matches!(self, Self::SendRaw { goes_on: true, .. } | Self::SendPulses { goes_on: true, .. })
+    }
 }

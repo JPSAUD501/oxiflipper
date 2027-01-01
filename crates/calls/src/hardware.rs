@@ -5,7 +5,7 @@
 use core::fmt;
 
 use oxiflipper_kit::{
-    Ban, By, Ending, Lasts, Missing, Part, Refusal, Right, Try,
+    Ban, By, Ending, Lasts, Missing, Part, Refusal, Right,
     signal::{Carrier, Level, Pulse},
 };
 
@@ -64,8 +64,6 @@ crosses_as!(Right {
 
 crosses_as!(Ending { 0 => Whole, 1 => Stopped, 2 => Refused(refusal) });
 
-crosses_as!(Try { 0 => Nothing, 1 => Other, 2 => Refused, 3 => Part, 4 => Slow });
-
 crosses_as!(Lasts { 0 => Once, 1 => Times(times), 2 => WhileHeld, 3 => UntilStopped });
 
 crosses_as!(Level { 0 => Low, 1 => High });
@@ -100,10 +98,6 @@ pub struct Rest<'a>(&'a [u8]);
 impl<'a> Rest<'a> {
     /// Whoever writes the message puts it right after this.
     pub const FOLLOWS: Self = Self(&[]);
-
-    pub(crate) const fn bytes(self) -> &'a [u8] {
-        self.0
-    }
 
     pub fn open<T: Crosses<'a>>(self) -> Result<T, Bad> {
         let mut from = Reader::new(self.0);

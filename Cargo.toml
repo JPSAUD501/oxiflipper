@@ -59,6 +59,8 @@ oxiflipper-header = { path = "crates/header" }
 oxiflipper-kept = { path = "crates/kept" }
 oxiflipper-keypad = { path = "crates/keypad" }
 oxiflipper-kit = { path = "crates/kit" }
+oxiflipper-kit-cards = { path = "crates/kit-cards" }
+oxiflipper-kit-nfc = { path = "crates/kit-nfc" }
 oxiflipper-link = { path = "crates/link" }
 oxiflipper-modules = { path = "crates/modules" }
 oxiflipper-old-settings = { path = "crates/old-settings" }
@@ -162,6 +164,10 @@ debug = 2
 # As quick as 3, which writes the same loops out several times.
 [profile.release.package.oxiflipper-quick]
 opt-level = 2
+
+# An app that is a tag has its answers ready in this one, and a reader waits for no more than 86 µs.
+[profile.release.package.oxiflipper-nfc]
+opt-level = "s"
 
 # For `cargo firmware-any-size`. Nearly all of the time for a release goes into making it small as a whole, each time again.
 # This leaves that out, and keeps what did not change.

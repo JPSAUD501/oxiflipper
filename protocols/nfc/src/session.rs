@@ -70,6 +70,21 @@ pub trait Dialog<I> {
     fn told(&mut self, told: Told<'_>);
 }
 
+/// For who keeps what was said after the conversation.
+impl<I, D: Dialog<I>> Dialog<I> for &mut D {
+    fn chosen(&mut self, card: &I) {
+        D::chosen(self, card);
+    }
+
+    fn ask(&mut self, question: &mut Frame) -> Ask {
+        D::ask(self, question)
+    }
+
+    fn told(&mut self, told: Told<'_>) {
+        D::told(self, told);
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Ask {
     Send(Question),

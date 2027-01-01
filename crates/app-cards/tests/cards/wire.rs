@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_app_cards::Hand;
-use oxiflipper_calls::{Commands, ROW, Reader, RfidUse, WireUse, Writer};
+use oxiflipper_calls::{Commands, ROW, Reader, WireUse, Writer};
 use oxiflipper_edges::Key as _;
 use oxiflipper_ibutton::{Command, Speed};
 use oxiflipper_kit::{Ban, By, Leaves, Missing, Pin, Refusal, Which, WireTalk};
 use oxiflipper_sandbox::Drivers as _;
 
-use crate::room::{Room, Things, key, number, tag};
+use crate::room::{Room, Things, be, key, number, tag};
 
 /// Reads the number of the only chip.
 const TALK: WireUse<'static> =
@@ -111,7 +111,7 @@ fn a_master_tells_the_chip_that_the_device_is() {
 #[test]
 fn a_bench_that_somebody_else_takes_first_is_refused() {
     let mut room = Room::new();
-    room.call(async |hand| hand.rfid(RfidUse::Be(tag(1))).await).expect("it is free");
+    room.call(async |hand| be(hand, tag(1)).await).expect("it is free");
     room.wait(0);
     let (cards, things) = (room.cards, room.things.clone());
     let answer = room.call(async move |hand| {

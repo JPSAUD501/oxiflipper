@@ -53,13 +53,12 @@ pub use foot::{Mark, draw_foot, draw_key, draw_mark, key_width};
 pub use game_over::{AtEnd, GameOver};
 pub use hardware::{
     AppIdentity, Ban, Band, BitShape, Bluetooth, BluetoothProfile, BluetoothRole, BluetoothService, Button, Buttons,
-    By, CARD_ANSWER, Came, CardId, ContactKey, ContactKeys, DataBits, DiskIdentity, Drive, Ending, Endpoint,
-    EndpointKind, Family, Flaw, Frequency, Hardware, I2C_STEPS, I2c, I2cAddress, I2cStep, Infrared, KeyRole,
-    LONGEST_COMMAND, Lasts, Layer, Leader, Leaves, Led, MADE, MESSAGE, Making, Missing, Mistake, Nature, News, Nfc,
-    NfcCard, NoHardware, ON_BUS, OnBus, OneWire, PULSES, Parity, Part, Pin, Pins, Power, Pull, Radio, Refusal, Region,
-    Request, Rfid, Role, Sent, Serial, SerialPort, SerialSettings, Session, Shift, SmartCard, Spi, SpiMode,
-    SpiSettings, Stops, SubGhz, Technology, Terminal, Try, Tuning, Usb, UsbClass, UsbInterface, UsbRole, Way, Which,
-    WireChip, WireTalk,
+    By, CARD_ANSWER, Came, ContactKeys, DataBits, DiskIdentity, Drive, Ending, Endpoint, EndpointKind, Family, Flaw,
+    Frequency, Hardware, I2C_STEPS, I2c, I2cAddress, I2cStep, Infrared, LONGEST_NTAG, Lasts, Leader, Leaves, Led, MADE,
+    MESSAGE, Making, Missing, Mistake, Nature, News, Nfc, NoHardware, ON_BUS, OnBus, OnCoil, OneWire, PULSES, Parity,
+    Part, Pin, Pins, Power, Pull, Radio, Refusal, Region, Request, Rfid, Sent, Serial, SerialPort, SerialSettings,
+    Session, Shift, SmartCard, Spi, SpiMode, SpiSettings, Stops, SubGhz, Terminal, Tuning, Usb, UsbClass, UsbInterface,
+    UsbRole, WAVES, Way, Which, WireChip, WireTalk, be_ntag,
 };
 pub use known::{BatteryDetails, Fact, Modules};
 pub use log::{LONGEST_LOG, LogLevel};
@@ -80,8 +79,7 @@ pub use oxiflipper_hid as hid;
 pub use oxiflipper_ibutton as ibutton;
 /// The signals of remotes, for [`Infrared`].
 pub use oxiflipper_infrared as infrared;
-/// Frames, readers and cards of 13.56 MHz, for an app that talks to them in its own way: [`Nfc::be_reader`] and
-/// [`Role::Frames`].
+/// Frames, readers and cards of 13.56 MHz, for [`Nfc`].
 pub use oxiflipper_nfc as nfc;
 /// The cards of 125 kHz, for [`Rfid`].
 pub use oxiflipper_rfid as rfid;
@@ -111,9 +109,7 @@ pub use typing::{End, STROKES, Stroke, Through, Typed};
 pub use when::When;
 pub use words::{Both, Language, Units};
 
-/// The families of 13.56 MHz of which an app may want more than the file that [`Nfc::read`] makes: with a password or a key
-/// that the person gives, one block of many, or a dialog that goes on after the reading. Each has readers for
-/// [`Nfc::run`].
+/// Families of 13.56 MHz, each with readers for [`Nfc::run`].
 pub mod cards {
     pub use oxiflipper_felica as felica;
     pub use oxiflipper_iso15693 as iso15693;

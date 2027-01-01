@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_kit::{
-    Ban, Came, Family, Layer, Missing, Nature, News, Nfc, Part, Refusal, Right, Role, Technology,
-    nfc::{self, Card, Frame, Heard, Prepared, Reader, Reply, Step, air},
+    Ban, Came, News, Nfc, Part, Refusal, Right,
+    nfc::{self, Blocks, Card, Frame, Front, Heard, Prepared, Reader, Reply, Step, Weight, air},
 };
 
-use super::{Act, Bench, Does, Hears, Tools};
+use super::{Act, Bench, Does, Hears, Tools, Used};
 
 /// A card, and how it talks.
 pub type Near = (nfc::Technology, Box<dyn Card>);
@@ -37,7 +37,7 @@ impl Reader for Once<'_> {
 }
 
 impl Bench {
-    /// A reader says this to the card of [`Role::Frames`]. None is that the device is no such card.
+    /// A reader says this to the card that the app is. None is that it is none.
     pub(crate) fn hears_reader(&mut self, frame: &Frame) -> Option<Answered> {
         let card = self.card.as_mut().filter(|_| {
             let begun = self.uses.get(&Part::Nfc).and_then(|with| with.begun);
@@ -49,7 +49,7 @@ impl Bench {
             Reply::Silence | Reply::Sleep => None,
         };
         let news = (card.is_chosen() && !was_chosen).then_some(News::Chosen);
-        Some(Answered { answer, news, is_told: was_chosen })
+        Some(Answered { answer, news, is_told: was_chosen && !card.was_for_memory() })
     }
 
     /// The radio answered the search of a reader by itself, as it does for FeliCa.
@@ -68,57 +68,38 @@ impl Bench {
     }
 }
 
+impl Tools<'_> {
+    /// As the firmware does it: what changes a card takes a reader that a key began, and what is for ever a key of its own.
+    fn weigh(&self, step: &Step<'_>) -> Result<Weight, Refusal> {
+        let weight = match step {
+            Step::Send(send) => self.bench.tag.weigh(send.technology, send.frame),
+            _ => Weight::Looks,
+        };
+        let is_reader = self.bench.does(Part::Nfc, Does::Reads);
+        let looks = self.bench.uses.get(&Part::Nfc).is_some_and(|with| with.listens == Some(Hears::Cards));
+        let has_key = match weight {
+            Weight::Looks => is_reader || looks && !self.bench.is_locked,
+            Weight::Changes => is_reader,
+            Weight::Final => is_reader && self.has_final_key(Part::Nfc),
+        };
+        if has_key { Ok(weight) } else { Err(Refusal::NotAllowed(Ban::Key)) }
+    }
+
+    fn card(&mut self) -> Result<&mut Prepared, Refusal> {
+        let is_card = self.bench.does(Part::Nfc, Does::Frames);
+        self.bench.card.as_mut().filter(|_| is_card).ok_or(Refusal::NotAllowed(Ban::Key))
+    }
+}
+
 impl Nfc for Tools<'_> {
-    fn read(&mut self, _: &[Family]) -> Result<(), Refusal> {
+    fn look(&mut self) -> Result<(), Refusal> {
         self.listen(Part::Nfc, Right::Card, Hears::Cards)
     }
 
-    fn save(&mut self, file: &str) -> Result<(), Refusal> {
-        self.check(Part::Nfc, Right::Card, Nature::Listens)?;
-        self.bench.log(self.now, Act::Saves(Part::Nfc, file.to_owned()));
+    fn be(&mut self, front: Front) -> Result<(), Refusal> {
+        self.work(Part::Nfc, Right::Card, Does::Frames, Act::IsFront(front))?;
+        self.bench.card = Some(Prepared::new(front));
         Ok(())
-    }
-
-    fn talk(&mut self, with: Technology) -> Result<(), Refusal> {
-        self.work(Part::Nfc, Right::Card, Does::Talks, Act::TalksTo(with))
-    }
-
-    fn exchange(&mut self, _: Layer, say: &[u8], into: &mut [u8]) -> Result<usize, Refusal> {
-        if !self.bench.does(Part::Nfc, Does::Talks) {
-            return Err(Refusal::NotAllowed(Ban::Key));
-        }
-        let answer = self.bench.ask(Part::Nfc, say, self.now).ok_or(Refusal::Missing(Missing::Card))?;
-        into.get_mut(..answer.len()).ok_or(Refusal::NotPossible)?.copy_from_slice(&answer);
-        Ok(answer.len())
-    }
-
-    fn be(&mut self, card: Role<'_>) -> Result<(), Refusal> {
-        let (does, act) = match card {
-            Role::Ntag { memory, .. } if memory.len() > Role::LONGEST_MEMORY => return Err(Refusal::NotPossible),
-            Role::Ntag { id, memory } => (Does::Works, Act::IsNtag(id, memory.to_vec())),
-            Role::File(file) => (Does::Works, Act::File(Part::Nfc, file.to_owned())),
-            Role::Id(card) => (Does::Works, Act::IsCard(card)),
-            Role::Program { card, .. } => (Does::Answers, Act::IsCard(card)),
-            Role::Frames(front) => (Does::Frames, Act::IsFront(front)),
-        };
-        self.work(Part::Nfc, Right::Card, does, act)?;
-        self.bench.card = match card {
-            Role::Frames(front) => Some(Prepared::new(front)),
-            _ => None,
-        };
-        Ok(())
-    }
-
-    fn answer(&mut self, bytes: &[u8]) -> Result<(), Refusal> {
-        if !self.bench.does(Part::Nfc, Does::Answers) {
-            return Err(Refusal::NotAllowed(Ban::Key));
-        }
-        self.bench.log(self.now, Act::Answers(bytes.to_vec()));
-        Ok(())
-    }
-
-    fn write(&mut self, file: &str) -> Result<(), Refusal> {
-        self.work(Part::Nfc, Right::Card, Does::Works, Act::File(Part::Nfc, file.to_owned()))
     }
 
     fn watch_field(&mut self) -> Result<(), Refusal> {
@@ -134,28 +115,42 @@ impl Nfc for Tools<'_> {
     }
 
     fn step(&mut self, step: Step<'_>, into: &mut Frame) -> Result<Came, Refusal> {
-        if !self.bench.does(Part::Nfc, Does::Reads) {
-            return Err(Refusal::NotAllowed(Ban::Key));
-        }
+        let weight = self.weigh(&step)?;
         if !Came::is_done(&step) {
             return Err(Refusal::NotPossible);
         }
-        if let Step::Send(send) = &step {
-            self.bench.log(self.now, Act::Says(Part::Nfc, send.frame.bytes().to_vec()));
+        if weight == Weight::Final {
+            self.bench.used = Some(Used { part: Part::Nfc, is_final: true });
+        }
+        let sent = if let Step::Send(send) = &step { Some((send.technology, send.frame.clone())) } else { None };
+        if let Some((_, frame)) = &sent {
+            self.bench.log(self.now, Act::Says(Part::Nfc, frame.bytes().to_vec()));
         }
         let mut once = Once { step: Some(step), into, came: Came::Silence };
         let cards = self.bench.near.iter_mut();
         let mut cards: Vec<(nfc::Technology, &mut dyn Card)> =
             cards.map(|(technology, card)| (*technology, &mut **card as &mut dyn Card)).collect();
         air::meet(&mut once, &mut cards, |_| air::Harm::None, 1);
-        Ok(once.came)
+        let came = once.came;
+        if let Some((technology, frame)) = sent {
+            self.bench.tag.heard(technology, &frame, into);
+        }
+        Ok(came)
     }
 
     fn prepare(&mut self, start: &[u8], answer: Option<&Frame>) -> Result<(), Refusal> {
-        if !self.bench.does(Part::Nfc, Does::Frames) {
-            return Err(Refusal::NotAllowed(Ban::Key));
-        }
-        let card = self.bench.card.as_mut().ok_or(Refusal::NotAllowed(Ban::Key))?;
-        card.prepare(start, answer).map_err(|_| Refusal::NotPossible)
+        self.card()?.prepare(start, answer).map_err(|_| Refusal::NotPossible)
+    }
+
+    fn prepare_once(&mut self, start: &[u8], answer: &Frame) -> Result<(), Refusal> {
+        self.card()?.prepare_once(start, answer).map_err(|_| Refusal::NotPossible)
+    }
+
+    fn prepare_pages(&mut self, pages: &[u8]) -> Result<(), Refusal> {
+        self.card()?.prepare_pages(pages).map_err(|_| Refusal::NotPossible)
+    }
+
+    fn prepare_blocks(&mut self, blocks: Blocks<'_>) -> Result<(), Refusal> {
+        self.card()?.prepare_blocks(blocks).map_err(|_| Refusal::NotPossible)
     }
 }

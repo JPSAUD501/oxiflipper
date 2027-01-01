@@ -5,7 +5,6 @@
 use core::future::poll_fn;
 use core::task::Poll;
 
-use oxiflipper_calls::Writer;
 use oxiflipper_ibutton::{Act, Answer, Host, Job, Op, Rom, Search, Speed, Step};
 use oxiflipper_kit::{By, Missing, Refusal, Which, WireTalk};
 use oxiflipper_signal::Level;
@@ -16,8 +15,8 @@ pub(crate) async fn talk(
     master: &mut impl Master,
     how: WireTalk,
     write: &[u8],
-    read: u16,
-    to: &mut Writer<'_>,
+    read: usize,
+    hear: &mut dyn FnMut(u8),
 ) -> Result<(), Refusal> {
     let WireTalk { speed, has_reset, pause } = how;
     let op = |act| Op { act, speed, pause: 0 };
@@ -36,7 +35,7 @@ pub(crate) async fn talk(
     }
     for _ in 0..read {
         let Answer::Byte(byte) = one(master, op(Act::Read)).await? else { return Err(Refusal::Damaged) };
-        to.raw(&[byte]);
+        hear(byte);
     }
     Ok(())
 }

@@ -644,6 +644,10 @@ impl<A: Application> Answering<A> {
     pub fn application(&self) -> &A {
         &self.application
     }
+
+    pub fn application_mut(&mut self) -> &mut A {
+        &mut self.application
+    }
 }
 
 impl AnsweringCourse {

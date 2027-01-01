@@ -16,7 +16,7 @@ use crate::{
     card,
     hear::Hearing,
     parts::{Pressed, Trouble, antenna},
-    send::{End, KeptPulses, Made, times},
+    send::{End, KeptPulses, Made, Pulses, times},
     state::{Answer, Ears, OnRadio, Order, Task, Wish},
 };
 
@@ -304,26 +304,28 @@ impl AppAir<'_> {
         let carrier = Carrier { frequency: on.frequency, duty: 1_000_000 };
         let goes_on = || self.goes_on(lasts);
         let times = times(lasts, *least);
-        match signal {
+        let (mut code, mut unknown, mut kept);
+        let mut pulses = match signal {
             Out::Code => {
-                let mut code = Repeat::new(Saying(&mut *tools.codes), times, goes_on);
-                self.play(radio.emitter(), carrier, &mut code, *most).await
+                code = Repeat::new(Saying(&mut *tools.codes), times, goes_on);
+                Pulses::Known(&mut code)
             }
             Out::Bits => {
-                self.play(radio.emitter(), carrier, &mut Repeat::new(bits.play(), times, goes_on), *most).await
+                unknown = Repeat::new(bits.play(), times, goes_on);
+                Pulses::Known(&mut unknown)
             }
             Out::Pulses(count) => {
-                let kept = KeptPulses::new(self, *count);
-                self.play(radio.emitter(), carrier, &mut Repeat::new(kept, times, goes_on), *most).await
+                kept = Repeat::new(KeptPulses::new(self, *count), times, goes_on);
+                Pulses::Known(&mut kept)
             }
-            Out::Made => self.play(radio.emitter(), carrier, &mut Made::new(self, Part::SubGhz, lasts), *most).await,
+            Out::Made => Pulses::Made(Made::new(self, Part::SubGhz, lasts)),
             Out::Recording(file, from) => {
                 let end = self.clock.now() + most;
                 let mut file = file.clone();
                 let mut left = times;
                 loop {
                     let most = end.saturating_sub(self.clock.now());
-                    let mut player = card::OnCard::play(tools.files, &mut file, *from);
+                    let mut player = Pulses::Card(card::OnCard::play(tools.files, &mut file, *from));
                     match self.play(radio.emitter(), carrier, &mut player, most).await {
                         End::Whole => left = left.saturating_sub(1),
                         other => return other,
@@ -336,13 +338,14 @@ impl AppAir<'_> {
             Out::Packet(bytes, count) => {
                 let bytes = bytes.get(..*count).unwrap_or_default();
                 let packets = self.send_packets(radio, on, bytes, times, lasts, tools.chosen);
-                match select3(self.cut(), packets, self.clock.sleep(*most)).await {
+                return match select3(self.cut(), packets, self.clock.sleep(*most)).await {
                     Either3::First(cut) => End::Cut(cut),
                     Either3::Second(end) => end,
                     Either3::Third(()) => End::TooLong,
-                }
+                };
             }
-        }
+        };
+        self.play(radio.emitter(), carrier, &mut pulses, *most).await
     }
 
     async fn send_packets(

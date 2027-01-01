@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::cmp::Ordering;
+use core::{cell::RefMut, cmp::Ordering};
 
 use oxiflipper_design::{Line, Text, Touch, is_same_name, leap, within};
 use oxiflipper_kit::{Ask, Entry, Trouble, name_of};
@@ -12,11 +12,21 @@ const NEAR: usize = 9;
 /// How many bytes the names of all chosen files have, together.
 const CHOSEN: usize = 1536;
 
+/// Where the folder is that a person chooses from. It is too large to be there for an app that asks for no file, so its memory
+/// is only taken while the question is there.
+pub trait Drawer {
+    /// It is [`Folder::empty`] the first time. None is that there is no memory for it.
+    fn open(&self) -> Option<RefMut<'_, Folder>>;
+    /// None is that it is not open.
+    fn inside(&self) -> Option<RefMut<'_, Folder>>;
+    fn close(&self);
+}
+
 /// The files to choose from, one folder at a time. The folders come first, and then the files, each by name.
 ///
 /// The names are read again and again as the person goes on, because a folder may have thousands of them. What is read is
 /// put in its place at once, so one time through the folder is enough for each part of it.
-pub(crate) struct Folder {
+pub struct Folder {
     /// The one that nobody leaves upwards. The one of the app is "".
     top: Line,
     /// The one that is open.
@@ -105,7 +115,7 @@ pub(super) enum Chose {
 impl Folder {
     /// What is large in it is a constant of its own, of nothing but zeros: that is filled in where it stays. As one constant
     /// it would be 8 KB of the flash, and put together from small things 14 KB of the stack.
-    pub(crate) const fn new() -> Self {
+    pub const fn empty() -> Self {
         Self {
             top: const { Line::EMPTY },
             path: const { Line::EMPTY },

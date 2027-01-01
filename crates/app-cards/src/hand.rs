@@ -6,23 +6,21 @@
 use core::future::poll_fn;
 use core::task::Poll;
 
-use oxiflipper_calls::{KeyUse, RfidUse, Row, WireUse, Writer};
-use oxiflipper_ibutton::{Chip, Rom};
+use oxiflipper_calls::{KeyUse, Piece, RfidUse, WireUse, Writer};
+use oxiflipper_ibutton::{Chip, Dallas, Rom};
 use oxiflipper_kit::{
-    Ban, By, Ending, KeyRole, Lasts, Missing, PULSES, Part, Refusal, WireTalk,
-    rfid::t5577,
-    signal::{Carrier, Level, Pulse},
+    Ban, By, Ending, Lasts, OnCoil, Part, Refusal, WireTalk,
+    rfid::Waves,
+    signal::{Level, Pulse},
 };
-use oxiflipper_ports::Files;
-use oxiflipper_rfid::Writing;
 use oxiflipper_sandbox::Drivers;
 
 use crate::{
     AppCards, Hold, Host,
-    antenna::tape::{of_card, path},
     host::Served,
     news::Item,
-    state::{Bench, Hears, Wire, Work, line},
+    place::Place,
+    state::{Asks, Bench, Hears, Wire, Work},
     wire,
 };
 
@@ -33,39 +31,13 @@ pub struct Hand<'a, 'm, H: Host> {
     coming: Option<Coming<'a, 'm, H>>,
 }
 
-/// Pulses that come from the app in pieces. No job runs until the last one is here.
+/// What goes out comes from the app in pieces. No job runs until the last one is here.
 struct Coming<'a, 'm, H: Host> {
-    sends: Sends,
+    work: Work,
     count: usize,
     /// What a key began before them, which ended for them.
     had_begun: bool,
     hold: Hold<'a, 'm, H>,
-}
-
-/// What the pulses of an app are for. It is the same in all of the pieces.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Sends {
-    Ask(Carrier),
-    Load(Lasts),
-    Bare(Lasts),
-}
-
-impl Sends {
-    const fn work(self, count: usize) -> (Work, Lasts) {
-        match self {
-            Self::Ask(field) => (Work::Ask(field, count), Lasts::UntilStopped),
-            Self::Load(lasts) => (Work::Load(count), lasts),
-            Self::Bare(lasts) => (Work::Bare(count), lasts),
-        }
-    }
-
-    fn is_good(self, pulses: &mut dyn Iterator<Item = Pulse>) -> bool {
-        match self {
-            Self::Ask(_) => true,
-            Self::Load(_) => takes_time(pulses),
-            Self::Bare(_) => is_good_for_the_coil(pulses),
-        }
-    }
 }
 
 impl<'a, 'm, H: Host> Hand<'a, 'm, H> {
@@ -93,44 +65,45 @@ impl<H: Host> Hand<'_, '_, H> {
         cards.with(|state| state.listen(&cards.host, part, hears))
     }
 
-    fn begin(&self, part: Part, work: Work, lasts: Lasts) -> Result<(), Refusal> {
+    /// Takes a piece of what goes out, and begins once all of it is here and makes sense.
+    async fn send(&mut self, work: Work, Piece { bytes, is_first, is_last }: Piece<'_>) -> Result<(), Refusal> {
         let cards = self.cards;
-        cards.with(|state| state.begin(&cards.host, part, work, lasts))
-    }
-
-    /// Takes a piece of the pulses that go out, and begins once all of them are here and make sense.
-    async fn send(&mut self, sends: Sends, pulses: Row<'_, Pulse>, goes_on: bool) -> Result<(), Refusal> {
-        let cards = self.cards;
-        let mut coming = match self.coming.take_if(|coming| coming.sends == sends) {
+        let before = self.coming.take_if(|coming| !is_first && coming.work == work);
+        self.give_up();
+        let mut coming = match before {
             Some(coming) => coming,
+            None if !is_first => return Err(Refusal::NotPossible),
             None => {
-                self.give_up();
-                // They come into the memory of what the key before began.
+                // It comes into the memory of what the key before began.
                 let had_begun = cards.with(|state| {
-                    state.claim(&cards.host, Part::Rfid)?;
+                    state.claim(&cards.host, work.part())?;
                     Ok(state.quiet())
                 })?;
-                Coming { sends, count: 0, had_begun, hold: cards.hold().await }
+                Coming { work, count: 0, had_begun, hold: cards.hold().await }
             }
         };
-        let at = coming.count;
-        coming.count += pulses.len();
-        let has_room = coming.count <= PULSES;
-        if has_room {
-            coming.hold.place.put(at, pulses.values());
-            if goes_on {
-                self.coming = Some(coming);
-                return Ok(());
-            }
+        let (at, place) = (coming.count, &mut coming.hold.place);
+        coming.count += bytes.len();
+        let room = place.memory.get_mut(at..coming.count);
+        let has_room = room.map(|room| room.copy_from_slice(bytes)).is_some();
+        if has_room && !is_last {
+            self.coming = Some(coming);
+            return Ok(());
         }
-        let is_good = has_room && sends.is_good(&mut coming.hold.place.pulses(coming.count));
-        let (work, lasts) = sends.work(coming.count);
-        let result = if is_good { self.begin(Part::Rfid, work, lasts) } else { Err(Refusal::NotPossible) };
+        let is_good = has_room && is_good(work, coming.count, place);
+        let result = if is_good {
+            cards.with(|state| {
+                state.length = coming.count;
+                state.begin(&cards.host, work)
+            })
+        } else {
+            Err(Refusal::NotPossible)
+        };
         self.end(coming, result.is_ok());
         result
     }
 
-    /// The app went on with something else before all of its pulses were here, so they are none.
+    /// The app went on with something else before all of it was here, so it is nothing.
     fn give_up(&mut self) {
         if let Some(coming) = self.coming.take() {
             self.end(coming, false);
@@ -138,36 +111,86 @@ impl<H: Host> Hand<'_, '_, H> {
     }
 
     fn end(&self, coming: Coming<'_, '_, H>, has_begun: bool) {
-        let Coming { had_begun, hold, .. } = coming;
+        let Coming { work, had_begun, hold, .. } = coming;
         drop(hold);
         self.cards.with(|state| {
             if had_begun && !has_begun {
-                state.news.push(Item::Ended(Part::Rfid, Ending::Stopped));
+                state.news.push(Item::Ended(work.part(), Ending::Stopped));
             }
             state.settle();
         });
     }
 
-    async fn save(&self, file: &str) -> Result<(), Refusal> {
+    /// Waits until the job at the contact did this. The bytes that are written are in the place, and so are those that it
+    /// read, right after them.
+    async fn ask_the_key(&self, asks: Asks) -> Result<bool, Refusal> {
+        self.cards.with(|state| state.asks = asks);
+        poll_fn(|cx| {
+            self.cards.hand.register(cx.waker());
+            let state = &mut *self.cards.state.borrow_mut();
+            if let Asks::Did(did) = state.asks {
+                state.asks = Asks::Nothing;
+                return Poll::Ready(did);
+            }
+            match self.listens_to_keys(state.is_locked, state.hears, state.is_begun()) {
+                Ok(()) => Poll::Pending,
+                Err(refusal) => {
+                    state.asks = Asks::Nothing;
+                    Poll::Ready(Err(refusal))
+                }
+            }
+        })
+        .await
+    }
+
+    /// Whether there is a job that answers.
+    fn listens_to_keys(&self, is_locked: bool, hears: Option<Hears>, is_begun: bool) -> Result<(), Refusal> {
+        match hears {
+            _ if is_locked => Err(Refusal::NotAllowed(Ban::Locked)),
+            Some(Hears::Contact) if !is_begun => Ok(()),
+            _ => Err(Refusal::NotAllowed(Ban::Key)),
+        }
+    }
+
+    async fn talk_to_a_key(
+        &self,
+        how: WireTalk,
+        write: &[u8],
+        read: usize,
+        to: &mut Writer<'_>,
+    ) -> Result<(), Refusal> {
+        {
+            let state = self.cards.state.borrow();
+            self.listens_to_keys(state.is_locked, state.hears, state.is_begun())?;
+        }
+        let end = write.len() + read;
+        {
+            let place = &mut *self.cards.place.lock().await;
+            let room = place.memory.get_mut(..end).ok_or(Refusal::NotPossible)?;
+            room[..write.len()].copy_from_slice(write);
+        }
+        self.ask_the_key(Asks::Talk { how, write: write.len(), read }).await?;
+        to.raw(&self.cards.place.lock().await.memory[write.len()..end]);
+        Ok(())
+    }
+
+    /// What is in the key that the device was. While it is one, its memory changes with each answer.
+    async fn memory(&self, at: usize, read: usize, to: &mut Writer<'_>) -> Result<(), Refusal> {
         let cards = self.cards;
         {
             let state = cards.state.borrow();
             if state.is_locked {
                 return Err(Refusal::NotAllowed(Ban::Locked));
             }
-            // What was begun, and what the other part records, have the memory.
-            let user = state.user.filter(|user| state.is_begun() || *user != Part::ContactKey);
-            if let Some(user) = user {
+            if let Some(user) = state.user.filter(|_| state.is_begun()) {
                 return Err(Refusal::InUse(By::App(user)));
             }
         }
         let hold = cards.hold().await;
-        let image = hold.place.image().ok_or(Refusal::Missing(Missing::Card))?;
-        let file = line(file);
-        let mut files = Files::new(cards.host.card());
-        let mut saving = files.save(path(&file)?).await.map_err(of_card)?;
-        saving.write_text(image.lines()).await.map_err(of_card)?;
-        saving.finish().await.map_err(of_card)
+        let Place { memory, of_key } = &*hold.place;
+        let left = memory[..*of_key].get(at..).unwrap_or_default();
+        to.put(&left[..left.len().min(read)]);
+        Ok(())
     }
 
     /// Takes the pin, and the bench if that takes it, from whatever the app had on a wire before.
@@ -267,71 +290,26 @@ impl<H: Host> Drivers for Hand<'_, '_, H> {
     }
 
     async fn rfid(&mut self, ask: RfidUse<'_>) -> Result<(), Refusal> {
-        let is_possible = |is_so: bool| if is_so { Ok(()) } else { Err(Refusal::NotPossible) };
-        if !matches!(ask, RfidUse::Ask { .. } | RfidUse::BePulses { .. } | RfidUse::SendPulses { .. }) {
-            self.give_up();
-        }
-        let hears = |hears| self.listen(Part::Rfid, hears);
-        let begins = |work, lasts| self.begin(Part::Rfid, work, lasts);
-        match ask {
-            RfidUse::Read => hears(Hears::Cards(None)),
-            RfidUse::ReadOnly(how) => hears(Hears::Cards(Some(how))),
-            RfidUse::WatchField => hears(Hears::Field),
-            RfidUse::Listen(field) => {
-                is_possible(is_field(field))?;
-                hears(Hears::Raw(field))
-            }
-            RfidUse::Record { file, field } => {
-                is_possible(is_field(field))?;
-                hears(Hears::Record(line(file), field))
-            }
-            RfidUse::Be(card) => begins(Work::Card(card), Lasts::UntilStopped),
-            RfidUse::Write(card) => {
-                let has_chip = card.t5577().is_some() || card.em4305().is_some();
-                is_possible(has_chip && Writing::new(&card).is_some())?;
-                begins(Work::Write(card), Lasts::UntilStopped)
-            }
-            RfidUse::WriteT5577 { image, old, new } => {
-                let gaps = image.write(old, new).ok_or(Refusal::NotPossible)?;
-                begins(Work::WriteT5577(gaps), Lasts::Once)
-            }
-            RfidUse::WriteEm4305(image) => begins(Work::WriteEm4305(image), Lasts::Once),
-            RfidUse::WriteBlocks { blocks, password } => {
-                let mut room = [t5577::Block { page: t5577::Page::First, at: 0, data: 0 }; BLOCKS];
-                is_possible(blocks.len() <= BLOCKS)?;
-                let blocks = blocks.copy_to(&mut room);
-                let gaps = t5577::write_blocks(blocks, password).ok_or(Refusal::NotPossible)?;
-                begins(Work::WriteT5577(gaps), Lasts::Once)
-            }
-            RfidUse::LockBlock { block: t5577::Block { page, at, data }, password } => {
-                let gaps = t5577::write_block(page, at, data, true, password).ok_or(Refusal::NotPossible)?;
-                begins(Work::WriteT5577(gaps), Lasts::Once)
-            }
-            RfidUse::HoldField(frequency) => {
-                is_possible((100_000..=150_000).contains(&frequency))?;
-                begins(Work::HoldField(frequency), Lasts::UntilStopped)
-            }
-            RfidUse::Play { file, lasts } => begins(Work::Play(line(file)), lasts),
-            RfidUse::Ask { field, pulses, goes_on } => {
-                is_possible(is_field(field))?;
-                self.send(Sends::Ask(field), pulses, goes_on).await
-            }
-            RfidUse::BePulses { pulses, lasts, goes_on } => self.send(Sends::Load(lasts), pulses, goes_on).await,
-            RfidUse::SendPulses { pulses, lasts, goes_on } => self.send(Sends::Bare(lasts), pulses, goes_on).await,
-        }
+        let hears = match ask {
+            RfidUse::Send { how, piece } => return self.send(Work::Antenna(how), piece).await,
+            RfidUse::WatchField => Hears::Field,
+            RfidUse::Listen(field) => Hears::Raw(field),
+        };
+        self.give_up();
+        self.listen(Part::Rfid, hears)
     }
 
-    async fn contact_key(&mut self, ask: KeyUse<'_>) -> Result<(), Refusal> {
-        self.give_up();
-        let begins = |work| self.begin(Part::ContactKey, work, Lasts::UntilStopped);
+    async fn contact_key(&mut self, ask: KeyUse<'_>, to: &mut Writer<'_>) -> Result<(), Refusal> {
         match ask {
-            KeyUse::Read => self.listen(Part::ContactKey, Hears::Keys),
-            KeyUse::Save(file) => self.save(file).await,
-            KeyUse::Be(role) => begins(Work::Key(role.into())),
-            KeyUse::Write(KeyRole::Key(key)) if !matches!(key, oxiflipper_kit::ContactKey::Dallas(_)) => {
-                Err(Refusal::NotPossible)
-            }
-            KeyUse::Write(role) => begins(Work::WriteKey(role.into())),
+            KeyUse::Say(piece) => return self.send(Work::Say, piece).await,
+            KeyUse::Be { number, piece } => return self.send(Work::Be(number), piece).await,
+            _ => self.give_up(),
+        }
+        match ask {
+            KeyUse::Talk { how, write, read } => self.talk_to_a_key(how, write, read.into(), to).await,
+            KeyUse::Bit { bit, speed } => self.ask_the_key(Asks::Bit(bit, speed)).await.map(|bit| to.put(bit)),
+            KeyUse::Memory { at, read } => self.memory(at.into(), read.into(), to).await,
+            _ => self.listen(Part::ContactKey, Hears::Contact),
         }
     }
 
@@ -347,7 +325,8 @@ impl<H: Host> Drivers for Hand<'_, '_, H> {
                 if how.pause > WireTalk::LONGEST_PAUSE {
                     return Err(Refusal::NotPossible);
                 }
-                self.ask(async |master| wire::talk(master, how, write, read, to).await).await
+                self.ask(async |master| wire::talk(master, how, write, read.into(), &mut |byte| to.raw(&[byte])).await)
+                    .await
             }
             WireUse::Bit { bit, speed } => {
                 self.ask(async |master| wire::bit(master, bit, speed).await).await.map(|bit| to.put(bit))
@@ -379,17 +358,27 @@ impl<H: Host> Drivers for Hand<'_, '_, H> {
     }
 }
 
-/// What [`t5577::write_blocks`] takes at most.
-const BLOCKS: usize = 9;
-
-/// Whether the device can make a field like this. One that is never off for a part of its waves would be no wave.
-const fn is_field(Carrier { frequency, duty }: Carrier) -> bool {
-    matches!(frequency, 10_000..=1_000_000) && matches!(duty, 1..=990_000)
-}
-
-/// What takes none would be over and begin again without an end.
-fn takes_time(mut pulses: &mut dyn Iterator<Item = Pulse>) -> bool {
-    Iterator::any(&mut pulses, |pulse| pulse.length() > 0)
+/// Whether the hardware can do what is in so many bytes of the place. What begins again and again and takes no time, or is
+/// always the same, would be over without an end.
+fn is_good(work: Work, count: usize, place: &mut Place<'_>) -> bool {
+    place.of_key = 0;
+    if let Work::Be(number) = work {
+        let size = Dallas::of(Rom(number)).model.memory().map_or(0, |(_, size)| size);
+        if count > size {
+            return false;
+        }
+        place.memory[count..size].fill(0);
+        place.of_key = size;
+        return true;
+    }
+    let has = |level| move |pulse: Pulse| pulse.level() == level;
+    let mut train = place.train(count, Lasts::Once);
+    count.is_multiple_of(Waves::SIZE)
+        && match work {
+            Work::Antenna(OnCoil::Ask(_)) => true,
+            Work::Antenna(OnCoil::Bare(_)) => is_good_for_the_coil(&mut train),
+            _ => train.clone().any(has(Level::High)) && train.any(has(Level::Low)),
+        }
 }
 
 /// Whether the current ends each time after [`LONGEST_ON`], also where the pulses begin again, and goes on for at most

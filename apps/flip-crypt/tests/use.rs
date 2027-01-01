@@ -4,9 +4,12 @@
 
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_flip_crypt::FlipCrypt;
-use oxiflipper_kit::{Card, Language, Trouble};
+use oxiflipper_kit::{
+    Card, Language, Trouble,
+    nfc::{Checksum, Frame},
+};
 use oxiflipper_ndef::{Area, Meaning};
-use oxiflipper_stage::{Act, Slot, Stage};
+use oxiflipper_stage::{Slot, Stage};
 
 fn stage(files: &[(&str, &str)]) -> Stage<FlipCrypt> {
     let mut slot = Slot::new(Card::In(&[]));
@@ -235,27 +238,29 @@ fn atbash(length: usize) -> Stage<FlipCrypt> {
     stage
 }
 
+/// All the pages of the tag that the device is, as a phone reads them.
+fn read_tag(stage: &mut Stage<FlipCrypt>) -> Vec<u8> {
+    let mut memory = Vec::new();
+    loop {
+        let mut question = Frame::new();
+        question.extend(&[0x30, (memory.len() / 4) as u8]);
+        question.push_checksum(Checksum::A);
+        let answer = stage.reader_says(&question).expect("it answers each time");
+        let Some((pages, _)) = answer.bytes().split_first_chunk::<16>() else { return memory };
+        memory.extend(pages);
+    }
+}
+
 #[test]
 fn a_phone_reads_the_whole_result() {
     // Around where the length of a message, of a record and of the smaller tags have no more room, and the longest one.
     for length in [1, 129, 130, 240, 241, 247, 248, 255, 256, 481, 482, 489, 490, 857] {
         let mut stage = atbash(length);
         press(&mut stage, &[Key::Down, Key::Down, Key::Ok]);
-        let Some(Act::IsNtag(id, memory)) = stage.done().last().map(|done| done.act.clone()) else {
-            panic!("it is no tag, {length}")
-        };
-        assert_eq!(id.as_slice().len(), 7);
-        // How much of the memory of the smallest tag that has room is for a message, and is said to be on its page 3.
-        let room = match memory.len() {
-            ..=144 => 144,
-            145..=504 => 496,
-            _ => 872,
-        };
-        let page = [0xE1, 0x10, (room / 8) as u8, 0];
-        let tag = |at: usize| match at {
-            12..16 => Some(page[at - 12]),
-            _ => Some(memory.get(at.checked_sub(16)?).copied().unwrap_or(0)),
-        };
+        let tag = stage.reader_chooses().expect("it is a tag");
+        assert_eq!(tag.uid.bytes().len(), 7);
+        let memory = read_tag(&mut stage);
+        let tag = |at: usize| memory.get(at).copied();
         let area = Area::type_2(&tag).expect("it is made for a message");
         let message = area.messages().next().expect("there is one");
         let record = message.records().next().expect("it has a record");

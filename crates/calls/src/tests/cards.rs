@@ -1,58 +1,38 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::{vec, vec::Vec};
+use std::vec::Vec;
 
 use oxiflipper_kit::{
-    ContactKey, KeyRole, Lasts, News, Part, Pin, Refusal, Trouble, Try, Which, WireTalk,
+    Lasts, News, OnCoil, Part, Pin, Refusal, Trouble, Which, WireTalk,
     ibutton::{Command, Speed},
-    rfid::{
-        Card, Demodulation, Protocol,
-        t5577::{Block, Page},
-    },
+    rfid::{Demodulation, Waves},
     signal::Pulse,
 };
 
 use super::{as_bytes, news_as_bytes};
-use crate::{Commands, KeyUse, Reader, Request, Rest, RfidUse, Row, WireUse};
+use crate::{Commands, KeyUse, Piece, Reader, Request, Rest, RfidUse, WireUse};
 
 const PULSES: &[Pulse] = &[Pulse::low(240), Pulse::high(Pulse::LONGEST), Pulse::low(0)];
 
-fn tag() -> Card {
-    Card::new(Protocol::HidProx, &vec![0xA5; Protocol::HidProx.size()]).expect("it has all of its bytes")
-}
-
 pub fn each_request() -> Vec<Vec<u8>> {
-    let (tag, field, pulses) = (tag(), Demodulation::Psk.field(), Row::new(PULSES).expect("three are few"));
-    let block = |page, at| Block { page, at, data: 0x1234_5678 };
-    let blocks = [block(Page::First, 3), block(Page::Second, 1)];
-    let words = Card::new(Protocol::Em4100, &[1; 5]).and_then(|card| card.em4305()).expect("it has one");
+    let field = Demodulation::Psk.field();
+    let waves = [Waves::once(240, 0), Waves { on: u16::MAX, off: 8, times: 64 }].map(Waves::to_bytes).concat();
+    let piece = |is_first| Piece { bytes: &waves, is_first, is_last: !is_first };
     let lasts = [Lasts::Once, Lasts::Times(3), Lasts::WhileHeld, Lasts::UntilStopped];
     let work = [
-        RfidUse::Read,
-        RfidUse::Be(tag),
-        RfidUse::Write(tag),
-        RfidUse::WriteT5577 { image: tag.t5577().expect("it has one"), old: None, new: Some(7) },
         RfidUse::WatchField,
-        RfidUse::HoldField(125_000),
-        RfidUse::ReadOnly(Demodulation::Ask),
-        RfidUse::ReadOnly(Demodulation::Psk),
-        RfidUse::Record { file: "a.psk.raw", field },
-        RfidUse::Play { file: "a.psk.raw", lasts: Lasts::UntilStopped },
         RfidUse::Listen(field),
-        RfidUse::Ask { field, pulses, goes_on: false },
-        RfidUse::BePulses { pulses, lasts: Lasts::Times(9), goes_on: true },
-        RfidUse::WriteEm4305(words),
-        RfidUse::WriteBlocks { blocks: Row::new(&blocks).expect("two are few"), password: Some(7) },
-        RfidUse::LockBlock { block: blocks[0], password: None },
+        RfidUse::Send { how: OnCoil::Ask(field), piece: piece(true) },
+        RfidUse::Send { how: OnCoil::Bare(Lasts::Times(9)), piece: piece(false) },
     ];
-    let trains = lasts.map(|lasts| RfidUse::SendPulses { pulses, lasts, goes_on: false });
+    let loads = lasts.map(|lasts| RfidUse::Send { how: OnCoil::Load(lasts), piece: piece(true) });
     let keys = [
-        KeyUse::Read,
-        KeyUse::Save("a.ibtn"),
-        KeyUse::Be(KeyRole::Key(ContactKey::Dallas([7; 8]))),
-        KeyUse::Be(KeyRole::Key(ContactKey::Cyfral(1))),
-        KeyUse::Be(KeyRole::Key(ContactKey::Metakom(2))),
-        KeyUse::Write(KeyRole::File("a.ibtn")),
+        KeyUse::Listen,
+        KeyUse::Talk { how: WireTalk { has_reset: true, ..WireTalk::default() }, write: &[0x33], read: 8 },
+        KeyUse::Bit { bit: true, speed: Speed::Overdrive },
+        KeyUse::Say(piece(true)),
+        KeyUse::Be { number: [7; 8], piece: piece(false) },
+        KeyUse::Memory { at: 512, read: 32 },
     ];
     let commands = [
         Command { code: 0xBE, takes: 0, says: &[0x50, 5], is_addressed: false },
@@ -71,7 +51,7 @@ pub fn each_request() -> Vec<Vec<u8>> {
         WireUse::Be { pin: Pin::W1, number: [9; 8], knows_overdrive: true, commands },
         WireUse::Answer { code: 0xBE, says: &[1, 2] },
     ];
-    let work = work.into_iter().chain(trains).map(|work| {
+    let work = work.into_iter().chain(loads).map(|work| {
         let bytes = as_bytes(work);
         assert_eq!(Reader::new(&bytes).take(), Ok(work));
         [as_bytes(Request::Rfid(Rest::FOLLOWS)), bytes].concat()
@@ -90,17 +70,11 @@ pub fn each_request() -> Vec<Vec<u8>> {
 }
 
 pub fn each_news() -> Vec<Vec<u8>> {
-    let tag = tag();
     let news = [
-        News::Tag(&tag),
-        News::ContactKey(ContactKey::Dallas([1, 2, 3, 4, 5, 6, 7, 8])),
-        News::ContactKey(ContactKey::Cyfral(0x1234)),
-        News::ContactKey(ContactKey::Metakom(0x1234_5678)),
         News::Pulses(Part::Rfid, PULSES),
         News::Silence(Part::Rfid),
         News::Served(Part::ContactKey),
         News::Lost(Part::Rfid, Refusal::File(Trouble::Full)),
     ];
-    let tries = [Try::Nothing, Try::Other, Try::Refused, Try::Part, Try::Slow];
-    news.into_iter().chain(tries.map(|how| News::Tried(Part::Rfid, how))).map(|news| news_as_bytes(&news)).collect()
+    news.iter().map(news_as_bytes).collect()
 }

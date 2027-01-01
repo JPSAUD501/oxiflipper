@@ -2,7 +2,7 @@
 
 //! The pins one by one.
 
-use core::{alloc::Layout, future::poll_fn};
+use core::{alloc::Layout, mem::replace};
 
 use cortex_m::peripheral::DWT;
 use embassy_futures::yield_now;
@@ -44,7 +44,7 @@ pub enum Does {
     Reads(Loose<'static>),
     /// The converter has it.
     Sampled,
-    /// It changes from one to another, which nobody sees.
+    /// It is lent, and changes from one to another.
     Nothing,
 }
 
@@ -91,7 +91,7 @@ const WRITTEN_OUT: usize = 1024;
 const NEEDS_KEY: Refusal = Refusal::NotAllowed(Ban::Key);
 
 /// The parts that a pin comes with. The line that RX and A7 share comes apart, and those of the bench with that.
-fn parts(pin: Wire) -> Parts {
+pub fn parts(pin: Wire) -> Parts {
     let line = pin.line().filter(|line| matches!(line, 0 | 1 | 4)).map_or(Parts::NOTHING, Parts::line);
     let timer = if pin == Wire::A4 { Parts::LOW_POWER_TIMER_2 } else { Parts::NOTHING };
     Parts::pin(pin).and(line).and(timer)
@@ -183,84 +183,47 @@ fn block(arena: &'static Arena, size: usize) -> Result<Block<'static>, Refusal> 
 }
 
 impl AppWires {
-    /// The pin is nobody's, or at rest again, and this is its loan.
-    async fn take(&self, pin: KitPin) -> Result<Loan, Refusal> {
-        let had = self.with(|state| {
-            state.check(Parts::pin(wired(pin)), Part::Pins)?;
-            Ok(state.take_pin(pin))
-        })?;
-        match had {
-            Some(loan) => Ok(loan),
-            None => self.lend(parts(wired(pin))).await,
+    fn wire(&self, state: &mut State, pin: KitPin) -> Result<Loose<'static>, Refusal> {
+        let wire = wired(pin);
+        if Parts::pin(wire).meets(Parts::BROUGHT) {
+            state.take_bench(self.shared)?;
         }
+        state.header_of(pin)?.pin(wire).map_err(refused)
     }
 
-    fn give(
-        &self,
-        pin: KitPin,
-        loan: Loan,
-        does: impl FnOnce(&mut State, &Loan) -> Result<Does, Refusal>,
-    ) -> Result<(), Refusal> {
-        self.with(|state| {
-            let does = does(state, &loan)?;
-            state.pins[pin as usize] = Some(Own { does, loan });
-            Ok(())
-        })
-    }
-
-    fn wire(&self, state: &mut State, loan: &Loan, pin: KitPin) -> Result<Loose<'static>, Refusal> {
-        let pin = wired(pin);
-        self.header(state, loan, Parts::pin(pin))?.pin(pin).map_err(refused)
-    }
-
-    pub(super) async fn listen(&self, pin: KitPin, with: Pull, silence: Option<u32>) -> Result<(), Refusal> {
-        let loan = self.take(pin).await?;
-        let line = self.line(pin).await;
-        self.give(pin, loan, |state, loan| {
-            let mut wire = self.wire(state, loan, pin)?;
-            wire.hear(pull(with));
-            self.hear(state, loan, line, wire, silence)
-        })
-    }
-
-    pub(super) async fn ask(&self, pin: KitPin, low: u32, silence: u32) -> Result<(), Refusal> {
-        let loan = self.take(pin).await?;
-        let line = self.line(pin).await;
-        let mut wire = self.with(|state| self.wire(state, &loan, pin))?;
-        wire.drive_open(Level::Low, gpio::Pull::Up);
-        let wait = async {
-            if low > LONG {
-                Timer::after_micros(low.into()).await;
-            } else {
-                cortex_m::asm::delay(low * MICROSECOND);
-            }
-        };
-        unless_lost(&loan, pin!(wait)).await.ok_or(OTHER)?;
-        self.give(pin, loan, |state, loan| {
-            wire.set(Level::High);
-            // The wire needs a moment to get there, and that is no pulse of the sensor.
-            let start = DWT::cycle_count();
-            while !is_high(wire.pin()) && DWT::cycle_count().wrapping_sub(start) < 5 * MICROSECOND {}
-            self.hear(state, loan, line, wire, Some(silence))
-        })
-    }
-
-    /// The line that A7 shares with RX, when the pin is one of them and nobody has it.
-    async fn line(&self, pin: KitPin) -> Option<Loan> {
-        let is_free = wired(pin).line() == Some(7) && self.with(|state| state.line_7.is_none());
-        if is_free { self.lend(Parts::line(7)).await.ok() } else { None }
-    }
-
-    /// The pin is an input already.
-    fn hear(
+    pub(super) fn listen(
         &self,
         state: &mut State,
-        loan: &Loan,
-        line: Option<Loan>,
-        wire: Loose<'static>,
+        pin: KitPin,
+        with: Pull,
         silence: Option<u32>,
-    ) -> Result<Does, Refusal> {
+    ) -> Result<(), Refusal> {
+        let mut wire = self.wire(state, pin)?;
+        wire.hear(pull(with));
+        self.hear(state, pin, wire, silence)
+    }
+
+    /// The first half of a question, which is over with [`AppWires::hear_answer`]. Who takes the pin meanwhile has it at once.
+    pub(super) fn pull_low(&self, state: &mut State, pin: KitPin) -> Result<(), Refusal> {
+        let drives = Drives::new(self.wire(state, pin)?, Drive::OpenDrain(Pull::Up), Level::Low);
+        state.change(pin, Does::Drives(drives));
+        Ok(())
+    }
+
+    pub(super) fn hear_answer(&self, state: &mut State, pin: KitPin, silence: u32) -> Result<(), Refusal> {
+        let own = state.pins[pin as usize].as_mut().ok_or(OTHER)?;
+        let Does::Drives(Drives { mut wire, .. }) = replace(&mut own.does, Does::Nothing) else { return Err(OTHER) };
+        wire.set(Level::High);
+        // The wire needs a moment to get there, and that is no pulse of the sensor.
+        let start = DWT::cycle_count();
+        while !is_high(wire.pin()) && DWT::cycle_count().wrapping_sub(start) < 5 * MICROSECOND {}
+        self.hear(state, pin, wire, Some(silence))
+    }
+
+    /// The pin is an input already. What it shares a line with may have been lent for it.
+    fn hear(&self, state: &mut State, of: KitPin, wire: Loose<'static>, silence: Option<u32>) -> Result<(), Refusal> {
         let pin = wire.pin();
+        let line = state.lent.take();
         let is_used = |own: &Own| matches!(&own.does, Does::Hears(hears, _) if hears.pin().pin().line() == pin.line() && !hears.needs_looks());
         let has_line = match pin.line() {
             None => false,
@@ -270,40 +233,37 @@ impl AppWires {
         if !has_line || bench_line(pin) {
             state.take_bench(self.shared)?;
         }
+        let header = state.header_of(of)?;
         if !has_line && state.looks.is_none() {
-            state.looks = Some(Looks::new(&state.header(loan)).map_err(refused)?);
+            state.looks = Some(Looks::new(&header).map_err(refused)?);
         }
         if !state.pins.iter().flatten().any(|own| matches!(own.does, Does::Hears(..))) {
             heard::clear();
         }
-        let header = state.header(line.as_ref().unwrap_or(loan));
+        let header = line.as_ref().map_or(header, |line| state.header(line));
         let hears = Hears::new(&header, wire, has_line).map_err(refused)?;
         if line.is_some() {
             state.line_7 = line;
         }
         let hearing = silence.map(|silence| Hearing::new(is_high(pin), edges::now(), silence));
-        Ok(Does::Hears(hears, hearing))
+        state.change(of, Does::Hears(hears, hearing));
+        Ok(())
     }
 
-    pub(super) async fn drive(&self, pin: KitPin, how: Drive, level: Level) -> Result<(), Refusal> {
-        // One that drives already changes without a rest in between.
-        let was_driven = self.with(|state| {
-            state.end_row(pin);
-            state.part(pin);
-            let Some(Own { does: Does::Drives(drives), .. }) = &mut state.pins[pin as usize] else { return false };
+    pub(super) fn drive(&self, state: &mut State, pin: KitPin, how: Drive, level: Level) -> Result<(), Refusal> {
+        if let Some(Own { does: Does::Drives(drives), .. }) = &mut state.pins[pin as usize] {
             drives.how = how;
             drives.begin(level);
-            true
-        });
-        if was_driven {
             return Ok(());
         }
-        let loan = self.take(pin).await?;
-        self.give(pin, loan, |state, loan| Ok(Does::Drives(Drives::new(self.wire(state, loan, pin)?, how, level))))
+        let drives = Drives::new(self.wire(state, pin)?, how, level);
+        state.change(pin, Does::Drives(drives));
+        Ok(())
     }
 
     pub(super) fn pulses(
         &self,
+        state: &mut State,
         pin: KitPin,
         pulses: oxiflipper_calls::Row<'_, Pulse>,
         lasts: Lasts,
@@ -317,34 +277,47 @@ impl AppWires {
             *place = Bytes::bytes_of(pulse);
             length += 4;
         }
-        self.gather(pin, Is::Pulses, &bytes[..length], goes_on, lasts)
+        self.gather(state, pin, Is::Pulses, &bytes[..length], goes_on, lasts)
     }
 
-    pub(super) fn bits(&self, pin: KitPin, shape: BitShape, bytes: &[u8], goes_on: bool) -> Result<(), Refusal> {
+    pub(super) fn bits(
+        &self,
+        state: &mut State,
+        pin: KitPin,
+        shape: BitShape,
+        bytes: &[u8],
+        goes_on: bool,
+    ) -> Result<(), Refusal> {
         let is = Is::bits(shape.zero, shape.one).ok_or(Refusal::NotPossible)?;
-        self.gather(pin, is, bytes, goes_on, Lasts::Once)
+        self.gather(state, pin, is, bytes, goes_on, Lasts::Once)
     }
 
-    fn gather(&self, pin: KitPin, is: Is, bytes: &[u8], goes_on: bool, lasts: Lasts) -> Result<(), Refusal> {
-        self.with(|state| {
-            let mut gather = match state.gather.take() {
-                Some(gather) if gather.is == is => gather,
-                _ => {
-                    state.driven(pin)?;
-                    let room = if goes_on { bytes.len() * 4 } else { bytes.len() };
-                    Gather { pin, is, block: block(self.arena, room)?, length: 0 }
-                }
-            };
-            gather.add(bytes)?;
-            if is == Is::Pulses && gather.length > PULSES * 4 {
-                return Err(Refusal::NotPossible);
+    fn gather(
+        &self,
+        state: &mut State,
+        pin: KitPin,
+        is: Is,
+        bytes: &[u8],
+        goes_on: bool,
+        lasts: Lasts,
+    ) -> Result<(), Refusal> {
+        let mut gather = match state.gather.take() {
+            Some(gather) if gather.is == is => gather,
+            _ => {
+                state.driven(pin)?;
+                let room = if goes_on { bytes.len() * 4 } else { bytes.len() };
+                Gather { pin, is, block: block(self.arena, room)?, length: 0 }
             }
-            if goes_on {
-                state.gather = Some(gather);
-                return Ok(());
-            }
-            self.play(state, gather, lasts)
-        })
+        };
+        gather.add(bytes)?;
+        if is == Is::Pulses && gather.length > PULSES * 4 {
+            return Err(Refusal::NotPossible);
+        }
+        if goes_on {
+            state.gather = Some(gather);
+            return Ok(());
+        }
+        self.play(state, gather, lasts)
     }
 
     fn play(&self, state: &mut State, gather: Gather, lasts: Lasts) -> Result<(), Refusal> {
@@ -395,77 +368,47 @@ impl AppWires {
     pub(super) async fn wave(&self, pin: KitPin, hertz: u32, duty: u32) -> Result<u32, Refusal> {
         let duty = Duty::millionths(duty).ok_or(Refusal::NotPossible)?;
         let (source, divider) = nearest(hertz);
-        let wire = wired(pin);
-        // One that has a wave gets another without a rest in between. The timer of A7 is the one of the converter too.
-        let how = self.with(|state| {
-            if pin == KitPin::A7 && state.samples.is_some() {
-                return Err(Refusal::InUse(By::App(Part::Pins)));
-            }
-            if let Some(Own { does: Does::Beats(beats, _), .. }) = &mut state.pins[pin as usize] {
-                beats.change(hertz, duty).map_err(refused)?;
-                return Ok(None);
-            }
-            if state.driven(pin)?.other.is_some() {
-                return Err(Refusal::NotPossible);
-            }
+        if wired(pin) != Wire::Tx {
+            return self.with(|state| self.beat(state, pin, hertz, duty));
+        }
+        let (header, how) = self.with(|state| Ok((state.header_of(pin)?, state.stop_driving_one(pin)?)))?;
+        let clock = ClockOut::new(&header, source, divider).await;
+        self.with(|state| state.begin_wave(pin, how, clock.map(|clock| Does::Clock(clock, how))))?;
+        Ok(whole_hertz(u64::from(source.hertz() / divider.by()) * 1_000))
+    }
+
+    fn beat(&self, state: &mut State, pin: KitPin, hertz: u32, duty: Duty) -> Result<u32, Refusal> {
+        // The timer of A7 is the one of the converter too.
+        if pin == KitPin::A7 && state.samples.is_some() {
+            return Err(Refusal::InUse(By::App(Part::Pins)));
+        }
+        // One that has a wave gets another without a rest in between.
+        if let Some(Own { does: Does::Beats(beats, _), .. }) = &mut state.pins[pin as usize] {
+            beats.change(hertz, duty).map_err(refused)?;
+        } else {
             if pin == KitPin::A7 {
                 state.take_bench(self.shared)?;
             }
-            state.end_row(pin);
-            let Some(own) = &mut state.pins[pin as usize] else { return Err(NEEDS_KEY) };
-            let Does::Drives(drives) = core::mem::replace(&mut own.does, Does::Nothing) else { return Err(NEEDS_KEY) };
-            Ok(Some(drives.how))
-        })?;
-        if let Some(how) = how {
-            let made = if wire == Wire::Tx {
-                let header = self.with(|state| state.pins[pin as usize].as_ref().map(|own| state.header(&own.loan)));
-                let header = header.ok_or(OTHER)?;
-                ClockOut::new(&header, source, divider).await.map(|clock| Does::Clock(clock, how))
-            } else {
-                self.with(|state| {
-                    let own = state.pins[pin as usize].as_ref().ok_or(header::Refusal::InUse)?;
-                    Beats::new(&state.header(&own.loan), wire, hertz, duty).map(|beats| Does::Beats(beats, how))
-                })
-            };
-            let does = match made {
-                Ok(does) => does,
-                Err(why) => {
-                    // As it was before, but low.
-                    let wire = self.with(|state| {
-                        let own = state.pins[pin as usize].as_ref().ok_or(OTHER)?;
-                        state.header(&own.loan).pin(wire).map_err(refused)
-                    })?;
-                    self.with(|state| state.change(pin, Does::Drives(Drives::new(wire, how, Level::Low))));
-                    return Err(refused(why));
-                }
-            };
-            self.with(|state| state.change(pin, does));
+            let how = state.stop_driving_one(pin)?;
+            let beats = Beats::new(&state.header_of(pin)?, wired(pin), hertz, duty);
+            state.begin_wave(pin, how, beats.map(|beats| Does::Beats(beats, how)))?;
         }
-        let millihertz = self.with(|state| match &state.pins[pin as usize] {
-            Some(Own { does: Does::Beats(beats, _), .. }) => beats.now().millihertz(),
-            _ => u64::from(source.hertz() / divider.by()) * 1_000,
-        });
-        Ok(((millihertz + 500) / 1_000).max(1) as u32)
+        match &state.pins[pin as usize] {
+            Some(Own { does: Does::Beats(beats, _), .. }) => Ok(whole_hertz(beats.now().millihertz())),
+            _ => Err(OTHER),
+        }
     }
 
     pub(super) async fn millivolts(&self, pin: KitPin) -> Result<u16, Refusal> {
-        let is_own = self.with(|state| {
-            state.check(Parts::pin(wired(pin)), Part::Pins)?;
-            if state.samples.is_some() {
-                return Err(Refusal::InUse(By::App(Part::Pins)));
-            }
-            Ok(state.pins[pin as usize].is_some())
-        })?;
         let channel = wired(pin).channel().ok_or(Refusal::NotPossible)?;
+        // One of the app goes on with what it does.
+        let lent = self.with(|state| state.lent.take());
+        let wire = lent.as_ref().map(|loan| loan.pin(wired(pin))).transpose().map_err(refused)?;
+        if let Some(mut wire) = wire {
+            wire.let_go();
+        }
         let (mut converter, loan) = self.converter().await?;
-        let value = if is_own {
-            // It goes on with what it does.
-            poll_fn(|context| converter.poll_channel(context, channel)).await
-        } else {
-            let own = self.lend(Parts::pin(wired(pin))).await?;
-            let mut wire = own.pin(wired(pin)).map_err(refused)?;
-            converter.read(&mut wire).await.map_err(refused)?
-        };
+        let value = converter.convert(channel).await;
         let millivolts = converter.scale().millivolts(value);
         self.with(|state| state.converter = Some((converter, loan)));
         Ok(millivolts)
@@ -481,36 +424,19 @@ impl AppWires {
     }
 
     pub(super) async fn sample(&self, pins: oxiflipper_calls::Row<'_, KitPin>, hertz: u32) -> Result<(), Refusal> {
-        let mut loans = [const { None }; samples::PINS];
-        if pins.len() > loans.len() || hertz > Samples::<Block<'static>>::FASTEST {
-            return Err(Refusal::NotPossible);
-        }
-        let first = pins.values().next().ok_or(Refusal::NotPossible)?;
-        for (at, pin) in pins.values().enumerate() {
-            if pins.values().take(at).any(|before| before == pin) {
-                return Err(Refusal::NotPossible);
-            }
-        }
-        self.with(State::stop_samples);
-        for (place, pin) in loans.iter_mut().zip(pins.values()) {
-            *place = Some((pin, self.take(pin).await?));
-        }
-        // The timer of A7 says when to look.
-        if self.with(|state| matches!(&state.pins[KitPin::A7 as usize], Some(Own { does: Does::Beats(..), .. }))) {
-            return Err(Refusal::InUse(By::App(Part::Pins)));
-        }
-        let ring = block(self.arena, samples::BYTES)?;
         let (converter, loan) = self.converter().await?;
         self.with(|state| {
+            let ring = block(self.arena, samples::BYTES)?;
             state.take_bench(self.shared)?;
             let mut wires = [const { None }; samples::PINS];
-            for (wire, (pin, loan)) in wires.iter_mut().zip(loans.iter().flatten()) {
-                *wire = Some(state.header(loan).pin(wired(*pin)).map_err(refused)?);
+            for (wire, pin) in wires.iter_mut().zip(pins.values()) {
+                *wire = Some(self.wire(state, pin)?);
             }
+            let first = pins.values().next().ok_or(Refusal::NotPossible)?;
             let samples = Samples::new(&state.header(&loan), converter, wires, hertz, ring).map_err(refused)?;
             state.samples = Some(Sampling { samples, first, told: Instant::now(), loan });
-            for (pin, loan) in loans.into_iter().flatten() {
-                state.pins[pin as usize] = Some(Own { does: Does::Sampled, loan });
+            for pin in pins.values() {
+                state.change(pin, Does::Sampled);
             }
             Ok(())
         })
@@ -523,34 +449,16 @@ impl AppWires {
         steps: oxiflipper_calls::Row<'_, Shift>,
         to: &mut Writer<'_>,
     ) -> Result<(), Refusal> {
-        let beats: u32 = steps.values().map(|step| u32::from(step.beats)).sum();
-        if Duration::from_micros(u64::from(beats) * 1_000_000 / u64::from(hertz)) > LONGEST_SHIFT {
-            return Err(Refusal::NotPossible);
-        }
         self.with(|state| {
-            let written = steps.values().flat_map(|step| step.write).flatten().map(|(pin, _)| pin);
-            for pin in written.chain([clock]) {
-                if state.driven(pin)?.other.is_some() {
-                    return Err(Refusal::NotPossible);
+            for pin in steps.values().filter_map(|step| step.read) {
+                if matches!(&state.pins[pin as usize], Some(Own { does: Does::Nothing, .. })) {
+                    let mut wire = self.wire(state, pin)?;
+                    wire.hear(gpio::Pull::None);
+                    state.change(pin, Does::Reads(wire));
                 }
-                state.end_row(pin);
             }
             Ok(())
         })?;
-        for pin in steps.values().filter_map(|step| step.read) {
-            let is_there = self.with(|state| {
-                state.end_row(pin);
-                state.check(Parts::pin(wired(pin)), Part::Pins).map(|()| state.pins[pin as usize].is_some())
-            })?;
-            if !is_there {
-                let loan = self.take(pin).await?;
-                self.give(pin, loan, |state, loan| {
-                    let mut wire = self.wire(state, loan, pin)?;
-                    wire.hear(gpio::Pull::None);
-                    Ok(Does::Reads(wire))
-                })?;
-            }
-        }
         // Rounded up, so that it is never faster.
         let half = Half::of(hertz);
         let mut stretch = DWT::cycle_count();
@@ -579,6 +487,19 @@ impl AppWires {
             }
         }
         Ok(())
+    }
+}
+
+fn whole_hertz(millihertz: u64) -> u32 {
+    ((millihertz + 500) / 1_000).max(1) as u32
+}
+
+/// For this many microseconds.
+pub async fn rest(time: u32) {
+    if time > LONG {
+        Timer::after_micros(time.into()).await;
+    } else {
+        cortex_m::asm::delay(time * MICROSECOND);
     }
 }
 
@@ -619,6 +540,104 @@ impl Half {
 }
 
 impl State {
+    /// The pin is at rest after this, or has to be lent.
+    pub(super) fn rest(&mut self, pin: KitPin, needs: &mut Needs) -> Result<(), Refusal> {
+        self.check(Parts::pin(wired(pin)), Part::Pins)?;
+        match self.take_pin(pin) {
+            Some(loan) => self.pins[pin as usize] = Some(Own { does: Does::Nothing, loan }),
+            None => needs.pins |= bit(pin),
+        }
+        Ok(())
+    }
+
+    pub(super) fn needs_to_measure(&self, pin: KitPin) -> Result<Option<Parts>, Refusal> {
+        self.check(Parts::pin(wired(pin)), Part::Pins)?;
+        if self.samples.is_some() {
+            return Err(Refusal::InUse(By::App(Part::Pins)));
+        }
+        Ok(self.pins[pin as usize].is_none().then_some(Parts::pin(wired(pin))))
+    }
+
+    pub(super) fn needs_to_sample(
+        &mut self,
+        pins: oxiflipper_calls::Row<'_, KitPin>,
+        hertz: u32,
+        needs: &mut Needs,
+    ) -> Result<(), Refusal> {
+        let is_twice = |(at, pin)| pins.values().take(at).any(|before| before == pin);
+        if !(1..=samples::PINS).contains(&pins.len())
+            || hertz > Samples::<Block<'static>>::FASTEST
+            || pins.values().enumerate().any(is_twice)
+        {
+            return Err(Refusal::NotPossible);
+        }
+        self.stop_samples();
+        for pin in pins.values() {
+            self.rest(pin, needs)?;
+        }
+        // The timer of A7 says when to look.
+        if matches!(&self.pins[KitPin::A7 as usize], Some(Own { does: Does::Beats(..), .. })) {
+            return Err(Refusal::InUse(By::App(Part::Pins)));
+        }
+        Ok(())
+    }
+
+    pub(super) fn needs_to_shift(
+        &mut self,
+        clock: KitPin,
+        hertz: u32,
+        steps: oxiflipper_calls::Row<'_, Shift>,
+        needs: &mut Needs,
+    ) -> Result<(), Refusal> {
+        let beats: u32 = steps.values().map(|step| u32::from(step.beats)).sum();
+        if Duration::from_micros(u64::from(beats) * 1_000_000 / u64::from(hertz)) > LONGEST_SHIFT {
+            return Err(Refusal::NotPossible);
+        }
+        let written = steps.values().flat_map(|step| step.write).flatten().map(|(pin, _)| pin);
+        for pin in written.chain([clock]) {
+            if self.driven(pin)?.other.is_some() {
+                return Err(Refusal::NotPossible);
+            }
+            self.end_row(pin);
+        }
+        for pin in steps.values().filter_map(|step| step.read) {
+            self.end_row(pin);
+            if self.pins[pin as usize].is_none() {
+                self.rest(pin, needs)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn header_of(&self, pin: KitPin) -> Result<Header<'static>, Refusal> {
+        let own = self.pins[pin as usize].as_ref().ok_or(OTHER)?;
+        Ok(self.header(&own.loan))
+    }
+
+    /// Something else drives the pin from here on, in the way that this says.
+    fn stop_driving_one(&mut self, pin: KitPin) -> Result<Drive, Refusal> {
+        if self.driven(pin)?.other.is_some() {
+            return Err(Refusal::NotPossible);
+        }
+        self.end_row(pin);
+        let Some(own) = &mut self.pins[pin as usize] else { return Err(NEEDS_KEY) };
+        let Does::Drives(drives) = replace(&mut own.does, Does::Nothing) else { return Err(NEEDS_KEY) };
+        Ok(drives.how)
+    }
+
+    fn begin_wave(&mut self, pin: KitPin, how: Drive, made: Result<Does, header::Refusal>) -> Result<(), Refusal> {
+        let (does, done) = match made {
+            Ok(does) => (does, Ok(())),
+            Err(why) => {
+                // As it was before, but low.
+                let wire = self.header_of(pin)?.pin(wired(pin)).map_err(refused)?;
+                (Does::Drives(Drives::new(wire, how, Level::Low)), Err(refused(why)))
+            }
+        };
+        self.change(pin, does);
+        done
+    }
+
     /// The pin is at rest after this, and nothing has to do with it any more.
     fn take_pin(&mut self, pin: KitPin) -> Option<Loan> {
         if matches!(&self.pins[pin as usize], Some(Own { does: Does::Sampled, .. })) {
@@ -648,7 +667,7 @@ impl State {
     }
 
     /// A row on this pin, or on both of a pair, is over, and nobody is told.
-    fn end_row(&mut self, pin: KitPin) {
+    pub(super) fn end_row(&mut self, pin: KitPin) {
         let pin = wired(pin);
         self.row.take_if(|playing| {
             let (one, other) = playing.row.pins();
@@ -657,7 +676,7 @@ impl State {
     }
 
     /// The pin has no opposite any more, and is none.
-    fn part(&mut self, pin: KitPin) {
+    pub(super) fn part(&mut self, pin: KitPin) {
         for own in self.pins.iter_mut().enumerate() {
             if let (at, Some(Own { does: Does::Drives(drives), .. })) = own
                 && (at == pin as usize || drives.other == Some(pin))
@@ -678,11 +697,10 @@ impl State {
             return Err(Refusal::NotPossible);
         }
         if let Some(Own { does: does @ (Does::Beats(..) | Does::Clock(..)), .. }) = &mut self.pins[pin as usize] {
-            let (Does::Beats(_, how) | Does::Clock(_, how)) = core::mem::replace(does, Does::Nothing) else {
+            let (Does::Beats(_, how) | Does::Clock(_, how)) = replace(does, Does::Nothing) else {
                 return Err(NEEDS_KEY);
             };
-            let Some(own) = &self.pins[pin as usize] else { return Err(NEEDS_KEY) };
-            let wire = self.header(&own.loan).pin(wired(pin)).map_err(refused)?;
+            let wire = self.header_of(pin)?.pin(wired(pin)).map_err(refused)?;
             self.change(pin, Does::Drives(Drives::new(wire, how, Level::Low)));
         }
         match &mut self.pins[pin as usize] {

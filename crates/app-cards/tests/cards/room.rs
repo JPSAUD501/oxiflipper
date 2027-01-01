@@ -11,23 +11,20 @@ use std::{
     task::{Context, Poll},
 };
 
-use embassy_futures::select::select;
 use oxiflipper_app_cards::{AppCards, Hand, Heard, Host, Master, Memory, Room as News, Served};
-use oxiflipper_calls::{Item as _, RfidUse, Row};
+use oxiflipper_calls::{Piece, ROW, RfidUse};
 use oxiflipper_edges::{Hold, Slot};
 use oxiflipper_ibutton::{Chip, Dallas, LARGEST, Model, Rom, Slave};
 use oxiflipper_kit::{
-    By, News as Told, Part, Pin, Refusal,
-    rfid::{Card, Protocol},
+    By, Lasts, News as Told, OnCoil, Part, Pin, Refusal,
+    rfid::{Card, Protocol, Waves, waves},
 };
 use oxiflipper_ports::{
-    self as ports, Answering, Clock as _, Coil, Contact, Desk, Ear, Fault, Late, Permit, Slot as CardSlot, WakerSlot,
-    contact::Pull, serve,
+    self as ports, Answering, Clock as _, Coil, Contact, Ear, Fault, Late, Permit, WakerSlot, contact::Pull,
 };
 use oxiflipper_pretend::{Clock, Device, Tasks};
 use oxiflipper_sandbox::Drivers as _;
 use oxiflipper_signal::{Carrier, Level, Pulse};
-use oxiflipper_storage::Storage;
 
 pub type Cards = AppCards<'static, Things>;
 
@@ -35,7 +32,6 @@ pub type Cards = AppCards<'static, Things>;
 #[derive(Clone)]
 pub struct Things {
     pub device: Device,
-    desk: Rc<Desk>,
     pub air: Air,
     pub touch: Touch,
     pub wire: OnWire,
@@ -70,10 +66,6 @@ impl Host for Things {
 
     fn clock(&self) -> &dyn ports::Clock {
         &self.device.clock
-    }
-
-    fn card(&self) -> &dyn ports::Card {
-        &*self.desk
     }
 
     fn try_bench(&self) -> Option<Bench> {
@@ -176,7 +168,7 @@ impl Air {
     }
 
     pub fn hold_blank(&self, needs: impl IntoIterator<Item = Pulse>, becomes: Card) {
-        self.0.borrow_mut().blank = Some((needs.into_iter().collect(), becomes));
+        self.0.borrow_mut().blank = Some((joined(needs), becomes));
     }
 
     pub fn set_reader(&self, frequency: Option<u32>) {
@@ -307,7 +299,8 @@ impl Coil for Air {
             return Poll::Pending;
         }
         air.is_running = false;
-        if let Some((_, card)) = air.blank.take_if(|(needs, _)| *needs == air.out) {
+        let out = joined(air.out.iter().copied());
+        if let Some((_, card)) = air.blank.take_if(|(needs, _)| *needs == out) {
             (air.card, air.said, air.until) = (Some(card), None, air.now());
         }
         Poll::Ready(Ok(()))
@@ -571,7 +564,6 @@ impl Room {
             air: Air::new(device.clock.clone()),
             touch: Touch(Rc::new(held)),
             wire: OnWire::default(),
-            desk: Rc::new(Desk::new()),
             bench: Rc::default(),
             device,
         };
@@ -589,18 +581,6 @@ impl Room {
             is_slow,
         };
         room.tasks.add(cards.keep());
-        let Things { device, desk, .. } = room.things.clone();
-        room.tasks.add(async move {
-            let storage = RefCell::new(Storage::new(device.card.clone()));
-            let system = Desk::new();
-            let desks = [&*desk, &system];
-            let serving = serve(async || storage.borrow_mut(), &desks, Box::leak(Box::default()), &device.clock);
-            select(serving, async {
-                CardSlot::new(&system).mount().await.expect("it is in");
-                pending::<()>().await;
-            })
-            .await
-        });
         let (news, pulses, is_slow) = (room.news.clone(), room.pulses.clone(), room.is_slow.clone());
         let clock = room.things.device.clock.clone();
         room.tasks.add(async move {
@@ -611,7 +591,7 @@ impl Room {
                 }
                 match cards.next(&mut place).await {
                     Told::Pulses(_, new) => pulses.borrow_mut().extend(new.iter().copied().map(Some)),
-                    Told::Broken(Part::Rfid, _) => pulses.borrow_mut().push(None),
+                    Told::Broken(Part::Rfid | Part::ContactKey, _) => pulses.borrow_mut().push(None),
                     other => news.borrow_mut().push(format!("{other:?}")),
                 }
             }
@@ -683,16 +663,46 @@ impl Room {
     }
 }
 
-/// Sends the pulses of an app, in pieces as they cross.
-pub async fn give(
-    hand: &mut Hand<'_, '_, Things>,
-    pulses: &[Pulse],
-    ask: impl for<'p> Fn(Row<'p, Pulse>, bool) -> RfidUse<'p>,
-) -> Result<(), Refusal> {
-    let mut pieces = pulses.chunks(Pulse::MOST).peekable();
-    while let Some(piece) = pieces.next() {
-        let piece = Row::new(piece).expect("it is no longer than a row");
-        hand.rfid(ask(piece, pieces.peek().is_some())).await?;
+/// Two of the same level are one, and one that takes no time is none.
+fn joined(pulses: impl IntoIterator<Item = Pulse>) -> Vec<Pulse> {
+    let mut all: Vec<Pulse> = Vec::new();
+    for pulse in pulses.into_iter().filter(|pulse| pulse.length() > 0) {
+        match all.last_mut().filter(|last| last.level() == pulse.level()) {
+            Some(last) => *last = Pulse::new(pulse.level(), last.length() + pulse.length()),
+            None => all.push(pulse),
+        }
+    }
+    all
+}
+
+/// What goes out, in pieces as they cross. Nothing is one piece too.
+pub fn pieces(bytes: &[u8]) -> impl Iterator<Item = Piece<'_>> {
+    const MOST: usize = ROW / Waves::SIZE * Waves::SIZE;
+
+    let count = bytes.len().div_ceil(MOST).max(1);
+    (0..count).map(move |at| {
+        let bytes = &bytes[at * MOST..bytes.len().min((at + 1) * MOST)];
+        Piece { bytes, is_first: at == 0, is_last: at + 1 == count }
+    })
+}
+
+pub fn bytes_of(pulses: impl IntoIterator<Item = Pulse>) -> Vec<u8> {
+    waves(pulses).flat_map(Waves::to_bytes).collect()
+}
+
+/// Sends the pulses of an app.
+pub async fn give(hand: &mut Hand<'_, '_, Things>, how: OnCoil, pulses: &[Pulse]) -> Result<(), Refusal> {
+    for piece in pieces(&bytes_of(pulses.iter().copied())) {
+        hand.rfid(RfidUse::Send { how, piece }).await?;
+    }
+    Ok(())
+}
+
+/// Is a card until somebody ends it.
+pub async fn be(hand: &mut Hand<'_, '_, Things>, card: Card) -> Result<(), Refusal> {
+    let bytes: Vec<u8> = card.waves().flat_map(Waves::to_bytes).collect();
+    for piece in pieces(&bytes) {
+        hand.rfid(RfidUse::Send { how: OnCoil::Load(Lasts::UntilStopped), piece }).await?;
     }
     Ok(())
 }

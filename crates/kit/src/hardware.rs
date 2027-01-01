@@ -9,6 +9,7 @@ mod making;
 mod news;
 mod nfc;
 mod none;
+mod ntag;
 mod pins;
 mod refusal;
 mod rfid;
@@ -23,17 +24,18 @@ pub use buses::{
     DataBits, Flaw, I2C_STEPS, I2c, I2cAddress, I2cStep, ON_BUS, OnBus, OneWire, Parity, Power, Serial, SerialPort,
     SerialSettings, Spi, SpiMode, SpiSettings, Stops,
 };
-pub use contact_key::{ContactKey, ContactKeys, KeyRole};
+pub use contact_key::ContactKeys;
 pub use infrared::Infrared;
 pub use leader::{Button, Leader, Led, MESSAGE, Mistake};
 pub use making::{MADE, Making};
-pub use news::{Ending, News, Try};
-pub use nfc::{Came, CardId, Family, LONGEST_COMMAND, Layer, Nfc, NfcCard, Role, Technology};
+pub use news::{Ending, News};
+pub use nfc::{Came, Family, Nfc};
 pub use none::NoHardware;
+pub use ntag::{LONGEST_NTAG, be_ntag};
 pub use oxiflipper_hid::DiskIdentity;
 pub use pins::{BitShape, Drive, PULSES, Pin, Pins, Pull, Shift};
 pub use refusal::{Ban, By, Missing, Refusal};
-pub use rfid::Rfid;
+pub use rfid::{OnCoil, Rfid, WAVES};
 pub use session::Session;
 pub use subghz::{Band, Buttons, Frequency, Radio, Region, Sent, SubGhz, Tuning};
 pub use terminal::Terminal;

@@ -40,6 +40,7 @@ pub struct Card<M: ?Sized = [u8]> {
 }
 
 impl<const ROOM: usize> Card<[u8; ROOM]> {
+    #[inline]
     pub const fn new() -> Self {
         const { assert!(ROOM >= ROOM_OF_LITE, "a Lite has to fit") };
         Self {
