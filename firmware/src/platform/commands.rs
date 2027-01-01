@@ -6,28 +6,27 @@
 //! They have memory of the arena only while one of them runs, and for a moment before that, to read its line. All that a
 //! driver needs beside the bench is there too, such as the rings of the DMA.
 
-use core::{alloc::Layout, convert::Infallible, future::pending, pin::pin};
+use core::{
+    alloc::Layout,
+    convert::Infallible,
+    future::pending,
+    pin::{Pin, pin},
+};
 
 use embassy_futures::{
     join::join_array,
     select::{Either, select},
 };
-use oxiflipper_app::Needs;
-use oxiflipper_app_air::Parts;
-use oxiflipper_area_nfc as nfc;
 use oxiflipper_cc1101::Law;
 use oxiflipper_console::Effect;
-use oxiflipper_firmware_modules::commands::{self as modules, CardJob, Kit, LentAntenna, LentTests, Serves, Visit};
+use oxiflipper_firmware_modules::commands::{self as modules, Kit, Serves, Visit};
 use oxiflipper_modules::Refusal;
 use oxiflipper_operations::{
-    Absent, BuzzerDrivers, Calls, CardDesk, CardWork, ContactsDrivers, Family, InfraredDrivers, InfraredLight,
-    NfcDrivers, NfcFileDrivers, PinsDrivers, RfidDrivers, SubGhzDrivers, UnpackDrivers, Unpacking, UpdateDrivers,
-    Wanted, serve_device, serve_files, serve_updates,
+    Absent, Calls, Family, UnpackDrivers, Unpacking, UpdateDrivers, Wanted, serve_device, serve_files, serve_updates,
 };
 use oxiflipper_parts::identity::Identity;
-use oxiflipper_ports::{Antenna as From, Card, Pool, Stop};
+use oxiflipper_ports::{Card, Pool};
 use oxiflipper_storage::Error;
-use oxiflipper_ui::Ending;
 use oxiflipper_update::Workspace;
 use oxiflipper_whole::Kind;
 
@@ -36,33 +35,25 @@ use crate::{
     card::Keeper,
     kept::Kept,
     loader::{Doing, Loaded},
-    platform::{
-        ending, guise,
-        rooms::OnCard,
-        sets::{self, Lacks, SHORT, Sets},
-    },
+    platform::{ending, rooms::OnCard},
     ports::{
-        app_air::{Choices, ForApps},
-        buzzer::Buzzer,
+        app_air::Choices,
         clock::Ticking,
-        codes::Codes,
         device::{Asked as Asker, Files, Own},
         files::{self, OwnDesk},
-        makers::Makers,
         offer::Offer,
         pins,
         power::Given,
         store::Store,
-        tester::{Tester, Testing},
+        tester::Tester,
         update::Updates,
-        wires::{self, TwoWires},
     },
-    power,
     rooms::Shelves,
     shared::Shared,
-    speaker::Tones,
     wait_room::{self, WaitRoom},
 };
+
+pub mod in_parts;
 
 /// What a wait begins with. The wait has the alignment of its largest part, and where what it begins with has less, the
 /// compiler puts all of it together on the stack and copies it from there to its place.
@@ -72,10 +63,16 @@ struct With<T>(T);
 /// Waits for this in memory of the arena that is as large as it. Most of the time no command runs, so nobody keeps what the
 /// drivers and the wait for the card take.
 macro_rules! in_room {
-    ($arena:expr, $does:expr, $with:expr) => {{
-        const ROOM: usize = wait_room::size($does);
+    ($arena:expr, $does:path, $with:expr) => {
+        in_room!($arena, $does, $with, Asked<'_>)
+    };
+    ($arena:expr, $does:path, $with:expr, $With:ty) => {{
+        async fn wait(With(with): With<$With>, (): ()) -> Absent {
+            $does(with).await
+        }
+        const ROOM: usize = wait_room::size(wait);
         match WaitRoom::<ROOM>::new($arena) {
-            Some(mut room) => room.begin(|| $does(With($with), ())).await,
+            Some(mut room) => room.begin(|| wait(With($with), ())).await,
             None => Absent::NoRoom,
         }
     }};
@@ -112,23 +109,30 @@ pub type Asked<'a> = (Code, &'a mut Drivers, Wanted);
 
 #[embassy_executor::task(name = "commands")]
 pub async fn run(code: Code, drivers: Drivers) {
-    let of_the_program = async |asked: Asked<'_>| match asked.2.family {
+    let brings = async |asked: Asked<'_>| match asked.2.family {
         Family::Updates => in_room!(code.arena, install, asked),
-        _ => in_room!(code.arena, own, asked),
+        Family::Files | Family::Device => in_room!(code.arena, own, asked),
+        Family::Infrared | Family::InfraredUniversal | Family::InfraredFiles => {
+            in_room!(code.arena, in_parts::infrared::bring, asked)
+        }
+        Family::Rfid | Family::RfidWrites | Family::RfidActs | Family::RfidRaw => {
+            in_room!(code.arena, in_parts::rfid::bring, asked)
+        }
+        Family::Ibutton => in_room!(code.arena, in_parts::ibutton::bring, asked),
+        Family::Nfc | Family::NfcPages | Family::NfcFiles => in_room!(code.arena, in_parts::nfc::bring, asked),
+        Family::Subghz | Family::SubghzSends | Family::SubghzFiles | Family::SubghzChat | Family::SubghzKeys => {
+            in_room!(code.arena, in_parts::subghz::bring, asked)
+        }
+        Family::Bluetooth | Family::Buzzer | Family::Pins | Family::Copies => {
+            in_room!(code.arena, in_parts::others::bring, asked)
+        }
     };
-    keep(code, drivers, of_the_program).await
+    keep(code, drivers, brings).await
 }
 
-/// `of_the_program` is for the commands whose code is in no part, because they ask the firmware for more than is lent to
-/// one.
-pub async fn keep(code: Code, mut drivers: Drivers, of_the_program: impl AsyncFn(Asked<'_>) -> Absent) {
-    let brings = async |wanted: Wanted| match wanted.family {
-        Family::Updates | Family::Files | Family::Device => of_the_program((code, &mut drivers, wanted)).await,
-        // Beside the 37 KB for an archive there is no place for what the radios take.
-        Family::Copies => in_room!(code.arena, copies, (code, &mut drivers, wanted)),
-        _ => in_room!(code.arena, bring, (code, &mut drivers, wanted)),
-    };
-    code.calls.keep(brings).await
+/// `brings` has the commands of a family there, and ends when they cannot come.
+pub async fn keep(code: Code, mut drivers: Drivers, brings: impl AsyncFn(Asked<'_>) -> Absent) {
+    code.calls.keep(async |wanted| brings((code, &mut drivers, wanted)).await).await
 }
 
 /// How many pins they can have at once. Each takes a kilobyte for as long as the device is on, whether a pin is set or not.
@@ -144,76 +148,11 @@ pub async fn keep_pins(calls: &'static Calls, shared: &'static Shared) {
         .await;
 }
 
-async fn bring(With((code, drivers, wanted)): With<Asked<'_>>, (): ()) -> Absent {
-    // Nothing begins once the device ends, and the end waits for what goes on.
-    let Some(_working) = ending::begin(Kind::Job) else { return Absent::Ends };
-    // The charger is heard on every antenna, and an erase of the flash stops this core for longer than a signal waits.
-    let has_bench = wanted.needs.is_some_and(|needs| needs.has_bench());
-    let _quiet = has_bench.then(|| (power::pause_charging(), drivers.store.hold_still()));
-    let serves = async {
-        if wanted.family == Family::NfcFiles {
-            return nfc_files(code, drivers).await;
-        }
-        let (file, kind) = part(wanted.family).ok_or(Absent::NoRoom)?;
-        let mut ready = code.ready(file).await?;
-        if wanted.begins.is_none() {
-            ready = ready.reads(kind).await?;
-        }
-        match kind {
-            Of::Infrared => infrared(ready, drivers, wanted).await,
-            Of::Rfid => rfid(ready, drivers).await,
-            Of::Ibutton => ibutton(ready, drivers).await,
-            Of::Nfc => nfc(ready, drivers).await,
-            Of::Buzzer => buzzer(ready, drivers).await,
-            Of::Pins => pins(ready, wanted).await,
-            Of::Bluetooth => bluetooth(ready, drivers).await,
-            Of::Subghz => subghz(ready, drivers, wanted).await,
-        }
-    };
-    until_the_end(false, serves).await
-}
-
-/// Which [`Kit`] the part of a family is of.
-#[derive(Clone, Copy)]
-enum Of {
-    Infrared,
-    Rfid,
-    Ibutton,
-    Nfc,
-    Buzzer,
-    Pins,
-    Bluetooth,
-    Subghz,
-}
-
-/// The part with the commands of a family. None for those that are in the program, and for those that
-/// [`copies`] and [`nfc_files`] bring.
-const fn part(family: Family) -> Option<(&'static str, Of)> {
-    Some(match family {
-        Family::Infrared => (modules::Infrared::FILE, Of::Infrared),
-        Family::InfraredUniversal => (modules::InfraredUniversal::FILE, Of::Infrared),
-        Family::InfraredFiles => (modules::InfraredFiles::FILE, Of::Infrared),
-        Family::Rfid => (modules::Rfid::FILE, Of::Rfid),
-        Family::RfidWrites => (modules::RfidWrites::FILE, Of::Rfid),
-        Family::RfidActs => (modules::RfidActs::FILE, Of::Rfid),
-        Family::RfidRaw => (modules::RfidRaw::FILE, Of::Rfid),
-        Family::Ibutton => (modules::Ibutton::FILE, Of::Ibutton),
-        Family::Nfc => (modules::Nfc::FILE, Of::Nfc),
-        Family::NfcPages => (modules::NfcPages::FILE, Of::Nfc),
-        Family::Buzzer => (modules::Buzzer::FILE, Of::Buzzer),
-        Family::Pins => (modules::Pins::FILE, Of::Pins),
-        Family::Bluetooth => (modules::Bluetooth::FILE, Of::Bluetooth),
-        Family::Subghz => (modules::Subghz::FILE, Of::Subghz),
-        Family::SubghzSends => (modules::SubghzSends::FILE, Of::Subghz),
-        Family::SubghzFiles => (modules::SubghzFiles::FILE, Of::Subghz),
-        Family::SubghzChat => (modules::SubghzChat::FILE, Of::Subghz),
-        Family::SubghzKeys => (modules::SubghzKeys::FILE, Of::Subghz),
-        Family::Files | Family::Device | Family::Updates | Family::Copies | Family::NfcFiles => return None,
-    })
-}
+/// Commands that are there, and that whoever brought them has pinned: given by value they would be in memory twice.
+type Serving<'s> = Pin<&'s mut (dyn Future<Output = Served> + 's)>;
 
 /// Has commands there until something takes them away, or until the device ends. The end waits for a critical one.
-async fn until_the_end(is_critical: bool, serves: impl Future<Output = Served>) -> Absent {
+async fn until_the_end(is_critical: bool, serves: Serving<'_>) -> Absent {
     let ends = async {
         if is_critical {
             pending::<()>().await;
@@ -229,17 +168,19 @@ async fn until_the_end(is_critical: bool, serves: impl Future<Output = Served>) 
 /// Takes archives apart for the command line and for programs. It is no command, so it goes on beside one.
 #[embassy_executor::task(name = "archives")]
 pub async fn take_apart(code: Code, unpacking: &'static Unpacking, mut desk: OwnDesk) {
-    unpacking.keep(async || in_room!(code.arena, unpack, (code, unpacking, desk.card()))).await
+    unpacking
+        .keep(async || in_room!(code.arena, unpack, (code, unpacking, desk.card()), (Code, &Unpacking, &dyn Card)))
+        .await
 }
 
-async fn unpack(With((code, unpacking, card)): With<(Code, &Unpacking, &dyn Card)>, (): ()) -> Absent {
+async fn unpack((code, unpacking, card): (Code, &Unpacking, &dyn Card)) -> Absent {
     let Some(_working) = ending::begin(Kind::Job) else { return Absent::Ends };
-    until_the_end(false, async {
+    let serves = pin!(async {
         let mut space = code.workspace()?;
         let ready = code.ready(modules::Unpacking::FILE).await?;
         ready.serve::<modules::UnpackingKit>(UnpackDrivers { unpacking, card, space: &mut space }).await
-    })
-    .await
+    });
+    until_the_end(false, serves).await
 }
 
 /// Commands never leave by themselves.
@@ -258,22 +199,6 @@ impl Ready {
         Self: 'v,
     {
         self.loaded.visit::<K>(self.place, Visit { calls: self.code.calls, drivers })
-    }
-
-    /// Has those there that read a line without any driver. The others have to have theirs for it too.
-    async fn reads(self, kind: Of) -> Result<Self, Absent> {
-        let reads = match kind {
-            Of::Infrared => self.begin::<modules::InfraredKit>(None),
-            Of::Rfid => self.begin::<modules::RfidKit>(None),
-            Of::Ibutton => self.begin::<modules::IbuttonKit>(None),
-            Of::Nfc => self.begin::<modules::NfcKit>(None),
-            Of::Buzzer => self.begin::<modules::BuzzerKit>(None),
-            Of::Pins => self.begin::<modules::PinsKit>(None),
-            Of::Subghz => self.begin::<modules::SubghzKit>(None),
-            Of::Bluetooth => return Ok(self),
-        };
-        reads.await;
-        Err(Absent::Unread)
     }
 
     /// Has them there until this is dropped.
@@ -317,160 +242,28 @@ pub const fn why(refusal: Refusal<Error>) -> Absent {
     }
 }
 
-const fn why_not(lacks: Lacks) -> Absent {
-    match lacks {
-        Lacks::Room => Absent::NoRoom,
-        // Who needs a pin or the bench more gets it, and then this is over.
-        Lacks::Turn | Lacks::Pin => Absent::Busy,
-    }
-}
-
-/// What a command says that had a set of drivers. It never leaves by itself.
-fn said(done: Result<Ending, Lacks>) -> Served {
-    Err(done.map_or_else(why_not, |_| Absent::Unread))
-}
-
-async fn infrared(ready: Ready, drivers: &mut Drivers, wanted: Wanted) -> Served {
-    let sets = drivers.sets(ready.code);
-    let card = drivers.desk.card();
-    if wanted.needs.is_none() {
-        let kept = pins::Kept::new("Infrared", None);
-        let drivers = InfraredDrivers { card, light: None, pins: &mut &kept, clock: &Ticking };
-        return ready.serve::<modules::InfraredKit>(Some(drivers)).await;
-    }
-    let mut ready = Some(ready);
-    let done = sets
-        .infrared(&Stop::new(), &mut |sets::Infrared { ear, emitter, light, power, pins, .. }| {
-            let light = Some(InfraredLight { ear, emitter, light, power });
-            let drivers = InfraredDrivers { card, light, pins, clock: &Ticking };
-            Some(ready.take()?.begin::<modules::InfraredKit>(Some(drivers)))
-        })
-        .await;
-    said(done)
-}
-
-async fn rfid(ready: Ready, drivers: &mut Drivers) -> Served {
-    let sets = drivers.sets(ready.code);
-    let (card, random) = (drivers.desk.card(), drivers.random);
-    let mut ready = Some(ready);
-    let done = sets
-        .rfid(&Stop::new(), &mut |sets::Rfid { coil, .. }| {
-            let drivers = RfidDrivers { card, coil, random, clock: &Ticking };
-            Some(ready.take()?.begin::<modules::RfidKit>(Some(drivers)))
-        })
-        .await;
-    said(done)
-}
-
-async fn ibutton(ready: Ready, drivers: &mut Drivers) -> Served {
-    let sets = drivers.sets(ready.code);
-    let card = drivers.desk.card();
-    let mut ready = Some(ready);
-    let done = sets
-        .ibutton(&Stop::new(), &mut |sets::Ibutton { contact, power, .. }| {
-            let drivers = ContactsDrivers { card, contact, power, clock: &Ticking };
-            Some(ready.take()?.begin::<modules::IbuttonKit>(Some(drivers)))
-        })
-        .await;
-    said(done)
-}
-
-async fn nfc(ready: Ready, drivers: &mut Drivers) -> Served {
-    let sets = drivers.sets(ready.code);
-    let (card, random) = (drivers.desk.card(), drivers.random);
-    let mut ready = Some(ready);
-    let done = sets
-        .nfc(&Stop::new(), &mut |sets::Nfc { antenna, .. }| {
-            let drivers = NfcDrivers { card, near: LentAntenna(antenna), random, clock: &Ticking, ticks: &Ticking };
-            Some(ready.take()?.begin::<modules::NfcKit>(Some(drivers)))
-        })
-        .await;
-    said(done)
-}
-
-/// These leave while a part does what they want with a card, because the largest of those parts has no room beside them.
-/// The card itself stays, so its memory comes first.
-async fn nfc_files(code: Code, drivers: &mut Drivers) -> Served {
-    let sets = drivers.sets(code);
-    let (card, random) = (drivers.desk.card(), drivers.random);
-    let place = code.shelves.0.block_now(Layout::new::<CardDesk>()).ok_or(Absent::NoRoom)?;
-    let mut desk = Kept::inside(place, CardDesk::default).ok_or(Absent::NoRoom)?;
-    loop {
-        let commands = NfcFileDrivers { card, clock: &Ticking, desk: &mut desk };
-        code.ready(modules::NfcFiles::FILE).await?.begin::<modules::NfcFilesKit>(commands).await;
-        let ready = code.ready(modules::file_of(desk.wants().ok_or(Absent::Unread)?)).await?;
-        desk.work(code.calls, &Ticking, async |one: CardWork<'_>| {
-            let stop = one.stop;
-            let mut job = Some((ready, one));
-            sets.nfc(stop, &mut |sets::Nfc { antenna, .. }| {
-                let (ready, one) = job.take()?;
-                let (files, near) = (oxiflipper_ports::Files::new(card), LentAntenna(antenna));
-                let ports = nfc::Ports { files, near, clock: &Ticking, ticks: &Ticking, random };
-                Some(ready.begin::<modules::CardWorksKit>(CardJob { one, ports }))
-            })
-            .await
-            .map_err(why_not)
-        })
-        .await?;
-    }
-}
-
-async fn subghz(ready: Ready, drivers: &mut Drivers, wanted: Wanted) -> Served {
-    let sets = drivers.sets(ready.code);
-    let Drivers { shared, desk, random, identity, law, choices, .. } = drivers;
-    let mut cipher = match wanted.family {
-        Family::SubghzKeys => Makers::to_make(shared).await.ok_or(Absent::NoKey)?,
-        _ => Makers::to_read(shared).await,
-    };
-    let seen = guise::seen(identity);
-    let (card, random, name) = (desk.card(), *random, seen.name().unwrap_or("Flipper"));
-    let (cipher, codes, clock) = (&mut cipher, &mut Codes::default(), &Ticking);
-    let Some(needs) = wanted.needs else {
-        let with = SubGhzDrivers { card, radio: None, cipher, codes, random, clock, name };
-        return ready.serve::<modules::SubghzKit>(Some(with)).await;
-    };
-    let from = if needs == Needs::SUBGHZ_OUTSIDE { From::Outside } else { From::Inside };
-    let mut space = sets.rings::<SHORT>().ok_or(Absent::NoRoom)?;
-    let mut served = Err(Absent::Busy);
-    let mut parts = ForApps::new("Command line", shared, space.rings(), law, choices);
-    // Who needs the radio more gets it, and then this is over.
-    let _ = parts
-        .radio(from, async |radio| {
-            let with = SubGhzDrivers { card, radio: Some(radio), cipher, codes, random, clock, name };
-            served = ready.serve::<modules::SubghzKit>(Some(with)).await;
-        })
-        .await;
-    served
-}
-
-async fn own(With((code, drivers, wanted)): With<Asked<'_>>, (): ()) -> Absent {
+async fn own((code, drivers, wanted): Asked<'_>) -> Absent {
     let (calls, own, files) = (code.calls, Asker(drivers.own), drivers.files);
-    beside(async {
+    beside(pin!(async {
         match wanted.family {
             Family::Files => serve_files(calls, files).await,
             _ => serve_device(calls, own, files).await,
         }
-    })
+    }))
     .await
 }
 
 /// Until the device ends, which waits for nothing of it.
-pub async fn beside(serves: impl Future<Output = Served>) -> Absent {
+pub async fn beside(serves: Serving<'_>) -> Absent {
     let Some(_working) = ending::begin(Kind::Job) else { return Absent::Ends };
     until_the_end(false, serves).await
 }
 
 /// This one is in the program and not on the card: its code and the 37 KB for an archive are more than the arena has free
 /// while a cable is in use.
-async fn install(With(asked): With<Asked<'_>>, (): ()) -> Absent {
+async fn install(asked: Asked<'_>) -> Absent {
     let calls = asked.0.calls;
     updates(asked, async |drivers| serve_updates(calls, drivers).await).await
-}
-
-async fn copies(With(asked): With<Asked<'_>>, (): ()) -> Absent {
-    let code = asked.0;
-    updates(asked, async |drivers| code.ready(modules::Copies::FILE).await?.serve::<modules::CopiesKit>(drivers).await)
-        .await
 }
 
 pub async fn updates(
@@ -482,44 +275,16 @@ pub async fn updates(
     let Some(_working) = ending::begin(if is_critical { Kind::Critical } else { Kind::Job }) else {
         return Absent::Ends;
     };
-    until_the_end(is_critical, async {
+    let serves = pin!(async {
         let mut space = code.space_for(wanted)?;
         does(drivers.for_updates(space.as_deref_mut())).await
-    })
-    .await
+    });
+    until_the_end(is_critical, serves).await
 }
 
 impl Drivers {
-    fn sets(&self, code: Code) -> Sets {
-        Sets { shared: self.shared, shelves: code.shelves, arena: code.arena, random: self.random }
-    }
-
     fn for_updates<'d>(&'d mut self, space: Option<&'d mut Workspace>) -> Option<UpdateDrivers<'d>> {
         let space = space?;
         Some(UpdateDrivers { device: self.updates.ports(self.desk.card()), offers: self.offer, space })
     }
-}
-
-async fn bluetooth(ready: Ready, drivers: &mut Drivers) -> Served {
-    let Some(mut testing) = Testing::new(&mut drivers.tester, ready.code.arena) else { return Err(Absent::NoRoom) };
-    ready.serve::<modules::BluetoothKit>(LentTests(&mut testing)).await
-}
-
-async fn buzzer(ready: Ready, drivers: &mut Drivers) -> Served {
-    let mut turn = drivers.shared.speaker.take().await;
-    let speaker = &mut *turn;
-    let mut pin = speaker.pin.lend();
-    let mut buzzer = Buzzer::new(Tones::new(speaker.timer.reborrow(), pin.pin()));
-    ready.serve::<modules::BuzzerKit>(Some(BuzzerDrivers { speaker: &mut buzzer, clock: &Ticking })).await
-}
-
-/// The pins themselves are with who keeps them, and stay as they are when their command is over.
-async fn pins(ready: Ready, wanted: Wanted) -> Served {
-    if wanted.needs.is_none() {
-        return ready.serve::<modules::PinsKit>(None).await;
-    }
-    let desk = wires::Desk::new();
-    let room = pin!(None);
-    let mut wires = TwoWires::new(&desk, room, wires::work);
-    ready.serve::<modules::PinsKit>(Some(PinsDrivers { wires: &mut wires, clock: &Ticking })).await
 }

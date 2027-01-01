@@ -3,6 +3,8 @@
 //! More pieces beside the theme: the commands of the command line that are in no part, and what is there for as long as an
 //! app is. `src/start.rs` starts none of them yet, so they are only linked.
 
+use core::pin::pin;
+
 #[cfg(feature = "apps")]
 use oxiflipper_modules::Refusal;
 use oxiflipper_operations::{Absent, Calls, Family, UpdateDrivers, serve_device, serve_files, serve_updates};
@@ -14,7 +16,7 @@ use crate::{
     card::Keeper,
     kept::Kept,
     piece::{Piece, load, piece},
-    platform::commands::{self, Asked, Code, Drivers, Served},
+    platform::commands::{self, Asked, Code, Drivers, Served, in_parts},
     ports::device::{self, Files, Own},
 };
 
@@ -62,12 +64,56 @@ unsafe impl Piece for DeviceCommand {
     }
 }
 
+/// The drivers for the commands that are parts, with what brings those, in a piece for each radio.
+macro_rules! of_radios {
+    ($($Commands:ident, $name:literal, $radio:ident, $file:literal;)+) => {$(
+        struct $Commands;
+        piece!($Commands, $name, owns $file);
+
+        // SAFETY: what goes out is why there is no command, as a number. All that it takes of the bench goes back when it
+        // ends, what its interrupts call is in the firmware, and what a part has of its drivers ends before they do.
+        unsafe impl Piece for $Commands {
+            type Job<'j> = Asked<'j>;
+            type Done = Absent;
+
+            async fn perform(asked: Self::Job<'_>) -> Absent {
+                in_parts::$radio::bring(asked).await
+            }
+        }
+    )+};
+}
+of_radios! {
+    Infrared, "infrared-commands.piece", infrared, "firmware/src/platform/commands/in_parts/infrared.rs";
+    Rfid, "rfid-commands.piece", rfid, "firmware/src/platform/commands/in_parts/rfid.rs";
+    Ibutton, "ibutton-commands.piece", ibutton, "firmware/src/platform/commands/in_parts/ibutton.rs";
+    Nfc, "nfc-commands.piece", nfc, "firmware/src/platform/commands/in_parts/nfc.rs";
+    Subghz, "subghz-commands.piece", subghz, "firmware/src/platform/commands/in_parts/subghz.rs";
+    Others, "other-commands.piece", others, "firmware/src/platform/commands/in_parts/others.rs";
+}
+
 async fn bring(asked: Asked<'_>) -> Absent {
     let (Code { calls, arena, keeper, .. }, &mut Drivers { own, files, .. }, wanted) = asked;
     match wanted.family {
-        Family::Files => commands::beside(until_taken(arena, keeper, StorageCommand, (calls, files))).await,
-        Family::Device => commands::beside(until_taken(arena, keeper, DeviceCommand, (calls, own, files))).await,
-        _ => commands::updates(asked, async |drivers| until_taken(arena, keeper, Update, (calls, drivers)).await).await,
+        Family::Files => commands::beside(pin!(until_taken(arena, keeper, StorageCommand, (calls, files)))).await,
+        Family::Device => commands::beside(pin!(until_taken(arena, keeper, DeviceCommand, (calls, own, files)))).await,
+        Family::Updates => {
+            commands::updates(asked, async |drivers| until_taken(arena, keeper, Update, (calls, drivers)).await).await
+        }
+        Family::Infrared | Family::InfraredUniversal | Family::InfraredFiles => of_radio::<Infrared>(asked).await,
+        Family::Rfid | Family::RfidWrites | Family::RfidActs | Family::RfidRaw => of_radio::<Rfid>(asked).await,
+        Family::Ibutton => of_radio::<Ibutton>(asked).await,
+        Family::Nfc | Family::NfcPages | Family::NfcFiles => of_radio::<Nfc>(asked).await,
+        Family::Subghz | Family::SubghzSends | Family::SubghzFiles | Family::SubghzChat | Family::SubghzKeys => {
+            of_radio::<Subghz>(asked).await
+        }
+        Family::Bluetooth | Family::Buzzer | Family::Pins | Family::Copies => of_radio::<Others>(asked).await,
+    }
+}
+
+async fn of_radio<P: for<'j> Piece<Job<'j> = Asked<'j>, Done = Absent>>(asked: Asked<'_>) -> Absent {
+    match load::<P>(asked.0.arena, asked.0.keeper).await {
+        Ok(code) => code.perform(asked).await,
+        Err(refusal) => commands::why(refusal),
     }
 }
 

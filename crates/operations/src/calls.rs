@@ -130,7 +130,8 @@ pub struct Wanted {
 }
 
 /// Why the code of a command is not there.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, oxiflipper_ui::Stays)]
+#[stays(oxiflipper_ui::Stays)]
 pub enum Absent {
     NoCard,
     /// It is not on the card, or it is that of another firmware.
