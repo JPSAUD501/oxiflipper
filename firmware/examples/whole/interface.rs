@@ -46,6 +46,7 @@ use crate::{
     restart::restart,
     rooms::{Rooms, Shelves},
     shared::DisplayAndCard,
+    slips::Found,
     trial::Trial,
     turns::Turns,
 };
@@ -274,7 +275,7 @@ impl Numbers<App> for ByPrograms<'_> {
         self.0.number_beside()
     }
 
-    fn tell(&mut self, number: u32, told: Told<oxiflipper_catalog::Found>, shell: &mut Shell<App>) {
+    fn tell(&mut self, number: u32, told: Told<Found>, shell: &mut Shell<App>) {
         self.0.tell(number, told, shell);
     }
 
