@@ -122,6 +122,11 @@ impl<const BYTES: usize> Text<BYTES> {
         line
     }
 
+    /// As much of it as there is room for, and whether that was all.
+    pub(crate) fn push_some(&mut self, text: &str) -> bool {
+        self.any().push(text)
+    }
+
     /// Whether there was room for it.
     pub fn push(&mut self, character: char) -> bool {
         self.any().push_one(character)

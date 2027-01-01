@@ -15,6 +15,7 @@ use crate::{
     letters::{Align, LINE, Label, Name, Rule, Weight, splits_word},
     line::count_letters,
     message::Message,
+    scroll::{BAR, bar},
 };
 
 pub(crate) const TO_LEFT: Drawing = drawing!("..#" ".##" "###" ".##" "..#");
@@ -773,8 +774,7 @@ impl List<'_> {
         // It comes last, because all of the others decide what OK may do.
         (self.row)(selected, &mut |row| row.draw(&mut canvas.part(own), true));
         if !is_whole {
-            let bar = canvas.area().take_right(BAR);
-            scroll_bar(&mut canvas.part(bar), first as i32, (end - first) as i32, self.count as i32);
+            bar(canvas, first, end - first, self.count);
         }
         kept.more = tallest + room.air_under(tallest) - self.tall_of(selected, NONE, room);
         let under = |other: usize| {
@@ -869,9 +869,6 @@ struct Sight {
     /// Where the first one starts.
     top: i32,
 }
-
-/// What a [`scroll_bar`] takes from the rows.
-const BAR: i32 = 3;
 
 /// Where Up and Down go in a list. A press goes round at the ends, and a key that stays down stops there.
 pub fn step(selected: usize, count: usize, touch: Touch) -> usize {
