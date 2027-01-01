@@ -175,7 +175,7 @@ use keys::Keys;
 use placed::Placed;
 use platform::cable::{Claim, CommandLine, Guest, Role, Stage, Users};
 use ports::{
-    bridge::{Adapter, Wired as Bridges},
+    bridge::{Adapter, job::Wired as Bridges},
     clock::Ticking,
     files::{Desks, OwnDesk},
     modules::Plugged,

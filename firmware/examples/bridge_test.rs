@@ -146,7 +146,7 @@ use header::{
 };
 use placed::Placed;
 use platform::cable::{Claim, CommandLine, Guest, Role, Stage, Users};
-use ports::bridge::{Adapter, Wired as Bridges};
+use ports::bridge::{Adapter, job::Wired as Bridges};
 use shared::Shared;
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();

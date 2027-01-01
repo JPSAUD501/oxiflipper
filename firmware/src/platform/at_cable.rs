@@ -86,6 +86,7 @@ async fn bring_for(name: Name, users: &Users, arena: &'static Arena, keeper: &'s
 }
 
 /// Makes a piece of the code of each of these roles.
+#[allow(unused_macros, reason = "only a program that has its roles on the card makes them so")]
 macro_rules! at_cable {
     ($($Piece:ident, $name:literal, $Role:ty $(as $As:ty)?, owns $($file:literal)*;)+) => {
         $(
@@ -105,4 +106,5 @@ macro_rules! at_cable {
         )+
     };
 }
+#[allow(unused_imports, reason = "only a program that has its roles on the card makes them so")]
 pub(crate) use at_cable;

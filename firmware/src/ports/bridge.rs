@@ -33,9 +33,7 @@ use crate::{
     usb,
 };
 
-mod job;
-
-pub use job::Wired;
+pub mod job;
 
 /// What the device is on the cable while it is an adapter. There is one, for good.
 pub struct Adapter<C> {

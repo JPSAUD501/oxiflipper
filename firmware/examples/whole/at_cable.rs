@@ -14,7 +14,7 @@ use crate::{
     ports::{
         app_cable::{self, AppAtCable},
         bench::cable::PlugRole,
-        bridge::{Adapter, Wired},
+        bridge::{Adapter, job::Wired},
         card_reader::CardRole,
         disk::DiskRole,
         key_cable::LoginKey,
