@@ -14,7 +14,6 @@
 #![allow(dead_code, unused_macros, unfulfilled_lint_expectations)]
 
 use core::{
-    alloc::Layout,
     cell::{Cell, RefCell},
     future::Future,
     mem::{self, MaybeUninit},
@@ -60,6 +59,8 @@ mod areas {
 mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
+#[path = "../src/beside.rs"]
+mod beside;
 #[path = "../src/bluetooth.rs"]
 mod bluetooth;
 #[path = "../src/board.rs"]
@@ -164,6 +165,7 @@ mod usb;
 mod watch;
 
 use arena::Arena;
+use beside::{beside, beyond};
 use board::Board;
 use in_flash::{InFlash, in_flash};
 use keys::Keys;
@@ -271,8 +273,17 @@ struct Parts {
     identity: Identity,
     mailbox: Peri<'static, IPCC>,
     display: display::Wires,
-    keys: keys::Wires,
+    keys: Keys,
 }
+
+/// What is made before any task runs.
+struct First {
+    arena: &'static Arena,
+    shell: &'static mut Shell<System>,
+}
+
+// SAFETY: only the first task gets it, so all of it is used from the one interrupt of the tasks.
+unsafe impl Send for First {}
 
 /// What this takes of the stack is free again after it, as in the firmware.
 #[inline(never)]
@@ -282,18 +293,22 @@ fn start() {
     let shared: &Shared = defmt::unwrap!(singleton!(: Shared = board.shared));
     let Board { identity, card, mailbox, display, keys, .. } = board;
     interrupt::LCD.set_priority(interrupts::TASKS);
+    let keys = Keys::new(keys);
+    let arena = the_arena();
+    let first = First { arena, shell: shell(arena, keys.closed() & bit(Key::Down) != 0) };
     let parts = Parts { shared, card, identity, mailbox, display, keys };
-    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(parts)));
+    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(parts, first)));
 }
 
 /// The first task, which starts the others: what they share is only made for one executor.
 #[embassy_executor::task]
-async fn begin(parts: Parts) {
+async fn begin(parts: Parts, first: First) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
     let Parts { shared, card, identity, mailbox, display, keys } = parts;
+    let First { arena, shell } = first;
     let panel = identity.panel;
-    let (keeper, store, arena) = (keeper(card, shared), the_store(shared), the_arena());
+    let (keeper, store) = (keeper(card, shared, arena), the_store(shared, arena));
     let (updates, machine) = updates(identity, store, keeper, arena, shared);
     let desk = desk();
     tasks.spawn(defmt::unwrap!(calendar::run()));
@@ -308,19 +323,19 @@ async fn begin(parts: Parts) {
     let Desks { front, device, .. } = platform::card::start(tasks, keeper, &Ticking);
     tasks.spawn(defmt::unwrap!(hands(desk, updates, front, arena)));
     display::start(display, &shared.display_and_card, panel);
-    let seat = Seat { keys: Keys::new(keys), keeper, store, arena, device, updates, desk };
+    let seat = Seat { shell, keys, keeper, store, arena, device, updates, desk };
     tasks.spawn(defmt::unwrap!(interface(seat)));
 }
 
-/// Each is made apart from the first task, as in the firmware.
+/// Each is made apart from the first task and where the firmware has it, or the stack has less than there.
 #[inline(never)]
-fn keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
-    defmt::unwrap!(singleton!(: card::Keeper = card::keeper(card.detect, shared)))
+fn keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena) -> &'static card::Keeper {
+    defmt::unwrap!(beyond!(card::Keeper, arena)).write(card::keeper(card.detect, shared))
 }
 
 #[inline(never)]
-fn the_store(shared: &'static Shared) -> &'static Store {
-    defmt::unwrap!(singleton!(: Store = Store::new(&shared.flash, &shared.second_core)))
+fn the_store(shared: &'static Shared, arena: &'static Arena) -> &'static Store {
+    defmt::unwrap!(beyond!(Store, arena)).write(Store::new(&shared.flash, &shared.second_core))
 }
 
 #[inline(never)]
@@ -459,6 +474,7 @@ impl mods::Shelf for NoMods {
 
 /// What the interface has.
 struct Seat {
+    shell: &'static mut Shell<System>,
     keys: Keys,
     keeper: &'static card::Keeper,
     store: &'static Store,
@@ -471,10 +487,9 @@ struct Seat {
 /// As `src/interface.rs`, without its light, its sounds and its pauses.
 #[embassy_executor::task]
 async fn interface(seat: Seat) {
-    let Seat { keys, keeper, store, arena, mut device, updates, desk } = seat;
+    let Seat { shell, keys, keeper, store, arena, mut device, updates, desk } = seat;
     let report = Report::open();
     let (mut contacts, mut trial) = (Contacts::default(), Trial::default());
-    let shell = shell(arena, keys.closed() & bit(Key::Down) != 0);
     let mut listener = defmt::unwrap!(keeper.listen());
     shell.start_up(millis());
     let (mut has_card, mut number, mut revision, mut pressed) = (false, 0, 0, millis());
@@ -552,21 +567,15 @@ fn go_on(desk: &Desk, shell: &mut Shell<System>, last: &mut u32) {
     defmt::assert!(desk.runner.start(job).is_ok(), "the one before is over");
 }
 
-/// Made here and not in the task, as in `src/interface.rs`. It stays in the arena, because the driver of Bluetooth and the
-/// store leave too little of the RAM for it and the stack.
+/// Made before any task runs and beside the second core, as in `src/start.rs`: nothing takes more of the stack.
 #[inline(never)]
-#[expect(clippy::mut_from_ref, reason = "it is in a block of its own")]
 fn shell(arena: &'static Arena, was_locked: bool) -> &'static mut Shell<System> {
-    let block = defmt::unwrap!(arena.block(Layout::new::<MaybeUninit<Shell<System>>>()));
-    // SAFETY: the block is as large as this and lies as it has to, nothing has to be in it, and it is never given back.
-    let place = unsafe { block.start().cast::<MaybeUninit<Shell<System>>>().as_mut() };
-    mem::forget(block);
     let mut settings = Settings { was_locked, ..Settings::default() };
     // The first start is over.
     settings.home.start = Number::near(i32::MAX);
     // On a busy computer, the script can be slower than any person.
     (settings.display.stays_lit, settings.lock.after) = (StaysLit::Minutes10, LockAfter::Never);
-    let shell = Shell::new_in(place, || System::new(in_flash(arena)), settings);
+    let shell = Shell::new_in(defmt::unwrap!(beside!(Shell<System>, arena)), || System::new(in_flash(arena)), settings);
     shell.sd_card(SdCard::Reading);
     shell
 }
