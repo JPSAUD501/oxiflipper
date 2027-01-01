@@ -92,6 +92,8 @@ static STATE: CriticalSectionMutex<State> = CriticalSectionMutex::new(State {
     has_wire: false,
     trial: None,
 });
+/// No light goes out faster than the eye follows, in milliseconds.
+pub const GOES_OUT: u32 = 160;
 /// Nobody but the firmware sets the lights.
 pub const NO_GUEST: Guest = Guest { color: None, display: None, is_alone: false, blinks: false };
 /// What was wrong when a guest that is alone last set them.
@@ -302,8 +304,6 @@ impl Lamp {
 
     /// After this the part goes on by itself.
     async fn show(&mut self, bus: &Bus, glow: Glow, strength: u8) -> Result<(), Error> {
-        /// No light goes out faster than the eye follows.
-        const GOES_OUT: u32 = 160;
         if (self.glow, self.strength) == (glow, strength) {
             return Ok(());
         }
