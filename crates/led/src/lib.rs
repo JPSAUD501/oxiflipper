@@ -23,7 +23,7 @@ use oxiflipper_protocol::{
     Written,
     app::{AppState, LockStatusResponse},
     oxi::{Operation, ProblemCode, Request, SignalSend, TagUse},
-    pb::{CommandStatus, SaidMainContent},
+    pb::CommandStatus,
 };
 use oxiflipper_ui::{App, Ending, Order, Place, Shell, Work as _};
 
@@ -353,7 +353,7 @@ impl Led {
             Err(ProblemCode::Busy) if now.saturating_sub(*since) < WAIT => return None,
             Err(code) => Err(code),
             Ok(job) => shell.ask(job, &request, None).inspect_err(|code| {
-                link.end(job, End::Failed(*code), Written::default());
+                link.end(job, End::Failed(*code), &Written::default());
             }),
         };
         let kind = app.kind;
@@ -465,15 +465,11 @@ impl Led {
     fn say<const N: usize>(&mut self, link: &mut Link<N>) {
         while let Some(owed) = self.owed[0] {
             let said = match owed {
-                Owed::Status(ticket, status) => link.say(ticket, status, SaidMainContent::Empty, false),
+                Owed::Status(ticket, status) => link.say_status(ticket, status),
                 Owed::IsBusy(ticket, locked) => {
-                    let content = SaidMainContent::AppLockStatusResponse(LockStatusResponse { locked });
-                    link.say(ticket, CommandStatus::Ok, content, false)
+                    link.say(ticket, CommandStatus::Ok, 18, &LockStatusResponse { locked }, false)
                 }
-                Owed::Fault(ticket, fault) => {
-                    let content = SaidMainContent::AppGetErrorResponse(fault.message());
-                    link.say(ticket, CommandStatus::Ok, content, false)
-                }
+                Owed::Fault(ticket, fault) => link.say(ticket, CommandStatus::Ok, 64, &fault.message(), false),
                 Owed::Started(start) => link.app_is(start, AppState::AppStarted),
             };
             // One whose program is gone has nobody that waits for it.

@@ -13,14 +13,13 @@ use oxiflipper_client::{
     request, result,
 };
 use oxiflipper_design::{HOLD, Key, Text, Turn};
-use oxiflipper_link::{Area as Part, Areas as Can, Link, Manners, PICTURE, SessionId, Ticket, Token};
+use oxiflipper_link::{Area as Part, Areas as Can, Heard, Link, Manners, PICTURE, SessionId, Ticket, Token};
 use oxiflipper_ports::{Deed, LinkTrouble, Links, Peer, Permit, Stack, StackKind, StackVersion, Which};
 use oxiflipper_pretend::Heap;
 use oxiflipper_programs::{Known, Programs, Ringer, Taken, Typist, Wants, World};
 use oxiflipper_protocol::{
     gui::InputKey,
     oxi::{ActorWay, Operation, StatusResult},
-    pb::HeardMainContent,
 };
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{Condition, Ending, Language, Order, Settings, Shell, Told};
@@ -87,7 +86,7 @@ impl World for Desk {
         self
     }
 
-    fn old(&mut self, _: Ticket, _: &HeardMainContent<'_>, _: bool) -> Taken {
+    fn old(&mut self, _: Ticket, _: &Heard<'_>, _: bool) -> Taken {
         Taken::Not
     }
 

@@ -86,7 +86,7 @@ pub struct Who {
 }
 
 impl Who {
-    const NOBODY: Self = Self { way: ActorWay::Usb, program: Program::EMPTY };
+    pub const NOBODY: Self = Self { way: ActorWay::Usb, program: Program::EMPTY };
 }
 
 /// What the person set for a way to connect.
@@ -1022,6 +1022,11 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
             state.refused[way] = true;
         }
         state.decided = Decided { session, command, is_due: true, code, token };
+    }
+
+    /// Whether the person let this program in for good.
+    pub fn is_paired(&self, program: &Program) -> bool {
+        self.state.pairings.iter().flatten().any(|pairing| pairing.program == *program)
     }
 
     /// The programs that are paired, to show them and to keep them.
