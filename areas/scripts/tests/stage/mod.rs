@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Running, Why};
-use oxiflipper_area_scripts::engine::{AtHand, Console, Drivers, Engine, Ports};
+use oxiflipper_area_scripts::engine::{AtHand, Console, Drivers, Engine, PATHS, Ports};
 use oxiflipper_area_scripts::{Act, END, Found, ListRow, Made as Screen, Run, Said, Uses, Work, Wrong};
 use oxiflipper_design::Line;
 use oxiflipper_ports::codes::Cipher;
@@ -81,6 +81,7 @@ fn does(room: &Room, kept: &mut Kept, job: &Running<'_, Work, Found, 2>, work: W
         files: Files::new(&room.desks[0]),
         images: &room.images,
         clock,
+        paths: PATHS,
         battery,
         random,
         person,
@@ -107,7 +108,7 @@ fn does(room: &Room, kept: &mut Kept, job: &Running<'_, Work, Found, 2>, work: W
         assert!(room.put_away.get() != Some(Ok(())) || !engine.holds());
     }
     let changes = job.changes();
-    engine.work(work, &mut ports, &|| changes.take(), &job.tell())
+    engine.work(&work, &mut ports, &|| changes.take(), &job.tell())
 }
 
 /// The area as far as the engine knows it: what it asks for, and all that it was told of the last work.

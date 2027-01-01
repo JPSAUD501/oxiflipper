@@ -11,7 +11,7 @@ use oxiflipper_ports::{Drives, Pin, PinSet, Pull};
 use oxiflipper_script::{Choice, Fault, Object, OneOf, Text, Value, Values};
 
 use super::Ports;
-use super::devices::{Called, Device, Halt, Job, Needs, Which, given, taken};
+use super::devices::{Called, Device, Halt, Job, Needs, State, Which, given, taken};
 use super::life::{Reply, Source, What};
 use super::things::things;
 use crate::work::Refusal;
@@ -128,6 +128,7 @@ struct Place {
     news: (u32, bool),
 }
 
+#[derive(Default)]
 pub struct Gpio {
     places: [Place; Pin::ALL.len()],
     /// The pins that this job has.
@@ -149,6 +150,8 @@ const SHARED: PinSet = Pin::C1.bit() | Pin::C0.bit();
 fn all() -> PinSet {
     Pin::ALL.into_iter().fold(0, |set, pin| set | pin.bit())
 }
+
+impl State for Gpio {}
 
 impl Device for Gpio {
     fn module(&mut self, _: &mut dyn Values) -> Result<Value, Fault> {
@@ -291,10 +294,6 @@ impl Device for Gpio {
 }
 
 impl Gpio {
-    pub fn new() -> Self {
-        Self { places: [Place::default(); _], taken: 0, has_asked: false }
-    }
-
     /// The pins that the script made something of.
     fn used(&self) -> PinSet {
         let used = self.places.iter().zip(Pin::ALL).filter(|(one, _)| one.mode != Mode::None || one.wave.is_some());

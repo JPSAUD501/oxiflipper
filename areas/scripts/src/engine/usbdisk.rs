@@ -6,15 +6,15 @@ use core::future::poll_fn;
 use core::task::{Context, Poll};
 
 use oxiflipper_design::Text as Written;
-use oxiflipper_ports::disk::{End, Image, State};
+use oxiflipper_ports::disk::{self, End, Image};
 use oxiflipper_ports::{Stop, Taken, but};
 use oxiflipper_script::{Fault, Text, Value, Values};
 use oxiflipper_storage::Error;
 
 use super::Ports;
-use super::devices::{Called, Device, Halt, Job, Needs, Which, given, taken};
+use super::devices::{Called, Device, Halt, Job, Needs, State, Which, given, taken};
 use super::life::{Reply, Source, What, refuse};
-use super::paths::{On, Where};
+use super::paths::{Paths, Where};
 use super::store::{Why, number};
 use super::things::things;
 use crate::work::Refusal;
@@ -51,18 +51,21 @@ pub enum Errand {
     Stop,
 }
 
+#[derive(Default)]
 pub struct UsbDisk {
     /// The file that the computer has, or gets again after a pause.
     lent: Option<Where>,
     /// It has it in this job.
     is_lent: bool,
     /// How that is, as far as it was heard.
-    state: Option<State>,
+    state: Option<disk::State>,
     /// It is over, and nobody was told yet.
     is_news: bool,
     /// The path of the image that is ready, as a number, until somebody else knows that it is of the script.
     pub made: Option<u64>,
 }
+
+impl State for UsbDisk {}
 
 impl Device for UsbDisk {
     fn module(&mut self, values: &mut dyn Values) -> Result<Value, Fault> {
@@ -77,11 +80,12 @@ impl Device for UsbDisk {
         values: &mut dyn Values,
         called: Called,
         job: &mut Option<Job>,
-        _: &mut Ports<'_>,
+        ports: &mut Ports<'_>,
     ) -> Result<Reply, Fault> {
         let errand = match find(called.class, called.item).ok_or(Refusal::Later.fault())? {
             Does::CreateImage => {
-                let place = image(values)?;
+                let mut place = Where::NOWHERE;
+                image(values, &mut place, ports.paths)?;
                 let size: f64 = values.argument(1)?;
                 if !(1.0..=LARGEST).contains(&size) || libm::trunc(size) != size {
                     return Err(Fault::BadArgument(1));
@@ -89,14 +93,18 @@ impl Device for UsbDisk {
                 Errand::Create { place, size: size as u64, is_ours: false }
             }
             Does::Start if self.lent.is_some() => return Err(Refusal::IsOn.fault()),
-            Does::Start => Errand::Start(image(values)?),
+            Does::Start => {
+                let mut place = Where::NOWHERE;
+                image(values, &mut place, ports.paths)?;
+                Errand::Start(place)
+            }
             _ if self.lent.is_none() => return Err(Refusal::IsOff.fault()),
             Does::Stop => Errand::Stop,
             Does::WasEjected => {
                 return match self.state {
                     // As in Momentum, a cable that comes out is one of them.
-                    Some(State::Over(End::Ejected | End::Unplugged)) => Ok(Value::TRUE.into()),
-                    Some(State::Over(end)) => Err(self.lost(values, end)),
+                    Some(disk::State::Over(End::Ejected | End::Unplugged)) => Ok(Value::TRUE.into()),
+                    Some(disk::State::Over(end)) => Err(self.lost(values, end)),
                     _ => Ok(Value::FALSE.into()),
                 };
             }
@@ -107,14 +115,14 @@ impl Device for UsbDisk {
 
     fn hears(&mut self, cx: &mut Context<'_>, ports: &mut Ports<'_>) -> bool {
         let Some(place) = &self.lent else { return false };
-        if matches!(self.state, Some(State::Over(_))) {
+        if matches!(self.state, Some(disk::State::Over(_))) {
             return false;
         }
         if !self.is_lent {
             // It was paused, and somebody else may have the cable by now.
             self.state = None;
             if !lend(place, ports).is_ok_and(|begun| begun.is_ok()) {
-                self.state = Some(State::Over(End::Taken));
+                self.state = Some(disk::State::Over(End::Taken));
                 return true;
             }
             self.is_lent = true;
@@ -123,7 +131,7 @@ impl Device for UsbDisk {
         let mut has_changed = false;
         while let Poll::Ready(state) = disk.poll_state(cx, self.state) {
             (self.state, has_changed) = (Some(state), true);
-            if let State::Over(_) = state {
+            if let disk::State::Over(_) = state {
                 self.is_news = true;
                 break;
             }
@@ -181,10 +189,6 @@ impl Device for UsbDisk {
 }
 
 impl UsbDisk {
-    pub const fn new() -> Self {
-        Self { lent: None, is_lent: false, state: None, is_news: false, made: None }
-    }
-
     /// It is over, and not because the person ended it.
     fn lost(&self, values: &mut dyn Values, end: End) -> Fault {
         let Some(place) = &self.lent else { return Refusal::IsOff.fault() };
@@ -196,11 +200,10 @@ impl UsbDisk {
     }
 }
 
-/// Which file of the card the script means.
-fn image(values: &mut dyn Values) -> Result<Where, Fault> {
+/// Goes to the file of the card that the script means.
+fn image(values: &mut dyn Values, place: &mut Where, paths: &dyn Paths) -> Result<(), Fault> {
     let given: Text = values.argument(0)?;
-    let place = Where::new(values.text(given)).ok();
-    place.filter(|place| place.on == On::Card && !place.is_secret() && !place.is_root()).ok_or(Fault::BadArgument(0))
+    if paths.is_file(place, values.text(given)) { Ok(()) } else { Err(Fault::BadArgument(0)) }
 }
 
 fn lend(place: &Where, ports: &mut Ports<'_>) -> Result<Result<(), Taken>, Refusal> {
@@ -214,7 +217,18 @@ fn is_file(place: &Where, ports: &mut Ports<'_>) -> Result<(), Why> {
     if info.is_folder { Err(Error::IsAFolder.into()) } else { Ok(()) }
 }
 
+#[inline(never)]
 fn create(place: &Where, size: u64, is_ours: &mut bool, ports: &mut Ports<'_>) -> Result<(), Why> {
+    makes_way(place, is_ours, ports)?;
+    let mut serial = [0; 4];
+    // A computer only tells two disks apart by it.
+    _ = ports.random.fill(&mut serial);
+    Ok(ports.here.wait(ports.files.create_image(place.path()?, size, u32::from_le_bytes(serial)))??)
+}
+
+/// Nothing may have the name of the image, and its folder has to be there.
+#[inline(never)]
+fn makes_way(place: &Where, is_ours: &mut bool, ports: &mut Ports<'_>) -> Result<(), Why> {
     let (files, path) = (ports.card(), place.path()?);
     match files.find(path)? {
         // It was stopped in the middle, and begins again.
@@ -227,10 +241,7 @@ fn create(place: &Where, size: u64, is_ours: &mut bool, ports: &mut Ports<'_>) -
         let Some(folder) = place.around().nth(at).filter(|folder| !folder.is_root()) else { continue };
         files.make_folder(folder.path()?).or_else(but(Error::Exists))?;
     }
-    let mut serial = [0; 4];
-    // A computer only tells two disks apart by it.
-    _ = ports.random.fill(&mut serial);
-    Ok(ports.here.wait(ports.files.create_image(path, size, u32::from_le_bytes(serial)))??)
+    Ok(())
 }
 
 fn halt(values: &mut dyn Values, place: &Where, why: Why) -> Halt {

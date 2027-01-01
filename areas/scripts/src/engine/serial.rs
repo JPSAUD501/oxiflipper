@@ -11,7 +11,7 @@ use oxiflipper_ports::{ByteFormat, HeardByte, Parity, SerialLine, StopBits, Take
 use oxiflipper_script::{Bytes, Choice, Fault, List, Object, OneOf, Text, Value, Values};
 
 use super::Ports;
-use super::devices::{Called, Device, Halt, Job, Needs, Which, given, taken};
+use super::devices::{Called, Device, Halt, Job, Needs, State, Which, given, taken};
 use super::life::{Reply, Source, What};
 use super::things::things;
 use crate::work::Refusal;
@@ -82,6 +82,12 @@ struct Ring {
     count: usize,
 }
 
+impl Default for Ring {
+    fn default() -> Self {
+        Self { bytes: [0; ROOM], first: 0, count: 0 }
+    }
+}
+
 impl Ring {
     fn push(&mut self, bytes: &[u8]) {
         for byte in bytes.iter().take(ROOM - self.count) {
@@ -127,6 +133,7 @@ pub struct Errand {
     is_late: bool,
 }
 
+#[derive(Default)]
 pub struct Serial {
     /// How it was set up.
     line: Option<SerialLine>,
@@ -139,6 +146,8 @@ pub struct Serial {
     /// Something else took the port, and the script does not know it yet.
     lost: Option<Taken>,
 }
+
+impl State for Serial {}
 
 impl Device for Serial {
     fn module(&mut self, values: &mut dyn Values) -> Result<Value, Fault> {
@@ -278,11 +287,6 @@ impl Device for Serial {
 }
 
 impl Serial {
-    pub const fn new() -> Self {
-        let ring = Ring { bytes: [0; ROOM], first: 0, count: 0 };
-        Self { line: None, ring, is_open: false, is_new: false, is_news: false, lost: None }
-    }
-
     fn open(&mut self, line: &SerialLine, ports: &mut Ports<'_>) -> Result<Result<(), Taken>, Refusal> {
         let begun = given!(ports.drivers, serial)?.begin(line, false);
         self.is_open = begun.is_ok();

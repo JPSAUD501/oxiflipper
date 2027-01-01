@@ -9,7 +9,7 @@ use std::task::{Context, Poll, Waker};
 
 use crate::device::{Device, System};
 use oxiflipper_app::{Job, News, Runner, Why};
-use oxiflipper_area_scripts::engine::{AtHand, Console, Drivers, Engine, Ports};
+use oxiflipper_area_scripts::engine::{AtHand, Console, Drivers, Engine, PATHS, Ports};
 use oxiflipper_area_scripts::{Found as InScript, Work as OfScript};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
@@ -68,6 +68,7 @@ async fn works(room: &'static Room) {
                 files: Files::new(&room.desks[0]),
                 images: &room.images,
                 clock,
+                paths: PATHS,
                 battery,
                 random,
                 person,
@@ -77,7 +78,7 @@ async fn works(room: &'static Room) {
                 here,
                 drivers: Drivers::default(),
             };
-            engine.borrow_mut().work(work, &mut ports, &|| changes.take(), &job.tell())
+            engine.borrow_mut().work(&work, &mut ports, &|| changes.take(), &job.tell())
         };
         room.ending.set(running.run(clock, || standing(does)).await);
     }

@@ -8,7 +8,7 @@ use oxiflipper_design::Text;
 use oxiflipper_ports::Stopped;
 
 use super::card::Says;
-use crate::work::{END, Found, Piece, ROOM};
+use crate::work::{END, ROOM};
 
 /// A little less than the screen has room for.
 const MOST: usize = ROOM - 24;
@@ -85,6 +85,7 @@ pub fn part(text: &dyn Long, look: u32) -> Range<usize> {
 }
 
 /// Tells these bytes of a text, and that this is all of them. What is no text has a mark in its place.
+#[inline(never)]
 pub fn tell_part(says: Says<'_>, text: &dyn Long, range: Range<usize>, whole: usize) -> Result<(), Stopped> {
     let from = range.start as u32;
     let mut at = range.start;
@@ -96,11 +97,10 @@ pub fn tell_part(says: Says<'_>, text: &dyn Long, range: Range<usize>, whole: us
         }
         let told = utf8(&bytes[..count]);
         // One mark for each byte, so that every place in the text stays where it is.
-        let (piece, used) = if told.is_empty() { (Piece::of("?"), 1) } else { (Piece::of(told), told.len()) };
-        says.fact(Found::Text(piece))?;
-        at += used;
+        says.text(if told.is_empty() { "?" } else { told })?;
+        at += told.len().max(1);
     }
-    says.fact(Found::TextEnds { from, whole: whole as u32 })
+    says.text_ends(from, whole as u32)
 }
 
 /// What a script printed. The last of it stays, as much as there is memory for.

@@ -232,6 +232,7 @@ impl Gui {
     }
 
     /// Draws the picture on the display. It says whether that is upright.
+    #[inline(never)]
     pub fn draw(&mut self, values: &dyn Values, frame: &mut Frame) -> bool {
         let Some((at, view)) = self.seen() else { return false };
         let (sort, selected) = (view.sort, view.at);

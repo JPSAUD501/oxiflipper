@@ -41,7 +41,8 @@ impl<'p> Files<'p> {
     }
 
     async fn ask(&mut self, ask: Ask<'_>) -> Result<Answer, Error> {
-        wait(self.card, ask).await
+        let mut ask = ask;
+        wait(self.card, &mut ask).await
     }
 
     /// Nothing stays open, so there is no call to close a file.
@@ -257,7 +258,7 @@ async fn read(card: &dyn Card, file: &mut File, at: u64, into: &mut [u8]) -> Res
     {
         let place = at.checked_add(done as u64).ok_or(Error::TooLarge)?;
         let mut keep = |bytes: &[u8]| done += copy(bytes, into.get_mut(done..).unwrap_or_default());
-        let Answer::Count(count) = wait(card, Ask::Read { file, at: place, room, into: &mut keep }).await? else {
+        let Answer::Count(count) = wait(card, &mut Ask::Read { file, at: place, room, into: &mut keep }).await? else {
             return Err(MIXED_UP);
         };
         if count == 0 {
@@ -300,7 +301,7 @@ async fn read_parts(
                 flow = each(part);
             }
         };
-        let Answer::Count(count) = wait(card, Ask::Read { file, at, room: ROOM, into: &mut into }).await? else {
+        let Answer::Count(count) = wait(card, &mut Ask::Read { file, at, room: ROOM, into: &mut into }).await? else {
             return Err(MIXED_UP);
         };
         if flow.is_break() {
@@ -316,7 +317,7 @@ async fn read_parts(
 }
 
 /// Waits for the answer, and takes the question back when this is dropped.
-pub(super) async fn wait(card: &dyn Card, ask: Ask<'_>) -> Result<Answer, Error> {
+pub(super) async fn wait(card: &dyn Card, ask: &mut Ask<'_>) -> Result<Answer, Error> {
     struct Waiting<'c>(Option<&'c dyn Card>);
     impl Drop for Waiting<'_> {
         fn drop(&mut self) {
@@ -326,9 +327,8 @@ pub(super) async fn wait(card: &dyn Card, ask: Ask<'_>) -> Result<Answer, Error>
         }
     }
 
-    let mut ask = ask;
     let mut waiting = Waiting(Some(card));
-    let answer = poll_fn(|cx| card.poll_ask(cx, &mut ask)).await;
+    let answer = poll_fn(|cx| card.poll_ask(cx, ask)).await;
     waiting.0 = None;
     answer
 }
@@ -352,7 +352,7 @@ impl Saving<'_> {
 
     pub async fn write(&mut self, bytes: &[u8]) -> Result<(), Error> {
         for bytes in bytes.chunks(ROOM) {
-            wait(self.card, Ask::Append(&mut |room| copy(bytes, room))).await?;
+            wait(self.card, &mut Ask::Append(&mut |room| copy(bytes, room))).await?;
             self.size += bytes.len() as u64;
         }
         Ok(())
@@ -371,7 +371,7 @@ impl Saving<'_> {
                 count = with(room);
                 count
             };
-            wait(self.card, Ask::Append(&mut fill)).await?;
+            wait(self.card, &mut Ask::Append(&mut fill)).await?;
             self.size += count as u64;
             if count < ROOM {
                 return Ok(());
@@ -382,7 +382,7 @@ impl Saving<'_> {
     /// Copies a part of another file.
     pub async fn copy(&mut self, file: &mut File, range: Range<u64>) -> Result<(), Error> {
         let length = range.end.saturating_sub(range.start);
-        wait(self.card, Ask::Copy { file, range }).await?;
+        wait(self.card, &mut Ask::Copy { file, range }).await?;
         self.size += length;
         Ok(())
     }
@@ -391,7 +391,7 @@ impl Saving<'_> {
     /// is for something large in a place where nobody takes the half of it for the whole: what is not kept would stay taken
     /// on a card that is pulled out, and no file would have it.
     pub async fn keep(&mut self) -> Result<(), Error> {
-        wait(self.card, Ask::Keep).await.map(drop)
+        wait(self.card, &mut Ask::Keep).await.map(drop)
     }
 
     /// Makes a file again from the one that exists, with what changed in it.
@@ -426,7 +426,7 @@ impl Saving<'_> {
 
     /// The file is there.
     pub async fn finish(mut self) -> Result<(), Error> {
-        let answer = wait(self.card, Ask::Finish).await;
+        let answer = wait(self.card, &mut Ask::Finish).await;
         self.is_over = true;
         answer.map(drop)
     }
@@ -452,7 +452,7 @@ impl<'p> Slot<'p> {
 
     /// Finds the files of the card that is in the slot.
     pub async fn mount(&mut self) -> Result<System, Error> {
-        match wait(self.card, Ask::Mount).await? {
+        match wait(self.card, &mut Ask::Mount).await? {
             Answer::System(system) => Ok(system),
             _ => Err(MIXED_UP),
         }
@@ -461,12 +461,12 @@ impl<'p> Slot<'p> {
     /// Completes what goes on, and lets go of the card. Whoever looks after the card on a device mounts it again right
     /// away, so for the person to take it out, that one is asked.
     pub async fn unmount(&mut self) -> Result<(), Error> {
-        wait(self.card, Ask::Unmount).await.map(drop)
+        wait(self.card, &mut Ask::Unmount).await.map(drop)
     }
 
     /// How large the card is, and how much of it is free. The first time this can take seconds.
     pub async fn space(&mut self) -> Result<Space, Error> {
-        match wait(self.card, Ask::Space).await? {
+        match wait(self.card, &mut Ask::Space).await? {
             Answer::Space(space) => Ok(space),
             _ => Err(MIXED_UP),
         }

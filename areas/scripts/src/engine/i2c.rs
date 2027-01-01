@@ -8,7 +8,7 @@ use oxiflipper_ports::NoAnswer;
 use oxiflipper_script::{Bytes, Fault, List, Value, Values};
 
 use super::Ports;
-use super::devices::{Called, Device, Halt, Job, Needs, Which, given, taken};
+use super::devices::{Called, Device, Halt, Job, Needs, State, Which, given, taken};
 use super::life::Reply;
 use super::things::things;
 use crate::work::Refusal;
@@ -47,15 +47,12 @@ pub struct Errand {
 }
 
 /// The wires, once the script used them.
+#[derive(Default)]
 pub struct I2c {
     is_taken: bool,
 }
 
-impl I2c {
-    pub const fn new() -> Self {
-        Self { is_taken: false }
-    }
-}
+impl State for I2c {}
 
 impl Device for I2c {
     fn module(&mut self, _: &mut dyn Values) -> Result<Value, Fault> {

@@ -11,13 +11,13 @@
 //!   closes the new one.
 
 use oxiflipper_design::Line;
-use oxiflipper_ports::{Card, Clock, Images, Missed, Path, PlainFiles, Stop, Stopped, but};
+use oxiflipper_ports::{Card, Clock, Images, Missed, Path, PlainFiles, Stand, Stop, Stopped, but};
 use oxiflipper_storage::{BLOCK, Error, File, Info, Space, Stamp};
 use oxiflipper_trash::plain::{Gone, Ways, clear, copy, make_way, put, weigh};
 use oxiflipper_trash::room;
 
 use super::Ports;
-use super::paths::{BESIDE, On, Where};
+use super::paths::{BESIDE, On, Paths, Where};
 
 /// Why something did not work.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -110,13 +110,21 @@ pub struct Cards<'c> {
     pub card: PlainFiles<'c>,
     pub images: &'c dyn Images,
     pub clock: &'c dyn Clock,
+    pub paths: &'c dyn Paths,
     /// Of the script, for the trash.
     pub name: &'c str,
 }
 
 impl<'c> Cards<'c> {
     pub fn new(ports: &'c mut Ports<'_>, script: &'c str) -> Self {
-        Self { images: ports.images, clock: ports.clock, card: ports.card(), name: script }
+        let here = ports.here;
+        Self::at(here, ports, script)
+    }
+
+    /// The same for code that stands somewhere else.
+    pub fn at(here: Stand<'c>, ports: &'c mut Ports<'_>, script: &'c str) -> Self {
+        let Ports { images, clock, paths, files, .. } = ports;
+        Self { images: *images, clock: *clock, paths: *paths, card: files.at(here), name: script }
     }
 
     /// The same for what is done also when the job has to stop.
@@ -185,6 +193,7 @@ const GROWS: u64 = 16 * 1024;
 /// How many of the things that a script made are known. What is not known goes to the trash.
 const MADE: usize = 32;
 
+#[derive(Default)]
 pub struct Store {
     open: [Option<Open>; OPEN],
     /// How many there were.
@@ -219,17 +228,11 @@ const FOLDER: Info =
     Info { is_folder: true, is_read_only: false, is_hidden: false, size: 0, modified: Stamp::EARLIEST };
 
 impl Store {
-    pub const fn new() -> Self {
-        Self {
-            open: [const { None }; OPEN],
-            opened: 0,
-            image: None,
-            is_mounted: false,
-            is_here: false,
-            made: [0; MADE],
-            count: 0,
-            is_swept: false,
-        }
+    /// Another script has it.
+    pub fn begin(&mut self) {
+        self.open.fill_with(|| None);
+        (self.opened, self.image, self.count) = (0, None, 0);
+        (self.is_mounted, self.is_here, self.is_swept) = (false, false, false);
     }
 
     // What is open.
@@ -253,8 +256,8 @@ impl Store {
     }
 
     /// Whether something is open that this would spoil: a file that is written, or any when this changes something.
-    pub fn is_in_use(&self, place: &Where, changes: bool) -> bool {
-        let is_at = |one: &Where| one.is(place) || one.is_inside(place);
+    pub fn is_in_use(&self, place: &Where, changes: bool, paths: &dyn Paths) -> bool {
+        let is_at = |one: &Where| paths.is(one, place) || paths.is_inside(one, place);
         self.image.as_ref().is_some_and(is_at)
             || self.open.iter().flatten().any(|one| (changes || one.access.writes) && is_at(&one.place))
     }
@@ -496,7 +499,9 @@ impl Store {
 
     fn new_beside(&mut self, at: u8, cards: Cards<'_>) -> Result<File, Why> {
         if !self.is_swept {
-            clear(cards.card, BESIDE)?;
+            for at in 0..OPEN as u8 {
+                cards.card.delete(beside(at).path()?).or_else(but(Error::NotFound))?;
+            }
             self.is_swept = true;
         }
         cards.card.make_folder(Path::named(BESIDE)?).or_else(but(Error::Exists))?;
@@ -568,7 +573,8 @@ impl Store {
         match cards.of(place.on).stat(place.path()?) {
             Ok(mut info) => {
                 // The script sees the file that it writes.
-                let written = self.open.iter().flatten().find(|one| one.access.writes && one.place.is(place));
+                let written =
+                    self.open.iter().flatten().find(|one| one.access.writes && cards.paths.is(&one.place, place));
                 info.size = written.map_or(info.size, |one| one.size);
                 Ok(Some(info))
             }
@@ -614,14 +620,24 @@ impl Store {
         cards.of(folder.on).list(folder.path()?, from, each).map_err(|missed| self.failed(missed))
     }
 
-    /// Takes a thing away. What the script made is gone then, and what is not its own is in the trash.
-    pub fn remove(&mut self, place: &Where, with_all: bool, cards: Cards<'_>) -> Result<(), Why> {
+    /// Takes a thing away for good, if that is what has to come of it: one that the script made, or a folder with nothing in
+    /// it. False is for what somebody has to [`throw_away`](Self::throw_away).
+    pub fn remove(&mut self, place: &Where, with_all: bool, cards: Cards<'_>) -> Result<bool, Why> {
+        let Some(info) = self.look(place, cards)? else { return Ok(true) };
+        let is_for_good = if info.is_folder { !with_all } else { self.is_made(place) };
+        if is_for_good {
+            cards.of(place.on).delete(place.path()?)?;
+            self.unmade(place);
+        }
+        Ok(is_for_good)
+    }
+
+    /// Takes a thing away with all that is in it. What the script made is gone then, and what is not its own is in the
+    /// trash.
+    pub fn throw_away(&mut self, place: &Where, cards: Cards<'_>) -> Result<(), Why> {
         let Some(info) = self.look(place, cards)? else { return Ok(()) };
-        let is_made = self.is_made(place);
         let (path, files) = (place.as_str(), cards.of(place.on));
-        if info.is_folder && !with_all || is_made && !info.is_folder {
-            files.delete(place.path()?)?;
-        } else if is_made {
+        if self.is_made(place) {
             clear(files, path)?;
         } else {
             let bytes = if info.is_folder { weigh(files, path)? } else { info.size };
@@ -648,7 +664,7 @@ impl Store {
         if from == to {
             return if info.is_folder { Err(Error::Inside.into()) } else { Ok(()) };
         }
-        let there = if from.is(to) { None } else { self.look(to, cards)? };
+        let there = if cards.paths.is(from, to) { None } else { self.look(to, cards)? };
         if there.is_some_and(|there| there.is_folder || info.is_folder) {
             return Err(Error::Exists.into());
         }

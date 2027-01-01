@@ -62,11 +62,13 @@ struct Stack<T, const MOST: usize> {
     count: usize,
 }
 
-impl<T, const MOST: usize> Stack<T, MOST> {
-    const fn new() -> Self {
+impl<T, const MOST: usize> Default for Stack<T, MOST> {
+    fn default() -> Self {
         Self { all: [const { None }; MOST], count: 0 }
     }
+}
 
+impl<T, const MOST: usize> Stack<T, MOST> {
     fn push(&mut self, one: T) -> Result<(), Fault> {
         *self.all.get_mut(self.count).ok_or(Refusal::TooMany.fault())? = Some(one);
         self.count += 1;
@@ -103,14 +105,12 @@ enum Runs {
 }
 
 /// What a function of the host waits for before it answers.
-#[allow(clippy::large_enum_variant, reason = "there is no heap to put the folder in, and there are four of these")]
 pub enum Wait {
     /// `event_loop.run`.
     Loop,
     Until(u64),
-    /// The person picks a file.
+    /// The person picks a file, from [`Life::folder`] on.
     File {
-        folder: Line,
         files: oxiflipper_design::Text<32>,
     },
     /// The person says whether it runs anyway.
@@ -136,10 +136,11 @@ pub enum Wants {
 }
 
 /// How far the file is that it [wants](Life::wants).
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub enum Read {
     /// The script is not ready for it.
     Later,
+    #[default]
     Due,
     Done,
     /// There is no memory for it.
@@ -227,6 +228,7 @@ pub enum What {
 }
 
 /// What happened and the script did not hear of yet, the oldest first.
+#[derive(Default)]
 struct Happened {
     all: [Option<(Source, What)>; Self::MOST],
     count: usize,
@@ -309,7 +311,6 @@ pub(super) struct Asked {
 }
 
 /// What came of a turn.
-#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the reason in")]
 pub enum Step {
     /// There is more to do at once.
     Busy,
@@ -321,9 +322,11 @@ pub enum Step {
     Device(Which, bool),
     /// It waits for a line, and there is none.
     Line,
-    Over(Option<Wrong>),
+    /// It is over, and this is what stopped it.
+    Over(Option<Fault>),
 }
 
+#[derive(Default)]
 pub struct Life {
     pub path: Line,
     /// Milliseconds that it was not paused, up to this turn.
@@ -348,6 +351,8 @@ pub struct Life {
     pub typed: Line,
     /// The line of "Try code" that runs.
     pub line: Line,
+    /// Where the person picks a file.
+    pub folder: Line,
     /// The person stopped the last one, so what that one waits for never comes.
     pub is_given_up: bool,
     /// The line of its own file that it stood at when nobody ran it any more.
@@ -427,47 +432,70 @@ fn arguments(values: &dyn Values) -> impl Iterator<Item = Value> + use<'_> {
 
 impl Life {
     /// The script with this path, or lines that are typed when there is none.
-    pub fn new(path: Line, said: Uses) -> Self {
-        let devices = Devices::new(path.as_str());
-        let is_try = path.as_str().is_empty();
-        let wants = if is_try { Wants::Console } else { Wants::Script { path: path.clone(), names: None, load: None } };
-        Self {
-            path,
-            time: 0,
+    /// It is of this script from now on, and has nothing of the one before. Each thing begins where it is, because all of them
+    /// are more than the stack has room for.
+    pub fn begin(&mut self, path: &str, said: Uses) {
+        let Self {
+            path: own,
+            time,
             is_try,
-            is_sure: is_try,
-            said,
-            unsaid: None,
-            wants: Some(wants),
-            read: Read::Due,
-            is_unopened: false,
-            gui: Gui::new(),
+            is_sure,
+            said: has_said,
+            unsaid,
+            wants,
+            read,
+            is_unopened,
+            gui,
             devices,
-            has_failed: None,
-            typed: Line::default(),
-            line: Line::default(),
-            is_given_up: false,
-            stands: 0,
-            acts: Stack::new(),
-            asked: None,
-            is_looking: false,
-            tidies: 0,
-            frames: Stack::new(),
-            waits: Stack::new(),
-            modules: [const { None }; Module::COUNT],
-            loaded: None,
-            timers: [const { None }; 16],
-            queues: [const { None }; 8],
-            subscriptions: [const { None }; 32],
-            subscribed: 0,
-            happened: Happened { all: [None; Happened::MOST], count: 0 },
-            firing: None,
-            is_done: false,
-            is_stopped: false,
-            has_begun: false,
-            was_timer: false,
-            chance: Chance::default(),
+            has_failed,
+            typed,
+            line,
+            folder,
+            is_given_up,
+            stands,
+            acts,
+            asked,
+            is_looking,
+            tidies,
+            frames,
+            waits,
+            modules,
+            loaded,
+            timers,
+            queues,
+            subscriptions,
+            subscribed,
+            happened,
+            firing,
+            is_done,
+            is_stopped,
+            has_begun,
+            was_timer,
+            chance,
+        } = self;
+        *own = Line::of(path);
+        for text in [typed, line, folder] {
+            *text = Line::default();
         }
+        (*is_try, *is_sure) = (path.is_empty(), path.is_empty());
+        *wants = Some(match path {
+            "" => Wants::Console,
+            path => Wants::Script { path: Line::of(path), names: None, load: None },
+        });
+        (*has_said, *unsaid, *has_failed) = (said, None, None);
+        (*time, *read, *stands, *tidies, *subscribed) = (0, Read::Due, 0, 0, 0);
+        devices.begin(path);
+        *gui = Gui::default();
+        (acts.count, frames.count, waits.count, happened.count) = (0, 0, 0, 0);
+        happened.all.fill(None);
+        modules.fill_with(|| None);
+        timers.fill_with(|| None);
+        queues.fill_with(|| None);
+        subscriptions.fill_with(|| None);
+        (*asked, *loaded, *firing) = (None, None, None);
+        (*is_unopened, *is_given_up, *is_looking) = (false, false, false);
+        (*is_done, *is_stopped, *has_begun, *was_timer) = (false, false, false, false);
+        *chance = Chance::default();
     }
 
     /// Takes the script up, with the file that was read for it.
@@ -481,7 +509,9 @@ impl Life {
         match core::mem::replace(&mut self.read, Read::Later) {
             Read::Done => self.goes_on(script),
             Read::NoRoom => {
-                self.wants = None;
+                // Nor does anything wait for it.
+                (self.wants, self.asked) = (None, None);
+                _ = self.devices.gives_up();
                 return Err(Fault::Memory);
             }
             Read::Later | Read::Due => {}
@@ -570,9 +600,9 @@ impl Life {
     }
 
     /// Runs this line next, if it waits for one.
-    pub fn takes_line(&mut self, line: Line) {
+    pub fn takes_line(&mut self, line: &Line) {
         if let Some((call, _)) = self.waits.take(|(_, wait)| matches!(wait, Wait::Line)) {
-            self.line = line;
+            self.line = line.clone();
             self.wants = Some(Wants::Line(call));
         }
     }
@@ -658,6 +688,7 @@ impl Life {
         })
     }
 
+    #[inline(never)]
     fn runs(&mut self, script: &mut dyn ScriptDoor, reach: &mut Reach<'_, '_, '_>) -> Result<Step, Fault> {
         let event = script.run(SLICE);
         self.has_begun |= matches!(event, Event::Call(..) | Event::Returned(..) | Event::Idle);
@@ -676,8 +707,8 @@ impl Life {
                     self.forget_view(values, number);
                 } else if class == Thing::Picture.id() {
                     self.gui.picture_gone(values, number);
-                } else if let Some((which, _)) = Which::of(class) {
-                    self.devices.gone(which, number, reach.kit);
+                } else if let Some((Which::Storage, _)) = Which::of(class) {
+                    self.devices.gone(number);
                 }
             }
             Event::Returned(id, value) => return self.returned(script, id, value),
@@ -693,7 +724,7 @@ impl Life {
             }
             Event::Needs(part) => self.wants = Some(Wants::Part(part)),
             Event::NeedsCode(code) => self.wants = Some(Wants::Extra(Extra::Code(code))),
-            Event::Failed(why) => return Ok(Step::Over(Some(self.wrong(script, why, reach.printed.count() > 0)))),
+            Event::Failed(why) => return Ok(Step::Over(Some(why))),
             Event::Idle if self.tidies > 0 => self.tidies -= 1,
             // It looked for room, and somebody else has to do something now.
             Event::Idle if self.asked.is_some() || self.wants.is_some() => {}
@@ -712,7 +743,7 @@ impl Life {
     }
 
     /// What went wrong, as the person reads it.
-    fn wrong(&mut self, script: &mut dyn ScriptDoor, why: Fault, has_printed: bool) -> Wrong {
+    pub fn wrong(&self, script: &mut dyn ScriptDoor, why: Fault, has_printed: bool) -> Wrong {
         let mut about = cut(script.subject());
         if let (Some(thrown), Some(values)) = (script.thrown(), script.values()) {
             about = oxiflipper_design::Text::default();
@@ -748,6 +779,7 @@ impl Life {
         places.find(|place| place.file == self.path.as_str().as_bytes()).map_or(0, |place| place.line)
     }
 
+    #[inline(never)]
     fn returned(&mut self, script: &mut dyn ScriptDoor, id: CallId, value: Value) -> Result<Step, Fault> {
         let Some(frame) = self.frames.take(|frame| frame.id == id) else { return Ok(Step::Busy) };
         match frame.runs {
@@ -772,7 +804,8 @@ impl Life {
                 let id = script.call(console, Value::UNDEFINED, &[Thing::Prompt.id().into()])?;
                 self.frames.push(Frame { id, runs: Runs::Main })?;
             }
-            Runs::Main => return Ok(Step::Over(None)),
+            // What its promises still do comes first, and then nothing runs.
+            Runs::Main => {}
         }
         Ok(Step::Busy)
     }
@@ -784,7 +817,10 @@ impl Life {
             Some((_, Wait::Until(time))) if self.time < *time => return Ok(Step::Rest(Some(*time))),
             Some((_, Wait::Until(_))) => return Ok(self.answers(script, Value::UNDEFINED)),
             Some((_, Wait::Line)) => return Ok(Step::Line),
-            Some((_, Wait::File { .. } | Wait::Fits(_))) | None => return Ok(Step::Rest(None)),
+            Some((_, Wait::File { .. } | Wait::Fits(_))) => return Ok(Step::Rest(None)),
+            // What a promise began with a device is still to come.
+            None if self.devices.is_busy() => return Ok(Step::Rest(None)),
+            None => return Ok(Step::Over(None)),
         }
         if !self.has_room(script, ROOM)? {
             return Ok(Step::Busy);
@@ -920,6 +956,7 @@ impl Life {
         }
     }
 
+    #[inline(never)]
     fn hears(&mut self, script: &mut dyn ScriptDoor) -> Result<Step, Fault> {
         let rows = self.gui.seen().map_or(0, |(at, _)| script.values().map_or(0, |values| self.gui.count(values, at)));
         if !self.has_room(script, (ROOM.0 + 16 * rows, ROOM.1))? {
@@ -1014,6 +1051,7 @@ impl Life {
 
     // What the script calls.
 
+    #[inline(never)]
     fn goes_on_with_call(&mut self, script: &mut dyn ScriptDoor, reach: &mut Reach<'_, '_, '_>) -> Result<Step, Fault> {
         let Some(mut asked) = self.asked.take() else { return Ok(Step::Busy) };
         let room = match (asked.call, script.values()) {
@@ -1221,13 +1259,10 @@ impl Life {
 
             Call::PickFile => {
                 let (folder, files): (Text, Text) = (values.argument(0)?, values.argument(1)?);
-                let (folder, files) = (cut(values.text(folder)), cut(values.text(files)));
-                return self.waits(asked, Wait::File { folder, files });
+                self.folder = cut(values.text(folder));
+                return self.waits(asked, Wait::File { files: cut(values.text(files)) });
             }
-            Call::LoadPicture => {
-                self.wants = Some(Wants::Picture(self.path(values)?, asked.id));
-                return Ok(Reply::Later);
-            }
+            Call::LoadPicture => return self.load_picture(values, asked),
             Call::SendCustom => {
                 let number: f64 = values.argument(0)?;
                 Value::bool(self.push(Source::Custom, What::Number(number)))
@@ -1242,21 +1277,30 @@ impl Life {
         Ok(Reply::Later)
     }
 
+    #[inline(never)]
+    fn load_picture(&mut self, values: &dyn Values, asked: &Asked) -> Result<Reply, Fault> {
+        self.wants = Some(Wants::Picture(self.path(values)?, asked.id));
+        Ok(Reply::Later)
+    }
+
     /// The whole path of a file that the script names from where it is.
     fn path(&self, values: &dyn Values) -> Result<Line, Fault> {
         let name: Text = values.argument(0)?;
-        let mut name: Line = cut(values.text(name));
-        if !name.as_str().starts_with('/') {
+        let name = super::texts::utf8(values.text(name));
+        let mut path = Line::default();
+        if !name.starts_with('/') {
             let folder = self.path.as_str().rsplit_once('/').map_or("", |(folder, _)| folder);
-            let short = name.as_str().strip_prefix("./").unwrap_or(name.as_str());
-            name = Line::from_format(format_args!("{folder}/{short}"));
+            path.push_all(folder);
+            path.push('/');
         }
-        if Where::new(name.as_str().as_bytes()).is_ok_and(|place| place.is_secret()) {
+        path.push_all(name.strip_prefix("./").unwrap_or(name));
+        if is_secret(path.as_str()) {
             return Err(Refusal::Unopened.fault());
         }
-        Ok(name)
+        Ok(path)
     }
 
+    #[inline(never)]
     fn load(&mut self, values: &mut dyn Values, asked: &Asked) -> Result<Reply, Fault> {
         let path = self.path(values)?;
         let names: Option<Object> = values.argument(1)?;
@@ -1356,6 +1400,13 @@ impl Life {
         self.subscribed += 1;
         Ok(itself.into())
     }
+}
+
+/// Apart, because a place takes as much of the stack as the path.
+#[inline(never)]
+fn is_secret(path: &str) -> bool {
+    let mut place = Where::NOWHERE;
+    place.set(path.as_bytes()).is_ok() && place.is_secret()
 }
 
 /// The first message that nobody heard yet.

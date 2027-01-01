@@ -10,7 +10,7 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use oxiflipper_app::{Changes, Tell};
 use oxiflipper_area_scripts::{
     Found, Scripts,
-    engine::{Console, Drivers, Engine, Ports},
+    engine::{Console, Drivers, Engine, PATHS, Ports},
 };
 use oxiflipper_card::Files as OnCard;
 use oxiflipper_design::Text;
@@ -40,7 +40,7 @@ use crate::{
 const PRINTED: usize = 4 * 1024;
 
 /// In words, for the engine of the area. scripts/script-test/run.py says what is left of it.
-const STACK: usize = 4 * 1024 / 4;
+const STACK: usize = 6 * 1024 / 4;
 
 /// These have no place for what they ask, so the firmware will have to keep a random number and the zone ready for them.
 static DEVICE: Device = Device { random: handed, now: handed, ahead: |_| handed() };
@@ -120,6 +120,7 @@ pub async fn work(
             files: Files::new(card),
             images: &slot,
             clock: &Ticking,
+            paths: PATHS,
             battery: &battery::Kept,
             random,
             person: &person,
@@ -142,7 +143,7 @@ pub async fn work(
                 limits: handed(),
             },
         };
-        let ending = engine.work(work.clone(), &mut ports, &later, &tell);
+        let ending = engine.work(work, &mut ports, &later, &tell);
         // Something else wants the memory, or the person comes back to what is paused.
         core::hint::black_box(engine.put_away(ports.files.at(ports.here)).is_ok());
         ending

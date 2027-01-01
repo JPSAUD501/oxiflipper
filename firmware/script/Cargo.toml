@@ -24,6 +24,16 @@ test = false
 bench = false
 
 [[bin]]
+name = "script_files"
+test = false
+bench = false
+
+[[bin]]
+name = "script_folders"
+test = false
+bench = false
+
+[[bin]]
 name = "script_gpio"
 test = false
 bench = false
@@ -60,6 +70,11 @@ bench = false
 
 [[bin]]
 name = "script_seldom"
+test = false
+bench = false
+
+[[bin]]
+name = "script_send"
 test = false
 bench = false
 

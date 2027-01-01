@@ -25,11 +25,12 @@ use embassy_stm32::{
     interrupt,
     interrupt::{InterruptExt, Priority},
 };
+use embassy_sync::blocking_mutex::CriticalSectionMutex;
 use embassy_time::{Instant, Timer};
 use oxiflipper_app::{Hears, Progress, Tell};
 use oxiflipper_area_scripts::{
-    END, Found, Run, Said, Uses, Work, Wrong,
-    engine::{Console, Drivers, Engine, Ports},
+    END, Found, Run, Said, Scripts, Uses, Work, Wrong,
+    engine::{Console, Drivers, Engine, PATHS, Ports},
 };
 use oxiflipper_design::{Line, Signal};
 use oxiflipper_modules::{Bytes, Listed};
@@ -75,13 +76,14 @@ mod made {
 
 /// What a script printed, and the stack of its engine, as the firmware has them.
 const PRINTED: usize = 4 * 1024;
-const STACK: usize = 4 * 1024 / 4;
+const STACK: usize = 6 * 1024 / 4;
 
 /// Who has what in the arena.
 type Shelves = oxiflipper_modules::Shelf<{ arena::MOST }>;
 
-/// What else is in the arena: the room of Home, and the session of a program that is connected.
+/// What else is in the arena: the rooms of Home and of the area, and the session of a program that is connected.
 const HOME: usize = 5_148;
+const AREA: usize = size_of::<Scripts>();
 const SESSION: usize = 16_794;
 
 /// The files of the made-up card.
@@ -103,25 +105,24 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("serial.js", "require(\"serial\"); delay(60000);"),
     ("held.js", "require(\"gpio\"); delay(60000);"),
     ("storage.js", "require(\"storage\"); delay(60000);"),
-    ("keyboard.js", "require(\"badusb\"); delay(60000);"),
-    ("drive.js", "require(\"usbdisk\"); delay(60000);"),
 ];
 
 /// Each of these runs to its end, and this is what it says.
 const SAYS: &[(&str, &str)] = &[
     ("library.js", "1,4,9 007 6 done"),
-    ("codes.js", "12 <Garage>; <Gate> 3"),
-    ("curves.js", "0.5 1.4142135623730951 2026-12-26 10"),
     ("typed.ts", "a2,b4"),
     ("mixed.js", "42 8"),
     ("loads.js", "5050 25 three"),
-    ("files.js", "101 99 false"),
+    ("files.js", "101 99 290 false"),
     ("pins.js", "500 of 1000"),
 ];
 
+/// The code that these need beside them is so much that they only run while nothing else is in the arena.
+const LARGE: &[(&str, &str)] =
+    &[("codes.js", "12 <Garage>; <Gate> 3"), ("curves.js", "0.49999999999999994 1.4142135623730951")];
+
 /// Each of these waits, with the module that it asked for.
-const WAITS: &[&str] =
-    &["display.js", "held.js", "serial.js", "radio.js", "storage.js", "keyboard.js", "drive.js", "gui.js"];
+const WAITS: &[&str] = &["display.js", "held.js", "serial.js", "radio.js", "storage.js", "gui.js"];
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
@@ -146,11 +147,11 @@ fn main() -> ! {
 #[embassy_executor::task]
 async fn run() {
     let arena: &'static Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
-    let memory = defmt::unwrap!(cortex_m::singleton!(: Sparse = Sparse::new()));
     let desks: &'static [Desk; 1] = defmt::unwrap!(cortex_m::singleton!(: [Desk; 1] = [Desk::new()]));
     let sheet: &'static Sheet = defmt::unwrap!(cortex_m::singleton!(: Sheet = Sheet::new()));
-    let storage = RefCell::new(Storage::new(memory));
-    defmt::unwrap!(storage.borrow_mut().format("TRIAL", 1, &mut |_| {}).await.ok());
+    let mut storage = Storage::new(&CARD);
+    defmt::unwrap!(storage.format("TRIAL", 1, &mut |_| {}).await.ok());
+    let storage = RefCell::new(storage);
     let served = [&desks[0]];
     let card = serve(async || storage.borrow_mut(), &served, sheet, &Ticking);
     select(all(arena, &desks[0]), card).await;
@@ -179,22 +180,24 @@ async fn all(arena: &'static Arena, desk: &'static Desk) {
     for (name, text) in SCRIPTS {
         defmt::unwrap!(put(desk, name, text.as_bytes()).await.ok());
     }
-    let _home = defmt::unwrap!(arena.block(layout(HOME)));
     let printed = lasting(arena, || [0; PRINTED]);
     let stack = lasting(arena, Stack::<STACK>::new);
     let machine = InArena::new(arena, &made::MANIFEST, InFlash);
     let engine = lasting(arena, || Engine::new(machine, &DEVICE, printed));
     let console = lasting(arena, Console::default);
-    let free = arena.free();
-    found.note("bytes of the arena for a script and its engine", free as u32);
     let mut trial = Trial { engine, stack, console, images: ImageSlot::new(), desk, told: Told::default(), turn: 0 };
 
+    for (name, says) in LARGE {
+        found.is(name, trial.says(name, says).await.is_some());
+    }
+    let _others = defmt::unwrap!(arena.block(layout(HOME + AREA)));
+    let free = arena.free();
+    found.note("bytes of the arena for a script and its engine", free as u32);
     for (name, says) in SAYS {
-        let came = trial.runs(name, 60_000).await;
-        let is_done = came.ending == Ending::Done && !came.wrong;
-        found.is(name, is_done && trial.printed().await.as_str() == *says);
+        let opened = trial.says(name, says).await;
+        found.is(name, opened.is_some());
         if *name == "pins.js" {
-            found.check("files of code for 1000 reads of a pin", came.opened, 3);
+            found.check("files of code for 1000 reads of a pin", opened.unwrap_or(0), 3);
         }
         found.check("bytes free after it", arena.free() as u32, free as u32);
     }
@@ -225,17 +228,12 @@ async fn all(arena: &'static Arena, desk: &'static Desk) {
 /// Says how much memory each script has, beside all that it asked for.
 async fn waits(trial: &mut Trial, arena: &'static Arena, found: &mut Findings) {
     for name in WAITS {
+        let before = arena.look(|shelf: &Shelves| shelf.taken().len());
         let came = trial.runs(name, 500).await;
-        if came.ending == Ending::Stopped && !came.wrong {
-            // The place of the halves is the largest thing there, and the script comes next.
-            let sizes = |shelf: &Shelves| {
-                let largest = shelf.taken().iter().map(ExactSizeIterator::len).max()?;
-                shelf.taken().iter().map(ExactSizeIterator::len).filter(|size| *size < largest).max()
-            };
-            found.note(name, arena.look(sizes).unwrap_or(0) as u32);
-        } else {
-            found.note(name, 0);
-        }
+        // What is taken first is the block of the script.
+        let block = arena.look(|shelf: &Shelves| shelf.taken().get(before).map_or(0, ExactSizeIterator::len));
+        let is_there = came.ending == Ending::Stopped && !came.wrong;
+        found.note(name, if is_there { block as u32 } else { 0 });
         trial.ends().await;
     }
 }
@@ -244,12 +242,13 @@ impl Trial {
     /// Does this, for as many milliseconds at most.
     async fn does(&mut self, work: Work, most: u64) -> Ending {
         let Self { engine, stack, console, images, desk, told, .. } = self;
-        let (stop, mut pins, mut codes) = (Stop::new(), Steps::default(), oxiflipper_subghz::Engine::default());
+        let (stop, mut pins) = (Stop::new(), Steps::default());
         let does = stack.run(|here| {
             let mut ports = Ports {
                 files: Files::new(*desk),
                 images,
                 clock: &Ticking,
+                paths: PATHS,
                 battery: &Full,
                 random: &Dice,
                 person: &Nobody,
@@ -257,14 +256,9 @@ impl Trial {
                 language: Language::English,
                 console,
                 here: Stand::new(here, &stop),
-                drivers: Drivers {
-                    permit: Some(&Yes),
-                    pins: Some(&mut pins),
-                    codes: Some(&mut codes),
-                    ..Drivers::default()
-                },
+                drivers: Drivers { permit: Some(&Yes), pins: Some(&mut pins), ..Drivers::default() },
             };
-            engine.work(work, &mut ports, &|| None, &Tell::new(&*told))
+            engine.work(&work, &mut ports, &|| None, &Tell::new(&*told))
         });
         let mut does = pin!(does);
         match select(&mut does, Timer::after_millis(most)).await {
@@ -286,6 +280,15 @@ impl Trial {
             defmt::warn!("{=str}: line {=u32}", name, wrong.line);
         }
         Came { ending, wrong: wrong.is_some(), opened: OPENED.lock(|opened| opened.get()) }
+    }
+
+    /// How many files with code it took, if it came to its end and printed this.
+    async fn says(&mut self, name: &str, says: &str) -> Option<u32> {
+        let came = self.runs(name, 60_000).await;
+        let is_done = came.ending == Ending::Done && !came.wrong && self.printed().await.as_str() == says;
+        // One that did not get there would still have the engine.
+        self.ends().await;
+        is_done.then_some(came.opened)
     }
 
     fn next(&mut self, name: &str) -> Work {
@@ -328,6 +331,7 @@ fn layout(size: usize) -> core::alloc::Layout {
 }
 
 /// Memory that never goes back, as whoever starts the jobs has it.
+#[allow(clippy::mut_from_ref, reason = "each call takes a block of its own")]
 fn lasting<T>(arena: &'static Arena, make: impl FnOnce() -> T) -> &'static mut T {
     let place = defmt::unwrap!(arena.block(core::alloc::Layout::new::<T>())).keep().cast::<MaybeUninit<T>>();
     // SAFETY: the block is as large as this and lies as it has to, and it never goes back.
@@ -385,11 +389,20 @@ const fn count() -> usize {
     count
 }
 
+/// Nothing here asks for those that are left out.
 const fn is_of_engine(name: &str) -> bool {
-    matches!(
-        name.as_bytes(),
-        [b's', b'c', b'r', b'i', b'p', b't', b'_', ..] | [.., b'.', b'j', b's', b'.', b'm', b'o', b'd']
-    )
+    match name.as_bytes() {
+        b"script_blebeacon"
+        | b"script_i2c"
+        | b"script_notification"
+        | b"script_tests"
+        | b"script_badusb"
+        | b"script_usbdisk" => false,
+        name => matches!(
+            name,
+            [b's', b'c', b'r', b'i', b'p', b't', b'_', ..] | [.., b'.', b'j', b's', b'.', b'm', b'o', b'd']
+        ),
+    }
 }
 
 /// The code, which is there at once, however much of it is asked for.
@@ -400,8 +413,7 @@ struct Stored {
     at: usize,
 }
 
-static OPENED: embassy_sync::blocking_mutex::CriticalSectionMutex<Cell<u32>> =
-    embassy_sync::blocking_mutex::CriticalSectionMutex::new(Cell::new(0));
+static OPENED: CriticalSectionMutex<Cell<u32>> = CriticalSectionMutex::new(Cell::new(0));
 
 impl Shelf for InFlash {
     type File = Stored;
@@ -432,7 +444,7 @@ struct Sparse {
 }
 
 impl Sparse {
-    const MOST: usize = 72;
+    const MOST: usize = 52;
     /// 64 MB.
     const COUNT: u32 = 128 * 1024;
 
@@ -454,7 +466,11 @@ impl Sparse {
     }
 }
 
-impl Blocks for &mut Sparse {
+struct Shared(CriticalSectionMutex<RefCell<Sparse>>);
+
+static CARD: Shared = Shared(CriticalSectionMutex::new(RefCell::new(Sparse::new())));
+
+impl Blocks for &Shared {
     async fn start(&mut self) -> Result<(), Fault> {
         Ok(())
     }
@@ -465,20 +481,27 @@ impl Blocks for &mut Sparse {
 
     async fn read(&mut self, first: u32, into: &mut [OnCard]) -> Result<(), Fault> {
         for (number, place) in (first..).zip(into) {
-            let there = self.numbers.iter().position(|one| *one == Some(number));
-            *place = there.map_or([0; BLOCK], |at| self.blocks[at]);
+            self.0.lock(|card| {
+                let card = card.borrow();
+                let there = card.numbers.iter().position(|one| *one == Some(number));
+                *place = there.map_or([0; BLOCK], |at| card.blocks[at]);
+            });
         }
         Ok(())
     }
 
     async fn write(&mut self, first: u32, from: &[OnCard]) -> Result<(), Fault> {
-        (first..).zip(from).try_for_each(|(number, block)| self.write_one(number, block))
+        (first..)
+            .zip(from)
+            .try_for_each(|(number, block)| self.0.lock(|card| card.borrow_mut().write_one(number, block)))
     }
 
     async fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
-        for number in &mut self.numbers {
-            number.take_if(|number| (first..first + count).contains(number));
-        }
+        self.0.lock(|card| {
+            for number in &mut card.borrow_mut().numbers {
+                number.take_if(|number| (first..first + count).contains(number));
+            }
+        });
         Ok(())
     }
 }

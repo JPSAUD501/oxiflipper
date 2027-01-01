@@ -11,7 +11,7 @@ mod halves;
 
 use core::cell::Cell;
 
-use oxiflipper_area_scripts::engine::{Module, Which};
+use oxiflipper_area_scripts::engine::{Chore, Does, Folders, Module, Which, folders};
 use oxiflipper_script::{Curves, Natives};
 
 pub use halves::{Held, Opened, Reader, Runner};
@@ -37,9 +37,19 @@ pub enum Brings {
     Curves(Curves),
     /// What a script asks for with `require`.
     Device(Module),
+    /// What the module of the files has beside it, for the scripts that do more with them.
+    Folders(Folders),
+    /// What takes the place of a half until it is done.
+    Chore(Does),
 }
 
 impl Brings {
+    pub const FOLDERS: Self = Self::Folders(folders);
+
+    pub const fn chore(chore: Chore) -> Self {
+        Self::Chore(chore.code())
+    }
+
     /// What this one brings.
     pub const fn device(which: Which) -> Self {
         match Module::of(which) {

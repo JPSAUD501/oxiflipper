@@ -200,6 +200,12 @@ fn a_script_knows_its_own_path_and_whether_it_fits() {
 }
 
 #[test]
+fn a_promise_comes_after_the_last_line() {
+    let text = "Promise.resolve(2).then(function (two) { print(two + 1); return two; }).then(print);";
+    assert_eq!(outcome(&[(ON_CARD, text.as_bytes())]), ("3\n2".into(), None));
+}
+
+#[test]
 fn a_loop_without_an_end_can_be_paused_and_ended() {
     let room = room();
     let mut stage = Stage::new(room, &[(ON_CARD, b"let n = 0;\nwhile (true) { n++; }")]);

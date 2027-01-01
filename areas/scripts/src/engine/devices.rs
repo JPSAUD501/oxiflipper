@@ -21,10 +21,12 @@
 use core::task::{Context, Waker};
 
 use oxiflipper_ports::codes::{Cipher, Codes};
-use oxiflipper_ports::{Beacons, Keyboard, Limits, Permit, Pins, Radio, SerialEar, Stopped, Taken, Wires, disk};
+use oxiflipper_ports::{Beacons, Keyboard, Limits, Permit, Pins, Radio, SerialEar, Stand, Stopped, Taken, Wires, disk};
 use oxiflipper_script::{CallId, Class, ClassId, Classes, Curves, Fault, ScriptDoor, Value, Values};
 
+use super::chores::{Chore, Does};
 use super::life::{Reply, What, refuse};
+use super::machine::Extra;
 use super::{Ports, badusb, blebeacon, checks, gpio, host, i2c, serial, signals, storage, subghz, usbdisk};
 use crate::name_of;
 use crate::work::{Refusal, Use};
@@ -140,9 +142,6 @@ pub trait Device {
         ports: &mut Ports<'_>,
     ) -> Result<Reply, Fault>;
 
-    /// No script reaches the thing with this number any more, which is of a class that is owned.
-    fn gone(&mut self, _number: u32) {}
-
     /// Takes what came from outside, until there is no more, and wakes the one who asked when there is. Says whether
     /// something came.
     fn hears(&mut self, _cx: &mut Context<'_>, _ports: &mut Ports<'_>) -> bool {
@@ -167,6 +166,11 @@ pub trait Device {
     /// What the next part of the job takes, or nothing while it waits for something. There are no values in the middle of a
     /// step of the script.
     fn needs(&self, _job: &Job, _values: Option<&dyn Values>) -> Option<Needs> {
+        None
+    }
+
+    /// Code that the job needs next, and that is not in the module. [`Self::does`] goes on with what it came to.
+    fn chore(&self, _job: &Job) -> Option<Chore> {
         None
     }
 
@@ -221,13 +225,19 @@ pub struct Module {
 pub struct Kit {
     modules: [Option<Module>; Which::ALL.len()],
     pub curves: Option<Curves>,
+    pub folders: Option<storage::Folders>,
 }
 
 impl Kit {
-    pub const NONE: Self = Self { modules: [None; Which::ALL.len()], curves: None };
+    pub const NONE: Self = Self { modules: [None; Which::ALL.len()], curves: None, folders: None };
 
     pub fn put(&mut self, which: Which, module: Module) {
         self.modules[which as usize] = Some(module);
+    }
+
+    /// Its code goes, and what [`States`] has of it stays.
+    pub fn drop(&mut self, which: Which) {
+        self.modules[which as usize] = None;
     }
 
     fn get(&self, which: Which) -> Option<Module> {
@@ -240,6 +250,15 @@ impl Kit {
             // There is room for more.
             _ = classes.register(which.first(), self.get(which).map_or(&[], |module| module.classes));
         }
+    }
+}
+
+/// What a module remembers of one script.
+pub trait State: Default {
+    /// Has nothing of the script before.
+    #[inline(never)]
+    fn begin(&mut self) {
+        *self = Self::default();
     }
 }
 
@@ -260,8 +279,16 @@ macro_rules! devices {
         }
 
         /// What all of them remember of one script.
+        #[derive(Default)]
         pub struct States {
             $($(pub $field: $module::$device,)?)*
+        }
+
+        impl States {
+            /// Nothing of the script before. One after the other, because all of them are more than the stack has room for.
+            fn begin(&mut self) {
+                $($(self.$field.begin();)?)*
+            }
         }
 
         impl Module {
@@ -359,6 +386,7 @@ impl Which {
 }
 
 /// The devices of one script, as far as it does not matter which one it is.
+#[derive(Default)]
 pub struct Devices {
     states: States,
     job: Option<Job>,
@@ -369,21 +397,12 @@ pub struct Devices {
 }
 
 impl Devices {
-    /// For the script with this path.
-    pub fn new(path: &str) -> Self {
-        let states = States {
-            badusb: badusb::BadUsb::new(),
-            blebeacon: blebeacon::BleBeacon::new(),
-            gpio: gpio::Gpio::new(),
-            i2c: i2c::I2c::new(),
-            notification: signals::Signals::new(),
-            serial: serial::Serial::new(),
-            storage: storage::Storage::new(name_of(path)),
-            subghz: subghz::SubGhz::new(),
-            tests: checks::Checks,
-            usbdisk: usbdisk::UsbDisk::new(),
-        };
-        Self { states, job: None, asked: None, wanted: 0 }
+    /// Another script has them: the one with this path.
+    pub fn begin(&mut self, path: &str) {
+        let Self { states, job, asked, wanted } = self;
+        states.begin();
+        states.storage.is_of(name_of(path));
+        (*job, *asked, *wanted) = (None, None, 0);
     }
 
     /// The next one that the script has and whose code is not here.
@@ -391,9 +410,24 @@ impl Devices {
         Which::ALL.iter().copied().find(|one| self.wanted & one.bit() != 0 && kit.get(*one).is_none())
     }
 
+    /// The same, without the one that the script can do without until the [`folders`](storage::folders) are done.
+    pub fn needs_now(&self, kit: &Kit) -> Option<Which> {
+        self.lacks(kit).filter(|which| *which != Which::Storage || kit.folders.is_none() || !self.is_of_folders())
+    }
+
+    /// Files are open, and the code that lets go of them is not here.
+    pub fn has_files_without(&self, kit: &Kit) -> bool {
+        kit.get(Which::Storage).is_none() && self.states.storage.has_to_end()
+    }
+
     /// Whether there is something to end on the card, for which the code has to be there.
     pub fn has_to_end(&self) -> bool {
         self.job.is_some() || self.states.storage.has_to_end()
+    }
+
+    /// Whether a call waits for one of them.
+    pub const fn is_busy(&self) -> bool {
+        self.job.is_some()
     }
 
     fn get(&mut self, which: Which, kit: &Kit) -> Result<&mut dyn Device, Fault> {
@@ -443,10 +477,9 @@ impl Devices {
         reply
     }
 
-    pub fn gone(&mut self, which: Which, number: u32, kit: &Kit) {
-        if let Ok(device) = self.get(which, kit) {
-            device.gone(number);
-        }
+    /// No script reaches the file with this number any more, which is the only thing here that is owned.
+    pub fn gone(&mut self, number: u32) {
+        self.states.storage.gone(number);
     }
 
     /// The script does not wait for this call any more.
@@ -502,18 +535,52 @@ impl Devices {
 
     /// The one that has a job, when that can go on.
     pub fn needs(&mut self, kit: &Kit, values: Option<&dyn Values>) -> Option<(Which, Needs)> {
+        if let (Some(Job::Storage(errand)), None) = (&self.job, kit.get(Which::Storage)) {
+            return Some((Which::Storage, errand.needs(values)));
+        }
         self.each(kit, |which, device, job| Some((which, device.needs(job?, values)?)))
+    }
+
+    /// The code that the job needs next, when that is not here.
+    pub fn needs_code(&mut self, kit: &Kit) -> Option<Extra> {
+        if kit.folders.is_none() && self.is_of_folders() {
+            return Some(Extra::Folders);
+        }
+        if let (Some(which), Some(_)) = (self.needs_now(kit), &self.job) {
+            return Some(Extra::Device(which));
+        }
+        self.each(kit, |_, device, job| device.chore(job?)).map(Extra::Chore)
+    }
+
+    fn is_of_folders(&self) -> bool {
+        matches!(&self.job, Some(Job::Storage(errand)) if errand.is_of_folders())
+    }
+
+    /// Does that with the code for it.
+    pub fn does_chore(&mut self, does: Does, ports: &mut Ports<'_>, here: Stand<'_>) -> Result<(), Stopped> {
+        self.job.as_mut().map_or(Ok(()), |job| does(&mut self.states, job, ports, here))
     }
 
     /// Does a part of what this one has to do.
     pub fn does(&mut self, which: Which, script: &mut dyn ScriptDoor, kit: &Kit, ports: &mut Ports<'_>) {
-        let Some(module) = kit.get(which) else { return };
-        let device = (module.of)(&mut self.states);
-        if device.has_left() {
+        if let Ok(device) = self.get(which, kit)
+            && device.has_left()
+        {
             return device.tidies(ports);
         }
-        let (Some(values), Some(job)) = (script.values(), &mut self.job) else { return };
-        let answer = match device.does(values, job, ports) {
+        let Some(values) = script.values() else { return };
+        let mut done = Ok(());
+        if let (Some(folders), true) = (kit.folders, self.is_of_folders()) {
+            done = self.job.as_mut().map_or(Ok(()), |job| folders(&mut self.states, values, job, ports));
+            if done.is_ok() && (self.is_of_folders() || self.needs_code(kit).is_some()) {
+                return;
+            }
+        }
+        let Some(job) = &mut self.job else { return };
+        let module = kit.get(which);
+        let answer = match done
+            .and_then(|()| module.map_or(Ok(None), |module| (module.of)(&mut self.states).does(values, job, ports)))
+        {
             Ok(None) | Err(Halt::Stopped) => return,
             Ok(Some(value)) => Ok(value),
             Err(Halt::Fault(fault)) => Err(fault),

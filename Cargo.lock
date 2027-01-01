@@ -3346,6 +3346,7 @@ dependencies = [
  "oxiflipper-area-nfc",
  "oxiflipper-area-pins",
  "oxiflipper-area-rfid",
+ "oxiflipper-area-scripts",
  "oxiflipper-area-subghz",
  "oxiflipper-area-update",
  "oxiflipper-badusb",
@@ -3422,6 +3423,20 @@ dependencies = [
  "oxiflipper-area-scripts",
  "oxiflipper-modules",
  "oxiflipper-script",
+]
+
+[[package]]
+name = "oxiflipper-firmware-scripts"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-scripts",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-ui",
 ]
 
 [[package]]

@@ -7,7 +7,7 @@ use oxiflipper_ports::{LastingYes, Silent};
 use oxiflipper_script::{Bytes, Fault, Value, Values};
 
 use super::Ports;
-use super::devices::{Called, Device, Job, Which};
+use super::devices::{Called, Device, Job, State, Which};
 use super::life::Reply;
 use super::things::things;
 use crate::work::Refusal;
@@ -48,6 +48,7 @@ struct Config {
     power: Power,
 }
 
+#[derive(Default)]
 pub struct BleBeacon {
     config: Option<Config>,
     data: [u8; LONGEST],
@@ -58,6 +59,8 @@ pub struct BleBeacon {
     /// In this job, and not in one before a pause.
     is_sending: bool,
 }
+
+impl State for BleBeacon {}
 
 impl Device for BleBeacon {
     fn module(&mut self, _: &mut dyn Values) -> Result<Value, Fault> {
@@ -120,10 +123,6 @@ impl Device for BleBeacon {
 }
 
 impl BleBeacon {
-    pub const fn new() -> Self {
-        Self { config: None, data: [0; LONGEST], length: 0, is_on: false, is_kept: false, is_sending: false }
-    }
-
     fn send(&mut self, ports: &mut Ports<'_>) -> Result<(), Fault> {
         let Some(Config { address, pace, power }) = self.config else { return Err(Refusal::NotSetUp.fault()) };
         let data = self.data.get(..self.length).unwrap_or_default();

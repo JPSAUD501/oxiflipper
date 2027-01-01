@@ -14,7 +14,7 @@ use core::{
 };
 
 use cortex_m::{asm, peripheral::MPU};
-use oxiflipper_ports::{Here, Stopped};
+use oxiflipper_ports::{Answer, Ask, Card, Folder, Here, Missed, Stand, Stop, Stopped, ask};
 
 /// What was never used still has this in it.
 const PAINT: u32 = 0xcccc_cccc;
@@ -30,6 +30,15 @@ impl<const WORDS: usize> Stack<WORDS> {
     pub const fn new() -> Self {
         const { assert!(WORDS.is_multiple_of(8), "a stack ends at a multiple of eight bytes") };
         Self { guard: [PAINT; 8], words: UnsafeCell::new([PAINT; WORDS]) }
+    }
+
+    /// Makes one in memory that somebody else has. One that is made elsewhere first would take as much of the stack that runs.
+    pub fn place(memory: &mut [u8]) -> Option<&mut Self> {
+        // SAFETY: a stack is only words, and any bytes are some. All of them are written here anyway.
+        let stack = unsafe { memory.align_to_mut::<Self>() }.1.first_mut()?;
+        stack.guard.fill(PAINT);
+        stack.words.get_mut().fill(PAINT);
+        Some(stack)
     }
 
     /// How many bytes of it were never used.
@@ -83,6 +92,10 @@ impl Here for Place {
             // SAFETY: only the work has this, so its stack is the one that runs, and the other one waits in `go`.
             unsafe { change(self.other.as_ptr()) };
         }
+    }
+
+    fn ask(&self, stop: &Stop, card: &dyn Card, asked: Ask<'_>, folder: Option<Folder>) -> Result<Answer, Missed> {
+        ask(Stand::new(self, stop), card, asked, folder)
     }
 }
 

@@ -10,13 +10,17 @@ use core::future::Future;
 use core::pin::pin;
 use core::task::{Context, Poll};
 
-use crate::{Stop, Stopped};
+use crate::{Answer, Ask, Card, Folder, Missed, Stop, Stopped};
 
 /// A stack that can be left in the middle of a function, and gone on with later.
 pub trait Here {
     /// Stands still until this is ready, and lets the other tasks run meanwhile. It fails when whoever wanted the work went
     /// away: then everything that is asked for after that fails at once too, and the functions come to their end.
     fn stand(&self, poll: &mut dyn FnMut(&mut Context<'_>) -> Poll<()>) -> Result<(), Stopped>;
+
+    /// Asks the card from here, with [`plain::ask`](crate::ask). What stands here can be code that was loaded, and so it
+    /// does not bring that along.
+    fn ask(&self, stop: &Stop, card: &dyn Card, ask: Ask<'_>, folder: Option<Folder>) -> Result<Answer, Missed>;
 }
 
 /// Where a job stands, and what tells it to stop.
@@ -55,6 +59,10 @@ impl<'s> Stand<'s> {
         let (mut future, mut done) = (pin!(future), None);
         self.here.stand(&mut |cx| future.as_mut().poll(cx).map(|one| done = Some(one)))?;
         done.ok_or(Stopped)
+    }
+
+    pub(crate) fn ask(self, card: &dyn Card, ask: Ask<'_>, folder: Option<Folder>) -> Result<Answer, Missed> {
+        self.here.ask(self.stop, card, ask, folder)
     }
 
     /// Lets the others have a turn.

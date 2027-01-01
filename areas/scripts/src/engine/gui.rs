@@ -16,6 +16,7 @@ use super::question;
 use super::texts::cut;
 use crate::work::{Act, BYTES, ListOf, ListRow, Press, Refusal, Screen, Shows, Side, Small};
 
+#[derive(Default)]
 pub struct Gui {
     views: [Option<View>; 32],
     /// How many there were.
@@ -113,20 +114,6 @@ impl Child {
 }
 
 impl Gui {
-    pub const fn new() -> Self {
-        Self {
-            views: [const { None }; 32],
-            made: 0,
-            pictures: [const { None }; 16],
-            dispatcher: None,
-            current: None,
-            is_behind: false,
-            changes: 0,
-            due: None,
-            is_held: false,
-        }
-    }
-
     pub fn current(&self) -> Option<u8> {
         self.current.as_ref().map(|current| current.0)
     }

@@ -14,9 +14,9 @@ use oxiflipper_ports::{Me, Missed, NotReady, Stopped, Taken};
 use oxiflipper_script::{Choice, Fault, Object, OneOf, Text, Value, Values};
 
 use super::Ports;
-use super::devices::{Called, Device, Halt, Job, Needs, Which, given, taken};
+use super::devices::{Called, Device, Halt, Job, Needs, State, Which, given, taken};
 use super::life::{Reply, refuse};
-use super::paths::{On, Where};
+use super::paths::{On, Paths, Where};
 use super::things::things;
 use crate::work::Refusal;
 
@@ -120,6 +120,7 @@ enum Types {
     Media(Media),
 }
 
+#[derive(Default)]
 pub struct BadUsb {
     /// The keyboard that the script is.
     me: Option<Me>,
@@ -130,6 +131,8 @@ pub struct BadUsb {
     is_open: bool,
     now: u64,
 }
+
+impl State for BadUsb {}
 
 impl Device for BadUsb {
     fn module(&mut self, _: &mut dyn Values) -> Result<Value, Fault> {
@@ -146,10 +149,7 @@ impl Device for BadUsb {
         let does = find(called.class, called.item).ok_or(Refusal::Later.fault())?;
         let types = match (does, self.me) {
             (Does::SetUp, Some(_)) => return Err(Refusal::SetUp.fault()),
-            (Does::SetUp, None) => {
-                let (me, layout) = identity(values)?;
-                Types::SetUp(me, layout)
-            }
+            (Does::SetUp, None) => return sets_up(values, job, ports.paths),
             (_, None) => return Err(Refusal::NotSetUp.fault()),
             (Does::Quit, Some(_)) => {
                 self.rests(ports);
@@ -268,10 +268,6 @@ impl Device for BadUsb {
 }
 
 impl BadUsb {
-    pub fn new() -> Self {
-        Self { me: None, layout: None, held: Keyboard::default(), is_open: false, now: 0 }
-    }
-
     /// Is this keyboard from now on, or still.
     fn begin(&mut self, values: &mut dyn Values, ports: &mut Ports<'_>, me: &Me) -> Result<(), Fault> {
         if self.is_open {
@@ -409,8 +405,16 @@ impl BadUsb {
     }
 }
 
+/// What it says of itself is large, so it is not on the stack of everything else that the module does.
+#[inline(never)]
+fn sets_up(values: &mut dyn Values, job: &mut Option<Job>, paths: &dyn Paths) -> Result<Reply, Fault> {
+    let (me, layout) = identity(values, paths)?;
+    *job = Some(Job::BadUsb(Typing { does: Types::SetUp(me, layout), step: 0, next: 0 }));
+    Ok(Reply::Later)
+}
+
 /// Who the script wants to be, and the file of its layout.
-fn identity(values: &mut dyn Values) -> Result<(Me, Option<Where>), Fault> {
+fn identity(values: &mut dyn Values, paths: &dyn Paths) -> Result<(Me, Option<Where>), Fault> {
     let mut usb = UsbIdentity::default();
     let Some(settings) = values.argument::<Option<Object>>(0)? else { return Ok((Me::Cable(usb), None)) };
     for (name, number) in [("vid", &mut usb.vendor), ("pid", &mut usb.product)] {
@@ -424,14 +428,19 @@ fn identity(values: &mut dyn Values) -> Result<(Me, Option<Where>), Fault> {
         }
     }
     let layout = values.field::<Option<Text>>(settings, "layoutPath")?;
-    let layout = layout.map(|path| Where::new(values.text(path)).ok().filter(|place| !place.is_secret()));
-    let layout = layout.map(|place| place.ok_or_else(|| wrong(values, "layoutPath"))).transpose()?;
+    let mut place = None;
+    if let Some(path) = layout {
+        let place = place.insert(Where::NOWHERE);
+        if paths.set(place, values.text(path)).is_err() || paths.is_secret(place) {
+            return Err(wrong(values, "layoutPath"));
+        }
+    }
     let by: Option<OneOf<ByBluetooth>> = values.field(settings, "by")?;
     let me = match by {
         None => Me::Cable(usb),
         Some(_) => Me::Bluetooth { address: None, name: Name::EMPTY, pairing: Pairing::Open, remembers: true },
     };
-    Ok((me, layout))
+    Ok((me, place))
 }
 
 fn wrong(values: &mut dyn Values, name: &str) -> Fault {

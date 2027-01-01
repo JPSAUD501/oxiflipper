@@ -13,6 +13,7 @@ use oxiflipper_storage::{Error, File, Place};
 use oxiflipper_ui::Ending;
 
 use super::host::plain;
+use super::life::{Life, Source};
 use super::texts::{BACK, Long, part, tell_part};
 use crate::work::{Found, Listed, ROOM, Short, Sort, Use, Uses, Way};
 use crate::{Of, PROGRAMS, TYPES, is};
@@ -85,8 +86,38 @@ pub struct Says<'s> {
 }
 
 impl Says<'_> {
+    #[inline(never)]
     pub fn fact(self, found: Found) -> Result<(), Stopped> {
         self.here.end(self.tell.fact(found))
+    }
+
+    // A fact is large, and these are told by functions that much else is done from: it is not on the stack of those then.
+
+    /// This script is paused, so nothing else can be done.
+    #[inline(never)]
+    pub fn is_paused(self, life: &Life) -> Result<(), Stopped> {
+        let hears_back = life.is_listening(Source::Before);
+        self.fact(Found::Paused { path: life.path.clone(), hears_back })
+    }
+
+    #[inline(never)]
+    pub fn ends(self, line: u32, has_printed: bool) -> Result<(), Stopped> {
+        self.fact(Found::Ended { line, has_printed })
+    }
+
+    #[inline(never)]
+    pub fn hears_back(self) -> Result<(), Stopped> {
+        self.fact(Found::HearsBack)
+    }
+
+    #[inline(never)]
+    pub fn text(self, text: &str) -> Result<(), Stopped> {
+        self.fact(Found::Text(crate::work::Piece::of(text)))
+    }
+
+    #[inline(never)]
+    pub fn text_ends(self, from: u32, whole: u32) -> Result<(), Stopped> {
+        self.fact(Found::TextEnds { from, whole })
     }
 }
 

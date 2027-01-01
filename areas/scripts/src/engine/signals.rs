@@ -10,7 +10,7 @@ use oxiflipper_ports::{Person, Sign};
 use oxiflipper_script::{Choice, Fault, OneOf, Text, Value, Values};
 
 use super::Ports;
-use super::devices::{Called, Device, Job, Which};
+use super::devices::{Called, Device, Job, State, Which};
 use super::life::Reply;
 use super::things::things;
 use crate::work::Refusal;
@@ -106,6 +106,7 @@ impl Saying {
 }
 
 /// What a script asked for and was not given yet.
+#[derive(Default)]
 pub struct Signals {
     /// The oldest first, each with the time when it begins.
     waiting: [Option<(u64, Saying)>; Self::MOST + 1],
@@ -121,10 +122,6 @@ pub struct Signals {
 impl Signals {
     /// With more than these the script stands still, as in Momentum.
     const MOST: usize = 8;
-
-    pub const fn new() -> Self {
-        Self { waiting: [None; _], count: 0, ends: 0, display: None, has_said: false }
-    }
 
     fn say(&mut self, saying: Saying, person: &dyn Person) {
         self.has_said = true;
@@ -150,6 +147,8 @@ impl Signals {
         self.waiting[0].map(|(begins, _)| begins)
     }
 }
+
+impl State for Signals {}
 
 impl Device for Signals {
     fn module(&mut self, _: &mut dyn Values) -> Result<Value, Fault> {

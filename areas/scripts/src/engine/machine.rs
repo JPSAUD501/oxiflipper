@@ -12,7 +12,9 @@ use oxiflipper_script::{
     Classes, Code, File, FileDoor, JavaScript, Language, Loaded, Object, Part, Script, ScriptDoor, TypeScript, prepare,
 };
 
+use super::chores::{Chore, Does};
 use super::devices::{Kit, Module, Which};
+use super::storage::folders;
 
 /// The methods of a script that are files of their own. They come as code, which has to be of the same version as the
 /// engine, so it is the machine that has them.
@@ -31,6 +33,10 @@ pub enum Extra {
     Code(Code),
     /// The script asked for it with `require`.
     Device(Which),
+    /// What it does with `storage`, when that is more than to have files open.
+    Folders,
+    /// It only stays until it is done.
+    Chore(Chore),
 }
 
 impl Extra {
@@ -39,6 +45,18 @@ impl Extra {
         match self {
             Self::Code(code) => code.module(),
             Self::Device(which) => which.module(),
+            Self::Folders => "script_folders",
+            Self::Chore(chore) => chore.module(),
+        }
+    }
+
+    /// The code that it takes the place of when both are more than there is room for. A script with files needs one or the
+    /// other at a time, and the device has the next one there in a few hundredths of a second.
+    pub const fn in_place_of(self) -> Option<Self> {
+        match self {
+            Self::Folders => Some(Self::Device(Which::Storage)),
+            Self::Device(Which::Storage) => Some(Self::Folders),
+            _ => None,
         }
     }
 }
@@ -48,6 +66,9 @@ pub type Reads<'w> = &'w mut dyn FnMut(&mut dyn FileDoor);
 
 /// What is done with a script while the half that runs is there.
 pub type Runs<'w> = &'w mut dyn FnMut(&mut dyn ScriptDoor, &mut dyn Library, &Kit);
+
+/// What is done with the code of a chore.
+pub type Chores<'w> = &'w mut dyn FnMut(Does, Stand<'_>);
 
 /// The memory of one script, and the engine for it.
 ///
@@ -74,8 +95,12 @@ pub trait Machine {
     /// Has the half that runs, and takes the script up: see [`Script::resume`].
     fn run(&mut self, here: Stand<'_>, classes: &Classes, with: Runs<'_>) -> Result<(), ProblemCode>;
 
-    /// Loads this, and keeps it for as long as it has the script. [`ProblemCode::Full`] when there is no memory for it.
+    /// Loads this, and keeps it for as long as it has the script, or until [another one](Extra::in_place_of) needs its place.
+    /// [`ProblemCode::Full`] when there is no memory for it.
     fn bring(&mut self, here: Stand<'_>, extra: Extra) -> Result<(), ProblemCode>;
+
+    /// Has the code of a chore in the place of the halves for as long as `with` takes, and says where that stands.
+    fn does(&mut self, here: Stand<'_>, chore: Chore, with: Chores<'_>) -> Result<(), ProblemCode>;
 
     /// What it brought.
     fn kit(&self) -> &Kit;
@@ -174,7 +199,14 @@ impl<const BLOCK: usize, const SCRATCH: usize> Machine for AtHand<BLOCK, SCRATCH
             Extra::Code(Code::Tables) => self.loaded.tables = Loaded::ALL.tables,
             Extra::Code(Code::Seldom) => self.loaded.seldom = Loaded::ALL.seldom,
             Extra::Device(which) => self.kit.put(which, Module::of(which).ok_or(ProblemCode::NotFound)?),
+            Extra::Folders => self.kit.folders = Some(folders),
+            Extra::Chore(_) => return Err(ProblemCode::Failed),
         }
+        Ok(())
+    }
+
+    fn does(&mut self, here: Stand<'_>, chore: Chore, with: Chores<'_>) -> Result<(), ProblemCode> {
+        with(chore.code(), here);
         Ok(())
     }
 

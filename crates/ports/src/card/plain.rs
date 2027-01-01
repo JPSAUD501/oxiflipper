@@ -60,19 +60,12 @@ impl<'p> PlainFiles<'p> {
     }
 
     fn ask(&self, ask: Ask<'_>) -> Result<Answer, Missed> {
-        Ok(self.here.wait(wait(self.card, ask))??)
+        self.here.ask(self.card, ask, None)
     }
 
     /// The same once more with the folder of the area, when that is missing.
-    fn ask_in<'a>(&self, path: Path<'a>, ask: fn(Path<'a>) -> Ask<'a>) -> Result<Answer, Missed> {
-        match self.ask(ask(path)) {
-            Err(Missed::Card(Error::NotFound)) => {}
-            answer => return answer,
-        }
-        for folder in path.folder().way() {
-            self.ask(Ask::MakeFolder(Folder::itself(folder))).map(drop).or_else(but(Error::Exists))?;
-        }
-        self.ask(ask(path))
+    fn ask_in(&self, path: Path<'_>, ask: Ask<'_>) -> Result<Answer, Missed> {
+        self.here.ask(self.card, ask, Some(path.folder()))
     }
 
     fn file(answer: Answer) -> Result<File, Missed> {
@@ -84,7 +77,7 @@ impl<'p> PlainFiles<'p> {
     }
 
     pub fn create(&self, path: Path<'_>) -> Result<File, Missed> {
-        self.ask_in(path, Ask::Create).and_then(Self::file)
+        self.ask_in(path, Ask::Create(path)).and_then(Self::file)
     }
 
     pub fn stat(&self, path: Path<'_>) -> Result<Info, Missed> {
@@ -152,7 +145,7 @@ impl<'p> PlainFiles<'p> {
     }
 
     pub fn make_folder(&self, path: Path<'_>) -> Result<(), Missed> {
-        self.ask_in(path, Ask::MakeFolder).map(drop)
+        self.ask_in(path, Ask::MakeFolder(path)).map(drop)
     }
 
     pub fn delete(&self, path: Path<'_>) -> Result<(), Missed> {
@@ -176,7 +169,7 @@ impl<'p> PlainFiles<'p> {
         path: Path<'_>,
         fill: &mut dyn FnMut(&mut PlainSaving<'_>) -> Result<(), Missed>,
     ) -> Result<(), Missed> {
-        self.ask_in(path, Ask::Save)?;
+        self.ask_in(path, Ask::Save(path))?;
         // Whatever goes wrong, nobody waits for the rest of it.
         let done = fill(&mut PlainSaving { files: *self }).and_then(|()| self.ask(Ask::Finish).map(drop));
         if done.is_err() {
@@ -195,6 +188,22 @@ impl<'p> PlainFiles<'p> {
 
     pub fn space(&self) -> Result<Space, Missed> {
         if let Answer::Space(space) = self.ask(Ask::Space)? { Ok(space) } else { Err(MIXED_UP.into()) }
+    }
+}
+
+/// Asks the card, and waits there for the answer. When something is not found and this folder could be why, it is made, and
+/// then the same is asked once more.
+pub fn ask(here: Stand<'_>, card: &dyn Card, ask: Ask<'_>, folder: Option<Folder>) -> Result<Answer, Missed> {
+    let mut ask = ask;
+    let once = |ask: &mut Ask<'_>| -> Result<Answer, Missed> { Ok(here.wait(wait(card, ask))??) };
+    match (once(&mut ask), folder) {
+        (Err(Missed::Card(Error::NotFound)), Some(folder)) => {
+            for folder in folder.way() {
+                once(&mut Ask::MakeFolder(folder.itself())).map(drop).or_else(but(Error::Exists))?;
+            }
+            once(&mut ask)
+        }
+        (answer, _) => answer,
     }
 }
 

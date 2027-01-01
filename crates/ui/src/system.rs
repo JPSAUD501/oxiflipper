@@ -1958,6 +1958,11 @@ macro_rules! areas {
                 $crate::gate_of::<$Name, $M::Cases, false>($part.part)
             };
         })*
+        $(if const { !$M::LIBRARY.has(<$Name as $crate::Area>::CARD.name) && <$Name as $crate::Area>::RESIDENT.is_some() }
+            && $part.area == AreaLine::$Name as u8
+        {
+            return $crate::resident_gate_of::<$Name, $M::Cases>($part.part);
+        })*
     };
 
     // Does this for the area on this line, which is called `Area` in there.

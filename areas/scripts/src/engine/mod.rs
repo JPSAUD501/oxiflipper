@@ -23,13 +23,13 @@ use core::task::{Context, Poll};
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Frame, Line, Text};
-use oxiflipper_ports::{Battery, Clock, Files, Images, Missed, Person, PlainFiles, Random, Stand, Stopped};
+use oxiflipper_ports::{Battery, Clock, Files, Images, Missed, Person, PlainFiles, Random, Stand, Stop, Stopped};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_script::{Classes, Device, Event, Fault, FileDoor, Language, PAGE, Reading, ScriptDoor, Values};
 use oxiflipper_storage::File;
 use oxiflipper_ui::{CardTrouble, Ending};
 
-use crate::work::{Checked, DOTS, END, Found, ROOM, ROWS, Refusal, Run, Said, Short, Uses, Work, Wrong};
+use crate::work::{Checked, DOTS, END, Found, ROOM, ROWS, Refusal, Run, Short, Uses, Work};
 use away::Away;
 use card::{Halt, Says, on_card, problem};
 use devices::Kit;
@@ -41,6 +41,7 @@ mod badusb;
 mod blebeacon;
 mod card;
 mod checks;
+mod chores;
 mod console;
 mod devices;
 mod drawing;
@@ -62,9 +63,12 @@ mod things;
 mod usbdisk;
 
 pub(crate) use card::uses_of;
+pub use chores::{Chore, Does};
 pub use console::{Console, Say};
 pub use devices::{Drivers, Kit as Modules, Module, Which};
-pub use machine::{AtHand, Extra, Library, Machine, Reads, Runs, Shelf};
+pub use machine::{AtHand, Chores, Extra, Library, Machine, Reads, Runs, Shelf};
+pub use paths::{PATHS, Paths};
+pub use storage::{Folders, folders};
 
 /// What the jobs ask of the device.
 pub struct Ports<'p> {
@@ -72,6 +76,8 @@ pub struct Ports<'p> {
     /// Nobody else has it while a job of a script runs.
     pub images: &'p dyn Images,
     pub clock: &'p dyn Clock,
+    /// They are [`PATHS`].
+    pub paths: &'p dyn Paths,
     pub battery: &'p dyn Battery,
     pub random: &'p dyn Random,
     /// The light, the vibration and the speaker.
@@ -107,7 +113,9 @@ const PATIENCE: u64 = 300;
 pub struct Engine<'p, M> {
     machine: M,
     classes: Classes,
-    life: Option<Life>,
+    /// What it is of, when one is there. The place stays, because it is more than the stack has room for.
+    life: Life,
+    has_life: bool,
     /// Where the block of the script is while something else has its memory.
     away: Option<Away>,
     printed: Printed<'p>,
@@ -133,14 +141,22 @@ struct Seen {
     is_waiting: bool,
 }
 
+/// What the script is told to do.
+#[derive(Clone, Copy)]
+enum Goes<'g> {
+    Run(&'g Run),
+    /// To run this line, which may do that.
+    Line(&'g Line, Uses),
+}
+
 /// Why the script does not have the engine any more.
-#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the reason in")]
 enum Came {
     /// Something has to be read.
     Wants,
     /// It ran the line that was typed.
     Line,
-    Over(Option<Wrong>),
+    /// It is over, and this says whether something was wrong.
+    Over(bool),
 }
 
 /// What the area asks for in the meantime: see [`Changes`](oxiflipper_app::Changes).
@@ -153,16 +169,17 @@ struct Turn<'t, 'b, 'p> {
     ports: &'t mut Ports<'p>,
     says: Says<'t>,
     changes: Changes<'t>,
-    run: Run,
     /// A line of "Try code" that it did not run yet.
-    line: Option<Line>,
-    heard: u32,
+    line: Option<&'t Line>,
+    /// How much of what the person did in this turn was heard.
+    heard: &'t mut u32,
     seen: Seen,
     /// When the job began, by the clock of the device and by that of the script.
     began: u64,
     before: u64,
 }
 
+// A work that is large on the stack has its own function, so that the others do not have that on theirs.
 impl<'p, M: Machine> Engine<'p, M> {
     /// The last that a script printed is in `printed`, as much as there is room for. Its own memory comes from the machine,
     /// and chance and the time of day from the device.
@@ -172,7 +189,8 @@ impl<'p, M: Machine> Engine<'p, M> {
         Self {
             machine,
             classes,
-            life: None,
+            life: Life::default(),
+            has_life: false,
             away: None,
             printed: Printed::new(printed),
             turn: 0,
@@ -200,9 +218,10 @@ impl<'p, M: Machine> Engine<'p, M> {
 
     /// Does one work. `changes` gives the other values that it has in the meantime: see
     /// [`Changes`](oxiflipper_app::Changes).
+    #[inline(never)]
     pub fn work(
         &mut self,
-        work: Work,
+        work: &Work,
         ports: &mut Ports<'_>,
         changes: &dyn Fn() -> Option<Work>,
         tell: &Tell<'_, Found>,
@@ -213,38 +232,25 @@ impl<'p, M: Machine> Engine<'p, M> {
 
     fn does(
         &mut self,
-        work: Work,
+        work: &Work,
         ports: &mut Ports<'_>,
         changes: Changes<'_>,
         says: Says<'_>,
     ) -> Result<Ending, Halt> {
         match work {
-            Work::List { folder, last } => self.list(&folder, last.as_str(), ports.card(), says)?,
-            Work::Read { path, from } => self.read(path.as_str(), from, ports.card(), says)?,
-            Work::Find { path, line } => {
-                let files = ports.card();
-                let mut file = files.open(on_card(path.as_str())?)?;
-                let at = card::line_at(files, &mut file, line)?;
-                says.fact(Found::LineAt(at))?;
-                card::read(files, &mut file, at.saturating_sub(ROOM as u32 / 2), says)?;
-            }
+            Work::List { folder, last } => self.list(folder, last.as_str(), ports.card(), says)?,
+            Work::Read { path, from } => self.read(path.as_str(), *from, ports.card(), says)?,
+            Work::Find { path, line } => find(path.as_str(), *line, ports.card(), says)?,
             Work::Printed { from } => {
-                tell_part(says, &self.printed, part(&self.printed, from), self.printed.count())?;
+                tell_part(says, &self.printed, part(&self.printed, *from), self.printed.count())?;
             }
-            Work::Copy { path } => {
-                let copied = card::copy(ports.card(), path.as_str())?;
-                says.fact(Found::Copied(copied))?;
-            }
-            Work::Paths { folder, from } => {
-                let mut listed = card::paths(ports.card(), folder.as_str(), from)?;
-                listed.paused = self.paused().and_then(|life| Text::whole(life.path.as_str())).unwrap_or_default();
-                says.fact(Found::Listed(listed))?;
-            }
+            Work::Copy { path } => copies(path.as_str(), ports.card(), says)?,
+            Work::Paths { folder, from } => self.paths(folder.as_str(), *from, ports.card(), says)?,
             Work::Check { path } => self.check(path, ports, says)?,
             Work::End => {
                 if let Some(line) = self.paused().map(|life| life.stands) {
                     self.end(false, ports);
-                    says.fact(Found::Ended { line, has_printed: self.printed.count() > 0 })?;
+                    says.ends(line, self.printed.count() > 0)?;
                 }
             }
             Work::Run(run) => {
@@ -255,7 +261,7 @@ impl<'p, M: Machine> Engine<'p, M> {
                 done?;
             }
             Work::Try { line, uses, .. } => {
-                let done = self.try_line(line, uses, ports, says);
+                let done = self.try_line(line, *uses, ports, says);
                 self.rests(ports);
                 done?;
             }
@@ -270,25 +276,28 @@ impl<'p, M: Machine> Engine<'p, M> {
 
     /// What has the engine, and is not over.
     fn there(&self) -> Option<&Life> {
-        self.life.as_ref().filter(|life| life.has_failed.is_none())
+        Some(&self.life).filter(|life| self.has_life && life.has_failed.is_none())
     }
 
     /// What the job had besides the script is free for others.
     fn rests(&mut self, ports: &mut Ports<'_>) {
-        if let Some(life) = &mut self.life {
-            life.devices.rests(self.machine.kit(), ports);
+        if self.has_life {
+            if self.life.devices.has_files_without(self.machine.kit()) {
+                _ = self.machine.bring(ports.here.with(&Stop::new()), Extra::Device(Which::Storage));
+            }
+            self.life.devices.rests(self.machine.kit(), ports);
         }
     }
 
     /// Lets go of the script, whatever it was doing, and ends what it began with the device.
     fn end(&mut self, has_failed: bool, ports: &mut Ports<'_>) {
-        if self.life.as_ref().is_some_and(|life| life.devices.has_to_end()) {
+        if self.has_life && self.life.devices.has_to_end() {
             // What does that went with the memory of the script. Without the card there is nothing to end either.
             _ = self.comes_back(ports).and_then(|()| self.brings(ports.here));
         }
-        if let Some(mut life) = self.life.take() {
-            life.devices.rests(self.machine.kit(), ports);
-            life.devices.ends(has_failed, self.machine.kit(), ports);
+        if core::mem::take(&mut self.has_life) {
+            self.life.devices.rests(self.machine.kit(), ports);
+            self.life.devices.ends(has_failed, self.machine.kit(), ports);
         }
         self.machine.free();
         if let Some(away) = self.away.take() {
@@ -297,19 +306,19 @@ impl<'p, M: Machine> Engine<'p, M> {
     }
 
     /// Another script in the place of the one that was there.
-    fn begin(&mut self, path: Line, said: Uses, ports: &mut Ports<'_>) -> Result<(), Halt> {
+    fn begin(&mut self, path: &str, said: Uses, ports: &mut Ports<'_>) -> Result<(), Halt> {
         self.end(false, ports);
         self.printed.clear();
-        let life = Life::new(path, said);
-        self.machine.begin(ports.here, life.language())?;
-        self.life = Some(life);
+        self.life.begin(path, said);
+        self.machine.begin(ports.here, self.life.language())?;
+        self.has_life = true;
         Ok(())
     }
 
     /// Takes the memory of the script again, if something else had it.
     fn comes_back(&mut self, ports: &mut Ports<'_>) -> Result<(), Halt> {
-        if let (Some(away), Some(life)) = (&self.away, &self.life) {
-            away.bring(&mut self.machine, life.language(), ports.card())?;
+        if let (Some(away), true) = (&self.away, self.has_life) {
+            away.bring(&mut self.machine, self.life.language(), ports.card())?;
         }
         if let Some(away) = self.away.take() {
             away.forget(ports.card());
@@ -319,13 +328,14 @@ impl<'p, M: Machine> Engine<'p, M> {
 
     /// Loads the modules that the script has, as far as they are not there.
     fn brings(&mut self, here: Stand<'_>) -> Result<(), Halt> {
-        let Self { machine, life: Some(life), .. } = self else { return Ok(()) };
+        let Self { machine, life, has_life: true, .. } = self else { return Ok(()) };
         while let Some(which) = life.devices.lacks(machine.kit()) {
             machine.bring(here, Extra::Device(which))?;
         }
         Ok(())
     }
 
+    #[inline(never)]
     fn list(&self, folder: &crate::work::Way, last: &str, files: PlainFiles<'_>, says: Says<'_>) -> Result<(), Halt> {
         let mut first = None;
         if let Some(life) = self.paused().filter(|_| folder.as_str().is_empty()) {
@@ -339,9 +349,17 @@ impl<'p, M: Machine> Engine<'p, M> {
         card::list(files, folder, first.as_ref().map_or("", |first| first.0.as_str()), says)
     }
 
+    #[inline(never)]
+    fn paths(&self, folder: &str, from: u32, files: PlainFiles<'_>, says: Says<'_>) -> Result<(), Halt> {
+        let mut listed = card::paths(files, folder, from)?;
+        listed.paused = self.paused().and_then(|life| Text::whole(life.path.as_str())).unwrap_or_default();
+        Ok(says.fact(Found::Listed(listed))?)
+    }
+
+    #[inline(never)]
     fn read(&self, path: &str, from: u32, files: PlainFiles<'_>, says: Says<'_>) -> Result<(), Halt> {
         if let Some(life) = self.paused() {
-            return Ok(says.fact(life.is_paused())?);
+            return Ok(says.is_paused(life)?);
         }
         let mut file = files.open(on_card(path)?)?;
         if from == 0 {
@@ -353,17 +371,18 @@ impl<'p, M: Machine> Engine<'p, M> {
     }
 
     /// Says what a script does and reads it as code, and runs nothing of it.
-    fn check(&mut self, path: Line, ports: &mut Ports<'_>, says: Says<'_>) -> Result<(), Halt> {
+    #[inline(never)]
+    fn check(&mut self, path: &Line, ports: &mut Ports<'_>, says: Says<'_>) -> Result<(), Halt> {
         let here = ports.here;
         let files = ports.card();
         let uses = card::uses(files, &mut files.open(on_card(path.as_str())?)?)?;
-        let paused = self.paused().map(|life| life.path == path);
+        let paused = self.paused().map(|life| life.path == *path);
         let (is_paused, is_read) = (paused == Some(true), paused.is_none());
         let mut checked = Checked { uses, is_paused, is_read, line: 0, about: Short::default() };
         if is_read {
             // The lines of "Try code" that were there go.
-            self.begin(path, uses, ports)?;
-            let Self { machine, classes, life: Some(life), .. } = self else { return Ok(()) };
+            self.begin(path.as_str(), uses, ports)?;
+            let Self { machine, classes, life, has_life: true, .. } = self else { return Ok(()) };
             let mut look = |script: &mut dyn ScriptDoor, _: &mut dyn Library, _: &Kit| {
                 // What is wrong with a file comes when it is started. Whatever else it does then goes no further than
                 // its own memory, because nobody answers its calls.
@@ -381,50 +400,49 @@ impl<'p, M: Machine> Engine<'p, M> {
         Ok(says.fact(Found::Checked(checked))?)
     }
 
-    fn run(&mut self, run: Run, ports: &mut Ports<'_>, changes: Changes<'_>, says: Says<'_>) -> Result<(), Halt> {
+    #[inline(never)]
+    fn run(&mut self, run: &Run, ports: &mut Ports<'_>, changes: Changes<'_>, says: Says<'_>) -> Result<(), Halt> {
         // The same turn again is the same run, which something came in between of.
         let is_another = run.is_new && run.turn != self.turn;
         if let Some(life) = self.paused().filter(|life| is_another || life.path != run.path) {
-            return Ok(says.fact(life.is_paused())?);
+            return Ok(says.is_paused(life)?);
         }
         if self.paused().is_none() {
             if !run.is_new {
                 return Err(ProblemCode::NotFound.into());
             }
-            self.begin(run.path.clone(), run.uses, ports)?;
+            self.begin(run.path.as_str(), run.uses, ports)?;
         }
         if run.turn != self.turn {
             (self.turn, self.heard) = (run.turn, 0);
         }
-        self.goes_on(run, None, ports, changes, says)
+        self.goes_on(Goes::Run(run), ports, changes, says)
     }
 
-    fn try_line(&mut self, line: Line, uses: Uses, ports: &mut Ports<'_>, says: Says<'_>) -> Result<(), Halt> {
+    #[inline(never)]
+    fn try_line(&mut self, line: &Line, uses: Uses, ports: &mut Ports<'_>, says: Says<'_>) -> Result<(), Halt> {
         if let Some(life) = self.paused() {
-            return Ok(says.fact(life.is_paused())?);
+            return Ok(says.is_paused(life)?);
         }
         // One that was stopped while it was busy does not hear of another line.
         if self.there().is_none_or(|life| life.wait().is_none() && life.wants.is_none()) {
-            self.begin(Line::default(), uses, ports)?;
+            self.begin("", uses, ports)?;
         }
-        let run = Run {
-            path: Line::default(),
-            turn: self.turn,
-            is_new: false,
-            is_sure: true,
-            uses,
-            said: Said::default(),
-            typed: Line::default(),
-            look: END,
-        };
-        self.goes_on(run, Some(line), ports, &|| None, says)
+        self.goes_on(Goes::Line(line, uses), ports, &|| None, says)
+    }
+
+    /// Its page says more of this script the next time.
+    #[inline(never)]
+    fn learns(&mut self) {
+        if let Some(one) = self.life.unsaid {
+            self.learned = Some((self.life.path.clone(), self.life.said.with(one)));
+        }
     }
 
     /// Runs what is there until it ends or has to stop.
     fn goes_on(
         &mut self,
-        run: Run,
-        line: Option<Line>,
+        goes: Goes<'_>,
         ports: &mut Ports<'_>,
         changes: Changes<'_>,
         says: Says<'_>,
@@ -436,17 +454,24 @@ impl<'p, M: Machine> Engine<'p, M> {
             }
             return Err(halt);
         }
-        let Self { machine, classes, life: Some(life), printed, heard, .. } = self else {
+        let Self { machine, classes, life, has_life: true, printed, heard, .. } = self else {
             return Err(ProblemCode::Failed.into());
         };
         let began = ports.clock.now();
-        life.is_sure |= run.is_sure;
-        life.said = run.uses;
+        let (is_sure, uses, look, line) = match goes {
+            Goes::Run(run) => (run.is_sure, run.uses, run.look, None),
+            Goes::Line(line, uses) => (true, uses, END, Some(line)),
+        };
+        life.is_sure |= is_sure;
+        life.said = uses;
         if life.is_try && life.wants.is_none() {
             life.is_given_up = true;
         }
-        let (before, seen) = (life.time, Seen::new(run.look, began));
-        let mut turn = Turn { life, printed, ports, says, changes, run, line, heard: *heard, seen, began, before };
+        let (before, seen) = (life.time, Seen::new(look, began));
+        let mut turn = Turn { life, printed, ports, says, changes, line, heard, seen, began, before };
+        if let Goes::Run(run) = goes {
+            turn.hears_of(run);
+        }
         let over = loop {
             match turn.fetches(machine) {
                 // Nothing of it ran yet, so there is nothing to go on with.
@@ -471,26 +496,17 @@ impl<'p, M: Machine> Engine<'p, M> {
                 Came::Over(wrong) => break Some(wrong),
             }
         };
-        if turn.life.is_try {
-            tell_part(says, turn.printed, part(turn.printed, END), turn.printed.count())?;
-        }
-        let Some(wrong) = over else { return Ok(()) };
-        turn.waits_for_reader();
+        let Some(is_wrong) = over else {
+            return Ok(tell_part(says, turn.printed, part(turn.printed, END), turn.printed.count())?);
+        };
         let has_printed = turn.printed.count() > 0;
-        if let Some(one) = turn.life.unsaid {
-            self.learned = Some((turn.life.path.clone(), turn.life.said.with(one)));
+        self.learns();
+        self.end(is_wrong, ports);
+        if !is_wrong {
+            ports.console.is_done();
+            says.ends(0, has_printed)?;
         }
-        self.end(wrong.is_some(), ports);
-        Ok(match wrong {
-            Some(wrong) => {
-                ports.console.is_wrong(&wrong);
-                says.fact(Found::Wrong(wrong))
-            }
-            None => {
-                ports.console.is_done();
-                says.fact(Found::Ended { line: 0, has_printed })
-            }
-        }?)
+        Ok(())
     }
 }
 
@@ -499,8 +515,21 @@ impl Turn<'_, '_, '_> {
     fn fetches(&mut self, machine: &mut impl Machine) -> Result<(), Halt> {
         let (life, here) = (&mut *self.life, self.says.here);
         let brought = match life.wants {
+            Some(Wants::Extra(Extra::Chore(chore))) => {
+                // Its job is still there, so one that is stopped comes here again.
+                life.wants = None;
+                let mut done = Ok(());
+                let loaded = machine.does(here, chore, &mut |does, here| {
+                    done = life.devices.does_chore(does, self.ports, here);
+                });
+                done?;
+                if loaded.is_err_and(|code| CardTrouble::of(code).is_none()) {
+                    life.wants = Some(Wants::Extra(Extra::Chore(chore)));
+                }
+                Some(loaded)
+            }
             Some(Wants::Extra(extra)) => Some(machine.bring(here, extra)),
-            _ => life.devices.lacks(machine.kit()).map(|which| machine.bring(here, Extra::Device(which))),
+            _ => life.devices.needs_now(machine.kit()).map(|which| machine.bring(here, Extra::Device(which))),
         };
         match brought {
             Some(Ok(())) => {
@@ -509,8 +538,9 @@ impl Turn<'_, '_, '_> {
                 }
                 return self.fetches(machine);
             }
-            Some(Err(code)) if CardTrouble::of(code).is_some() => return Err(code.into()),
+            // It is the memory that is full.
             Some(Err(ProblemCode::Full)) => life.read = Read::NoRoom,
+            Some(Err(code)) if CardTrouble::of(code).is_some() => return Err(code.into()),
             Some(Err(_)) => (life.is_unopened, life.read) = (true, Read::Done),
             None if life.read == Read::Due => {
                 read_file(machine, life, self.ports, self.says)?;
@@ -529,8 +559,15 @@ impl Turn<'_, '_, '_> {
     /// Hears what the person did, and where they look.
     fn hears(&mut self) -> bool {
         let Some(Work::Run(next)) = (self.changes)() else { return false };
-        (self.seen.look, self.run) = (next.look, next);
+        self.hears_of(&next);
         true
+    }
+
+    fn hears_of(&mut self, run: &Run) {
+        self.seen.look = run.look;
+        for act in run.said.after(self.heard) {
+            self.life.hear(act, &run.typed);
+        }
     }
 
     /// Stands still while a command line reads what was printed.
@@ -570,12 +607,16 @@ impl Turn<'_, '_, '_> {
                 return Err(Halt::Stopped);
             }
             self.hears();
-            for act in self.run.said.after(&mut self.heard) {
-                self.life.hear(act, &self.run.typed);
-            }
             let step = self.life.step(script, &mut Reach { printed: self.printed, ports: self.ports, kit });
             match step {
-                Step::Over(wrong) => return Ok(Came::Over(wrong)),
+                Step::Over(why) => {
+                    // Nobody has to hear it for that.
+                    _ = match why {
+                        Some(why) => self.tells_wrong(script, why),
+                        None => self.tells_end(),
+                    };
+                    return Ok(Came::Over(why.is_some()));
+                }
                 Step::Wants if !self.takes(script, library)? => return Ok(Came::Wants),
                 Step::Line => match self.line.take() {
                     Some(line) => {
@@ -595,6 +636,10 @@ impl Turn<'_, '_, '_> {
                 Step::Device(_, true) if later.is_some() => None,
                 step => {
                     if let Step::Device(which, _) = step {
+                        if let Some(extra) = self.life.devices.needs_code(kit) {
+                            self.life.wants = Some(Wants::Extra(extra));
+                            return Ok(Came::Wants);
+                        }
                         self.life.devices.does(which, script, kit, self.ports);
                     }
                     here.breathe()?;
@@ -608,6 +653,7 @@ impl Turn<'_, '_, '_> {
     }
 
     /// Has what the script wants, if it does not have to be put down for that.
+    #[inline(never)]
     fn takes(&mut self, script: &mut dyn ScriptDoor, library: &mut dyn Library) -> Result<bool, Halt> {
         match self.life.wants.take() {
             Some(Wants::Picture(path, call)) => {
@@ -647,22 +693,35 @@ impl Turn<'_, '_, '_> {
         Ok(true)
     }
 
+    /// The last of what a line printed, and all of it for who reads along.
+    fn tells_end(&mut self) -> Result<(), Stopped> {
+        if self.life.is_try {
+            tell_part(self.says, self.printed, part(self.printed, END), self.printed.count())?;
+        }
+        self.waits_for_reader();
+        Ok(())
+    }
+
+    /// Why it stopped, while the script is still there to say so.
+    #[inline(never)]
+    fn tells_wrong(&mut self, script: &mut dyn ScriptDoor, why: Fault) -> Result<(), Stopped> {
+        self.tells_end()?;
+        let wrong = self.life.wrong(script, why, self.printed.count() > 0);
+        self.ports.console.is_wrong(&wrong);
+        self.says.fact(Found::Wrong(wrong))
+    }
+
     /// Tells what the area does not have yet, and gives the time from which on there is more.
     fn tells(&mut self, script: &mut dyn ScriptDoor, is_busy: bool) -> Result<Option<u64>, Stopped> {
         let Self { life, printed, says, seen, .. } = self;
         let now = self.ports.clock.now();
         if !seen.hears_back && life.is_listening(Source::Before) {
             seen.hears_back = true;
-            says.fact(Found::HearsBack)?;
+            says.hears_back()?;
         }
-        let asks = match life.wait() {
-            Some(Wait::File { folder, files }) => Some(Found::Picks { folder: folder.clone(), files: files.clone() }),
-            Some(Wait::Fits(fits)) => Some(Found::DoesNotFit(fits.clone())),
-            _ => None,
-        };
-        let was_waiting = core::mem::replace(&mut seen.is_waiting, asks.is_some());
-        if let Some(asks) = asks.filter(|_| !was_waiting) {
-            says.fact(asks)?;
+        let asks = matches!(life.wait(), Some(Wait::File { .. } | Wait::Fits(_)));
+        if !core::mem::replace(&mut seen.is_waiting, asks) && asks {
+            tell_question(life, *says)?;
         }
 
         let view = if life.is_try { None } else { life.gui.seen().map(|(at, view)| (at, view.sort)) };
@@ -684,14 +743,7 @@ impl Turn<'_, '_, '_> {
         let values: &dyn Values = values;
         (seen.changes, seen.printed, seen.at) = (Some(life.gui.changes), printed.count(), Some(now));
         if is_other && !life.is_try {
-            let shows = life.gui.shows(values);
-            // Another screen begins where that one does, and the area says it when it is somewhere else.
-            if seen.view.replace(shows.view).is_some_and(|view| view != shows.view) {
-                use crate::work::Screen;
-                let is_at_end = matches!(shows.what, Screen::Printed | Screen::Page { at_end: true, .. });
-                seen.look = if is_at_end { END } else { 0 };
-            }
-            says.fact(Found::Shows(shows))?;
+            tell_screen(life, values, seen, *says)?;
         }
         seen.told = Some(seen.look);
         use host::Sort;
@@ -704,20 +756,63 @@ impl Turn<'_, '_, '_> {
             Some((at, Sort::Submenu | Sort::Menu | Sort::Buttons | Sort::Values)) => {
                 let first = seen.look as usize;
                 for row in first..life.gui.count(values, at).min(first.saturating_add(ROWS)) {
-                    says.fact(Found::Row(row as u32, life.gui.row(values, at, row)))?;
+                    tell_row(life, values, (at, row), *says)?;
                 }
             }
-            Some((_, Sort::Widget | Sort::Panel)) if is_other => {
-                let mut frame = Frame::new();
-                let is_upright = life.gui.draw(values, &mut frame);
-                for at in (0..1024).step_by(DOTS) {
-                    says.fact(Found::Dots(at as u16, dots(&frame, is_upright, at)))?;
-                }
-            }
+            Some((_, Sort::Widget | Sort::Panel)) if is_other => tell_dots(life, values, *says)?,
             Some(_) => {}
         }
         Ok(None)
     }
+}
+
+// Each of these has what it tells on the stack, and none of them that of the others.
+
+#[inline(never)]
+fn tell_question(life: &Life, says: Says<'_>) -> Result<(), Stopped> {
+    match life.wait() {
+        Some(Wait::File { files }) => says.fact(Found::Picks { folder: life.folder.clone(), files: files.clone() }),
+        Some(Wait::Fits(fits)) => says.fact(Found::DoesNotFit(fits.clone())),
+        _ => Ok(()),
+    }
+}
+
+#[inline(never)]
+fn tell_screen(life: &Life, values: &dyn Values, seen: &mut Seen, says: Says<'_>) -> Result<(), Stopped> {
+    use crate::work::Screen;
+    let shows = life.gui.shows(values);
+    // Another screen begins where that one does, and the area says it when it is somewhere else.
+    if seen.view.replace(shows.view).is_some_and(|view| view != shows.view) {
+        let is_at_end = matches!(shows.what, Screen::Printed | Screen::Page { at_end: true, .. });
+        seen.look = if is_at_end { END } else { 0 };
+    }
+    says.fact(Found::Shows(shows))
+}
+
+#[inline(never)]
+fn tell_row(life: &Life, values: &dyn Values, (view, row): (u8, usize), says: Says<'_>) -> Result<(), Stopped> {
+    says.fact(Found::Row(row as u32, life.gui.row(values, view, row)))
+}
+
+#[inline(never)]
+fn tell_dots(life: &mut Life, values: &dyn Values, says: Says<'_>) -> Result<(), Stopped> {
+    let mut frame = Frame::new();
+    let is_upright = life.gui.draw(values, &mut frame);
+    (0..1024).step_by(DOTS).try_for_each(|at| says.fact(Found::Dots(at as u16, dots(&frame, is_upright, at))))
+}
+
+#[inline(never)]
+fn copies(path: &str, files: PlainFiles<'_>, says: Says<'_>) -> Result<(), Halt> {
+    Ok(says.fact(Found::Copied(card::copy(files, path)?))?)
+}
+
+/// Says where a line of a file is, and what is around it.
+#[inline(never)]
+fn find(path: &str, line: u32, files: PlainFiles<'_>, says: Says<'_>) -> Result<(), Halt> {
+    let mut file = files.open(on_card(path)?)?;
+    let at = card::line_at(files, &mut file, line)?;
+    says.fact(Found::LineAt(at))?;
+    card::read(files, &mut file, at.saturating_sub(ROOM as u32 / 2), says)
 }
 
 /// The dots from this byte on, eight in each, from the picture as it is seen. An upright one is half as wide.
@@ -735,10 +830,6 @@ fn dots(frame: &Frame, is_upright: bool, from: usize) -> [u8; DOTS] {
 }
 
 impl Life {
-    fn is_paused(&self) -> Found {
-        Found::Paused { path: self.path.clone(), hears_back: self.is_listening(Source::Before) }
-    }
-
     /// What its first file is written in, which says how large a reader it needs.
     fn language(&self) -> Language {
         // Who types a line can write the types of a value beside it.
@@ -784,18 +875,18 @@ impl Bytes<'_> {
 
 /// Reads the file that the script wants. A problem is one of the card itself, or of the script that the person runs. That
 /// any other file is not there, the script hears.
+#[inline(never)]
 fn read_file(machine: &mut impl Machine, life: &mut Life, ports: &mut Ports<'_>, says: Says<'_>) -> Result<(), Halt> {
     let here = says.here;
-    let mut names = None;
-    let mut path = Line::default();
-    if let Some(Wants::Script { path: file, names: own, .. }) = &life.wants {
-        (path, names) = (file.clone(), *own);
-    }
-    let mut bytes = if path.as_str().is_empty() {
+    let (path, names) = match &life.wants {
+        Some(Wants::Script { path, names, .. }) => (path.as_str(), *names),
+        _ => ("", None),
+    };
+    let mut bytes = if path.is_empty() {
         Bytes::Text(if matches!(life.wants, Some(Wants::Console)) { host::CONSOLE } else { life.line.as_str() })
     } else {
         let files = ports.files.at(here);
-        match on_card(path.as_str()).map_err(Missed::from).and_then(|path| files.open(path)) {
+        match on_card(path).map_err(Missed::from).and_then(|path| files.open(path)) {
             Ok(file) => Bytes::Card(files, file),
             Err(Missed::Stopped) => return Err(Halt::Stopped),
             Err(Missed::Card(error)) => {
@@ -809,9 +900,9 @@ fn read_file(machine: &mut impl Machine, life: &mut Life, ports: &mut Ports<'_>,
         }
     };
     let whole = if let Bytes::Card(_, file) = &bytes { file.size() as u32 } else { 0 };
-    let language = if path.as_str().is_empty() { Language::TypeScript } else { Language::of(path.as_str().as_bytes()) };
+    let language = if path.is_empty() { Language::TypeScript } else { Language::of(path.as_bytes()) };
     let mut read = Err(Halt::Stopped);
-    machine.read(here, path.as_str().as_bytes(), language, names, &mut |file| {
+    machine.read(here, path.as_bytes(), language, names, &mut |file| {
         read = feed(file, &mut bytes, whole, ports.clock, says);
     })?;
     read

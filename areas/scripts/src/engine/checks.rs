@@ -6,7 +6,7 @@ use oxiflipper_design::Text as Written;
 use oxiflipper_script::{Fault, Kind, Text, Value, Values};
 
 use super::Ports;
-use super::devices::{Called, Device, Job, Which};
+use super::devices::{Called, Device, Job, State, Which};
 use super::life::{Reply, refuse};
 use super::texts::utf8;
 use super::things::things;
@@ -28,7 +28,10 @@ things! {
     }
 }
 
+#[derive(Default)]
 pub struct Checks;
+
+impl State for Checks {}
 
 impl Device for Checks {
     fn module(&mut self, _: &mut dyn Values) -> Result<Value, Fault> {

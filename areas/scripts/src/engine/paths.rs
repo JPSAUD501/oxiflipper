@@ -5,7 +5,6 @@
 use oxiflipper_design::{Line, is_same_name};
 use oxiflipper_ports::Path;
 use oxiflipper_storage::Error;
-use oxiflipper_trash::join;
 
 use super::store::Why;
 
@@ -59,9 +58,66 @@ fn is_ours(name: &str) -> bool {
     name.get(..5).is_some_and(|start| start.eq_ignore_ascii_case(".oxi."))
 }
 
+/// What is asked of a path. The firmware has the code for it, and lends it to the modules of a script.
+pub trait Paths {
+    /// As [`Where::set`].
+    fn set(&self, place: &mut Where, given: &[u8]) -> Result<(), Why>;
+
+    /// As [`Where::is_secret`].
+    fn is_secret(&self, place: &Where) -> bool;
+
+    /// Whether both are the same place, or that the first one is in the other.
+    fn is(&self, one: &Where, other: &Where) -> bool;
+    fn is_inside(&self, one: &Where, folder: &Where) -> bool;
+}
+
+struct Known;
+
+pub const PATHS: &dyn Paths = &Known;
+
+impl Paths for Known {
+    fn set(&self, place: &mut Where, given: &[u8]) -> Result<(), Why> {
+        place.set(given)
+    }
+
+    fn is_secret(&self, place: &Where) -> bool {
+        place.is_secret()
+    }
+
+    fn is(&self, one: &Where, other: &Where) -> bool {
+        one.is(other)
+    }
+
+    fn is_inside(&self, one: &Where, folder: &Where) -> bool {
+        one.is_inside(folder)
+    }
+}
+
+impl dyn Paths + '_ {
+    /// Goes to a file of the card that a module may send or lend to others. It says whether the script means one.
+    pub fn is_file(&self, place: &mut Where, given: &[u8]) -> bool {
+        self.set(place, given).is_ok() && place.on == On::Card && !self.is_secret(place) && !place.is_root()
+    }
+
+    /// Whether what scripts stay out of is in it, so that it stays where it is with all that it has.
+    pub fn has_secrets(&self, place: &Where) -> bool {
+        let is_around = |around: &&str| place.as_str().eq_ignore_ascii_case(around);
+        self.is_secret(place) || place.on == On::Card && AROUND.iter().any(is_around)
+    }
+}
+
 impl Where {
-    /// The place that a script means. A path begins with the name of what it is on, as in Momentum.
+    /// Before anybody says where.
+    pub const NOWHERE: Self = Self { on: On::Card, path: Line::EMPTY };
+
+    /// The place that a script means.
     pub fn new(given: &[u8]) -> Result<Self, Why> {
+        let mut place = Self::NOWHERE;
+        place.set(given).map(|()| place)
+    }
+
+    /// Goes to the place that a script means. A path begins with the name of what it is on, as in Momentum.
+    pub fn set(&mut self, given: &[u8]) -> Result<(), Why> {
         let given = str::from_utf8(given).map_err(|_| Error::BadName)?;
         let mut names = given.strip_prefix('/').ok_or(Why::NotWhole)?.split('/').filter(|name| !name.is_empty());
         let (on, root) = match names.next().unwrap_or_default() {
@@ -72,13 +128,19 @@ impl Where {
             "assets" => (On::Card, ASSETS),
             _ => return Err(Error::NotFound.into()),
         };
-        let mut path = Line::of(root);
+        self.on = on;
+        self.path = Line::of(root);
         for name in names {
-            path = join(path.as_str(), name).ok_or(Error::BadName)?;
+            self.goes_into(&[name])?;
         }
-        let place = Self { on, path };
-        place.path()?;
-        Ok(place)
+        self.path()?;
+        Ok(())
+    }
+
+    /// Goes to what has this name here. The name comes in pieces.
+    pub fn goes_into(&mut self, name: &[&str]) -> Result<(), Error> {
+        let is_whole = self.path.push('/') && name.iter().all(|piece| self.path.push_all(piece));
+        if is_whole { Ok(()) } else { Err(Error::BadName) }
     }
 
     /// Something on the card that no script names.
@@ -132,12 +194,6 @@ impl Where {
             && (SECRET.iter().any(|place| is_in(path, place))
                 || path.split('/').any(is_pairing)
                 || is_in(path, INTERNAL) && path.split('/').any(is_ours))
-    }
-
-    /// Whether such a place is in it, so that it stays where it is with all that it has.
-    pub fn has_secrets(&self) -> bool {
-        let is_around = |place: &&str| self.as_str().eq_ignore_ascii_case(place);
-        self.is_secret() || self.on == On::Card && AROUND.iter().any(is_around)
     }
 
     /// The folders that it is in, from the nearest on.
@@ -197,7 +253,7 @@ mod tests {
             assert!(!at(free).is_secret(), "{free}");
         }
         for around in ["/ext", "/ext/apps_data/", "/int"] {
-            assert!(!at(around).is_secret() && at(around).has_secrets(), "{around}");
+            assert!(!at(around).is_secret() && PATHS.has_secrets(&at(around)), "{around}");
         }
     }
 }

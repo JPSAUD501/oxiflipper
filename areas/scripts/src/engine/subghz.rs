@@ -7,17 +7,19 @@
 
 use core::cell::Cell;
 
+use oxiflipper_design::Text as Written;
 use oxiflipper_files::Fault as Wrong;
 use oxiflipper_ports::codes::{BinRaw, Key, Preset, Protocol, Refused, Signal, Step, is_frequency, real_frequency};
-use oxiflipper_ports::{Antenna, Barred, Copies, Permit, Stop, Stopped, Tuning, Untuned, Used};
+use oxiflipper_ports::{Antenna, Barred, Copies, Permit, Stand, Stop, Stopped, Tuning, Untuned, Used};
 use oxiflipper_script::{Choice, Fault, Object, OneOf, Text, Value, Values};
 use oxiflipper_storage::Error;
 use oxiflipper_transmit::{How, Sending, Tools, Trouble, What, Which as Button, place, read, send};
 
 use super::Ports;
-use super::devices::{Called, Device, Drivers, Halt, Job, Needs, Which};
+use super::chores::Chore;
+use super::devices::{Called, Device, Drivers, Halt, Job, Needs, State, States, Which};
 use super::life::{Reply, refuse};
-use super::paths::{On, Where};
+use super::paths::Where;
 use super::things::things;
 use crate::work::{Refusal, Use};
 
@@ -132,17 +134,22 @@ pub struct Errand {
     times: Option<u32>,
     /// Something of it may be on the air. One that was stopped after that is over.
     has_begun: Cell<bool>,
+    end: Option<Result<(), Unsent>>,
 }
 
+/// Why a file was not sent, or not to its end.
+struct Unsent {
+    why: Refusal,
+    /// A field of the file. When there is none, it is about the file.
+    field: Written<24>,
+}
+
+#[derive(Default)]
 pub struct SubGhz {
     station: Option<Station>,
 }
 
-impl SubGhz {
-    pub const fn new() -> Self {
-        Self { station: None }
-    }
-}
+impl State for SubGhz {}
 
 impl Device for SubGhz {
     fn module(&mut self, values: &mut dyn Values) -> Result<Value, Fault> {
@@ -229,13 +236,16 @@ impl Device for SubGhz {
             Does::IsOutside => Value::bool(station.from == Antenna::Outside),
             Does::Send => {
                 let given: Text = values.argument(0)?;
-                let place = Where::new(values.text(given)).ok().filter(|place| place.on == On::Card);
-                let place = place.filter(|place| !place.is_secret() && !place.is_root());
-                let place = place.ok_or(Fault::BadArgument(0))?;
                 // As in Momentum, none and less than none are what is usual.
                 let times = values.argument::<Option<f64>>(1)?.map(|times| times as u32).filter(|times| *times > 0);
-                *job = Some(Job::SubGhz(Errand { place, times, has_begun: Cell::new(false) }));
-                return Ok(Reply::Later);
+                let errand = Errand { place: Where::NOWHERE, times, has_begun: Cell::new(false), end: None };
+                if let Job::SubGhz(errand) = job.insert(Job::SubGhz(errand))
+                    && ports.paths.is_file(&mut errand.place, values.text(given))
+                {
+                    return Ok(Reply::Later);
+                }
+                *job = None;
+                return Err(Fault::BadArgument(0));
             }
         };
         Ok(answer.into())
@@ -245,15 +255,23 @@ impl Device for SubGhz {
         Some(Needs { room: (64, 1), is_long: true })
     }
 
-    fn does(&mut self, values: &mut dyn Values, job: &mut Job, ports: &mut Ports<'_>) -> Result<Option<Value>, Halt> {
-        let (Job::SubGhz(errand), Some(station)) = (job, &mut self.station) else { return Err(Refusal::Later.into()) };
-        if errand.has_begun.get() {
-            return Ok(Some(Value::FALSE));
+    fn does(&mut self, values: &mut dyn Values, job: &mut Job, _: &mut Ports<'_>) -> Result<Option<Value>, Halt> {
+        let Job::SubGhz(errand) = job else { return Err(Refusal::Later.into()) };
+        match &errand.end {
+            // It was on the air already when it was stopped.
+            None => Ok(Some(Value::FALSE)),
+            Some(Ok(())) => Ok(Some(Value::TRUE)),
+            Some(Err(Unsent { why, field })) => Err(match field.as_str() {
+                "" => refuse(values, *why, errand.place.shown().as_str()),
+                field => refuse(values, *why, field),
+            }
+            .into()),
         }
-        match sends(errand, station, ports)? {
-            Ok(()) => Ok(Some(Value::TRUE)),
-            Err(trouble) => Err(wrong(values, &errand.place, &trouble).into()),
-        }
+    }
+
+    fn chore(&self, job: &Job) -> Option<Chore> {
+        let Job::SubGhz(errand) = job else { return None };
+        (errand.end.is_none() && !errand.has_begun.get()).then_some(Chore::Send)
     }
 
     fn rests(&mut self, _: &mut Ports<'_>) {
@@ -264,10 +282,23 @@ impl Device for SubGhz {
     }
 }
 
+/// What [`Chore::Send`] does.
+pub fn sends(states: &mut States, job: &mut Job, ports: &mut Ports<'_>, here: Stand<'_>) -> Result<(), Stopped> {
+    if let (Job::SubGhz(errand), Some(station)) = (job, &mut states.subghz.station) {
+        errand.end = Some(goes_out(errand, station, ports, here)?.map_err(|trouble| unsent(&trouble)));
+    }
+    Ok(())
+}
+
 /// Sends the file as often as it has to go. When this is stopped, the radio is silent at once.
-fn sends(errand: &Errand, station: &mut Station, ports: &mut Ports<'_>) -> Result<Result<(), Trouble>, Stopped> {
+fn goes_out(
+    errand: &Errand,
+    station: &mut Station,
+    ports: &mut Ports<'_>,
+    here: Stand<'_>,
+) -> Result<Result<(), Trouble>, Stopped> {
     const GONE: Trouble = Trouble::Radio(Untuned::NoRadio);
-    let (here, path) = (ports.here, errand.place.as_str());
+    let path = errand.place.as_str();
     let (Some(codes), Ok(at)) = (ports.drivers.codes.as_deref(), place(path)) else { return Ok(Err(GONE)) };
     let mut bits = BinRaw::EMPTY;
     let file = here.wait(read(&mut ports.files, codes, at, &mut bits))?.map(|(saved, _)| {
@@ -333,13 +364,17 @@ const fn untuned(why: Untuned) -> Refusal {
     }
 }
 
-fn wrong(values: &mut dyn Values, place: &Where, trouble: &Trouble) -> Fault {
+fn unsent(trouble: &Trouble) -> Unsent {
+    let mut field = "";
     let why = match trouble {
         Trouble::Card(Error::Full) => Refusal::CardFull,
         Trouble::Card(Error::InUse) => Refusal::InUse,
         Trouble::Card(_) => Refusal::Unopened,
         Trouble::File { error, .. } => match error.fault {
-            Wrong::Missing(field) => return refuse(values, Refusal::LacksField, field),
+            Wrong::Missing(missing) => {
+                field = missing;
+                Refusal::LacksField
+            }
             Wrong::OtherKind | Wrong::OtherVersion(_) => Refusal::NotASignal,
             Wrong::Unknown => Refusal::UnknownSignal,
             _ => Refusal::BadSignal,
@@ -356,5 +391,5 @@ fn wrong(values: &mut dyn Values, place: &Where, trouble: &Trouble) -> Fault {
         Trouble::Unasked => Refusal::Unsaid,
         Trouble::Late => Refusal::SlowCard,
     };
-    refuse(values, why, place.shown().as_str())
+    Unsent { why, field: Written::of(field) }
 }
