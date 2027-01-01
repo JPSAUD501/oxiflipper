@@ -10,7 +10,7 @@ use oxiflipper_ports::{Path, apart};
 use oxiflipper_trash::{self as trash, Between, Watch};
 use oxiflipper_ui::{Ending, Permit};
 
-use super::{Cut, Done, NOT_OURS, On, Worker, ending, inside, jobs::ImagesOf};
+use super::{Cut, Done, NOT_OURS, Worker, ending, inside, jobs::ImagesOf};
 use crate::work::{Found, Work};
 
 impl Worker<'_> {
@@ -27,12 +27,16 @@ impl Worker<'_> {
     async fn unpack(&self, images: ImagesOf<'_>, from: &str, to: &str, window: &mut [u8; WINDOW]) -> Done {
         let (from, to) = (inside(images.from, from), inside(images.to, to));
         let (from, to) = (from.as_str(), to.as_str());
-        let prepare = async |on: On<'_>, there: On<'_>| {
+        let (on, there) = self.open_both(images).await?;
+        let prepare = async || {
             pin!(there.refuse_taken(&mut there.files(), to, &[])).await?;
             there.check_room(pin!(trash::unpacked_size(&mut on.files(), from)).await?).await?;
             Ok::<_, Cut>(on.files().stat(Path::named(from)?).await?.size)
         };
-        let size = apart(|| self.with_both(images, prepare)).await?;
+        let prepared = apart(prepare).await;
+        let closed = self.close(images.any()).await;
+        let size = prepared?;
+        closed?;
         let mut count = 0;
         let unpack = async |between: Between<'_, '_>, watch: Watch<'_>| {
             let end;

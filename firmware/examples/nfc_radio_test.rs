@@ -69,6 +69,8 @@ mod interrupts;
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "trial/line.rs"]
+mod line;
 #[path = "../src/loader.rs"]
 mod loader;
 #[path = "../src/log.rs"]

@@ -71,7 +71,7 @@ impl Room {
         });
         tasks.add(async {
             let next = async || self.next().await;
-            self.table.keep(&mut Files::new(&self.desks[0]), next, async |_: &mut Files<'_>| {}).await
+            self.table.keep(&mut Files::new(&self.desks[0]), &(), next, async |_: &mut Files<'_>| {}).await
         });
         tasks.add(async {
             loop {

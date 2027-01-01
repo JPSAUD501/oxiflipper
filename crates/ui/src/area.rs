@@ -243,8 +243,10 @@ impl Kinds {
             if end.is_empty() || end.contains(char::is_whitespace) {
                 return None;
             }
-            let space = if all.as_str().is_empty() { "" } else { " " };
-            write!(all, "{space}{end}").ok()?;
+            if !all.as_str().is_empty() {
+                all.write_str(" ").ok()?;
+            }
+            all.write_str(end).ok()?;
         }
         Some(Self(all))
     }

@@ -154,7 +154,7 @@ impl<'w> Visit<'w> {
                 turn,
                 writes: None,
                 asking: None,
-                folder: Folder::EMPTY,
+                folder: Folder::new(),
                 news: News { change: None, is_answer: false, is_first: false, said: None },
                 unheard: None,
             }),

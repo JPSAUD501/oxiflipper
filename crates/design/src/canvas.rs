@@ -43,6 +43,7 @@ impl Area {
     }
 
     /// Takes this many rows off the top, and keeps the rest.
+    #[inline(never)]
     pub fn take_top(&mut self, rows: i32) -> Self {
         let taken = Self { height: rows.min(self.height), ..*self };
         self.y += taken.height;
@@ -50,12 +51,14 @@ impl Area {
         taken
     }
 
+    #[inline(never)]
     pub fn take_bottom(&mut self, rows: i32) -> Self {
         let height = rows.min(self.height);
         self.height -= height;
         Self { y: self.bottom(), height, ..*self }
     }
 
+    #[inline(never)]
     pub fn take_left(&mut self, columns: i32) -> Self {
         let taken = Self { width: columns.min(self.width), ..*self };
         self.x += taken.width;
@@ -63,6 +66,7 @@ impl Area {
         taken
     }
 
+    #[inline(never)]
     pub fn take_right(&mut self, columns: i32) -> Self {
         let width = columns.min(self.width);
         self.width -= width;
@@ -90,6 +94,7 @@ impl Area {
     }
 
     /// Where a thing of this size sits in the middle.
+    #[inline(never)]
     pub const fn center(self, width: i32, height: i32) -> Self {
         Self::new(self.x + (self.width - width) / 2, self.y + (self.height - height) / 2, width, height)
     }
@@ -411,6 +416,7 @@ impl<'f> Canvas<'f> {
 
     /// Something here looks different after this many milliseconds, whatever happens: see [`Frame::next_in`]. Whoever
     /// draws by the time of the [`Moment`] says so for as long as it goes on, because nothing else brings the next picture.
+    #[inline(never)]
     pub fn moves(&mut self, every: u32) {
         self.frame.moves(every);
     }

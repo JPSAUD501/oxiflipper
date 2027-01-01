@@ -235,7 +235,7 @@ pub fn start(tasks: Spawner, lent: &crate::works::Lent) {
         home::crash(why, is_kept)
     };
     let guests = platform::home::Guests { crash, hardware: &home::OTHER_VERSION, keys: &home::NO_KEYS };
-    let home = platform::home::start(tasks, keeper, handed(), Keys::new(world.keys), world.identity, guests);
+    let home = platform::home::start(tasks, keeper, handed(), Keys::new(world.keys), world.identity, guests, arena);
     let host = defmt::unwrap!(cortex_m::singleton!(
         : Host<crate::areas::App> = Host::new(world.sessions, world.console, world.links, &home::ALARM)
     ));

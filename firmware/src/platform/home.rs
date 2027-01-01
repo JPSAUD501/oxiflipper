@@ -14,12 +14,12 @@ use oxiflipper_services::{
     log::Level,
     record::{Cause, Last},
 };
-use oxiflipper_shortcuts::{self as shortcuts, Table, keep_crash};
+use oxiflipper_shortcuts::{self as shortcuts, Aside, Table, keep_crash};
 use oxiflipper_storage::Error;
 use oxiflipper_ui::{App, Arrival, AtHome, Favorites, Guest, Shell};
 
 use super::factory_keys;
-use crate::{card::Keeper, crash, log, ports::files::OwnDesk};
+use crate::{arena::Arena, card::Keeper, crash, log, placed::once_there_is_room, ports::files::OwnDesk};
 
 /// The screens. The area that has them gives them.
 pub struct Guests {
@@ -68,11 +68,12 @@ pub fn start(
     keys: Keys<'static>,
     identity: &Identity,
     guests: Guests,
+    arena: &'static Arena,
 ) -> Home {
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(
         : Shared = Shared { table: Table::default(), is_reported: Cell::new(None), has_keys: Cell::new(true) }
     ));
-    tasks.spawn(defmt::unwrap!(run(shared, keeper, desk, keys)));
+    tasks.spawn(defmt::unwrap!(run(shared, keeper, desk, keys, arena)));
     let hang = matches!(crash::waiting(), Some((record, _)) if record.cause == Cause::Hang);
     let crash = match crash::last() {
         Some(Last::Crash) if !hang => Some(Why::Broke),
@@ -84,11 +85,23 @@ pub fn start(
 }
 
 #[embassy_executor::task]
-async fn run(shared: &'static Shared, keeper: &'static Keeper, desk: OwnDesk, keys: Keys<'static>) {
-    join(keep(shared, keeper, desk), look_at_the_keys(shared, keys)).await;
+async fn run(
+    shared: &'static Shared,
+    keeper: &'static Keeper,
+    desk: OwnDesk,
+    keys: Keys<'static>,
+    arena: &'static Arena,
+) {
+    join(keep(shared, keeper, desk, arena), look_at_the_keys(shared, keys)).await;
 }
 
-async fn keep(shared: &Shared, keeper: &Keeper, mut desk: OwnDesk) {
+impl Aside for Arena {
+    async fn within<T, F: Future<Output = T>>(&self, make: impl FnOnce() -> F) -> T {
+        once_there_is_room(self, make).await
+    }
+}
+
+async fn keep(shared: &Shared, keeper: &Keeper, mut desk: OwnDesk, arena: &Arena) {
     let mut listener = defmt::unwrap!(keeper.listen());
     let mut had_card = false;
     let next = async || loop {
@@ -105,7 +118,7 @@ async fn keep(shared: &Shared, keeper: &Keeper, mut desk: OwnDesk) {
         return card;
     };
     let report = async |files: &mut Files<'_>| shared.is_reported.set(Some(report(files).await));
-    match shared.table.keep(&mut Files::new(desk.card()), next, report).await {}
+    match shared.table.keep(&mut Files::new(desk.card()), arena, next, report).await {}
 }
 
 /// Writes what is known of the last crash, if no card has it yet. It stays in memory until one does.

@@ -196,7 +196,7 @@ impl Tries {
     pub(crate) fn changes_in(&self) -> Option<u32> {
         let refused = self.refused_for().map(|since| WAIT.saturating_sub(since));
         let wait = Some(self.wait()).filter(|left| *left > 0);
-        [refused, wait].into_iter().flatten().min()
+        [refused, wait].iter().flatten().min().copied()
     }
 
     /// The clock goes round, and what is over does not come back with it.

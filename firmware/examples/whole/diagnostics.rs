@@ -2,20 +2,24 @@
 
 //! As `src/jobs/diagnostics.rs`, with the code of the area on the card.
 
-use core::{convert::Infallible, future::pending};
+use core::{
+    convert::Infallible,
+    pin::{Pin as Pinned, pin},
+    task::{Context, Poll},
+};
 
-use embassy_futures::select::{Either, select};
-use oxiflipper_app::{Hears, Tell};
-use oxiflipper_area_diagnostics::{Diagnostics, Found, Held, What, Work, job::refuse};
-use oxiflipper_firmware_modules::{DiagnosticsPorts as Ports, Job};
+use oxiflipper_app::Tell;
+use oxiflipper_area_diagnostics::{Diagnostics, What, job::refuse};
+use oxiflipper_firmware_modules::{DiagnosticsPorts as Ports, Errand, Lent, Line, Marked, Seen, Told};
 use oxiflipper_header::Pin;
 use oxiflipper_ports::{
     Card, Stop, Stopped,
     bench::{Field, Refused, Subghz, Wave},
 };
-use oxiflipper_ui::{Ending, Permit};
+use oxiflipper_ui::{Cases as _, Ending, Permit, oxi::ProblemCode, sort};
 
 use crate::{
+    bench::Bench,
     handed,
     header::owner::{self, Ask, Loan, Parts},
     people::World,
@@ -48,19 +52,24 @@ use crate::{
     shared::Speaker,
     signals::{Comparator, Dma, Lane, Rings},
     speaker::Tones,
-    works::{Doing, EDGES, NO_ROOM, dma, rings, wires},
+    turns::{Rest, Turn, Turns},
+    works::{Doing, EDGES, Going, NO_ROOM, dma, rings, wires},
 };
 
-pub async fn work(doing: Doing<'_, Diagnostics>, card: &dyn Card) -> Ending {
-    let Doing { part, work, held, permit, stop, change, hears, world } = doing;
+pub async fn work(doing: Doing<'_>, card: &dyn Card) -> Ending {
+    let Doing { part, errand: Errand { work: seen, held, permit, stop, line }, world } = doing;
+    let Some(work) = Marked::look::<Diagnostics, sort::Work>(seen) else { return Ending::Failed(ProblemCode::Failed) };
     let Some(mut rings) = rings::<EDGES>(world.arena) else { return NO_ROOM };
     let inside = Within::new(world.arena, world.roles);
-    let test = Test { part, work, change, permit, world, inside: &inside, card, stop, hears };
+    let test = Test { part, what: &work.what, seen, permit, world, inside: &inside, card, stop, line };
     // How the module is wired is in the options of another area, which an order does not say yet.
     match test.run(&mut rings, handed(), held).await {
         Ok(ending) => ending,
         Err(End::Stopped) => Ending::Stopped,
-        Err(End::Refused(why)) => Ending::Failed(refuse(why, &inside, &Tell::new(hears)).await),
+        Err(End::Refused(why)) => {
+            let told = Told::<Diagnostics>::new(line);
+            Ending::Failed(refuse(why, &inside, &Tell::new(&told)).await)
+        }
     }
 }
 
@@ -86,21 +95,49 @@ impl From<Stopped> for End {
 
 struct Test<'t> {
     part: u8,
-    work: &'t Work,
-    change: &'t dyn Fn() -> Option<Work>,
+    what: &'t What,
+    seen: Seen<'t>,
     permit: Option<&'t Permit>,
     world: &'static World,
     inside: &'t Within,
     card: &'t dyn Card,
     stop: &'t Stop,
-    hears: &'t dyn Hears<Found>,
+    line: &'t dyn Line,
+}
+
+/// The job itself, and what goes on beside it or takes something away from it. There is one poll for whatever that is.
+struct Goes<'j, 'b> {
+    does: Going<'j>,
+    beside: Option<Beside<'b>>,
+}
+
+type Beside<'b> = Pinned<&'b mut dyn Future<Output = End>>;
+
+impl Future for Goes<'_, '_> {
+    type Output = Result<Ending, End>;
+
+    #[inline(never)]
+    fn poll(mut self: Pinned<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        if let Poll::Ready(ending) = Pinned::new(&mut self.does).poll(cx) {
+            return Poll::Ready(Ok(ending));
+        }
+        match &mut self.beside {
+            Some(beside) => beside.as_mut().poll(cx).map(Err),
+            None => Poll::Pending,
+        }
+    }
+}
+
+/// What is never over by itself.
+async fn endless(work: impl Future<Output = Infallible>) -> End {
+    match work.await {}
 }
 
 impl Test<'_> {
-    async fn run(&self, rings: &mut Rings<'static>, select: Select, held: &mut Held) -> Result<Ending, End> {
-        let World { shared, users, plug, reader, .. } = *self.world;
+    async fn run(&self, rings: &mut Rings<'static>, select: Select, held: Lent<'_>) -> Result<Ending, End> {
+        let World { shared, users, plug, reader, roles, .. } = *self.world;
         let idle = &mut Idle::default();
-        match &self.work.what {
+        match self.what {
             What::Memory
             | What::Tasks
             | What::Health
@@ -109,77 +146,57 @@ impl Test<'_> {
             | What::Stack
             | What::Pictures
             | What::Timings(_)
-            | What::Keys(_) => self.go(idle.ports(self), held, pending()).await,
-            What::Power => self.go(idle.ports(self), held, self.inside.look_at_power()).await,
+            | What::Keys(_) => self.go(idle.ports(self), held, None).await,
+            What::Power => self.go(idle.ports(self), held, Some(pin!(endless(self.inside.look_at_power())))).await,
             What::Registers => {
                 self.stop.race(|| self.inside.read_registers(&shared.bus)).await?;
-                self.go(idle.ports(self), held, self.inside.keep_reading(&shared.bus)).await
+                let reads = pin!(endless(self.inside.keep_reading(&shared.bus)));
+                self.go(idle.ports(self), held, Some(reads)).await
             }
             What::Lamp(_) | What::Panel(_) => {
-                self.go(Ports { body: &mut Body::default(), ..idle.ports(self) }, held, pending()).await
+                self.go(Ports { body: &mut Body::default(), ..idle.ports(self) }, held, None).await
             }
             What::Shake => {
-                let mut motor = self.stop.race(|| take(&shared.motor)).await??;
-                self.go(Ports { body: &mut Body::motor(&mut motor), ..idle.ports(self) }, held, pending()).await
+                let mut motor = self.take(&shared.motor).await?;
+                self.go(Ports { body: &mut Body::motor(&mut motor), ..idle.ports(self) }, held, None).await
             }
             What::Play { .. } => {
-                let mut speaker = self.stop.race(|| take(&shared.speaker)).await??;
+                let mut speaker = self.take(&shared.speaker).await?;
                 let Speaker { timer, pin, .. } = &mut *speaker;
                 let mut pin = pin.lend();
                 let tones = Tones::new(timer.reborrow(), pin.pin());
-                self.go(Ports { body: &mut Body::speaker(tones), ..idle.ports(self) }, held, pending()).await
+                self.go(Ports { body: &mut Body::speaker(tones), ..idle.ports(self) }, held, None).await
             }
-            What::Cable | What::Usb(_) => {
-                self.go(Ports { cable: &mut Port::new(users, plug), ..idle.ports(self) }, held, pending()).await
-            }
-            What::Card { .. } => {
+            What::Cable | What::Usb(_) | What::Card { .. } => {
                 let (cable, reader) = (&mut Port::new(users, plug), &mut reader.port(users));
-                self.go(Ports { cable, reader, ..idle.ports(self) }, held, pending()).await
+                let mut ports = Ports { cable, ..idle.ports(self) };
+                if let What::Card { .. } = self.what {
+                    ports.reader = reader;
+                }
+                self.go(ports, held, None).await
             }
-            What::Signals => self.signals(rings, idle, held).await,
-            What::Bursts => self.bursts(rings, idle, held).await,
-            What::Listen(wave) | What::Send(wave) => match wave {
-                Wave::Subghz { radio: Subghz::Inside(_), .. } => self.radio_inside(rings, idle, held).await,
-                Wave::Subghz { radio: Subghz::Outside, .. } => self.radio_outside(rings, select, idle, held).await,
-                Wave::Bluetooth { .. } => self.bluetooth(idle, held).await,
-            },
-            What::Hop { .. } => self.bluetooth(idle, held).await,
-            What::Field(field) => self.field(*field, idle, held).await,
+            What::Hop { .. } | What::Listen(Wave::Bluetooth { .. }) | What::Send(Wave::Bluetooth { .. }) => {
+                let hold = self.stop.race(|| bluetooth::take(roles)).await??;
+                let radio = bluetooth::Radio::new();
+                let tends = pin!(endless(radio.tend(&hold, roles.bluetooth())));
+                self.go(Ports { air: &mut &radio, ..idle.ports(self) }, held, Some(tends)).await
+            }
+            What::Signals | What::Bursts | What::Field(_) | What::Listen(_) | What::Send(_) => {
+                let mut bench = self.take(&shared.bench).await?;
+                self.on_bench(&mut bench, rings, select, idle, held).await
+            }
         }
     }
 
-    /// The job itself, with what goes on beside it.
-    async fn go<'j>(
-        &'j self,
-        ports: Ports<'j>,
-        held: &'j mut Held,
-        beside: impl Future<Output = Infallible>,
-    ) -> Result<Ending, End> {
-        let Self { part, work, change, permit, stop, hears, world, .. } = *self;
-        let tell = Tell::new(hears);
-        let Some(does) =
-            world.shelves.begin::<Diagnostics>(part, Job { work, ports, held, permit, stop, change, tell })
-        else {
-            return Ok(NO_ROOM);
-        };
-        match select(does, beside).await {
-            Either::First(ending) => Ok(ending),
-            Either::Second(never) => match never {},
-        }
+    #[inline(never)]
+    fn go<'j, 'b>(&'j self, ports: Ports<'j>, held: Lent<'j>, beside: Option<Beside<'b>>) -> Goes<'j, 'b> {
+        let Self { part, seen: work, permit, stop, line, world, .. } = *self;
+        let does = Going(world.shelves.begin::<Diagnostics>(part, Errand { work, held, permit, stop, line }, ports));
+        Goes { does, beside }
     }
 
-    /// The same with pins of the header, which another job can take from it.
-    async fn go_on_pins<'j>(
-        &'j self,
-        ports: Ports<'j>,
-        held: &'j mut Held,
-        pins: &Loan,
-        parts: Parts,
-    ) -> Result<Ending, End> {
-        match select(self.go(ports, held, pending()), pins.lost()).await {
-            Either::First(done) => done,
-            Either::Second(_) => Err(Refused::Busy(owner::user(parts).unwrap_or_default()).into()),
-        }
+    async fn take<T: Rest>(&self, turns: &'static Turns<T>) -> Result<Turn<'static, T>, End> {
+        Ok(self.stop.race(|| take(turns)).await??)
     }
 
     async fn pins(&self, parts: Parts) -> Result<Loan, End> {
@@ -188,31 +205,48 @@ impl Test<'_> {
         Ok(loan.map_err(|_| Refused::Busy(owner::user(parts).unwrap_or_default()))?)
     }
 
-    async fn signals(&self, rings: &mut Rings<'static>, idle: &mut Idle, held: &mut Held) -> Result<Ending, End> {
-        let mut bench = self.stop.race(|| take(&self.world.shared.bench)).await??;
-        let bench = &mut *bench;
-        let lane = Lane::new(dma!(bench, rings));
-        let mut ear = InfraredEar::new(bench.timer_2.reborrow(), bench.infrared_in.reborrow(), &lane);
-        self.go(Ports { ear: &mut ear, ..idle.ports(self) }, held, pending()).await
+    /// What has one of the radios, or a pin that they have too.
+    async fn on_bench(
+        &self,
+        bench: &mut Bench,
+        rings: &mut Rings<'static>,
+        select: Select,
+        idle: &mut Idle,
+        held: Lent<'_>,
+    ) -> Result<Ending, End> {
+        match self.what {
+            What::Signals => {
+                let lane = Lane::new(dma!(bench, rings));
+                let mut ear = InfraredEar::new(bench.timer_2.reborrow(), bench.infrared_in.reborrow(), &lane);
+                self.go(Ports { ear: &mut ear, ..idle.ports(self) }, held, None).await
+            }
+            What::Bursts => {
+                let parts = Parts::pin(Pin::A7);
+                let loan = self.pins(parts).await?;
+                let lane = Lane::new(dma!(bench, rings));
+                let lamp = || Lamp::Module;
+                let (timer, pin) = (bench.timer_1.reborrow(), ModulePin::Loan(&loan));
+                let mut light = InfraredLight::new(timer, &mut bench.infrared_out, pin, &lane, &lamp);
+                let lost = pin!(lost(&loan, parts));
+                self.go(Ports { pin: &mut light, ..idle.ports(self) }, held, Some(lost)).await
+            }
+            What::Field(field) => self.field(bench, *field, idle, held).await,
+            What::Listen(Wave::Subghz { radio: Subghz::Outside, .. })
+            | What::Send(Wave::Subghz { radio: Subghz::Outside, .. }) => {
+                self.radio_outside(bench, rings, select, idle, held).await
+            }
+            _ => self.radio_inside(bench, rings, idle, held).await,
+        }
     }
 
-    async fn bursts(&self, rings: &mut Rings<'static>, idle: &mut Idle, held: &mut Held) -> Result<Ending, End> {
-        let mut bench = self.stop.race(|| take(&self.world.shared.bench)).await??;
-        let bench = &mut *bench;
-        let parts = Parts::pin(Pin::A7);
-        let loan = self.pins(parts).await?;
-        let lane = Lane::new(dma!(bench, rings));
-        let lamp = || Lamp::Module;
-        let mut light =
-            InfraredLight::new(bench.timer_1.reborrow(), &mut bench.infrared_out, ModulePin::Loan(&loan), &lane, &lamp);
-        self.go_on_pins(Ports { pin: &mut light, ..idle.ports(self) }, held, &loan, parts).await
-    }
-
-    async fn radio_inside(&self, rings: &mut Rings<'static>, idle: &mut Idle, held: &mut Held) -> Result<Ending, End> {
-        let World { shared, country, .. } = *self.world;
-        let law = country.law();
-        let mut bench = self.stop.race(|| take(&shared.bench)).await??;
-        let bench = &mut *bench;
+    async fn radio_inside(
+        &self,
+        bench: &mut Bench,
+        rings: &mut Rings<'static>,
+        idle: &mut Idle,
+        held: Lent<'_>,
+    ) -> Result<Ending, End> {
+        let law = self.world.country.law();
         // The charger makes noise.
         let _no_charging = power::pause_charging();
         let wires = wires!(bench);
@@ -223,21 +257,19 @@ impl Test<'_> {
         let outlets = Outlets::default();
         let wire = DataWire::new(bench.timer_2.reborrow(), bench.subghz_data.reborrow(), &lane, &outlets);
         let mut half = Half::new("inside", radio, wire, law);
-        self.go(Ports { air: &mut Radio::new(&mut half, law), ..idle.ports(self) }, held, pending()).await
+        self.go(Ports { air: &mut Radio::new(&mut half, law), ..idle.ports(self) }, held, None).await
     }
 
     async fn radio_outside(
         &self,
+        bench: &mut Bench,
         rings: &mut Rings<'static>,
         select: Select,
         idle: &mut Idle,
-        held: &mut Held,
+        held: Lent<'_>,
     ) -> Result<Ending, End> {
-        let World { shared, country, .. } = *self.world;
-        let law = country.law();
-        let mut bench = self.stop.race(|| take(&shared.bench)).await??;
-        let bench = &mut *bench;
-        let mut supply = self.stop.race(|| take(&shared.supply)).await??;
+        let law = self.world.country.law();
+        let mut supply = self.take(&self.world.shared.supply).await?;
         let loan = self.pins(select.pins()).await?;
         let mut pins = Socket::of(&loan, select).map_err(|_| Refused::Failed)?;
 
@@ -254,19 +286,11 @@ impl Test<'_> {
         let (_, wire) = DataWire::both(timer, inside, outside, &lane, &outlets);
         let mut half = Half::new("outside", radio, wire, law);
         let half: &mut dyn Side = &mut half;
-        self.go_on_pins(Ports { air: &mut Radio::new(half, law), ..idle.ports(self) }, held, &loan, select.pins()).await
+        let lost = pin!(lost(&loan, select.pins()));
+        self.go(Ports { air: &mut Radio::new(half, law), ..idle.ports(self) }, held, Some(lost)).await
     }
 
-    async fn bluetooth(&self, idle: &mut Idle, held: &mut Held) -> Result<Ending, End> {
-        let roles = self.world.roles;
-        let hold = self.stop.race(|| bluetooth::take(roles)).await??;
-        let radio = bluetooth::Radio::new();
-        self.go(Ports { air: &mut &radio, ..idle.ports(self) }, held, radio.tend(&hold, roles.bluetooth())).await
-    }
-
-    async fn field(&self, field: Field, idle: &mut Idle, held: &mut Held) -> Result<Ending, End> {
-        let mut bench = self.stop.race(|| take(&self.world.shared.bench)).await??;
-        let bench = &mut *bench;
+    async fn field(&self, bench: &mut Bench, field: Field, idle: &mut Idle, held: Lent<'_>) -> Result<Ending, End> {
         let switch = Switch::new();
         let ports = Ports { coil: &mut &switch, ..idle.ports(self) };
         if let Field::Rfid { .. } = field {
@@ -276,7 +300,7 @@ impl Test<'_> {
                 pull: bench.nfc_or_rfid.reborrow(),
                 contact: bench.ibutton.reborrow(),
             };
-            return self.go(ports, held, switch.rfid(parts)).await;
+            return self.go(ports, held, Some(pin!(endless(switch.rfid(parts))))).await;
         }
         let chip = nfc::nfc(
             nfc::Parts {
@@ -288,8 +312,14 @@ impl Test<'_> {
             },
             nfc::Clock::new(),
         );
-        self.go(ports, held, switch.nfc(chip)).await
+        self.go(ports, held, Some(pin!(endless(switch.nfc(chip))))).await
     }
+}
+
+/// Another job took these pins of the header.
+async fn lost(pins: &Loan, parts: Parts) -> End {
+    pins.lost().await;
+    Refused::Busy(owner::user(parts).unwrap_or_default()).into()
 }
 
 /// One for each port that a work does not use.
@@ -310,6 +340,7 @@ impl Default for Idle {
 }
 
 impl Idle {
+    #[inline(never)]
     fn ports<'p>(&'p mut self, test: &'p Test<'_>) -> Ports<'p> {
         Ports {
             clock: &Ticking,

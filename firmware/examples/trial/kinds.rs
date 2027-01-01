@@ -6,7 +6,7 @@ use oxiflipper_design::{
     About, Action, Align, Area, Axis, Battery, Bytes, Canvas, Commands, Content, Detail, Details, Dial, Dialing, Fact,
     Found, Gauge, Graph, Icon, Ink, Journey, Keyboard, Launch, Launcher, List, Mark, Marks, Message, Name, Pad, Page,
     Picture, Progress, Question, Reading, Row, Scroll, Side, Span, Status, Style, Tabs, Toward, Typewriter,
-    TypewriterWords, Value, View, Weight,
+    TypewriterFace, TypewriterWords, Value, View, Weight,
     system::{Lock, Moon, Passcode, Prompt, Who, close, draw_acting, draw_start},
 };
 
@@ -155,7 +155,7 @@ pub const KINDS: &[Kind] = &[
     ("typewriter", |canvas, given| {
         let [title, one, other, enter] = given.words;
         let words = TypewriterWords { space: one, erase: other, enter, command: "Cmd" };
-        View::new(Name(title), Content::Typewriter { typewriter: given.typewriter, words }).draw(canvas);
+        View::new(Name(title), Content::Typewriter(TypewriterFace::new(given.typewriter, words))).draw(canvas);
     }),
     ("shapes", |canvas, _| shapes(canvas)),
     ("words in shapes", |canvas, given| {

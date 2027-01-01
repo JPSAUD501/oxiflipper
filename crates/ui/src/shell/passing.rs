@@ -174,7 +174,7 @@ impl<A: App> Shell<A> {
         let passage = self.passing.passage.as_ref().map(|passage| passage.next_in(self.now));
         let drawing = self.next_drawing().map(|every| every.saturating_sub(self.now.wrapping_sub(self.drawn)));
         let refuses = self.locked.as_ref().and_then(|locked| locked.refuses_for(self.now));
-        [passage, drawing, refuses].into_iter().flatten().min()
+        [passage, drawing, refuses].iter().flatten().min().copied()
     }
 
     /// The same for what is drawn once the passage is over, counted from when it was drawn last.
@@ -195,7 +195,7 @@ impl<A: App> Shell<A> {
         // Another picture may be ready behind the words of the lock.
         let behind = self.goes_on(Beside::Lock).then_some(STEP);
         let counts = self.guests.next_count(self.drawn);
-        let next = [moves, is_moving.then_some(step), waits, behind, counts].into_iter().flatten().min();
+        let next = [moves, is_moving.then_some(step), waits, behind, counts].iter().flatten().min().copied();
         // Nobody sees each step of it in the dark.
         let is_dark = !self.is_awake() && !is_filling && self.scene.is_none();
         next.map(|every| if is_dark { REST } else { every })

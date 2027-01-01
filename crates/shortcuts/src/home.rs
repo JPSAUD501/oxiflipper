@@ -75,6 +75,20 @@ enum Task {
     Dolphin,
 }
 
+/// Where a piece of work has its memory while it goes on. Together they need more than the table itself, and most of the time
+/// none of them goes on.
+pub trait Aside {
+    /// It may have to wait for room first.
+    fn within<T, F: Future<Output = T>>(&self, make: impl FnOnce() -> F) -> impl Future<Output = T>;
+}
+
+/// In the same place as whoever asks for it.
+impl Aside for () {
+    async fn within<T, F: Future<Output = T>>(&self, make: impl FnOnce() -> F) -> T {
+        make().await
+    }
+}
+
 impl Table {
     /// Does all that has to do with files, for as long as the device is on.
     ///
@@ -84,13 +98,14 @@ impl Table {
     pub async fn keep(
         &self,
         files: &mut Files<'_>,
+        aside: &impl Aside,
         mut next: impl AsyncFnMut() -> Option<u32>,
         mut also: impl AsyncFnMut(&mut Files<'_>),
     ) -> Infallible {
         let mut card = None;
         loop {
             // The card is asked for first, so nothing that was begun with one goes on with another.
-            match select(next(), self.with(card, files, &mut also)).await {
+            match select(next(), self.with(card, files, aside, &mut also)).await {
                 Either::First(other) => card = other,
                 Either::Second(never) => match never {},
             }
@@ -102,44 +117,45 @@ impl Table {
         &self,
         card: Option<u32>,
         files: &mut Files<'_>,
+        aside: &impl Aside,
         also: &mut impl AsyncFnMut(&mut Files<'_>),
     ) -> Infallible {
         let Some(card) = card else { pending().await };
         // First of all, because it moves what older versions had elsewhere.
         self.is_taken().await;
         self.begin(card);
-        let brought = pin!(bring_each(files, |arrow, target| {
+        let put = |arrow, target| {
             if let Thing::Came { arrows, .. } = &mut *self.thing.borrow_mut() {
                 arrows.bring(arrow, target);
             }
-        }))
-        .await;
+        };
+        let brought = aside.within(|| bring_each(files, put)).await;
         if let Thing::Came { dolphin, .. } = &mut *self.thing.borrow_mut() {
             *dolphin = brought;
         }
         self.is_busy.set(false);
         for list in [List::Favorites, List::Menu] {
             self.is_taken().await;
-            pin!(self.fill(files, list, None)).await;
+            aside.within(|| self.fill(files, list, None)).await;
         }
-        also(files).await;
+        aside.within(|| also(files)).await;
         loop {
             match self.order().await {
                 Order::Edit(list) => {
                     let Some(change) = self.edit() else { continue };
-                    let done = pin!(edit(files, list, &change)).await;
+                    let done = aside.within(|| edit(files, list, &change)).await;
                     if done.is_ok() && !matches!(change, Edit::Moved { .. }) {
                         self.is_over(Task::Edit(list), done);
                     } else {
-                        pin!(self.fill(files, list, done.err())).await;
+                        aside.within(|| self.fill(files, list, done.err())).await;
                     }
                 }
                 Order::Arrows => {
-                    let done = pin!(keep_each_arrow(files, |arrow| self.arrow(arrow))).await;
+                    let done = aside.within(|| keep_each_arrow(files, |arrow| self.arrow(arrow))).await;
                     self.is_over(Task::Arrows, done);
                 }
                 Order::Dolphin(state) => {
-                    let done = pin!(keep_dolphin(files, &state)).await;
+                    let done = aside.within(|| keep_dolphin(files, &state)).await;
                     self.is_over(Task::Dolphin, done);
                 }
             }

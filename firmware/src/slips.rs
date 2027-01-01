@@ -7,11 +7,11 @@ use core::{
     cell::Cell,
     marker::PhantomData,
     ptr::NonNull,
-    task::{Context, Poll},
+    task::{Context, Poll, ready},
 };
 
 use oxiflipper_app::{Hears, Progress, Tell};
-use oxiflipper_firmware_modules::{Lent, Marked, Seen};
+use oxiflipper_firmware_modules::{Lent, Line, Marked, Seen};
 use oxiflipper_ports::WakerSlot;
 use oxiflipper_ui::{Area, Cases as _, Lasted, Lasting, PartId, Shape, sort};
 
@@ -102,16 +102,27 @@ impl Slip {
         (0..shape.count.into()).find(|at| facts.get() & 1 << at == 0)
     }
 
-    /// Puts it in a place that is [free](Self::free), unless it is of another area.
-    fn keep<A: Area>(&self, at: usize, found: A::Found) -> Option<Fact> {
+    /// Copies what was found to a place that is [free](Self::free). There is none when that is of another area.
+    fn keep(&self, at: usize, found: Seen<'_>) -> Option<Fact> {
         let Inside { shape, facts, .. } = self.inside();
         let mut is_there = false;
         // SAFETY: the place has room for what the label says. It is free, so nobody has an address of it.
-        unsafe { Lent::place(self.place(at), shape.each, &mut is_there) }.put::<A, sort::Found>(found);
+        unsafe { Lent::place(self.place(at), shape.each, &mut is_there) }.copy(found);
         is_there.then(|| {
             facts.set(facts.get() | 1 << at);
             Fact { slip: self.clone(), at }
         })
+    }
+
+    /// The same as soon as there is such a place, and the runner has room for it too. That may still have all of those of
+    /// the value before.
+    fn poll_keep(&self, tell: &Tell<'_, Found>, cx: &mut Context<'_>, found: Option<Seen<'_>>) -> Poll<()> {
+        let Some(at) = self.free() else {
+            self.inside().room.register(cx.waker());
+            return Poll::Pending;
+        };
+        ready!(tell.poll_fact(cx, &mut None));
+        tell.poll_fact(cx, &mut found.and_then(|found| self.keep(at, found)).map(Found::Of))
     }
 }
 
@@ -164,11 +175,30 @@ pub struct Telling<'r, A> {
     _area: PhantomData<fn() -> A>,
 }
 
+/// The same for a part, whichever area it is of.
+#[allow(dead_code, reason = "nobody does the works of the areas yet, except in a trial")]
+pub struct OnLine<'r> {
+    pub work: &'r Work,
+    pub tell: Tell<'r, Found>,
+    /// The latest value of the work, once.
+    pub change: &'r dyn Fn() -> Option<Work>,
+}
+
 #[allow(dead_code, reason = "nobody does the works of the areas yet, except in a trial")]
 impl Work {
     /// The work itself, for whoever knows its area. There is none when it is of another one, or [lasts](Work::Lasts).
     pub fn look<A: Area>(&self) -> Option<&A::Work> {
         if let Self::Of(slip) = self { Marked::look::<A, sort::Work>(slip.work()) } else { None }
+    }
+
+    /// The same as a value of its own, which nothing has to be copied for piece by piece.
+    pub fn copy<A: Area>(&self) -> Option<A::Work> {
+        self.seen()?.copy::<A, sort::Work>()
+    }
+
+    /// For whoever gives it to a part. What [lasts](Work::Lasts) is not done by one.
+    pub fn seen(&self) -> Option<Seen<'_>> {
+        if let Self::Of(slip) = self { Some(slip.work()) } else { None }
     }
 
     /// The part that wants it, and whose code does it. What lasts needs none.
@@ -181,7 +211,7 @@ impl Work {
     pub fn found<A: Area>(&self, found: A::Found) -> Option<Found> {
         match self {
             Self::Lasts(_) => A::lasted_of(&found).map(Found::Lasts),
-            Self::Of(slip) => slip.keep::<A>(slip.free()?, found).map(Found::Of),
+            Self::Of(slip) => slip.keep(slip.free()?, Marked::see::<A, sort::Found>(&found)).map(Found::Of),
         }
     }
 
@@ -192,26 +222,41 @@ impl Work {
 
 impl<A: Area> Hears<A::Found> for Telling<'_, A> {
     fn poll_fact(&self, cx: &mut Context<'_>, fact: &mut Option<A::Found>) -> Poll<()> {
-        if let Work::Of(slip) = self.work
-            && slip.free().is_none()
+        match self.work {
+            Work::Of(slip) => {
+                ready!(slip.poll_keep(&self.tell, cx, fact.as_ref().map(Marked::see::<A, sort::Found>)));
+                *fact = None;
+                Poll::Ready(())
+            }
+            Work::Lasts(_) => {
+                ready!(self.tell.poll_fact(cx, &mut None));
+                // One that says something else of itself says it to nobody.
+                let lasted = fact.take().and_then(|fact| A::lasted_of(&fact));
+                self.tell.poll_fact(cx, &mut lasted.map(Found::Lasts))
+            }
+        }
+    }
+
+    fn progress(&self, Progress { done, total }: Progress) {
+        self.tell.progress(done, total);
+    }
+}
+
+impl Line for OnLine<'_> {
+    fn change(&self, to: Lent<'_>) {
+        if let Some(work) = (self.change)()
+            && let Some(seen) = work.seen()
         {
-            slip.inside().room.register(cx.waker());
-            return Poll::Pending;
+            to.copy(seen);
         }
-        let mut found = match self.work {
-            // One that says something else of itself says it to nobody.
-            Work::Lasts(_) => fact.as_ref().and_then(A::lasted_of).map(Found::Lasts),
-            Work::Of(_) => fact.take().and_then(|fact| self.work.found::<A>(fact)),
-        };
-        if found.is_none() {
-            return Poll::Ready(());
+    }
+
+    fn poll_found(&self, cx: &mut Context<'_>, found: Option<Seen<'_>>) -> Poll<()> {
+        match self.work {
+            Work::Of(slip) => slip.poll_keep(&self.tell, cx, found),
+            // No part does it.
+            Work::Lasts(_) => Poll::Ready(()),
         }
-        let told = self.tell.poll_fact(cx, &mut found);
-        // The runner may still have those of the value before.
-        if let Some(Found::Of(back)) = found {
-            back.open(&mut |back| *fact = Marked::take::<A, sort::Found>(back));
-        }
-        told
     }
 
     fn progress(&self, Progress { done, total }: Progress) {

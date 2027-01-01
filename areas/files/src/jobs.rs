@@ -226,10 +226,13 @@ impl Files {
             _ => self.title(sight),
         };
         let press = |words: Both| Some(Action::press(sight.say(words)));
-        let view = match job.state {
+        let body;
+        let (mut action, mut back) = (None, None);
+        let content = match job.state {
             State::Going { done, total } => {
+                back = task.is_long().then(|| sight.say(common::STOP));
                 let heading = sight.say(task.going());
-                let content = if total == 0 {
+                if total == 0 {
                     Content::Loading(heading)
                 } else {
                     let percent = u64::from(done.min(total)) * 100 / u64::from(total);
@@ -237,37 +240,35 @@ impl Files {
                     let is_new = !matches!(task, Task::Delete | Task::Remove(_) | Task::Empty);
                     let picture = Picture::Icon(if is_new { Icon::SdCard } else { Icon::Trash });
                     Content::Message(Message { picture, heading, body: sight.say(KEEP_IN), progress })
-                };
-                View { back: task.is_long().then(|| sight.say(common::STOP)), ..View::new(title, content) }
+                }
             }
             State::Waiting => {
-                let content = message(Picture::Icon(Icon::SdCard), sight.say(card::GONE), sight.say(card::PUT_BACK));
-                View { back: Some(sight.say(common::STOP)), ..View::new(title, content) }
+                back = Some(sight.say(common::STOP));
+                message(Picture::Icon(Icon::SdCard), sight.say(card::GONE), sight.say(card::PUT_BACK))
             }
             State::Done => {
                 let folder = names::on_card(split(self.path.as_str()).0);
-                let body = match sight.language() {
+                body = match sight.language() {
                     _ if !task.leaves_it_there() => Line::default(),
                     _ if folder.is_empty() => Line::of(sight.say(Both("On the SD card", "No cartão SD"))),
                     Language::English => Line::from_format(format_args!("In {folder}")),
                     Language::Portuguese => Line::from_format(format_args!("Em {folder}")),
                 };
-                let content = message(Picture::Icon(Icon::Check), sight.say(task.done()), body.as_str());
-                return to.view(task.on_screen(), &View::new(title, content));
+                message(Picture::Icon(Icon::Check), sight.say(task.done()), body.as_str())
             }
             State::Stopped => {
+                action = press(common::CLOSE);
                 let heading = sight.say(Both("Stopped", "Parado"));
-                let content = message(Picture::Icon(Icon::Stop), heading, sight.say(task.stopped()));
-                View { action: press(common::CLOSE), ..View::new(title, content) }
+                message(Picture::Icon(Icon::Stop), heading, sight.say(task.stopped()))
             }
             State::InBoth => {
+                action = press(common::CLOSE);
                 let heading = sight.say(Both("Only copied", "Só copiou"));
                 let body = Both("Part of the old one is still there", "Parte do antigo continua lá");
-                let content = message(Picture::Icon(Icon::Warning), heading, sight.say(body));
-                View { action: press(common::CLOSE), ..View::new(title, content) }
+                message(Picture::Icon(Icon::Warning), heading, sight.say(body))
             }
             State::Failed(code) => {
-                let action = match code {
+                action = match code {
                     // It opens the question.
                     _ if job.has_to_go_for_good() => press(match sight.settings.turn {
                         Turn::Portrait => ONLY_FOR_GOOD,
@@ -277,11 +278,10 @@ impl Files {
                     _ => press(common::TRY_AGAIN).map(Action::commits),
                 };
                 let (heading, body) = task.trouble(code, self.writes_in_image());
-                let content = message(Picture::Icon(Icon::Warning), sight.say(heading), sight.say(body));
-                View { action, ..View::new(title, content) }
+                message(Picture::Icon(Icon::Warning), sight.say(heading), sight.say(body))
             }
         };
-        to.view(task.on_screen(), &view);
+        to.view(task.on_screen(), &View { action, back, ..View::new(title, content) });
     }
 }
 

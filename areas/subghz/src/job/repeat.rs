@@ -8,7 +8,7 @@ use oxiflipper_ports::{Clock, Files, Permit, Radio, Sender, Stop, Unsent};
 use oxiflipper_signal::{Carrier, Pulse};
 use oxiflipper_transmit::{late, whole};
 
-use super::air::{Catcher, Caught, LONGEST_UNKNOWN, There, Tuner, keep, keep_bits};
+use super::air::{Catcher, Caught, LONGEST_UNKNOWN, There, Tuner, Untold, keep, keep_bits};
 use super::{Trouble, secret};
 use crate::{Found, Held, Moment, Of, Repeating, Repeats, WhenFull, held::is_same_press, report::Senses};
 
@@ -90,16 +90,19 @@ pub async fn repeat(
             of: Of::Repeated,
         };
         drop(there);
+        let mut news = Untold::default();
         let out = match caught {
             Caught::Report(_) | Caught::Elsewhere | Caught::Nothing => None,
             Caught::Code(code) => {
-                keep(codes, &code, &moment, Repeats::OneRow, WhenFull::RemoveOld, held, tell).await;
+                keep(codes, &code, &moment, Repeats::OneRow, WhenFull::RemoveOld, held, &mut news);
+                news.tell(tell).await;
                 // One that we hear and cannot say is only in the list.
                 is_ready(code, files, cipher, codes).await.then_some(Out::Code(code))
             }
             Caught::Bits => {
                 held.bits().clone_from(&catcher.bits);
-                keep_bits(&moment, WhenFull::RemoveOld, held, tell).await;
+                keep_bits(&moment, WhenFull::RemoveOld, held, &mut news);
+                news.tell(tell).await;
                 Some(Out::Bits)
             }
         };

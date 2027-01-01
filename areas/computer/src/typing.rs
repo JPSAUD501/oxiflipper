@@ -2,7 +2,9 @@
 
 //! The keyboard and the numbers: what each key of the picture is on the computer.
 
-use oxiflipper_design::{Cap, Content, Does as Typed, Modifier, Name, Touch, Turn, Typewriter, TypewriterWords, View};
+use oxiflipper_design::{
+    Cap, Content, Does as Typed, Modifier, Name, Touch, Turn, Typewriter, TypewriterFace, TypewriterWords, View,
+};
 use oxiflipper_hid::{Key, Modifiers};
 use oxiflipper_ui::{Both, Change, Choice, Shown, Sight, Stays};
 
@@ -58,7 +60,7 @@ impl Typing {
             command: if sight.options.system == System::Mac { "Cmd" } else { "Win" },
         };
         let title = Name(sight.say(self.remote.words()));
-        let content = Content::Typewriter { typewriter: &self.typewriter, words };
+        let content = Content::Typewriter(TypewriterFace::new(&self.typewriter, words));
         to.view(self.remote.key(), &View::new(title, content));
     }
 

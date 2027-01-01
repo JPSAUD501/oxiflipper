@@ -107,7 +107,7 @@ pub async fn work(
     let (mut cipher, mut codes) = (Makers::open(shared).await, Codes::default());
     let (slot, sheet) = (ImageSlot::new(), Sheet::new());
     let person = Person::new();
-    let later = later(changes, |work| work.look::<Scripts>().cloned());
+    let later = later::<Scripts>(changes);
     let served = async {
         match disk_of(arena, &slot, &sheet, keeper) {
             Some(disk) => disk.await,

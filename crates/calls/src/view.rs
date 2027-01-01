@@ -636,7 +636,7 @@ pub(crate) fn put_view(to: &mut Writer<'_>, view: &View<'_>, turn: Turn, now: u3
         Content::Page(_) => 12,
         Content::Graph(_) => 13,
         Content::Drawing(_) => 14,
-        Content::Keyboard { .. } | Content::Typewriter { .. } => return to.refuse(),
+        Content::Keyboard { .. } | Content::Typewriter(_) => return to.refuse(),
     };
     to.put(kind);
     match view.content {
@@ -704,7 +704,7 @@ pub(crate) fn put_view(to: &mut Writer<'_>, view: &View<'_>, turn: Turn, now: u3
             frame.strips().for_each(|strip| to.raw(strip));
             to.raw(&frame.kept());
         }
-        Content::Keyboard { .. } | Content::Typewriter { .. } => {}
+        Content::Keyboard { .. } | Content::Typewriter(_) => {}
     }
 }
 

@@ -4,12 +4,12 @@
 //! notices, the first screen, the updates and the beacon.
 
 use core::{
-    future::{Future, pending, poll_fn},
+    future::poll_fn,
     mem::MaybeUninit,
+    pin::{Pin, pin},
     task::{Context, Poll},
 };
 
-use embassy_futures::select::{Either, Either3, Either4, select, select3, select4};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_design::{Key, Signal};
@@ -20,10 +20,10 @@ use oxiflipper_parts::{
     keys::{BOUNCE, Contacts},
 };
 use oxiflipper_ports::{Battery as _, finding::Finding as _};
-use oxiflipper_protocol::oxi::{ConnectionForget, Operation, Reply, Request};
+use oxiflipper_protocol::oxi::{ConnectionForget, Operation, ProblemCode, Reply, Request};
 use oxiflipper_rescue::Mode;
 use oxiflipper_services::battery::Notice;
-use oxiflipper_ui::{Begun, Beside, Order, Permit, Shell, Told};
+use oxiflipper_ui::{Begun, Beside, Order, Permit, SdCard, Shell, Told};
 
 use crate::{
     areas::{App, Areas, waits_for_modules_on},
@@ -81,6 +81,18 @@ pub struct Around {
     pub slot: Slot,
 }
 
+/// What ended the wait of the loop.
+enum Came {
+    /// The display can take a picture.
+    Free,
+    /// It is time to look at everything.
+    Turn,
+    Typed,
+    News,
+    Arrived(Result<(), ProblemCode>),
+    Card(SdCard),
+}
+
 #[embassy_executor::task(name = "screen")]
 pub async fn run(wires: Wires, around: Around) {
     let Wires { display, panel, bus, keys } = wires;
@@ -127,29 +139,44 @@ pub async fn run(wires: Wires, around: Around) {
         let rests = Duration::from_millis(shell.rests_for().into());
         let next = now + if shell.is_due() { SETTLES } else { rests };
         let next = if contacts.is_at_rest() { next } else { next.min(looked + SETTLES) };
-        let (is_due, is_locked) = (shell.is_due(), shell.is_locked());
-        let came = select4(
-            only_if(is_due, display::is_free()),
-            only_if(contacts.is_at_rest(), keys.close()),
-            // The keys go before the news, or a job with much to say would keep them waiting.
-            select3(
-                TYPED.wait(),
-                poll_fn(|cx| hear(foreman, guests.host, shell, cx)),
-                select(shelves.news(), slot.next()),
-            ),
-            select3(
-                select(Timer::at(next), poll_fn(|cx| lends.poll_called(cx))),
-                only_if(!is_locked, chosen.news()),
-                select4(
-                    guests.sessions.changed(),
-                    guests.wardrobe.news(),
-                    guests.lock.has_news(),
-                    ports::device::moves(),
-                ),
-            ),
-        )
-        .await;
-        if let Either4::First(()) = came {
+        let (is_due, is_locked, is_at_rest) = (shell.is_due(), shell.is_locked(), contacts.is_at_rest());
+        let came = {
+            let (mut free, mut closes) = (pin!(display::is_free()), pin!(keys.close()));
+            let (mut typed, mut arrives, mut card) = (pin!(TYPED.wait()), pin!(shelves.news()), pin!(slot.next()));
+            let (mut due, mut chosen_news) = (pin!(Timer::at(next)), pin!(chosen.news()));
+            let (mut sessions, mut wardrobe) = (pin!(guests.sessions.changed()), pin!(guests.wardrobe.news()));
+            let (mut lock, mut moves) = (pin!(guests.lock.has_news()), pin!(ports::device::moves()));
+            // One poll for all of them. As futures inside of futures they would each be there with a state of their own.
+            poll_fn(|cx| {
+                if is_due && free.as_mut().poll(cx).is_ready() {
+                    return Poll::Ready(Came::Free);
+                }
+                if is_at_rest && closes.as_mut().poll(cx).is_ready() {
+                    return Poll::Ready(Came::Turn);
+                }
+                // The keys go before the news, or a job with much to say would keep them waiting.
+                if typed.as_mut().poll(cx).is_ready() {
+                    return Poll::Ready(Came::Typed);
+                }
+                if hear(foreman, guests.host, shell, cx).is_ready() {
+                    return Poll::Ready(Came::News);
+                }
+                if let Poll::Ready(how) = arrives.as_mut().poll(cx) {
+                    return Poll::Ready(Came::Arrived(how));
+                }
+                if let Poll::Ready(card) = card.as_mut().poll(cx) {
+                    return Poll::Ready(Came::Card(card));
+                }
+                let turns: [Pin<&mut dyn Future<Output = ()>>; 5] =
+                    [due.as_mut(), sessions.as_mut(), wardrobe.as_mut(), lock.as_mut(), moves.as_mut()];
+                let is_turn = turns.into_iter().any(|turn| turn.poll(cx).is_ready())
+                    || lends.poll_called(cx).is_ready()
+                    || !is_locked && chosen_news.as_mut().poll(cx).is_ready();
+                if is_turn { Poll::Ready(Came::Turn) } else { Poll::Pending }
+            })
+            .await
+        };
+        if let Came::Free = came {
             if has_drawn {
                 trial.shows(Instant::now());
             }
@@ -162,20 +189,20 @@ pub async fn run(wires: Wires, around: Around) {
         }
         let mut is_typed = false;
         let is_news = match came {
-            Either4::Third(Either3::First(())) => {
+            Came::Typed => {
                 is_typed = true;
                 false
             }
-            Either4::Third(Either3::Second(())) => true,
-            Either4::Third(Either3::Third(Either::First(how))) => {
+            Came::News => true,
+            Came::Arrived(how) => {
                 shell.arrived(how);
                 true
             }
-            Either4::Third(Either3::Third(Either::Second(card))) => {
+            Came::Card(card) => {
                 shell.sd_card(card);
                 true
             }
-            _ => false,
+            Came::Free | Came::Turn => false,
         };
         if is_news {
             shell.tick(millis(Instant::now()));
@@ -403,11 +430,6 @@ pub fn shell(
 #[inline(never)]
 fn look_at_the_device(shell: &mut Shell<App>) {
     shell.condition = Some(condition::now(&shell.settings.clock));
-}
-
-/// What does not count is never done.
-async fn only_if<T>(counts: bool, future: impl Future<Output = T>) -> T {
-    if counts { future.await } else { pending().await }
 }
 
 /// The clock of the interface goes round every 49 days, which it allows for.

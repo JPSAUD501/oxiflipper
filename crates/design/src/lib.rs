@@ -91,7 +91,7 @@ pub use signal::{Color, FULL, Light, Pattern, Rhythm, SHORT, Signal, Stroke};
 pub use status::{Battery, Gauge, Ground, Mark, Status};
 pub use tone::{Heard, Tone};
 pub use toward::Toward;
-pub use typewriter::{Cap, Does, Modifier, Modifiers, Typewriter, TypewriterWords};
+pub use typewriter::{Cap, Does, Modifier, Modifiers, Typewriter, TypewriterFace, TypewriterWords};
 pub use value::{Details, Dial, Dialing, Fact, Graph, Marks, Reached, Scroll, Value};
 pub use view::{Content, Tabs, View};
 pub use words::{Font, Span, span_lines};

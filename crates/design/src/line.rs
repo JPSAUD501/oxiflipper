@@ -31,10 +31,17 @@ pub type Line = Text<{ 4 * LONGEST }>;
 pub(crate) type Number = Text<24>;
 
 /// A text that is made while the device runs, in at most this many bytes. What does not fit is left out.
-#[derive(Clone, PartialEq, Eq, Stays)]
+#[derive(PartialEq, Eq, Stays)]
 pub struct Text<const BYTES: usize> {
     bytes: [u8; BYTES],
     length: usize,
+}
+
+impl<const BYTES: usize> Clone for Text<BYTES> {
+    #[inline(never)]
+    fn clone(&self) -> Self {
+        Self { ..*self }
+    }
 }
 
 /// The name to give to a thing when somebody wants this one: the same, or with a number when it is taken. From two

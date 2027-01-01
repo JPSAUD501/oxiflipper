@@ -8,6 +8,7 @@
 pub(crate) const WHOLE: i32 = 1024;
 
 /// How much of a movement is over that begins `from` milliseconds after 0 and `takes` this long.
+#[inline(never)]
 pub(crate) fn part(age: u32, from: u32, takes: u32) -> i32 {
     (age.saturating_sub(from).min(takes) * WHOLE as u32 / takes.max(1)) as i32
 }
@@ -35,6 +36,7 @@ pub(crate) const fn bow(part: i32) -> i32 {
 }
 
 /// From one number to the other, to the nearest dot.
+#[inline(never)]
 pub(crate) const fn mix(from: i32, to: i32, part: i32) -> i32 {
     let way = (to - from) * part;
     from + (way + if way < 0 { -WHOLE / 2 } else { WHOLE / 2 }) / WHOLE

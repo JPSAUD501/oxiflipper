@@ -447,7 +447,10 @@ impl oxiflipper_ui::Work for Work {
     /// The key of a recording may go up and down while it is sent.
     fn becomes(&self, next: &Self) -> bool {
         match (self, next) {
-            (Self::Send(now), Self::Send(next)) => Sending { how: next.how, ..now.clone() } == *next,
+            (Self::Send(now), Self::Send(next)) => {
+                let now_as_next = oxiflipper_transmit::Sending { how: next.how, ..now.without_what() };
+                now_as_next == next.without_what() && now.what == next.what
+            }
             _ => false,
         }
     }

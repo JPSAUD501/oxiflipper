@@ -471,7 +471,7 @@ struct Shared(CriticalSectionMutex<RefCell<Sparse>>);
 static CARD: Shared = Shared(CriticalSectionMutex::new(RefCell::new(Sparse::new())));
 
 impl Blocks for &Shared {
-    async fn start(&mut self) -> Result<(), Fault> {
+    fn start(&mut self) -> Result<(), Fault> {
         Ok(())
     }
 
@@ -479,7 +479,7 @@ impl Blocks for &Shared {
         Sparse::COUNT
     }
 
-    async fn read(&mut self, first: u32, into: &mut [OnCard]) -> Result<(), Fault> {
+    fn read(&mut self, first: u32, into: &mut [OnCard]) -> Result<(), Fault> {
         for (number, place) in (first..).zip(into) {
             self.0.lock(|card| {
                 let card = card.borrow();
@@ -490,13 +490,13 @@ impl Blocks for &Shared {
         Ok(())
     }
 
-    async fn write(&mut self, first: u32, from: &[OnCard]) -> Result<(), Fault> {
+    fn write(&mut self, first: u32, from: &[OnCard]) -> Result<(), Fault> {
         (first..)
             .zip(from)
             .try_for_each(|(number, block)| self.0.lock(|card| card.borrow_mut().write_one(number, block)))
     }
 
-    async fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
+    fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
         self.0.lock(|card| {
             for number in &mut card.borrow_mut().numbers {
                 number.take_if(|number| (first..first + count).contains(number));

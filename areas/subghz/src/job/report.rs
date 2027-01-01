@@ -15,7 +15,7 @@ use oxiflipper_ports::{Files, Saving};
 use oxiflipper_storage::{Error, Stamp};
 use oxiflipper_ui::{Choice, options::Value as _};
 
-use super::{Trouble, place};
+use super::{Trouble, air::Untold, place};
 use crate::{
     Again, Fault, Found, Held, Kind, Modulation, Moment, Of, Opened, Page, Repeats, Report, WhenFull, Wrong,
     report::{seconds_of, stamp_of},
@@ -35,31 +35,18 @@ pub async fn make_room(
     }
 }
 
-/// Finds a place for a report and tells it, as [`keep`](super::air::keep) does for a code.
-pub async fn keep(
+/// Finds a place for a report, as [`keep`](super::air::keep) does for a code.
+pub fn keep(
     again: Again,
     report: Report,
     moment: &Moment,
     repeats: Repeats,
     when_full: WhenFull,
     held: &mut Held,
-    tell: &Tell<'_, Found>,
+    news: &mut Untold,
 ) -> Option<(u8, bool)> {
-    let mut news = [None, None];
-    let mut places = news.iter_mut();
-    let at = held.keep_report(again, report, moment, repeats, when_full, &mut |found| {
-        if let Some(place) = places.next() {
-            *place = Some(found);
-        }
-    });
-    let mut is_again = false;
-    for found in news.into_iter().flatten() {
-        if let Found::Heard(heard) = &found {
-            is_again = heard.is_again;
-        }
-        tell.fact(found).await;
-    }
-    Some((at?, is_again))
+    let at = held.keep_report(again, report, moment, repeats, when_full, &mut |found| news.put(found))?;
+    Some((at, news.heard().is_some_and(|heard| heard.is_again)))
 }
 
 /// The file of a sensor in the form of Momentum's apps, and after all that they read, where it was heard.
