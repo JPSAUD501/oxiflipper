@@ -10,11 +10,13 @@
 pub mod bluetooth;
 mod detail;
 mod frame;
+mod knows;
 mod messages;
 mod wire;
 
 pub use detail::{Detail, KeptDetail};
 pub use frame::{Envelope, Frame, Full, Inbox, LARGEST, Outbox};
+pub use knows::{Everyone, Knows, Operations};
 pub use messages::*;
 pub use wire::{Broken, Choice, Kept, Read, Slot, Value, Write, Writer, Written, fields, read};
 

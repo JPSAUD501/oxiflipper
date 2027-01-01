@@ -21,8 +21,8 @@ use oxiflipper_parts::{
 };
 use oxiflipper_ports::{Battery as _, finding::Finding as _};
 use oxiflipper_protocol::{
-    Write, Writer,
-    oxi::{ConnectionForget, Knows, Operation, Reply, Request},
+    Knows, Operations, Write, Writer,
+    oxi::{ConnectionForget, Operation, Reply, Request},
 };
 use oxiflipper_rescue::Mode;
 use oxiflipper_services::battery::Notice;
@@ -278,7 +278,7 @@ struct ByPrograms<'g>(&'g mut Host<App>);
 struct Answers;
 
 impl Knows for Answers {
-    const OPERATIONS: &'static [Operation] = &[
+    const KNOWN: Operations = Operations::of(&[
         Operation::ArrowsList,
         Operation::ArrowsReset,
         Operation::ArrowsSet,
@@ -306,7 +306,7 @@ impl Knows for Answers {
         Operation::MenuRemove,
         Operation::MenuReset,
         Operation::NoticeList,
-    ];
+    ]);
 }
 
 impl Numbers<App> for ByPrograms<'_> {

@@ -17,11 +17,11 @@ use oxiflipper_link::{
 };
 use oxiflipper_ports::Permit;
 use oxiflipper_protocol::{
-    Kept as KeptReply, KeptDetail,
+    Everyone, Kept as KeptReply, KeptDetail,
     gui::{ScreenFrame, ScreenOrientation},
     oxi::{
         ActorWay, App, AppDeleteResult, AppExitResult, AppInstallResult, AppKind, AppListResult, AppStartResult,
-        AppStatusResult, AppStatusResultState, ConnectionForget, Everyone, JobFound, ProblemCode, Reply, Request,
+        AppStatusResult, AppStatusResultState, ConnectionForget, JobFound, ProblemCode, Reply, Request,
         ScreenImageResult, ScreenImageResultTurn, ScriptListResult, ScriptOutputResult, ScriptRunResult,
         ScriptRunResultEnd as ScriptEnd, SignalSendResult, StatusResult, TagReadResult, TagReadTechnology,
         UpdateInstallResult, UpdateLastResult, UpdateProblem,

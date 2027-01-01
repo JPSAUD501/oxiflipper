@@ -1616,6 +1616,9 @@ impl Area for Nfc {
     };
     const PARTS: u8 = part::COUNT;
     const LEADS: &'static [(Lead, u8)] = part::LEADS;
+    const ENDS_ELSEWHERE: &'static [Operation] = Self::CARD.operations;
+    const IN_HAND: &'static [Operation] = &[Operation::TagFacts, Operation::TagContents, Operation::TagSave];
+    const ANSWERS: &'static [Operation] = &[Operation::NfcLog];
     type Options = NoOptions;
     type Work = Work;
     type Found = Found;

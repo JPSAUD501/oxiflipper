@@ -12,10 +12,10 @@ use oxiflipper_link::{
     Area, Areas, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, PICTURE, SessionId, Ticket,
 };
 use oxiflipper_protocol::{
-    Written,
+    Everyone, Written,
     app::AppState,
     gui::{InputKey, InputType, ScreenFrame},
-    oxi::{ActorWay, Effect, Everyone, JobFound, Problem, ProblemCode, Reply, StatusResult, TagReadResult},
+    oxi::{ActorWay, Effect, JobFound, Problem, ProblemCode, Reply, StatusResult, TagReadResult},
     pb::{CommandStatus, SaidMainContent},
 };
 use prost::Message as _;

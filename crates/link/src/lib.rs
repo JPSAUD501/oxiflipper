@@ -14,12 +14,12 @@
 #![forbid(unsafe_code)]
 
 use oxiflipper_protocol::{
-    Broken, Detail, Envelope, Frame, Full, Inbox, Kept, Written,
+    Broken, Detail, Envelope, Frame, Full, Inbox, Kept, Knows, Operations, Written,
     app::{AppState, AppStateResponse, DataExchangeRequest},
     gui::{InputKey, InputType, ScreenFrame, SendInputEventRequest},
     oxi::{
         ActorWay, Effect, EventHomeChangedList, EventsFollowResult, HeardMessage, HelloResult, HistoryReadResult,
-        HistoryReadResultEntry, JobFound, JobState, Knows, Operation, PairResult, Problem, ProblemCode, ProblemRetry,
+        HistoryReadResultEntry, JobFound, JobState, Operation, PairResult, Problem, ProblemCode, ProblemRetry,
         RadioUsed, Reply, Request, SaidMessage,
     },
     pb::{CommandStatus, HeardMain, HeardMainContent, OXI, STORAGE_WRITE_REQUEST, SaidMainContent},
@@ -192,7 +192,7 @@ pub enum NotSaid {
 struct Ours;
 
 impl Knows for Ours {
-    const OPERATIONS: &'static [Operation] = &[
+    const KNOWN: Operations = Operations::of(&[
         Operation::Hello,
         Operation::Pair,
         Operation::JobGet,
@@ -204,7 +204,7 @@ impl Knows for Ours {
         // Whether they take the radio that somebody is connected by.
         Operation::RadioListen,
         Operation::RadioSend,
-    ];
+    ]);
 }
 
 /// All the programs that are connected, at most `SESSIONS` at a time.

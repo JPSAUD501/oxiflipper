@@ -24,7 +24,7 @@ pub fn types(definitions: &Definitions) -> Result<String, Box<dyn Error>> {
          //! Made by `cargo protocol` from `crates/protocol/proto`. Change those files, and not this one.\n\n\
          // A match says each field, also where there is one.\n#![allow(clippy::single_match)]\n\n\
          use oxiflipper_stays::Stays;\n\n\
-         use crate::wire::{Broken, Written, Kept, Nothing, Read, Slot, Value, Write, Writer, fields, has, read};\n\n",
+         use crate::{Knows, wire::{Broken, Written, Kept, Nothing, Read, Reader, Slot, Value, Write, Writer, fields}};\n\n",
     );
     for (package, files) in definitions.packages() {
         writeln!(out, "pub mod {} {{\nuse super::*;\n", module(&package))?;
@@ -112,7 +112,7 @@ fn is_by_someone(message: &MessageDescriptor) -> bool {
 /// That `K` knows this operation. What it does not know is gone when the code is made. It is one `if` after another and not
 /// a match, which would have a table with a place for each operation that `K` does not know.
 fn known(operation: &str) -> String {
-    format!("const {{ has(K::OPERATIONS, Operation::{operation}) }}")
+    format!("const {{ K::KNOWN.has(Operation::{operation}) }}")
 }
 
 /// What is made for a message.
@@ -253,7 +253,7 @@ impl Device<'_> {
         let is_request = message.full_name() == REQUEST;
         if is_request {
             out.push_str(
-                "/// One whose fields nobody read yet. See [`Request::read_for`].\nUnread(Operation, &'a [u8]),\n",
+                "/// One whose fields nobody read yet. See [`Request::read_for`].\nUnread(Operation, &'a [u8], Reader),\n",
             );
         }
         for field in &fields {
@@ -290,8 +290,8 @@ impl Device<'_> {
             out.push_str(
                 "impl<'a> Read<'a> for Request<'a> {\nfn slot(&mut self, number: u32) -> Slot<'_, 'a> {\n\
                  let Some(operation) = Operation::of(number) else { return Slot::Unknown };\n\
-                 *self = Self::Unread(operation, &[]);\n\
-                 match self {\nSelf::Unread(_, bytes) => Slot::Bytes(bytes, usize::MAX),\n_ => Slot::Unknown,\n}\n\
+                 *self = Self::Unread(operation, &[], Reader::HERE);\n\
+                 match self {\nSelf::Unread(_, bytes, _) => Slot::Bytes(bytes, usize::MAX),\n_ => Slot::Unknown,\n}\n\
                  }\n}\n\n",
             );
         } else if kinds.is_heard {
@@ -334,8 +334,14 @@ impl Device<'_> {
             )?;
         }
         out.push_str(
-            "debug_assert!(matches!(self, Self::Unknown), \"whoever gave it does not say that it knows its operation\");\n}\n}\n\n",
+            "debug_assert!(matches!(self, Self::Unknown), \"whoever gave it does not say that it knows its operation\");\n}\n\n\
+             /// None for what belongs to no operation.\npub const fn operation(&self) -> Option<Operation> {\nSome(match self {\n",
         );
+        for field in fields.iter().filter(|field| operations.contains(field.name())) {
+            let (variant, is_empty) = (pascal(field.name()), is_empty(&message_of(field)?));
+            writeln!(out, "Self::{variant}{} => Operation::{variant},", if is_empty { "" } else { "(_)" })?;
+        }
+        out.push_str("_ => return None,\n})\n}\n}\n\n");
         Ok(())
     }
 
@@ -353,19 +359,16 @@ impl Device<'_> {
         for operation in &operations {
             writeln!(out, "{},", pascal(operation.field.name()))?;
         }
-        out.push_str("}\n\n/// Whoever reads some of the requests and writes their answers. The code for the others is not there.\n");
-        out.push_str("pub trait Knows {\nconst OPERATIONS: &'static [Operation];\n}\n\n");
-        out.push_str("/// All of them, for a computer that plays all the parts.\npub struct Everyone;\n\n");
-        out.push_str("impl Knows for Everyone {\nconst OPERATIONS: &'static [Operation] = &[\n");
+        out.push_str("}\n\nimpl Operation {\npub const ALL: &'static [Self] = &[\n");
         for operation in &operations {
-            writeln!(out, "Operation::{},", pascal(operation.field.name()))?;
+            writeln!(out, "Self::{},", pascal(operation.field.name()))?;
         }
-        out.push_str("];\n}\n\nimpl Operation {\n/// By the number of its request, which its answer has too.\npub fn of(number: u32) -> Option<Self> {\n\
+        out.push_str("];\n\n/// By the number of its request, which its answer has too.\npub fn of(number: u32) -> Option<Self> {\n\
              const NUMBERS: &[u16] = &[\n");
         for operation in &operations {
             writeln!(out, "{},", operation.field.number())?;
         }
-        out.push_str("];\nlet at = NUMBERS.iter().position(|one| u32::from(*one) == number)?;\nEveryone::OPERATIONS.get(at).copied()\n}\n\n/// Which field of the request says what it acts on. 0 when none does.\nconst fn target(self) -> u32 {\nmatch self {\n");
+        out.push_str("];\nlet at = NUMBERS.iter().position(|one| u32::from(*one) == number)?;\nSelf::ALL.get(at).copied()\n}\n\n/// Which field of the request says what it acts on. 0 when none does.\nconst fn target(self) -> u32 {\nmatch self {\n");
         let mut targets = BTreeMap::<u32, Vec<String>>::new();
         for operation in &operations {
             if let Some(target) = &operation.target {
@@ -401,7 +404,7 @@ impl Device<'_> {
 
         out.push_str(
             "impl<'a> Request<'a> {\npub fn operation(&self) -> Option<Operation> {\n\
-             if let Self::Unread(operation, _) = self { Some(*operation) } else { self.operation_read() }\n}\n\n\
+             if let Self::Unread(operation, ..) = self { Some(*operation) } else { self.operation_read() }\n}\n\n\
              /// The same of one whose fields were read. Apart, so that it is a table in the flash and no code.\n\
              #[inline(never)]\nconst fn operation_read(&self) -> Option<Operation> {\n\
              Some(match self {\nSelf::Unknown | Self::Unread(..) => return None,\n",
@@ -414,7 +417,7 @@ impl Device<'_> {
         out.push_str(
             "})\n}\n\n/// What it acts on, for the record of what was done. It also says whether all of the message is sound.\n\
              pub fn target(&self) -> Result<&'a str, Broken> {\n\
-             let (operation, bytes) = match self {\nSelf::Unread(operation, bytes) => (operation, bytes),\n",
+             let (operation, bytes) = match self {\nSelf::Unread(operation, bytes, _) => (operation, bytes),\n",
         );
         for operation in &operations {
             if let Some(target) = &operation.target {
@@ -429,9 +432,9 @@ impl Device<'_> {
              if number == operation.target() { target = value.text(usize::MAX)?; }\n}\nOk(target)\n}\n\n\
              /// Reads the fields of one that `K` knows. Another one stays as it is, and so does one that was read.\n\
              pub fn read_for<K: Knows>(self) -> Result<Self, Broken> {\n\
-             let Self::Unread(operation, bytes) = self else { return Ok(self) };\n\
+             let Self::Unread(operation, bytes, reader) = self else { return Ok(self) };\n\
              let mut request = self;\n\
-             if let Some(message) = request.begin::<K>(operation) { read(bytes, message)?; }\n\
+             if let Some(message) = request.begin::<K>(operation) { reader.read(bytes, message)?; }\n\
              Ok(request)\n}\n\n\
              /// An empty one of this operation, and its message when it has one.\n\
              fn begin<K: Knows>(&mut self, operation: Operation) -> Option<&mut dyn Read<'a>> {\n",

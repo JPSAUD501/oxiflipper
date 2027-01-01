@@ -5,8 +5,6 @@
 
 use core::{fmt, iter::from_fn};
 
-use crate::messages::oxi::Operation;
-
 /// Why bytes are not a message that we can use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Broken {
@@ -135,6 +133,33 @@ pub fn read<'a>(bytes: &'a [u8], message: &mut (dyn Read<'a> + '_)) -> Result<()
     Ok(())
 }
 
+/// [`read`] of the program that took the message, which goes with it: a part of an area calls that, and has none of its own.
+#[derive(Clone, Copy)]
+pub struct Reader(for<'a, 'm> fn(&'a [u8], &'m mut (dyn Read<'a> + 'm)) -> Result<(), Broken>);
+
+impl Reader {
+    pub(crate) const HERE: Self = Self(read);
+
+    pub(crate) fn read<'a>(self, bytes: &'a [u8], message: &mut (dyn Read<'a> + '_)) -> Result<(), Broken> {
+        (self.0)(bytes, message)
+    }
+}
+
+/// It says nothing about the message.
+impl PartialEq for Reader {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Reader {}
+
+impl fmt::Debug for Reader {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        to.write_str("Reader")
+    }
+}
+
 /// The fields of a message as they come, for one that is not made from a definition. Nothing comes after what is broken.
 pub fn fields(mut bytes: &[u8]) -> impl Iterator<Item = Result<(u32, Value<'_>), Broken>> {
     from_fn(move || {
@@ -205,11 +230,20 @@ pub struct Writer<'b> {
     buffer: &'b mut [u8],
     length: usize,
     is_full: bool,
+    /// How the program that made the writer puts a field in it. A part that writes its message into it has no code of its
+    /// own for that, as with [`Reader`].
+    put_field: fn(&mut Self, u32, Field<'_>),
+}
+
+/// What a field is written from.
+enum Field<'f> {
+    Value(Value<'f>),
+    Message(&'f dyn Write),
 }
 
 impl<'b> Writer<'b> {
     pub fn new(buffer: &'b mut [u8]) -> Self {
-        Self { buffer, length: 0, is_full: false }
+        Self { buffer, length: 0, is_full: false, put_field: Self::put_field }
     }
 
     /// How many bytes it took, if all of it fit.
@@ -219,7 +253,7 @@ impl<'b> Writer<'b> {
 
     /// Each of these gives the writer back for the next field.
     pub fn number(&mut self, field: u32, number: u64) -> &mut Self {
-        if number == 0 { self } else { self.field(field, 0).varint(number) }
+        if number == 0 { self } else { self.field(field, Value::Number(number)) }
     }
 
     pub fn uint32(&mut self, field: u32, number: u32) -> &mut Self {
@@ -229,7 +263,7 @@ impl<'b> Writer<'b> {
     /// One that says whether it is there, so a zero is written too.
     pub fn optional(&mut self, field: u32, number: Option<u32>) -> &mut Self {
         match number {
-            Some(number) => self.field(field, 0).varint(number.into()),
+            Some(number) => self.field(field, Value::Number(number.into())),
             None => self,
         }
     }
@@ -244,11 +278,11 @@ impl<'b> Writer<'b> {
     }
 
     pub fn fixed32(&mut self, field: u32, number: u32) -> &mut Self {
-        if number == 0 { self } else { self.field(field, 5).put(&number.to_le_bytes()) }
+        if number == 0 { self } else { self.field(field, Value::Fixed32(number)) }
     }
 
     pub fn fixed64(&mut self, field: u32, number: u64) -> &mut Self {
-        if number == 0 { self } else { self.field(field, 1).put(&number.to_le_bytes()) }
+        if number == 0 { self } else { self.field(field, Value::Fixed64(number)) }
     }
 
     /// One with more bytes than `most` is cut between two letters, so what the definitions allow always fits.
@@ -257,18 +291,33 @@ impl<'b> Writer<'b> {
     }
 
     pub fn bytes(&mut self, field: u32, bytes: &[u8]) -> &mut Self {
-        if bytes.is_empty() { self } else { self.field(field, 2).varint(bytes.len() as u64).put(bytes) }
+        if bytes.is_empty() { self } else { self.field(field, Value::Bytes(bytes)) }
     }
 
     /// Writes a message inside this one, also when all of it is empty: that it is there says something.
     pub fn message(&mut self, field: u32, message: &dyn Write) -> &mut Self {
-        self.field(field, 2).sized(message);
+        (self.put_field)(self, field, Field::Message(message));
         self
     }
 
-    /// The number of a field, and which kind of value comes after it.
-    fn field(&mut self, number: u32, kind: u64) -> &mut Self {
-        self.varint(u64::from(number) << 3 | kind)
+    fn field(&mut self, field: u32, value: Value<'_>) -> &mut Self {
+        (self.put_field)(self, field, Field::Value(value));
+        self
+    }
+
+    /// Writes the number of a field with the kind of its value, and the value.
+    fn put_field(&mut self, field: u32, from: Field<'_>) {
+        match from {
+            Field::Value(Value::Number(number)) => _ = self.begin(field, 0).varint(number),
+            Field::Value(Value::Fixed64(number)) => _ = self.begin(field, 1).put(&number.to_le_bytes()),
+            Field::Value(Value::Bytes(bytes)) => _ = self.begin(field, 2).varint(bytes.len() as u64).put(bytes),
+            Field::Value(Value::Fixed32(number)) => _ = self.begin(field, 5).put(&number.to_le_bytes()),
+            Field::Message(message) => self.begin(field, 2).sized(message),
+        }
+    }
+
+    fn begin(&mut self, field: u32, kind: u64) -> &mut Self {
+        self.varint(u64::from(field) << 3 | kind)
     }
 
     /// Writes the length of a message, and the message.
@@ -352,18 +401,6 @@ impl<M: PartialEq> PartialEq for Written<M> {
 }
 
 impl<M: Eq> Eq for Written<M> {}
-
-/// Whether an operation is one of these.
-pub(crate) const fn has(operations: &[Operation], one: Operation) -> bool {
-    let mut at = 0;
-    while at < operations.len() {
-        if operations[at] as u16 == one as u16 {
-            return true;
-        }
-        at += 1;
-    }
-    false
-}
 
 /// A message with no fields.
 pub(crate) struct Nothing;

@@ -34,6 +34,7 @@ impl Area for Scripts {
         ],
         guests: &[],
     };
+    const ANSWERS: &'static [Operation] = &[Operation::ScriptOutput];
     type Options = Options;
     type Work = Work;
     type Found = Found;

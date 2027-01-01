@@ -14,7 +14,10 @@ use oxiflipper_link::{Link, NotSaid, Program, Ticket};
 use oxiflipper_ports::{
     Clock, Deed, LinkTrouble, LinkWay, Links, PEER_NAME, Peer, PeerKind, Permit, Stack, StackKind, StackVersion, Which,
 };
-use oxiflipper_protocol::oxi::{Everyone, ProblemCode, Reply};
+use oxiflipper_protocol::{
+    Everyone,
+    oxi::{ProblemCode, Reply},
+};
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::Ending;
 

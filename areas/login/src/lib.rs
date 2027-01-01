@@ -315,6 +315,7 @@ impl Area for Login {
         operations: &[Operation::LoginRead, Operation::LoginOpen],
         guests: &[],
     };
+    const ANSWERS: &'static [Operation] = &[Operation::LoginRead, Operation::LoginOpen];
     type Options = NoOptions;
     type Work = Work;
     type Found = Found;

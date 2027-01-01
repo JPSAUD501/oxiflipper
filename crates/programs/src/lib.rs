@@ -24,10 +24,10 @@ use oxiflipper_link::{
 };
 use oxiflipper_ports::Links;
 use oxiflipper_protocol::{
-    Written,
+    Knows, Operations, Written,
     gui::{InputKey, ScreenFrame, ScreenOrientation},
     oxi::{
-        ActorWay, CardFormat, ConnectionForget, JobFound, Knows, LoginResult, Operation, ProblemCode, Reply, Request,
+        ActorWay, CardFormat, ConnectionForget, JobFound, LoginResult, Operation, ProblemCode, Reply, Request,
         ScreenImageResult, ScreenImageResultTurn, ScreenPressKey, StatusResult,
     },
     pb::{CommandStatus, HeardMainContent, SaidMainContent},
@@ -189,7 +189,7 @@ enum Begun<W> {
 struct Ours;
 
 impl Knows for Ours {
-    const OPERATIONS: &'static [Operation] = &[
+    const KNOWN: Operations = Operations::of(&[
         Operation::Status,
         Operation::ScreenLook,
         Operation::ScreenImage,
@@ -212,7 +212,7 @@ impl Knows for Ours {
         Operation::DeviceReset,
         Operation::DeviceWipe,
         Operation::CardFormat,
-    ];
+    ]);
 }
 
 impl Kept {

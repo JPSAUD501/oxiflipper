@@ -20,10 +20,10 @@ use oxiflipper_foreman::{BESIDE, Numbers, Side};
 use oxiflipper_link::{End, Link};
 use oxiflipper_ports::{Battery as _, Files, Path, Slot, bench::Level, finding::Finding as _};
 use oxiflipper_protocol::{
-    LARGEST, Write as _, Writer, Written,
+    Everyone, LARGEST, Write as _, Writer, Written,
     oxi::{
-        ActorWay, Effect, EventHomeChangedList, Everyone, FindSave, LoginResult, ProblemCode, Reply, Request,
-        ScreenChoose, ScreenLook, ScreenPress, ScreenPressKey, StatusResult,
+        ActorWay, Effect, EventHomeChangedList, FindSave, LoginResult, ProblemCode, Reply, Request, ScreenChoose,
+        ScreenLook, ScreenPress, ScreenPressKey, StatusResult,
     },
 };
 use oxiflipper_shortcuts::{List, bring, each, edit, keep_arrows, keep_dolphin};

@@ -9,7 +9,10 @@
 
 use oxiflipper_stays::Stays;
 
-use crate::wire::{Broken, Kept, Nothing, Read, Slot, Value, Write, Writer, Written, fields, has, read};
+use crate::{
+    Knows,
+    wire::{Broken, Kept, Nothing, Read, Reader, Slot, Value, Write, Writer, Written, fields},
+};
 
 pub mod pb {
     use super::*;
@@ -10440,7 +10443,7 @@ pub mod oxi {
         #[default]
         Unknown,
         /// One whose fields nobody read yet. See [`Request::read_for`].
-        Unread(Operation, &'a [u8]),
+        Unread(Operation, &'a [u8], Reader),
         Hello(Hello<'a>),
         Pair(Pair<'a>),
         Status,
@@ -10641,9 +10644,9 @@ pub mod oxi {
     impl<'a> Read<'a> for Request<'a> {
         fn slot(&mut self, number: u32) -> Slot<'_, 'a> {
             let Some(operation) = Operation::of(number) else { return Slot::Unknown };
-            *self = Self::Unread(operation, &[]);
+            *self = Self::Unread(operation, &[], Reader::HERE);
             match self {
-                Self::Unread(_, bytes) => Slot::Bytes(bytes, usize::MAX),
+                Self::Unread(_, bytes, _) => Slot::Bytes(bytes, usize::MAX),
                 _ => Slot::Unknown,
             }
         }
@@ -10726,91 +10729,91 @@ pub mod oxi {
         }
 
         fn write_for<K: Knows>(&self, to: &mut Writer<'_>) {
-            if const { has(K::OPERATIONS, Operation::Hello) }
+            if const { K::KNOWN.has(Operation::Hello) }
                 && let Self::Hello(message) = self
             {
                 to.message(1, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::Pair) }
+            if const { K::KNOWN.has(Operation::Pair) }
                 && let Self::Pair(message) = self
             {
                 to.message(2, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::Status) }
+            if const { K::KNOWN.has(Operation::Status) }
                 && let Self::Status(message) = self
             {
                 to.message(3, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::JobGet) }
+            if const { K::KNOWN.has(Operation::JobGet) }
                 && let Self::JobGet(message) = self
             {
                 to.message(4, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::JobStop) }
+            if const { K::KNOWN.has(Operation::JobStop) }
                 && let Self::JobStop(message) = self
             {
                 to.message(5, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::EventsFollow) }
+            if const { K::KNOWN.has(Operation::EventsFollow) }
                 && let Self::EventsFollow(message) = self
             {
                 to.message(6, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::EventsLeave) }
+            if const { K::KNOWN.has(Operation::EventsLeave) }
                 && let Self::EventsLeave = self
             {
                 to.message(7, &Nothing);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::HistoryRead) }
+            if const { K::KNOWN.has(Operation::HistoryRead) }
                 && let Self::HistoryRead(message) = self
             {
                 to.message(8, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ScreenLook) }
+            if const { K::KNOWN.has(Operation::ScreenLook) }
                 && let Self::ScreenLook(message) = self
             {
                 to.message(9, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ScreenImage) }
+            if const { K::KNOWN.has(Operation::ScreenImage) }
                 && let Self::ScreenImage(message) = self
             {
                 to.message(10, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ScreenChoose) }
+            if const { K::KNOWN.has(Operation::ScreenChoose) }
                 && let Self::ScreenChoose(message) = self
             {
                 to.message(11, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ScreenPress) }
+            if const { K::KNOWN.has(Operation::ScreenPress) }
                 && let Self::ScreenPress(message) = self
             {
                 to.message(12, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ScreenType) }
+            if const { K::KNOWN.has(Operation::ScreenType) }
                 && let Self::ScreenType(message) = self
             {
                 to.message(16, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ConnectionList) }
+            if const { K::KNOWN.has(Operation::ConnectionList) }
                 && let Self::ConnectionList(message) = self
             {
                 to.message(80, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ConnectionLeave) }
+            if const { K::KNOWN.has(Operation::ConnectionLeave) }
                 && let Self::ConnectionLeave = self
             {
                 to.message(81, &Nothing);
@@ -10824,277 +10827,344 @@ pub mod oxi {
                 to.message(101, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::FindRead) }
+            if const { K::KNOWN.has(Operation::FindRead) }
                 && let Self::FindRead(message) = self
             {
                 to.message(140, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::FindStart) }
+            if const { K::KNOWN.has(Operation::FindStart) }
                 && let Self::FindStart(message) = self
             {
                 to.message(141, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::FindStop) }
+            if const { K::KNOWN.has(Operation::FindStop) }
                 && let Self::FindStop(message) = self
             {
                 to.message(142, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::FindSave) }
+            if const { K::KNOWN.has(Operation::FindSave) }
                 && let Self::FindSave(message) = self
             {
                 to.message(143, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::LoginRead) }
+            if const { K::KNOWN.has(Operation::LoginRead) }
                 && let Self::LoginRead(message) = self
             {
                 to.message(160, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::LoginOpen) }
+            if const { K::KNOWN.has(Operation::LoginOpen) }
                 && let Self::LoginOpen(message) = self
             {
                 to.message(161, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ScriptOutput) }
+            if const { K::KNOWN.has(Operation::ScriptOutput) }
                 && let Self::ScriptOutput(message) = self
             {
                 to.message(206, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SerialPass) }
+            if const { K::KNOWN.has(Operation::SerialPass) }
                 && let Self::SerialPass(message) = self
             {
                 to.message(253, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SettingsList) }
+            if const { K::KNOWN.has(Operation::SettingsList) }
                 && let Self::SettingsList(message) = self
             {
                 to.message(260, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SettingsGet) }
+            if const { K::KNOWN.has(Operation::SettingsGet) }
                 && let Self::SettingsGet(message) = self
             {
                 to.message(261, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SettingsSet) }
+            if const { K::KNOWN.has(Operation::SettingsSet) }
                 && let Self::SettingsSet(message) = self
             {
                 to.message(262, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::AlarmList) }
+            if const { K::KNOWN.has(Operation::AlarmList) }
                 && let Self::AlarmList(message) = self
             {
                 to.message(263, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::AlarmSave) }
+            if const { K::KNOWN.has(Operation::AlarmSave) }
                 && let Self::AlarmSave(message) = self
             {
                 to.message(264, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::AlarmDelete) }
+            if const { K::KNOWN.has(Operation::AlarmDelete) }
                 && let Self::AlarmDelete(message) = self
             {
                 to.message(265, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::AlarmAnswer) }
+            if const { K::KNOWN.has(Operation::AlarmAnswer) }
                 && let Self::AlarmAnswer(message) = self
             {
                 to.message(266, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::DeviceOff) }
+            if const { K::KNOWN.has(Operation::DeviceOff) }
                 && let Self::DeviceOff = self
             {
                 to.message(267, &Nothing);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::FavoritesList) }
+            if const { K::KNOWN.has(Operation::FavoritesList) }
                 && let Self::FavoritesList(message) = self
             {
                 to.message(340, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::FavoritesAdd) }
+            if const { K::KNOWN.has(Operation::FavoritesAdd) }
                 && let Self::FavoritesAdd(message) = self
             {
                 to.message(341, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::FavoritesMove) }
+            if const { K::KNOWN.has(Operation::FavoritesMove) }
                 && let Self::FavoritesMove(message) = self
             {
                 to.message(342, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::FavoritesRemove) }
+            if const { K::KNOWN.has(Operation::FavoritesRemove) }
                 && let Self::FavoritesRemove(message) = self
             {
                 to.message(343, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::MenuList) }
+            if const { K::KNOWN.has(Operation::MenuList) }
                 && let Self::MenuList(message) = self
             {
                 to.message(344, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::MenuAdd) }
+            if const { K::KNOWN.has(Operation::MenuAdd) }
                 && let Self::MenuAdd(message) = self
             {
                 to.message(345, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::MenuMove) }
+            if const { K::KNOWN.has(Operation::MenuMove) }
                 && let Self::MenuMove(message) = self
             {
                 to.message(346, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::MenuRemove) }
+            if const { K::KNOWN.has(Operation::MenuRemove) }
                 && let Self::MenuRemove(message) = self
             {
                 to.message(347, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::MenuReset) }
+            if const { K::KNOWN.has(Operation::MenuReset) }
                 && let Self::MenuReset(message) = self
             {
                 to.message(348, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ArrowsList) }
+            if const { K::KNOWN.has(Operation::ArrowsList) }
                 && let Self::ArrowsList(message) = self
             {
                 to.message(349, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ArrowsSet) }
+            if const { K::KNOWN.has(Operation::ArrowsSet) }
                 && let Self::ArrowsSet(message) = self
             {
                 to.message(350, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ArrowsReset) }
+            if const { K::KNOWN.has(Operation::ArrowsReset) }
                 && let Self::ArrowsReset(message) = self
             {
                 to.message(351, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::HomeOpen) }
+            if const { K::KNOWN.has(Operation::HomeOpen) }
                 && let Self::HomeOpen(message) = self
             {
                 to.message(352, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::AppList) }
+            if const { K::KNOWN.has(Operation::AppList) }
                 && let Self::AppList(message) = self
             {
                 to.message(353, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::AppFind) }
+            if const { K::KNOWN.has(Operation::AppFind) }
                 && let Self::AppFind(message) = self
             {
                 to.message(354, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::AppStatus) }
+            if const { K::KNOWN.has(Operation::AppStatus) }
                 && let Self::AppStatus(message) = self
             {
                 to.message(356, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::AppExit) }
+            if const { K::KNOWN.has(Operation::AppExit) }
                 && let Self::AppExit(message) = self
             {
                 to.message(357, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::AppSignal) }
+            if const { K::KNOWN.has(Operation::AppSignal) }
                 && let Self::AppSignal(message) = self
             {
                 to.message(358, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::LockRead) }
+            if const { K::KNOWN.has(Operation::LockRead) }
                 && let Self::LockRead(message) = self
             {
                 to.message(359, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::LockNow) }
+            if const { K::KNOWN.has(Operation::LockNow) }
                 && let Self::LockNow(message) = self
             {
                 to.message(360, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::LockOpen) }
+            if const { K::KNOWN.has(Operation::LockOpen) }
                 && let Self::LockOpen(message) = self
             {
                 to.message(361, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::DolphinRead) }
+            if const { K::KNOWN.has(Operation::DolphinRead) }
                 && let Self::DolphinRead(message) = self
             {
                 to.message(362, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::DolphinSet) }
+            if const { K::KNOWN.has(Operation::DolphinSet) }
                 && let Self::DolphinSet(message) = self
             {
                 to.message(363, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::DolphinGoUp) }
+            if const { K::KNOWN.has(Operation::DolphinGoUp) }
                 && let Self::DolphinGoUp(message) = self
             {
                 to.message(364, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::NoticeList) }
+            if const { K::KNOWN.has(Operation::NoticeList) }
                 && let Self::NoticeList(message) = self
             {
                 to.message(365, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::CrashList) }
+            if const { K::KNOWN.has(Operation::CrashList) }
                 && let Self::CrashList(message) = self
             {
                 to.message(366, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::CrashRead) }
+            if const { K::KNOWN.has(Operation::CrashRead) }
                 && let Self::CrashRead(message) = self
             {
                 to.message(367, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::CrashDelete) }
+            if const { K::KNOWN.has(Operation::CrashDelete) }
                 && let Self::CrashDelete(message) = self
             {
                 to.message(368, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::NfcLog) }
+            if const { K::KNOWN.has(Operation::NfcLog) }
                 && let Self::NfcLog(message) = self
             {
                 to.message(423, message);
                 return;
             }
             debug_assert!(matches!(self, Self::Unknown), "whoever gave it does not say that it knows its operation");
+        }
+
+        /// None for what belongs to no operation.
+        pub const fn operation(&self) -> Option<Operation> {
+            Some(match self {
+                Self::Hello(_) => Operation::Hello,
+                Self::Pair(_) => Operation::Pair,
+                Self::Status(_) => Operation::Status,
+                Self::JobGet(_) => Operation::JobGet,
+                Self::JobStop(_) => Operation::JobStop,
+                Self::EventsFollow(_) => Operation::EventsFollow,
+                Self::EventsLeave => Operation::EventsLeave,
+                Self::HistoryRead(_) => Operation::HistoryRead,
+                Self::ScreenLook(_) => Operation::ScreenLook,
+                Self::ScreenImage(_) => Operation::ScreenImage,
+                Self::ScreenChoose(_) => Operation::ScreenChoose,
+                Self::ScreenPress(_) => Operation::ScreenPress,
+                Self::ScreenType(_) => Operation::ScreenType,
+                Self::ConnectionList(_) => Operation::ConnectionList,
+                Self::ConnectionLeave => Operation::ConnectionLeave,
+                Self::FindRead(_) => Operation::FindRead,
+                Self::FindStart(_) => Operation::FindStart,
+                Self::FindStop(_) => Operation::FindStop,
+                Self::FindSave(_) => Operation::FindSave,
+                Self::LoginRead(_) => Operation::LoginRead,
+                Self::LoginOpen(_) => Operation::LoginOpen,
+                Self::ScriptOutput(_) => Operation::ScriptOutput,
+                Self::SerialPass(_) => Operation::SerialPass,
+                Self::SettingsList(_) => Operation::SettingsList,
+                Self::SettingsGet(_) => Operation::SettingsGet,
+                Self::SettingsSet(_) => Operation::SettingsSet,
+                Self::AlarmList(_) => Operation::AlarmList,
+                Self::AlarmSave(_) => Operation::AlarmSave,
+                Self::AlarmDelete(_) => Operation::AlarmDelete,
+                Self::AlarmAnswer(_) => Operation::AlarmAnswer,
+                Self::DeviceOff => Operation::DeviceOff,
+                Self::FavoritesList(_) => Operation::FavoritesList,
+                Self::FavoritesAdd(_) => Operation::FavoritesAdd,
+                Self::FavoritesMove(_) => Operation::FavoritesMove,
+                Self::FavoritesRemove(_) => Operation::FavoritesRemove,
+                Self::MenuList(_) => Operation::MenuList,
+                Self::MenuAdd(_) => Operation::MenuAdd,
+                Self::MenuMove(_) => Operation::MenuMove,
+                Self::MenuRemove(_) => Operation::MenuRemove,
+                Self::MenuReset(_) => Operation::MenuReset,
+                Self::ArrowsList(_) => Operation::ArrowsList,
+                Self::ArrowsSet(_) => Operation::ArrowsSet,
+                Self::ArrowsReset(_) => Operation::ArrowsReset,
+                Self::HomeOpen(_) => Operation::HomeOpen,
+                Self::AppList(_) => Operation::AppList,
+                Self::AppFind(_) => Operation::AppFind,
+                Self::AppStatus(_) => Operation::AppStatus,
+                Self::AppExit(_) => Operation::AppExit,
+                Self::AppSignal(_) => Operation::AppSignal,
+                Self::LockRead(_) => Operation::LockRead,
+                Self::LockNow(_) => Operation::LockNow,
+                Self::LockOpen(_) => Operation::LockOpen,
+                Self::DolphinRead(_) => Operation::DolphinRead,
+                Self::DolphinSet(_) => Operation::DolphinSet,
+                Self::DolphinGoUp(_) => Operation::DolphinGoUp,
+                Self::NoticeList(_) => Operation::NoticeList,
+                Self::CrashList(_) => Operation::CrashList,
+                Self::CrashRead(_) => Operation::CrashRead,
+                Self::CrashDelete(_) => Operation::CrashDelete,
+                Self::NfcLog(_) => Operation::NfcLog,
+                _ => return None,
+            })
         }
     }
 
@@ -11786,817 +11856,959 @@ pub mod oxi {
         }
 
         fn write_for<K: Knows>(&self, to: &mut Writer<'_>) {
-            if const { has(K::OPERATIONS, Operation::TagRead) }
+            if const { K::KNOWN.has(Operation::TagRead) }
                 && let Self::TagRead(message) = self
             {
                 to.message(13, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SignalSend) }
+            if const { K::KNOWN.has(Operation::SignalSend) }
                 && let Self::SignalSend(message) = self
             {
                 to.message(14, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::CardFormat) }
+            if const { K::KNOWN.has(Operation::CardFormat) }
                 && let Self::CardFormat(message) = self
             {
                 to.message(15, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::FileFind) }
+            if const { K::KNOWN.has(Operation::FileFind) }
                 && let Self::FileFind(message) = self
             {
                 to.message(20, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::FileTree) }
+            if const { K::KNOWN.has(Operation::FileTree) }
                 && let Self::FileTree(message) = self
             {
                 to.message(21, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::FileCopy) }
+            if const { K::KNOWN.has(Operation::FileCopy) }
                 && let Self::FileCopy(message) = self
             {
                 to.message(22, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::FileMove) }
+            if const { K::KNOWN.has(Operation::FileMove) }
                 && let Self::FileMove(message) = self
             {
                 to.message(23, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::FileUnpack) }
+            if const { K::KNOWN.has(Operation::FileUnpack) }
                 && let Self::FileUnpack(message) = self
             {
                 to.message(24, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::FileDelete) }
+            if const { K::KNOWN.has(Operation::FileDelete) }
                 && let Self::FileDelete(message) = self
             {
                 to.message(25, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::TrashList) }
+            if const { K::KNOWN.has(Operation::TrashList) }
                 && let Self::TrashList(message) = self
             {
                 to.message(26, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::TrashRestore) }
+            if const { K::KNOWN.has(Operation::TrashRestore) }
                 && let Self::TrashRestore(message) = self
             {
                 to.message(27, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::TrashEmpty) }
+            if const { K::KNOWN.has(Operation::TrashEmpty) }
                 && let Self::TrashEmpty(message) = self
             {
                 to.message(28, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::FilePack) }
+            if const { K::KNOWN.has(Operation::FilePack) }
                 && let Self::FilePack(message) = self
             {
                 to.message(29, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::DiskLend) }
+            if const { K::KNOWN.has(Operation::DiskLend) }
                 && let Self::DiskLend(message) = self
             {
                 to.message(30, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::DiskMake) }
+            if const { K::KNOWN.has(Operation::DiskMake) }
                 && let Self::DiskMake(message) = self
             {
                 to.message(31, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::LookThemes) }
+            if const { K::KNOWN.has(Operation::LookThemes) }
                 && let Self::LookThemes(message) = self
             {
                 to.message(40, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::LookCheck) }
+            if const { K::KNOWN.has(Operation::LookCheck) }
                 && let Self::LookCheck(message) = self
             {
                 to.message(41, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::LookUse) }
+            if const { K::KNOWN.has(Operation::LookUse) }
                 && let Self::LookUse(message) = self
             {
                 to.message(42, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::AppGet) }
+            if const { K::KNOWN.has(Operation::AppGet) }
                 && let Self::AppGet(message) = self
             {
                 to.message(60, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::AppInstall) }
+            if const { K::KNOWN.has(Operation::AppInstall) }
                 && let Self::AppInstall(message) = self
             {
                 to.message(61, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::AppDelete) }
+            if const { K::KNOWN.has(Operation::AppDelete) }
                 && let Self::AppDelete(message) = self
             {
                 to.message(62, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ConnectionForget) }
+            if const { K::KNOWN.has(Operation::ConnectionForget) }
                 && let Self::ConnectionForget = self
             {
                 to.message(82, &Nothing);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::UpdateList) }
+            if const { K::KNOWN.has(Operation::UpdateList) }
                 && let Self::UpdateList(message) = self
             {
                 to.message(120, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::UpdateCheck) }
+            if const { K::KNOWN.has(Operation::UpdateCheck) }
                 && let Self::UpdateCheck(message) = self
             {
                 to.message(121, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::UpdateInstall) }
+            if const { K::KNOWN.has(Operation::UpdateInstall) }
                 && let Self::UpdateInstall(message) = self
             {
                 to.message(122, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::UpdateRepair) }
+            if const { K::KNOWN.has(Operation::UpdateRepair) }
                 && let Self::UpdateRepair(message) = self
             {
                 to.message(123, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::UpdateLast) }
+            if const { K::KNOWN.has(Operation::UpdateLast) }
                 && let Self::UpdateLast(message) = self
             {
                 to.message(124, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SettingsSave) }
+            if const { K::KNOWN.has(Operation::SettingsSave) }
                 && let Self::SettingsSave(message) = self
             {
                 to.message(125, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SettingsRestore) }
+            if const { K::KNOWN.has(Operation::SettingsRestore) }
                 && let Self::SettingsRestore(message) = self
             {
                 to.message(126, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::DeviceRecovery) }
+            if const { K::KNOWN.has(Operation::DeviceRecovery) }
                 && let Self::DeviceRecovery = self
             {
                 to.message(127, &Nothing);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::PartsList) }
+            if const { K::KNOWN.has(Operation::PartsList) }
                 && let Self::PartsList(message) = self
             {
                 to.message(130, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::PartsRepair) }
+            if const { K::KNOWN.has(Operation::PartsRepair) }
                 && let Self::PartsRepair(message) = self
             {
                 to.message(131, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::BadusbCheck) }
+            if const { K::KNOWN.has(Operation::BadusbCheck) }
                 && let Self::BadusbCheck(message) = self
             {
                 to.message(180, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::BadusbType) }
+            if const { K::KNOWN.has(Operation::BadusbType) }
                 && let Self::BadusbType(message) = self
             {
                 to.message(181, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::BadusbLayouts) }
+            if const { K::KNOWN.has(Operation::BadusbLayouts) }
                 && let Self::BadusbLayouts(message) = self
             {
                 to.message(182, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::BadusbAssign) }
+            if const { K::KNOWN.has(Operation::BadusbAssign) }
                 && let Self::BadusbAssign(message) = self
             {
                 to.message(183, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::BadusbShuffle) }
+            if const { K::KNOWN.has(Operation::BadusbShuffle) }
                 && let Self::BadusbShuffle(message) = self
             {
                 to.message(184, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ScriptRun) }
+            if const { K::KNOWN.has(Operation::ScriptRun) }
                 && let Self::ScriptRun(message) = self
             {
                 to.message(200, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ScriptTry) }
+            if const { K::KNOWN.has(Operation::ScriptTry) }
                 && let Self::ScriptTry(message) = self
             {
                 to.message(201, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ScriptGoOn) }
+            if const { K::KNOWN.has(Operation::ScriptGoOn) }
                 && let Self::ScriptGoOn(message) = self
             {
                 to.message(202, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ScriptEnd) }
+            if const { K::KNOWN.has(Operation::ScriptEnd) }
                 && let Self::ScriptEnd(message) = self
             {
                 to.message(203, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ScriptList) }
+            if const { K::KNOWN.has(Operation::ScriptList) }
                 && let Self::ScriptList(message) = self
             {
                 to.message(204, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ScriptCheck) }
+            if const { K::KNOWN.has(Operation::ScriptCheck) }
                 && let Self::ScriptCheck(message) = self
             {
                 to.message(205, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ComputerConnect) }
+            if const { K::KNOWN.has(Operation::ComputerConnect) }
                 && let Self::ComputerConnect(message) = self
             {
                 to.message(220, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ComputerPress) }
+            if const { K::KNOWN.has(Operation::ComputerPress) }
                 && let Self::ComputerPress(message) = self
             {
                 to.message(221, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ComputerType) }
+            if const { K::KNOWN.has(Operation::ComputerType) }
                 && let Self::ComputerType(message) = self
             {
                 to.message(222, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ComputerPoint) }
+            if const { K::KNOWN.has(Operation::ComputerPoint) }
                 && let Self::ComputerPoint = self
             {
                 to.message(223, &Nothing);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ComputerClick) }
+            if const { K::KNOWN.has(Operation::ComputerClick) }
                 && let Self::ComputerClick(message) = self
             {
                 to.message(224, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ComputerKeepAwake) }
+            if const { K::KNOWN.has(Operation::ComputerKeepAwake) }
                 && let Self::ComputerKeepAwake(message) = self
             {
                 to.message(225, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::MeetingPress) }
+            if const { K::KNOWN.has(Operation::MeetingPress) }
                 && let Self::MeetingPress = self
             {
                 to.message(226, &Nothing);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ComputerRead) }
+            if const { K::KNOWN.has(Operation::ComputerRead) }
                 && let Self::ComputerRead(message) = self
             {
                 to.message(227, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ComputerLeave) }
+            if const { K::KNOWN.has(Operation::ComputerLeave) }
                 && let Self::ComputerLeave = self
             {
                 to.message(228, &Nothing);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::PinsLook) }
+            if const { K::KNOWN.has(Operation::PinsLook) }
                 && let Self::PinsLook(message) = self
             {
                 to.message(240, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::PinsSet) }
+            if const { K::KNOWN.has(Operation::PinsSet) }
                 && let Self::PinsSet(message) = self
             {
                 to.message(241, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::PinsPower) }
+            if const { K::KNOWN.has(Operation::PinsPower) }
                 && let Self::PinsPower(message) = self
             {
                 to.message(242, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::PinsWatch) }
+            if const { K::KNOWN.has(Operation::PinsWatch) }
                 && let Self::PinsWatch(message) = self
             {
                 to.message(243, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SerialOpen) }
+            if const { K::KNOWN.has(Operation::SerialOpen) }
                 && let Self::SerialOpen(message) = self
             {
                 to.message(244, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ChipsFind) }
+            if const { K::KNOWN.has(Operation::ChipsFind) }
                 && let Self::ChipsFind(message) = self
             {
                 to.message(245, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ChipsRead) }
+            if const { K::KNOWN.has(Operation::ChipsRead) }
                 && let Self::ChipsRead(message) = self
             {
                 to.message(246, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ChipsWrite) }
+            if const { K::KNOWN.has(Operation::ChipsWrite) }
                 && let Self::ChipsWrite(message) = self
             {
                 to.message(247, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SfpRead) }
+            if const { K::KNOWN.has(Operation::SfpRead) }
                 && let Self::SfpRead(message) = self
             {
                 to.message(248, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::DoorRead) }
+            if const { K::KNOWN.has(Operation::DoorRead) }
                 && let Self::DoorRead(message) = self
             {
                 to.message(249, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::ModulesLook) }
+            if const { K::KNOWN.has(Operation::ModulesLook) }
                 && let Self::ModulesLook(message) = self
             {
                 to.message(250, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SerialWrite) }
+            if const { K::KNOWN.has(Operation::SerialWrite) }
                 && let Self::SerialWrite(message) = self
             {
                 to.message(251, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SerialRead) }
+            if const { K::KNOWN.has(Operation::SerialRead) }
                 && let Self::SerialRead(message) = self
             {
                 to.message(252, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::BatteryRead) }
+            if const { K::KNOWN.has(Operation::BatteryRead) }
                 && let Self::BatteryRead(message) = self
             {
                 to.message(268, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::CardRead) }
+            if const { K::KNOWN.has(Operation::CardRead) }
                 && let Self::CardRead(message) = self
             {
                 to.message(269, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::CardRelease) }
+            if const { K::KNOWN.has(Operation::CardRelease) }
                 && let Self::CardRelease(message) = self
             {
                 to.message(270, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::CardUse) }
+            if const { K::KNOWN.has(Operation::CardUse) }
                 && let Self::CardUse(message) = self
             {
                 to.message(271, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::CardMeasure) }
+            if const { K::KNOWN.has(Operation::CardMeasure) }
                 && let Self::CardMeasure(message) = self
             {
                 to.message(272, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::DeviceReset) }
+            if const { K::KNOWN.has(Operation::DeviceReset) }
                 && let Self::DeviceReset = self
             {
                 to.message(273, &Nothing);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::DeviceWipe) }
+            if const { K::KNOWN.has(Operation::DeviceWipe) }
                 && let Self::DeviceWipe = self
             {
                 to.message(274, &Nothing);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::TagFacts) }
+            if const { K::KNOWN.has(Operation::TagFacts) }
                 && let Self::TagFacts(message) = self
             {
                 to.message(280, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::TagSave) }
+            if const { K::KNOWN.has(Operation::TagSave) }
                 && let Self::TagSave(message) = self
             {
                 to.message(281, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::TagEdit) }
+            if const { K::KNOWN.has(Operation::TagEdit) }
                 && let Self::TagEdit(message) = self
             {
                 to.message(282, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::TagContents) }
+            if const { K::KNOWN.has(Operation::TagContents) }
                 && let Self::TagContents(message) = self
             {
                 to.message(283, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::TagUse) }
+            if const { K::KNOWN.has(Operation::TagUse) }
                 && let Self::TagUse(message) = self
             {
                 to.message(284, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::TagCopy) }
+            if const { K::KNOWN.has(Operation::TagCopy) }
                 && let Self::TagCopy(message) = self
             {
                 to.message(285, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::IbuttonKinds) }
+            if const { K::KNOWN.has(Operation::IbuttonKinds) }
                 && let Self::IbuttonKinds(message) = self
             {
                 to.message(286, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::IbuttonSearch) }
+            if const { K::KNOWN.has(Operation::IbuttonSearch) }
                 && let Self::IbuttonSearch(message) = self
             {
                 to.message(287, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::RfidKinds) }
+            if const { K::KNOWN.has(Operation::RfidKinds) }
                 && let Self::RfidKinds(message) = self
             {
                 to.message(288, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::RfidUnlock) }
+            if const { K::KNOWN.has(Operation::RfidUnlock) }
                 && let Self::RfidUnlock(message) = self
             {
                 to.message(289, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::RfidRecord) }
+            if const { K::KNOWN.has(Operation::RfidRecord) }
                 && let Self::RfidRecord(message) = self
             {
                 to.message(290, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::RfidSend) }
+            if const { K::KNOWN.has(Operation::RfidSend) }
                 && let Self::RfidSend(message) = self
             {
                 to.message(291, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::RfidAnalyze) }
+            if const { K::KNOWN.has(Operation::RfidAnalyze) }
                 && let Self::RfidAnalyze(message) = self
             {
                 to.message(292, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SubghzListen) }
+            if const { K::KNOWN.has(Operation::SubghzListen) }
                 && let Self::SubghzListen(message) = self
             {
                 to.message(300, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SubghzFacts) }
+            if const { K::KNOWN.has(Operation::SubghzFacts) }
                 && let Self::SubghzFacts(message) = self
             {
                 to.message(301, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SubghzSave) }
+            if const { K::KNOWN.has(Operation::SubghzSave) }
                 && let Self::SubghzSave = self
             {
                 to.message(302, &Nothing);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SubghzEdit) }
+            if const { K::KNOWN.has(Operation::SubghzEdit) }
                 && let Self::SubghzEdit(message) = self
             {
                 to.message(303, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SubghzRecord) }
+            if const { K::KNOWN.has(Operation::SubghzRecord) }
                 && let Self::SubghzRecord(message) = self
             {
                 to.message(304, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SubghzDecode) }
+            if const { K::KNOWN.has(Operation::SubghzDecode) }
                 && let Self::SubghzDecode(message) = self
             {
                 to.message(305, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SubghzFrequencies) }
+            if const { K::KNOWN.has(Operation::SubghzFrequencies) }
                 && let Self::SubghzFrequencies(message) = self
             {
                 to.message(306, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SubghzFind) }
+            if const { K::KNOWN.has(Operation::SubghzFind) }
                 && let Self::SubghzFind(message) = self
             {
                 to.message(310, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SubghzRepeat) }
+            if const { K::KNOWN.has(Operation::SubghzRepeat) }
                 && let Self::SubghzRepeat(message) = self
             {
                 to.message(311, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SubghzStatus) }
+            if const { K::KNOWN.has(Operation::SubghzStatus) }
                 && let Self::SubghzStatus(message) = self
             {
                 to.message(312, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SubghzKinds) }
+            if const { K::KNOWN.has(Operation::SubghzKinds) }
                 && let Self::SubghzKinds(message) = self
             {
                 to.message(313, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SubghzCreate) }
+            if const { K::KNOWN.has(Operation::SubghzCreate) }
                 && let Self::SubghzCreate(message) = self
             {
                 to.message(314, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SubghzSteps) }
+            if const { K::KNOWN.has(Operation::SubghzSteps) }
                 && let Self::SubghzSteps(message) = self
             {
                 to.message(315, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SubghzRegion) }
+            if const { K::KNOWN.has(Operation::SubghzRegion) }
                 && let Self::SubghzRegion(message) = self
             {
                 to.message(316, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SubghzEncrypt) }
+            if const { K::KNOWN.has(Operation::SubghzEncrypt) }
                 && let Self::SubghzEncrypt(message) = self
             {
                 to.message(317, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SubghzKeep) }
+            if const { K::KNOWN.has(Operation::SubghzKeep) }
                 && let Self::SubghzKeep(message) = self
             {
                 to.message(318, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SubghzSend) }
+            if const { K::KNOWN.has(Operation::SubghzSend) }
                 && let Self::SubghzSend(message) = self
             {
                 to.message(319, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::RegistersRead) }
+            if const { K::KNOWN.has(Operation::RegistersRead) }
                 && let Self::RegistersRead(message) = self
             {
                 to.message(320, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::MemoryRead) }
+            if const { K::KNOWN.has(Operation::MemoryRead) }
                 && let Self::MemoryRead(message) = self
             {
                 to.message(321, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::TasksRead) }
+            if const { K::KNOWN.has(Operation::TasksRead) }
                 && let Self::TasksRead(message) = self
             {
                 to.message(322, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::LogRead) }
+            if const { K::KNOWN.has(Operation::LogRead) }
                 && let Self::LogRead(message) = self
             {
                 to.message(323, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::LightSet) }
+            if const { K::KNOWN.has(Operation::LightSet) }
                 && let Self::LightSet = self
             {
                 to.message(324, &Nothing);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::VibrationSet) }
+            if const { K::KNOWN.has(Operation::VibrationSet) }
                 && let Self::VibrationSet = self
             {
                 to.message(325, &Nothing);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::SoundPlay) }
+            if const { K::KNOWN.has(Operation::SoundPlay) }
                 && let Self::SoundPlay(message) = self
             {
                 to.message(326, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::KeysFollow) }
+            if const { K::KNOWN.has(Operation::KeysFollow) }
                 && let Self::KeysFollow(message) = self
             {
                 to.message(327, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::DisplayTest) }
+            if const { K::KNOWN.has(Operation::DisplayTest) }
                 && let Self::DisplayTest(message) = self
             {
                 to.message(328, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::RadioListen) }
+            if const { K::KNOWN.has(Operation::RadioListen) }
                 && let Self::RadioListen(message) = self
             {
                 to.message(329, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::RadioSend) }
+            if const { K::KNOWN.has(Operation::RadioSend) }
                 && let Self::RadioSend(message) = self
             {
                 to.message(330, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::InfraredTest) }
+            if const { K::KNOWN.has(Operation::InfraredTest) }
                 && let Self::InfraredTest(message) = self
             {
                 to.message(331, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::FieldSet) }
+            if const { K::KNOWN.has(Operation::FieldSet) }
                 && let Self::FieldSet(message) = self
             {
                 to.message(332, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::UsbLook) }
+            if const { K::KNOWN.has(Operation::UsbLook) }
                 && let Self::UsbLook(message) = self
             {
                 to.message(333, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::UsbSet) }
+            if const { K::KNOWN.has(Operation::UsbSet) }
                 && let Self::UsbSet(message) = self
             {
                 to.message(334, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::CardFollow) }
+            if const { K::KNOWN.has(Operation::CardFollow) }
                 && let Self::CardFollow(message) = self
             {
                 to.message(335, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::AppStart) }
+            if const { K::KNOWN.has(Operation::AppStart) }
                 && let Self::AppStart(message) = self
             {
                 to.message(355, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::InfraredFacts) }
+            if const { K::KNOWN.has(Operation::InfraredFacts) }
                 && let Self::InfraredFacts(message) = self
             {
                 to.message(380, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::InfraredSend) }
+            if const { K::KNOWN.has(Operation::InfraredSend) }
                 && let Self::InfraredSend(message) = self
             {
                 to.message(381, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::InfraredTry) }
+            if const { K::KNOWN.has(Operation::InfraredTry) }
                 && let Self::InfraredTry(message) = self
             {
                 to.message(382, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::InfraredListen) }
+            if const { K::KNOWN.has(Operation::InfraredListen) }
                 && let Self::InfraredListen(message) = self
             {
                 to.message(383, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::InfraredSave) }
+            if const { K::KNOWN.has(Operation::InfraredSave) }
                 && let Self::InfraredSave(message) = self
             {
                 to.message(384, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::InfraredEdit) }
+            if const { K::KNOWN.has(Operation::InfraredEdit) }
                 && let Self::InfraredEdit(message) = self
             {
                 to.message(385, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::InfraredLibraries) }
+            if const { K::KNOWN.has(Operation::InfraredLibraries) }
                 && let Self::InfraredLibraries(message) = self
             {
                 to.message(386, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::NfcUndo) }
+            if const { K::KNOWN.has(Operation::NfcUndo) }
                 && let Self::NfcUndo(message) = self
             {
                 to.message(420, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::NfcKinds) }
+            if const { K::KNOWN.has(Operation::NfcKinds) }
                 && let Self::NfcKinds(message) = self
             {
                 to.message(421, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::NfcEdit) }
+            if const { K::KNOWN.has(Operation::NfcEdit) }
                 && let Self::NfcEdit(message) = self
             {
                 to.message(422, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::NfcOpen) }
+            if const { K::KNOWN.has(Operation::NfcOpen) }
                 && let Self::NfcOpen(message) = self
             {
                 to.message(424, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::NfcListen) }
+            if const { K::KNOWN.has(Operation::NfcListen) }
                 && let Self::NfcListen(message) = self
             {
                 to.message(425, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::NfcScan) }
+            if const { K::KNOWN.has(Operation::NfcScan) }
                 && let Self::NfcScan(message) = self
             {
                 to.message(426, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::NfcSend) }
+            if const { K::KNOWN.has(Operation::NfcSend) }
                 && let Self::NfcSend(message) = self
             {
                 to.message(427, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::PageRead) }
+            if const { K::KNOWN.has(Operation::PageRead) }
                 && let Self::PageRead(message) = self
             {
                 to.message(428, message);
                 return;
             }
-            if const { has(K::OPERATIONS, Operation::PageWrite) }
+            if const { K::KNOWN.has(Operation::PageWrite) }
                 && let Self::PageWrite(message) = self
             {
                 to.message(429, message);
                 return;
             }
             debug_assert!(matches!(self, Self::Unknown), "whoever gave it does not say that it knows its operation");
+        }
+
+        /// None for what belongs to no operation.
+        pub const fn operation(&self) -> Option<Operation> {
+            Some(match self {
+                Self::TagRead(_) => Operation::TagRead,
+                Self::SignalSend(_) => Operation::SignalSend,
+                Self::CardFormat(_) => Operation::CardFormat,
+                Self::FileFind(_) => Operation::FileFind,
+                Self::FileTree(_) => Operation::FileTree,
+                Self::FileCopy(_) => Operation::FileCopy,
+                Self::FileMove(_) => Operation::FileMove,
+                Self::FileUnpack(_) => Operation::FileUnpack,
+                Self::FileDelete(_) => Operation::FileDelete,
+                Self::TrashList(_) => Operation::TrashList,
+                Self::TrashRestore(_) => Operation::TrashRestore,
+                Self::TrashEmpty(_) => Operation::TrashEmpty,
+                Self::FilePack(_) => Operation::FilePack,
+                Self::DiskLend(_) => Operation::DiskLend,
+                Self::DiskMake(_) => Operation::DiskMake,
+                Self::LookThemes(_) => Operation::LookThemes,
+                Self::LookCheck(_) => Operation::LookCheck,
+                Self::LookUse(_) => Operation::LookUse,
+                Self::AppGet(_) => Operation::AppGet,
+                Self::AppInstall(_) => Operation::AppInstall,
+                Self::AppDelete(_) => Operation::AppDelete,
+                Self::ConnectionForget => Operation::ConnectionForget,
+                Self::UpdateList(_) => Operation::UpdateList,
+                Self::UpdateCheck(_) => Operation::UpdateCheck,
+                Self::UpdateInstall(_) => Operation::UpdateInstall,
+                Self::UpdateRepair(_) => Operation::UpdateRepair,
+                Self::UpdateLast(_) => Operation::UpdateLast,
+                Self::SettingsSave(_) => Operation::SettingsSave,
+                Self::SettingsRestore(_) => Operation::SettingsRestore,
+                Self::DeviceRecovery => Operation::DeviceRecovery,
+                Self::PartsList(_) => Operation::PartsList,
+                Self::PartsRepair(_) => Operation::PartsRepair,
+                Self::BadusbCheck(_) => Operation::BadusbCheck,
+                Self::BadusbType(_) => Operation::BadusbType,
+                Self::BadusbLayouts(_) => Operation::BadusbLayouts,
+                Self::BadusbAssign(_) => Operation::BadusbAssign,
+                Self::BadusbShuffle(_) => Operation::BadusbShuffle,
+                Self::ScriptRun(_) => Operation::ScriptRun,
+                Self::ScriptTry(_) => Operation::ScriptTry,
+                Self::ScriptGoOn(_) => Operation::ScriptGoOn,
+                Self::ScriptEnd(_) => Operation::ScriptEnd,
+                Self::ScriptList(_) => Operation::ScriptList,
+                Self::ScriptCheck(_) => Operation::ScriptCheck,
+                Self::ComputerConnect(_) => Operation::ComputerConnect,
+                Self::ComputerPress(_) => Operation::ComputerPress,
+                Self::ComputerType(_) => Operation::ComputerType,
+                Self::ComputerPoint => Operation::ComputerPoint,
+                Self::ComputerClick(_) => Operation::ComputerClick,
+                Self::ComputerKeepAwake(_) => Operation::ComputerKeepAwake,
+                Self::MeetingPress => Operation::MeetingPress,
+                Self::ComputerRead(_) => Operation::ComputerRead,
+                Self::ComputerLeave => Operation::ComputerLeave,
+                Self::PinsLook(_) => Operation::PinsLook,
+                Self::PinsSet(_) => Operation::PinsSet,
+                Self::PinsPower(_) => Operation::PinsPower,
+                Self::PinsWatch(_) => Operation::PinsWatch,
+                Self::SerialOpen(_) => Operation::SerialOpen,
+                Self::ChipsFind(_) => Operation::ChipsFind,
+                Self::ChipsRead(_) => Operation::ChipsRead,
+                Self::ChipsWrite(_) => Operation::ChipsWrite,
+                Self::SfpRead(_) => Operation::SfpRead,
+                Self::DoorRead(_) => Operation::DoorRead,
+                Self::ModulesLook(_) => Operation::ModulesLook,
+                Self::SerialWrite(_) => Operation::SerialWrite,
+                Self::SerialRead(_) => Operation::SerialRead,
+                Self::BatteryRead(_) => Operation::BatteryRead,
+                Self::CardRead(_) => Operation::CardRead,
+                Self::CardRelease(_) => Operation::CardRelease,
+                Self::CardUse(_) => Operation::CardUse,
+                Self::CardMeasure(_) => Operation::CardMeasure,
+                Self::DeviceReset => Operation::DeviceReset,
+                Self::DeviceWipe => Operation::DeviceWipe,
+                Self::TagFacts(_) => Operation::TagFacts,
+                Self::TagSave(_) => Operation::TagSave,
+                Self::TagEdit(_) => Operation::TagEdit,
+                Self::TagContents(_) => Operation::TagContents,
+                Self::TagUse(_) => Operation::TagUse,
+                Self::TagCopy(_) => Operation::TagCopy,
+                Self::IbuttonKinds(_) => Operation::IbuttonKinds,
+                Self::IbuttonSearch(_) => Operation::IbuttonSearch,
+                Self::RfidKinds(_) => Operation::RfidKinds,
+                Self::RfidUnlock(_) => Operation::RfidUnlock,
+                Self::RfidRecord(_) => Operation::RfidRecord,
+                Self::RfidSend(_) => Operation::RfidSend,
+                Self::RfidAnalyze(_) => Operation::RfidAnalyze,
+                Self::SubghzListen(_) => Operation::SubghzListen,
+                Self::SubghzFacts(_) => Operation::SubghzFacts,
+                Self::SubghzSave => Operation::SubghzSave,
+                Self::SubghzEdit(_) => Operation::SubghzEdit,
+                Self::SubghzRecord(_) => Operation::SubghzRecord,
+                Self::SubghzDecode(_) => Operation::SubghzDecode,
+                Self::SubghzFrequencies(_) => Operation::SubghzFrequencies,
+                Self::SubghzFind(_) => Operation::SubghzFind,
+                Self::SubghzRepeat(_) => Operation::SubghzRepeat,
+                Self::SubghzStatus(_) => Operation::SubghzStatus,
+                Self::SubghzKinds(_) => Operation::SubghzKinds,
+                Self::SubghzCreate(_) => Operation::SubghzCreate,
+                Self::SubghzSteps(_) => Operation::SubghzSteps,
+                Self::SubghzRegion(_) => Operation::SubghzRegion,
+                Self::SubghzEncrypt(_) => Operation::SubghzEncrypt,
+                Self::SubghzKeep(_) => Operation::SubghzKeep,
+                Self::SubghzSend(_) => Operation::SubghzSend,
+                Self::RegistersRead(_) => Operation::RegistersRead,
+                Self::MemoryRead(_) => Operation::MemoryRead,
+                Self::TasksRead(_) => Operation::TasksRead,
+                Self::LogRead(_) => Operation::LogRead,
+                Self::LightSet => Operation::LightSet,
+                Self::VibrationSet => Operation::VibrationSet,
+                Self::SoundPlay(_) => Operation::SoundPlay,
+                Self::KeysFollow(_) => Operation::KeysFollow,
+                Self::DisplayTest(_) => Operation::DisplayTest,
+                Self::RadioListen(_) => Operation::RadioListen,
+                Self::RadioSend(_) => Operation::RadioSend,
+                Self::InfraredTest(_) => Operation::InfraredTest,
+                Self::FieldSet(_) => Operation::FieldSet,
+                Self::UsbLook(_) => Operation::UsbLook,
+                Self::UsbSet(_) => Operation::UsbSet,
+                Self::CardFollow(_) => Operation::CardFollow,
+                Self::AppStart(_) => Operation::AppStart,
+                Self::InfraredFacts(_) => Operation::InfraredFacts,
+                Self::InfraredSend(_) => Operation::InfraredSend,
+                Self::InfraredTry(_) => Operation::InfraredTry,
+                Self::InfraredListen(_) => Operation::InfraredListen,
+                Self::InfraredSave(_) => Operation::InfraredSave,
+                Self::InfraredEdit(_) => Operation::InfraredEdit,
+                Self::InfraredLibraries(_) => Operation::InfraredLibraries,
+                Self::NfcUndo(_) => Operation::NfcUndo,
+                Self::NfcKinds(_) => Operation::NfcKinds,
+                Self::NfcEdit(_) => Operation::NfcEdit,
+                Self::NfcOpen(_) => Operation::NfcOpen,
+                Self::NfcListen(_) => Operation::NfcListen,
+                Self::NfcScan(_) => Operation::NfcScan,
+                Self::NfcSend(_) => Operation::NfcSend,
+                Self::PageRead(_) => Operation::PageRead,
+                Self::PageWrite(_) => Operation::PageWrite,
+                _ => return None,
+            })
         }
     }
 
@@ -13006,215 +13218,205 @@ pub mod oxi {
         PageWrite,
     }
 
-    /// Whoever reads some of the requests and writes their answers. The code for the others is not there.
-    pub trait Knows {
-        const OPERATIONS: &'static [Operation];
-    }
-
-    /// All of them, for a computer that plays all the parts.
-    pub struct Everyone;
-
-    impl Knows for Everyone {
-        const OPERATIONS: &'static [Operation] = &[
-            Operation::Hello,
-            Operation::Pair,
-            Operation::Status,
-            Operation::JobGet,
-            Operation::JobStop,
-            Operation::EventsFollow,
-            Operation::EventsLeave,
-            Operation::HistoryRead,
-            Operation::ScreenLook,
-            Operation::ScreenImage,
-            Operation::ScreenChoose,
-            Operation::ScreenPress,
-            Operation::TagRead,
-            Operation::SignalSend,
-            Operation::CardFormat,
-            Operation::ScreenType,
-            Operation::FileFind,
-            Operation::FileTree,
-            Operation::FileCopy,
-            Operation::FileMove,
-            Operation::FileUnpack,
-            Operation::FileDelete,
-            Operation::TrashList,
-            Operation::TrashRestore,
-            Operation::TrashEmpty,
-            Operation::FilePack,
-            Operation::DiskLend,
-            Operation::DiskMake,
-            Operation::LookThemes,
-            Operation::LookCheck,
-            Operation::LookUse,
-            Operation::AppGet,
-            Operation::AppInstall,
-            Operation::AppDelete,
-            Operation::ConnectionList,
-            Operation::ConnectionLeave,
-            Operation::ConnectionForget,
-            Operation::UpdateList,
-            Operation::UpdateCheck,
-            Operation::UpdateInstall,
-            Operation::UpdateRepair,
-            Operation::UpdateLast,
-            Operation::SettingsSave,
-            Operation::SettingsRestore,
-            Operation::DeviceRecovery,
-            Operation::PartsList,
-            Operation::PartsRepair,
-            Operation::FindRead,
-            Operation::FindStart,
-            Operation::FindStop,
-            Operation::FindSave,
-            Operation::LoginRead,
-            Operation::LoginOpen,
-            Operation::BadusbCheck,
-            Operation::BadusbType,
-            Operation::BadusbLayouts,
-            Operation::BadusbAssign,
-            Operation::BadusbShuffle,
-            Operation::ScriptRun,
-            Operation::ScriptTry,
-            Operation::ScriptGoOn,
-            Operation::ScriptEnd,
-            Operation::ScriptList,
-            Operation::ScriptCheck,
-            Operation::ScriptOutput,
-            Operation::ComputerConnect,
-            Operation::ComputerPress,
-            Operation::ComputerType,
-            Operation::ComputerPoint,
-            Operation::ComputerClick,
-            Operation::ComputerKeepAwake,
-            Operation::MeetingPress,
-            Operation::ComputerRead,
-            Operation::ComputerLeave,
-            Operation::PinsLook,
-            Operation::PinsSet,
-            Operation::PinsPower,
-            Operation::PinsWatch,
-            Operation::SerialOpen,
-            Operation::ChipsFind,
-            Operation::ChipsRead,
-            Operation::ChipsWrite,
-            Operation::SfpRead,
-            Operation::DoorRead,
-            Operation::ModulesLook,
-            Operation::SerialWrite,
-            Operation::SerialRead,
-            Operation::SerialPass,
-            Operation::SettingsList,
-            Operation::SettingsGet,
-            Operation::SettingsSet,
-            Operation::AlarmList,
-            Operation::AlarmSave,
-            Operation::AlarmDelete,
-            Operation::AlarmAnswer,
-            Operation::DeviceOff,
-            Operation::BatteryRead,
-            Operation::CardRead,
-            Operation::CardRelease,
-            Operation::CardUse,
-            Operation::CardMeasure,
-            Operation::DeviceReset,
-            Operation::DeviceWipe,
-            Operation::TagFacts,
-            Operation::TagSave,
-            Operation::TagEdit,
-            Operation::TagContents,
-            Operation::TagUse,
-            Operation::TagCopy,
-            Operation::IbuttonKinds,
-            Operation::IbuttonSearch,
-            Operation::RfidKinds,
-            Operation::RfidUnlock,
-            Operation::RfidRecord,
-            Operation::RfidSend,
-            Operation::RfidAnalyze,
-            Operation::SubghzListen,
-            Operation::SubghzFacts,
-            Operation::SubghzSave,
-            Operation::SubghzEdit,
-            Operation::SubghzRecord,
-            Operation::SubghzDecode,
-            Operation::SubghzFrequencies,
-            Operation::SubghzFind,
-            Operation::SubghzRepeat,
-            Operation::SubghzStatus,
-            Operation::SubghzKinds,
-            Operation::SubghzCreate,
-            Operation::SubghzSteps,
-            Operation::SubghzRegion,
-            Operation::SubghzEncrypt,
-            Operation::SubghzKeep,
-            Operation::SubghzSend,
-            Operation::RegistersRead,
-            Operation::MemoryRead,
-            Operation::TasksRead,
-            Operation::LogRead,
-            Operation::LightSet,
-            Operation::VibrationSet,
-            Operation::SoundPlay,
-            Operation::KeysFollow,
-            Operation::DisplayTest,
-            Operation::RadioListen,
-            Operation::RadioSend,
-            Operation::InfraredTest,
-            Operation::FieldSet,
-            Operation::UsbLook,
-            Operation::UsbSet,
-            Operation::CardFollow,
-            Operation::FavoritesList,
-            Operation::FavoritesAdd,
-            Operation::FavoritesMove,
-            Operation::FavoritesRemove,
-            Operation::MenuList,
-            Operation::MenuAdd,
-            Operation::MenuMove,
-            Operation::MenuRemove,
-            Operation::MenuReset,
-            Operation::ArrowsList,
-            Operation::ArrowsSet,
-            Operation::ArrowsReset,
-            Operation::HomeOpen,
-            Operation::AppList,
-            Operation::AppFind,
-            Operation::AppStart,
-            Operation::AppStatus,
-            Operation::AppExit,
-            Operation::AppSignal,
-            Operation::LockRead,
-            Operation::LockNow,
-            Operation::LockOpen,
-            Operation::DolphinRead,
-            Operation::DolphinSet,
-            Operation::DolphinGoUp,
-            Operation::NoticeList,
-            Operation::CrashList,
-            Operation::CrashRead,
-            Operation::CrashDelete,
-            Operation::InfraredFacts,
-            Operation::InfraredSend,
-            Operation::InfraredTry,
-            Operation::InfraredListen,
-            Operation::InfraredSave,
-            Operation::InfraredEdit,
-            Operation::InfraredLibraries,
-            Operation::NfcUndo,
-            Operation::NfcKinds,
-            Operation::NfcEdit,
-            Operation::NfcLog,
-            Operation::NfcOpen,
-            Operation::NfcListen,
-            Operation::NfcScan,
-            Operation::NfcSend,
-            Operation::PageRead,
-            Operation::PageWrite,
-        ];
-    }
-
     impl Operation {
+        pub const ALL: &'static [Self] = &[
+            Self::Hello,
+            Self::Pair,
+            Self::Status,
+            Self::JobGet,
+            Self::JobStop,
+            Self::EventsFollow,
+            Self::EventsLeave,
+            Self::HistoryRead,
+            Self::ScreenLook,
+            Self::ScreenImage,
+            Self::ScreenChoose,
+            Self::ScreenPress,
+            Self::TagRead,
+            Self::SignalSend,
+            Self::CardFormat,
+            Self::ScreenType,
+            Self::FileFind,
+            Self::FileTree,
+            Self::FileCopy,
+            Self::FileMove,
+            Self::FileUnpack,
+            Self::FileDelete,
+            Self::TrashList,
+            Self::TrashRestore,
+            Self::TrashEmpty,
+            Self::FilePack,
+            Self::DiskLend,
+            Self::DiskMake,
+            Self::LookThemes,
+            Self::LookCheck,
+            Self::LookUse,
+            Self::AppGet,
+            Self::AppInstall,
+            Self::AppDelete,
+            Self::ConnectionList,
+            Self::ConnectionLeave,
+            Self::ConnectionForget,
+            Self::UpdateList,
+            Self::UpdateCheck,
+            Self::UpdateInstall,
+            Self::UpdateRepair,
+            Self::UpdateLast,
+            Self::SettingsSave,
+            Self::SettingsRestore,
+            Self::DeviceRecovery,
+            Self::PartsList,
+            Self::PartsRepair,
+            Self::FindRead,
+            Self::FindStart,
+            Self::FindStop,
+            Self::FindSave,
+            Self::LoginRead,
+            Self::LoginOpen,
+            Self::BadusbCheck,
+            Self::BadusbType,
+            Self::BadusbLayouts,
+            Self::BadusbAssign,
+            Self::BadusbShuffle,
+            Self::ScriptRun,
+            Self::ScriptTry,
+            Self::ScriptGoOn,
+            Self::ScriptEnd,
+            Self::ScriptList,
+            Self::ScriptCheck,
+            Self::ScriptOutput,
+            Self::ComputerConnect,
+            Self::ComputerPress,
+            Self::ComputerType,
+            Self::ComputerPoint,
+            Self::ComputerClick,
+            Self::ComputerKeepAwake,
+            Self::MeetingPress,
+            Self::ComputerRead,
+            Self::ComputerLeave,
+            Self::PinsLook,
+            Self::PinsSet,
+            Self::PinsPower,
+            Self::PinsWatch,
+            Self::SerialOpen,
+            Self::ChipsFind,
+            Self::ChipsRead,
+            Self::ChipsWrite,
+            Self::SfpRead,
+            Self::DoorRead,
+            Self::ModulesLook,
+            Self::SerialWrite,
+            Self::SerialRead,
+            Self::SerialPass,
+            Self::SettingsList,
+            Self::SettingsGet,
+            Self::SettingsSet,
+            Self::AlarmList,
+            Self::AlarmSave,
+            Self::AlarmDelete,
+            Self::AlarmAnswer,
+            Self::DeviceOff,
+            Self::BatteryRead,
+            Self::CardRead,
+            Self::CardRelease,
+            Self::CardUse,
+            Self::CardMeasure,
+            Self::DeviceReset,
+            Self::DeviceWipe,
+            Self::TagFacts,
+            Self::TagSave,
+            Self::TagEdit,
+            Self::TagContents,
+            Self::TagUse,
+            Self::TagCopy,
+            Self::IbuttonKinds,
+            Self::IbuttonSearch,
+            Self::RfidKinds,
+            Self::RfidUnlock,
+            Self::RfidRecord,
+            Self::RfidSend,
+            Self::RfidAnalyze,
+            Self::SubghzListen,
+            Self::SubghzFacts,
+            Self::SubghzSave,
+            Self::SubghzEdit,
+            Self::SubghzRecord,
+            Self::SubghzDecode,
+            Self::SubghzFrequencies,
+            Self::SubghzFind,
+            Self::SubghzRepeat,
+            Self::SubghzStatus,
+            Self::SubghzKinds,
+            Self::SubghzCreate,
+            Self::SubghzSteps,
+            Self::SubghzRegion,
+            Self::SubghzEncrypt,
+            Self::SubghzKeep,
+            Self::SubghzSend,
+            Self::RegistersRead,
+            Self::MemoryRead,
+            Self::TasksRead,
+            Self::LogRead,
+            Self::LightSet,
+            Self::VibrationSet,
+            Self::SoundPlay,
+            Self::KeysFollow,
+            Self::DisplayTest,
+            Self::RadioListen,
+            Self::RadioSend,
+            Self::InfraredTest,
+            Self::FieldSet,
+            Self::UsbLook,
+            Self::UsbSet,
+            Self::CardFollow,
+            Self::FavoritesList,
+            Self::FavoritesAdd,
+            Self::FavoritesMove,
+            Self::FavoritesRemove,
+            Self::MenuList,
+            Self::MenuAdd,
+            Self::MenuMove,
+            Self::MenuRemove,
+            Self::MenuReset,
+            Self::ArrowsList,
+            Self::ArrowsSet,
+            Self::ArrowsReset,
+            Self::HomeOpen,
+            Self::AppList,
+            Self::AppFind,
+            Self::AppStart,
+            Self::AppStatus,
+            Self::AppExit,
+            Self::AppSignal,
+            Self::LockRead,
+            Self::LockNow,
+            Self::LockOpen,
+            Self::DolphinRead,
+            Self::DolphinSet,
+            Self::DolphinGoUp,
+            Self::NoticeList,
+            Self::CrashList,
+            Self::CrashRead,
+            Self::CrashDelete,
+            Self::InfraredFacts,
+            Self::InfraredSend,
+            Self::InfraredTry,
+            Self::InfraredListen,
+            Self::InfraredSave,
+            Self::InfraredEdit,
+            Self::InfraredLibraries,
+            Self::NfcUndo,
+            Self::NfcKinds,
+            Self::NfcEdit,
+            Self::NfcLog,
+            Self::NfcOpen,
+            Self::NfcListen,
+            Self::NfcScan,
+            Self::NfcSend,
+            Self::PageRead,
+            Self::PageWrite,
+        ];
+
         /// By the number of its request, which its answer has too.
         pub fn of(number: u32) -> Option<Self> {
             const NUMBERS: &[u16] = &[
@@ -13230,7 +13432,7 @@ pub mod oxi {
                 425, 426, 427, 428, 429,
             ];
             let at = NUMBERS.iter().position(|one| u32::from(*one) == number)?;
-            Everyone::OPERATIONS.get(at).copied()
+            Self::ALL.get(at).copied()
         }
 
         /// Which field of the request says what it acts on. 0 when none does.
@@ -13832,7 +14034,7 @@ pub mod oxi {
 
     impl<'a> Request<'a> {
         pub fn operation(&self) -> Option<Operation> {
-            if let Self::Unread(operation, _) = self { Some(*operation) } else { self.operation_read() }
+            if let Self::Unread(operation, ..) = self { Some(*operation) } else { self.operation_read() }
         }
 
         /// The same of one whose fields were read. Apart, so that it is a table in the flash and no code.
@@ -14041,7 +14243,7 @@ pub mod oxi {
         /// What it acts on, for the record of what was done. It also says whether all of the message is sound.
         pub fn target(&self) -> Result<&'a str, Broken> {
             let (operation, bytes) = match self {
-                Self::Unread(operation, bytes) => (operation, bytes),
+                Self::Unread(operation, bytes, _) => (operation, bytes),
                 Self::SignalSend(request) => return Ok(request.path),
                 Self::FileTree(request) => return Ok(request.folder),
                 Self::FileCopy(request) => return Ok(request.path),
@@ -14105,1059 +14307,1043 @@ pub mod oxi {
 
         /// Reads the fields of one that `K` knows. Another one stays as it is, and so does one that was read.
         pub fn read_for<K: Knows>(self) -> Result<Self, Broken> {
-            let Self::Unread(operation, bytes) = self else { return Ok(self) };
+            let Self::Unread(operation, bytes, reader) = self else { return Ok(self) };
             let mut request = self;
             if let Some(message) = request.begin::<K>(operation) {
-                read(bytes, message)?;
+                reader.read(bytes, message)?;
             }
             Ok(request)
         }
 
         /// An empty one of this operation, and its message when it has one.
         fn begin<K: Knows>(&mut self, operation: Operation) -> Option<&mut dyn Read<'a>> {
-            if const { has(K::OPERATIONS, Operation::Hello) } && matches!(operation, Operation::Hello) {
+            if const { K::KNOWN.has(Operation::Hello) } && matches!(operation, Operation::Hello) {
                 *self = Self::Hello(Default::default());
                 if let Self::Hello(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::Pair) } && matches!(operation, Operation::Pair) {
+            if const { K::KNOWN.has(Operation::Pair) } && matches!(operation, Operation::Pair) {
                 *self = Self::Pair(Default::default());
                 if let Self::Pair(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::Status) } && matches!(operation, Operation::Status) {
+            if const { K::KNOWN.has(Operation::Status) } && matches!(operation, Operation::Status) {
                 *self = Self::Status;
             }
-            if const { has(K::OPERATIONS, Operation::JobGet) } && matches!(operation, Operation::JobGet) {
+            if const { K::KNOWN.has(Operation::JobGet) } && matches!(operation, Operation::JobGet) {
                 *self = Self::JobGet(Default::default());
                 if let Self::JobGet(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::JobStop) } && matches!(operation, Operation::JobStop) {
+            if const { K::KNOWN.has(Operation::JobStop) } && matches!(operation, Operation::JobStop) {
                 *self = Self::JobStop(Default::default());
                 if let Self::JobStop(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::EventsFollow) } && matches!(operation, Operation::EventsFollow) {
+            if const { K::KNOWN.has(Operation::EventsFollow) } && matches!(operation, Operation::EventsFollow) {
                 *self = Self::EventsFollow(Default::default());
                 if let Self::EventsFollow(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::EventsLeave) } && matches!(operation, Operation::EventsLeave) {
+            if const { K::KNOWN.has(Operation::EventsLeave) } && matches!(operation, Operation::EventsLeave) {
                 *self = Self::EventsLeave;
             }
-            if const { has(K::OPERATIONS, Operation::HistoryRead) } && matches!(operation, Operation::HistoryRead) {
+            if const { K::KNOWN.has(Operation::HistoryRead) } && matches!(operation, Operation::HistoryRead) {
                 *self = Self::HistoryRead(Default::default());
                 if let Self::HistoryRead(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::ScreenLook) } && matches!(operation, Operation::ScreenLook) {
+            if const { K::KNOWN.has(Operation::ScreenLook) } && matches!(operation, Operation::ScreenLook) {
                 *self = Self::ScreenLook(Default::default());
                 if let Self::ScreenLook(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::ScreenImage) } && matches!(operation, Operation::ScreenImage) {
+            if const { K::KNOWN.has(Operation::ScreenImage) } && matches!(operation, Operation::ScreenImage) {
                 *self = Self::ScreenImage;
             }
-            if const { has(K::OPERATIONS, Operation::ScreenChoose) } && matches!(operation, Operation::ScreenChoose) {
+            if const { K::KNOWN.has(Operation::ScreenChoose) } && matches!(operation, Operation::ScreenChoose) {
                 *self = Self::ScreenChoose(Default::default());
                 if let Self::ScreenChoose(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::ScreenPress) } && matches!(operation, Operation::ScreenPress) {
+            if const { K::KNOWN.has(Operation::ScreenPress) } && matches!(operation, Operation::ScreenPress) {
                 *self = Self::ScreenPress(Default::default());
                 if let Self::ScreenPress(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::TagRead) } && matches!(operation, Operation::TagRead) {
+            if const { K::KNOWN.has(Operation::TagRead) } && matches!(operation, Operation::TagRead) {
                 *self = Self::TagRead(Default::default());
                 if let Self::TagRead(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::SignalSend) } && matches!(operation, Operation::SignalSend) {
+            if const { K::KNOWN.has(Operation::SignalSend) } && matches!(operation, Operation::SignalSend) {
                 *self = Self::SignalSend(Default::default());
                 if let Self::SignalSend(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::CardFormat) } && matches!(operation, Operation::CardFormat) {
+            if const { K::KNOWN.has(Operation::CardFormat) } && matches!(operation, Operation::CardFormat) {
                 *self = Self::CardFormat(Default::default());
                 if let Self::CardFormat(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::ScreenType) } && matches!(operation, Operation::ScreenType) {
+            if const { K::KNOWN.has(Operation::ScreenType) } && matches!(operation, Operation::ScreenType) {
                 *self = Self::ScreenType(Default::default());
                 if let Self::ScreenType(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::FileFind) } && matches!(operation, Operation::FileFind) {
+            if const { K::KNOWN.has(Operation::FileFind) } && matches!(operation, Operation::FileFind) {
                 *self = Self::FileFind(Default::default());
                 if let Self::FileFind(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::FileTree) } && matches!(operation, Operation::FileTree) {
+            if const { K::KNOWN.has(Operation::FileTree) } && matches!(operation, Operation::FileTree) {
                 *self = Self::FileTree(Default::default());
                 if let Self::FileTree(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::FileCopy) } && matches!(operation, Operation::FileCopy) {
+            if const { K::KNOWN.has(Operation::FileCopy) } && matches!(operation, Operation::FileCopy) {
                 *self = Self::FileCopy(Default::default());
                 if let Self::FileCopy(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::FileMove) } && matches!(operation, Operation::FileMove) {
+            if const { K::KNOWN.has(Operation::FileMove) } && matches!(operation, Operation::FileMove) {
                 *self = Self::FileMove(Default::default());
                 if let Self::FileMove(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::FileUnpack) } && matches!(operation, Operation::FileUnpack) {
+            if const { K::KNOWN.has(Operation::FileUnpack) } && matches!(operation, Operation::FileUnpack) {
                 *self = Self::FileUnpack(Default::default());
                 if let Self::FileUnpack(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::FileDelete) } && matches!(operation, Operation::FileDelete) {
+            if const { K::KNOWN.has(Operation::FileDelete) } && matches!(operation, Operation::FileDelete) {
                 *self = Self::FileDelete(Default::default());
                 if let Self::FileDelete(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::TrashList) } && matches!(operation, Operation::TrashList) {
+            if const { K::KNOWN.has(Operation::TrashList) } && matches!(operation, Operation::TrashList) {
                 *self = Self::TrashList(Default::default());
                 if let Self::TrashList(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::TrashRestore) } && matches!(operation, Operation::TrashRestore) {
+            if const { K::KNOWN.has(Operation::TrashRestore) } && matches!(operation, Operation::TrashRestore) {
                 *self = Self::TrashRestore(Default::default());
                 if let Self::TrashRestore(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::TrashEmpty) } && matches!(operation, Operation::TrashEmpty) {
+            if const { K::KNOWN.has(Operation::TrashEmpty) } && matches!(operation, Operation::TrashEmpty) {
                 *self = Self::TrashEmpty(Default::default());
                 if let Self::TrashEmpty(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::FilePack) } && matches!(operation, Operation::FilePack) {
+            if const { K::KNOWN.has(Operation::FilePack) } && matches!(operation, Operation::FilePack) {
                 *self = Self::FilePack(Default::default());
                 if let Self::FilePack(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::DiskLend) } && matches!(operation, Operation::DiskLend) {
+            if const { K::KNOWN.has(Operation::DiskLend) } && matches!(operation, Operation::DiskLend) {
                 *self = Self::DiskLend(Default::default());
                 if let Self::DiskLend(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::DiskMake) } && matches!(operation, Operation::DiskMake) {
+            if const { K::KNOWN.has(Operation::DiskMake) } && matches!(operation, Operation::DiskMake) {
                 *self = Self::DiskMake(Default::default());
                 if let Self::DiskMake(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::LookThemes) } && matches!(operation, Operation::LookThemes) {
+            if const { K::KNOWN.has(Operation::LookThemes) } && matches!(operation, Operation::LookThemes) {
                 *self = Self::LookThemes(Default::default());
                 if let Self::LookThemes(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::LookCheck) } && matches!(operation, Operation::LookCheck) {
+            if const { K::KNOWN.has(Operation::LookCheck) } && matches!(operation, Operation::LookCheck) {
                 *self = Self::LookCheck(Default::default());
                 if let Self::LookCheck(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::LookUse) } && matches!(operation, Operation::LookUse) {
+            if const { K::KNOWN.has(Operation::LookUse) } && matches!(operation, Operation::LookUse) {
                 *self = Self::LookUse(Default::default());
                 if let Self::LookUse(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::AppGet) } && matches!(operation, Operation::AppGet) {
+            if const { K::KNOWN.has(Operation::AppGet) } && matches!(operation, Operation::AppGet) {
                 *self = Self::AppGet(Default::default());
                 if let Self::AppGet(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::AppInstall) } && matches!(operation, Operation::AppInstall) {
+            if const { K::KNOWN.has(Operation::AppInstall) } && matches!(operation, Operation::AppInstall) {
                 *self = Self::AppInstall(Default::default());
                 if let Self::AppInstall(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::AppDelete) } && matches!(operation, Operation::AppDelete) {
+            if const { K::KNOWN.has(Operation::AppDelete) } && matches!(operation, Operation::AppDelete) {
                 *self = Self::AppDelete(Default::default());
                 if let Self::AppDelete(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::ConnectionList) } && matches!(operation, Operation::ConnectionList)
-            {
+            if const { K::KNOWN.has(Operation::ConnectionList) } && matches!(operation, Operation::ConnectionList) {
                 *self = Self::ConnectionList(Default::default());
                 if let Self::ConnectionList(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::ConnectionLeave) }
-                && matches!(operation, Operation::ConnectionLeave)
-            {
+            if const { K::KNOWN.has(Operation::ConnectionLeave) } && matches!(operation, Operation::ConnectionLeave) {
                 *self = Self::ConnectionLeave;
             }
-            if const { has(K::OPERATIONS, Operation::ConnectionForget) }
-                && matches!(operation, Operation::ConnectionForget)
-            {
+            if const { K::KNOWN.has(Operation::ConnectionForget) } && matches!(operation, Operation::ConnectionForget) {
                 *self = Self::ConnectionForget(Default::default());
                 if let Self::ConnectionForget(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::UpdateList) } && matches!(operation, Operation::UpdateList) {
+            if const { K::KNOWN.has(Operation::UpdateList) } && matches!(operation, Operation::UpdateList) {
                 *self = Self::UpdateList(Default::default());
                 if let Self::UpdateList(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::UpdateCheck) } && matches!(operation, Operation::UpdateCheck) {
+            if const { K::KNOWN.has(Operation::UpdateCheck) } && matches!(operation, Operation::UpdateCheck) {
                 *self = Self::UpdateCheck(Default::default());
                 if let Self::UpdateCheck(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::UpdateInstall) } && matches!(operation, Operation::UpdateInstall) {
+            if const { K::KNOWN.has(Operation::UpdateInstall) } && matches!(operation, Operation::UpdateInstall) {
                 *self = Self::UpdateInstall(Default::default());
                 if let Self::UpdateInstall(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::UpdateRepair) } && matches!(operation, Operation::UpdateRepair) {
+            if const { K::KNOWN.has(Operation::UpdateRepair) } && matches!(operation, Operation::UpdateRepair) {
                 *self = Self::UpdateRepair(Default::default());
                 if let Self::UpdateRepair(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::UpdateLast) } && matches!(operation, Operation::UpdateLast) {
+            if const { K::KNOWN.has(Operation::UpdateLast) } && matches!(operation, Operation::UpdateLast) {
                 *self = Self::UpdateLast;
             }
-            if const { has(K::OPERATIONS, Operation::SettingsSave) } && matches!(operation, Operation::SettingsSave) {
+            if const { K::KNOWN.has(Operation::SettingsSave) } && matches!(operation, Operation::SettingsSave) {
                 *self = Self::SettingsSave(Default::default());
                 if let Self::SettingsSave(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::SettingsRestore) }
-                && matches!(operation, Operation::SettingsRestore)
-            {
+            if const { K::KNOWN.has(Operation::SettingsRestore) } && matches!(operation, Operation::SettingsRestore) {
                 *self = Self::SettingsRestore(Default::default());
                 if let Self::SettingsRestore(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::DeviceRecovery) } && matches!(operation, Operation::DeviceRecovery)
-            {
+            if const { K::KNOWN.has(Operation::DeviceRecovery) } && matches!(operation, Operation::DeviceRecovery) {
                 *self = Self::DeviceRecovery(Default::default());
                 if let Self::DeviceRecovery(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::PartsList) } && matches!(operation, Operation::PartsList) {
+            if const { K::KNOWN.has(Operation::PartsList) } && matches!(operation, Operation::PartsList) {
                 *self = Self::PartsList;
             }
-            if const { has(K::OPERATIONS, Operation::PartsRepair) } && matches!(operation, Operation::PartsRepair) {
+            if const { K::KNOWN.has(Operation::PartsRepair) } && matches!(operation, Operation::PartsRepair) {
                 *self = Self::PartsRepair(Default::default());
                 if let Self::PartsRepair(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::FindRead) } && matches!(operation, Operation::FindRead) {
+            if const { K::KNOWN.has(Operation::FindRead) } && matches!(operation, Operation::FindRead) {
                 *self = Self::FindRead;
             }
-            if const { has(K::OPERATIONS, Operation::FindStart) } && matches!(operation, Operation::FindStart) {
+            if const { K::KNOWN.has(Operation::FindStart) } && matches!(operation, Operation::FindStart) {
                 *self = Self::FindStart;
             }
-            if const { has(K::OPERATIONS, Operation::FindStop) } && matches!(operation, Operation::FindStop) {
+            if const { K::KNOWN.has(Operation::FindStop) } && matches!(operation, Operation::FindStop) {
                 *self = Self::FindStop;
             }
-            if const { has(K::OPERATIONS, Operation::FindSave) } && matches!(operation, Operation::FindSave) {
+            if const { K::KNOWN.has(Operation::FindSave) } && matches!(operation, Operation::FindSave) {
                 *self = Self::FindSave(Default::default());
                 if let Self::FindSave(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::LoginRead) } && matches!(operation, Operation::LoginRead) {
+            if const { K::KNOWN.has(Operation::LoginRead) } && matches!(operation, Operation::LoginRead) {
                 *self = Self::LoginRead;
             }
-            if const { has(K::OPERATIONS, Operation::LoginOpen) } && matches!(operation, Operation::LoginOpen) {
+            if const { K::KNOWN.has(Operation::LoginOpen) } && matches!(operation, Operation::LoginOpen) {
                 *self = Self::LoginOpen;
             }
-            if const { has(K::OPERATIONS, Operation::BadusbCheck) } && matches!(operation, Operation::BadusbCheck) {
+            if const { K::KNOWN.has(Operation::BadusbCheck) } && matches!(operation, Operation::BadusbCheck) {
                 *self = Self::BadusbCheck(Default::default());
                 if let Self::BadusbCheck(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::BadusbType) } && matches!(operation, Operation::BadusbType) {
+            if const { K::KNOWN.has(Operation::BadusbType) } && matches!(operation, Operation::BadusbType) {
                 *self = Self::BadusbType(Default::default());
                 if let Self::BadusbType(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::BadusbLayouts) } && matches!(operation, Operation::BadusbLayouts) {
+            if const { K::KNOWN.has(Operation::BadusbLayouts) } && matches!(operation, Operation::BadusbLayouts) {
                 *self = Self::BadusbLayouts;
             }
-            if const { has(K::OPERATIONS, Operation::BadusbAssign) } && matches!(operation, Operation::BadusbAssign) {
+            if const { K::KNOWN.has(Operation::BadusbAssign) } && matches!(operation, Operation::BadusbAssign) {
                 *self = Self::BadusbAssign(Default::default());
                 if let Self::BadusbAssign(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::BadusbShuffle) } && matches!(operation, Operation::BadusbShuffle) {
+            if const { K::KNOWN.has(Operation::BadusbShuffle) } && matches!(operation, Operation::BadusbShuffle) {
                 *self = Self::BadusbShuffle;
             }
-            if const { has(K::OPERATIONS, Operation::ScriptRun) } && matches!(operation, Operation::ScriptRun) {
+            if const { K::KNOWN.has(Operation::ScriptRun) } && matches!(operation, Operation::ScriptRun) {
                 *self = Self::ScriptRun(Default::default());
                 if let Self::ScriptRun(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::ScriptTry) } && matches!(operation, Operation::ScriptTry) {
+            if const { K::KNOWN.has(Operation::ScriptTry) } && matches!(operation, Operation::ScriptTry) {
                 *self = Self::ScriptTry(Default::default());
                 if let Self::ScriptTry(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::ScriptGoOn) } && matches!(operation, Operation::ScriptGoOn) {
+            if const { K::KNOWN.has(Operation::ScriptGoOn) } && matches!(operation, Operation::ScriptGoOn) {
                 *self = Self::ScriptGoOn(Default::default());
                 if let Self::ScriptGoOn(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::ScriptEnd) } && matches!(operation, Operation::ScriptEnd) {
+            if const { K::KNOWN.has(Operation::ScriptEnd) } && matches!(operation, Operation::ScriptEnd) {
                 *self = Self::ScriptEnd;
             }
-            if const { has(K::OPERATIONS, Operation::ScriptList) } && matches!(operation, Operation::ScriptList) {
+            if const { K::KNOWN.has(Operation::ScriptList) } && matches!(operation, Operation::ScriptList) {
                 *self = Self::ScriptList(Default::default());
                 if let Self::ScriptList(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::ScriptCheck) } && matches!(operation, Operation::ScriptCheck) {
+            if const { K::KNOWN.has(Operation::ScriptCheck) } && matches!(operation, Operation::ScriptCheck) {
                 *self = Self::ScriptCheck(Default::default());
                 if let Self::ScriptCheck(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::ScriptOutput) } && matches!(operation, Operation::ScriptOutput) {
+            if const { K::KNOWN.has(Operation::ScriptOutput) } && matches!(operation, Operation::ScriptOutput) {
                 *self = Self::ScriptOutput;
             }
-            if const { has(K::OPERATIONS, Operation::ComputerConnect) }
-                && matches!(operation, Operation::ComputerConnect)
-            {
+            if const { K::KNOWN.has(Operation::ComputerConnect) } && matches!(operation, Operation::ComputerConnect) {
                 *self = Self::ComputerConnect(Default::default());
                 if let Self::ComputerConnect(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::ComputerPress) } && matches!(operation, Operation::ComputerPress) {
+            if const { K::KNOWN.has(Operation::ComputerPress) } && matches!(operation, Operation::ComputerPress) {
                 *self = Self::ComputerPress(Default::default());
                 if let Self::ComputerPress(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::ComputerType) } && matches!(operation, Operation::ComputerType) {
+            if const { K::KNOWN.has(Operation::ComputerType) } && matches!(operation, Operation::ComputerType) {
                 *self = Self::ComputerType(Default::default());
                 if let Self::ComputerType(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::ComputerPoint) } && matches!(operation, Operation::ComputerPoint) {
+            if const { K::KNOWN.has(Operation::ComputerPoint) } && matches!(operation, Operation::ComputerPoint) {
                 *self = Self::ComputerPoint(Default::default());
                 if let Self::ComputerPoint(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::ComputerClick) } && matches!(operation, Operation::ComputerClick) {
+            if const { K::KNOWN.has(Operation::ComputerClick) } && matches!(operation, Operation::ComputerClick) {
                 *self = Self::ComputerClick(Default::default());
                 if let Self::ComputerClick(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::ComputerKeepAwake) }
-                && matches!(operation, Operation::ComputerKeepAwake)
+            if const { K::KNOWN.has(Operation::ComputerKeepAwake) } && matches!(operation, Operation::ComputerKeepAwake)
             {
                 *self = Self::ComputerKeepAwake(Default::default());
                 if let Self::ComputerKeepAwake(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::MeetingPress) } && matches!(operation, Operation::MeetingPress) {
+            if const { K::KNOWN.has(Operation::MeetingPress) } && matches!(operation, Operation::MeetingPress) {
                 *self = Self::MeetingPress(Default::default());
                 if let Self::MeetingPress(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::ComputerRead) } && matches!(operation, Operation::ComputerRead) {
+            if const { K::KNOWN.has(Operation::ComputerRead) } && matches!(operation, Operation::ComputerRead) {
                 *self = Self::ComputerRead;
             }
-            if const { has(K::OPERATIONS, Operation::ComputerLeave) } && matches!(operation, Operation::ComputerLeave) {
+            if const { K::KNOWN.has(Operation::ComputerLeave) } && matches!(operation, Operation::ComputerLeave) {
                 *self = Self::ComputerLeave;
             }
-            if const { has(K::OPERATIONS, Operation::PinsLook) } && matches!(operation, Operation::PinsLook) {
+            if const { K::KNOWN.has(Operation::PinsLook) } && matches!(operation, Operation::PinsLook) {
                 *self = Self::PinsLook;
             }
-            if const { has(K::OPERATIONS, Operation::PinsSet) } && matches!(operation, Operation::PinsSet) {
+            if const { K::KNOWN.has(Operation::PinsSet) } && matches!(operation, Operation::PinsSet) {
                 *self = Self::PinsSet(Default::default());
                 if let Self::PinsSet(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::PinsPower) } && matches!(operation, Operation::PinsPower) {
+            if const { K::KNOWN.has(Operation::PinsPower) } && matches!(operation, Operation::PinsPower) {
                 *self = Self::PinsPower(Default::default());
                 if let Self::PinsPower(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::PinsWatch) } && matches!(operation, Operation::PinsWatch) {
+            if const { K::KNOWN.has(Operation::PinsWatch) } && matches!(operation, Operation::PinsWatch) {
                 *self = Self::PinsWatch(Default::default());
                 if let Self::PinsWatch(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::SerialOpen) } && matches!(operation, Operation::SerialOpen) {
+            if const { K::KNOWN.has(Operation::SerialOpen) } && matches!(operation, Operation::SerialOpen) {
                 *self = Self::SerialOpen(Default::default());
                 if let Self::SerialOpen(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::ChipsFind) } && matches!(operation, Operation::ChipsFind) {
+            if const { K::KNOWN.has(Operation::ChipsFind) } && matches!(operation, Operation::ChipsFind) {
                 *self = Self::ChipsFind;
             }
-            if const { has(K::OPERATIONS, Operation::ChipsRead) } && matches!(operation, Operation::ChipsRead) {
+            if const { K::KNOWN.has(Operation::ChipsRead) } && matches!(operation, Operation::ChipsRead) {
                 *self = Self::ChipsRead(Default::default());
                 if let Self::ChipsRead(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::ChipsWrite) } && matches!(operation, Operation::ChipsWrite) {
+            if const { K::KNOWN.has(Operation::ChipsWrite) } && matches!(operation, Operation::ChipsWrite) {
                 *self = Self::ChipsWrite(Default::default());
                 if let Self::ChipsWrite(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::SfpRead) } && matches!(operation, Operation::SfpRead) {
+            if const { K::KNOWN.has(Operation::SfpRead) } && matches!(operation, Operation::SfpRead) {
                 *self = Self::SfpRead;
             }
-            if const { has(K::OPERATIONS, Operation::DoorRead) } && matches!(operation, Operation::DoorRead) {
+            if const { K::KNOWN.has(Operation::DoorRead) } && matches!(operation, Operation::DoorRead) {
                 *self = Self::DoorRead(Default::default());
                 if let Self::DoorRead(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::ModulesLook) } && matches!(operation, Operation::ModulesLook) {
+            if const { K::KNOWN.has(Operation::ModulesLook) } && matches!(operation, Operation::ModulesLook) {
                 *self = Self::ModulesLook;
             }
-            if const { has(K::OPERATIONS, Operation::SerialWrite) } && matches!(operation, Operation::SerialWrite) {
+            if const { K::KNOWN.has(Operation::SerialWrite) } && matches!(operation, Operation::SerialWrite) {
                 *self = Self::SerialWrite(Default::default());
                 if let Self::SerialWrite(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::SerialRead) } && matches!(operation, Operation::SerialRead) {
+            if const { K::KNOWN.has(Operation::SerialRead) } && matches!(operation, Operation::SerialRead) {
                 *self = Self::SerialRead(Default::default());
                 if let Self::SerialRead(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::SerialPass) } && matches!(operation, Operation::SerialPass) {
+            if const { K::KNOWN.has(Operation::SerialPass) } && matches!(operation, Operation::SerialPass) {
                 *self = Self::SerialPass(Default::default());
                 if let Self::SerialPass(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::SettingsList) } && matches!(operation, Operation::SettingsList) {
+            if const { K::KNOWN.has(Operation::SettingsList) } && matches!(operation, Operation::SettingsList) {
                 *self = Self::SettingsList(Default::default());
                 if let Self::SettingsList(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::SettingsGet) } && matches!(operation, Operation::SettingsGet) {
+            if const { K::KNOWN.has(Operation::SettingsGet) } && matches!(operation, Operation::SettingsGet) {
                 *self = Self::SettingsGet(Default::default());
                 if let Self::SettingsGet(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::SettingsSet) } && matches!(operation, Operation::SettingsSet) {
+            if const { K::KNOWN.has(Operation::SettingsSet) } && matches!(operation, Operation::SettingsSet) {
                 *self = Self::SettingsSet(Default::default());
                 if let Self::SettingsSet(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::AlarmList) } && matches!(operation, Operation::AlarmList) {
+            if const { K::KNOWN.has(Operation::AlarmList) } && matches!(operation, Operation::AlarmList) {
                 *self = Self::AlarmList;
             }
-            if const { has(K::OPERATIONS, Operation::AlarmSave) } && matches!(operation, Operation::AlarmSave) {
+            if const { K::KNOWN.has(Operation::AlarmSave) } && matches!(operation, Operation::AlarmSave) {
                 *self = Self::AlarmSave(Default::default());
                 if let Self::AlarmSave(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::AlarmDelete) } && matches!(operation, Operation::AlarmDelete) {
+            if const { K::KNOWN.has(Operation::AlarmDelete) } && matches!(operation, Operation::AlarmDelete) {
                 *self = Self::AlarmDelete(Default::default());
                 if let Self::AlarmDelete(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::AlarmAnswer) } && matches!(operation, Operation::AlarmAnswer) {
+            if const { K::KNOWN.has(Operation::AlarmAnswer) } && matches!(operation, Operation::AlarmAnswer) {
                 *self = Self::AlarmAnswer(Default::default());
                 if let Self::AlarmAnswer(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::DeviceOff) } && matches!(operation, Operation::DeviceOff) {
+            if const { K::KNOWN.has(Operation::DeviceOff) } && matches!(operation, Operation::DeviceOff) {
                 *self = Self::DeviceOff;
             }
-            if const { has(K::OPERATIONS, Operation::BatteryRead) } && matches!(operation, Operation::BatteryRead) {
+            if const { K::KNOWN.has(Operation::BatteryRead) } && matches!(operation, Operation::BatteryRead) {
                 *self = Self::BatteryRead;
             }
-            if const { has(K::OPERATIONS, Operation::CardRead) } && matches!(operation, Operation::CardRead) {
+            if const { K::KNOWN.has(Operation::CardRead) } && matches!(operation, Operation::CardRead) {
                 *self = Self::CardRead;
             }
-            if const { has(K::OPERATIONS, Operation::CardRelease) } && matches!(operation, Operation::CardRelease) {
+            if const { K::KNOWN.has(Operation::CardRelease) } && matches!(operation, Operation::CardRelease) {
                 *self = Self::CardRelease;
             }
-            if const { has(K::OPERATIONS, Operation::CardUse) } && matches!(operation, Operation::CardUse) {
+            if const { K::KNOWN.has(Operation::CardUse) } && matches!(operation, Operation::CardUse) {
                 *self = Self::CardUse;
             }
-            if const { has(K::OPERATIONS, Operation::CardMeasure) } && matches!(operation, Operation::CardMeasure) {
+            if const { K::KNOWN.has(Operation::CardMeasure) } && matches!(operation, Operation::CardMeasure) {
                 *self = Self::CardMeasure;
             }
-            if const { has(K::OPERATIONS, Operation::DeviceReset) } && matches!(operation, Operation::DeviceReset) {
+            if const { K::KNOWN.has(Operation::DeviceReset) } && matches!(operation, Operation::DeviceReset) {
                 *self = Self::DeviceReset;
             }
-            if const { has(K::OPERATIONS, Operation::DeviceWipe) } && matches!(operation, Operation::DeviceWipe) {
+            if const { K::KNOWN.has(Operation::DeviceWipe) } && matches!(operation, Operation::DeviceWipe) {
                 *self = Self::DeviceWipe;
             }
-            if const { has(K::OPERATIONS, Operation::TagFacts) } && matches!(operation, Operation::TagFacts) {
+            if const { K::KNOWN.has(Operation::TagFacts) } && matches!(operation, Operation::TagFacts) {
                 *self = Self::TagFacts(Default::default());
                 if let Self::TagFacts(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::TagSave) } && matches!(operation, Operation::TagSave) {
+            if const { K::KNOWN.has(Operation::TagSave) } && matches!(operation, Operation::TagSave) {
                 *self = Self::TagSave(Default::default());
                 if let Self::TagSave(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::TagEdit) } && matches!(operation, Operation::TagEdit) {
+            if const { K::KNOWN.has(Operation::TagEdit) } && matches!(operation, Operation::TagEdit) {
                 *self = Self::TagEdit(Default::default());
                 if let Self::TagEdit(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::TagContents) } && matches!(operation, Operation::TagContents) {
+            if const { K::KNOWN.has(Operation::TagContents) } && matches!(operation, Operation::TagContents) {
                 *self = Self::TagContents(Default::default());
                 if let Self::TagContents(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::TagUse) } && matches!(operation, Operation::TagUse) {
+            if const { K::KNOWN.has(Operation::TagUse) } && matches!(operation, Operation::TagUse) {
                 *self = Self::TagUse(Default::default());
                 if let Self::TagUse(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::TagCopy) } && matches!(operation, Operation::TagCopy) {
+            if const { K::KNOWN.has(Operation::TagCopy) } && matches!(operation, Operation::TagCopy) {
                 *self = Self::TagCopy(Default::default());
                 if let Self::TagCopy(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::IbuttonKinds) } && matches!(operation, Operation::IbuttonKinds) {
+            if const { K::KNOWN.has(Operation::IbuttonKinds) } && matches!(operation, Operation::IbuttonKinds) {
                 *self = Self::IbuttonKinds;
             }
-            if const { has(K::OPERATIONS, Operation::IbuttonSearch) } && matches!(operation, Operation::IbuttonSearch) {
+            if const { K::KNOWN.has(Operation::IbuttonSearch) } && matches!(operation, Operation::IbuttonSearch) {
                 *self = Self::IbuttonSearch(Default::default());
                 if let Self::IbuttonSearch(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::RfidKinds) } && matches!(operation, Operation::RfidKinds) {
+            if const { K::KNOWN.has(Operation::RfidKinds) } && matches!(operation, Operation::RfidKinds) {
                 *self = Self::RfidKinds(Default::default());
                 if let Self::RfidKinds(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::RfidUnlock) } && matches!(operation, Operation::RfidUnlock) {
+            if const { K::KNOWN.has(Operation::RfidUnlock) } && matches!(operation, Operation::RfidUnlock) {
                 *self = Self::RfidUnlock(Default::default());
                 if let Self::RfidUnlock(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::RfidRecord) } && matches!(operation, Operation::RfidRecord) {
+            if const { K::KNOWN.has(Operation::RfidRecord) } && matches!(operation, Operation::RfidRecord) {
                 *self = Self::RfidRecord(Default::default());
                 if let Self::RfidRecord(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::RfidSend) } && matches!(operation, Operation::RfidSend) {
+            if const { K::KNOWN.has(Operation::RfidSend) } && matches!(operation, Operation::RfidSend) {
                 *self = Self::RfidSend(Default::default());
                 if let Self::RfidSend(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::RfidAnalyze) } && matches!(operation, Operation::RfidAnalyze) {
+            if const { K::KNOWN.has(Operation::RfidAnalyze) } && matches!(operation, Operation::RfidAnalyze) {
                 *self = Self::RfidAnalyze(Default::default());
                 if let Self::RfidAnalyze(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::SubghzListen) } && matches!(operation, Operation::SubghzListen) {
+            if const { K::KNOWN.has(Operation::SubghzListen) } && matches!(operation, Operation::SubghzListen) {
                 *self = Self::SubghzListen(Default::default());
                 if let Self::SubghzListen(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::SubghzFacts) } && matches!(operation, Operation::SubghzFacts) {
+            if const { K::KNOWN.has(Operation::SubghzFacts) } && matches!(operation, Operation::SubghzFacts) {
                 *self = Self::SubghzFacts(Default::default());
                 if let Self::SubghzFacts(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::SubghzSave) } && matches!(operation, Operation::SubghzSave) {
+            if const { K::KNOWN.has(Operation::SubghzSave) } && matches!(operation, Operation::SubghzSave) {
                 *self = Self::SubghzSave(Default::default());
                 if let Self::SubghzSave(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::SubghzEdit) } && matches!(operation, Operation::SubghzEdit) {
+            if const { K::KNOWN.has(Operation::SubghzEdit) } && matches!(operation, Operation::SubghzEdit) {
                 *self = Self::SubghzEdit(Default::default());
                 if let Self::SubghzEdit(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::SubghzRecord) } && matches!(operation, Operation::SubghzRecord) {
+            if const { K::KNOWN.has(Operation::SubghzRecord) } && matches!(operation, Operation::SubghzRecord) {
                 *self = Self::SubghzRecord(Default::default());
                 if let Self::SubghzRecord(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::SubghzDecode) } && matches!(operation, Operation::SubghzDecode) {
+            if const { K::KNOWN.has(Operation::SubghzDecode) } && matches!(operation, Operation::SubghzDecode) {
                 *self = Self::SubghzDecode(Default::default());
                 if let Self::SubghzDecode(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::SubghzFrequencies) }
-                && matches!(operation, Operation::SubghzFrequencies)
+            if const { K::KNOWN.has(Operation::SubghzFrequencies) } && matches!(operation, Operation::SubghzFrequencies)
             {
                 *self = Self::SubghzFrequencies(Default::default());
                 if let Self::SubghzFrequencies(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::SubghzFind) } && matches!(operation, Operation::SubghzFind) {
+            if const { K::KNOWN.has(Operation::SubghzFind) } && matches!(operation, Operation::SubghzFind) {
                 *self = Self::SubghzFind(Default::default());
                 if let Self::SubghzFind(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::SubghzRepeat) } && matches!(operation, Operation::SubghzRepeat) {
+            if const { K::KNOWN.has(Operation::SubghzRepeat) } && matches!(operation, Operation::SubghzRepeat) {
                 *self = Self::SubghzRepeat(Default::default());
                 if let Self::SubghzRepeat(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::SubghzStatus) } && matches!(operation, Operation::SubghzStatus) {
+            if const { K::KNOWN.has(Operation::SubghzStatus) } && matches!(operation, Operation::SubghzStatus) {
                 *self = Self::SubghzStatus;
             }
-            if const { has(K::OPERATIONS, Operation::SubghzKinds) } && matches!(operation, Operation::SubghzKinds) {
+            if const { K::KNOWN.has(Operation::SubghzKinds) } && matches!(operation, Operation::SubghzKinds) {
                 *self = Self::SubghzKinds(Default::default());
                 if let Self::SubghzKinds(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::SubghzCreate) } && matches!(operation, Operation::SubghzCreate) {
+            if const { K::KNOWN.has(Operation::SubghzCreate) } && matches!(operation, Operation::SubghzCreate) {
                 *self = Self::SubghzCreate(Default::default());
                 if let Self::SubghzCreate(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::SubghzSteps) } && matches!(operation, Operation::SubghzSteps) {
+            if const { K::KNOWN.has(Operation::SubghzSteps) } && matches!(operation, Operation::SubghzSteps) {
                 *self = Self::SubghzSteps(Default::default());
                 if let Self::SubghzSteps(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::SubghzRegion) } && matches!(operation, Operation::SubghzRegion) {
+            if const { K::KNOWN.has(Operation::SubghzRegion) } && matches!(operation, Operation::SubghzRegion) {
                 *self = Self::SubghzRegion;
             }
-            if const { has(K::OPERATIONS, Operation::SubghzEncrypt) } && matches!(operation, Operation::SubghzEncrypt) {
+            if const { K::KNOWN.has(Operation::SubghzEncrypt) } && matches!(operation, Operation::SubghzEncrypt) {
                 *self = Self::SubghzEncrypt(Default::default());
                 if let Self::SubghzEncrypt(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::SubghzKeep) } && matches!(operation, Operation::SubghzKeep) {
+            if const { K::KNOWN.has(Operation::SubghzKeep) } && matches!(operation, Operation::SubghzKeep) {
                 *self = Self::SubghzKeep(Default::default());
                 if let Self::SubghzKeep(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::SubghzSend) } && matches!(operation, Operation::SubghzSend) {
+            if const { K::KNOWN.has(Operation::SubghzSend) } && matches!(operation, Operation::SubghzSend) {
                 *self = Self::SubghzSend(Default::default());
                 if let Self::SubghzSend(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::RegistersRead) } && matches!(operation, Operation::RegistersRead) {
+            if const { K::KNOWN.has(Operation::RegistersRead) } && matches!(operation, Operation::RegistersRead) {
                 *self = Self::RegistersRead(Default::default());
                 if let Self::RegistersRead(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::MemoryRead) } && matches!(operation, Operation::MemoryRead) {
+            if const { K::KNOWN.has(Operation::MemoryRead) } && matches!(operation, Operation::MemoryRead) {
                 *self = Self::MemoryRead;
             }
-            if const { has(K::OPERATIONS, Operation::TasksRead) } && matches!(operation, Operation::TasksRead) {
+            if const { K::KNOWN.has(Operation::TasksRead) } && matches!(operation, Operation::TasksRead) {
                 *self = Self::TasksRead(Default::default());
                 if let Self::TasksRead(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::LogRead) } && matches!(operation, Operation::LogRead) {
+            if const { K::KNOWN.has(Operation::LogRead) } && matches!(operation, Operation::LogRead) {
                 *self = Self::LogRead(Default::default());
                 if let Self::LogRead(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::LightSet) } && matches!(operation, Operation::LightSet) {
+            if const { K::KNOWN.has(Operation::LightSet) } && matches!(operation, Operation::LightSet) {
                 *self = Self::LightSet(Default::default());
                 if let Self::LightSet(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::VibrationSet) } && matches!(operation, Operation::VibrationSet) {
+            if const { K::KNOWN.has(Operation::VibrationSet) } && matches!(operation, Operation::VibrationSet) {
                 *self = Self::VibrationSet(Default::default());
                 if let Self::VibrationSet(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::SoundPlay) } && matches!(operation, Operation::SoundPlay) {
+            if const { K::KNOWN.has(Operation::SoundPlay) } && matches!(operation, Operation::SoundPlay) {
                 *self = Self::SoundPlay(Default::default());
                 if let Self::SoundPlay(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::KeysFollow) } && matches!(operation, Operation::KeysFollow) {
+            if const { K::KNOWN.has(Operation::KeysFollow) } && matches!(operation, Operation::KeysFollow) {
                 *self = Self::KeysFollow(Default::default());
                 if let Self::KeysFollow(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::DisplayTest) } && matches!(operation, Operation::DisplayTest) {
+            if const { K::KNOWN.has(Operation::DisplayTest) } && matches!(operation, Operation::DisplayTest) {
                 *self = Self::DisplayTest(Default::default());
                 if let Self::DisplayTest(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::RadioListen) } && matches!(operation, Operation::RadioListen) {
+            if const { K::KNOWN.has(Operation::RadioListen) } && matches!(operation, Operation::RadioListen) {
                 *self = Self::RadioListen(Default::default());
                 if let Self::RadioListen(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::RadioSend) } && matches!(operation, Operation::RadioSend) {
+            if const { K::KNOWN.has(Operation::RadioSend) } && matches!(operation, Operation::RadioSend) {
                 *self = Self::RadioSend(Default::default());
                 if let Self::RadioSend(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::InfraredTest) } && matches!(operation, Operation::InfraredTest) {
+            if const { K::KNOWN.has(Operation::InfraredTest) } && matches!(operation, Operation::InfraredTest) {
                 *self = Self::InfraredTest;
             }
-            if const { has(K::OPERATIONS, Operation::FieldSet) } && matches!(operation, Operation::FieldSet) {
+            if const { K::KNOWN.has(Operation::FieldSet) } && matches!(operation, Operation::FieldSet) {
                 *self = Self::FieldSet(Default::default());
                 if let Self::FieldSet(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::UsbLook) } && matches!(operation, Operation::UsbLook) {
+            if const { K::KNOWN.has(Operation::UsbLook) } && matches!(operation, Operation::UsbLook) {
                 *self = Self::UsbLook;
             }
-            if const { has(K::OPERATIONS, Operation::UsbSet) } && matches!(operation, Operation::UsbSet) {
+            if const { K::KNOWN.has(Operation::UsbSet) } && matches!(operation, Operation::UsbSet) {
                 *self = Self::UsbSet(Default::default());
                 if let Self::UsbSet(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::CardFollow) } && matches!(operation, Operation::CardFollow) {
+            if const { K::KNOWN.has(Operation::CardFollow) } && matches!(operation, Operation::CardFollow) {
                 *self = Self::CardFollow(Default::default());
                 if let Self::CardFollow(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::FavoritesList) } && matches!(operation, Operation::FavoritesList) {
+            if const { K::KNOWN.has(Operation::FavoritesList) } && matches!(operation, Operation::FavoritesList) {
                 *self = Self::FavoritesList(Default::default());
                 if let Self::FavoritesList(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::FavoritesAdd) } && matches!(operation, Operation::FavoritesAdd) {
+            if const { K::KNOWN.has(Operation::FavoritesAdd) } && matches!(operation, Operation::FavoritesAdd) {
                 *self = Self::FavoritesAdd(Default::default());
                 if let Self::FavoritesAdd(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::FavoritesMove) } && matches!(operation, Operation::FavoritesMove) {
+            if const { K::KNOWN.has(Operation::FavoritesMove) } && matches!(operation, Operation::FavoritesMove) {
                 *self = Self::FavoritesMove(Default::default());
                 if let Self::FavoritesMove(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::FavoritesRemove) }
-                && matches!(operation, Operation::FavoritesRemove)
-            {
+            if const { K::KNOWN.has(Operation::FavoritesRemove) } && matches!(operation, Operation::FavoritesRemove) {
                 *self = Self::FavoritesRemove(Default::default());
                 if let Self::FavoritesRemove(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::MenuList) } && matches!(operation, Operation::MenuList) {
+            if const { K::KNOWN.has(Operation::MenuList) } && matches!(operation, Operation::MenuList) {
                 *self = Self::MenuList(Default::default());
                 if let Self::MenuList(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::MenuAdd) } && matches!(operation, Operation::MenuAdd) {
+            if const { K::KNOWN.has(Operation::MenuAdd) } && matches!(operation, Operation::MenuAdd) {
                 *self = Self::MenuAdd(Default::default());
                 if let Self::MenuAdd(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::MenuMove) } && matches!(operation, Operation::MenuMove) {
+            if const { K::KNOWN.has(Operation::MenuMove) } && matches!(operation, Operation::MenuMove) {
                 *self = Self::MenuMove(Default::default());
                 if let Self::MenuMove(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::MenuRemove) } && matches!(operation, Operation::MenuRemove) {
+            if const { K::KNOWN.has(Operation::MenuRemove) } && matches!(operation, Operation::MenuRemove) {
                 *self = Self::MenuRemove(Default::default());
                 if let Self::MenuRemove(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::MenuReset) } && matches!(operation, Operation::MenuReset) {
+            if const { K::KNOWN.has(Operation::MenuReset) } && matches!(operation, Operation::MenuReset) {
                 *self = Self::MenuReset(Default::default());
                 if let Self::MenuReset(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::ArrowsList) } && matches!(operation, Operation::ArrowsList) {
+            if const { K::KNOWN.has(Operation::ArrowsList) } && matches!(operation, Operation::ArrowsList) {
                 *self = Self::ArrowsList;
             }
-            if const { has(K::OPERATIONS, Operation::ArrowsSet) } && matches!(operation, Operation::ArrowsSet) {
+            if const { K::KNOWN.has(Operation::ArrowsSet) } && matches!(operation, Operation::ArrowsSet) {
                 *self = Self::ArrowsSet(Default::default());
                 if let Self::ArrowsSet(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::ArrowsReset) } && matches!(operation, Operation::ArrowsReset) {
+            if const { K::KNOWN.has(Operation::ArrowsReset) } && matches!(operation, Operation::ArrowsReset) {
                 *self = Self::ArrowsReset;
             }
-            if const { has(K::OPERATIONS, Operation::HomeOpen) } && matches!(operation, Operation::HomeOpen) {
+            if const { K::KNOWN.has(Operation::HomeOpen) } && matches!(operation, Operation::HomeOpen) {
                 *self = Self::HomeOpen(Default::default());
                 if let Self::HomeOpen(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::AppList) } && matches!(operation, Operation::AppList) {
+            if const { K::KNOWN.has(Operation::AppList) } && matches!(operation, Operation::AppList) {
                 *self = Self::AppList(Default::default());
                 if let Self::AppList(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::AppFind) } && matches!(operation, Operation::AppFind) {
+            if const { K::KNOWN.has(Operation::AppFind) } && matches!(operation, Operation::AppFind) {
                 *self = Self::AppFind(Default::default());
                 if let Self::AppFind(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::AppStart) } && matches!(operation, Operation::AppStart) {
+            if const { K::KNOWN.has(Operation::AppStart) } && matches!(operation, Operation::AppStart) {
                 *self = Self::AppStart(Default::default());
                 if let Self::AppStart(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::AppStatus) } && matches!(operation, Operation::AppStatus) {
+            if const { K::KNOWN.has(Operation::AppStatus) } && matches!(operation, Operation::AppStatus) {
                 *self = Self::AppStatus;
             }
-            if const { has(K::OPERATIONS, Operation::AppExit) } && matches!(operation, Operation::AppExit) {
+            if const { K::KNOWN.has(Operation::AppExit) } && matches!(operation, Operation::AppExit) {
                 *self = Self::AppExit;
             }
-            if const { has(K::OPERATIONS, Operation::AppSignal) } && matches!(operation, Operation::AppSignal) {
+            if const { K::KNOWN.has(Operation::AppSignal) } && matches!(operation, Operation::AppSignal) {
                 *self = Self::AppSignal(Default::default());
                 if let Self::AppSignal(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::LockRead) } && matches!(operation, Operation::LockRead) {
+            if const { K::KNOWN.has(Operation::LockRead) } && matches!(operation, Operation::LockRead) {
                 *self = Self::LockRead;
             }
-            if const { has(K::OPERATIONS, Operation::LockNow) } && matches!(operation, Operation::LockNow) {
+            if const { K::KNOWN.has(Operation::LockNow) } && matches!(operation, Operation::LockNow) {
                 *self = Self::LockNow(Default::default());
                 if let Self::LockNow(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::LockOpen) } && matches!(operation, Operation::LockOpen) {
+            if const { K::KNOWN.has(Operation::LockOpen) } && matches!(operation, Operation::LockOpen) {
                 *self = Self::LockOpen;
             }
-            if const { has(K::OPERATIONS, Operation::DolphinRead) } && matches!(operation, Operation::DolphinRead) {
+            if const { K::KNOWN.has(Operation::DolphinRead) } && matches!(operation, Operation::DolphinRead) {
                 *self = Self::DolphinRead;
             }
-            if const { has(K::OPERATIONS, Operation::DolphinSet) } && matches!(operation, Operation::DolphinSet) {
+            if const { K::KNOWN.has(Operation::DolphinSet) } && matches!(operation, Operation::DolphinSet) {
                 *self = Self::DolphinSet(Default::default());
                 if let Self::DolphinSet(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::DolphinGoUp) } && matches!(operation, Operation::DolphinGoUp) {
+            if const { K::KNOWN.has(Operation::DolphinGoUp) } && matches!(operation, Operation::DolphinGoUp) {
                 *self = Self::DolphinGoUp;
             }
-            if const { has(K::OPERATIONS, Operation::NoticeList) } && matches!(operation, Operation::NoticeList) {
+            if const { K::KNOWN.has(Operation::NoticeList) } && matches!(operation, Operation::NoticeList) {
                 *self = Self::NoticeList;
             }
-            if const { has(K::OPERATIONS, Operation::CrashList) } && matches!(operation, Operation::CrashList) {
+            if const { K::KNOWN.has(Operation::CrashList) } && matches!(operation, Operation::CrashList) {
                 *self = Self::CrashList(Default::default());
                 if let Self::CrashList(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::CrashRead) } && matches!(operation, Operation::CrashRead) {
+            if const { K::KNOWN.has(Operation::CrashRead) } && matches!(operation, Operation::CrashRead) {
                 *self = Self::CrashRead(Default::default());
                 if let Self::CrashRead(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::CrashDelete) } && matches!(operation, Operation::CrashDelete) {
+            if const { K::KNOWN.has(Operation::CrashDelete) } && matches!(operation, Operation::CrashDelete) {
                 *self = Self::CrashDelete(Default::default());
                 if let Self::CrashDelete(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::InfraredFacts) } && matches!(operation, Operation::InfraredFacts) {
+            if const { K::KNOWN.has(Operation::InfraredFacts) } && matches!(operation, Operation::InfraredFacts) {
                 *self = Self::InfraredFacts(Default::default());
                 if let Self::InfraredFacts(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::InfraredSend) } && matches!(operation, Operation::InfraredSend) {
+            if const { K::KNOWN.has(Operation::InfraredSend) } && matches!(operation, Operation::InfraredSend) {
                 *self = Self::InfraredSend(Default::default());
                 if let Self::InfraredSend(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::InfraredTry) } && matches!(operation, Operation::InfraredTry) {
+            if const { K::KNOWN.has(Operation::InfraredTry) } && matches!(operation, Operation::InfraredTry) {
                 *self = Self::InfraredTry(Default::default());
                 if let Self::InfraredTry(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::InfraredListen) } && matches!(operation, Operation::InfraredListen)
-            {
+            if const { K::KNOWN.has(Operation::InfraredListen) } && matches!(operation, Operation::InfraredListen) {
                 *self = Self::InfraredListen(Default::default());
                 if let Self::InfraredListen(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::InfraredSave) } && matches!(operation, Operation::InfraredSave) {
+            if const { K::KNOWN.has(Operation::InfraredSave) } && matches!(operation, Operation::InfraredSave) {
                 *self = Self::InfraredSave(Default::default());
                 if let Self::InfraredSave(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::InfraredEdit) } && matches!(operation, Operation::InfraredEdit) {
+            if const { K::KNOWN.has(Operation::InfraredEdit) } && matches!(operation, Operation::InfraredEdit) {
                 *self = Self::InfraredEdit(Default::default());
                 if let Self::InfraredEdit(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::InfraredLibraries) }
-                && matches!(operation, Operation::InfraredLibraries)
+            if const { K::KNOWN.has(Operation::InfraredLibraries) } && matches!(operation, Operation::InfraredLibraries)
             {
                 *self = Self::InfraredLibraries(Default::default());
                 if let Self::InfraredLibraries(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::NfcUndo) } && matches!(operation, Operation::NfcUndo) {
+            if const { K::KNOWN.has(Operation::NfcUndo) } && matches!(operation, Operation::NfcUndo) {
                 *self = Self::NfcUndo(Default::default());
                 if let Self::NfcUndo(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::NfcKinds) } && matches!(operation, Operation::NfcKinds) {
+            if const { K::KNOWN.has(Operation::NfcKinds) } && matches!(operation, Operation::NfcKinds) {
                 *self = Self::NfcKinds;
             }
-            if const { has(K::OPERATIONS, Operation::NfcEdit) } && matches!(operation, Operation::NfcEdit) {
+            if const { K::KNOWN.has(Operation::NfcEdit) } && matches!(operation, Operation::NfcEdit) {
                 *self = Self::NfcEdit(Default::default());
                 if let Self::NfcEdit(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::NfcLog) } && matches!(operation, Operation::NfcLog) {
+            if const { K::KNOWN.has(Operation::NfcLog) } && matches!(operation, Operation::NfcLog) {
                 *self = Self::NfcLog;
             }
-            if const { has(K::OPERATIONS, Operation::NfcOpen) } && matches!(operation, Operation::NfcOpen) {
+            if const { K::KNOWN.has(Operation::NfcOpen) } && matches!(operation, Operation::NfcOpen) {
                 *self = Self::NfcOpen(Default::default());
                 if let Self::NfcOpen(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::NfcListen) } && matches!(operation, Operation::NfcListen) {
+            if const { K::KNOWN.has(Operation::NfcListen) } && matches!(operation, Operation::NfcListen) {
                 *self = Self::NfcListen(Default::default());
                 if let Self::NfcListen(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::NfcScan) } && matches!(operation, Operation::NfcScan) {
+            if const { K::KNOWN.has(Operation::NfcScan) } && matches!(operation, Operation::NfcScan) {
                 *self = Self::NfcScan(Default::default());
                 if let Self::NfcScan(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::NfcSend) } && matches!(operation, Operation::NfcSend) {
+            if const { K::KNOWN.has(Operation::NfcSend) } && matches!(operation, Operation::NfcSend) {
                 *self = Self::NfcSend(Default::default());
                 if let Self::NfcSend(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::PageRead) } && matches!(operation, Operation::PageRead) {
+            if const { K::KNOWN.has(Operation::PageRead) } && matches!(operation, Operation::PageRead) {
                 *self = Self::PageRead(Default::default());
                 if let Self::PageRead(message) = self {
                     return Some(message);
                 }
             }
-            if const { has(K::OPERATIONS, Operation::PageWrite) } && matches!(operation, Operation::PageWrite) {
+            if const { K::KNOWN.has(Operation::PageWrite) } && matches!(operation, Operation::PageWrite) {
                 *self = Self::PageWrite(Default::default());
                 if let Self::PageWrite(message) = self {
                     return Some(message);
