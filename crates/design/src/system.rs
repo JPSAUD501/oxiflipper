@@ -68,6 +68,8 @@ pub struct Prompt<'a> {
 }
 
 impl Prompt<'_> {
+    /// Apart, for the stack: whoever paints any screen has all of these in one place.
+    #[inline(never)]
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let canvas = &mut canvas.plain();
         const BAND: i32 = 17;
@@ -246,6 +248,8 @@ pub struct Lock<'a> {
 const TRACK: Drawing = drawing!("#####" "#...#" "#####");
 
 impl Lock<'_> {
+    /// Apart, for the stack: whoever paints any screen has all of these in one place.
+    #[inline(never)]
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let portrait = canvas.is_portrait();
         // Between the time and the words. Over a picture there is less, or the line around them leaves no room for the date,
@@ -384,6 +388,8 @@ pub struct Passcode<'a> {
 }
 
 impl Passcode<'_> {
+    /// Apart, for the stack: whoever paints any screen has all of these in one place.
+    #[inline(never)]
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let canvas = &mut canvas.plain();
         let whole = canvas.area();

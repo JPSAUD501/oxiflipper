@@ -8,7 +8,7 @@ use core::{ops::ControlFlow, pin::pin};
 use oxiflipper_app::Tell;
 use oxiflipper_archive::WINDOW;
 use oxiflipper_design::Line;
-use oxiflipper_ports::{Card, Clock, Files, Images, Path, Slot, Stop, close_image, open_image};
+use oxiflipper_ports::{Card, Clock, Files, Images, Path, Slot, Stop, apart, close_image, open_image};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::{Error, Info, Place, Space};
 use oxiflipper_trash::{self as trash, Measured, Put, Who, is_in, split};
@@ -146,7 +146,7 @@ impl Worker<'_> {
     async fn with(&self, image: Option<&str>, work: impl AsyncFnOnce(On<'_>) -> Done) -> Done {
         let done = match self.open(image).await {
             Ok(on) => {
-                let done = pin!(work(on)).await;
+                let done = apart(|| work(on)).await;
                 let closed = self.close(image).await;
                 done.and_then(|()| Ok(closed?))
             }

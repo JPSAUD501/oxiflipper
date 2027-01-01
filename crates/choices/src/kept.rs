@@ -69,6 +69,9 @@ impl Asks {
     /// There are never more settings than this.
     const ANSWERED: u32 = 0x3ff;
 
+    /// Nothing was asked yet.
+    pub const NONE: Self = Self { answered: 0, of: Whose::Old { wins: false } };
+
     /// A number below zero is about our own file: 21 bits of its sum, and 10 for how many.
     const fn of(number: i32) -> Self {
         if number >= 0 {

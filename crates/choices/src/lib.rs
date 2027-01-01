@@ -41,7 +41,7 @@ use oxiflipper_ports::{Chosen, Store, Unkept, WakerSlot};
 use oxiflipper_ui::{App, Arrival, Guest, Reply, Shell};
 
 use form::{About, Named, Piece};
-use kept::{Asks, Kept, Whose};
+use kept::{Asks, Kept};
 use shared::Shared;
 
 pub use card::{Said, Why};
@@ -109,7 +109,7 @@ impl Question {
         Self { asks, is_rest, arrival: None, count: 0, until: 0, has_more: false, is_whole: false, named }
     }
 
-    const NONE: Self = Self::after(Asks { answered: 0, of: Whose::Old { wins: false } }, false);
+    const NONE: Self = Self::after(Asks::NONE, false);
 
     /// The next one that only the person may change. `counts` is whether a yes would change anything.
     fn meet(&mut self, name: &str, value: &str, counts: bool, guest: Option<&'static dyn Guest>) {
@@ -219,7 +219,7 @@ impl Choices {
             self.hear(shell);
             // An answer that came before the card went counts.
             if self.is_gone.take() {
-                self.ask_anew(shell, Question::NONE);
+                self.ask_anew(shell, Asks::NONE, false);
             }
             self.answer_card(shell, guests);
             if let Some(guests) = guests {
@@ -231,6 +231,13 @@ impl Choices {
             self.all_is_kept();
             return Ok(());
         }
+        self.keep(shell, store, changed)
+    }
+
+    /// Apart, as what is taken from a card: a question that goes away can lead on through the whole shell, and nothing of
+    /// this is to be on the stack below that.
+    #[inline(never)]
+    fn keep<A: App>(&self, shell: &mut Shell<A>, store: &dyn Store, changed: Option<u32>) -> Result<(), Unkept> {
         let result = kept::keep(store, &self.kept.borrow(), shell);
         self.is_stale.set(result == Err(Unkept::NotYet));
         if self.is_stale.get() {
@@ -256,16 +263,29 @@ impl Choices {
     }
 
     fn answer_card<A: App>(&self, shell: &mut Shell<A>, guests: Option<&Guests>) {
-        let offer = match &mut *self.desk.borrow_mut() {
-            desk @ Desk::Offered(_) => mem::replace(desk, Desk::Free),
+        let begins = match &*self.desk.borrow() {
+            Desk::Offered(Offer::Begins { asks, is_rest }) => Some((*asks, *is_rest)),
+            Desk::Offered(_) => None,
             _ => return,
         };
-        let Desk::Offered(offer) = offer else { return };
-        let answer = match offer {
-            Offer::Begins { asks, is_rest } => {
-                self.ask_anew(shell, Question::after(asks, is_rest));
+        let answer = match begins {
+            Some((asks, is_rest)) => {
+                self.ask_anew(shell, asks, is_rest);
                 None
             }
+            None => self.take_from(shell, guests),
+        };
+        self.desk.replace(Desk::Answered(answer));
+        self.card.wake();
+    }
+
+    /// Takes what the card has on the desk, and gives what it needs.
+    #[inline(never)]
+    fn take_from<A: App>(&self, shell: &mut Shell<A>, guests: Option<&Guests>) -> Option<Shared> {
+        let Desk::Offered(offer) = self.desk.replace(Desk::Free) else { return None };
+        match offer {
+            // That is a question of its own.
+            Offer::Begins { .. } => None,
             Offer::Old(old) => {
                 let mut question = self.question.borrow_mut();
                 old::each_choice(&old, &mut |name, value| self.take(shell, &mut question, name, value, guests));
@@ -304,9 +324,7 @@ impl Choices {
                 self.note(&ours);
                 None
             }
-        };
-        self.desk.replace(Desk::Answered(answer));
-        self.card.wake();
+        }
     }
 
     /// Takes one setting of a card, or puts it into the question.
@@ -383,9 +401,14 @@ impl Choices {
         }
     }
 
+    #[inline(never)]
+    fn begin_question(&self, asks: Asks, is_rest: bool) {
+        self.question.replace(Question::after(asks, is_rest));
+    }
+
     /// What was asked before is not to be answered any more.
-    fn ask_anew<A: App>(&self, shell: &mut Shell<A>, question: Question) {
-        self.question.replace(question);
+    fn ask_anew<A: App>(&self, shell: &mut Shell<A>, asks: Asks, is_rest: bool) {
+        self.begin_question(asks, is_rest);
         let mut visits = self.visits.get();
         if let Some(number) = visits.asks.take() {
             shell.withdraw(number);

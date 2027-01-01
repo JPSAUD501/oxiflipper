@@ -506,8 +506,7 @@ impl<R: Registry, M: Memory> System<R, M> {
     /// waits for it.
     fn has_code(&mut self, came: impl FnOnce() -> Option<Came>, device: &mut Device<'_>) -> bool {
         let Err(lack) = self.wake(device) else { return true };
-        let what = What::GoesOn { came: came(), is_back: false };
-        self.waits_for(self.top_part(), what, lack, device.now);
+        self.waits_for(self.top_part(), || What::GoesOn { came: came(), is_back: false }, lack, device.now);
         false
     }
 
@@ -526,10 +525,15 @@ impl<R: Registry, M: Memory> System<R, M> {
         if let Some(card) = self.card
             && self.seat_mut(place).is_some_and(Seat::had_card_news)
         {
-            // Its screen comes right after this, so there is nothing to say of the change.
-            self.on_top(device, |top, with| top.sd_card(card, with));
+            self.catches_up(card, device);
         }
         Ok(())
+    }
+
+    /// Its screen comes right after this, so there is nothing to say of the change. Apart, because that is a kilobyte.
+    #[inline(never)]
+    fn catches_up(&mut self, card: SdCard, device: &mut Device<'_>) {
+        self.on_top(device, |top, with| top.sd_card(card, with));
     }
 
     /// Lets go of the code of the lowest area that has any, whose room stays.
@@ -821,12 +825,12 @@ impl<R: Registry, M: Memory> System<R, M> {
         }
     }
 
-    /// Apart, because the way there is moved about in here.
-    #[inline(never)]
     fn waits_to_open(&mut self, part: PartId, route: &Route, lack: Lack, now: u32) -> Change {
-        self.waits_for(part, What::Opens { route: route.clone() }, lack, now)
+        self.waits_for(part, || What::Opens { route: route.clone() }, lack, now)
     }
 
+    /// Apart, because what opens is on the stack in here, and when it does not open the wait for it goes deep by itself.
+    #[inline(never)]
     fn go_to(&mut self, route: &Route, way: Way, device: &mut Device<'_>) -> Result<Change, Lack> {
         match route {
             Route::Spot(spot) => self.go_to_spot(spot, way, device),
@@ -856,9 +860,12 @@ impl<R: Registry, M: Memory> System<R, M> {
     }
 
     /// Nothing is another on the display until the code is there, or a moment is over, unless it does not come at all.
-    fn waits_for(&mut self, part: PartId, what: What, lack: Lack, now: u32) -> Change {
+    ///
+    /// Apart, because what it waits for can be a kilobyte, and only in here is it on the stack.
+    #[inline(never)]
+    fn waits_for(&mut self, part: PartId, what: impl FnOnce() -> What, lack: Lack, now: u32) -> Change {
         let failed = (lack != Lack::Waits).then(|| lack.code());
-        self.loading = Some(Loading { part, failed, what, since: now });
+        self.loading = Some(Loading { part, failed, what: what(), since: now });
         self.waited()
     }
 
@@ -968,7 +975,7 @@ impl<R: Registry, M: Memory> System<R, M> {
 
     #[inline(never)]
     fn waits_to_come_back(&mut self, part: PartId, with: Returned<'_>, lack: Lack, now: u32) -> Change {
-        match self.waits_for(part, What::ComesBack { came: Came::of(with) }, lack, now) {
+        match self.waits_for(part, || What::ComesBack { came: Came::of(with) }, lack, now) {
             Change::Stay => Change::Returned,
             change => change,
         }
@@ -1126,15 +1133,12 @@ impl<R: Registry, M: Memory> System<R, M> {
         if let Err(lack) = self.turn_to(place, from, Way::Back) {
             let part = PartId { part: from, ..self.top_part() };
             return if lack == Lack::Waits || self.top().is_unsaved() {
-                self.waits_for(part, What::GoesBack { has_failed }, lack, device.now)
+                self.waits_for(part, || What::GoesBack { has_failed }, lack, device.now)
             } else {
                 self.leave(Returned::Left, device)
             };
         }
-        let (top, options) = self.top_mut();
-        let has_way = top.retreat(&mut With { options, device });
-        top.forget_from();
-        if has_way {
+        if self.retreats(device) {
             // The person saw that one before, so it is as if it came from under another. Back does not lead further than
             // that, because nobody saw what is there now.
             self.returned(Returned::Left, device)
@@ -1143,6 +1147,15 @@ impl<R: Registry, M: Memory> System<R, M> {
         } else {
             self.goes_on(None, !has_failed, device)
         }
+    }
+
+    /// Apart, because what the area does for it is a kilobyte on the stack, and what comes after goes deep by itself.
+    #[inline(never)]
+    fn retreats(&mut self, device: &mut Device<'_>) -> bool {
+        let (top, options) = self.top_mut();
+        let has_way = top.retreat(&mut With { options, device });
+        top.forget_from();
+        has_way
     }
 
     /// Brings the code of this part of an open area.
@@ -1183,10 +1196,11 @@ impl<R: Registry, M: Memory> System<R, M> {
     fn touch_stand(&mut self, touch: Touch, is_ok: bool, device: &mut Device<'_>) -> Change {
         let card = self.card;
         let Some(stood) = self.stood_mut() else { return Change::Stay };
-        match stood.stand.touch(touch, is_ok, card, R::CARDS) {
-            Next::Here(change) => change,
+        // By its address, as with the steps: where it goes is a kilobyte.
+        match &stood.stand.touch(touch, is_ok, card, R::CARDS) {
+            Next::Here(change) => *change,
             Next::Leaves => self.leave_stand(device),
-            Next::Goes(route) => self.goes(&route, device),
+            Next::Goes(route) => self.goes(route, device),
             Next::Again => {
                 self.stands_no_more();
                 self.again_on_top(device)
@@ -1295,7 +1309,7 @@ impl<R: Registry, M: Memory> System<R, M> {
             Err(lack) => lack,
         };
         if lack == Lack::Waits {
-            self.waits_for(part, What::Asked, lack, device.now);
+            self.waits_for(part, || What::Asked, lack, device.now);
         } else {
             self.stays(device);
         }
@@ -1683,7 +1697,7 @@ impl<R: Registry, M: Memory> App for System<R, M> {
             // Who asked hears it, and the person did not.
             (What::Asked, Err(_)) => self.unfold(Returned::Left, device),
             (What::GoesBack { .. }, Err(_)) if !self.top().is_unsaved() => self.leave(Returned::Left, device),
-            (what, Err(code)) => self.waits_for(part, what, Lack::Missing(code), device.now),
+            (what, Err(code)) => self.waits_for(part, || what, Lack::Missing(code), device.now),
         };
         // To wait for one more is still the same wait.
         if let Some(loading) = self.loading.as_mut().filter(|loading| loading.waits() && !loading.is_asked()) {

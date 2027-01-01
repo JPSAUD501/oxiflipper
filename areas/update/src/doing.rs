@@ -56,6 +56,9 @@ async fn until<T, F: Future<Output = Result<T, ProblemCode>>>(
     if work.needs_permit() && asker.permit.is_none() {
         return Err(Ending::Failed(ProblemCode::Refused));
     }
+    // What begins it can hold a lot, and what a future takes with it by value is on the stack once more.
+    let mut begin = Some(begin);
+    let begin = || begin.take().unwrap_or_else(|| unreachable!("it begins once"))();
     match stop.race(begin).await {
         Err(_) => Err(Ending::Stopped),
         Ok(done) => done.map_err(Ending::Failed),

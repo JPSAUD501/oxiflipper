@@ -57,7 +57,7 @@ impl On<'_> {
         if !is_same(from, to) {
             self.refuse_taken(files, to, parts).await?;
         }
-        trash::move_to(files, from, to, parts, None).await?;
+        trash::move_to(files, from, to, parts).await?;
         self.takes_along(files, from, Some(to)).await;
         self.now(to, info.is_folder).await;
         Ok(())
