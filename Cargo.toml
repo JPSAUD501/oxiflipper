@@ -74,6 +74,7 @@ oxiflipper-program = { path = "firmware/program" }
 oxiflipper-programs = { path = "crates/programs" }
 oxiflipper-protocol = { path = "crates/protocol" }
 oxiflipper-qr = { path = "crates/qr" }
+oxiflipper-quick = { path = "crates/quick" }
 oxiflipper-rescue = { path = "crates/rescue" }
 oxiflipper-sandbox = { path = "crates/sandbox" }
 oxiflipper-scenery = { path = "crates/scenery" }
@@ -151,18 +152,25 @@ opt-level = 0
 
 # Size decides what fits beside the radio stack: with "s" all of it together is a sixth too large.
 # Nearly everything waits for a person, a card or a radio, whose moments the hardware keeps. What is drawn does not wait, so
-# its innermost loops are written for it (scripts/pictures-test).
+# its innermost loops are made to be quick (scripts/pictures-test).
 [profile.release]
 opt-level = "z"
 lto = "fat"
 codegen-units = 1
 debug = 2
 
+# As quick as 3, which writes the same loops out several times.
+[profile.release.package.oxiflipper-quick]
+opt-level = 2
+
 # For the library that `cargo apps` links every package from. All of an app is in memory while it is open, and this way its
 # code takes a sixth less. What is only for a debugger would make the library ten times as large.
 [profile.apps]
 inherits = "release"
 debug = false
+
+[profile.apps.package.oxiflipper-quick]
+opt-level = "z"
 
 # The program for a computer, as a person downloads it.
 [profile.oxi]
@@ -183,6 +191,9 @@ opt-level = "z"
 [profile.rescue.package.oxiflipper-hash]
 opt-level = "z"
 
+[profile.rescue.package.oxiflipper-quick]
+opt-level = "z"
+
 # What an app or a part puts through it is short, and there is little room.
 [profile.apps.package.oxiflipper-hash]
 opt-level = "z"
@@ -201,3 +212,6 @@ opt-level = "s"
 
 [profile.parts.package.oxiflipper-ultralight]
 opt-level = "s"
+
+[profile.parts.package.oxiflipper-quick]
+opt-level = "z"

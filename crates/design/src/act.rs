@@ -16,7 +16,7 @@ use crate::{
     frame::Ink,
     letters::{Align, LINE, Weight, count_lines},
     motion::FRAME,
-    numerals::Size,
+    numerals::{Numerals, Size},
 };
 
 /// What the dolphin does beside the words.
@@ -389,14 +389,15 @@ impl LevelUp<'_> {
 
         let number =
             crate::Line::from_format(format_args!("{}", if time < Self::TURNS { self.level - 1 } else { self.level }));
-        let (wide, tall) = Size::Double.of(number.as_str());
+        let number = Numerals::of(number.as_str());
+        let (wide, tall) = Size::Double.of(&number);
         let place = if portrait { width / 2 } else { width - 32 };
         // It jumps up with the swell, and floats again.
         let hop = 12.0 * bump(time, Self::TURNS - 190, Self::TURNS + 210);
         let settles = 1.5 * bump(time, Self::TURNS + 210, Self::TURNS + 420);
         let top = if portrait { row - tall - 34 } else { row - tall - 2 } - nearest(hop - settles);
         let half = wide / 2 + 2;
-        canvas.write_number(number.as_str(), Size::Double, 2 * place, top);
+        canvas.write_number(&number, Size::Double, 2 * place, top);
         if (Self::TURNS..Self::TURNS + 240).contains(&time) {
             let out = (time - Self::TURNS) as i32 / 50;
             for side in [-1, 1] {

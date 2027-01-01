@@ -20,6 +20,7 @@ lends = []
 borrows = []
 
 [dependencies]
+oxiflipper-quick.workspace = true
 oxiflipper-stays.workspace = true
 
 [dev-dependencies]

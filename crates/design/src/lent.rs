@@ -3,7 +3,7 @@
 //! What draws the letters and whole screens is large, and the firmware always has it. So a part that is loaded from the
 //! card does not bring its own: it asks the canvas that it was given, which knows where the one of the firmware is.
 
-use crate::{Align, Area, Canvas, Journey, View, Weight, letters::Label};
+use crate::{Align, Area, Canvas, Journey, View, Weight, letters::Label, numerals::Numerals};
 
 pub(crate) struct Lent {
     view: fn(&View<'_>, &mut Canvas<'_>),
@@ -21,7 +21,7 @@ impl Lent {
             journey: |journey, canvas| journey.draw_here(canvas),
             write: |canvas, text, [x, y], align, weight| canvas.write_here(text, x, y, align, weight),
             lines: |canvas, label, area, align, weight| canvas.write_label(label, area, align, weight),
-            numerals: |canvas, text, [x, y]| canvas.write_numerals_within(text, x, y, 0),
+            numerals: |canvas, text, [x, y]| canvas.write_numerals_within(&Numerals::of(text), x, y, 0),
         })
     } else {
         None
@@ -72,7 +72,7 @@ impl Canvas<'_> {
     /// Writes the digits from this corner. A character with no large form is left out, and breaks the picture.
     pub fn write_numerals(&mut self, text: &str, x: i32, y: i32) {
         if !cfg!(feature = "borrows") {
-            self.write_numerals_within(text, x, y, 0);
+            self.write_numerals_within(&Numerals::of(text), x, y, 0);
         } else if let Some(lent) = self.lent {
             (lent.numerals)(self, text, [x, y]);
         }

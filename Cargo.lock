@@ -2880,6 +2880,7 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
  "oxiflipper-golden",
+ "oxiflipper-quick",
  "oxiflipper-stays",
 ]
 
@@ -4249,6 +4250,10 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-stage",
 ]
+
+[[package]]
+name = "oxiflipper-quick"
+version = "0.1.0"
 
 [[package]]
 name = "oxiflipper-recorder"

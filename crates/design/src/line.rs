@@ -198,6 +198,12 @@ impl Any<'_> {
 
     /// Names are put together letter by letter while they are drawn, so this does not go through the text of one.
     fn push_one(&mut self, character: char) -> bool {
+        // Nearly all of them are one byte.
+        if character.is_ascii() {
+            let Some(byte) = self.bytes.get_mut(*self.length) else { return false };
+            (*byte, *self.length) = (character as u8, *self.length + 1);
+            return true;
+        }
         let end = *self.length + character.len_utf8();
         let Some(room) = self.bytes.get_mut(*self.length..end) else { return false };
         character.encode_utf8(room);

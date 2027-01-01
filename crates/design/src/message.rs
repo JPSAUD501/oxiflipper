@@ -10,7 +10,7 @@ use crate::{
     letters::{Align, LINE, Label, Name, Weight, count_lines, splits_word},
     list::Row,
     motion,
-    numerals::{NUMERAL_HEIGHT, Size, numerals_width},
+    numerals::{NUMERAL_HEIGHT, Numerals, Size, numerals_width},
     pins,
     scene::{self, Ending, Scene},
 };
@@ -236,8 +236,9 @@ impl Message<'_> {
         match self.picture {
             Picture::Number(number) | Picture::Rings(number) => {
                 canvas.aim_with(number);
-                let size = Size::for_room(number, area.width, room);
-                let (wide, high) = size.of(number);
+                let number = Numerals::of(number);
+                let size = Size::for_room(&number, area.width, room);
+                let (wide, high) = size.of(&number);
                 if wide > area.width || high > room {
                     canvas.worsen(Fit::Broken);
                 }
@@ -245,7 +246,7 @@ impl Message<'_> {
                 let aside = if let Picture::Rings(_) = self.picture { scene::shake(canvas) } else { 0 };
                 let place = Area { x: area.x + aside, ..area };
                 let y = area.y + ((room - high).max(0) + 1) / 2;
-                canvas.part(place).write_number(number, size, area.width, y);
+                canvas.part(place).write_number(&number, size, area.width, y);
             }
             Picture::Pins(pins) => {
                 let high = pins::height(pins, area.width);
@@ -347,6 +348,7 @@ impl Message<'_> {
                 _ => (if scale == Scale::Huge { 40 } else { 28 }).max(picture.size(scale, (0, 0)).0 + 6),
             };
             let title = |scale| count_lines(self.heading, area.width - wide(scale) - 2, Weight::Bold);
+            let least_title = title(Scale::Large);
             for scale in Scale::ALL {
                 let mut beside = area;
                 let place = beside.take_left(wide(scale));
@@ -354,7 +356,7 @@ impl Message<'_> {
                 beside.width -= 2;
                 let tall = lines(beside.width) * LINE;
                 let least = if scale == Scale::Huge { (tall + LINE).max(36) } else { tall };
-                if area.height < size.1.max(least) || title(scale) > title(Scale::Large) {
+                if area.height < size.1.max(least) || title(scale) > least_title {
                     continue;
                 }
                 draw(canvas, picture, scale, place, place.y + place.height / 2, size);

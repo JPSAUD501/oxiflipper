@@ -123,7 +123,7 @@ pub struct Favorites {
 }
 
 impl Default for Favorites {
-    /// In its place at once: the shell is made where the stack is at its deepest, and this would be there a second time.
+    // The shell is made around it, on the deepest way through the stack. A call of its own takes 1 KB more there.
     #[inline(always)]
     fn default() -> Self {
         Self { ids: [0; Self::MOST], count: 0, edits: [const { None }; WAITING], is_there: false, is_cut: false }

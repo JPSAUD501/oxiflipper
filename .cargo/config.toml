@@ -83,6 +83,7 @@ device-lint = [
     "--package=oxiflipper-program",
     "--package=oxiflipper-programs",
     "--package=oxiflipper-protocol",
+    "--package=oxiflipper-quick",
     "--package=oxiflipper-rescue",
     "--package=oxiflipper-rfid",
     "--package=oxiflipper-rfid-words",

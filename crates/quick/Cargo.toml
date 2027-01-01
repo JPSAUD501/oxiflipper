@@ -1,0 +1,11 @@
+[package]
+name = "oxiflipper-quick"
+description = "The innermost loops of what is drawn, which are made to be quick and not small"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

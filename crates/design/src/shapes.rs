@@ -3,10 +3,10 @@
 //! Lines, circles, triangles and boxes, for the drawings of apps. A shape can be anywhere and of any size: only what is
 //! in sight costs time. Each dot is drawn once, so all of them can be turned over with [`Ink::Flip`].
 
-use core::ops::Range;
+use core::{array, ops::Range};
 
 use crate::{
-    canvas::{Area, Canvas},
+    canvas::{Area, Canvas, Way},
     frame::Ink,
     list,
     toward::Toward,
@@ -214,13 +214,17 @@ impl Canvas<'_> {
     /// Takes every other dot away, so that what is there steps back behind what comes over it.
     pub fn dim(&mut self, area: Area) {
         const EVERY_OTHER: u16 = 0x5555;
+        /// How many rows go together.
+        const TOGETHER: usize = 8;
         let (rows, columns) = (self.rows_in_sight(), self.columns_in_sight());
         let (first, end) = (columns.start.max(area.x), columns.end.min(area.right()));
+        let (top, bottom) = (rows.start.max(area.y), rows.end.min(area.bottom()));
         let mut clear = self.with_ink(Ink::Clear);
-        for y in rows.start.max(area.y)..rows.end.min(area.bottom()) {
+        for y in (top..bottom).step_by(TOGETHER) {
             for x in (first..end).step_by(16) {
                 let there = ((1_u32 << (end - x).min(16)) - 1) as u16;
-                clear.dots_across(x, y, EVERY_OTHER << ((x + y) & 1) & there);
+                let rows: [u16; TOGETHER] = array::from_fn(|row| EVERY_OTHER << ((x + y + row as i32) & 1) & there);
+                clear.strokes(x, y, &rows[..TOGETHER.min((bottom - y) as usize)], Way::Across);
             }
         }
     }

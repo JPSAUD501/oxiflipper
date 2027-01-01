@@ -363,7 +363,7 @@ A script and a remote type on the same keyboard, by the cable or by Bluetooth. [
 - **Without a cable its pins rest,** as those of an adapter without power. The 5 V of the header are the person's, so the adapter goes on when a short circuit takes them away.
 - **What the computer said before another speed goes out at the old one.** The computer keeps what the pins are too slow for, so in that direction bytes are only lost when the adapter ends.
 - **What the computer does not take is lost and counted:** after 1 s for the first packet, and then at once until it takes one again. Upstream waits 100 ms and tells nobody. The last two packets wait in the chip and count as taken.
-- **460,800 baud is the fastest of the usual speeds that has to hold beside the slowest picture,** which keeps the tasks waiting for 16.8 ms. The ring for what comes in has 1,024 bytes, and at 609,000 baud it is full by then. In the emulator nothing was lost up to 460,800, but its port does not get to its full speed there. While no picture is drawn, more is possible.
+- **460,800 baud is the fastest of the usual speeds that has to hold beside the slowest picture,** which keeps the tasks waiting for 20 ms. The ring for what comes in has 1,024 bytes, and at 512,000 baud it is full by then. In the emulator nothing was lost up to 460,800, but its port does not get to its full speed there. While no picture is drawn, more is possible.
 - **A program that has the port open and leaves RTS and DTR low** is only seen once it says or takes something, because nothing else tells of it.
 
 On a device, look first at whether `esptool` starts the loader of an ESP board through RTS and DTR, and then writes to it at 460,800 baud.

@@ -52,13 +52,11 @@ struct Row {
 struct Letters<'a> {
     spans: &'a [Span<'a>],
     at: usize,
-    start: usize,
     rest: letters::Letters<'a>,
 }
 
 fn letters<'a>(spans: &'a [Span<'a>], (at, start): Place) -> Letters<'a> {
-    let rest = spans.get(at).and_then(|span| span.text.get(start..)).unwrap_or("");
-    Letters { spans, at, start, rest: letters::letters(rest) }
+    Letters { spans, at, rest: letters::letters_from(spans.get(at).map_or("", |span| span.text), start) }
 }
 
 impl Iterator for Letters<'_> {
@@ -68,10 +66,10 @@ impl Iterator for Letters<'_> {
     fn next(&mut self) -> Option<Self::Item> {
         loop {
             if let Some((byte, letter)) = self.rest.next() {
-                return Some(((self.at, self.start + byte), letter));
+                return Some(((self.at, byte), letter));
             }
             let span = self.spans.get(self.at + 1)?;
-            (self.at, self.start, self.rest) = (self.at + 1, 0, letters::letters(span.text));
+            (self.at, self.rest) = (self.at + 1, letters::letters(span.text));
         }
     }
 }
@@ -86,63 +84,70 @@ fn rows<'a>(spans: &'a [Span<'a>], room: i32) -> impl Iterator<Item = Row> {
     })
 }
 
+/// Whether the letter before `after` joins what is around it: see [`is_between`].
+fn is_joined(spans: &[Span<'_>], before: char, letter: char, after: Place) -> bool {
+    is_between(before, letter, || letters(spans, after).map(|(_, letter)| letter))
+}
+
 fn row(spans: &[Span<'_>], start: Place, room: i32) -> Option<Row> {
-    let mut row: Option<Row> = None;
+    // Where it starts once it has a letter, and where the last one ends, with how wide it is there.
+    let (mut from, mut end, mut wide) = (None, start, 0);
     // Where it can end before it is full, after a word or else within one.
     let (mut after_word, mut within_word) = (None, None);
     let (mut last, mut before_dot) = (' ', None);
     let (mut width, mut box_of) = (-1, None);
-    for (place @ (at, byte), letter) in letters(spans, start) {
-        let after = (at, byte + letter.len_utf8());
-        if letter == '\n' {
-            let row = row.unwrap_or(Row { from: place, end: place, width: 0, next: after, is_split: false });
-            return Some(Row { next: after, ..row });
-        }
-        if letter == ' ' && row.is_none() {
-            continue;
-        }
-        let span = &spans[at];
-        // The box has a dot of air on each side of its words.
-        let air = if span.is_inverted && box_of.replace(at) != Some(at) { 2 } else { 0 };
-        width += span.weight.width_of(letter) + 1 + air;
-        let before = core::mem::replace(&mut last, letter);
-        let is_joined = || is_between(before, letter, || letters(spans, after).map(|(_, letter)| letter));
-        if letter == ' ' {
-            let here = row.as_ref().map(|row| (row.end, row.width, after));
-            if is_joined() {
-                within_word = here
-            } else {
-                after_word = here
+    // The spans one by one, because what each of them has is the same for all of its letters.
+    for (at, span) in spans.iter().enumerate().skip(start.0) {
+        for (byte, letter) in letters::letters_from(span.text, if at == start.0 { start.1 } else { 0 }) {
+            let (place, after) = ((at, byte), (at, byte + letter.len_utf8()));
+            let (own, may_end) = span.weight.width_in_word(letter);
+            // Nearly all letters are inside of a word, and say nothing of where a line ends.
+            let is_inside = !may_end && last != '.';
+            if letter == '\n' {
+                let (from, end) = from.map_or((place, place), |from| (from, end));
+                return Some(Row { from, end, width: wide, next: after, is_split: false });
             }
-            continue;
-        }
-        if letter == JOINED
-            && let Some(row) = &row
-        {
-            within_word = Some((row.end, row.width, after));
-            continue;
-        }
-        if before == '.' && letter.is_ascii_alphabetic() {
-            within_word = before_dot.or(within_word);
-        }
-        if letter == '.' {
-            before_dot = row.as_ref().map(|row| (row.end, row.width, place));
-        }
-        if let Some(row) = &row
-            && width > room
-        {
-            let (end, width, next) = after_word.or(within_word).unwrap_or((row.end, row.width, place));
-            return Some(Row { from: row.from, end, width, next, is_split: after_word.or(within_word).is_none() });
-        }
-        // A sign alone on a line would belong to nothing.
-        let can_end = row.is_some() && (letter == '_' || matches!(letter, '-' | '/') && !is_joined());
-        let from = row.as_ref().map_or(place, |row| row.from);
-        row = Some(Row { from, end: after, width, next: after, is_split: false });
-        if can_end {
-            within_word = Some((after, width, after));
+            if letter == ' ' && from.is_none() {
+                continue;
+            }
+            // The box has a dot of air on each side of its words.
+            let air = if span.is_inverted && box_of.replace(at) != Some(at) { 2 } else { 0 };
+            width += own + 1 + air;
+            let before = core::mem::replace(&mut last, letter);
+            match letter {
+                _ if is_inside => {}
+                ' ' | JOINED if letter == ' ' || from.is_some() => {
+                    let word = if letter == JOINED || is_joined(spans, before, letter, after) {
+                        &mut within_word
+                    } else {
+                        &mut after_word
+                    };
+                    *word = Some((end, wide, after));
+                    continue;
+                }
+                '.' => before_dot = from.map(|_| (end, wide, place)),
+                _ if before == '.' && letter.is_ascii_alphabetic() => within_word = before_dot.or(within_word),
+                _ => {}
+            }
+            if width > room
+                && let Some(from) = from
+            {
+                let word = after_word.or(within_word);
+                let (end, width, next) = word.unwrap_or((end, wide, place));
+                return Some(Row { from, end, width, next, is_split: word.is_none() });
+            }
+            // A sign alone on a line would belong to nothing.
+            let can_end = may_end
+                && from.is_some()
+                && (letter == '_' || matches!(letter, '-' | '/') && !is_joined(spans, before, letter, after));
+            from.get_or_insert(place);
+            (end, wide) = (after, width);
+            if can_end {
+                within_word = Some((after, width, after));
+            }
         }
     }
-    row
+    from.map(|from| Row { from, end, width: wide, next: end, is_split: false })
 }
 
 /// How many lines these words take when they are this wide.
