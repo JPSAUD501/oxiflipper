@@ -3,7 +3,7 @@
 use core::ops::ControlFlow;
 
 use oxiflipper_console::Page;
-use oxiflipper_storage::{Blocks, Entry, Error, Info, Place, Stamp, Storage};
+use oxiflipper_storage::{Blocks, Entry, Error, Info, Place, Stamp, plain::Volume};
 
 use crate::Failure;
 
@@ -159,9 +159,9 @@ impl Path {
 
     /// Before something is put there. The folder of the old internal memory is made with the first that goes into it, and
     /// until then it only looks as if it was there.
-    pub(crate) async fn prepare<B: Blocks>(&self, storage: &mut Storage<B>) -> Result<(), Failure> {
-        if self.root == Root::Internal && storage.stat(INTERNAL).await == Err(Error::NotFound) {
-            storage.make_folder(INTERNAL).await?;
+    pub(crate) fn prepare<B: Blocks>(&self, files: &mut Volume<B>) -> Result<(), Failure> {
+        if self.root == Root::Internal && files.stat(INTERNAL) == Err(Error::NotFound) {
+            files.make_folder(INTERNAL)?;
         }
         Ok(())
     }
@@ -170,8 +170,8 @@ impl Path {
         self.root == Root::Internal && self.is_root()
     }
 
-    pub(crate) async fn stat<B: Blocks>(&self, storage: &mut Storage<B>) -> Result<Info, Error> {
-        match storage.stat(self.on_card()).await {
+    pub(crate) fn stat<B: Blocks>(&self, files: &mut Volume<B>) -> Result<Info, Error> {
+        match files.stat(self.on_card()) {
             Err(Error::NotFound) if self.is_internal_root() => {
                 Ok(Info { is_folder: true, is_read_only: false, is_hidden: false, size: 0, modified: Stamp::EARLIEST })
             }
@@ -179,41 +179,39 @@ impl Path {
         }
     }
 
-    pub(crate) async fn list<B: Blocks>(
+    pub(crate) fn list<B: Blocks>(
         &self,
-        storage: &mut Storage<B>,
+        files: &mut Volume<B>,
         from: Place,
         each: &mut dyn FnMut(Entry<'_>) -> ControlFlow<()>,
     ) -> Result<Option<Place>, Error> {
-        match storage.list(self.on_card(), from, each).await {
+        match files.list(self.on_card(), from, each) {
             Err(Error::NotFound) if self.is_internal_root() => Ok(None),
             next => next,
         }
     }
 
     /// Goes to a file or folder of this folder, and says what it is and where the next one is. None at the end.
-    pub(crate) async fn enter<B: Blocks>(
+    pub(crate) fn enter<B: Blocks>(
         &mut self,
-        storage: &mut Storage<B>,
+        files: &mut Volume<B>,
         from: Place,
     ) -> Result<Option<(Info, Option<Place>)>, Failure> {
         let is_internal_root = self.is_internal_root();
         let (own, spare) = self.bytes.split_at_mut(self.length);
         let own = str::from_utf8(own).unwrap_or_default();
         let mut found: Option<(Info, Option<usize>)> = None;
-        let next = storage
-            .list(own, from, &mut |entry| {
-                if found.is_some() {
-                    return ControlFlow::Break(());
-                }
-                let name = spare.split_first_mut().and_then(|(slash, rest)| {
-                    *slash = b'/';
-                    entry.name.text(rest).map(str::len)
-                });
-                found = Some((entry.info, name));
-                ControlFlow::Continue(())
-            })
-            .await;
+        let next = files.list(own, from, &mut |entry| {
+            if found.is_some() {
+                return ControlFlow::Break(());
+            }
+            let name = spare.split_first_mut().and_then(|(slash, rest)| {
+                *slash = b'/';
+                entry.name.text(rest).map(str::len)
+            });
+            found = Some((entry.info, name));
+            ControlFlow::Continue(())
+        });
         let next = match next {
             Err(Error::NotFound) if is_internal_root => None,
             next => next?,
